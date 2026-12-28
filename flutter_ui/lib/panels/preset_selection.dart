@@ -175,6 +175,10 @@ extension _PresetManagement on _EffectsPresetsPanelFrbState {
       if (p.path case final path?) {
         try {
           await File(path).delete();
+          final picture = presetPicture(path);
+          if (p.id.startsWith('preset:') && await picture.exists()) {
+            await picture.delete();
+          }
         } on FileSystemException {
           continue;
         }

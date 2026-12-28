@@ -3490,13 +3490,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         if (ui != null && comp != null && _micTarget(track))
           _row(close, 'ctl-head-record', _microphone.recording && _microphone.layer == layer
               ? l10n.cutMicStop : l10n.cutMicRecord,
-              () => _toggleMicrophone(ui, comp, track), ticked: false,
+              () => _toggleMicrophone(ui, comp, track),
               enabled: !_microphone.busy && (_microphone.recording
                   ? _microphone.layer == layer : !s.locked)),
         if (own) ...[
           _row(close, 'ctl-head-rename', l10n.rename,
               () => _startRename(track),
-              action: 'layer.rename', ticked: false),
+              action: 'layer.rename'),
           if (ui != null && comp != null)
             ..._syncAngleRows(close, ui, comp, track),
           const MenuDivider(),
@@ -3871,7 +3871,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           MenuRow(
             key: const ValueKey('ctl-fade-custom'),
             onPressed: () => close('custom'),
-            child: MenuLabel(l10n.clipFadeCustom, ticked: false),
+            child: MenuLabel(l10n.clipFadeCustom),
           ),
         const MenuDivider(),
         if (kinds && incoming?.transition != null)
@@ -5512,10 +5512,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         final track=ui.captionTracks.track(entry.layer.internallayerId.toString());
         if(track==null)return const SizedBox.shrink();
         final rate=ui.model.fpsExact;
-        return CaptionsRowFrb(key:ValueKey('ctl-captions-row-${row.id}'),entry:entry,track:track,axis:axis,
+        return _onClock(row,axis,(axis)=>CaptionsRowFrb(key:ValueKey('ctl-captions-row-${row.id}'),entry:entry,track:track,axis:axis,
           motion: _placements(row), showWords: _wordRows.contains(row.id),
-          fpsNum:rate.$1,fpsDen:rate.$2,hScroll:_hLane,snapTargets:_snapTargets,magnet:_magnet,razor:razor,
-          razorFrameAt:_razorFrameAt,onSelect:() {
+          fpsNum:rate.$1,fpsDen:rate.$2,hScroll:_hLane,snapTargets:onOwnClock(_snapTargets,axis),magnet:_magnet,razor:razor,
+          razorFrameAt:(x)=>_razorFrameAt(axis is ClockedAxis&&axis.mirrored?axis.width-x:x),onSelect:() {
             _propertyRows?.leaveProperties();
             _cutSelection = null;
             _headPicked = false;
@@ -5524,7 +5524,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           onClose:() => _toggleWords(row.id),onChanged:(){
             ui.captionTracks.reread(entry.layer);
             _afterCut(BridgeCutResult.done);
-          });
+          }));
       });
     }
     return _ordinaryBar(ui,comp,row,axis,fps,razor);

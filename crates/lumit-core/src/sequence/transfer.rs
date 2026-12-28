@@ -1,6 +1,7 @@
 use super::Clip;
-use crate::anim::{Animation, Property};
-use crate::model::{EffectInstance, Layer, LayerKind, TransformProp};
+use crate::anim::{remapped, Animation, Property};
+use crate::group::LayerGroup;
+use crate::model::{Composition, EffectInstance, Layer, LayerKind, TransformProp};
 use crate::time::{CompTime, Rational};
 
 mod artwork;
@@ -106,6 +107,22 @@ impl Clock {
         for effect in next.stored_effects_mut() {
             self.effect(effect)?;
         }
+        self.property(&mut next.gain_db)?;
+        if let Some(placement) = &mut next.placement {
+            for prop in channels() {
+                self.property(placement.transform.get_mut(prop)?)?;
+            }
+        }
+        let data = &mut *next;
+        if let Some(block) = &mut data.puppet {
+            block.reference_time = self.map(block.reference_time)?;
+        }
+        visit_picture(
+            self,
+            &mut data.masks,
+            &mut data.paint,
+            data.puppet.as_deref_mut(),
+        )?;
         *clip = next;
         Some(())
     }
@@ -149,6 +166,54 @@ impl Clock {
         }
         local.attributes(&mut layer)?;
         Some(layer)
+    }
+
+    pub fn group(self, mut group: LayerGroup) -> Option<LayerGroup> {
+        let by = self.map(Rational::ZERO)?;
+        let still = Self::translation(Rational::ZERO, Rational::ZERO);
+        let scaled = Self {
+            scale: self.scale,
+            ..still
+        };
+        for clock in [
+            scaled,
+            Self {
+                target: by,
+                ..still
+            },
+        ] {
+            for effect in &mut group.effects {
+                clock.effect(effect)?;
+            }
+            if let Some(retime) = &mut group.retime {
+                clock.property(retime)?;
+            }
+        }
+        if let Some(retime) = &mut group.retime {
+            retime.animation = remapped(&retime.animation, self.scale.to_f64(), by.to_f64())?;
+        }
+        Some(group)
+    }
+
+    pub fn composition(self, comp: &mut Composition) -> Option<()> {
+        for layer in &mut comp.layers {
+            *layer = self.layer(layer.clone())?;
+        }
+        for group in &mut comp.groups {
+            *group = self.group(group.clone())?;
+        }
+        if let Some(keys) = &mut comp.master_keys {
+            let mut level = Property {
+                animation: keys.clone(),
+                ..Property::zero()
+            };
+            Self::translation(Rational::ZERO, self.map(Rational::ZERO)?).property(&mut level)?;
+            *keys = level.animation;
+        }
+        if let Some(grid) = &mut comp.beat_grid {
+            grid.phase = self.map(grid.phase)?;
+        }
+        Some(())
     }
 
     pub(crate) fn keep_attribute_times(layer: &mut Layer, previous: CompTime) -> Option<()> {
@@ -213,7 +278,21 @@ pub(super) fn visit_attributes(
             result?;
         }
     }
-    for mask in &mut layer.masks {
+    visit_picture(
+        visitor,
+        &mut layer.masks,
+        &mut layer.paint,
+        layer.puppet.as_mut(),
+    )
+}
+
+fn visit_picture(
+    visitor: impl crate::shape::animation::Visitor,
+    masks: &mut [crate::mask::Mask],
+    paint: &mut [crate::paint::PaintStroke],
+    puppet: Option<&mut crate::puppet::PuppetBlock>,
+) -> Option<()> {
+    for mask in masks {
         visitor.path_keys(&mut mask.path, &mut mask.path_keys)?;
         visitor.property(&mut mask.opacity)?;
         visitor.property(&mut mask.feather)?;
@@ -222,11 +301,11 @@ pub(super) fn visit_attributes(
             visitor.property(vertex)?;
         }
     }
-    for stroke in &mut layer.paint {
+    for stroke in paint {
         visitor.property(&mut stroke.start)?;
         visitor.property(&mut stroke.end)?;
     }
-    if let Some(block) = &mut layer.puppet {
+    if let Some(block) = puppet {
         for pin in &mut block.pins {
             for p in [
                 &mut pin.x,
@@ -240,4 +319,53 @@ pub(super) fn visit_attributes(
         }
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::anim::{Keyframe, SideInterp};
+    use crate::sequence::{geometry, ClipSource};
+
+    #[test]
+    fn a_clip_brought_out_at_another_speed_keeps_its_keys_in_step() -> Result<(), &'static str> {
+        let secs = |n: i64, d: i64| Rational::new(n, d).map_err(|_| "time");
+        let key = |time, value| Keyframe {
+            time,
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        let ramp = Property {
+            animation: Animation::Keyframed(vec![key(Rational::ZERO, 0.0), key(secs(4, 1)?, 40.0)]),
+            ..Property::zero()
+        };
+        let four = secs(4, 1)?;
+        let source = ClipSource::Footage(uuid::Uuid::now_v7());
+        let mut clip = Clip::new(source, Rational::ZERO, four, Rational::ZERO, four);
+        clip.gain_db = ramp.clone();
+        let size = (64.0, 64.0);
+        let sizing = geometry::Sizing::Original;
+        let mut placement = geometry::PicturePlacement::new(size, size, sizing);
+        placement.transform.position_x = ramp.clone();
+        clip.placement = Some(Box::new(placement));
+        let mut mask = crate::mask::Mask::rectangle(0.0, 0.0, 8.0, 8.0);
+        mask.opacity = ramp;
+        clip.masks = vec![mask];
+        let half = Clock {
+            scale: secs(1, 2)?,
+            ..Clock::translation(Rational::ZERO, Rational::ZERO)
+        };
+        half.clip(&mut clip).ok_or("scaled")?;
+        assert_eq!(clip.place_duration, secs(2, 1)?);
+        let placed = clip.placement.as_ref().ok_or("placed")?;
+        for p in [
+            &clip.gain_db,
+            &placed.transform.position_x,
+            &clip.masks[0].opacity,
+        ] {
+            assert_eq!(p.value_at(1.0), 20.0);
+        }
+        Ok(())
+    }
 }

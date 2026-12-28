@@ -24,6 +24,7 @@
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, OnceLock};
 
+use crate::group::retime::Moment;
 use crate::model::Document;
 use rhai::{exported_module, Dynamic, Engine, Scope};
 use uuid::Uuid;
@@ -139,10 +140,10 @@ impl ExpressionContext {
 
 thread_local! {
     static ON_LAYER: RefCell<Option<(Arc<ExpressionContext>, f64)>> = const { RefCell::new(None) };
-    static ON_FRAME: Cell<Option<(Uuid, f64)>> = const { Cell::new(None) };
+    static ON_FRAME: Cell<Frame> = const { Cell::new(None) };
 }
 
-pub type Frame = Option<(Uuid, f64)>;
+type Frame = Option<(Uuid, f64, Option<Moment>)>;
 
 #[must_use]
 pub struct OnLayer(Option<(Arc<ExpressionContext>, f64)>, Frame);
@@ -151,14 +152,14 @@ impl OnLayer {
     pub fn at(context: Arc<ExpressionContext>, lt: f64) -> Self {
         let frame = ON_FRAME.get();
         if let (Some(comp), None) = (context.comp, context.layer) {
-            ON_FRAME.set(Some((comp, context.comp_time)));
+            ON_FRAME.set(Some((comp, context.comp_time, None)));
         }
         Self(ON_LAYER.replace(Some((context, lt))), frame)
     }
 
-    pub fn on_frame(self, frame: Frame) -> Self {
-        if frame.is_some() {
-            ON_FRAME.set(frame);
+    pub fn rebuilt(self, comp: Uuid, t: f64, at: Moment) -> Self {
+        if at.on.is_some() {
+            ON_FRAME.set(Some((comp, t, Some(at))));
         }
         self
     }

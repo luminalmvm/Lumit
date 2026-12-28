@@ -67,11 +67,7 @@ pub(super) fn sound_placement<'a>(
                     .iter()
                     .any(|r| r.source == layer.id)
         })
-        || parent
-            .comp
-            .groups
-            .iter()
-            .any(|g| g.members.contains(&layer.id) && !g.effects.is_empty())
+        || grouped_apart(&parent.comp, layer.id)
     {
         return Err(SoundRouting);
     }

@@ -81,7 +81,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   void _seek(int frame) {
     final artwork = widget.artwork;
     if (artwork == null) {
-      context.read<LumitUiState>().playheadFrame.value = frame;
+      context.read<LumitUiState>().scrubTo(frame);
     } else {
       artwork.seek(frame);
     }
@@ -438,8 +438,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     final clock = number.format == BridgeNumberFormat.timecode;
     _prefix = _held(_prefix, _prefixFocus, number.prefix);
     _suffix = _held(_suffix, _suffixFocus, number.suffix);
-    final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+    final playhead = _playhead;
     final scalars = [number.value];
     final path = '${textSourcePath(widget.layer.internallayerId.toString())}/words';
     void writeValue(List<BridgeScalar> next) => put(value: next.first);

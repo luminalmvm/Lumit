@@ -32,14 +32,14 @@ impl From<TimeError> for Stop {
 }
 
 #[frb(ignore)]
-pub(super) fn publish(of: &CompositionReference, pending: PendingEdit) -> Cut {
+pub(super) fn publish(of: &CompositionReference, pending: PendingEdit) -> Cut<u64> {
     let project = of.project()?;
     let project = project.write().map_err(|_| BridgeError::WriteFailed)?;
-    project
+    let (_, revision) = project
         .store
         .commit_edit(pending)
         .ok_or(BridgeCutResult::Stale)?;
-    Ok(())
+    Ok(revision)
 }
 
 impl Edit<'_> {
@@ -56,7 +56,7 @@ impl Edit<'_> {
     pub(super) fn commit(self) -> Cut {
         let of = self.of;
         let (pending, _) = self.prepare()?;
-        publish(of, pending)
+        publish(of, pending).map(|_| ())
     }
 
     pub(super) fn batch(self, doc: &lumit_core::model::Document) -> Cut<Option<Op>> {

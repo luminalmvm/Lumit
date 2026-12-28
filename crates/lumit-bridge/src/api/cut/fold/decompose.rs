@@ -1,6 +1,7 @@
 use super::*;
 use crate::api::template::media_library::{self, Unpacked};
 use lumit_core::edits::layers::{has_default_track_name, track_names};
+use lumit_core::group::{order::GroupOrder, retime::active};
 use lumit_core::model::Document;
 use lumit_core::sequence::transfer::{placement::Placement, Clock};
 use std::collections::HashMap;
@@ -279,7 +280,7 @@ impl Landing {
     fn insert(
         self,
         target: &Composition,
-        mut body: Composition,
+        body: Composition,
         ops: &mut Vec<Op>,
         placed_row: impl FnMut(&Layer, Uuid, Option<usize>) -> Result<(), BridgeError>,
     ) -> Result<(), BridgeError> {
@@ -287,13 +288,14 @@ impl Landing {
             || body.graph.is_some()
             || body.is_multicam()
             || body.layers.iter().any(|l| l.switches.solo)
+            || (self.window.is_some() && body.groups.iter().any(active))
             || (self.audio && (body.master_volume_db != 0. || body.master_keys.is_some()))
         {
             return Err(BridgeError::InvalidLayer);
         }
         let mut kept = HashSet::new();
         let mut layers = vec![];
-        for mut layer in std::mem::take(&mut body.layers) {
+        for mut layer in body.layers.iter().cloned() {
             if (layer.audio_only && !self.audio) || (!layer.audio_only && !self.picture) {
                 continue;
             }
@@ -329,18 +331,15 @@ impl Landing {
             return Err(BridgeError::InvalidLayer);
         }
         self.place(target, layers, !body.groups.is_empty(), ops, placed_row)?;
-        let mut index = target.groups.len();
-        for mut group in std::mem::take(&mut body.groups) {
-            group.members.retain(|id| kept.contains(id));
-            if group.members.is_empty() {
-                continue;
-            }
+        let groups =
+            GroupOrder::innermost_first(&body, &kept).map_err(|_| BridgeError::InvalidLayer)?;
+        for (index, group) in (target.groups.len()..).zip(groups) {
+            let group = self.clock.group(group).ok_or(BridgeError::InvalidTime)?;
             ops.push(Op::GroupLayers {
                 comp: target.id,
                 index,
                 group: Box::new(group),
             });
-            index += 1;
         }
         Ok(())
     }

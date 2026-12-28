@@ -142,9 +142,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
         try {
           final List<ItemReference> added;
           if (d.data case LibraryDragData(:final paths)) {
-            added = (await importLibraryFiles(app, paths, parent: parent))
-                .map(ItemReference.footage)
-                .toList();
+            added = await addLibraryFiles(context, app, paths, parent: parent);
           } else {
             final path = d.data is LibraryDragData
                 ? (d.data as LibraryDragData).paths.single
