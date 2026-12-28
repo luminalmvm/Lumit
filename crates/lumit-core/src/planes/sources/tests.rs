@@ -146,7 +146,22 @@ fn a_clip_placed_on_a_canvas_reads_as_its_file_and_its_row_does_not() {
     assert!(matches!(row.kind, LayerKind::Sequence { .. }));
     let clip = played(&layer, on_clip_at(&layer, 0));
     assert!(matches!(clip.kind, LayerKind::Footage { .. }));
-    assert!(clip.masks.is_empty(), "the row's masks are the canvas's");
+    let corner = |layer: &Layer, t| layer.masks[0].path_at(t).vertices[2].pos;
+    let near = |(x, y): (f64, f64), at: (f64, f64)| (x - at.0).hypot(y - at.1) < 1e-6;
+    let still = (160.0 + (9.0 - 960.0) / 4.5, 2.0);
+    assert!(near(corner(&clip, 31.0), still), "in the file's own pixels");
+
+    let LayerKind::Sequence { clips: held } = &mut layer.kind else {
+        panic!("a row");
+    };
+    let across = turns(&[(0, 960.0), (2, 1860.0)], SideInterp::Linear);
+    let placed = held[0].placement.as_mut().unwrap();
+    placed.transform.position_x = across.unwrap();
+    let clip = played(&layer, on_clip_at(&layer, 0));
+    for (at, by) in [(30.0, 0.0), (31.0, 450.0), (31.5, 675.0), (32.0, 900.0)] {
+        let moved = (still.0 - by / 4.5, still.1);
+        assert!(near(corner(&clip, at), moved), "at {at}");
+    }
 }
 
 fn on_clip_at(layer: &Layer, i: usize) -> Uuid {

@@ -868,7 +868,7 @@
   "crates/lumit-core/src/stabilise/plan.rs": 77,
   "crates/lumit-core/src/stabilise/points.rs": 16,
   "crates/lumit-core/src/stabilise/resolve.rs": 63,
-  "crates/lumit-core/src/stabilise/rows.rs": 30,
+  "crates/lumit-core/src/stabilise/rows.rs": 28,
   "crates/lumit-core/src/stabilise/shown.rs": 27,
   "crates/lumit-core/src/stabilise/shutter.rs": 33,
   "crates/lumit-core/src/stabilise/warp.rs": 36,

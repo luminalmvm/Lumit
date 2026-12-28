@@ -13,7 +13,7 @@ use crate::time::{CompTime, Rational};
 
 #[must_use]
 pub fn instance(layer: &Layer, effect: Uuid) -> Option<&EffectInstance> {
-    let on_clips = clips(layer).into_iter().flat_map(|c| &c.effects);
+    let on_clips = clips(layer).iter().flat_map(|c| &c.effects);
     layer
         .effects
         .iter()
@@ -40,14 +40,14 @@ pub fn of_layer(layer: &Layer) -> Vec<Cow<'_, Layer>> {
 }
 
 pub fn on_clips(layer: &Layer) -> impl Iterator<Item = Layer> + '_ {
-    let worn = clips(layer).into_iter().filter(|c| !c.effects.is_empty());
+    let worn = clips(layer).iter().filter(|c| !c.effects.is_empty());
     worn.filter_map(|clip| Some(alone(layer, clip, footage(clip)?)))
 }
 
 #[must_use]
 pub fn files(layer: &Layer) -> Vec<Uuid> {
     let mut seen = HashSet::new();
-    let played = clips(layer).into_iter().filter_map(footage);
+    let played = clips(layer).iter().filter_map(footage);
     played.filter(|item| seen.insert(*item)).collect()
 }
 
@@ -63,7 +63,7 @@ pub fn shown_by(layer: &Layer) -> Vec<(ClipSource, &[EffectInstance])> {
                 let row = files(layer).into_iter();
                 out.extend(row.map(|item| (ClipSource::Footage(item), own)));
             }
-            let worn = clips(layer).into_iter().filter(|c| !c.effects.is_empty());
+            let worn = clips(layer).iter().filter(|c| !c.effects.is_empty());
             out.extend(worn.filter_map(|clip| {
                 Some((ClipSource::Footage(footage(clip)?), clip.effects.as_slice()))
             }));
@@ -105,12 +105,12 @@ pub fn file(layer: &Layer) -> Option<Uuid> {
     if let LayerKind::Footage { item } = layer.kind {
         return Some(item);
     }
-    unplaced(&clips(layer))
+    unplaced(clips(layer))
 }
 
-fn unplaced(run: &[&Clip]) -> Option<Uuid> {
+fn unplaced(run: &[Clip]) -> Option<Uuid> {
     let item = footage(run.first()?)?;
-    let plain = |c: &&Clip| footage(c) == Some(item) && c.placement.is_none();
+    let plain = |c: &Clip| footage(c) == Some(item) && c.placement.is_none();
     run.iter().all(plain).then_some(item)
 }
 
@@ -125,19 +125,41 @@ pub fn playing(layer: &Layer, clip: Option<Uuid>) -> Cow<'_, Layer> {
 }
 
 fn as_file(layer: &Layer, worn: Option<Uuid>) -> Option<Layer> {
-    let mut run = clips(layer);
+    let mut run: Vec<&Clip> = clips(layer).iter().collect();
     let item = match worn {
         Some(id) => {
             run.retain(|c| c.id == id);
             footage(run.first()?)?
         }
-        None => unplaced(&run)?,
+        None => unplaced(clips(layer))?,
     };
+    run.sort_by_key(|c| c.place_start);
+    Some(Layer {
+        kind: LayerKind::Footage { item },
+        retime: timing(&run)?,
+        ..standing_for(layer, &run, worn.is_some())?
+    })
+}
+
+pub(crate) fn drawn(layer: &Layer, effect: Uuid) -> Option<Layer> {
+    let clip = wearing(layer, effect)?;
+    let kind = match clip.source {
+        ClipSource::Footage(item) => LayerKind::Footage { item },
+        ClipSource::Comp(comp) => LayerKind::Precomp { comp },
+        ClipSource::Solid(def) => LayerKind::Solid { def },
+        ClipSource::Adjustment => return None,
+    };
+    Some(Layer {
+        kind,
+        retime: None,
+        ..standing_for(layer, &[clip], true)?
+    })
+}
+
+fn standing_for(layer: &Layer, run: &[&Clip], worn: bool) -> Option<Layer> {
     let (clip, last) = (*run.first()?, *run.last()?);
     let mut out = Layer {
-        kind: LayerKind::Footage { item },
         interpolation: clip.interpolation.clone(),
-        retime: timing(&run)?,
         ..layer.clone()
     };
     let start = layer.start_offset.0;
@@ -145,13 +167,13 @@ fn as_file(layer: &Layer, worn: Option<Uuid>) -> Option<Layer> {
     let to = start.checked_add(last.place_end()).ok()?;
     out.in_point = CompTime(from.max(layer.in_point.0));
     out.out_point = CompTime(to.min(layer.out_point.0));
-    if worn.is_some() {
+    if worn {
         out.effects = clip.sized_stack();
         crate::preset::shift_keys(&mut out.effects, clip.place_start);
     }
-    if let [clip] = run[..] {
-        if clip.placement.is_some() {
-            out.masks.clear();
+    if let [clip] = run {
+        if let Some(p) = &clip.placement {
+            out.masks = p.under(&out.masks, clip.place_start).unwrap_or_default();
         }
         let by = clip.source_in.checked_sub(clip.place_start).ok()?;
         for mask in &mut out.masks {
@@ -244,7 +266,7 @@ pub fn rewrite(
 
 #[must_use]
 pub fn wearing(layer: &Layer, effect: Uuid) -> Option<&Clip> {
-    clips(layer).into_iter().find(|c| wears(c, effect))
+    clips(layer).iter().find(|c| wears(c, effect))
 }
 
 fn wears(clip: &Clip, effect: Uuid) -> bool {
@@ -260,7 +282,7 @@ pub(super) fn shown_between(
         return Some((layer.source_time_at(from), layer.source_time_at(to)));
     }
     let own = layer.effects.iter().any(|e| e.id == effect);
-    let read = clips(layer).into_iter().filter(|c| own || wears(c, effect));
+    let read = clips(layer).iter().filter(|c| own || wears(c, effect));
     let mut out: Option<(f64, f64)> = None;
     for clip in read {
         let (start, end) = (clip.place_start.to_f64(), clip.place_end().to_f64());
@@ -275,13 +297,11 @@ pub(super) fn shown_between(
     out
 }
 
-pub(crate) fn clips(layer: &Layer) -> Vec<&Clip> {
-    let LayerKind::Sequence { clips } = &layer.kind else {
-        return Vec::new();
-    };
-    let mut run: Vec<&Clip> = clips.iter().collect();
-    run.sort_by_key(|c| c.place_start);
-    run
+pub(crate) fn clips(layer: &Layer) -> &[Clip] {
+    match &layer.kind {
+        LayerKind::Sequence { clips } => clips,
+        _ => &[],
+    }
 }
 
 fn footage(clip: &Clip) -> Option<Uuid> {

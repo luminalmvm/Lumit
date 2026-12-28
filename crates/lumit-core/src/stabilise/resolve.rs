@@ -23,7 +23,7 @@ use crate::fx::effects::stabilise::{
     MODE_REVERSE,
 };
 use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
-use crate::planes::sources::played;
+use crate::planes::sources::{drawn, played};
 use crate::sequence::{shown_at, Shown as Clips};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -102,7 +102,10 @@ fn fill_at(r: &Reader<'_>, lt: f64, p: &Planned, shown: Shown) -> Vec<(i32, usiz
 /// is a few pixels at most, and work laid over the steadied plate never had
 /// it.
 fn reverse(r: &Reader<'_>, lt: f64) -> Option<Resolved> {
-    let (doc, comp, layer) = (r.doc, r.comp, r.layer);
+    let (doc, comp) = (r.doc, r.comp);
+    let raw = comp.layers.iter().find(|l| l.id == r.layer.id);
+    let clip = raw.and_then(|l| drawn(l, r.inst.id));
+    let layer = clip.as_ref().unwrap_or(r.layer);
     let (target, via) = reversed(doc, comp, layer, r.inst)?;
     // The moment the reversed layer shows when this one is at `lt`: out to
     // this comp's clock, then, through a Precomp, down into the nested comp's.
@@ -215,7 +218,7 @@ pub fn forward(layer: &Layer) -> Option<&EffectInstance> {
 
 pub fn forwards(layer: &Layer) -> impl Iterator<Item = &EffectInstance> {
     let clips = crate::planes::sources::clips(layer);
-    let stacks = clips.into_iter().map(|c| c.effects.as_slice());
+    let stacks = clips.iter().map(|c| c.effects.as_slice());
     std::iter::once(layer.effects.as_slice())
         .chain(stacks)
         .filter_map(|stack| stack.iter().find(|e| takes_out(e)))
@@ -425,6 +428,71 @@ mod tests {
                 (q[0] - p[0]).hypot(q[1] - p[1]) < 1e-6,
                 "{p:?} came back at {q:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_reverse_on_a_placed_clip_reads_where_the_clip_sits() {
+        use crate::sequence::geometry::{PicturePlacement, Sizing};
+        use crate::sequence::{Clip, ClipSource};
+        let (footage, nested) = (Uuid::now_v7(), Uuid::now_v7());
+        let ten = Rational::new(10, 1).unwrap();
+        let layer = |kind, transform| crate::edits::base_layer("l".into(), kind, ten, transform);
+        let still = TransformGroup::default;
+        let mut shot = layer(LayerKind::Footage { item: footage }, still());
+        let fx = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
+        shot.effects.push(fx.clone());
+        let back = || {
+            let mut back = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
+            set(&mut back, "mode", EffectValue::Choice(MODE_REVERSE));
+            set(&mut back, "stabilised", EffectValue::Layer(Some(shot.id)));
+            back
+        };
+        let mut placed = PicturePlacement::new((32.0, 18.0), (64.0, 36.0), Sizing::Original);
+        placed.transform.scale_x = Property::fixed(50.0);
+        placed.transform.scale_y = Property::fixed(50.0);
+        placed.transform.rotation = Property::fixed(20.0);
+        let mut plain = layer(
+            LayerKind::Precomp { comp: nested },
+            placed.transform.clone(),
+        );
+        plain.effects.push(back());
+        let zero = Rational::ZERO;
+        let mut clip = Clip::new(ClipSource::Comp(nested), zero, ten, zero, ten);
+        clip.placement = Some(Box::new(placed));
+        clip.effects.push(back());
+        let clips = vec![clip].into();
+        let row = layer(LayerKind::Sequence { clips }, still());
+        let (doc, comp, analysis) = shaken(vec![row.clone(), plain.clone(), shot]);
+        let mut doc = (*doc).clone();
+        let mut inner = comp.clone();
+        (inner.id, inner.width, inner.height) = (nested, 32, 18);
+        inner.layers.clear();
+        doc.items.push(ProjectItem::Composition(inner.into()));
+        let doc = Arc::new(doc);
+        publish(fx.id, [5; 32], footage, analysis);
+        let put = |layer: &Layer, inst: &EffectInstance| {
+            let r = Reader {
+                doc: &doc,
+                comp: &comp,
+                layer: &played(layer, inst.id),
+                inst,
+            };
+            resolve(&r, 0.1).unwrap()
+        };
+        let LayerKind::Sequence { clips } = &row.kind else {
+            panic!("a row");
+        };
+        let (on_clip, on_layer) = (
+            put(&row, &clips[0].effects[0]),
+            put(&plain, &plain.effects[0]),
+        );
+        assert_ne!(on_layer.map, IDENTITY);
+        assert_eq!(on_clip.size, [32.0, 18.0]);
+        assert_eq!(on_clip.size, on_layer.size);
+        for p in [[0.0, 0.0], [32.0, 5.0], [7.0, 18.0]] {
+            let [q, r] = [&on_clip, &on_layer].map(|m| apply(&m.map, p).unwrap());
+            assert!((q[0] - r[0]).hypot(q[1] - r[1]) < 1e-6, "{q:?} for {r:?}");
         }
     }
 

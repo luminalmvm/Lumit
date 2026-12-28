@@ -2,6 +2,8 @@ use super::{
     effect_stack::{is_intrinsic, PLACEMENT},
     Clip, ClipData,
 };
+use crate::anim::{Animation, SideInterp};
+use crate::mask::{BezierPath, Mask, PathKeyframe};
 use crate::model::{AxisMode, EffectInstance, EffectValue, TransformGroup, TransformProp};
 use crate::time::Rational;
 use serde::{Deserialize, Serialize};
@@ -70,6 +72,62 @@ impl PicturePlacement {
         self.source = source;
         self.canvas = canvas;
     }
+    pub(crate) fn under(&self, masks: &[Mask], start: Rational) -> Option<Vec<Mask>> {
+        let mut moves = Vec::new();
+        for (field, _) in FIELDS.iter().filter(|f| f.0 != TransformProp::Opacity) {
+            match &self.transform.get(*field)?.animation {
+                Animation::Static(_) => {}
+                Animation::Keyframed(keys) => {
+                    for key in keys {
+                        moves.push(key.time.checked_add(start).ok()?);
+                    }
+                }
+                Animation::Expression(_) | Animation::Layered(_) => return None,
+            }
+        }
+        let moved = |mask: &Mask| {
+            let mut out = mask.clone();
+            out.path = self.uncarried(&mask.path, Rational::ZERO)?;
+            if !moves.is_empty() {
+                let keyed = mask.path_keys.iter().map(|k| k.time);
+                out.path_keys = steps(moves.iter().copied().chain(keyed).collect())?
+                    .into_iter()
+                    .map(|time| PathKeyframe {
+                        time,
+                        path: mask.path_at(time.to_f64()).into_owned(),
+                        interp_in: SideInterp::Linear,
+                        interp_out: SideInterp::Linear,
+                    })
+                    .collect();
+            }
+            for key in &mut out.path_keys {
+                key.path = self.uncarried(&key.path, key.time.checked_sub(start).ok()?)?;
+            }
+            Some(out)
+        };
+        masks.iter().map(moved).collect()
+    }
+    fn uncarried(&self, path: &BezierPath, at: Rational) -> Option<BezierPath> {
+        use TransformProp as P;
+        let read = |prop| Some(self.transform.get(prop)?.value_at(at.to_f64()));
+        let (sin, cos) = read(P::Rotation)?.to_radians().sin_cos();
+        let (x, y) = self.factors();
+        let scale = (read(P::ScaleX)? * x / 100., read(P::ScaleY)? * y / 100.);
+        if scale.0 == 0. || scale.1 == 0. {
+            return None;
+        }
+        let turned = |(x, y): Size| ((x * cos + y * sin) / scale.0, (y * cos - x * sin) / scale.1);
+        let anchor = (read(P::AnchorX)?, read(P::AnchorY)?);
+        let placed = (read(P::PositionX)?, read(P::PositionY)?);
+        let mut path = path.clone();
+        for v in &mut path.vertices {
+            let own = turned((v.pos.0 - placed.0, v.pos.1 - placed.1));
+            v.pos = (anchor.0 + own.0, anchor.1 + own.1);
+            v.tan_in = turned(v.tan_in);
+            v.tan_out = turned(v.tan_out);
+        }
+        Some(path)
+    }
     fn channels(&self, id: uuid::Uuid) -> Option<EffectInstance> {
         static TEMPLATE: std::sync::OnceLock<Option<EffectInstance>> = std::sync::OnceLock::new();
         let mut fx = TEMPLATE
@@ -81,7 +139,22 @@ impl PicturePlacement {
         Some(fx)
     }
 }
+fn steps(mut times: Vec<Rational>) -> Option<Vec<Rational>> {
+    times.sort_unstable();
+    times.dedup();
+    let mut out: Vec<Rational> = times.first().copied().into_iter().collect();
+    for pair in times.windows(2) {
+        let step = pair[1].checked_sub(pair[0]).ok()?;
+        for i in 1..=8 {
+            let along = step.checked_mul(Rational::new(i, 8).ok()?).ok()?;
+            out.push(pair[0].checked_add(along).ok()?);
+        }
+    }
+    Some(out)
+}
+
 const AXES: &str = "clip_transform_axes";
+const SIZED: &str = "clip_sizing";
 const FIELDS: [(TransformProp, &str); 8] = {
     use TransformProp as P;
     [
@@ -95,6 +168,12 @@ const FIELDS: [(TransformProp, &str); 8] = {
         (P::Opacity, "opacity"),
     ]
 };
+
+pub(crate) fn sized_by(effect: &EffectInstance) -> Size {
+    let kept = effect.extra.get(SIZED).cloned();
+    kept.and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or((1., 1.))
+}
 
 pub fn read_group(effect: &EffectInstance) -> TransformGroup {
     let mut group = TransformGroup::default();
@@ -191,12 +270,9 @@ impl ClipData {
     }
     pub(crate) fn sized_stack(&self) -> Vec<EffectInstance> {
         let mut stack = self.control_stack().into_owned();
-        let place = stack.first_mut().filter(|fx| is_intrinsic(fx));
-        if let (Some(p), Some(fx)) = (&self.placement, place) {
-            let (mut sized, (x, y)) = (p.transform.clone(), p.factors());
-            sized.scale_x.animation.scale_values(x);
-            sized.scale_y.animation.scale_values(y);
-            write_group(fx, &sized);
+        if let Some(fx) = stack.first_mut().filter(|fx| is_intrinsic(fx)) {
+            fx.extra
+                .insert(SIZED.to_owned(), serde_json::json!(self.sizing_factors()));
         }
         stack
     }
@@ -274,6 +350,21 @@ impl<'de> Deserialize<'de> for Clip {
 }
 
 impl ClipData {
+    pub fn resize_shown(&mut self, old: Size, next: Size, canvas: Size) {
+        if old == next {
+            return;
+        }
+        match &mut self.placement {
+            Some(p) if p.source.0 <= 0. => (p.source, p.canvas) = (old, canvas),
+            None if old == canvas => {
+                let own = PicturePlacement::new(old, canvas, Sizing::Original);
+                self.placement = Some(Box::new(own));
+            }
+            _ => {}
+        }
+        self.resize_picture(next, canvas);
+    }
+
     pub fn resize_picture(&mut self, source: Size, canvas: Size) {
         let Some(p) = &mut self.placement else { return };
         let old = p.source;
@@ -336,20 +427,7 @@ pub(crate) fn resize_source(
         {
             if let LayerKind::Sequence { clips } = &mut layer.kind {
                 for clip in clips.iter_mut().filter(|clip| clip.source == source) {
-                    if let Some(p) = &mut clip.placement {
-                        if p.source.0 <= 0. {
-                            p.source = old;
-                            p.canvas = canvas;
-                        }
-                        clip.resize_picture(next, canvas);
-                    } else if old == canvas {
-                        clip.placement = Some(Box::new(PicturePlacement::new(
-                            old,
-                            canvas,
-                            Sizing::Original,
-                        )));
-                        clip.resize_picture(next, canvas);
-                    }
+                    clip.resize_shown(old, next, canvas);
                 }
             }
         }

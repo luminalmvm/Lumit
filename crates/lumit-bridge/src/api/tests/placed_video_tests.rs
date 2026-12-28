@@ -809,3 +809,51 @@ fn a_clip_with_a_transform_of_its_own_is_steadied_as_a_layer_is() {
     };
     assert!(off(&steady, &on_canvas) < 0.25 * off(&as_shot, &steady));
 }
+
+#[test]
+fn a_frozen_frame_is_held_on_the_picture_its_clip_is() {
+    use lumit_core::model::EffectValue;
+    let Some(p) = placed().map(Placed::on_the_cut_page) else {
+        return;
+    };
+    p.clip_effect("stabilise");
+    let mut clips = p.clips();
+    for row in &mut clips[0].effects[0].params {
+        if row.id == "reference" {
+            row.value = EffectValue::Float(Property::fixed(0.25));
+        }
+    }
+    let was = clips[0].source_in.to_f64() + 0.25;
+    let id = clips[0].id;
+    p.set_clips(clips);
+    p.comp.cut_freeze(id, 12, 6, false).expect("frozen");
+    let clips = p.clips();
+    let frozen = clips.iter().find(|c| c.retime.is_some()).expect("a freeze");
+    let Some(EffectValue::Float(at)) = frozen.effects[0].param("reference") else {
+        panic!("a reference");
+    };
+    let held = frozen.source_in.to_f64() + at.value_at(0.0);
+    assert!((held - was).abs() < 1e-5, "{held} for {was}");
+}
+
+#[test]
+fn a_solid_as_big_as_the_composition_stays_centred_when_one_row_resizes_it() {
+    let Some(p) = placed() else { return };
+    let (_, solid) = p.solid();
+    let settings = p.comp.composition().expect("comp");
+    let canvas = (f64::from(settings.width), f64::from(settings.height));
+    let done = p.comp.cut_place_solid(None, &solid, 0).expect("placed");
+    assert_eq!(done, BridgeCutResult::Done);
+    let layer = p.comp.get_layers().expect("layers").remove(0);
+    let p = Placed { layer, ..p };
+    assert!(p.clips()[0].placement.is_none());
+    let mut def = solid.definition().expect("a solid");
+    assert_eq!((f64::from(def.width), f64::from(def.height)), canvas);
+    def.width /= 2;
+    p.layer.set_solid_settings(def, false).expect("its own");
+    let held = p.clips()[0].placement.clone().expect("a placement");
+    let half = (canvas.0 / 2.0, canvas.1);
+    let centred = PicturePlacement::new(half, canvas, Sizing::Original);
+    assert_eq!(held.source, half);
+    assert_eq!(held.transform, centred.transform);
+}

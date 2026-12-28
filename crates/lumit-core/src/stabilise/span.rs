@@ -5,9 +5,11 @@ use crate::anim::{remapped, Animation};
 use crate::fx::effects::stabilise::{EDGES_DEFAULT, EDGES_FILL, MATCH_NAME, RESULT_NO_MOTION};
 use crate::model::{EffectInstance, EffectValue};
 use crate::planes::sources::wearing;
-use crate::time::Rational;
+use crate::sequence::Clip;
+use crate::time::{on_grid, Rational};
 
 const PIECES_FROM: u32 = 2;
+const SAME_MOMENT: f64 = 1e-6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Reads {
@@ -76,31 +78,112 @@ pub fn runs_out(r: &Reader<'_>, lt: f64) -> bool {
 }
 
 pub(super) fn held_on(r: &Reader<'_>) -> Option<(f64, f64)> {
-    if !holds(r.inst) {
+    if choice(r.inst, "result", 0) != RESULT_NO_MOTION {
         return None;
     }
     let at = r.float("reference", 0.0, 0.0);
     let raw = r.comp.layers.iter().find(|l| l.id == r.layer.id);
     let shown = match raw.and_then(|l| wearing(l, r.inst.id)) {
-        Some(clip) => clip.source_time(clip.place_start.to_f64() + at),
+        Some(clip) => held_at(clip, at),
         None => r.layer.source_time_at(at),
     };
     Some((at, shown))
 }
 
-fn holds(inst: &EffectInstance) -> bool {
-    choice(inst, "result", 0) == RESULT_NO_MOTION
+pub(crate) fn held_at(clip: &Clip, at: f64) -> f64 {
+    let ends = clip.speed_ends();
+    let past = ends.and_then(|[first, last]| {
+        let end = if at < first.time {
+            first
+        } else {
+            Some(last).filter(|l| at > l.time)?
+        };
+        Some(on_grid(end.source + (at - end.time) * end.speed))
+    });
+    past.unwrap_or_else(|| clip.source_time(clip.place_start.to_f64() + at))
 }
 
+fn moment_of(clip: &Clip, source: f64, guess: f64) -> f64 {
+    let Some([first, last]) = clip.speed_ends() else {
+        return guess;
+    };
+    if (held_at(clip, guess) - source).abs() < SAME_MOMENT {
+        return guess;
+    }
+    let [before, after] = [first, last].map(|end| end.time + (source - end.source) / end.speed);
+    if before < first.time {
+        before
+    } else if after > last.time {
+        after
+    } else {
+        guess
+    }
+}
+
+fn reference(inst: &EffectInstance) -> Option<&Animation> {
+    match inst.param("reference")? {
+        EffectValue::Float(p) if inst.effect.match_name == MATCH_NAME => Some(&p.animation),
+        _ => None,
+    }
+}
+
+fn set_reference(inst: &mut EffectInstance, to: Animation) {
+    for row in inst.params.iter_mut().filter(|p| p.id == "reference") {
+        if let EffectValue::Float(p) = &mut row.value {
+            p.animation = to.clone();
+        }
+    }
+}
+
+const UNSET: Animation = Animation::Static(0.0);
+
 pub(crate) fn shift_reference(effects: &mut [EffectInstance], delta: Rational) {
-    let held = |e: &&mut EffectInstance| e.effect.match_name == MATCH_NAME && holds(e);
-    let rows = effects.iter_mut().filter(held).flat_map(|e| &mut e.params);
-    for row in rows.filter(|p| p.id == "reference") {
-        row.for_each_property_mut(|p| {
-            if let Some(moved) = remapped(&p.animation, 1.0, delta.to_f64()) {
-                p.animation = moved;
+    for inst in effects {
+        let at = reference(inst).filter(|at| **at != UNSET);
+        if let Some(moved) = at.and_then(|at| remapped(at, 1.0, delta.to_f64())) {
+            set_reference(inst, moved);
+        }
+    }
+}
+
+pub fn keep_held(was: &Clip, now: &mut Clip, from: Rational, speed: Rational) {
+    let (from, speed) = (from.to_f64(), speed.to_f64());
+    let moved: Vec<_> = was
+        .effects
+        .iter()
+        .map(|inst| match reference(inst)? {
+            at if *at == UNSET => None,
+            Animation::Static(at) => {
+                let guess = (at - from) / speed;
+                let kept = moment_of(now, held_at(was, *at), guess);
+                Some(Animation::Static(kept))
             }
-        });
+            keyed => remapped(keyed, 1.0 / speed, -from / speed),
+        })
+        .collect();
+    for (inst, at) in now.effects.iter_mut().zip(moved) {
+        if let Some(at) = at {
+            set_reference(inst, at);
+        }
+    }
+}
+
+pub fn rejoin_held(whole: &Clip, piece: &mut Clip) {
+    let same = |at: f64, own: f64| (held_at(whole, at) - held_at(piece, own)).abs() < SAME_MOMENT;
+    let pairs = whole.effects.iter().zip(&piece.effects);
+    let moved: Vec<_> = pairs
+        .map(|(was, inst)| match (reference(was)?, reference(inst)?) {
+            (Animation::Static(at), Animation::Static(own)) if same(*at, *own) => {
+                Some(Animation::Static(*at))
+            }
+            (_, own) if *own == UNSET => None,
+            (_, own) => remapped(own, 1.0, whole.place_duration.to_f64()),
+        })
+        .collect();
+    for (inst, at) in piece.effects.iter_mut().zip(moved) {
+        if let Some(at) = at {
+            set_reference(inst, at);
+        }
     }
 }
 
@@ -193,43 +276,134 @@ mod tests {
         Rational::new(n, 1).unwrap()
     }
 
-    #[test]
-    fn a_clip_is_held_on_the_same_picture_when_it_moves_and_when_it_is_cut() {
-        let (mut comp, mut layer) = piece_of_a_clip();
+    fn holding(at: f64) -> Clip {
         let mut inst = instantiate(MATCH_NAME).unwrap();
         set(&mut inst, "result", EffectValue::Choice(RESULT_NO_MOTION));
-        let at = EffectValue::Float(Property::fixed(1.5));
+        let at = EffectValue::Float(Property::fixed(at));
         set(&mut inst, "reference", at);
         let source = ClipSource::Footage(Uuid::nil());
         let [three, four, seven] = [3, 4, 7].map(secs_of);
         let mut clip = Clip::new(source, three, seven, secs_of(100), four);
         clip.effects = vec![inst];
+        clip
+    }
+
+    fn held(row: &[&Clip]) -> Vec<f64> {
+        let (mut comp, mut layer) = piece_of_a_clip();
+        let clips = row.iter().map(|c| (*c).clone()).collect();
+        clip_of(&mut comp, &mut layer, clips);
+        let shown = row.iter().map(|clip| {
+            let inst = &clip.effects[0];
+            let r = Reader {
+                doc: &Arc::new(Document::new()),
+                comp: &comp,
+                layer: &crate::planes::sources::played(&layer, inst.id),
+                inst,
+            };
+            held_on(&r).unwrap().1
+        });
+        shown.collect()
+    }
+
+    #[test]
+    fn a_clip_is_held_on_the_same_picture_when_it_moves_and_when_it_is_cut() {
+        let clip = holding(1.5);
         let (left, right) = clip.cut(secs_of(102)).unwrap();
         let moved = clip.slide(secs_of(-1)).unwrap();
-        for (row, held) in [
-            (vec![clip], 1),
-            (vec![moved], 1),
-            (vec![left, right.clone()], 2),
-        ] {
-            clip_of(&mut comp, &mut layer, row.clone());
-            let shown = row.iter().map(|clip| {
-                let inst = &clip.effects[0];
-                let r = Reader {
-                    doc: &Arc::new(Document::new()),
-                    comp: &comp,
-                    layer: &crate::planes::sources::played(&layer, inst.id),
-                    inst,
-                };
-                held_on(&r).unwrap().1
-            });
-            assert_eq!(shown.collect::<Vec<_>>(), vec![4.5; held]);
-        }
+        assert_eq!(held(&[&clip]), [4.5]);
+        assert_eq!(held(&[&moved]), [4.5]);
+        assert_eq!(held(&[&left, &right]), [4.5, 4.5]);
+        let (mut comp, mut layer) = piece_of_a_clip();
+        clip_of(&mut comp, &mut layer, vec![left, right.clone()]);
         let inst = &right.effects[0];
         let played = crate::planes::sources::played(&layer, inst.id);
         let Reads::Pieces((from, _)) = read_by(&comp, &played, inst) else {
             panic!("a new one reads in pieces");
         };
         assert_eq!(from, 4.5, "the picture it is held on is analysed");
+
+        let mut smooth = clip.clone();
+        let result = |inst: &mut EffectInstance, to| set(inst, "result", EffectValue::Choice(to));
+        result(&mut smooth.effects[0], 0);
+        let mut trimmed = smooth.trim_start(secs_of(101)).unwrap();
+        result(&mut trimmed.effects[0], RESULT_NO_MOTION);
+        assert_eq!(held(&[&trimmed]), [4.5], "trimmed while it was not read");
+    }
+
+    #[test]
+    fn a_reference_nobody_set_stays_on_the_first_picture_shown() {
+        let clip = holding(0.0);
+        assert_eq!(held(&[&clip]), [3.0]);
+        let (left, right) = clip.cut(secs_of(102)).unwrap();
+        assert_eq!(held(&[&left, &right]), [3.0, 5.0]);
+        let trimmed = clip.trim_start(secs_of(101)).unwrap();
+        assert_eq!(held(&[&trimmed]), [4.0]);
+        assert_eq!(held(&[&clip.extend_start(secs_of(99)).unwrap()]), [2.0]);
+        for clip in [left, right, trimmed] {
+            assert_eq!(reference(&clip.effects[0]), Some(&UNSET));
+        }
+    }
+
+    fn played_at(keys: [(i64, f64); 2], sides: [SideInterp; 2]) -> Option<Property> {
+        let [first, last] = [0, 1].map(|i| Keyframe {
+            time: secs_of(keys[i].0),
+            value: keys[i].1,
+            interp_in: sides[i],
+            interp_out: sides[i],
+        });
+        Some(Property {
+            animation: Animation::Keyframed(vec![first, last]),
+            extra: serde_json::Map::new(),
+        })
+    }
+
+    #[test]
+    fn a_clip_with_a_speed_of_its_own_is_held_on_the_same_picture() {
+        let eased = |speed| SideInterp::Bezier {
+            speed,
+            influence: 0.4,
+        };
+        let straight = [SideInterp::Linear; 2];
+        for retime in [
+            played_at([(0, 3.0), (4, 5.0)], straight),
+            played_at([(0, 7.0), (4, 3.0)], straight),
+            played_at([(0, 3.0), (4, 5.0)], [eased(0.2), eased(1.4)]),
+        ] {
+            for at in [0.5, 1.5, 3.5] {
+                let mut clip = holding(at);
+                clip.retime = retime.clone();
+                let was = held(&[&clip])[0];
+                let (left, right) = clip.cut(secs_of(102)).unwrap();
+                let late = clip.trim_start(secs_of(103)).unwrap();
+                let back = late.extend_start(secs_of(101)).unwrap();
+                let early = clip.trim_end(secs_of(101)).unwrap();
+                let on = early.extend_end(secs_of(103)).unwrap();
+                let mut still = clip.clone();
+                still.place_start = secs_of(102);
+                still.retime = played_at([(0, 4.0), (2, 4.0)], straight);
+                still.keep_held(&clip);
+                for now in [&left, &right, &late, &back, &early, &on, &still] {
+                    let now = held(&[now])[0];
+                    assert!((now - was).abs() < 1e-5, "{now} for {was}, held at {at}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_walk_over_every_frame_is_made_again_only_when_the_timing_changes() {
+        static WALKS: crate::stabilise::rows::Walks<usize> = crate::stabilise::rows::Walks::new();
+        let (_, mut layer) = piece_of_a_clip();
+        let made = std::cell::Cell::new(0);
+        let read = |layer: &Layer| {
+            WALKS.read(Uuid::nil(), layer, [0; 6], || {
+                made.set(made.get() + 1);
+                made.get()
+            })
+        };
+        assert_eq!([read(&layer), read(&layer)], [1, 1]);
+        layer.retime = Some(Property::fixed(3.0));
+        assert_eq!([read(&layer), read(&layer)], [2, 2]);
     }
 
     #[test]
@@ -244,12 +418,33 @@ mod tests {
         let mut placed = PicturePlacement::new((32.0, 18.0), (64.0, 36.0), Sizing::Fit);
         placed.transform.rotation = Property::fixed(30.0);
         placed.transform.position_x = Property::fixed(40.0);
-        clip.placement = Some(Box::new(placed));
+        clip.placement = Some(Box::new(placed.clone()));
         let id = clip.id;
-        clip_of(&mut comp, &mut layer, vec![clip]);
+        let drawn = crate::mask::Mask::rectangle(10.0, 5.0, 20.0, 12.0);
+        layer.masks.push(drawn.clone());
+        clip_of(&mut comp, &mut layer, vec![clip.clone()]);
         let played = crate::planes::sources::playing(&layer, Some(id));
         let doc = Arc::new(Document::new());
         let to_comp = layer_to_comp(&doc, &comp, &played, 101.0).unwrap();
+        let own = &played.masks[0].path.vertices;
+        for (own, drawn) in own.iter().zip(&drawn.path.vertices) {
+            let at = apply(&to_comp, [own.pos.0, own.pos.1]).unwrap();
+            let off = (at[0] - drawn.pos.0).hypot(at[1] - drawn.pos.1);
+            assert!(
+                off < 1e-6,
+                "a row's mask lands {off} from where it is drawn"
+            );
+        }
+
+        placed.transform.scale_x.animation = Animation::Expression("100".into());
+        clip.placement = Some(Box::new(placed));
+        clip_of(&mut comp, &mut layer, vec![clip]);
+        let played = crate::planes::sources::playing(&layer, Some(id));
+        let by_expression = layer_to_comp(&doc, &comp, &played, 101.0).unwrap();
+        for p in [[0.0, 0.0], [32.0, 5.0]] {
+            let [q, r] = [&to_comp, &by_expression].map(|m| apply(m, p).unwrap());
+            assert!((q[0] - r[0]).hypot(q[1] - r[1]) < 1e-6, "{r:?} for {q:?}");
+        }
         let ([a, b, c, d], [x, y]) = crate::fx::maths::transform_inverse(
             [16.0, 9.0],
             [40.0, 18.0],

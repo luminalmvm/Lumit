@@ -124,8 +124,9 @@ impl LayerReference {
                 let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
                 let canvas = (f64::from(comp.width), f64::from(comp.height));
                 let mut clips = redrawn(clips, id);
+                let size = |w, h| (f64::from(w), f64::from(h));
                 for clip in &mut clips {
-                    clip.resize_picture((f64::from(width), f64::from(height)), canvas);
+                    clip.resize_shown(size(old.width, old.height), size(width, height), canvas);
                 }
                 Op::SetSequenceClips {
                     comp: self.comp_id,
