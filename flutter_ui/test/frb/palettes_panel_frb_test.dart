@@ -1,4 +1,4 @@
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show kDoubleTapMinTime, kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/palettes_panel_frb.dart';
@@ -81,8 +81,17 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('palettes-library')));
     await settleFrb(tester);
-    await tester
-        .tap(find.byKey(ValueKey('palette-colour-${kept.single.path}-0')));
+    await tester.tap(find.text('Scene'));
+    await tester.pump(kDoubleTapMinTime);
+    await tester.tap(find.text('Scene'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).last, 'Dusk');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settleFrb(tester);
+    final dusk = (await library()).first;
+    expect(dusk.palette.name, 'Dusk');
+    expect(dusk.path, endsWith('Dusk.lumprop'));
+    await tester.tap(find.byKey(ValueKey('palette-colour-${dusk.path}-0')));
     await settleFrb(tester,
         until: () => find
             .byKey(const Key('colour-picker-palette-0'))

@@ -17,6 +17,7 @@ import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
+import 'fx_section.dart' show FxRenameField;
 import 'grade_actions.dart' show shortClock;
 import 'grade_controls.dart';
 import 'timeline_extras_frb.dart' show Segment, SegmentOption;
@@ -49,6 +50,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   final Map<String, String> _renamed = {};
   (String, int, PickedColour)? _live;
   (String, int)? _opening;
+  String? _naming;
   final GlobalKey<ColourPickerTapState> _opened = GlobalKey();
 
   @override
@@ -264,6 +266,12 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
         confirm: l10n.rename,
         label: l10n.name);
     if (!mounted || name == null || name.trim().isEmpty) return;
+    _change(palette, palette.palette.named(name.trim()));
+  }
+
+  void _named(KeptPalette palette, String name) {
+    setState(() => _naming = null);
+    if (name.trim().isEmpty || name.trim() == palette.name) return;
     _change(palette, palette.palette.named(name.trim()));
   }
 
@@ -489,10 +497,21 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
             children: [
               Row(children: [
                 Expanded(
-                  child: Text(palette.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.body.copyWith(color: t.textPrimary)),
+                  child: _naming == palette.key
+                      ? FxRenameField(
+                          initial: palette.name,
+                          width: double.infinity,
+                          onDone: (name) => _named(palette, name),
+                          onCancel: () => setState(() => _naming = null))
+                      : GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onDoubleTap: () =>
+                              setState(() => _naming = palette.key),
+                          child: Text(palette.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.body.copyWith(color: t.textPrimary)),
+                        ),
                 ),
                 Builder(
                   builder: (anchor) => GradeIconButton(
