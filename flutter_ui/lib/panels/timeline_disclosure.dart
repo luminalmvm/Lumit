@@ -66,7 +66,7 @@ Widget timelineLayerTwirl(
         key: ValueKey<String>('tl-twirl-$id'),
         behavior: HitTestBehavior.opaque,
         onTap: onToggle,
-        child: HoverMark(builder: (context, hover) {
+        child: HoverMark(snaps: true, builder: (context, hover) {
           final foreground = open
               ? theme.m.ink
               : Color.lerp(theme.textSecondary, theme.textPrimary, hover)!;

@@ -13,7 +13,7 @@ impl Inner {
                 self.hang_up();
                 if ended.is_some() || self.stop.load(Ordering::Relaxed) {
                     if !self.stop.load(Ordering::Relaxed) {
-                        self.store.unshare();
+                        crate::local::unshare(&self.store);
                     }
                     if let Some(ending) = ended {
                         self.forget();
@@ -81,7 +81,7 @@ impl Inner {
                             // it or all of what came of it.
                             let mut kept = self.kept.lock();
                             let (mut conflicts, mut refused, before) =
-                                self.store.rejoin(document, heard);
+                                self.store.rejoin(document, heard, &[]);
                             // Nothing made on a machine that can only look
                             // goes in, so there is nothing to choose between
                             // and nothing lost.
@@ -177,7 +177,7 @@ impl Inner {
                 if self.stop.load(Ordering::Relaxed) {
                     return;
                 }
-                self.store.unshare();
+                crate::local::unshare(&self.store);
                 // Not kept past here. The copy is edited on with nothing
                 // writing those edits down, so what was kept would be an
                 // older copy by the time it was opened again.
@@ -406,7 +406,7 @@ impl Inner {
         let Entry {
             last,
             peer,
-            ops,
+            mut ops,
             by,
             notes,
         } = entered;
@@ -418,12 +418,12 @@ impl Inner {
             line.behind = line.behind.max(last);
         }
         let root = self.seat.root.as_deref();
-        for (nth, mut op) in ops.into_iter().enumerate() {
-            place(&mut op, &self.store.snapshot(), root);
-            let id = head.saturating_add(1 + nth as u64);
-            let tag = RemoteTag { peer, id };
-            self.store.commit_remote(&op, None, tag).ok()?;
+        let have = self.store.snapshot();
+        for op in &mut ops {
+            place(op, &have, root);
         }
+        let id = head.saturating_add(1);
+        self.store.commit_heard(&ops, RemoteTag { peer, id }).ok()?;
         // Into the list before the head moves on, so that whoever finds the
         // head there finds the list there too.
         {

@@ -29868,7 +29868,7 @@
       }
     }
   },
-  "shareReturnForgetTitle": "{count, plural, =1{Delete your copy?} other{Delete both your copies?}}",
+  "shareReturnForgetTitle": "{count, plural, =1{Delete your copy?} =2{Delete both your copies?} other{Delete all your copies?}}",
   "@shareReturnForgetTitle": {
     "description": "Question asked when the person dismisses the row about changes of theirs that were dropped, and Lumit holds their own project from before that, once or twice over.",
     "placeholders": {

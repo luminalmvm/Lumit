@@ -127,7 +127,7 @@ impl Inner {
     pub(super) fn end(&self) {
         self.stop.store(true, Ordering::Relaxed);
         self.hang_up();
-        self.store.unshare();
+        crate::local::unshare(&self.store);
     }
 
     /// The person has left, or it is over for them: the copy is a member no
@@ -207,7 +207,9 @@ impl Inner {
             }
             *self.doubt.lock() = flight.edits.iter().map(|(id, _)| *id).collect();
         }
-        self.store.cast_adrift();
+        let lost = self.store.cast_adrift();
+        drop(line);
+        crate::kept::keep_lost(lost);
     }
 
     pub(super) fn tell_people(&self, people: Vec<Person>) {

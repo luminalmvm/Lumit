@@ -67,6 +67,24 @@ impl HeadlessRenderer {
         quality: Quality,
         present: Present,
     ) -> Result<(wgpu::Texture, u32, u32), String> {
+        self.let_go_if_starved();
+        let drawn = self.draw_display_texture(doc, comp_id, frame, quality, present);
+        if !self.let_go_if_starved() && drawn.is_ok() {
+            if let Some(parts) = self.parts.as_ref() {
+                parts.fx.drew_whole();
+            }
+        }
+        drawn
+    }
+
+    fn draw_display_texture(
+        &mut self,
+        doc: &Arc<Document>,
+        comp_id: Uuid,
+        frame: u64,
+        quality: Quality,
+        present: Present,
+    ) -> Result<(wgpu::Texture, u32, u32), String> {
         if crate::cancel::requested() {
             return Err(crate::cancel::CANCELLED.into());
         }

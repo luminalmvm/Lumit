@@ -220,10 +220,14 @@ pub(super) fn sample_layer_alone(
             .renderer
             .set_display_view(lumit_gpu::DisplayParams::NEUTRAL);
     }
+    let starved = state.renderer.frames_starved();
     let made = state
         .renderer
         .render_preview(&patched, req.comp.id, req.frame, quality, scale);
     state.renderer.set_display_view(view);
+    if state.renderer.frames_starved() != starved {
+        return None;
+    }
     let (rgba, w, h) = made.ok()?;
     state.layer_sample = Some(LayerSample {
         stamp,

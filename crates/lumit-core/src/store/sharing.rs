@@ -163,23 +163,18 @@ impl DocumentStore {
         let Some(shared) = journal.shared.as_mut() else {
             return Ok(());
         };
+        match &shared.link {
+            Link::Adrift { .. } => return Ok(()),
+            Link::Guest { .. } => {
+                drop(journal);
+                return self.commit_heard(std::slice::from_ref(op), tag);
+            }
+            Link::Host => {}
+        }
         let snapshot = self.snapshot();
         let mut doc = Document::clone(&snapshot);
-        let (applied, replaced, keys) = match &mut shared.link {
-            Link::Adrift { .. } => return Ok(()),
-            Link::Host => {
-                let (applied, replaced) = land(&mut doc, op, was)?;
-                (applied, replaced, footprint(&snapshot, &doc))
-            }
-            Link::Guest { pending } => {
-                unwind(pending, &mut doc)?;
-                let theirs = (!pending.is_empty()).then(|| doc.clone());
-                let replaced = apply(&mut doc, op)?;
-                let keys = footprint(theirs.as_ref().unwrap_or(&snapshot), &doc);
-                relay(pending, &mut doc, &snapshot);
-                (op.clone(), replaced, keys)
-            }
-        };
+        let (applied, replaced) = land(&mut doc, op, was)?;
+        let keys = footprint(&snapshot, &doc);
         let revision = self.revision() + 1;
         shared
             .touched
@@ -194,6 +189,47 @@ impl DocumentStore {
         self.bump_revision();
         drop(journal);
         self.notify(applied, false);
+        Ok(())
+    }
+
+    pub fn commit_heard(&self, ops: &[Op], first: RemoteTag) -> Result<(), OpError> {
+        let mut journal = self.journal.lock();
+        let Some(shared) = journal.shared.as_mut() else {
+            return Ok(());
+        };
+        let Link::Guest { pending } = &mut shared.link else {
+            return Ok(());
+        };
+        if ops.is_empty() {
+            return Ok(());
+        }
+        let snapshot = self.snapshot();
+        let mut doc = Document::clone(&snapshot);
+        unwind(pending, &mut doc)?;
+        let theirs = (!pending.is_empty()).then(|| doc.clone());
+        let replaced = ops.iter().map(|op| apply(&mut doc, op));
+        let replaced = replaced.collect::<Result<Vec<_>, _>>()?;
+        let keys = footprint(theirs.as_ref().unwrap_or(&snapshot), &doc);
+        relay(pending, &mut doc, &snapshot);
+        let revision = self.revision() + 1;
+        shared
+            .touched
+            .extend(keys.into_iter().map(|k| (k, revision)));
+        for (nth, (op, was)) in ops.iter().zip(&replaced).enumerate() {
+            let id = first.id.saturating_add(nth as u64);
+            (shared.tap)(Moved::Remote {
+                tag: RemoteTag { id, ..first },
+                op,
+                was,
+                as_sent: true,
+            });
+        }
+        self.current.store(Arc::new(doc));
+        self.bump_revision();
+        drop(journal);
+        for op in ops {
+            self.notify(op.clone(), false);
+        }
         Ok(())
     }
 
@@ -288,15 +324,21 @@ impl DocumentStore {
     }
 
     /// This guest has lost its host. Edits go on being made and are kept, so
-    /// [`Self::rejoin`] can bring them onto whatever the host has by then.
-    pub fn cast_adrift(&self) {
+    /// [`Self::rejoin`] can bring them onto the host's document later. Answers
+    /// the last document to have each one that no longer lands.
+    pub fn cast_adrift(&self) -> Vec<Arc<Document>> {
         let mut journal = self.journal.lock();
         let Some(shared) = journal.shared.as_mut() else {
-            return;
+            return Vec::new();
         };
         let Link::Guest { pending } = &shared.link else {
-            return;
+            return Vec::new();
         };
+        let mut lost: Vec<_> = pending
+            .iter()
+            .filter_map(|p| p.before_loss.clone())
+            .collect();
+        lost.dedup_by(|a, b| Arc::ptr_eq(a, b));
         let mut base = Document::clone(&self.snapshot());
         let _ = unwind(pending, &mut base);
         let since = pending.iter().map(|p| (p.op.clone(), p.was.clone()));
@@ -305,6 +347,7 @@ impl DocumentStore {
             sent: pending.iter().map(|p| p.id).collect(),
             base: Arc::new(base),
         };
+        lost
     }
 
     /// This guest has its host back, and `theirs` is the host's document now.
@@ -318,10 +361,14 @@ impl DocumentStore {
     /// steps were made against a document that is no longer this one.
     ///
     /// `heard` is the last of this guest's edits the host took before it was
-    /// lost, by the host's own account, or 0 for none. The answers to those
-    /// went with the connection. They are in `theirs` already, so they are
-    /// left out here and not made a second time.
-    pub fn rejoin(&self, theirs: Document, heard: u64) -> (Vec<Conflict>, Vec<Op>, Arc<Document>) {
+    /// lost, or 0 for none. They are in `theirs` already, so they are left
+    /// out here. Those in `refused` it did not take, so they are not.
+    pub fn rejoin(
+        &self,
+        theirs: Document,
+        heard: u64,
+        refused: &[u64],
+    ) -> (Vec<Conflict>, Vec<Op>, Arc<Document>) {
         let mut journal = self.journal.lock();
         let before = self.snapshot();
         let open = journal.group.is_some();
@@ -331,18 +378,26 @@ impl DocumentStore {
         let Link::Adrift { base, since, sent } = &shared.link else {
             return (Vec::new(), Vec::new(), before);
         };
-        let taken = sent.iter().take_while(|id| **id <= heard).count();
+        let taken = |at: usize| {
+            let id = sent.get(at);
+            id.is_some_and(|id| *id <= heard && !refused.contains(id))
+        };
         // What the host took of this guest's own before it was lost is this
         // guest's doing, not the host's. It goes onto the base, so that only
         // what someone else changed is held against the edits made here
         // since. Left off, the guest's next edit to the same thing would be
         // held back as if another person had been at it.
         let mut own = Document::clone(base);
-        for (op, _) in since.iter().take(taken) {
-            let _ = apply(&mut own, op);
+        let mut mine = Vec::new();
+        for (at, (op, was)) in since.iter().enumerate() {
+            if taken(at) {
+                let _ = land(&mut own, op, Some(was));
+            } else {
+                mine.push((op.clone(), was.clone()));
+            }
         }
         let changed = open.then(|| footprint(&own, &theirs));
-        let merge = plan_merge(&own, theirs, since.get(taken..).unwrap_or_default());
+        let merge = plan_merge(&own, theirs, &mine);
         let mut pending = VecDeque::with_capacity(merge.clean.len());
         for (op, was) in merge.clean {
             shared.next_id += 1;

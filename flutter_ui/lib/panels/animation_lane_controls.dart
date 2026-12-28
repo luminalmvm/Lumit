@@ -170,6 +170,7 @@ class LaneButton extends StatelessWidget {
     return LumitTooltip(
         message: lane == null ? l10n.animationAddLane : blendName(lane!.blend),
         child: HoverMark(
+            snaps: true,
             builder: (button, lit) => GestureDetector(
                 key: ValueKey('animation-menu-$path-${lane?.id ?? "add"}'),
                 behavior: HitTestBehavior.opaque,

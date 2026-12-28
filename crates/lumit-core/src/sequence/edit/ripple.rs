@@ -333,6 +333,11 @@ impl Clock<'_> {
             layer.graph_inputs = None;
         }
         transfer::visit_attributes(self, layer)?;
+        if let Some(block) = &mut layer.puppet {
+            if let Some(time) = self.0.key(block.reference_time).ok()? {
+                block.reference_time = time;
+            }
+        }
         for prop in extra_channels() {
             if let Some(p) = layer.prop_mut(prop) {
                 self.property(p)?;

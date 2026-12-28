@@ -857,3 +857,23 @@ fn points_picked_by_a_picture_follow_it_when_it_changes() {
         assert!(!after[..i].contains(&after[i]), "look {i} draws its own");
     }
 }
+
+#[test]
+fn particles_walk_again_after_the_card_ran_out() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (mut doc, comp, _) = matrix_base(64, 64, LinearColour([0.0, 0.0, 0.0, 1.0]));
+    matrix_top(&mut doc, comp, LinearColour([0.0, 0.0, 0.0, 0.0]));
+    doc.comp_mut(comp).unwrap().layers[1].effects = vec![particle_field(64, 64, 400.0, 6.0, 2e3)];
+    let doc = DocumentStore::new(doc).snapshot();
+    let mut frame = |starved: u32| {
+        crate::sim::start_again(&r.gpu);
+        lumit_gpu::test_support::starve_frames(starved);
+        r.render_rgba(&doc, comp, 20, 1.0).unwrap().0
+    };
+    let whole = frame(0);
+    assert!(whole.iter().any(|v| *v != whole[0] && *v != 255), "drawn");
+    assert_eq!(frame(1), whole);
+}
