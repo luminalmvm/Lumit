@@ -21,6 +21,7 @@ mod options;
 pub mod outputs;
 pub mod own_footage;
 pub mod preview;
+pub(crate) mod rate;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod resume;
 mod sound_only;
@@ -450,6 +451,14 @@ pub fn frame_total(comp: &lumit_core::model::Composition, spec: &ExportSpec) -> 
     frame::Span::of(comp, spec).total
 }
 
+pub(crate) fn moments<'a>(
+    comp: &'a lumit_core::model::Composition,
+    spec: &ExportSpec,
+) -> impl Iterator<Item = f64> + 'a {
+    let span = frame::Span::of(comp, spec);
+    (0..span.total).map(move |n| span.time(n, comp))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum WhenDone {
     #[default]
@@ -702,9 +711,8 @@ pub struct ExportSpec {
     /// that was typed. Meaningless — and unread — for the lossless formats.
     pub bitrate: Bitrate,
     pub rate_control: RateControl,
-    /// Output frame rate; None = the composition's own. A different
-    /// rate resamples by nearest comp frame — the honest thing without optical
-    /// flow in the export path — and the file is stamped with the chosen rate.
+    /// Output frame rate; None = the composition's own. At a different rate
+    /// each frame is drawn at its own time over the same span.
     pub fps: Option<f64>,
     /// The export range in comp frames, end exclusive; None = the work area
     /// when one is set, else the whole comp (the standing behaviour).

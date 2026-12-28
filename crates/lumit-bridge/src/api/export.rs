@@ -52,8 +52,8 @@ pub struct BridgeExportSpec {
     /// Hold the bitrate constant (CBR) rather than letting it vary up to
     /// `peak_mbps` (VBR).
     pub constant_bitrate: bool,
-    /// Output frame rate; zero means the composition's own. A different rate
-    /// resamples by nearest comp frame over the same wall-clock span.
+    /// Output frame rate; zero means the composition's own. At a different rate
+    /// each frame is drawn at its own time over the same wall-clock span.
     pub fps: f64,
     /// Export range start, in comp frames. Negative means the default — the
     /// work area when one is set, else the whole comp.

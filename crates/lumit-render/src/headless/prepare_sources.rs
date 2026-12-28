@@ -1,4 +1,5 @@
 use super::*;
+use crate::export::rate::Clock;
 use lumit_core::time::{CompTime, FrameRate};
 
 fn first_frame_at_or_after(rate: FrameRate, at: CompTime) -> Option<u64> {
@@ -9,7 +10,7 @@ fn first_frame_at_or_after(rate: FrameRate, at: CompTime) -> Option<u64> {
 
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub(super) fn reverse_span(
-    comp: &Composition,
+    (comp, clock): (&Composition, Option<Clock>),
     layer: Uuid,
     frame: u64,
     cap: usize,
@@ -19,8 +20,13 @@ pub(super) fn reverse_span(
         let LayerKind::Sequence { clips } = &layer.kind else {
             return None;
         };
-        let rate = comp.frame_rate;
-        let offset = layer.start_offset.0;
+        let (rate, offset) = match clock {
+            Some(clock) => (
+                clock.rate,
+                layer.start_offset.0.checked_sub(clock.start).ok()?,
+            ),
+            None => (comp.frame_rate, layer.start_offset.0),
+        };
         let at = |n| rate.time_of_frame(n).ok()?.0.checked_sub(offset).ok();
         let now = i64::try_from(frame).ok()?;
         let start = at(now.saturating_sub(2 * cap as i64 + 1))?;
@@ -65,8 +71,7 @@ impl HeadlessRenderer {
         let Some(comp) = doc.comp(comp_id) else {
             return Vec::new();
         };
-        let fps = comp.frame_rate.fps().max(1.0);
-        let t = frame as f64 / fps;
+        let t = Clock::moment(self.clock, comp, frame);
         crate::plan::plan_comp_frame_held(
             doc,
             comp,
@@ -89,7 +94,7 @@ impl HeadlessRenderer {
     ) -> Vec<PrefetchWant> {
         #[cfg(not(target_arch = "wasm32"))]
         let raw = doc.comp(comp_id).map_or_else(Default::default, |comp| {
-            let t = frame as f64 / comp.frame_rate.fps().max(1.0);
+            let t = Clock::moment(self.clock, comp, frame);
             self.video_layers(doc, comp, t, jobs, quality, Present::Rgba8)
         });
         #[cfg(target_arch = "wasm32")]

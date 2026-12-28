@@ -81,7 +81,7 @@ pub(super) fn walk(
         let read = graph_time::read_elsewhen(ctx, comp, &clocks, l, times, &mut between);
         clone_moments.extend(read);
     }
-    let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let comp_dt = comp.frame_seconds();
     // The times each layer is built again at: the ones this comp was handed,
     // and for a layer under an adjustment with a temporal stack, that
     // adjustment's neighbours. The builder rebuilds the layers below at the
@@ -344,7 +344,7 @@ pub(super) fn walk(
                     let interpolation = pick.unwrap_or(&clip.interpolation);
                     // Same engagement gate as a Footage layer; the
                     // clip's own retime supplies the speed.
-                    let comp_fps = comp.frame_rate.fps();
+                    let comp_fps = comp.drawn_rate().fps();
                     let flow = match (interpolation, &clip.interpolation) {
                         (Interpolation::Blend, Interpolation::Flow(p)) if pick.is_some() => {
                             Some(p.clone())
@@ -640,7 +640,7 @@ pub(super) fn walk(
                     let live = sample_times[idx] == t;
                     // On Flow between two frames, the frame before is built
                     // and the frame after is one more moment of it.
-                    let fps = comp.frame_rate.fps();
+                    let fps = comp.drawn_rate().fps();
                     let pair_at = |lt| lumit_core::precomp_flow::pair(layer, nested, lt, fps);
                     let pair = (live && ctx.filed.is_none()).then(|| pair_at(lt)).flatten();
                     if let Some((a, _, _)) = pair {
@@ -791,7 +791,7 @@ pub(super) fn walk(
                 // so there is no in-between frame to invent and the policy
                 // degrades to Nearest. `always` overrides.
                 let speed = layer.speed_at(lt);
-                let comp_fps = comp.frame_rate.fps();
+                let comp_fps = comp.drawn_rate().fps();
                 let flow = match &layer.interpolation {
                     Interpolation::Flow(p) => p
                         .engages(p.read_fps_at(lt, fps), comp_fps, speed)
@@ -840,7 +840,7 @@ pub(super) fn walk(
                     &layer.effects,
                     layer.switches.fx,
                 ) {
-                    let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                    let comp_dt = comp.frame_seconds();
                     // Asked at the layer's frame, the unit a plugin counts
                     // in, and the same number the frame key asks at.
                     lumit_core::fx::temporal::stack_temporal_window(
