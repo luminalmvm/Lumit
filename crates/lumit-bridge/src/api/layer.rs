@@ -3741,27 +3741,14 @@ impl LayerReference {
     /// puts the missing-media slate on screen instead of a black frame.
     #[frb(sync)]
     pub fn get_source_item(&self) -> Result<Option<ItemReference>, BridgeError> {
-        use lumit_core::model::LayerKind;
         let layer = self.item()?;
+        let doc = self.document()?;
         let id = match layer.kind {
-            LayerKind::Footage { item, .. } | LayerKind::Model { item, .. } => item,
-            LayerKind::Precomp { comp } => comp,
-            LayerKind::Solid { def } => def,
-            LayerKind::Text { .. }
-            | LayerKind::Shape { .. }
-            | LayerKind::Camera { .. }
-            | LayerKind::Light { .. }
-            | LayerKind::Mesh { .. }
-            | LayerKind::Sequence { .. }
-            | LayerKind::Adjustment
-            | LayerKind::Null => return Ok(None),
+            lumit_core::model::LayerKind::Model { item, .. } => Some(item),
+            _ => lumit_core::planes::sources::item(&doc, &layer),
         };
-
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = proj.store.snapshot();
-        Ok(doc
-            .item(id)
+        Ok(id
+            .and_then(|id| doc.item(id))
             .map(|item| crate::api::project_item::item_reference(self.project_id, item)))
     }
 

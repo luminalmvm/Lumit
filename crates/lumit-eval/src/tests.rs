@@ -553,6 +553,36 @@ fn a_mixed_sequence_moment_is_named_for_all_it_shows() {
     assert_eq!(key(&doc, &fading, 1.0), key(&doc, &cut, 1.0));
 }
 
+#[test]
+fn a_clip_is_named_at_the_size_its_layer_is_decoded_at() {
+    use lumit_core::sequence::{Clip, ClipSource};
+    struct Shown;
+    impl SourceStamper for Shown {
+        fn stamp(&self, item: Uuid, lt: f64, native: bool) -> Option<(String, u64)> {
+            StubStamper.stamp(item, lt, native)
+        }
+        fn stamp_layer(&self, _: Uuid, _: f64, _: bool, _: &Layer) -> Option<(String, u64)> {
+            Some(("small".to_owned(), 0))
+        }
+    }
+    let r = |n| Rational::new(n, 1).unwrap();
+    let item = ClipSource::Footage(Uuid::from_u128(1));
+    let mut row = text_layer("", 0.0, 10.0, 0.0);
+    row.kind = LayerKind::Sequence {
+        clips: vec![Clip::new(item, r(0), r(3), r(0), r(3))].into(),
+    };
+    let comp = comp_with(vec![row]);
+    let doc = Document::new();
+    let small = comp_frame_key(
+        &Arc::new(doc.clone()),
+        &comp,
+        1.0,
+        Quality::default(),
+        &Shown,
+    );
+    assert_ne!(small, Some(key(&doc, &comp, 1.0)));
+}
+
 fn wire(from: Uuid, from_port: &str, to: Uuid, to_port: &str) -> lumit_core::comp_graph::GraphEdge {
     lumit_core::comp_graph::GraphEdge {
         from,

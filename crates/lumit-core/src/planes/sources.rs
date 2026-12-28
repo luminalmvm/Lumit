@@ -3,8 +3,13 @@ use std::collections::HashSet;
 
 use uuid::Uuid;
 
-use crate::model::{EffectInstance, Layer, LayerKind};
+use crate::anim::{Animation, Keyframe, Property, SideInterp};
+use crate::model::{Document, EffectInstance, Layer, LayerKind};
+use crate::ops::Op;
+use crate::sequence::geometry::shift_mask;
+use crate::sequence::placement::layer_map;
 use crate::sequence::{Clip, ClipSource};
+use crate::time::CompTime;
 
 #[must_use]
 pub fn instance(layer: &Layer, effect: Uuid) -> Option<&EffectInstance> {
@@ -72,6 +77,142 @@ pub fn behind(layer: &Layer, effect: Uuid) -> Option<Cow<'_, Layer>> {
         .iter()
         .find(|c| c.effects.iter().any(|e| e.id == effect))?;
     Some(Cow::Owned(alone(layer, clip, footage(clip)?)))
+}
+
+#[must_use]
+pub fn item(doc: &Document, layer: &Layer) -> Option<Uuid> {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return match layer.kind {
+            LayerKind::Footage { item: id }
+            | LayerKind::Solid { def: id }
+            | LayerKind::Precomp { comp: id } => Some(id),
+            _ => None,
+        };
+    };
+    let source = clips.first()?.source;
+    let same = clips
+        .iter()
+        .all(|c| c.source == source && c.angle.is_none());
+    let shown = doc.item(source.id())?;
+    (same && !shown.is_private_artwork()).then(|| shown.id())
+}
+
+#[must_use]
+pub fn file(layer: &Layer) -> Option<Uuid> {
+    if let LayerKind::Footage { item } = layer.kind {
+        return Some(item);
+    }
+    unplaced(clips(layer))
+}
+
+fn unplaced(run: &[Clip]) -> Option<Uuid> {
+    let item = footage(run.first()?)?;
+    let plain = |c: &Clip| footage(c) == Some(item) && c.placement.is_none();
+    run.iter().all(plain).then_some(item)
+}
+
+#[must_use]
+pub fn played(layer: &Layer, effect: Uuid) -> Cow<'_, Layer> {
+    as_file(layer, effect).map_or(Cow::Borrowed(layer), Cow::Owned)
+}
+
+fn as_file(layer: &Layer, effect: Uuid) -> Option<Layer> {
+    let worn = wearing(layer, effect);
+    let run = worn.map_or(clips(layer), |i| &clips(layer)[i..=i]);
+    let (clip, last) = (run.first()?, run.last()?);
+    let mut out = Layer {
+        kind: LayerKind::Footage {
+            item: unplaced(run)?,
+        },
+        interpolation: clip.interpolation.clone(),
+        retime: timing(run)?,
+        ..layer.clone()
+    };
+    let start = layer.start_offset.0;
+    let from = start.checked_add(clip.place_start).ok()?;
+    let to = start.checked_add(last.place_end()).ok()?;
+    out.in_point = CompTime(from.max(layer.in_point.0));
+    out.out_point = CompTime(to.min(layer.out_point.0));
+    if worn.is_some() {
+        out.effects.clone_from(&clip.effects);
+        crate::preset::shift_keys(&mut out.effects, clip.place_start);
+    }
+    if let [clip] = run {
+        let by = clip.source_in.checked_sub(clip.place_start).ok()?;
+        for mask in &mut out.masks {
+            shift_mask(mask, by)?;
+        }
+        for mask in &clip.masks {
+            let mut mask = mask.clone();
+            shift_mask(&mut mask, clip.source_in)?;
+            out.masks.push(mask);
+        }
+    }
+    Some(out)
+}
+
+fn timing(run: &[Clip]) -> Option<Option<Property>> {
+    if let [clip] = run {
+        if let Some(map) = &clip.retime {
+            return Some(Some(layer_map(map.clone(), clip.place_start).ok()?));
+        }
+        if clip.source_in == clip.place_start {
+            return Some(None);
+        }
+    }
+    if run.iter().any(|c| c.retime.is_some()) {
+        return None;
+    }
+    let mut keys = Vec::with_capacity(2 * run.len());
+    for (i, clip) in run.iter().enumerate() {
+        let end = clip.place_end();
+        let end = run.get(i + 1).map_or(end, |next| end.min(next.place_start));
+        keys.extend([clip.place_start, end].map(|time| Keyframe {
+            time,
+            value: clip.source_time(time.to_f64()),
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        }));
+    }
+    Some(Some(Property {
+        animation: Animation::Keyframed(keys),
+        extra: Default::default(),
+    }))
+}
+
+pub fn stack_mut(layer: &mut Layer, effect: Uuid) -> &mut Vec<EffectInstance> {
+    let worn = wearing(layer, effect);
+    match (&mut layer.kind, worn) {
+        (LayerKind::Sequence { clips }, Some(i)) => &mut clips[i].effects,
+        _ => &mut layer.effects,
+    }
+}
+
+pub fn rewrite(
+    comp: Uuid,
+    layer: &Layer,
+    effect: Uuid,
+    edit: impl FnOnce(&mut Vec<EffectInstance>),
+) -> Op {
+    let mut next = layer.clone();
+    edit(stack_mut(&mut next, effect));
+    match (wearing(layer, effect), next.kind) {
+        (Some(_), LayerKind::Sequence { clips }) => Op::SetSequenceClips {
+            comp,
+            layer: layer.id,
+            clips: clips.to_vec(),
+        },
+        _ => Op::SetLayerEffects {
+            comp,
+            layer: layer.id,
+            effects: next.effects,
+        },
+    }
+}
+
+fn wearing(layer: &Layer, effect: Uuid) -> Option<usize> {
+    let worn = |c: &Clip| c.effects.iter().any(|e| e.id == effect);
+    clips(layer).iter().position(worn)
 }
 
 pub(super) fn shown_between(

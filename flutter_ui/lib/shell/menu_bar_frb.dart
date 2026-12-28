@@ -1974,10 +1974,10 @@ List<MenuSection> lumitMenus(
             // The selected layer's Retime. In the menu as well as on the keyboard
             // (a command whose only route is a chord has no route the day
             // something intercepts the chord). The command names what it will do,
-            // so a layer that already has one offers to take it away. Greyed out
-            // on a Sequence layer: its clips carry the retiming and are ramped in
-            // the sequence view, so there is nothing here for the command to
-            // switch on. Said with a disabled row rather than an error after the
+            // so a layer that already has one offers to take it away. The clips of
+            // a Sequence layer carry its retiming, so it works on the picked ones,
+            // or on a row's only clip, and is greyed out with neither. Said with a
+            // disabled row rather than an error after the
             // click. One submenu, as on a layer's right-click, so the menu fits
             // a 720 window.
             MenuEntry.submenu(l10n.retime, [

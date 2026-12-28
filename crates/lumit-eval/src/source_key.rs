@@ -350,7 +350,7 @@ pub(super) fn feed_source(
                             stamper,
                         );
                         let native = wants_flow(layer, seq_interp);
-                        let (identity, frame) = stamper.stamp(item, st, native)?;
+                        let (identity, frame) = stamper.stamp_layer(item, st, native, layer)?;
                         h.update(b"seq-footage/");
                         h.update(identity.as_bytes());
                         h.update(&frame.to_le_bytes());

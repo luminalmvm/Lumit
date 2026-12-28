@@ -3,8 +3,11 @@
 use flutter_rust_bridge::frb;
 use lumit_core::anim::remapped;
 use lumit_core::edits::layers::Selection;
-use lumit_core::model::{Composition, Document, LayerKind, ProjectItem, TransformProp};
+use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem, TransformProp};
 use lumit_core::ops::{Op, OpError};
+use lumit_core::planes::sources;
+use lumit_core::sequence::{Clip, ClipSource};
+use lumit_core::time::Rational;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -33,7 +36,7 @@ impl<'a> Targets<'a> {
             || selected
                 .rows
                 .iter()
-                .any(|(_, l)| source_of(&l.kind).is_none())
+                .any(|(_, l)| sources::item(doc, l).is_none())
         {
             return Err(BridgeError::NotConvertible);
         }
@@ -98,7 +101,7 @@ impl ProjectReference {
             else {
                 return Ok(Vec::new());
             };
-            if it.switches.locked || source_of(&it.kind).is_none() {
+            if it.switches.locked || sources::item(&doc, it).is_none() {
                 return Ok(Vec::new());
             }
             into.push((layer.comp_id, it));
@@ -107,7 +110,7 @@ impl ProjectReference {
             pictures: into.iter().any(|(_, l)| !l.audio_only),
             sounds: into.iter().any(|(_, l)| l.audio_only),
             comps: into.iter().map(|(comp, _)| *comp).collect(),
-            current: into.first().and_then(|(_, l)| source_of(&l.kind)),
+            current: into.first().and_then(|(_, l)| sources::item(&doc, l)),
             project: self.id,
             state: &state,
             doc: &doc,
@@ -266,7 +269,7 @@ pub(super) fn replacement(
     let targets = Targets::new(doc, file.as_deref(), selected)?;
     let kind = targets.source(source)?;
     let comp = selected.composition;
-    let new_size = size_of(file.as_deref(), doc, comp, &kind);
+    let new_size = size_of(file.as_deref(), comp, source);
     let streams = match source {
         ProjectItem::Footage(f) => {
             crate::editorial_placement::sources::Source::footage(file.as_deref(), f)
@@ -277,54 +280,77 @@ pub(super) fn replacement(
     };
     let mut ops = Vec::new();
     for &(_, layer) in &selected.rows {
-        let was = source_of(&layer.kind);
-        if was == Some(source.id()) {
+        let was = sources::item(doc, layer).and_then(|id| doc.item(id));
+        if was.map(ProjectItem::id) == Some(source.id()) {
             continue;
         }
-        ops.push(Op::SetLayerKind {
-            comp: comp.id,
-            layer: layer.id,
-            kind: Box::new(kind.clone()),
-        });
         let inputs = match kind {
             LayerKind::Precomp { comp } => crate::edits::graph_inputs_for(doc, comp),
             _ => None,
         };
-        let graph = lumit_core::comp_graph::NODE_GRAPH;
-        let had = (layer.graph_inputs.as_ref()).is_some_and(|i| i.effect.match_name == graph);
-        if had || inputs.is_some() {
-            ops.push(Op::SetLayerGraphInputs {
+        let old_size = was.and_then(|item| size_of(file.as_deref(), comp, item));
+        if let LayerKind::Sequence { clips } = &layer.kind {
+            let canvas = (f64::from(comp.width), f64::from(comp.height));
+            let swap = |clip| {
+                let mut next = swapped(clip, &kind, streams)?;
+                next.inputs.clone_from(&inputs);
+                if clip.placement.is_some() {
+                    next.resize_picture(new_size.unwrap_or(canvas), canvas);
+                }
+                Some(next)
+            };
+            let clips: Option<Vec<Clip>> = clips.iter().map(swap).collect();
+            ops.push(Op::SetSequenceClips {
                 comp: comp.id,
                 layer: layer.id,
-                inputs: inputs.map(Box::new),
+                clips: clips.ok_or(BridgeError::NotConvertible)?,
             });
-        }
-        if let LayerKind::Footage { .. } = kind {
-            let streams = crate::streams::kept(&layer.audio_streams, streams);
-            if streams != layer.audio_streams {
-                ops.push(Op::SetLayerAudioStreams {
+        } else {
+            ops.push(Op::SetLayerKind {
+                comp: comp.id,
+                layer: layer.id,
+                kind: Box::new(kind.clone()),
+            });
+            let graph = lumit_core::comp_graph::NODE_GRAPH;
+            let had = (layer.graph_inputs.as_ref()).is_some_and(|i| i.effect.match_name == graph);
+            if had || inputs.is_some() {
+                ops.push(Op::SetLayerGraphInputs {
                     comp: comp.id,
                     layer: layer.id,
-                    streams,
+                    inputs: inputs.map(Box::new),
+                });
+            }
+            if let LayerKind::Footage { .. } = kind {
+                let streams = crate::streams::kept(&layer.audio_streams, streams);
+                if streams != layer.audio_streams {
+                    ops.push(Op::SetLayerAudioStreams {
+                        comp: comp.id,
+                        layer: layer.id,
+                        streams,
+                    });
+                }
+            }
+            if targets.sound
+                && !layer.audio_only
+                && layer.switches.audible
+                && !matches!(kind, LayerKind::Solid { .. })
+            {
+                ops.push(Op::SetLayerAudible {
+                    comp: comp.id,
+                    layer: layer.id,
+                    audible: false,
                 });
             }
         }
-        if !layer.audio_only && layer.switches.audible && !matches!(kind, LayerKind::Solid { .. }) {
-            ops.push(Op::SetLayerAudible {
-                comp: comp.id,
-                layer: layer.id,
-                audible: false,
-            });
-        }
-        if was.and_then(|id| doc.item(id)).map(|i| i.name()) == Some(layer.name.as_str()) {
+        if was.map(ProjectItem::name) == Some(layer.name.as_str()) {
             ops.push(Op::RenameLayer {
                 comp: comp.id,
                 layer: layer.id,
                 name: source.name().to_owned(),
             });
         }
-        let sizes = (size_of(file.as_deref(), doc, comp, &layer.kind), new_size);
-        if let (Some((from_w, from_h)), Some((to_w, to_h))) = sizes {
+        let sizes = (old_size, new_size);
+        if let ((Some((from_w, from_h)), Some((to_w, to_h))), false) = (sizes, placed(layer)) {
             let tr = &layer.transform;
             let still = |p: &lumit_core::anim::Property, k: f64| match p.animation {
                 lumit_core::anim::Animation::Static(v) => v * (1.0 - k),
@@ -370,40 +396,41 @@ pub(super) fn replacement(
     Ok(ops)
 }
 
-/// The project item a layer of this kind shows.
-fn source_of(kind: &LayerKind) -> Option<Uuid> {
-    match kind {
-        LayerKind::Footage { item } => Some(*item),
-        LayerKind::Solid { def } => Some(*def),
-        LayerKind::Precomp { comp } => Some(*comp),
-        _ => None,
-    }
+fn placed(layer: &Layer) -> bool {
+    matches!(&layer.kind, LayerKind::Sequence { clips } if clips.iter().any(|c| c.placement.is_some()))
 }
 
-/// How big a picture this kind of layer has, in its own pixels.
-fn size_of(
-    file: Option<&Path>,
-    doc: &Document,
-    comp: &Composition,
-    kind: &LayerKind,
-) -> Option<(f64, f64)> {
-    let (w, h) = match kind {
-        LayerKind::Footage { item } => {
-            let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(*item) else {
-                return None;
-            };
+fn swapped(clip: &Clip, kind: &LayerKind, streams: usize) -> Option<Clip> {
+    let source = match kind {
+        LayerKind::Footage { item } => ClipSource::Footage(*item),
+        LayerKind::Precomp { comp } => ClipSource::Comp(*comp),
+        LayerKind::Solid { def } => ClipSource::Solid(*def),
+        _ => return None,
+    };
+    let mut next = clip.replace_source(source, Rational::ZERO)?;
+    match source {
+        ClipSource::Footage(_) => {
+            next.audio_streams = crate::streams::kept(&clip.audio_streams, streams);
+        }
+        ClipSource::Solid(_) if clip.retime.is_some() => {
+            next.retime = None;
+            next.source_out = clip.source_in.checked_add(clip.place_duration).ok()?;
+        }
+        _ => {}
+    }
+    Some(next)
+}
+
+/// How big a picture this item has, in its own pixels.
+fn size_of(file: Option<&Path>, comp: &Composition, item: &ProjectItem) -> Option<(f64, f64)> {
+    let (w, h) = match item {
+        ProjectItem::Footage(f) => {
             let (_, w, h) =
                 crate::editorial_placement::sources::Source::footage(file, f).span_and_size(comp);
             (w, h)
         }
-        LayerKind::Solid { def } => {
-            let s = doc.solid(*def)?;
-            (f64::from(s.width), f64::from(s.height))
-        }
-        LayerKind::Precomp { comp } => {
-            let c = doc.comp(*comp)?;
-            (f64::from(c.width), f64::from(c.height))
-        }
+        ProjectItem::Solid(s) => (f64::from(s.width), f64::from(s.height)),
+        ProjectItem::Composition(c) => (f64::from(c.width), f64::from(c.height)),
         _ => return None,
     };
     (w > 0.0 && h > 0.0).then_some((w, h))

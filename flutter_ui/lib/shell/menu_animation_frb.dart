@@ -20,6 +20,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart' show BridgeLayerEntry;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 
 import '../l10n/strings.dart';
@@ -592,11 +593,10 @@ MenuEntry trackCameraRow(LumitState app, LumitUiState ui) => MenuEntry(
         app,
         ui,
         (entry) {
-          if (!entry.info.effects.any((fx) => fx.name == _cameraTrack)) {
+          if (_worn(entry.info, _cameraTrack).isEmpty) {
             entry.layer.addEffect(name: _cameraTrack);
           }
-          for (final fx in entry.layer.getInfo().effects) {
-            if (fx.name != _cameraTrack) continue;
+          for (final fx in _worn(entry.layer.getInfo(), _cameraTrack)) {
             try {
               fireEffectAction(
                   layer: entry.layer, effect: fx.id, param: 'analyse');
@@ -606,11 +606,15 @@ MenuEntry trackCameraRow(LumitState app, LumitUiState ui) => MenuEntry(
             return;
           }
         },
-        when: (entry) =>
-            entry.info.kind == BridgeLayerKind.footage ||
-            entry.info.kind == BridgeLayerKind.precomp,
+        when: (entry) => _filmed(entry.info),
       ),
     );
+
+bool _filmed(BridgeLayerInfo info) => switch (info.kind) {
+      BridgeLayerKind.footage || BridgeLayerKind.precomp => true,
+      BridgeLayerKind.sequence => info.source is ItemReference_Footage,
+      _ => false,
+    };
 
 const String _cameraTrack = 'camera_track';
 
@@ -623,14 +627,19 @@ MenuEntry stabiliseRow(LumitState app, LumitUiState ui) => MenuEntry(
         ui,
         (entry) => entry.layer.addEffect(name: _stabilise),
         when: (entry) =>
-            (entry.info.kind == BridgeLayerKind.footage ||
-                entry.info.kind == BridgeLayerKind.precomp) &&
-            !entry.info.effects.any((fx) => fx.name == _stabilise),
+            _filmed(entry.info) &&
+            _worn(entry.info, _stabilise).isEmpty,
       ),
       action: 'layer.stabilise',
     );
 
 const String _stabilise = 'stabilise';
+
+Iterable<BridgeEffectInstanceInfo> _worn(BridgeLayerInfo info, String effect) =>
+    [
+      ...info.effects,
+      for (final clip in info.clips) ...clip.effects,
+    ].where((fx) => fx.name == effect);
 
 /// The file the save row writes, which a test names, and the open row's file
 /// dialogue, which a test replaces: no plugin channel opens a real dialogue in

@@ -194,8 +194,9 @@ panel onto a layer's row or bar does the same. Dropped on a selected layer, it r
 source of every selected layer that can take one. For a composition, use **Replace
 source** in the menu. `Alt`+dragging a composition [unpacks its layers](/use/cutting/#clips-as-compositions).
 
-Footage, solid and precomp layers take each other's sources. The transform, keys, masks, effects
-and markers stay, and the anchor point keeps its place on the picture. A name that was the
+Footage, solid and precomp layers take each other's sources. So does a Sequence layer whose
+clips all play the same item, and every clip then plays the new one. The transform, keys,
+masks, effects and markers stay, and the anchor point keeps its place on the picture. A name that was the
 old source's follows the new one. A layer that becomes a solid loses its Retime, and a notice
 says so.
 
@@ -250,12 +251,12 @@ apply to the layer is left out.
 | **Effect ▸** | The Effect menu, onto the layer. |
 | **Layer styles ▸** | Adds a [layer style](/use/layer-styles/). |
 | **Audio ▸** | **Mute**. **Detach audio** moves the layer's sound onto an Audio layer directly below it and mutes the layer. **Keep pitch** holds the pitch of retimed sound. **Detect beats**. On a file with several [audio streams](/use/audio/#audio-streams): which streams the layer plays, **Split audio streams** and **Merge audio streams**. **Create captions…** makes a [caption layer](/use/captions/#make-captions) from what the layer says. |
-| **Retime ▸** | **Enable Retime** or **Disable Retime**, **Stretch…**, **Freeze frame** and **Reverse**. See [Retime](/use/retime/). Not on Sequence layers. |
+| **Retime ▸** | **Enable Retime** or **Disable Retime**, **Stretch…**, **Freeze frame** and **Reverse**. See [Retime](/use/retime/). On a Sequence layer, only while it holds one clip, which the rows work on. |
 | **Markers ▸** | **Add at playhead** and **Delete all markers**. |
 | **Animate text ▸** | On a text layer. See [Text](/use/text/#animators). |
 | **Replace source ▸** | See [Replace a layer's source](#replace-a-layers-source). |
 | **Create ▸** | Shapes or points from a text layer, shapes from a vector file, one layer per shape. On the layers that have something to make. |
-| **Add to controls ▸** | **Words** on a text layer, **Footage** on a Footage or Precomp layer, and **Visibility**, each ticked while it is a control. See [Graphics templates](/use/graphics-templates/). |
+| **Add to controls ▸** | **Words** on a text layer, **Footage** on a Footage or Precomp layer or on a Sequence layer whose clips all play the same item, and **Visibility**, each ticked while it is a control. See [Graphics templates](/use/graphics-templates/). |
 | **Copy sequence shape**, **Paste sequence shape** | On Sequence layers. See [Sequence layers](/use/sequence-layers/). |
 | **Cut**, **Copy**, **Paste**, **Duplicate**, **Split layer** | The Edit menu's commands. |
 | **Trim to work area** | Pulls the layers' ends in to the work area. Greyed while no work area is set. |
@@ -593,7 +594,7 @@ or a light but never stretches or mirrors it. See
 | **Transform ▸** | **Reset**, the flips, the centring, fitting and Orient rows, **Curved motion path**, and the [axis rows](/use/transform/#the-layer-menu). |
 | **Replace source ▸** | [Points the layers at another item](#replace-a-layers-source). |
 | **Audio ▸** | **Detach audio** puts the layer's sound on a layer of its own directly below and mutes this one. **Split audio streams** and **Merge audio streams** are on [Audio](/use/audio/#audio-streams). **Normalise** brings every selected layer to **Normalise to** in [Settings](/use/settings/#audio). **Create captions…** makes a [caption layer](/use/captions/#make-captions) from what the layer says. Detaching a layer that makes no sound is **refused**, and a notice says so. |
-| **Retime ▸** | **Enable Retime** or **Disable Retime** (`Ctrl+Alt+T`), **Reverse**, **Freeze frame** (`Ctrl+Shift+R`) and **Ramp…** (`Ctrl+Alt+R`). See [Retime](/use/retime/). The first is greyed on a Sequence layer. |
+| **Retime ▸** | **Enable Retime** or **Disable Retime** (`Ctrl+Alt+T`), **Reverse**, **Freeze frame** (`Ctrl+Shift+R`) and **Ramp…** (`Ctrl+Alt+R`). See [Retime](/use/retime/). On a Sequence layer holding one clip they work on that clip. |
 | **Flow** | The [Flow](/use/retime/#frames-in-between) switch of a Footage or Precomp layer. |
 | **3D layer** | The [3D switch](/use/camera/#3d-layers). |
 | **Lock**, **Unlock all layers** | The [lock switch](#switches). |

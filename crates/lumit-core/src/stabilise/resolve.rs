@@ -23,6 +23,8 @@ use crate::fx::effects::stabilise::{
     MODE_REVERSE,
 };
 use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
+use crate::planes::sources::played;
+use crate::sequence::{shown_at, Shown as Clips};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resolved {
@@ -102,7 +104,6 @@ fn fill_at(r: &Reader<'_>, lt: f64, p: &Planned, shown: Shown) -> Vec<(i32, usiz
 fn reverse(r: &Reader<'_>, lt: f64) -> Option<Resolved> {
     let (doc, comp, layer) = (r.doc, r.comp, r.layer);
     let (target, via) = reversed(doc, comp, layer, r.inst)?;
-    let fx = forward(target)?;
     // The moment the reversed layer shows when this one is at `lt`: out to
     // this comp's clock, then, through a Precomp, down into the nested comp's.
     let t_comp = lt + layer.start_offset.0.to_f64();
@@ -117,11 +118,12 @@ fn reverse(r: &Reader<'_>, lt: f64) -> Option<Resolved> {
         None => (comp, t_comp),
     };
     let lt_target = crate::time::layer_time(t_inner, target.start_offset.0);
+    let target = &*played(target, forward_at(target, lt_target)?.id);
     let stabilised = Reader {
         doc,
         comp: inner,
         layer: target,
-        inst: fx,
+        inst: forward(target)?,
     };
     let (fm, _, p) = frame_at(&stabilised, lt_target)?;
     let back = invert(&stabilised.drawn(lt_target, &fm, p.size()))?;
@@ -208,7 +210,31 @@ pub fn takes_out(e: &EffectInstance) -> bool {
 /// that analyses.
 #[must_use]
 pub fn forward(layer: &Layer) -> Option<&EffectInstance> {
-    layer.effects.iter().find(|e| takes_out(e))
+    forwards(layer).next()
+}
+
+pub fn forwards(layer: &Layer) -> impl Iterator<Item = &EffectInstance> {
+    let clips = match &layer.kind {
+        LayerKind::Sequence { clips } => clips.as_slice(),
+        _ => &[],
+    };
+    let stacks = clips.iter().map(|c| c.effects.as_slice());
+    std::iter::once(layer.effects.as_slice())
+        .chain(stacks)
+        .filter_map(|stack| stack.iter().find(|e| takes_out(e)))
+}
+
+fn forward_at(layer: &Layer, lt: f64) -> Option<&EffectInstance> {
+    let own = layer.effects.iter().find(|e| takes_out(e));
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return own;
+    };
+    own.or_else(|| match shown_at(clips, lt) {
+        Clips::One { clip, .. } | Clips::Two { incoming: clip, .. } => {
+            clip.effects.iter().find(|e| takes_out(e))
+        }
+        Clips::Nothing => None,
+    })
 }
 
 /// What a frame `inst` draws on `layer` of `comp` at layer time `lt` reads
@@ -225,6 +251,8 @@ pub fn stamp(
     inst: &EffectInstance,
     lt: f64,
 ) -> Option<[u8; 32]> {
+    let raw = comp.layers.iter().find(|l| l.id == layer.id);
+    let layer = &*played(raw.unwrap_or(layer), inst.id);
     let reader = Reader {
         doc,
         comp,
@@ -234,7 +262,9 @@ pub fn stamp(
     let backwards = choice(inst, "mode", 0) == MODE_REVERSE;
     let (target, fx) = if backwards {
         let (target, _) = reversed(doc, comp, layer, inst)?;
-        (target, forward(target)?)
+        let filed = |e: &&EffectInstance| super::analysis::filed(e.id).is_some();
+        let fx = forwards(target).find(filed)?;
+        (target, fx)
     } else {
         (layer, inst)
     };
@@ -243,7 +273,7 @@ pub fn stamp(
     } else {
         super::span::filed_for(&reader)?
     };
-    if Some(filed.source) != source_of(target) {
+    if Some(filed.source) != source_of(&played(target, fx.id)) {
         return None;
     }
     let mut h = blake3::Hasher::new();

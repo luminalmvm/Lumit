@@ -28,6 +28,7 @@ use crate::expression::ExpressionContext;
 use crate::fx::effects::stabilise::planned;
 use crate::model::{Document, TransformProp};
 use crate::ops::Op;
+use crate::planes::sources::{played, rewrite};
 use crate::time::Rational;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -158,7 +159,8 @@ fn kept_with(own: &Property, mut baked: Vec<Keyframe>) -> Vec<Keyframe> {
 #[must_use]
 pub fn bake(doc: &Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -> Option<(Op, u32)> {
     let c = doc.comp(comp)?;
-    let l = c.layers.iter().find(|l| l.id == layer)?;
+    let raw = c.layers.iter().find(|l| l.id == layer)?;
+    let l = &*played(raw, effect);
     let inst = l
         .effects
         .iter()
@@ -256,22 +258,11 @@ pub fn bake(doc: &Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -> Optio
         .collect();
     // Switched off, not removed: switching it back on and taking the keys
     // away is the effect as it was.
-    let effects = l
-        .effects
-        .iter()
-        .map(|e| {
-            let mut e = e.clone();
-            if e.id == effect {
-                e.enabled = false;
-            }
-            e
-        })
-        .collect();
-    ops.push(Op::SetLayerEffects {
-        comp,
-        layer,
-        effects,
-    });
+    ops.push(rewrite(comp, raw, effect, |effects| {
+        for e in effects.iter_mut().filter(|e| e.id == effect) {
+            e.enabled = false;
+        }
+    }));
     Some((Op::Batch { ops }, count))
 }
 

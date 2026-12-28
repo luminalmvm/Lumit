@@ -242,7 +242,7 @@ pub(super) fn shift_stroke(stroke: &mut crate::paint::PaintStroke, delta: Ration
     crate::preset::shift_property(&mut stroke.end, delta)
 }
 
-pub(super) fn shift_mask(mask: &mut crate::mask::Mask, delta: Rational) -> Option<()> {
+pub(crate) fn shift_mask(mask: &mut crate::mask::Mask, delta: Rational) -> Option<()> {
     for key in &mut mask.path_keys {
         key.time = key.time.checked_add(delta).ok()?;
     }
