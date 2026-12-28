@@ -254,7 +254,7 @@ pub fn times(
         Follow::Moments => {
             let markers = crate::fx::markers::MarkerContext::for_layer(comp, layer);
             crate::fx::moments::stack_own_moments(
-                layer.id,
+                layer,
                 &tail(layer, at, follow).effects,
                 true,
                 lt,

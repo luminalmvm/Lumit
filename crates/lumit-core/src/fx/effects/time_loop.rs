@@ -249,6 +249,7 @@ impl EffectDef for TimeLoopDef {
         Some(crate::fx::moments::OwnMoments {
             a: m.now,
             b: m.next.map(|n| (n, m.next_share)),
+            more: Vec::new(),
         })
     }
 

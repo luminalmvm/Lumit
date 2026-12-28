@@ -1,5 +1,5 @@
-//! Effects that show their own input at another moment: Timewarp, and Jolt's
-//! time jolts.
+//! Effects that show their own input at another moment: Timewarp, Jolt's
+//! time jolts and Film strip.
 //!
 //! The input is the layer as the effects above this one leave it, or on an
 //! adjustment layer the composite below. The render builds it again at the
@@ -8,17 +8,19 @@
 //! moments and the frame key reads them, all from [`stack_own_moments`], so the
 //! three can never disagree about which moments they are.
 
+use crate::fx::effects::film_strip;
 use crate::fx::registry::EffectDef;
 use crate::group::retime::{GroupClocks, Moment};
-use crate::model::{EffectInstance, EffectNamespace};
+use crate::model::{EffectInstance, EffectNamespace, Layer};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct OwnMoments {
     /// The first moment, layer time in seconds.
     pub a: f64,
     /// A second moment and how far towards it the picture sits, 0 to 1. For an
     /// effect that mixes or interpolates between two frames.
     pub b: Option<(f64, f32)>,
+    pub more: Vec<f64>,
 }
 
 impl OwnMoments {
@@ -26,6 +28,7 @@ impl OwnMoments {
     pub fn times(&self) -> Vec<f64> {
         std::iter::once(self.a)
             .chain(self.b.map(|(b, _)| b))
+            .chain(self.more.iter().copied())
             .collect()
     }
 }
@@ -38,7 +41,7 @@ impl OwnMoments {
 /// second one shows its input at the frame's own time.
 #[must_use]
 pub fn stack_own_moments(
-    owner: uuid::Uuid,
+    layer: &Layer,
     effects: &[EffectInstance],
     fx_on: bool,
     lt: f64,
@@ -52,7 +55,8 @@ pub fn stack_own_moments(
             return None;
         }
         let def = crate::fx::builtins::def(&e.effect.match_name)?;
-        def.wants_own_moments(e, owner).then_some((i, e, def))
+        let strip = film_strip::live(e) && film_strip::rebuilds(layer, effects, i);
+        (strip || def.wants_own_moments(e, layer.id)).then_some((i, e, def))
     })?;
     def.own_moments(e, lt, markers).map(|m| (i, m))
 }
@@ -87,7 +91,7 @@ pub fn own_moments_at(
     let layer = &*crate::grade::groups::seen_at(doc, layer, lt);
     let markers = crate::fx::markers::MarkerContext::for_layer(comp, layer);
     let _on = crate::expression::OnLayer::of(layer, lt);
-    stack_own_moments(layer.id, &layer.effects, layer.switches.fx, lt, &markers).map_or_else(
+    stack_own_moments(layer, &layer.effects, layer.switches.fx, lt, &markers).map_or_else(
         Vec::new,
         |(_, m)| {
             let on_clock = |at: f64| Moment {

@@ -565,7 +565,8 @@ pub(super) fn walk(
                     )
                 {
                     let strip = |job: &CompJob| {
-                        cells::of(layer, (lt, comp_dt), job.target_width, job.natural_w)
+                        let natural = (job.natural_w, job.natural_h);
+                        cells::of(layer, (lt, comp_dt), job.target_width, natural)
                     };
                     job.cells = strip(&job);
                     for o in cells::window(layer, lt, comp_dt) {
@@ -843,7 +844,7 @@ pub(super) fn walk(
                 // unless the stack actually reads other frames, so a plain
                 // footage layer decodes exactly one frame.
                 let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
-                let cells = cells::of(layer, (lt, comp_dt), target_width, nat_w);
+                let cells = cells::of(layer, (lt, comp_dt), target_width, (nat_w, nat_h));
                 let temporal = cells::window(layer, lt, comp_dt)
                     .into_iter()
                     .map(|o| {

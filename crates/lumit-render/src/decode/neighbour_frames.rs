@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use lumit_core::fx::effects::film_strip::whole;
+use lumit_core::fx::effects::film_strip::reel::whole;
 
 use super::{decode, CachedFrame, CompJob, FrameCacheKey, OpenDecoders, Request};
 

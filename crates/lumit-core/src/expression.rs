@@ -186,6 +186,10 @@ impl Drop for OnLayer {
     }
 }
 
+pub(crate) fn here() -> Option<Arc<ExpressionContext>> {
+    ON_LAYER.with_borrow(|on| on.as_ref().map(|(context, _)| Arc::clone(context)))
+}
+
 fn on_layer(t: f64) -> Option<Arc<ExpressionContext>> {
     let (context, lt) = ON_LAYER.with_borrow(Clone::clone)?;
     if t == lt {

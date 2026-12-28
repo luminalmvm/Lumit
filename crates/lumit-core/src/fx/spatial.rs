@@ -58,9 +58,6 @@ fn basis(name: &str, id: &str) -> Option<(usize, f64)> {
         ("tile", "tile_centre_y") => y(0.5),
         ("tile", "tile_width" | "output_width") => x(1.0),
         ("tile", "tile_height" | "output_height") => y(1.0),
-        ("film_strip", "width") => x(1.0),
-        ("film_strip", "cell_width") => x(0.125),
-        ("film_strip", "gap") => x(0.),
         ("correction", id) if id.starts_with("win") => match id.rsplit('_').next() {
             Some("x") => x(0.5),
             Some("y") => y(0.5),
@@ -87,7 +84,6 @@ fn is_size(name: &str, id: &str) -> bool {
     match name {
         "card_wipe" | "tile" => id.ends_with("_width") || id.ends_with("_height"),
         "correction" => id.ends_with("_w") || id.ends_with("_h"),
-        "film_strip" => true,
         _ => false,
     }
 }

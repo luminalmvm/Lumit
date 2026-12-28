@@ -575,6 +575,7 @@ impl EffectDef for TimewarpDef {
                 let next = crate::time::on_grid((first + 1.0) / rate);
                 (next, if whole { 0.0 } else { phase })
             }),
+            more: Vec::new(),
         })
     }
 

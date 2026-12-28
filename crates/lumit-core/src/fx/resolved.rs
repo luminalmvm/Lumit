@@ -598,6 +598,7 @@ pub(super) fn resolve_into_arena(
                 | Unit::Degrees
                 | Unit::Seconds
                 | Unit::Frames
+                | Unit::PerSecond
                 | Unit::FrameWidth
                 | Unit::FrameHeight => v,
             }

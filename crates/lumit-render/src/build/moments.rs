@@ -348,7 +348,7 @@ pub(super) fn own_moments_pictures(
     let layer = &*lumit_core::grade::groups::seen_at(doc, layer, lt);
     let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let Some((_, moments)) = lumit_core::fx::moments::stack_own_moments(
-        owner,
+        layer,
         &layer.effects,
         layer.switches.fx,
         lt,

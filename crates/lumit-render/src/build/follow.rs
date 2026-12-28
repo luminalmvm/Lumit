@@ -358,7 +358,7 @@ pub(super) fn wrap(
     let nearer = (moments.len() > 1)
         .then(|| {
             let _on = lumit_core::expression::OnLayer::of(layer, lt);
-            lumit_core::fx::moments::stack_own_moments(layer.id, &tail.effects, true, lt, &markers)
+            lumit_core::fx::moments::stack_own_moments(layer, &tail.effects, true, lt, &markers)
         })
         .flatten()
         .and_then(|(_, own)| own.b)
