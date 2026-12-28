@@ -21,8 +21,6 @@ Finder _tab(String title) => find.text(LumitTheme.dark().kickerCase(title));
 
 int _scrollBodyBuilds = 0;
 
-int taps = 0;
-
 class _ScrollBody extends StatefulWidget {
   final ScrollController controller;
   const _ScrollBody(this.controller);
@@ -44,25 +42,6 @@ class _ScrollBodyState extends State<_ScrollBody> {
         for (var i = 0; i < 60; i++)
           SizedBox(height: 30, child: Text('row $i')),
       ],
-    );
-  }
-}
-
-class _DragCounter extends StatefulWidget {
-  final void Function() onDrag;
-  const _DragCounter(this.onDrag);
-
-  @override
-  State<_DragCounter> createState() => _DragCounterState();
-}
-
-class _DragCounterState extends State<_DragCounter> {
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragUpdate: (_) => widget.onDrag(),
-      child: const SizedBox.expand(child: Text('drag me')),
     );
   }
 }

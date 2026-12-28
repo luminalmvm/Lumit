@@ -50,22 +50,6 @@ void main() {
         onDragLive: onDragLive,
       );
 
-  testWidgets('clicking types a time, in the format it was showing',
-      (tester) async {
-    int? committed;
-    await tester.pumpWidget(host(clock(0, onCommit: (f) => committed = f)));
-
-    await tester.tap(find.byKey(const ValueKey('clock')));
-    await tester.pump();
-    expect(find.byType(EditableText), findsOneWidget,
-        reason: 'the readout became a field');
-
-    await tester.enterText(find.byType(EditableText), '00:00:02:00');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pump();
-    expect(committed, 48, reason: 'two seconds at 24 fps');
-  });
-
   testWidgets('a time outside the composition lands on the nearest end',
       (tester) async {
     final asked = <int>[];

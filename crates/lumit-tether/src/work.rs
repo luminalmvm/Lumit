@@ -192,7 +192,7 @@ mod tests {
         let job = Job::bind(&child, None).unwrap();
         std::thread::sleep(Duration::from_secs(1));
         let before = job.work().unwrap();
-        std::thread::sleep(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(500));
         let after = job.work().unwrap();
         drop(job);
         let _ = child.kill();

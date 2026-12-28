@@ -53,15 +53,6 @@ pub enum TangentMode {
 }
 
 impl SideInterp {
-    #[must_use]
-    pub fn tangent_mode(self) -> TangentMode {
-        match self {
-            SideInterp::Auto { clamped: false, .. } => TangentMode::Auto,
-            SideInterp::Auto { clamped: true, .. } => TangentMode::Clamp,
-            _ => TangentMode::Free,
-        }
-    }
-
     /// This side put into [`mode`](TangentMode) — the strip's three buttons.
     ///
     /// The ease is never destroyed by the switch: going automatic files the
@@ -154,22 +145,6 @@ pub fn ae_ease(speed: Option<f64>, influence: Option<f64>) -> SideInterp {
 }
 
 impl Keyframe {
-    pub fn to_linear(self) -> Keyframe {
-        Keyframe {
-            interp_in: SideInterp::Linear,
-            interp_out: SideInterp::Linear,
-            ..self
-        }
-    }
-
-    pub fn to_bezier(self) -> Keyframe {
-        Keyframe {
-            interp_in: EASY_EASE,
-            interp_out: EASY_EASE,
-            ..self
-        }
-    }
-
     /// This keyframe held on both sides: the value stays exactly at the key
     /// until the next key's time, then steps to it — no interpolation in
     /// between. This is the discrete/stepped key, and the only animation a
@@ -181,19 +156,6 @@ impl Keyframe {
             interp_out: SideInterp::Hold,
             ..self
         }
-    }
-
-    /// True when either side is a bezier (an eased key), so the UI can show it
-    /// as a circle and give it tangent handles. An automatic side counts: it
-    /// has a tangent, the neighbours simply choose where it points.
-    pub fn is_bezier(&self) -> bool {
-        matches!(
-            self.interp_in,
-            SideInterp::Bezier { .. } | SideInterp::Auto { .. }
-        ) || matches!(
-            self.interp_out,
-            SideInterp::Bezier { .. } | SideInterp::Auto { .. }
-        )
     }
 
     /// True when the out-side holds, so the value steps at the next key rather
@@ -292,20 +254,6 @@ fn flatten(side: &mut SideInterp) {
     if let SideInterp::Bezier { speed, .. } = side {
         *speed = 0.0;
     }
-}
-
-/// The instantaneous speed dv/dt at time `t` (value-units per second) — the
-/// exact derivative of what [`evaluate`] returns, so the speed lens draws the
-/// true derivative of the value bezier rather than a finite-difference guess.
-/// Held past the ends (the value is clamped there, so the slope is 0)
-/// and 0 across a Hold-out span. `None` only when the key list is empty.
-pub fn evaluate_speed(keys: &[Keyframe], t: f64) -> Option<f64> {
-    let first = keys.first()?;
-    let last = keys.last()?;
-    if t <= first.time.to_f64() || t >= last.time.to_f64() {
-        return Some(0.0);
-    }
-    Some(evaluate_speed_span(keys, span_index(keys, t), t))
 }
 
 /// The index of the span containing `t` — the first `i` with

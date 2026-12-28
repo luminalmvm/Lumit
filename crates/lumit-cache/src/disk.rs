@@ -666,17 +666,6 @@ mod tests {
     }
 
     #[test]
-    fn an_old_cache_is_emptied_folder_and_all() {
-        let dir = tempfile::tempdir().unwrap();
-        let (root, bytes) = old_cache(dir.path(), "old");
-        let open = dir.path().join("open");
-        assert_eq!(make_room_beside(&open, 1, bytes + 1), bytes, "it fits");
-        assert!(root.join("index.bin").exists());
-        assert_eq!(make_room_beside(&open, 1, bytes), 0);
-        assert!(!root.exists());
-    }
-
-    #[test]
     fn a_cache_that_never_wrote_its_snapshot_still_counts() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("crashed");

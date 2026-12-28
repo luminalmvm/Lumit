@@ -8,7 +8,8 @@
 
 use std::sync::Arc;
 
-use lumit_gpu::fx::lighting::{CasterPlane, LightingLight, LightingShadows};
+use lumit_gpu::fx::lighting::casters::CasterPlane;
+use lumit_gpu::fx::lighting::{LightingLight, LightingShadows};
 use lumit_gpu::fx::volumetric::Haze;
 
 use crate::build::shading::{caster_plane, lighting_light};
@@ -239,7 +240,7 @@ impl Realiser<'_> {
         camera: Option<lumit_core::model::CameraPose>,
         (width, height): (u32, u32),
     ) -> wgpu::Texture {
-        use lumit_gpu::fx::lighting::{DIFFUSION_SPREAD, MAX_SHADOW_CASTERS, MAX_STRETCH};
+        use lumit_gpu::fx::lighting::{DIFFUSION_SPREAD, MAX_STRETCH};
         use lumit_gpu::fx::phys_map::OwnLight;
         let Some(HazeLights {
             lights, volumes, ..
@@ -281,7 +282,6 @@ impl Realiser<'_> {
                     && l.material.casts_shadows != LightingShadows::Off
                     && l.opacity > 0.0
             })
-            .take(MAX_SHADOW_CASTERS)
             .map(|((l, t), g)| (t, caster_plane(t, l, *g)))
             .collect();
         let longest = casting
@@ -293,15 +293,6 @@ impl Realiser<'_> {
             .iter()
             .map(|(l, _)| l.shadow_diffusion * DIFFUSION_SPREAD * MAX_STRETCH)
             .fold(0.0, f32::max);
-        let casters = self.fx.shadow_casters(
-            &self.ctx,
-            &casting,
-            (longest.saturating_mul(4) / 3)
-                .next_power_of_two()
-                .clamp(64, 1024),
-            false,
-            spread,
-        );
         // The lit haze is kept round the lights and the 3D layers, so a view
         // from far off still spends its steps where they are.
         let mut points: Vec<[f32; 3]> = lights
@@ -319,6 +310,18 @@ impl Realiser<'_> {
                 );
             }
         }
+        let only: Vec<LightingLight> = lights.iter().map(|(l, _)| *l).collect();
+        let many = crate::realise::shadows::many_side(layers, casting.iter().map(|(_, p)| p), true);
+        let (size, binned) = many.map_or_else(
+            || {
+                let full = (longest.saturating_mul(4) / 3).next_power_of_two();
+                (full.clamp(64, 1024), None)
+            },
+            |side| (side, Some(&only[..])),
+        );
+        let casters = self
+            .fx
+            .shadow_casters(&self.ctx, &casting, size, false, (spread, binned));
         let (w, h) = (width as f32, height as f32);
         if points.is_empty() {
             points.push([w * 0.5, h * 0.5, 0.0]);

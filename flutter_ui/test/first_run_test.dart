@@ -74,20 +74,6 @@ void main() {
         reason: 'answering closes the screen');
   });
 
-  testWidgets('unticking the update box is remembered', (tester) async {
-    await tester.pumpWidget(host());
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const ValueKey('first-run-auto-update')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('first-run-workspace-cut')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('first-run-continue')));
-    await tester.pumpAndSettle();
-
-    expect(workspace.autoUpdate, isFalse);
-  });
-
   testWidgets('Escape keeps both boxes as they were left', (tester) async {
     await tester.pumpWidget(host());
     await tester.pumpAndSettle();

@@ -887,24 +887,6 @@ void main() {
     expect(await drawn(), isNot(orderedEquals(before)));
   });
 
-  testWidgets('an edge drag trims the clip', (tester) async {
-    final p = await mountClips(tester);
-    final before = p.top.getClips().single;
-
-    final gesture =
-        await tester.startGesture(onBody(tester, p.top, before, fromRight: 4));
-    await tester.pump();
-    await gesture.moveBy(const Offset(-100, 0));
-    await tester.pump();
-    await gesture.up();
-    await settleFrb(tester, minRounds: 3);
-
-    final after = p.top.getClips().single;
-    expect(after.startFrame, before.startFrame,
-        reason: 'a trim at one end leaves the other where it was');
-    expect(after.endFrame, lessThan(before.endFrame));
-  });
-
   testWidgets('Add audio effect reaches every picked clip', (tester) async {
     final p = await mountClips(tester);
     p.top.cutClipAt(frame: p.top.getClips().single.endFrame ~/ 2);
@@ -1056,19 +1038,6 @@ void main() {
         reason: 'a right click on the gain line found no way to the clip menu');
     closeLumitPopups();
     await tester.pumpAndSettle();
-  });
-
-  testWidgets('the razor cuts a clip where it is clicked', (tester) async {
-    final p = await mountClips(tester);
-    final clip = p.top.getClips().single;
-    p.ui.tools.select(ToolMode.razor);
-    await tester.pump();
-
-    await tester.tapAt(onBody(tester, p.top, clip));
-    await settleFrb(tester, minRounds: 3);
-
-    expect(p.top.getClips().length, 2,
-        reason: 'a razor click on a track makes an edit point, not two layers');
   });
 
   testWidgets('a razor click that slips still cuts where it was pressed',

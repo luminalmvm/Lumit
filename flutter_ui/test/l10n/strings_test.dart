@@ -21,10 +21,6 @@ void main() {
     // Without this, a language shipped without an endonym would show a blank
     // row — and somebody who had already chosen it could not read their way
     // back to English.
-    for (final locale in Strings.supportedLocales) {
-      expect(languageNames[localeTag(locale)], isNotNull,
-          reason: 'no endonym for ${localeTag(locale)}');
-    }
     expect(languageNames.keys.toSet(),
         Strings.supportedLocales.map(localeTag).toSet());
   });

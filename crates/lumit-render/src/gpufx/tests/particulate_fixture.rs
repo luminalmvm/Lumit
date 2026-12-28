@@ -9,34 +9,21 @@ pub(super) fn particulate_fixture(
     lumit_core::fx::points::schedule::Schedule,
     lumit_core::fx::points::schedule::PointsSchedule,
 ) {
-    particulate_fixture_3d(mode, cap, None)
-}
-
-pub(super) fn particulate_fixture_3d(
-    mode: u32,
-    cap: i32,
-    projection: Option<lumit_core::fx::points::Projection>,
-) -> (
-    lumit_core::fx::effects::particulate::Particulate,
-    lumit_core::fx::points::schedule::Schedule,
-    lumit_core::fx::points::schedule::PointsSchedule,
-) {
     use lumit_core::fx::effects::particulate::rows_classic_emitter::ClassicEmitter;
     use lumit_core::fx::effects::particulate::rows_classic_motion::ClassicMotion;
     use lumit_core::fx::effects::particulate::rows_classic_particle::ClassicParticle;
     use lumit_core::fx::effects::particulate::rows_classic_render::ClassicRender;
     use lumit_core::fx::effects::particulate::Particulate as P;
-    let deep = projection.is_some();
     let base = P::read(Params::EMPTY);
     let inst = P {
         emitter: ClassicEmitter {
             shape: 2,
             position_x: 64.0,
             position_y: 48.0,
-            position_z: if deep { -30.0 } else { 0.0 },
-            depth: if deep { 90.0 } else { 0.0 },
-            direction_z: if deep { 25.0 } else { 0.0 },
-            spread_z: if deep { 70.0 } else { 0.0 },
+            position_z: 0.0,
+            depth: 0.0,
+            direction_z: 0.0,
+            spread_z: 0.0,
             width: 60.0,
             height: 40.0,
             emitter_angle: 20.0,
@@ -76,7 +63,7 @@ pub(super) fn particulate_fixture_3d(
             ..base.particle
         },
         motion: ClassicMotion {
-            wind_z: if deep { 35.0 } else { 0.0 },
+            wind_z: 0.0,
             edge: 0,
             edge_margin: 20.0,
             collide_with: false,
@@ -128,7 +115,6 @@ pub(super) fn particulate_fixture_3d(
     let carriage = lumit_core::fx::points::schedule::PointsSchedule {
         schedule: sched.clone(),
         t,
-        projection,
         ..Default::default()
     };
     (inst, sched, carriage)

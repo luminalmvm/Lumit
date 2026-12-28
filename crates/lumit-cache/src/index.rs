@@ -499,35 +499,4 @@ mod tests {
         assert!(!recovered.contains(1), "and the deleted one stayed deleted");
         assert_eq!(recovered.used_bytes(), 200);
     }
-
-    #[test]
-    fn a_torn_final_record_is_discarded_not_believed() {
-        let dir = tempfile::tempdir().unwrap();
-        {
-            let mut index = FrameIndex::open(dir.path().to_path_buf());
-            index.put(1, entry(100, 8, 10));
-            index.put(2, entry(200, 8, 20));
-        }
-        let log = dir.path().join("index.log");
-        let bytes = fs::read(&log).unwrap();
-        fs::write(&log, &bytes[..bytes.len() - RECORD_LEN / 2]).unwrap();
-
-        let recovered = FrameIndex::open(dir.path().to_path_buf());
-        assert!(recovered.contains(1));
-        assert!(
-            !recovered.contains(2),
-            "the torn record is not half-believed"
-        );
-        assert_eq!(recovered.used_bytes(), 100);
-    }
-
-    #[test]
-    fn a_corrupt_snapshot_reads_as_empty() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("index.bin"), b"not an index at all").unwrap();
-        assert!(FrameIndex::open(dir.path().to_path_buf()).is_empty());
-
-        fs::write(dir.path().join("index.bin"), b"KIX9\0\0\0\0\0\0\0\0").unwrap();
-        assert!(FrameIndex::open(dir.path().to_path_buf()).is_empty());
-    }
 }

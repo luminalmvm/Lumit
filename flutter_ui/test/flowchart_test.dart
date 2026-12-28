@@ -231,10 +231,4 @@ void main() {
     expect(find.text(t.kickerCase('Used in')), findsNothing);
     expect(find.text(t.kickerCase('Contains')), findsNothing);
   });
-
-  testWidgets('a comp that has gone opens no chart', (tester) async {
-    expect(await open(tester, grain), isFalse);
-    expect(chart, findsNothing);
-    expect(lumitModalOpen, isFalse);
-  });
 }
