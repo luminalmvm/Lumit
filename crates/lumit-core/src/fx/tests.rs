@@ -2303,6 +2303,47 @@ fn cpu_shake_motion_blur_off_is_the_plain_shake_and_on_smears() {
 }
 
 #[test]
+fn shake_even_spacing_leaves_no_bunch_where_the_shake_turns() {
+    let steps = |even: f64| {
+        let mut e = shake_with_mb(0.5);
+        for p in &mut e.params {
+            if p.id == "seed" {
+                p.value = EffectValue::Seed(0);
+            }
+            let v = match p.id.as_str() {
+                "amplitude" => 81.8,
+                "mb_samples" => 64.0,
+                "mb_even" => even,
+                _ => continue,
+            };
+            p.value = EffectValue::Float(crate::anim::Property::fixed(v));
+        }
+        let effects::shake::Shaken::Taps { samples, count, .. } = shake_packed(&e, 0.5, 1000.0)
+        else {
+            panic!("a smear");
+        };
+        let moved = samples[..count].windows(2).map(|s| {
+            let [a, b] = [s[0].offset_px, s[1].offset_px];
+            (a[0] - b[0]).hypot(a[1] - b[1])
+        });
+        let ends = [samples[0], samples[count - 1]];
+        (
+            moved.clone().fold(f32::INFINITY, f32::min),
+            moved.fold(0.0, f32::max),
+            ends,
+        )
+    };
+    let (least, most, ends) = steps(0.0);
+    let (even_least, even_most, even_ends) = steps(100.0);
+    assert!(even_least > least * 10.0, "{even_least} against {least}");
+    assert!(even_most < most * 0.6, "{even_most} against {most}");
+    for (a, b) in ends.iter().zip(even_ends) {
+        assert!((a.offset_px[0] - b.offset_px[0]).abs() < 1e-3);
+        assert!((a.offset_px[1] - b.offset_px[1]).abs() < 1e-3);
+    }
+}
+
+#[test]
 fn shake_migrates_old_zoom_pump_and_auto_scale_params() {
     let mut old = instantiate("shake").unwrap();
     old.params.retain(|p| {

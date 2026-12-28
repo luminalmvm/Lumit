@@ -61,6 +61,7 @@ mod tests {
             ("chromatic_aberration", "wavelength", "samples"),
             ("glow", "chromatic_wavelength", "chromatic_samples"),
             ("shake", "motion_blur", "mb_samples"),
+            ("shake", "motion_blur", "mb_even"),
             ("timewarp", "motion_blur", "shutter_angle"),
             ("jolt", "slide_on", "spread"),
         ] {

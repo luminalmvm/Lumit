@@ -157,6 +157,10 @@ The **Motion blur** group adds the shake's own smear:
 - **Samples**: how many of them there are. A big amplitude at few samples
   shows each one as a ghost; more samples make a smooth smear at more cost. While the
   channels are shaken apart, each channel takes at most 21.
+- **Even spacing**: how far the samples are spread by distance rather than by time. At 0
+  they bunch up where the shake slows down or turns, which leaves a sharp copy of the
+  picture in the smear. At 100 the smear is even all the way along. It has no effect while
+  **Style** is Jumpy.
 
 ## Presets
 

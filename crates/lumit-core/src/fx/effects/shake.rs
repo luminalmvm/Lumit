@@ -28,7 +28,7 @@ use crate::fx::{
     cpu, maths::shake_affine, maths::transform_op, maths::ShakeSample, maths::NO_SKEW,
     maths::SHAKE_MB_SAMPLES, params::ParamId, params::Params, params::Value, registry::EffectDef,
     registry::EffectMetadata, registry::ResolveCx, schema::EdgesMode, schema::EffectSchema,
-    schema::EnabledWhen, schema::ParamGroup,
+    schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectValue};
 use lumit_fx_macros::Effect;
@@ -101,7 +101,7 @@ pub const SHAKE_GROUPS: &[ParamGroup] = &[
     },
     ParamGroup {
         label: "Motion blur",
-        params: &["motion_blur", "mb_amount", "mb_samples"],
+        params: &["motion_blur", "mb_amount", "mb_samples", "mb_even"],
         collapsed: true,
         visible_when: None,
         visible_when_lens_elements: None,
@@ -118,6 +118,12 @@ pub const SHAKE_GROUPS: &[ParamGroup] = &[
 pub const SHAKE_ENABLED_WHEN: &[EnabledWhen] = &[
     EnabledWhen::switched("mb_amount", "motion_blur"),
     EnabledWhen::switched("mb_samples", "motion_blur"),
+    EnabledWhen::switched("mb_even", "motion_blur"),
+    EnabledWhen {
+        param: "mb_even",
+        on: "style",
+        cond: EnabledCond::ChoiceIsNot(2),
+    },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
@@ -466,6 +472,17 @@ pub struct Shake {
         unit = Raw
     )]
     pub mb_samples: f32,
+
+    #[slider(
+        label = "Even spacing",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub mb_even: f32,
 
     /// A steady zoom on top of the wobble, so the picture can be pushed in
     /// far enough that the edges it reveals never show. 100 is natural size.
