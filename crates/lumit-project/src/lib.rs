@@ -1727,6 +1727,7 @@ mod tests {
 
     mod journal_file;
     mod older_files;
+    mod palettes;
     mod refused;
 
     fn footage(name: &str) -> FootageItem {

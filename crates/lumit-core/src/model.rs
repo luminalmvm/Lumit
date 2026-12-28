@@ -3770,6 +3770,8 @@ pub struct Document {
     /// existed (docs/10 §1.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub swatches: Vec<Swatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub palettes: Vec<crate::palette::Palette>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -4111,6 +4113,7 @@ impl Document {
             cache_location: None,
             colour: ColourManagement::default(),
             swatches: Vec::new(),
+            palettes: Vec::new(),
             notes: String::new(),
             grade_groups: Vec::new(),
             grade_memories: Vec::new(),

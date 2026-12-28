@@ -39,6 +39,7 @@ impl Op {
             | Self::SetFootageColourSpace { .. }
             | Self::SetFootageInterpretation { .. }
             | Self::SetProjectSwatches { .. }
+            | Self::SetProjectPalettes { .. }
             | Self::SetSolidDef { .. } => Target::Items,
             Self::SetCompSettings { comp, .. }
             | Self::SetAutomaticDuration { comp, .. }

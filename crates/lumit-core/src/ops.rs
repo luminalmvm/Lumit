@@ -908,6 +908,9 @@ pub enum Op {
     SetProjectSwatches {
         swatches: Vec<crate::model::Swatch>,
     },
+    SetProjectPalettes {
+        palettes: Vec<crate::palette::Palette>,
+    },
     SetGradeGroups {
         groups: Vec<crate::grade::groups::GradeGroup>,
     },
@@ -1154,6 +1157,7 @@ impl Op {
             Op::SetColourMixing { .. } => "Set colour mixing",
             Op::SetGraphRoom { .. } => "Set node graph overscan",
             Op::SetProjectSwatches { .. } => "Edit swatches",
+            Op::SetProjectPalettes { .. } => "Edit palettes",
             // Its own commands name their steps, so this is what an effect
             // edit in a group's grade reads as.
             Op::SetGradeGroups { .. } => "Edit effects",
@@ -2538,6 +2542,9 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             let previous = std::mem::replace(&mut doc.swatches, swatches.clone());
             Ok(Op::SetProjectSwatches { swatches: previous })
         }
+        Op::SetProjectPalettes { palettes } => Ok(Op::SetProjectPalettes {
+            palettes: std::mem::replace(&mut doc.palettes, palettes.clone()),
+        }),
         Op::SetGradeGroups { groups } => Ok(Op::SetGradeGroups {
             groups: std::mem::replace(&mut doc.grade_groups, groups.clone()),
         }),

@@ -254,6 +254,7 @@ Not interchangeable.
 | **Model pack** | One addon holding one model |
 | **Extension** | A folder somebody else made, with an `extension.json`, that adds panels or effects. Its panel is shown in the dock. It reaches Lumit only through what its manifest asked to be allowed. Not *plugin*, which is an effect |
 | **Preset** | A reusable configuration of effects, properties, animation, expressions, nodes, text styles or transitions |
+| **Palette** | A named set of colours, kept in the project or, as a preset, in the library. The **command palette** always takes its whole name |
 | **Presets panel** | The searchable library of presets, including generators, shared across projects |
 | **Effects panel** | The catalogue of effects and plug-ins |
 | **Script** | A JavaScript file that edits a project through the same commands the command line and MCP use. After Effects `.jsx` scripts run as they are |

@@ -160,7 +160,8 @@ fn touched_items(op: &lumit_core::ops::Op) -> Option<Vec<uuid::Uuid>> {
         | Op::SetCacheLocation { .. }
         | Op::SetAntiAliasing { .. }
         | Op::SetGraphRoom { .. }
-        | Op::SetProjectSwatches { .. } => Some(Vec::new()),
+        | Op::SetProjectSwatches { .. }
+        | Op::SetProjectPalettes { .. } => Some(Vec::new()),
         Op::Batch { ops } => {
             let mut touched = Vec::new();
             for op in ops.iter().filter(|op| op.scope().2) {
