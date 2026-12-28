@@ -24,6 +24,14 @@ pub struct EffectEngines {
 }
 
 impl EffectEngines {
+    #[must_use]
+    pub fn fresh(&self) -> Self {
+        Self {
+            deferred: AtomicBool::new(self.deferred.load(Ordering::Acquire)),
+            ..Self::default()
+        }
+    }
+
     pub fn drop_project_textures(&mut self) {
         if let Some(eight) = self.eight.get_mut().and_then(Arc::get_mut) {
             eight.return_headroom();

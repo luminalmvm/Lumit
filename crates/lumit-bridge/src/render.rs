@@ -328,16 +328,20 @@ fn still(
         renderer,
         |renderer| {
             renderer.watch_faults();
-            let made = renderer.render_preview(doc, comp, frame, quality_for(scale), scale);
-            (made, renderer.faults())
+            let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                renderer.render_preview(doc, comp, frame, quality_for(scale), scale)
+            }));
+            let fault = renderer.faults();
+            (
+                made.unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                fault,
+            )
         },
         |renderer| {
             if renderer.device_lost() {
                 return false;
             }
-            renderer.clear_frame_textures();
-            renderer.drop_attachments();
-            renderer.settle_gpu();
+            renderer.start_again();
             true
         },
     )
@@ -354,7 +358,10 @@ fn again_if_starved<R, T>(
         first => first,
     };
     match fault {
-        Some(Fault::Starved(why) | Fault::Refused(why)) => Err(why),
+        Some(Fault::Starved(why) | Fault::Refused(why)) => {
+            let_go(renderer);
+            Err(why)
+        }
         None => made,
     }
 }
@@ -496,11 +503,11 @@ mod tests {
         assert_eq!(still(vec![starved(), None], false), (Ok(2), 2, 1));
         assert!(matches!(
             still(vec![starved(), starved()], false),
-            (Err(_), 2, 1)
+            (Err(_), 2, 2)
         ));
-        assert!(matches!(still(vec![starved()], true), (Err(_), 1, 1)));
+        assert!(matches!(still(vec![starved()], true), (Err(_), 1, 2)));
         let refused = still(vec![Some(Fault::Refused("bad".into()))], false);
-        assert!(matches!(refused, (Err(_), 1, 0)));
+        assert!(matches!(refused, (Err(_), 1, 1)));
     }
 
     #[test]

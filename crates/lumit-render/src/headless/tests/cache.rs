@@ -470,3 +470,19 @@ fn a_frame_the_card_had_no_room_for_is_not_kept() {
     assert_eq!(r.frame_texture_hits(), hits, "so it is drawn again");
     assert_eq!(r.frame_texture_stats().2, kept + 1, "and that one is kept");
 }
+
+#[test]
+fn a_frame_drawn_after_the_card_ran_out_has_its_pictures() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (store, comp_id) = doc_with_solid(LinearColour([0.0, 1.0, 0.0, 1.0]), 8, 8);
+    let doc = store.snapshot();
+    let q = crate::plan::Quality::default();
+    lumit_gpu::test_support::starve_frames(1);
+    r.render_prepared(&doc, comp_id, 0, q, false, true)
+        .expect("a frame that is not whole is still shown");
+    let (rgba, ..) = r.render_preview(&doc, comp_id, 0, q, 1.0).expect("render");
+    assert_eq!(&rgba[..4], [0, 255, 0, 255]);
+}

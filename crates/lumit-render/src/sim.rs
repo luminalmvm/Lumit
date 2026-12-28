@@ -495,6 +495,13 @@ pub fn let_go() {
     }
 }
 
+pub(crate) fn start_again(ctx: &GpuContext) {
+    if let Ok(mut stores) = STORES.lock() {
+        stores.retain(|s| s.ledger.as_ptr() != Arc::as_ptr(ctx.ledger()));
+    }
+    phys_air::start_again(ctx);
+}
+
 pub fn clear_kept() {
     if let Ok(mut stores) = STORES.lock() {
         stores.iter_mut().for_each(Store::clear_kept);

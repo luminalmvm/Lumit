@@ -446,9 +446,7 @@ pub(super) fn frames(
                     "export: drawing frame {src} again ({why})"
                 );
                 if !renderer.device_lost() {
-                    renderer.clear_frame_textures();
-                    renderer.drop_attachments();
-                    renderer.settle_gpu();
+                    renderer.start_again();
                 }
                 if renderer.device_lost() || broken.take() {
                     *renderer = open()?;

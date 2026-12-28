@@ -16,7 +16,7 @@ impl HeadlessRenderer {
         frame: u64,
         scale: f32,
     ) -> Result<(Vec<u8>, u32, u32), String> {
-        self.render_preview(doc, comp_id, frame, Quality::default(), scale)
+        self.whole(|r| r.render_preview(doc, comp_id, frame, Quality::default(), scale))
     }
 
     /// Composite and display-encode one frame WITHOUT showing it — the render
@@ -96,8 +96,8 @@ impl HeadlessRenderer {
             if bgra { Present::Bgra8 } else { Present::Rgba8 },
         )?;
         let starved = self.gpu.starved() != starved_before || self.gpu.device_lost();
-        if let Some(parts) = self.parts.as_ref().filter(|_| starved) {
-            parts.fx_cache.borrow_mut().clear();
+        if starved {
+            self.let_go_of_lost_work();
         }
         let key = key.filter(|_| !starved && self.flare_substitutions() == subs_before);
         let texture = std::sync::Arc::new(texture);

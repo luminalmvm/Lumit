@@ -517,7 +517,22 @@ impl FxEngine {
 
     pub fn drop_project_textures(&mut self) {
         self.haze.drop_textures();
+        self.let_go_of_pictures();
+    }
+
+    pub fn let_go_of_pictures(&self) {
         self.cloud.drop_grids();
+        self.drop_kept_flares();
+        self.let_go_of_lens_scatter();
+        if let Some(flare) = self.lens_flare.ready() {
+            flare.let_go_of_irises();
+        }
+        if let Some(Ok(mut kept)) = self.environment.get().map(|fx| fx.kept.lock()) {
+            kept.clear();
+        }
+        if let Ok(mut fields) = self.mesh_fields.lock() {
+            *fields = patch_warp::Fields::default();
+        }
     }
 
     /// Forget everything this engine remembers between frames — flare bakes,

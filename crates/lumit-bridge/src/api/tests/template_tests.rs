@@ -158,6 +158,58 @@ fn the_picture_into_a_grade_leaves_out_what_comes_after_it() {
 }
 
 #[test]
+fn a_picture_the_card_ran_out_on_is_drawn_whole_before_it_is_used() {
+    let _solves = track_store_test();
+    if crate::render::with_ready(|_| ()).is_none() {
+        lumit_gpu::no_adapter();
+        return;
+    }
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let shot = |blue: f32| {
+        let comp = add_comp(&project, "Scene");
+        let layer = comp.add_solid_layer(None).expect("a shot");
+        let lumit_core::model::LayerKind::Solid { def } = layer.item().expect("layer").kind else {
+            panic!("a solid");
+        };
+        let fx = lumit_core::fx::builtins::instantiate("correction").expect("built in");
+        let effect = fx.id;
+        let look = Op::SetSolidDef {
+            def,
+            name: "Shot".into(),
+            colour: lumit_core::model::LinearColour([0.0, 1.0, blue, 1.0]),
+            width: 1920,
+            height: 1080,
+        };
+        let grade = Op::SetLayerEffects {
+            comp: layer.comp_id,
+            layer: layer.layer_id,
+            effects: vec![fx],
+        };
+        layer
+            .commit(Op::Batch {
+                ops: vec![look, grade],
+            })
+            .expect("graded");
+        lumit_gpu::test_support::starve_frames(1);
+        (comp.document().expect("document"), layer, effect)
+    };
+
+    let (doc, layer, _) = shot(0.11);
+    let (still, ..) = crate::render::thumbnail(&doc, layer.comp_id, 0, 0.1).expect("a still");
+    assert_eq!(still[1], 255, "a still");
+
+    let (doc, layer, effect) = shot(0.12);
+    let (comp, cut) = (layer.comp_id, StackCut::Before(effect));
+    let graded = node_input_picture(&doc, comp, layer.layer_id, None, 0, cut, 64);
+    assert!(graded.expect("a picture").rgba[1] > 0.99, "a grade");
+
+    let (_, layer, effect) = shot(0.13);
+    let (noise, ..) = crate::api::denoise::effect_input(&layer, effect, 0).expect("a picture");
+    assert!(noise[1] > 0.99, "learned noise");
+    lumit_gpu::test_support::starve_frames(0);
+}
+
+#[test]
 fn a_stopped_save_to_the_library_leaves_no_file() {
     use crate::api::template::media_library::LibrarySave;
     let project = LumitBridgeState::new_project(None).expect("a new project");

@@ -215,20 +215,20 @@ impl CloudSlot {
         self.substitutions.load(Ordering::Relaxed)
     }
 
-    pub(super) fn drop_grids(&mut self) {
-        if let Ok(grids) = self.grids.get_mut() {
+    pub(super) fn drop_grids(&self) {
+        if let Ok(mut grids) = self.grids.lock() {
             grids.clear();
         }
-        if let Ok(caches) = self.caches.get_mut() {
+        if let Ok(mut caches) = self.caches.lock() {
             caches.clear();
         }
-        if let Ok(maps) = self.maps.get_mut() {
+        if let Ok(mut maps) = self.maps.lock() {
             maps.clear();
         }
-        if let Ok(shades) = self.shades.get_mut() {
+        if let Ok(mut shades) = self.shades.lock() {
             shades.clear();
         }
-        if let Ok(running) = self.running.get_mut() {
+        if let Ok(mut running) = self.running.lock() {
             *running = None;
         }
     }

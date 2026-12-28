@@ -520,6 +520,26 @@ fn a_precomp_analysis_follows_rendered_frames_at_the_analysis_raster() {
     clear();
 }
 
+#[test]
+fn tracking_never_reads_a_frame_the_card_ran_out_on() {
+    let _serial = serially();
+    let (doc, nested_id, _) = nested_pan(2);
+    let first = |starved: u32| {
+        let mut source = CompLuma::open(Arc::clone(&doc), nested_id)?;
+        lumit_gpu::test_support::starve_frames(starved);
+        let luma = source.luma(0);
+        lumit_gpu::test_support::starve_frames(0);
+        Some(luma)
+    };
+    let Some(whole) = first(0) else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    assert!(whole.is_some());
+    assert!(first(1) == Some(whole), "drawn once more, and whole");
+    assert!(first(u32::MAX) == Some(None), "or not read at all");
+}
+
 struct PlaneShot;
 
 impl PlaneShot {
