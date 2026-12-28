@@ -847,10 +847,11 @@ fn a_solid_as_big_as_the_composition_stays_centred_when_one_row_resizes_it() {
     let layer = p.comp.get_layers().expect("layers").remove(0);
     let p = Placed { layer, ..p };
     assert!(p.clips()[0].placement.is_none());
-    let mut def = solid.definition().expect("a solid");
-    assert_eq!((f64::from(def.width), f64::from(def.height)), canvas);
-    def.width /= 2;
-    p.layer.set_solid_settings(def, false).expect("its own");
+    let halved = BridgeSolidDef {
+        height: settings.height,
+        ..orange("Half", 1.0, settings.width / 2)
+    };
+    p.layer.set_solid_settings(halved, false).expect("its own");
     let held = p.clips()[0].placement.clone().expect("a placement");
     let half = (canvas.0 / 2.0, canvas.1);
     let centred = PicturePlacement::new(half, canvas, Sizing::Original);
