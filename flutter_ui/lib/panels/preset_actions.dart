@@ -431,13 +431,26 @@ List<BridgeSwatch> presetColours(LibraryPreset item) => [
               name: kept['name'] is String ? kept['name'] as String : '')
     ];
 
-bool addPresetPalette(LumitState app, LibraryPreset item) {
+Future<bool> addPresetPalette(LumitState app, LibraryPreset item) async {
   final project = app.project;
   if (project == null) return false;
+  final colours = presetColours(item);
+  final same = paletteNamed(item.name, palettesIn(project));
+  final answer = same == null
+      ? null
+      : await (app.askSamePalette?.call(item.name) ??
+          Future.value(SamePalette.keepBoth));
+  if (same != null && answer == null || app.project != project) return false;
+  final held = palettesIn(project);
   try {
     project.setProjectPalettes(palettes: [
-      ...project.projectPalettes(),
-      freshPalette(item.name, presetColours(item)),
+      for (final p in held)
+        answer == SamePalette.replace && p.key == same!.key
+            ? p.palette.holding(colours)
+            : p.palette,
+      if (answer != SamePalette.replace)
+        freshPalette(
+            same == null ? item.name : nameBeside(item.name, held), colours),
     ]);
   } catch (_) {
     app.postNotice(l10n.paletteNotSaved, error: true);
@@ -466,7 +479,9 @@ Future<bool> applyLibraryPreset(
     return true;
   }
   if (item.kind == PresetKind.palettes) {
-    if (preview || target != null || !addPresetPalette(app, item)) return false;
+    if (preview || target != null || !await addPresetPalette(app, item)) {
+      return false;
+    }
     ui.workspace.usedPreset(item.id);
     return true;
   }

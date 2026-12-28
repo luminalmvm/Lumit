@@ -26,6 +26,24 @@ BridgePalette freshPalette(String name, List<BridgeSwatch> colours) =>
         name: name,
         colours: colours);
 
+enum SamePalette { replace, keepBoth }
+
+KeptPalette? paletteNamed(String name, List<KeptPalette> among) {
+  final wanted = name.trim().toLowerCase();
+  return among
+      .where((p) => p.name.trim().toLowerCase() == wanted)
+      .firstOrNull;
+}
+
+String nameBeside(String name, List<KeptPalette> among) {
+  final base = name.trim().replaceFirst(RegExp(r' \d+$'), '');
+  var number = 2;
+  while (paletteNamed('$base $number', among) != null) {
+    number++;
+  }
+  return '$base $number';
+}
+
 extension PaletteEdits on BridgePalette {
   BridgePalette named(String name) =>
       BridgePalette(id: id, name: name, colours: colours);

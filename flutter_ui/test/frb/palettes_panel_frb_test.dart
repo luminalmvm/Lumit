@@ -43,8 +43,41 @@ void main() {
     expect(project.projectPalettes().single.id, seen.id);
     final kept = (await tester.runAsync(listLibraryPalettes))!;
     expect(kept.single.palette.name, 'Scene');
-    addTearDown(() => tester
-        .runAsync(() => deleteLibraryPalette(path: kept.single.path)));
+    expect(kept.single.path, endsWith('Scene.lumprop'));
+    Future<List<BridgeLibraryPalette>> library() async =>
+        (await tester.runAsync(listLibraryPalettes))!;
+    addTearDown(() => tester.runAsync(() async {
+          for (final palette in await listLibraryPalettes()) {
+            await deleteLibraryPalette(path: palette.path);
+          }
+        }));
+
+    final own = project.projectPalettes().single;
+    project.setProjectPalettes(palettes: [
+      BridgePalette(
+          id: own.id,
+          name: 'Scene',
+          colours: [...own.colours, ...own.colours])
+    ]);
+    p.state.notifyDocumentChanged();
+    await settleFrb(tester);
+    Future<void> copyAgain(String answer) async {
+      await tester.tap(find.text('Scene'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('palette-menu-copy')));
+      final button = find.byKey(ValueKey('same-palette-$answer'));
+      await settleFrb(tester, until: () => button.evaluate().isNotEmpty);
+      await tester.tap(button);
+      await settleFrb(tester);
+    }
+
+    await copyAgain('close');
+    expect(await library(), hasLength(1));
+    await copyAgain('both');
+    expect((await library()).map((p) => p.palette.name), ['Scene', 'Scene 2']);
+    await copyAgain('replace');
+    expect((await library()).map((p) => p.palette.colours.length), [2, 2]);
+    expect((await library()).first.path, kept.single.path);
 
     await tester.tap(find.byKey(const ValueKey('palettes-library')));
     await settleFrb(tester);

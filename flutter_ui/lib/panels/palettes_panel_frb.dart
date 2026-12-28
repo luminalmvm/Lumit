@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../main.dart' show LumitState, LumitUiState;
+import '../shell/same_palette_dialog.dart';
 import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
 import '../src/rust/api/palettes.dart';
@@ -45,6 +46,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   bool _taking = false;
   int _reading = 0, _waiting = 0;
   Future<void> _saving = Future.value();
+  final Map<String, String> _renamed = {};
   (String, int, PickedColour)? _live;
   (String, int)? _opening;
   final GlobalKey<ColourPickerTapState> _opened = GlobalKey();
@@ -99,15 +101,62 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
     _waiting++;
     _saving = _saving.then((_) async {
       try {
-        done.complete(KeptPalette.library(
-            await saveLibraryPalette(path: path, palette: palette)));
+        final kept = KeptPalette.library(await saveLibraryPalette(
+            path: _renamed[path] ?? path, palette: palette));
+        if (path != null) _follow(path, kept);
+        done.complete(kept);
       } catch (_) {
         _app.postNotice(l10n.paletteNotSaved, error: true);
         done.complete(null);
       }
-      if (--_waiting == 0) _ui.presetsChanged.value++;
+      if (--_waiting == 0) {
+        _renamed.clear();
+        _ui.presetsChanged.value++;
+      }
     });
     return done.future;
+  }
+
+  void _follow(String path, KeptPalette kept) {
+    final now = kept.key;
+    final was = _renamed[path] ?? path;
+    if (now == was) return;
+    _renamed.updateAll((_, to) => to == was ? now : to);
+    _renamed[was] = now;
+    if (_ui.workspace.pickerPalette == was) _ui.workspace.pickerPalette = now;
+    if (!mounted) return;
+    setState(() => _library = [
+          for (final p in _library)
+            if (p.path == was)
+              KeptPalette.library(
+                  BridgeLibraryPalette(path: now, palette: p.palette))
+            else
+              p
+        ]);
+  }
+
+  Future<bool> _addNamed(String name, List<BridgeSwatch> colours,
+      {required bool library}) async {
+    final among = library ? await palettesInLibrary() : _project;
+    if (!mounted) return false;
+    final same = paletteNamed(name, among);
+    if (same == null) {
+      return await _add(freshPalette(name, colours), library: library) != null;
+    }
+    final project = _app.project;
+    final answer = await askSamePalette(context, name);
+    if (!mounted || answer == null) return false;
+    if (!library && _app.project != project) return false;
+    if (answer == SamePalette.keepBoth) {
+      final beside = freshPalette(nameBeside(name, among), colours);
+      return await _add(beside, library: library) != null;
+    }
+    final now = same.palette.holding(colours);
+    if (same.path case final path?) {
+      return await _writeLibrary(now, path: path) != null;
+    }
+    return _writeProject(
+        [for (final p in _project) p.key == same.key ? now : p.palette]);
   }
 
   Future<KeptPalette?> _add(BridgePalette palette,
@@ -179,7 +228,11 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
       _app.postNotice(l10n.paletteNoColours);
       return;
     }
-    await _add(freshPalette(name, colours), library: library);
+    if (library) {
+      await _addNamed(name, colours, library: true);
+    } else {
+      await _add(freshPalette(name, colours), library: false);
+    }
   }
 
   void _fromFrame() {
@@ -224,9 +277,9 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   }
 
   Future<void> _send(KeptPalette palette, {required bool move}) async {
-    final copy = freshPalette(palette.name, palette.colours);
-    final kept = await _add(copy, library: !palette.inLibrary);
-    if (kept != null && move && mounted) await _remove(palette);
+    final kept = await _addNamed(palette.name, palette.colours,
+        library: !palette.inLibrary);
+    if (kept && move && mounted) await _remove(palette);
   }
 
   BridgeSwatch _swatch(PickedColour colour, [String name = '']) => BridgeSwatch(
