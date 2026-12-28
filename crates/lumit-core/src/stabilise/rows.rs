@@ -66,7 +66,7 @@ impl Reader<'_> {
 
     #[must_use]
     pub fn comp_fps(&self) -> f64 {
-        self.comp.frame_rate.fps().max(1.0)
+        self.comp.drawn_rate().fps().max(1.0)
     }
 
     /// The Amount at layer time `lt`, as a share.

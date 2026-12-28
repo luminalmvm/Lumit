@@ -245,6 +245,7 @@ pub struct MarkerContext {
     /// Comp frames per second; 0 in the no-comp default (guarded wherever
     /// frames convert to seconds).
     pub fps: f64,
+    pub drawn: f64,
     /// Every other marker the layer sees, in the same time base, sorted: its
     /// own markers and the comp's markers that are not beats.
     pub cues: Vec<f64>,
@@ -257,6 +258,7 @@ impl MarkerContext {
     pub const NONE: MarkerContext = MarkerContext {
         beats: Vec::new(),
         fps: 0.0,
+        drawn: 0.0,
         cues: Vec::new(),
     };
 
@@ -310,6 +312,7 @@ impl MarkerContext {
         Self {
             beats,
             fps: comp.frame_rate.fps(),
+            drawn: comp.drawn_rate().fps(),
             cues,
         }
     }

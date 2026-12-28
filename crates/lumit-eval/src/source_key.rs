@@ -18,7 +18,7 @@ pub(super) fn feed_source(
     // The comp's own rate, which is what a flow conform rate is judged against.
     // Read from the comp the caller passes rather than carried as a parameter
     // of its own: one fewer thing two call paths can disagree about.
-    let comp_fps = owner.frame_rate.fps();
+    let comp_fps = owner.drawn_rate().fps();
     let own = lumit_core::group::retime::GroupClocks::new(owner).comp_time(layer.id, comp_time);
     match &layer.kind {
         // The adjustment switch sets the layer's own source aside, so
