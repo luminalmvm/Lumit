@@ -30,25 +30,34 @@ impl PlaneKey {
         h.update(b"lumit-planes/media/");
         h.update(&fingerprint.size.to_le_bytes());
         h.update(fingerprint.head_tail_hash.as_bytes());
-        Self::named(&h, settings, false)
+        Self::named(&h, settings)
     }
 
     #[must_use]
-    pub fn rendered(instance: Uuid, comp: Uuid, settings: PlaneSettings) -> Self {
+    pub fn rendered(doc: Uuid, instance: Uuid, comp: Uuid, settings: PlaneSettings) -> Self {
         let mut h = blake3::Hasher::new();
         h.update(b"lumit-planes/comp/");
         h.update(instance.as_bytes());
         h.update(comp.as_bytes());
-        Self::named(&h, settings, true)
+        let older = Self::named(&h, settings).media;
+        h.update(doc.as_bytes());
+        PlaneKey {
+            rendered: Some(older),
+            ..Self::named(&h, settings)
+        }
     }
 
-    fn named(media_hash: &blake3::Hasher, settings: PlaneSettings, rendered: bool) -> Self {
+    pub(super) fn older(self) -> Option<Self> {
+        self.rendered.map(|media| PlaneKey { media, ..self })
+    }
+
+    fn named(media_hash: &blake3::Hasher, settings: PlaneSettings) -> Self {
         let mut media = [0u8; 16];
         media.copy_from_slice(&media_hash.finalize().as_bytes()[..16]);
         PlaneKey {
             media,
             run: Self::run_of(settings),
-            rendered,
+            rendered: None,
         }
     }
 

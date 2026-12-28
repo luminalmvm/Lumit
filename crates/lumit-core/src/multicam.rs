@@ -570,6 +570,7 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
         piece.id = Uuid::now_v7();
         piece.angle = None;
         piece.effects = effects;
+        crate::stabilise::span::keep_held(a, &mut piece, lo.checked_sub(a0).ok()?, speed);
         piece.fx = true;
         piece.gain_db = clip_gain::joined(
             &clip_gain::shifted(&clip.gain_db, clip.place_start.checked_sub(at).ok()?),
@@ -596,7 +597,9 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
 /// with each effect switched off, so it neither starts to apply nor is lost.
 fn stack(effects: &[EffectInstance], on: bool, from: Rational) -> Option<Vec<EffectInstance>> {
     let mut out = crate::sequence::respawn(effects);
-    crate::preset::shift_keys(&mut out, Rational::ZERO.checked_sub(from).ok()?);
+    let back = Rational::ZERO.checked_sub(from).ok()?;
+    crate::preset::shift_keys(&mut out, back);
+    crate::stabilise::span::shift_reference(&mut out, back);
     if !on {
         for effect in &mut out {
             effect.enabled = false;
