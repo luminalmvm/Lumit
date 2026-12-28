@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use lumit_core::fx::effects::film_strip;
 use lumit_core::fx::moments::own_moments_at;
 use lumit_core::fx::schema::MATTE_PARAM;
 use lumit_core::fx::temporal::{
@@ -55,7 +56,14 @@ pub(super) fn below(
                 let clocks = &clocks;
                 !own_moments_at(doc, comp, clocks, l, &at, frame_t).is_empty()
             };
-            let warped: Vec<Uuid> = below.iter().filter(warped).map(|l| l.id).collect();
+            let printed = below
+                .iter()
+                .position(|l| l.is_adjustment() && l.switches.visible && film_strip::on(l))
+                .map_or(&[][..], |strip| &below[strip + 1..]);
+            let warped: Vec<Uuid> = (below.iter().filter(warped))
+                .chain(printed)
+                .map(|l| l.id)
+                .collect();
             for lp in pixels_by_layer
                 .values()
                 .filter(|lp| comp.layers.iter().any(|l| l.id == lp.layer))

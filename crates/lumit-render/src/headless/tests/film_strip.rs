@@ -183,25 +183,35 @@ fn a_film_strip_of_footage_is_still_under_motion_blur() {
         ("shutter_angle", 360.0),
         ("shutter_phase", -360.0),
     ];
-    let blur = adjustment(effect("accumulation_mb", &shutter, &[]));
-    for (kind, mut layer) in s.sources() {
-        layer.effects = vec![strip(&[], &[])];
-        let mut bare = layer.clone();
-        bare.effects.clear();
-        let over = adjustment(strip(&[], &[]));
-        for (late, frame) in [(0, 10), (0, 8), (1, 10), (1, 8)] {
+    let blur = effect("accumulation_mb", &shutter, &[]);
+    let above = adjustment(blur.clone());
+    let mut wrong = Vec::new();
+    for (kind, bare) in s.sources() {
+        for (late, frame, step) in [(0, 10, 4.0), (0, 8, 7.0), (1, 10, 4.0), (1, 8, 7.0)] {
+            let film = strip(&[("step", step)], &[]);
+            let mut layer = bare.clone();
             layer.start_offset = CompTime(Rational::new(late, 90).unwrap());
-            for shown in [vec![&layer], vec![&over, &bare]] {
-                let plain = s.draw(&shown, frame);
-                let blurred = s.draw(&[&[&blur][..], &shown[..]].concat(), frame);
-                let seen = cells(&plain, 1);
-                assert!(rises(seen), "{kind} {frame} {seen:?}");
-                let far = plain.iter().zip(&blurred);
+            layer.effects = vec![film.clone()];
+            let over = adjustment(film.clone());
+            let mut stacked = layer.clone();
+            stacked.effects.push(blur.clone());
+            let cases = [
+                ("above", vec![&layer], vec![&above, &layer]),
+                ("over", vec![&over, &bare], vec![&above, &over, &bare]),
+                ("in the stack", vec![&layer], vec![&stacked]),
+            ];
+            for (name, sharp, blurred) in cases {
+                let (sharp, blurred) = (s.draw(&sharp, frame), s.draw(&blurred, frame));
+                let (seen, got) = (cells(&sharp, 1), cells(&blurred, 1));
+                let far = sharp.iter().zip(&blurred);
                 let far = far.filter(|(a, b)| a.abs_diff(**b) > 2).count();
-                assert_eq!(far, 0, "{kind} at {frame}, {late} thirds of a frame late");
+                if far > 0 || !rises(seen) {
+                    wrong.push((kind, name, late, frame, far, got, seen));
+                }
             }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

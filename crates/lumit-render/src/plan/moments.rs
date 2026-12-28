@@ -107,7 +107,8 @@ pub(super) fn under_adjustments(
     for at in held.into_iter().chain(opens) {
         let at = Moment::plain(at);
         let asked = lumit_core::fx::moments::own_moments_at(doc, comp, clocks, layer, &at, t);
-        for moment in asked {
+        let strip = lumit_core::fx::effects::film_strip::on(layer);
+        for moment in asked.into_iter().chain(strip.then_some(at)) {
             if !into.contains(&moment) {
                 into.push(moment);
             }
