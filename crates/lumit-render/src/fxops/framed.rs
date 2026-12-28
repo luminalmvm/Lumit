@@ -38,7 +38,10 @@ pub(super) fn lines_in(
     (w, h): (u32, u32),
 ) -> ([u32; 2], bool) {
     let kind = lumit_core::fx::params::ParamId::new("kind");
-    let lines = op.def.schema().match_name == "grid" && op.params.choice(kind, 0) == 1;
+    let lines = match op.def.schema().match_name {
+        "grid" => op.params.choice(kind, 0) == 1,
+        name => matches!(name, "scatter" | "emit_from_image"),
+    };
     let (before_w, before_h) = unroomed.filter(|_| lines).unwrap_or((w, h));
     let room = [w.saturating_sub(before_w), h.saturating_sub(before_h)];
     let by = [moved[0] + room[0] / 2, moved[1] + room[1] / 2];

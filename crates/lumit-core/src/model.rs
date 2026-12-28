@@ -3281,8 +3281,15 @@ pub fn context_reader(
             match held.as_ref().filter(|c| c.layer == Some(layer.id)) {
                 Some(own) => own.clone(),
                 None => {
+                    let stored = (context.comp)
+                        .and_then(|id| context.document.comp(id))
+                        .and_then(|comp| comp.layers.iter().find(|l| l.id == layer.id));
+                    let moved = stored.map_or(0.0, |l| {
+                        layer.start_offset.0.to_f64() - l.start_offset.0.to_f64()
+                    });
                     let own = Arc::new(ExpressionContext {
                         layer: Some(layer.id),
+                        comp_time: t - moved,
                         ..(**context).clone()
                     });
                     *held = Some(own.clone());

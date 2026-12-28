@@ -152,7 +152,14 @@ pub(crate) fn with_ready<R>(
         renderer.set_memory_budgets(vram, ram);
         renderer.ledger().join_process();
     }
-    let made = f(renderer);
+    let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(renderer)));
+    let made = match drawn {
+        Ok(made) => made,
+        Err(panic) => {
+            *guard = Slot::Uninit;
+            std::panic::resume_unwind(panic)
+        }
+    };
     *used = web_time::Instant::now();
     if lumit_budget::process::exporting() || renderer.ledger().spare(lumit_budget::Tier::Vram) == 0
     {

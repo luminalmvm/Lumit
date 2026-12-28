@@ -91,3 +91,100 @@ fn a_shape_smoke_and_camera_keep_a_slowed_groups_time() {
     assert_ne!(shown(&plain, 2.0), shown(&plain, 4.0));
     assert_eq!(shown(&slow, 4.0), shown(&plain, 2.0));
 }
+
+#[test]
+fn a_layer_in_a_slowed_group_sees_the_scene_the_frame_shows() {
+    let by = |line: &str| Property {
+        animation: Animation::Expression(line.into()),
+        ..Property::zero()
+    };
+    let ten = Rational::new(10, 1).unwrap();
+    let base =
+        |kind| lumit_core::edits::base_layer("l".into(), kind, ten, TransformGroup::default());
+    let solid = SolidDef {
+        id: Uuid::now_v7(),
+        name: "solid".into(),
+        colour: LinearColour([1.0; 4]),
+        width: 64,
+        height: 64,
+        extra: serde_json::Map::new(),
+    };
+    let mut card = base(LayerKind::Solid { def: solid.id });
+    card.switches.three_d = true;
+    card.transform.orient = lumit_core::orient::Orient::TowardsCamera;
+    card.transform.material.diffuse = by("time * 10.0");
+    let mut flare = lumit_core::fx::builtins::instantiate("lens_flare").unwrap();
+    let source = flare.params.iter_mut().find(|p| p.id == "source_type");
+    source.unwrap().value = EffectValue::Choice(2);
+    card.effects = vec![flare];
+    let mut camera = base(LayerKind::Camera {
+        zoom: Property::fixed(800.0),
+        options: Default::default(),
+        solve_link: None,
+        correction_base: None,
+    });
+    camera.transform.position_x = by("time * 30.0");
+    camera.transform.position_z = Property::fixed(-800.0);
+    let mut light = base(LayerKind::Light {
+        light: Box::default(),
+    });
+    light.transform.position_x = by("time * 20.0");
+    let card_only = [card.id];
+    let plain = crate::build::render_below_at_tests::comp_with(30, vec![camera, light, card]);
+    let every: Vec<_> = plain.layers.iter().map(|l| l.id).collect();
+    let slowed = |from: &Composition, members: &[Uuid]| {
+        let key = |secs: i64, value: f64| Keyframe {
+            time: Rational::new(secs, 1).unwrap(),
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        let mut slow = from.clone();
+        slow.groups = vec![LayerGroup {
+            id: Uuid::now_v7(),
+            name: "Slow".into(),
+            label: 0,
+            position: None,
+            pass_through: false,
+            retime: Some(Property {
+                animation: Animation::Keyframed(vec![key(0, 0.0), key(10, 5.0)]),
+                ..Property::zero()
+            }),
+            members: members.to_vec(),
+            effects: Vec::new(),
+        }];
+        slow
+    };
+    let card = |comp: &Composition, t: f64| {
+        let mut doc = Document::new();
+        doc.items.push(ProjectItem::Solid(solid.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        let doc = Arc::new(doc);
+        let draws = build_comp_draws(&doc, comp, t, &HashMap::new(), &mut vec![comp.id]);
+        draws.into_iter().find(|d| d.layer == card_only[0]).unwrap()
+    };
+    let shown = |comp: &Composition, t: f64| {
+        let d = card(comp, t);
+        let scene = (d.lights, d.rotation_y_deg, format!("{:?}", d.fx));
+        (scene, d.material.diffuse)
+    };
+    let (two, four) = (shown(&plain, 2.0), shown(&plain, 4.0));
+    assert!(two.0 .0 != four.0 .0 && two.0 .1 != four.0 .1 && two.0 .2 != four.0 .2);
+    assert_ne!(two.1, four.1);
+    assert_eq!(shown(&slowed(&plain, &every), 4.0), two);
+    assert_eq!(shown(&slowed(&plain, &card_only), 4.0), (four.0, two.1));
+
+    let mut echoed = plain.clone();
+    echoed.layers[2].effects = vec![lumit_core::fx::builtins::instantiate("echo").unwrap()];
+    let ghosts = |comp: &Composition| {
+        let ghosts = card(comp, 4.0).flow_below;
+        let lit = ghosts.into_iter().map(|(offset, draws, ..)| {
+            let at = draws.iter().flat_map(|d| &d.lights).map(|l| l.corners[0]);
+            (offset, at.collect::<Vec<_>>())
+        });
+        lit.collect::<Vec<_>>()
+    };
+    assert!(ghosts(&echoed).iter().any(|(_, lit)| !lit.is_empty()));
+    assert_eq!(ghosts(&slowed(&echoed, &card_only)), ghosts(&echoed));
+}
