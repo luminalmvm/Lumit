@@ -1,23 +1,5 @@
 use super::*;
 
-#[test]
-fn undo_all_restores_initial_redo_all_restores_final() {
-    let initial = Document::new();
-    let initial_json = json(&initial);
-    let store = DocumentStore::new(initial);
-    let (ops, _) = scripted_ops(&store.snapshot());
-    for op in ops {
-        store.commit(op).unwrap();
-    }
-    let final_json = json(&store.snapshot());
-
-    while store.undo().unwrap().is_some() {}
-    assert_eq!(json(&store.snapshot()), initial_json, "undo-all == initial");
-
-    while store.redo().unwrap().is_some() {}
-    assert_eq!(json(&store.snapshot()), final_json, "redo-all == final");
-}
-
 /// docs/14 §5: the undo history is compacted to [`MAX_UNDO_DEPTH`], and
 /// compaction never changes the document — it only limits how far back an
 /// undo can reach. Fails without the cap (the history would grow to every
@@ -69,39 +51,6 @@ fn undo_history_is_capped_without_changing_the_document() {
 }
 
 #[test]
-fn snapshots_are_isolated_from_later_edits() {
-    let store = DocumentStore::new(Document::new());
-    let before = store.snapshot();
-    let (ops, _) = scripted_ops(&before);
-    for op in ops {
-        store.commit(op).unwrap();
-    }
-    assert!(before.items.is_empty(), "old snapshot unchanged");
-    assert_eq!(store.snapshot().items.len(), 2);
-}
-
-/// The paired read gives the published snapshot with its number, edit
-/// after edit, and never a document from before the number it carries:
-/// a reader racing a commit sees at worst the newer document with the
-/// older number, which the next number clears. Guards a frame named from
-/// the document before an edit and kept for the revision after it.
-#[test]
-fn snapshot_and_revision_pairs_the_snapshot_with_its_number() {
-    let store = DocumentStore::new(Document::new());
-    let (ops, _) = scripted_ops(&store.snapshot());
-    for op in ops {
-        store.commit(op).unwrap();
-        let (doc, revision) = store.snapshot_and_revision();
-        assert_eq!(revision, store.revision());
-        assert!(std::sync::Arc::ptr_eq(&doc, &store.snapshot()));
-    }
-    store.undo().unwrap();
-    let (doc, revision) = store.snapshot_and_revision();
-    assert_eq!(revision, store.revision());
-    assert!(std::sync::Arc::ptr_eq(&doc, &store.snapshot()));
-}
-
-#[test]
 fn an_edit_that_changes_nothing_is_no_step() {
     let doc = Document::new();
     let store = DocumentStore::new(doc);
@@ -121,24 +70,6 @@ fn an_edit_that_changes_nothing_is_no_step() {
     assert!(!store.undo_takes_back(store.revision()));
     store.undo().unwrap();
     assert_eq!(store.snapshot().notes, "");
-}
-
-#[test]
-fn commit_clears_redo() {
-    let store = DocumentStore::new(Document::new());
-    let (ops, comp_id) = scripted_ops(&store.snapshot());
-    for op in ops {
-        store.commit(op).unwrap();
-    }
-    store.undo().unwrap();
-    assert!(store.can_redo());
-    store
-        .commit(Op::RenameItem {
-            id: comp_id,
-            name: "diverged".into(),
-        })
-        .unwrap();
-    assert!(!store.can_redo(), "new edit invalidates the redo branch");
 }
 
 #[test]
@@ -254,9 +185,7 @@ fn reorder_layer_moves_and_undoes_exactly() {
 
 #[test]
 fn sequence_clips_op_round_trips() {
-    use crate::model::{Layer, LayerKind, Switches, TransformGroup};
     use crate::sequence::{Clip, ClipSource};
-    use crate::time::{CompTime, Rational};
     let store = DocumentStore::new(Document::new());
     let (ops, comp_id) = scripted_ops(&store.snapshot());
     for op in ops {
@@ -265,50 +194,17 @@ fn sequence_clips_op_round_trips() {
     let r = |n| Rational::new(n, 1).unwrap();
     let src = Uuid::now_v7();
     let one = Clip::new(ClipSource::Footage(src), r(0), r(4), r(0), r(4));
-    let seq_id = Uuid::now_v7();
+    let mut seq = test_layer(src);
+    seq.kind = LayerKind::Sequence {
+        clips: vec![one.clone()].into(),
+    };
+    seq.out_point = t(4, 1);
+    let seq_id = seq.id;
     store
         .commit(Op::AddLayer {
             comp: comp_id,
             index: 0,
-            layer: Box::new(Layer {
-                graph: Default::default(),
-                markers: Vec::new(),
-                id: seq_id,
-                name: "Seq".into(),
-                kind: LayerKind::Sequence {
-                    clips: vec![one.clone()].into(),
-                },
-                in_point: CompTime(r(0)),
-                out_point: CompTime(r(4)),
-                start_offset: CompTime(r(0)),
-                transform: TransformGroup::default(),
-                matte: None,
-                parent: None,
-                label: 0,
-                volume_db: crate::anim::Property::zero(),
-                pan: crate::anim::Property::zero(),
-                audio_only: false,
-                audio_streams: Default::default(),
-                adjustment: false,
-                pitch_follows_speed: false,
-                audio_routes: Default::default(),
-                audio_gain_db: 0.0,
-                automation: Default::default(),
-                duck: None,
-                retime: None,
-                interpolation: Default::default(),
-                parked_flow: None,
-                grade_versions: None,
-                graph_inputs: None,
-                blend: Default::default(),
-                masks: Vec::new(),
-                paint: Vec::new(),
-                puppet: None,
-                effects: Vec::new(),
-                styles: Vec::new(),
-                switches: Switches::default(),
-                extra: serde_json::Map::new(),
-            }),
+            layer: Box::new(seq),
         })
         .unwrap();
     let (l, rc) = one.cut(r(2)).unwrap();

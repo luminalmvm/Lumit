@@ -377,8 +377,7 @@ class EffectParamRowFrb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final playhead = playheadOverride ??
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+    final playhead = playheadOverride ?? rowPlayhead(context);
     // **A still row does not.** With every channel static there is no curve to
     // sample and no key to sit on, so the row draws the same at every frame —
     // and `scalarWithValueAt` ignores the frame when it writes one. Most rows in
@@ -725,7 +724,8 @@ class EffectParamRowFrb extends StatelessWidget {
         orElse: () => scalars.first);
     final fresh = held is! BridgeScalar_Expression;
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final time = timeOfFrame(comp, (playheadOverride ?? ui.playheadFrame).value);
+    final playhead = playheadOverride ?? rowPlayhead(context);
+    final time = timeOfFrame(comp, playhead.value);
     BridgeEffectValue valueOf(BridgeScalar next) =>
         colour ? _colourOf(scalars, next) : BridgeEffectValue.float(next);
     showExpressionEditor(
@@ -749,7 +749,7 @@ class EffectParamRowFrb extends StatelessWidget {
       onCommit: (next) => _set(valueOf(next)),
       onRemove: colour
           ? () => _set(_colourTakenOff(owner, scalars, time))
-          : !fresh ? () => _removeExpression(ui) : null,
+          : !fresh ? () => _removeExpression(playhead) : null,
       onConvert: colour
           ? (draft) {
               if (_colourAsKeys(ui, owner, _colourOf(scalars, draft))
@@ -857,7 +857,7 @@ class EffectParamRowFrb extends StatelessWidget {
         scalars.any((s) => s is BridgeScalar_Expression);
     final colourHeld = colourExpression && scalars.any(_bareExpression);
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final playhead = playheadOverride ?? ui.playheadFrame;
+    final playhead = playheadOverride ?? rowPlayhead(context);
     double read(BridgeScalar s) =>
         sampledScalar(s, timeOfFrame(comp, playhead.value));
     final owner = currentLayer;
@@ -947,7 +947,7 @@ class EffectParamRowFrb extends StatelessWidget {
               : null
           : owner == null
               ? null
-              : () => _removeExpression(ui),
+              : () => _removeExpression(playhead),
       editExpression: owner == null
           ? null
           : expression == null
@@ -966,7 +966,7 @@ class EffectParamRowFrb extends StatelessWidget {
                 row: BridgeExpressionRow.effect(
                     effect: effectId, param: param.id),
                 decimals: param.kind is BridgeParamKind_Int ? 0 : 2,
-                onRemove: () => _removeExpression(ui),
+                onRemove: () => _removeExpression(playhead),
                 onConvert: (draft) => _convertExpression(ui, draft),
                 onLive: (draft) => _setLive(BridgeEffectValue.float(draft)),
                 onCommit: (next) => _set(BridgeEffectValue.float(next)),
@@ -1145,8 +1145,8 @@ class EffectParamRowFrb extends StatelessWidget {
         sampledScalar(held, time).toString(), language));
   }
 
-  void _removeExpression(LumitUiState ui) {
-    final time = timeOfFrame(comp, (playheadOverride ?? ui.playheadFrame).value);
+  void _removeExpression(ValueListenable<int> playhead) {
+    final time = timeOfFrame(comp, playhead.value);
     _writeAxes((id, held) => held is BridgeScalar_Expression
         ? expressionTakenOff(held, sampleScalarWithContext(
             scalar: held, time: time, layer: currentLayer!,
@@ -1356,7 +1356,7 @@ class EffectParamRowFrb extends StatelessWidget {
         decimals: param.kind is BridgeParamKind_Int ? 0 : 2,
         set: _set,
         setLive: _setLive,
-        onRemove: () => _removeExpression(context.read<LumitUiState>()),
+        onRemove: () => _removeExpression(playheadOverride ?? rowPlayhead(context)),
         onConvert: (draft) => _convertExpression(context.read<LumitUiState>(), draft),
       );
       if (!twoColumn || valueColumn != null) return readout;
@@ -5009,7 +5009,7 @@ Widget contentExpressionField(BridgeScalar_Expression scalar,
     );
 
 class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
-  late ValueNotifier<int> playhead;
+  late ValueListenable<int> playhead;
 
   String? _fault;
 
@@ -5023,6 +5023,11 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
   @override
   void didUpdateWidget(covariant EffectParamRowExpression oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final now = rowPlayhead(context);
+    if (now != playhead) {
+      playhead.removeListener(_redraw);
+      playhead = now..addListener(_redraw);
+    }
     if (oldWidget.value != widget.value) _fault = _faultNow();
   }
 

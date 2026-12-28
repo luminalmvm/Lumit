@@ -139,87 +139,91 @@ fn the_rays_never_light_past_the_room_reach_within_gives() {
     let (w, h) = (40u32, 24u32);
     let diag = (w as f32).hypot(h as f32);
     let picture = [0.0, 0.0, w as f32, h as f32];
-    for (sx, sy) in [(20.0, 12.0), (3.0, 20.0), (-15.0, 8.0), (60.0, -10.0)] {
-        for (length, shimmer) in [(0.3, 0.0), (0.3, 100.0), (2.0, 0.0), (0.05, 50.0)] {
-            let mut fx = LightRays::read(Params::EMPTY);
-            fx.extend_beyond_layer = true;
-            fx.threshold = 0.0;
-            fx.ray_length = length;
-            fx.shimmer_amount = shimmer;
-            fx.source_x = sx;
-            fx.source_y = sy;
-            let loose = fx.reach(diag);
-            let tight = fx.reach_within(diag, picture);
-            let case = format!("source ({sx}, {sy}), length {length}, shimmer {shimmer}");
-            assert!(tight <= loose, "{case}: {tight} > {loose}");
-            assert!(tight > 0.0, "{case}: rays with no room");
-            let pad = loose.ceil() as u32;
-            let (pw, ph) = (w + 2 * pad, h + 2 * pad);
-            let mut rgba = vec![0.0f32; (pw * ph * 4) as usize];
-            for y in pad..pad + h {
-                for x in pad..pad + w {
-                    let i = ((y * pw + x) * 4) as usize;
-                    rgba[i..i + 4].copy_from_slice(&[3.0, 3.0, 3.0, 1.0]);
-                }
+    for ((sx, sy), length, shimmer) in [
+        ((20.0, 12.0), 2.0, 0.0),
+        ((3.0, 20.0), 0.3, 0.0),
+        ((-15.0, 8.0), 0.3, 0.0),
+        ((60.0, -10.0), 0.3, 0.0),
+        ((60.0, -10.0), 0.3, 100.0),
+    ] {
+        let mut fx = LightRays::read(Params::EMPTY);
+        fx.extend_beyond_layer = true;
+        fx.threshold = 0.0;
+        fx.ray_length = length;
+        fx.shimmer_amount = shimmer;
+        fx.source_x = sx;
+        fx.source_y = sy;
+        let loose = fx.reach(diag);
+        let tight = fx.reach_within(diag, picture);
+        let case = format!("source ({sx}, {sy}), length {length}, shimmer {shimmer}");
+        assert!(tight <= loose, "{case}: {tight} > {loose}");
+        assert!(tight > 0.0, "{case}: rays with no room");
+        let pad = loose.ceil() as u32;
+        let (pw, ph) = (w + 2 * pad, h + 2 * pad);
+        let mut rgba = vec![0.0f32; (pw * ph * 4) as usize];
+        for y in pad..pad + h {
+            for x in pad..pad + w {
+                let i = ((y * pw + x) * 4) as usize;
+                rgba[i..i + 4].copy_from_slice(&[3.0, 3.0, 3.0, 1.0]);
             }
-            let mut moved = fx;
-            moved.source_x += pad as f32;
-            moved.source_y += pad as f32;
-            light_rays(&mut rgba, pw, ph, &moved.packed(pw, ph));
-            let room = tight.ceil();
-            let (mut lit_outside, mut past) = (0, Vec::new());
-            for y in 0..ph {
-                for x in 0..pw {
-                    let i = ((y * pw + x) * 4) as usize;
-                    if rgba[i..i + 4].iter().all(|v| *v <= 1e-6) {
-                        continue;
-                    }
-                    let (px, py) = (x as f32 - pad as f32, y as f32 - pad as f32);
-                    let dx = (-px).max(px + 1.0 - w as f32).max(0.0);
-                    let dy = (-py).max(py + 1.0 - h as f32).max(0.0);
-                    if dx > 0.0 || dy > 0.0 {
-                        lit_outside += 1;
-                    }
-                    if dx > room || dy > room {
-                        past.push((x, y));
-                    }
-                }
-            }
-            assert!(lit_outside > 0, "{case}: the rays should leave the picture");
-            assert!(
-                past.is_empty(),
-                "{case}: {} lit past the room of {room}, first {:?}",
-                past.len(),
-                past.first()
-            );
-            let small = room as u32;
-            let (sw, sh) = (w + 2 * small, h + 2 * small);
-            let mut tight_rgba = vec![0.0f32; (sw * sh * 4) as usize];
-            for y in small..small + h {
-                for x in small..small + w {
-                    let i = ((y * sw + x) * 4) as usize;
-                    tight_rgba[i..i + 4].copy_from_slice(&[3.0, 3.0, 3.0, 1.0]);
-                }
-            }
-            let mut placed = fx;
-            placed.source_x += small as f32;
-            placed.source_y += small as f32;
-            light_rays(&mut tight_rgba, sw, sh, &placed.packed(sw, sh));
-            let mut worst = 0.0f32;
-            for y in 0..sh {
-                for x in 0..sw {
-                    let i = ((y * sw + x) * 4) as usize;
-                    let j = (((y + pad - small) * pw + x + pad - small) * 4) as usize;
-                    for c in 0..4 {
-                        worst = worst.max((tight_rgba[i + c] - rgba[j + c]).abs());
-                    }
-                }
-            }
-            assert!(
-                worst < 2e-3,
-                "{case}: the tight room changed a pixel by {worst}"
-            );
         }
+        let mut moved = fx;
+        moved.source_x += pad as f32;
+        moved.source_y += pad as f32;
+        light_rays(&mut rgba, pw, ph, &moved.packed(pw, ph));
+        let room = tight.ceil();
+        let (mut lit_outside, mut past) = (0, Vec::new());
+        for y in 0..ph {
+            for x in 0..pw {
+                let i = ((y * pw + x) * 4) as usize;
+                if rgba[i..i + 4].iter().all(|v| *v <= 1e-6) {
+                    continue;
+                }
+                let (px, py) = (x as f32 - pad as f32, y as f32 - pad as f32);
+                let dx = (-px).max(px + 1.0 - w as f32).max(0.0);
+                let dy = (-py).max(py + 1.0 - h as f32).max(0.0);
+                if dx > 0.0 || dy > 0.0 {
+                    lit_outside += 1;
+                }
+                if dx > room || dy > room {
+                    past.push((x, y));
+                }
+            }
+        }
+        assert!(lit_outside > 0, "{case}: the rays should leave the picture");
+        assert!(
+            past.is_empty(),
+            "{case}: {} lit past the room of {room}, first {:?}",
+            past.len(),
+            past.first()
+        );
+        let small = room as u32;
+        let (sw, sh) = (w + 2 * small, h + 2 * small);
+        let mut tight_rgba = vec![0.0f32; (sw * sh * 4) as usize];
+        for y in small..small + h {
+            for x in small..small + w {
+                let i = ((y * sw + x) * 4) as usize;
+                tight_rgba[i..i + 4].copy_from_slice(&[3.0, 3.0, 3.0, 1.0]);
+            }
+        }
+        let mut placed = fx;
+        placed.source_x += small as f32;
+        placed.source_y += small as f32;
+        light_rays(&mut tight_rgba, sw, sh, &placed.packed(sw, sh));
+        let mut worst = 0.0f32;
+        for y in 0..sh {
+            for x in 0..sw {
+                let i = ((y * sw + x) * 4) as usize;
+                let j = (((y + pad - small) * pw + x + pad - small) * 4) as usize;
+                for c in 0..4 {
+                    worst = worst.max((tight_rgba[i + c] - rgba[j + c]).abs());
+                }
+            }
+        }
+        assert!(
+            worst < 2e-3,
+            "{case}: the tight room changed a pixel by {worst}"
+        );
     }
     let mut fx = LightRays::read(Params::EMPTY);
     fx.extend_beyond_layer = true;

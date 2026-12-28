@@ -160,10 +160,13 @@ pub fn land(
     name: &str,
 ) -> Result<(), EditError> {
     let unprocessed = plain(source);
+    let group = |id| comp.groups.iter().position(|g| g.members.contains(&id));
+    let home = group(source.id);
     if let Some(row) = rows.iter_mut().find(|row| {
         row.audio_only
             && row.audible
             && !row.locked
+            && group(row.under.unwrap_or(row.id)) == home
             && match &row.fresh {
                 Some(fresh) => fresh.name == name && same_mix(source, fresh),
                 None => unprocessed && layer(comp, row).is_ok_and(plain),
@@ -184,6 +187,7 @@ pub fn land(
             .count();
     row.clips.push(sound);
     row.fresh = Some(fresh);
+    row.under = Some(source.id);
     rows.push(row);
     Ok(())
 }

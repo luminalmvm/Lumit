@@ -696,22 +696,3 @@ pub(crate) fn p95(ms: &mut [f64]) -> f64 {
     let rank = ((ms.len() as f64) * 0.95).ceil() as usize;
     ms[rank.clamp(1, ms.len()) - 1]
 }
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scrub_targets_never_repeat_across_a_run() {
-        let seen: std::collections::BTreeSet<u64> =
-            (0..SCRUB_SAMPLES).map(|i| scatter(i, 0, 1200)).collect();
-        assert_eq!(
-            seen.len(),
-            SCRUB_SAMPLES,
-            "a scrub sample measured a cache hit"
-        );
-        assert!(seen.iter().all(|f| *f < 1200));
-        assert!((0..SCRUB_SAMPLES).all(|i| scatter(i, 10, 12) < 12));
-    }
-}

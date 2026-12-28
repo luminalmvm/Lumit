@@ -281,7 +281,7 @@ pub struct Film {
     pub weave_amount: f32,
 
     /// How quickly it wanders, in wanders a second.
-    #[slider(label = "Speed", min = 0.1, max = 8.0, default = 1.5, hard_min = 0.0, hard_max = 50.0, unit = Raw)]
+    #[slider(label = "Frequency", min = 0.1, max = 8.0, default = 1.5, hard_min = 0.0, hard_max = 50.0, unit = Raw)]
     pub weave_speed: f32,
 
     // ---- Flicker ----

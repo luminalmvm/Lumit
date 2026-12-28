@@ -380,19 +380,6 @@ pub fn recorded(
     Some(next)
 }
 
-/// A name for a new folder or layer that nothing among `taken` has: `base`,
-/// or `base 2`, `base 3` and on.
-#[must_use]
-pub fn free_name(base: &str, taken: &[&str]) -> String {
-    if !taken.contains(&base) {
-        return base.to_owned();
-    }
-    (2u32..)
-        .map(|n| format!("{base} {n}"))
-        .find(|name| !taken.contains(&name.as_str()))
-        .unwrap_or_else(|| base.to_owned())
-}
-
 /// The folder in the Project panel that templates brought from the library
 /// are filed in, by its name, when the project has one.
 #[must_use]

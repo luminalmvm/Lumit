@@ -180,7 +180,7 @@ section below, and when the release note is written the lines move into it.
 - The patterns in Noise, Add grain, Block glitch, Pixel sort, Film, TV signal, Camera sensor's grain, Gradient's Scatter, Scribble's waver and Turbiniu's noise in **Image coordinates** stay where they are below an effect that spreads the picture, such as a Drop shadow with keyframes on **Distance**. They moved with it, so they can look different. Shake's crop and Lens distort's **Fill frame** keep to the layer's own frame there.
 - Linear wipe, Card wipe, Venetian blinds and Vegas' dashes stay still on a Text layer while a text animator moves letters past the layer's edge. They moved with them.
 - Light rays' shimmer, and lens effects such as Lens flare and Depth of field pro, stay still on a Text layer while a text animator moves letters past its edge. Shake turns about the layer's own middle there.
-- Keyframed speeds build up over time, where a change of speed made the motion jump: the Wiggly selector's **Wiggles/second**, Sprite flare's **Flicker speed**, TV signal's **Rate** and warp **Speed**, Label points' **Scramble rate**, Shatter burst's **Tumble** and **Spin**, and the Time node's **Speed**.
+- Keyframed speeds build up over time, where a change of speed made the motion jump: the Wiggly selector's **Wiggles/second**, Sprite flare's **Frequency**, TV signal's **Rate** and warp **Frequency**, Label points' **Scramble rate**, Shatter burst's **Tumble** and **Spin**, and the Time node's **Speed**.
 - Smooth, and particles, hear the sound at each moment they read, so motion driven through Audio level is steadier.
 - Random, TV signal, Label points and Block glitch change on the frame each step is due, where some came a frame late.
 - A flash on beats lasts exactly the frames it is set to, where it could last one more. A Physical burst begins on the frame **Start** names, where it could start one late.
@@ -208,4 +208,5 @@ section below, and when the release note is written the lines move into it.
 - Motion blur keeps its blur on a layer's last frame, where that frame came out sharp.
 - Depth points with **Density** below 100 keep their cover in an export smaller than the composition, where they thinned out.
 - The points of Scatter and Emit from image keep their places on the layer below an effect that spreads the picture, such as a Glow or a Drop shadow with keyframes. They moved with it, so they can sit elsewhere.
+- Every 3D layer that casts a shadow now has one, where a run of 3D layers with more than 16 of them left some out. Scenes with more than 16 can gain shadows on layers, on models and in the haze.
 - Points along path, Contour points, Intersection points and Particulate's path emitter stay on their path below an effect that extends the picture, such as Glow or Drop shadow, where they drew away from it. The points of Scatter and Emit from image hold still there, where they slid as the picture grew.

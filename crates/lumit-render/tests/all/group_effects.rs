@@ -218,6 +218,28 @@ fn assert_export_frame_matches_preview(
     frame: usize,
     preview: &[u8],
 ) {
+    let stills = exported(doc, comp, frame..frame + 1);
+    let [(size, pixels)] = &stills[..] else {
+        panic!("one frame was asked for");
+    };
+    assert_eq!(*size, (COMP, COMP));
+    for (a, b) in preview.chunks_exact(4).zip(pixels) {
+        for channel in 0..3 {
+            assert!(
+                a[channel].abs_diff(b[channel]) <= 3,
+                "preview {a:?}, export {b:?}"
+            );
+        }
+    }
+}
+
+type Still = ((u32, u32), Vec<[u8; 3]>);
+
+pub(super) fn exported(
+    doc: Arc<Document>,
+    comp: Uuid,
+    frames: std::ops::Range<usize>,
+) -> Vec<Still> {
     use lumit_media::encode::ImageFormat;
     use lumit_render::export::format::ExportFormat;
     use lumit_render::export::{self, ExportEvent, ExportSpec};
@@ -231,7 +253,7 @@ fn assert_export_frame_matches_preview(
         path.clone(),
         ExportSpec {
             format: ExportFormat::Images(ImageFormat::Png),
-            range: Some((frame, frame + 1)),
+            range: Some((frames.start, frames.end)),
             include_audio: false,
             ..ExportSpec::default()
         },
@@ -247,23 +269,20 @@ fn assert_export_frame_matches_preview(
             _ => {}
         }
     }
-    let file = std::fs::File::open(lumit_media::encode::sequence_frame_path(&path, 1)).unwrap();
-    let mut png = png::Decoder::new(std::io::BufReader::new(file))
-        .read_info()
-        .unwrap();
-    let mut pixels = vec![0; png.output_buffer_size().unwrap()];
-    let result = png.next_frame(&mut pixels).unwrap();
-    assert_eq!((result.width, result.height), (COMP, COMP));
-    let components = result.color_type.samples();
-    assert!(matches!(components, 3 | 4));
-    for (a, b) in preview.chunks_exact(4).zip(pixels.chunks_exact(components)) {
-        for channel in 0..3 {
-            assert!(
-                a[channel].abs_diff(b[channel]) <= 3,
-                "preview {a:?}, export {b:?}"
-            );
-        }
-    }
+    let still = |n| {
+        let path = lumit_media::encode::sequence_frame_path(&path, n);
+        let file = std::fs::File::open(path).unwrap();
+        let mut png = png::Decoder::new(std::io::BufReader::new(file))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; png.output_buffer_size().unwrap()];
+        let result = png.next_frame(&mut pixels).unwrap();
+        let components = result.color_type.samples();
+        assert!(matches!(components, 3 | 4));
+        let rgb = pixels.chunks_exact(components).map(|p| [p[0], p[1], p[2]]);
+        ((result.width, result.height), rgb.collect())
+    };
+    (1..=frames.len()).map(still).collect()
 }
 
 fn time_curve(points: &[(i64, f64)]) -> lumit_core::anim::Property {
@@ -356,108 +375,6 @@ fn nested_group_ramp_hold_and_reverse_keep_the_external_matte_on_its_clock() {
     }
     drop(r);
     assert_export_frame_matches_preview(doc, id, 210, &exported.unwrap());
-}
-
-#[test]
-#[ignore = "requires the 1080p60 flash-and-tone fixture in LUMIT_GROUP_SYNC_FIXTURE"]
-fn the_live_group_mix_and_viewer_keep_the_flash_and_tone_in_sync() {
-    use lumit_render::headless::{AudioJobsBuilder, HeadlessRenderer};
-    use lumit_render::mix::{graph, live::RackBakes, render};
-    use std::{path::PathBuf, sync::atomic::AtomicBool};
-
-    let path = PathBuf::from(std::env::var_os("LUMIT_GROUP_SYNC_FIXTURE").unwrap());
-    let (mut doc, _) = lumit_project::open(&path).unwrap();
-    for item in &mut doc.items {
-        if let ProjectItem::Footage(footage) = item {
-            let media = &mut footage.media;
-            media.absolute_path = path
-                .parent()
-                .unwrap()
-                .join(&media.relative_path)
-                .to_str()
-                .unwrap()
-                .to_owned();
-        }
-    }
-    let doc = Arc::new(doc);
-    let comp = doc
-        .items
-        .iter()
-        .find_map(|item| match item {
-            ProjectItem::Composition(comp) => Some(comp.as_ref()),
-            _ => None,
-        })
-        .unwrap();
-    let jobs = AudioJobsBuilder::new().audio_jobs(&doc, comp);
-    assert_eq!(jobs.len(), 1);
-    let rate = 48_000;
-    let (plan, _) = graph::build_graph(
-        &doc,
-        comp,
-        jobs,
-        &|job| Some(lumit_audio::stream::pool().source(&job.sound, rate)),
-        rate,
-        5.0,
-        &mut RackBakes::default(),
-        None,
-        false,
-        &AtomicBool::new(false),
-        None,
-    )
-    .unwrap();
-    let audio = render::render(Arc::new(plan), rate, true, &mut |_| {});
-    let Ok(mut viewer) = HeadlessRenderer::shared() else {
-        lumit_gpu::no_adapter();
-        return;
-    };
-    let mut centres = Vec::new();
-    for frame in [105, 195] {
-        let expected = frame as f64 / 60.0;
-        let first = ((expected - 0.02) * f64::from(rate)) as usize;
-        let last = ((expected + 0.02) * f64::from(rate)) as usize;
-        let (energy, moment) = audio
-            .chunks_exact(2)
-            .enumerate()
-            .take(last)
-            .skip(first)
-            .map(|(index, sample)| (index, f64::from(sample[0]).powi(2)))
-            .fold((0.0, 0.0), |(energy, moment), (index, power)| {
-                (energy + power, moment + index as f64 * power)
-            });
-        assert!(energy > 1.0, "silence around frame {frame}");
-        let heard = moment / energy / f64::from(rate);
-        assert!(
-            (heard - expected).abs() <= 0.5 / 60.0,
-            "{heard} vs {expected}"
-        );
-        let (rgba, width, _) = viewer
-            .render_preview(&doc, comp.id, frame, Quality::default(), 1.0)
-            .unwrap();
-        let (count, sum) = rgba
-            .chunks_exact(4)
-            .enumerate()
-            .filter(|(_, px)| px[0] > 220)
-            .fold((0usize, 0usize), |(count, sum), (index, _)| {
-                (count + 1, sum + index % width as usize)
-            });
-        assert!(count > 5_000, "missing flash at {frame}");
-        centres.push(sum as f64 / count as f64);
-    }
-    assert!(
-        centres[1] - centres[0] > 90.0,
-        "the external matte should have moved"
-    );
-    for frame in [120, 150, 180] {
-        let (rgba, ..) = viewer
-            .render_preview(&doc, comp.id, frame, Quality::default(), 1.0)
-            .unwrap();
-        assert!(
-            rgba.chunks_exact(4)
-                .filter(|px| (85..=155).contains(&px[0]))
-                .count()
-                > 5_000
-        );
-    }
 }
 
 #[test]

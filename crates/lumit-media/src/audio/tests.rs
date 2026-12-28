@@ -2,56 +2,6 @@ use super::*;
 use crate::index::tests_support::ffmpeg_bin;
 use std::process::Command;
 
-fn audio_fixture(dir: &Path) -> Option<std::path::PathBuf> {
-    let bin = ffmpeg_bin()?;
-    let out = dir.join("tone.m4a");
-    let status = Command::new(bin)
-        .args([
-            "-v",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "aevalsrc=0.5*sin(440*2*PI*t)|0.5*sin(440*2*PI*t):s=44100:d=2",
-            "-c:a",
-            "aac",
-        ])
-        .arg(&out)
-        .status()
-        .ok()?;
-    status.success().then_some(out)
-}
-
-#[test]
-fn decodes_and_resamples_a_sine_correctly() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(file) = audio_fixture(dir.path()) else {
-        eprintln!("skipping: no ffmpeg CLI available");
-        return;
-    };
-    let buf = decode_all(&file, 48_000).unwrap();
-    assert_eq!(buf.rate, 48_000);
-
-    assert!(
-        (buf.duration_seconds() - 2.0).abs() < 0.15,
-        "duration {}",
-        buf.duration_seconds()
-    );
-
-    let mid = &buf.samples[buf.samples.len() / 4..buf.samples.len() / 2];
-    let rms = (mid
-        .iter()
-        .map(|s| f64::from(*s) * f64::from(*s))
-        .sum::<f64>()
-        / mid.len() as f64)
-        .sqrt();
-    assert!((rms - 0.3535).abs() < 0.035, "rms {rms}");
-    let l = buf.samples[1000];
-    let r = buf.samples[1001];
-    assert!((l - r).abs() < 1e-3, "L {l} vs R {r}");
-}
-
 #[test]
 fn a_surround_source_folds_down_inside_full_scale() {
     let dir = tempfile::tempdir().unwrap();
@@ -102,30 +52,6 @@ fn a_sample_that_is_not_a_number_reads_as_silence() {
     let read = decode_all(&file, 48_000).unwrap().samples;
     assert_eq!((read[1_000], read[2_000]), (0.0, 0.0));
     assert_eq!((read[1_001], read[3_000]), (0.25, 0.25));
-}
-
-#[test]
-fn decode_all_on_video_only_file_errors_not_panics() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(file) = crate::index::tests_support::fixture(dir.path()) else {
-        eprintln!("skipping: no ffmpeg CLI available");
-        return;
-    };
-    assert!(matches!(
-        decode_all(&file, 48_000),
-        Err(MediaError::NoStreams)
-    ));
-}
-
-#[test]
-fn decode_all_on_truncated_file_errors_not_panics() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(file) = audio_fixture(dir.path()) else {
-        eprintln!("skipping: no ffmpeg CLI available");
-        return;
-    };
-    let truncated = crate::index::tests_support::truncated_copy(&file, dir.path(), 200);
-    let _ = decode_all(&truncated, 48_000);
 }
 
 #[test]

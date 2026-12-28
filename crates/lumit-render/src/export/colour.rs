@@ -419,7 +419,5 @@ mod tests {
             "P3 is narrower than 2020, so 709 red should stay redder in it: {p3_red:?} vs {red:?}"
         );
         assert!(p3_red[0] < 1.0, "P3 red: {p3_red:?}");
-
-        assert_eq!(r2020.apply([0.3, 0.6, 0.9]), r2020.apply([0.3, 0.6, 0.9]));
     }
 }

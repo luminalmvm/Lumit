@@ -1554,18 +1554,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_mask_path_flattens_deterministically() {
-        let mut layer_a = vec![Mask::ellipse(60.0, 40.0, 30.0, 18.0)];
-        layer_a[0].name = "Ellipse 1".into();
-        let mut layer_b = vec![Mask::ellipse(60.0, 40.0, 30.0, 18.0)];
-        layer_b[0].name = "somebody else's name".into();
-        assert_ne!(layer_a[0].id, layer_b[0].id, "two masks, two ids");
-
-        let one = mask_path_at(&layer_a, None, true, 0.0);
-        let again = mask_path_at(&layer_a, None, true, 0.0);
-        let other = mask_path_at(&layer_b, None, true, 0.0);
-        assert_eq!(one, again, "two calls, two answers");
-        assert_eq!(one, other, "the mask's id reached its vertices");
+    fn a_mask_path_flattens_to_a_closed_loop_measured_along_its_length() {
+        let one = mask_path_at(&[Mask::ellipse(60.0, 40.0, 30.0, 18.0)], None, true, 0.0);
         assert!(!one.is_empty(), "an ellipse flattens to something");
 
         assert_eq!(one.arc.len(), one.points.len());

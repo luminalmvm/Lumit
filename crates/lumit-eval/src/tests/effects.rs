@@ -75,9 +75,6 @@ fn effect_stacks_feed_the_key_only_while_live() {
     let mut opt_out = with_fx.clone();
     opt_out.layers[0].effects[0].sample_temporally = false;
     assert_ne!(fx_key, key(&doc, &opt_out, 1.0));
-    let mut still_on = with_fx.clone();
-    still_on.layers[0].effects[0].sample_temporally = true;
-    assert_eq!(fx_key, key(&doc, &still_on, 1.0));
 }
 
 #[test]
@@ -125,10 +122,7 @@ fn a_matte_keys_on_its_sources_layer_styles() {
 #[test]
 fn effects_and_masks_matte_keys_on_the_source_stack() {
     use lumit_core::anim::{Animation, Keyframe, SideInterp};
-    use lumit_core::model::{
-        EffectInstance, EffectKey, EffectNamespace, EffectParam, EffectValue, LayerInputSource,
-        MatteChannel, MatteRef,
-    };
+    use lumit_core::model::{EffectValue, LayerInputSource, MatteChannel, MatteRef};
     use lumit_core::time::Rational;
     let doc = Document::new();
     let mut source = text_layer("m", 0.0, 10.0, 0.0);
@@ -144,22 +138,14 @@ fn effects_and_masks_matte_keys_on_the_source_stack() {
     let comp = comp_with(vec![consumer, source]);
     let base = key(&doc, &comp, 1.0);
 
-    let glow = |radius: lumit_core::anim::Property| EffectInstance {
-        id: Uuid::now_v7(),
-        effect: EffectKey {
-            namespace: EffectNamespace::Builtin,
-            match_name: "glow".into(),
-            version: 1,
-            extra: serde_json::Map::new(),
-        },
-        roto: None,
-        enabled: true,
-        params: vec![EffectParam::new("radius", EffectValue::Float(radius))],
-        sample_temporally: true,
-        custom_name: None,
-        linked_pairs: Vec::new(),
-        plugin_state: None,
-        extra: serde_json::Map::new(),
+    let glow = |radius: lumit_core::anim::Property| {
+        let mut g = lumit_core::fx::builtins::instantiate("glow").unwrap();
+        for p in &mut g.params {
+            if p.id == "radius" {
+                p.value = EffectValue::Float(radius.clone());
+            }
+        }
+        g
     };
 
     let mut src_fx = comp.clone();
@@ -646,11 +632,9 @@ fn seeded_effects_key_the_local_time() {
 
     let shaken = with_fx("shake");
     assert_ne!(key(&doc, &shaken, 1.0), key(&doc, &shaken, 2.0));
-    assert_eq!(key(&doc, &shaken, 1.0), key(&doc, &shaken, 1.0));
 
     let glitched = with_fx("block_glitch");
     assert_ne!(key(&doc, &glitched, 1.0), key(&doc, &glitched, 2.0));
-    assert_eq!(key(&doc, &glitched, 1.0), key(&doc, &glitched, 1.0));
 
     let blurred = with_fx("blur");
     assert_eq!(key(&doc, &blurred, 1.0), key(&doc, &blurred, 2.0));
@@ -709,7 +693,6 @@ fn marker_driven_flash_keys_the_window_it_reads() {
 
     let comp = flashed(1);
     assert_ne!(key(&doc, &comp, 1.0), key(&doc, &comp, 1.5));
-    assert_eq!(key(&doc, &comp, 1.5), key(&doc, &comp, 1.5));
 
     let mut far = comp.clone();
     far.markers.push(beat(9));

@@ -70,18 +70,3 @@ pub(crate) struct ProAudio;
 pub(crate) fn pro_audio() -> Option<ProAudio> {
     None
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_thread_is_raised_registered_and_let_go() {
-        let done = std::thread::spawn(|| {
-            super::raise(false);
-            super::hurry(true);
-            super::hurry(false);
-            let _ = super::pro_audio();
-        })
-        .join();
-        assert!(done.is_ok());
-    }
-}

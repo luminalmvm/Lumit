@@ -323,6 +323,7 @@ struct Inner {
     hurry: AtomicBool,
     me: AtomicU32,
     link: Mutex<Option<(wire::Queue, TcpStream)>>,
+    too_large: Mutex<Vec<u64>>,
     presence: Mutex<Option<Presence>>,
     people: Mutex<Vec<Person>>,
     /// Edits held back by a merge, until the person chooses. Each is removed
@@ -355,6 +356,7 @@ impl Inner {
             hurry: AtomicBool::new(false),
             me: AtomicU32::new(0),
             link: Mutex::new(None),
+            too_large: Mutex::new(Vec::new()),
             presence: Mutex::new(None),
             people: Mutex::new(Vec::new()),
             conflicts: Mutex::new(Vec::new()),
@@ -677,8 +679,12 @@ impl Inner {
         let (op, was) = (op.clone(), Box::new(was.clone()));
         let submit = Message::Submit { id, op, was };
         let mut link = self.link.lock();
-        let sent = encode(&submit, &self.seat.names)
-            .ok()
+        let bytes = encode(&submit, &self.seat.names).ok();
+        if bytes.as_ref().is_some_and(|b| !b.fits(wire::EDIT_LIMIT)) {
+            self.too_large.lock().push(id);
+            return;
+        }
+        let sent = bytes
             .zip(link.as_ref())
             .is_some_and(|(bytes, (out, _))| out.try_send(Out::Bytes(bytes)).is_ok());
         if !sent {
@@ -802,6 +808,7 @@ impl Inner {
     fn link_up(self: &Arc<Self>, connected: Connected, room: usize) -> Option<Live> {
         let (out, outbox) = wire::queue(wire::OUTBOX + room, usize::MAX);
         *self.link.lock() = Some((out, connected.socket));
+        self.too_large.lock().clear();
         self.me.store(connected.you, Ordering::Relaxed);
         self.people.lock().clone_from(&connected.people);
         let writing = self.clone();

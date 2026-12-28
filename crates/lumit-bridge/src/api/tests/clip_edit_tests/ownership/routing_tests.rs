@@ -73,7 +73,7 @@ fn copying_a_layer_keeps_the_routing_on_its_own_effect() -> Result<(), Box<dyn s
         .is_err());
     for action in [Edit::NewBus { row: None }, Edit::Gain { db: -3.0 }] {
         assert!(comp
-            .edit_layers(selected.clone(), action, Some(frozen))
+            .edit_layers(vec![source.id()], action, Some(frozen))
             .is_err());
     }
     assert!(comp

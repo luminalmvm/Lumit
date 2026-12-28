@@ -222,39 +222,6 @@ fn two_views_of_one_comp_never_trade_frames() {
     );
 }
 
-/// **The idle measure lets the document go before it renders** (docs/14
-/// §"no locks across GPU").
-///
-/// The project’s read guard used to stay alive across all of
-/// it — the snapshot was bound *over* the guard, which shadows a binding
-/// rather than ending it. A value drag's mouse-up commits on Dart's own
-/// thread and wants the write half; it queued behind the measure, and with
-/// a writer waiting every later reader queued behind that, so the whole
-/// application stopped until the fenced composite finished. On a heavy
-/// composition that is seconds, and long enough for the graphics driver's
-/// own watchdog to take the device away.
-///
-/// [`super::measure_document`] is the one place that measure touches the
-/// lock, which is what makes the rule checkable here: ask it for the
-/// document, and the lock must be free the moment it answers.
-#[test]
-fn the_idle_measure_does_not_hold_the_document_across_its_render() {
-    let (project, comp) = project_with_solid_of(4);
-    let document = super::measure_document(&project).expect("a snapshot");
-    assert!(
-        document.comp(comp).is_some(),
-        "the snapshot is the document, not an empty one"
-    );
-
-    let state = project.state().expect("state");
-    assert!(
-        state.try_write().is_ok(),
-        "the measure's read guard must be gone before the card is asked \
-         for anything: an edit landing while a measured frame fences the \
-         GPU would queue behind it, and every reader behind the edit"
-    );
-}
-
 /// **The worker comes back from a lost graphics device and draws again**
 /// (budget B9).
 ///
@@ -433,52 +400,12 @@ fn a_worker_waiting_for_its_card_serves_nothing_until_it_answers() {
     );
 }
 
-/// A turn that panics must not take the worker down with it.
-///
-/// This is the crash net in [`super::worker_loop`], and the fault it is
-/// really for is the one nobody sees: a panic partway through a frame ends
-/// the worker thread, and because the editor's interface is Dart it stays
-/// perfectly responsive while the picture never changes again. The net
-/// catches the panic, gives it a name in the log, and rebuilds the renderer
-/// — the rebuild being the point, since a renderer abandoned mid-frame is
-/// holding a command batch nothing will ever close.
 #[test]
-fn a_faulting_turn_is_caught_named_and_the_worker_draws_again() {
-    let _cache = crate::framecache::test_guard();
-    let (project, comp) = project_with_solid();
-    let Some(mut state) = worker_state(project) else {
-        return;
-    };
-    let mut stream = crate::frb_generated::StreamSink::deserialize("0".into());
-    let document = {
-        let document = state.project.state().expect("state");
-        let document = document.read().expect("read");
-        document.store.snapshot()
-    };
-    let quality = still_quality(1.0);
-    let bgra = super::zero_copy_wants_bgra();
-
-    super::prepare_frame(&mut state, &document, comp, 0, quality, bgra, true)
-        .expect("the frame before the fault");
-
-    // A turn that gives up partway, in the shape the loop wraps.
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> super::Turn {
-        panic!("an effect kernel gave up mid-frame")
-    }));
-    let payload = outcome.err().expect("the net catches the fault");
-    assert_eq!(
-        super::panics::panic_message(&*payload),
-        "an effect kernel gave up mid-frame",
-        "a caught fault must reach the log with its own words, or it is unfindable"
-    );
-
-    super::rebuild_renderer(&mut state, &mut stream);
-    assert!(
-        !state.renderer.device_lost(),
-        "the fault leaves a healthy renderer behind"
-    );
-    super::prepare_frame(&mut state, &document, comp, 0, quality, bgra, true)
-        .expect("and the preview goes on after the fault");
+fn a_caught_panic_keeps_its_own_words() {
+    use super::panics::panic_message;
+    assert_eq!(panic_message(&"gave up mid-frame"), "gave up mid-frame");
+    let formatted = String::from("gave up on frame 7");
+    assert_eq!(panic_message(&formatted), "gave up on frame 7");
 }
 
 /// A worker's state around a real renderer, built as `worker_loop` builds

@@ -17,6 +17,8 @@ fn seen_by_the_compositor(cam: glam::Mat4, place: [[f32; 4]; 4], p: [f32; 3]) ->
 /// checked is the restriction and its inverse, not a second camera.
 #[test]
 fn a_projected_particle_lands_where_the_camera_would_have_put_it() {
+    use lumit_core::edits::base_layer;
+    use lumit_core::model::{Document, LayerKind, ProjectItem, TransformGroup};
     let cam = lumit_gpu::composite::camera_matrix(
         1920.0,
         1080.0,
@@ -33,22 +35,55 @@ fn a_projected_particle_lands_where_the_camera_would_have_put_it() {
         25.0,
         -40.0,
     );
-    let a = (cam * glam::Mat4::from_cols_array_2d(&place)).to_cols_array_2d();
-    let row = |r: usize| [a[0][r], a[1][r], a[2][r], a[3][r]];
-    let (rx, ry, rw) = (row(0), row(1), row(3));
-    let h = [
-        [rx[0], rx[1], rx[3]],
-        [ry[0], ry[1], ry[3]],
-        [rw[0], rw[1], rw[3]],
-    ];
-    let inv = invert3(&h).expect("a placed layer is not singular");
-    let mut m = [[0.0f32; 4]; 3];
-    for (r, mr) in m.iter_mut().enumerate() {
-        for (c, out) in mr.iter_mut().enumerate() {
-            *out = inv[r][0] * rx[c] + inv[r][1] * ry[c] + inv[r][2] * rw[c];
-        }
-    }
-    let proj = lumit_core::fx::points::Projection { m };
+    let fixed = lumit_core::anim::Property::fixed;
+    let ten = lumit_core::time::Rational::new(10, 1).unwrap();
+    let camera = base_layer(
+        "Camera".into(),
+        LayerKind::Camera {
+            zoom: fixed(900.0),
+            options: Box::default(),
+            solve_link: None,
+            correction_base: None,
+        },
+        ten,
+        TransformGroup {
+            position_x: fixed(860.0),
+            position_y: fixed(600.0),
+            position_z: fixed(-900.0),
+            rotation_x: fixed(8.0),
+            rotation_y: fixed(-20.0),
+            rotation: fixed(5.0),
+            ..TransformGroup::default()
+        },
+    );
+    let mut layer = base_layer(
+        "Plane".into(),
+        LayerKind::Solid { def: Uuid::nil() },
+        ten,
+        TransformGroup {
+            position_x: fixed(960.0),
+            position_y: fixed(540.0),
+            position_z: fixed(-150.0),
+            anchor_x: fixed(400.0),
+            anchor_y: fixed(300.0),
+            scale_x: fixed(120.0),
+            scale_y: fixed(80.0),
+            rotation_x: fixed(25.0),
+            rotation_y: fixed(-40.0),
+            rotation: fixed(17.0),
+            ..TransformGroup::default()
+        },
+    );
+    layer.switches.three_d = true;
+    let mut comp = render_below_at_tests::comp_with(30, vec![camera, layer]);
+    (comp.width, comp.height) = (1920, 1080);
+    let mut doc = Document::new();
+    doc.items
+        .push(ProjectItem::Composition(comp.clone().into()));
+    let doc = Arc::new(doc);
+    let context = lumit_core::model::comp_context(&doc, &comp, 0.0);
+    let proj = points_projection(&doc, &comp, &comp.layers[1], 0.0, 0.0, context)
+        .expect("a placed layer is not singular");
 
     for p in [
         [0.0f32, 0.0, 0.0],

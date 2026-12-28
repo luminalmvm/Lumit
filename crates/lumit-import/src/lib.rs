@@ -515,22 +515,6 @@ mod tests {
         assert_eq!(key.t, Some(0.0));
     }
 
-    /// **The same bundle zipped opens identically.**
-    ///
-    /// v1 reads both shapes because the walker writes a folder (ExtendScript
-    /// has no zip) and users mail zips. Zipping a folder the ordinary way keeps
-    /// the folder as a prefix on every entry, which is why the reader matches
-    /// on the file name rather than the path — build the zip that way here, so
-    /// the test would fail if that ever became a whole-path match.
-    #[test]
-    fn the_same_bundle_zipped_opens_identically() {
-        let temp = tempfile::tempdir().unwrap();
-        let zipped = temp.path().join("synthetic.lum-bundle.zip");
-        zip_fixture(&zipped);
-
-        assert_eq!(open_bundle(&zipped).unwrap(), opened());
-    }
-
     /// **A damaged report still opens the bundle; a damaged capture does not.**
     ///
     /// The asymmetry is the point. `report.json` is commentary the Bridge

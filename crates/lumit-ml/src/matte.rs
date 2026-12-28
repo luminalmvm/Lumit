@@ -505,47 +505,4 @@ mod tests {
         );
         store::with_dir(None);
     }
-
-    /// **What a matte frame costs at 1080p**, printed and never gated
-    /// (13-PERFORMANCE-RULES B18, docs/impl/addons.md §8).
-    ///
-    /// Ignored, so it runs when somebody asks for it: it needs the runtime and
-    /// a pack, and a number measured on a runner with neither would be a number
-    /// about nothing. The first run of a session compiles the graph and costs
-    /// about a second, so it is thrown away and the warm frames are what is
-    /// reported.
-    #[test]
-    #[ignore = "needs the model runtime and a matte pack"]
-    fn what_a_matte_frame_costs_at_1080p() {
-        let Some(runtime_dir) = crate::test_support::runtime_dir() else {
-            runtime::no_runtime();
-            return;
-        };
-        runtime::load(&runtime_dir).expect("the runtime would not load");
-        let _serial = crate::test_support::serially();
-
-        let (w, h) = (1920u32, 1080u32);
-        let frame = blob(w as usize, h as usize);
-        for arch in [MatteArch::Rvm, MatteArch::Birefnet] {
-            let Some(model) = real_pack(arch) else {
-                continue;
-            };
-            let root = tempfile::tempdir().unwrap();
-            a_pack(root.path(), arch, &model);
-            let mut matte = Matte::open(arch, Detail::Portrait).expect("the pack would not open");
-            matte.run(&frame, w, h).expect("the warm-up frame");
-
-            let runs = 5;
-            let started = std::time::Instant::now();
-            for _ in 0..runs {
-                matte.run(&frame, w, h).expect("a frame");
-            }
-            let each = started.elapsed().as_secs_f64() * 1000.0 / f64::from(runs);
-            eprintln!(
-                "matte {arch:?}, {w} by {h}, {}: {each:.1} ms a frame",
-                matte.provider()
-            );
-            store::with_dir(None);
-        }
-    }
 }

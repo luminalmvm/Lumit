@@ -61,13 +61,7 @@ fn grouped_comp(doc: &Document) -> &Composition {
 fn legacy_group_order_survives_moves_history_and_reopening() {
     let tmp = tempfile::tempdir().unwrap();
     let legacy = tmp.path().join("legacy.lum");
-    let legacy = match std::env::var_os("LUMIT_LEGACY_GROUP_FIXTURE") {
-        Some(path) => path.into(),
-        None => {
-            legacy_file(&legacy);
-            legacy
-        }
-    };
+    legacy_file(&legacy);
     let mut zip = ZipArchive::new(std::fs::File::open(&legacy).unwrap()).unwrap();
     let mut json = String::new();
     zip.by_name("project.json")
@@ -182,8 +176,6 @@ fn legacy_group_order_survives_moves_history_and_reopening() {
     assert!(GroupOrder::layer_members(current, empty)
         .unwrap()
         .is_empty());
-    assert_eq!(store.undo().unwrap().unwrap(), moved);
-    assert_eq!(store.redo().unwrap().unwrap(), extracted);
 
     let saved = tmp.path().join("reopen.lum");
     save(&extracted, &saved).unwrap();

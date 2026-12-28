@@ -1,5 +1,5 @@
 use super::modifier::ShapeEntry;
-use crate::mask::scan::Scratch;
+use crate::mask::scan::in_bands;
 
 pub enum Image {
     Pixels(Vec<u8>),
@@ -44,11 +44,8 @@ pub fn rasterise(
         ));
     }
     let mut rows: Vec<_> = (0..h).map(|_| Row::default()).collect();
-    let mut scratch = Scratch::new(w);
     super::draw::batches(contents, (w, h), bounds, t, blend, |jobs| {
-        for job in jobs {
-            job.sparse(&mut rows, &mut scratch);
-        }
+        super::draw::sparse(&mut rows, w, jobs);
     });
     if let Some(runs) = encode(&rows, w, h) {
         return Image::Spans(Spans {
@@ -58,13 +55,17 @@ pub fn rasterise(
         });
     }
     let mut pixels = vec![0; w as usize * h as usize * 4];
-    for (row, dst) in rows.iter().zip(pixels.chunks_exact_mut(w as usize * 4)) {
-        row.runs(|first, end, colour| {
-            for px in dst[first * 4..end * 4].chunks_exact_mut(4) {
-                px.copy_from_slice(&colour);
-            }
-        });
-    }
+    let (stride, work) = (w as usize * 4, w as usize * h as usize);
+    in_bands(stride, 0..h, work, &mut pixels, |from, dst| {
+        let rows = &rows[from as usize..];
+        for (row, dst) in rows.iter().zip(dst.chunks_exact_mut(stride)) {
+            row.runs(|first, end, colour| {
+                for px in dst[first * 4..end * 4].chunks_exact_mut(4) {
+                    px.copy_from_slice(&colour);
+                }
+            });
+        }
+    });
     Image::Pixels(pixels)
 }
 
@@ -76,6 +77,20 @@ enum Block {
 }
 
 impl Block {
+    fn cover(&mut self, paint: impl Fn(&mut Pixel)) -> bool {
+        let under = match self {
+            Self::Flat(colour) => Some(*colour),
+            Self::Painted(_) => None,
+        };
+        let mut colour = under.unwrap_or_default();
+        paint(&mut colour);
+        let whole = under.is_some() || colour[3] == 255;
+        if whole {
+            *self = Self::Flat(colour);
+        }
+        whole
+    }
+
     fn pixels(&mut self) -> &mut [Pixel; BLOCK] {
         match self {
             Self::Painted(b) => b,
@@ -104,15 +119,15 @@ impl Row {
         mut x: usize,
         y: usize,
         mut cells: &[u8],
-        opaque: Option<Pixel>,
+        flat: bool,
         pixel: &impl Fn(&mut [u8], usize, usize, u8),
     ) {
         while !cells.is_empty() {
             let i = x % BLOCK;
             let (values, rest) = cells.split_at((BLOCK - i).min(cells.len()));
-            if let Some(solid) = opaque.filter(|_| values == [255; BLOCK]) {
-                *self.block(x) = Block::Flat(solid);
-            } else if values != [0; BLOCK] {
+            let full = flat && values == [255; BLOCK];
+            let covered = full && self.block(x).cover(|px| pixel(px, x, y, 255));
+            if !covered && values != [0; BLOCK] {
                 let block = self.block(x).pixels();
                 for ((px, &v), j) in block[i..].iter_mut().zip(values).zip(x..) {
                     let c = v;
@@ -179,4 +194,40 @@ fn encode(rows: &[Row], w: u32, h: u32) -> Option<Vec<[u32; 4]>> {
     }
     runs.shrink_to_fit();
     Some(runs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::anim::Property;
+    use crate::mask::Mask;
+    use crate::model::LinearColour;
+    use crate::shape::{rasterise_contents_in, ShapeItem};
+
+    #[test]
+    fn runs_and_pixels_are_the_same_picture() {
+        let item = |path, rgba| ShapeItem::filled("Shape", path, LinearColour(rgba));
+        let round = Mask::ellipse(500.0, 400.0, 390.0, 300.0).path;
+        let round = item(round, [0.1, 0.6, 0.9, 1.0]);
+        let faded = Mask::rectangle(300.5, 200.5, 600.0, 700.0).path;
+        let mut faded = item(faded, [0.9, 0.2, 0.1, 1.0]);
+        faded.opacity = Property::fixed(40.0);
+        let solid = Mask::rectangle(420.0, 300.0, 300.0, 300.0).path;
+        let flat = [round, faded, item(solid, [0.2, 0.9, 0.3, 1.0])];
+        let mut ramped = flat.clone();
+        ramped[1].gradient = 1;
+        ramped[1].gradient_end_x = Property::fixed(900.0);
+        ramped[1].gradient_end_y = Property::fixed(900.0);
+        for (items, spans) in [(flat, true), (ramped, false)] {
+            let art = items.map(ShapeEntry::Item);
+            let bounds = (0.0, 0.0, 1024.0, 1000.0);
+            let each = rasterise_contents_in(&art, 1024, 1000, bounds, 0.0, (false, 0), false);
+            let drawn = match rasterise(&art, (1024, 1000), bounds, 0.0, (false, 0)) {
+                Image::Spans(runs) if spans => runs.expand(),
+                Image::Pixels(pixels) if !spans => pixels,
+                _ => Vec::new(),
+            };
+            assert!(drawn == each, "flat {spans}");
+        }
+    }
 }

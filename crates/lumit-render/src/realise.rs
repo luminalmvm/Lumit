@@ -39,7 +39,7 @@ mod paint;
 mod passes;
 mod picture;
 mod segment;
-mod shadows;
+pub(crate) mod shadows;
 
 pub(crate) mod dof;
 pub(crate) mod scene;

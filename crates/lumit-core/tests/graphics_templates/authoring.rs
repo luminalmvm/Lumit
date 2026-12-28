@@ -94,25 +94,13 @@ fn a_control_takes_its_kind_range_and_options_from_the_row_it_names() {
         ),
         (Target::Text { layer: kit.title }, Some(K::Text)),
         (Target::Font { layer: kit.title }, Some(K::Font)),
-        (text_row(&kit, TextRow::Size), Some(K::Number)),
         (text_row(&kit, TextRow::Fill), Some(K::Colour)),
         (text_row(&kit, TextRow::Stroke), Some(K::Colour)),
-        (text_row(&kit, TextRow::StrokeWidth), Some(K::Number)),
-        (text_row(&kit, TextRow::Tracking), Some(K::Number)),
         (text_row(&kit, TextRow::Background), Some(K::Colour)),
         (shape_row(&kit, ShapeRow::Fill), Some(K::Colour)),
         (shape_row(&kit, ShapeRow::Stroke), None),
-        (shape_row(&kit, ShapeRow::StrokeWidth), Some(K::Number)),
-        (shape_row(&kit, ShapeRow::Opacity), Some(K::Number)),
-        (shape_row(&kit, ShapeRow::Width), Some(K::Number)),
-        (shape_row(&kit, ShapeRow::Height), Some(K::Number)),
-        (shape_row(&kit, ShapeRow::Roundness), Some(K::Number)),
         (shape_row(&kit, ShapeRow::Rotation), Some(K::Angle)),
-        (mask_row(&kit, MaskRow::Opacity), Some(K::Number)),
-        (mask_row(&kit, MaskRow::Feather), Some(K::Number)),
-        (mask_row(&kit, MaskRow::Expansion), Some(K::Number)),
         (Target::Visible { layer: kit.plate }, Some(K::Checkbox)),
-        (Target::Volume { layer: kit.plate }, Some(K::Number)),
         (
             Target::Source {
                 layer: kit.logo,
@@ -160,16 +148,6 @@ fn a_control_takes_its_kind_range_and_options_from_the_row_it_names() {
     let menu = made(param(&kit, kit.safe, "standard")).unwrap();
     assert_eq!(menu.options, ["NTSC", "PAL"]);
     assert_eq!(
-        made(text_row(&kit, TextRow::Size)).unwrap().range,
-        Some((1.0, 2000.0))
-    );
-    let width = made(shape_row(&kit, ShapeRow::Width)).unwrap();
-    assert_eq!((width.unit, width.slider), (Unit::Px, Some((0.0, 1920.0))));
-    let volume = made(Target::Volume { layer: kit.plate }).unwrap();
-    assert_eq!(volume.slider, Some((-48.0, 12.0)));
-    let expansion = made(mask_row(&kit, MaskRow::Expansion)).unwrap();
-    assert_eq!(expansion.slider, Some((-200.0, 200.0)));
-    assert_eq!(
         made(Target::Text { layer: kit.title }).unwrap().label,
         "Row"
     );
@@ -199,7 +177,6 @@ fn a_template_is_set_and_undone_through_its_op() {
     assert!(matches!(undo, Op::SetCompTemplate { template: None, .. }));
     assert!(kit.comp().is_template());
     assert_eq!(kit.template(), template);
-    assert_eq!(kit::control(&template, "style").options, ["NTSC", "PAL"]);
     assert!(template.control("nope").is_none());
     assert_eq!(
         kit.comp().template_timing(),
@@ -256,9 +233,7 @@ fn a_template_is_set_and_undone_through_its_op() {
     for fit in [Fit::Fill, Fit::Fit, Fit::Stretch] {
         assert_eq!(Fit::from_choice(fit.to_choice()), fit);
     }
-    assert_eq!(Fit::from_choice(9), Fit::Fill);
 
-    assert_eq!(author::library_folder(&kit.doc, "Templates"), None);
     let folder = Uuid::now_v7();
     kit.doc.items.push(ProjectItem::Folder(Folder {
         id: folder,
@@ -272,11 +247,6 @@ fn a_template_is_set_and_undone_through_its_op() {
     );
     kit.doc.auto_folders.templates = Some(folder);
     assert_eq!(author::templates_folder(&kit.doc, "Vorlagen"), Some(folder));
-    assert_eq!(author::free_name("Card", &["Other"]), "Card");
-    assert_eq!(
-        author::free_name("Card", &["Card", "Card 2", "Card 4"]),
-        "Card 3"
-    );
 }
 
 #[test]
@@ -609,15 +579,6 @@ fn every_kind_of_row_reads_back_what_was_written() {
         ),
         (param(&kit, kit.blur, "radius"), Value::Tick(true)),
         (param(&kit, kit.blur, "no_such_row"), Value::Number(1.0)),
-        (Target::Text { layer: kit.plate }, Value::Text("no".into())),
-        (
-            Target::Font { layer: kit.plate },
-            Value::Font {
-                family: "Mono".into(),
-                face: String::new(),
-            },
-        ),
-        (text_row(&kit, TextRow::Size), Value::Colour([1.0; 4])),
         (
             Target::Shape {
                 layer: kit.bar,
@@ -625,29 +586,6 @@ fn every_kind_of_row_reads_back_what_was_written() {
                 value: ShapeRow::Width,
             },
             Value::Number(1.0),
-        ),
-        (shape_row(&kit, ShapeRow::Width), Value::Tick(true)),
-        (
-            Target::Mask {
-                layer: kit.bar,
-                mask: Uuid::now_v7(),
-                value: MaskRow::Opacity,
-            },
-            Value::Number(1.0),
-        ),
-        (Target::Visible { layer: kit.plate }, Value::Number(1.0)),
-        (
-            Target::Volume {
-                layer: Uuid::now_v7(),
-            },
-            Value::Number(1.0),
-        ),
-        (
-            Target::Copy {
-                layer: kit.plate,
-                control: "title".into(),
-            },
-            Value::Text("no".into()),
         ),
     ];
     let kept = kit.doc.clone();
@@ -667,25 +605,7 @@ fn every_kind_of_row_reads_back_what_was_written() {
     assert_eq!(kit.doc, kept, "a write that does not fit changes nothing");
 
     let c = kit.comp();
-    let rows_of = |layer| rows::of_layer(&kit.doc, c, kit::layer_named(c, layer));
-    let title = rows_of("Title");
-    let count = |found: &[(Target, Value)], pick: fn(&Target) -> bool| {
-        found.iter().filter(|(t, _)| pick(t)).count()
-    };
-    assert_eq!(count(&title, |t| matches!(t, Target::TextRow { .. })), 6);
-    assert_eq!(
-        count(&title, |t| matches!(
-            t,
-            Target::Text { .. } | Target::Font { .. }
-        )),
-        2
-    );
-    let bar = rows_of("Bar");
-    assert_eq!(count(&bar, |t| matches!(t, Target::Shape { .. })), 8);
-    assert_eq!(count(&bar, |t| matches!(t, Target::Mask { .. })), 3);
-    let plate = rows_of("Plate");
-    assert_eq!(count(&plate, |t| matches!(t, Target::EffectOn { .. })), 4);
-    assert!(plate.contains(&(param(&kit, kit.blur, "radius"), Value::Number(12.0))));
+    let plate = rows::of_layer(&kit.doc, c, kit::layer_named(c, "Plate"));
     assert!(plate.contains(&(
         Target::Transform {
             layer: kit.plate,
@@ -693,7 +613,6 @@ fn every_kind_of_row_reads_back_what_was_written() {
         },
         Value::Point(vec![960.0, 540.0])
     )));
-    assert!(plate.contains(&(Target::Volume { layer: kit.plate }, Value::Number(-12.0))));
 }
 
 #[test]

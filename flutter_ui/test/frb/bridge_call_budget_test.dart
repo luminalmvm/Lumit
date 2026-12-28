@@ -811,13 +811,7 @@ void main() {
         ),
       );
       p.uiState.setSelectedComp(comp);
-      await tester.pumpWidget(hostPanel(
-        state: p.state,
-        uiState: p.uiState,
-        size: const Size(900, 600),
-        child: const ViewerPanelFrb(),
-      ));
-      await settleFrb(tester, minRounds: 8);
+      p.uiState.model.refresh();
 
       /// The Viewer's own question, asked the way the stage asks it: the held
       /// model and the outline set decide together, and thirty frames go by.
@@ -861,7 +855,6 @@ void main() {
       layer.toggleMaskPathKey(id: maskId, time: comp.timeOfFrame(frame: 0));
       layer.toggleMaskPathKey(id: maskId, time: comp.timeOfFrame(frame: 60));
       p.uiState.model.refresh();
-      await settleFrb(tester, minRounds: 4);
       expect(comp.animatedMaskPathsAt(frame: 17), isNotEmpty,
           reason: 'the path did not take keys, so the rest proves nothing');
       expect(
@@ -1775,6 +1768,7 @@ void main() {
             hidden: false,
             fillHidden: false,
             strokeHidden: false,
+            keepWidth: false,
             pathKeys: const [],
           ),
         ],

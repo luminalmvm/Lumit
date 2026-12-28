@@ -307,13 +307,13 @@ fn the_wrong_key_never_links_and_tries_are_spaced() {
     .unwrap();
     let began = Instant::now();
     let mut tries = 0;
-    while began.elapsed() < Duration::from_secs(4) {
+    while began.elapsed() < Duration::from_secs(2) {
         while listener.accept().is_ok() {
             tries += 1;
         }
         thread::sleep(Duration::from_millis(10));
     }
-    assert!((2..=6).contains(&tries), "{tries} tries in four seconds");
+    assert!((2..=3).contains(&tries), "{tries} tries in two seconds");
     assert!(!sender.linked() && !worker.linked() && !trying.linked());
     assert!(sender_said.lock().is_empty() && worker_said.lock().is_empty());
 

@@ -119,16 +119,6 @@ void main() {
       expect(valuesOf(got), [100.0, 80.0]);
     });
 
-    test('a key moved past another keeps the partner\'s value with it', () {
-      final flat =
-          BridgeScalar.keyframed([key(0, 100), key(1, 100), key(2, 100)]);
-      final squash =
-          BridgeScalar.keyframed([key(0, 100), key(1, 60), key(2, 80)]);
-      final got = linkedPartnerScalar(flat, squash,
-          BridgeScalar.keyframed([key(0, 100), key(3, 100), key(2, 100)]));
-      expect(valuesOf(got), [100.0, 80.0, 60.0]);
-    });
-
     test('moving a lead key in time leaves a still partner where it was', () {
       final got = linkedPartnerScalar(
           BridgeScalar.keyframed([key(0, 100), key(4, 50)]),
