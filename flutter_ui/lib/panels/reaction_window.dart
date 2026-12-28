@@ -489,6 +489,7 @@ class _ReactionWindowState extends State<ReactionWindow> {
               child: GestureDetector(
                 key: const ValueKey('reaction-plot'),
                 behavior: HitTestBehavior.opaque,
+                supportedDevices: dragDevices,
                 onPanDown: (e) =>
                     _grabAt(e.localPosition, _holdAt(e.localPosition)),
                 onPanUpdate: (e) => _dragTo(e.localPosition),
