@@ -15,6 +15,7 @@ import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import 'drive_chain.dart';
 import 'effect_param_row_frb.dart' show cachedListParameters, effectLabelOf;
+import 'fx_key_strip.dart' show FxKeyStripScope;
 import 'fx_section.dart';
 import 'layer_fold_frb.dart' show ShapeValue, shapeValueLabel;
 import 'reaction_dials.dart';
@@ -283,6 +284,7 @@ class ReactionsBox extends StatelessWidget {
                   size: 12, colour: t.textMuted),
             ),
           ),
+          SizedBox(width: FxKeyStripScope.widthOf(context)),
         ]),
       ),
       for (final dial in reactionDials(
