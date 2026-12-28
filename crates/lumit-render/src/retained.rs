@@ -13,6 +13,7 @@ pub struct ExportAnalyses {
     pub(crate) cameras: HashMap<Uuid, Vec<Arc<track::Solved>>>,
     pub(crate) planar: HashMap<Uuid, Arc<track::PlanarSolved>>,
     points: Arc<Points>,
+    on_disk: Option<fn(Uuid) -> bool>,
 }
 
 thread_local! {
@@ -50,6 +51,34 @@ impl ExportAnalyses {
         }
         results.points = Arc::new(points);
         Arc::new(results)
+    }
+
+    #[must_use]
+    pub fn on_disk(open: fn(Uuid) -> bool) -> Arc<Self> {
+        Arc::new(Self {
+            on_disk: Some(open),
+            ..Self::default()
+        })
+    }
+
+    pub(crate) fn read_back(self: Arc<Self>, doc: &Document) -> Arc<Self> {
+        let Some(open) = self.on_disk else {
+            return self;
+        };
+        let mut tracks = track::owned_ids(doc);
+        tracks.retain(|&id| track::progress(id).is_none() && track::solved(id, 0).is_none());
+        let mut depths = planes::owned_ids(doc);
+        depths.retain(|&id| planes::progress(id).is_none() && planes::analysed(id).is_none());
+        let mut mattes = roto::owned_ids(doc);
+        mattes.retain(|&id| roto::progress(id).is_none() && roto::propagated(id).is_none());
+        crate::sent::warm(doc);
+        let read = Self::new(doc);
+        if !open(doc.id) {
+            track::forget(&tracks);
+            planes::forget(&depths);
+            roto::forget(&mattes);
+        }
+        read
     }
 
     pub(crate) fn current(doc: &Document) -> Arc<Self> {

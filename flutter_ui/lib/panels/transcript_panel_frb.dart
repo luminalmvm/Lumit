@@ -242,6 +242,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     int remove,
     String was,
     List<String> expected,
+    BridgeRational start,
   })? _correctRun;
   final FocusNode _correctFocus = FocusNode();
 
@@ -444,8 +445,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     // An edit's own caret lets the selection go; anything else keeps its
     // stretches to find again, with the words each starts and ends on. The
     // caret's frame is taken from this page, before the next replaces it.
-    List<({int start, int end, (Object, Object)? words})> remember(
-            TranscriptSelection selection) =>
+    List<({int start, int end, (Object, Object)? words, String said})>
+        remember(TranscriptSelection selection) =>
         [
           for (final r in selection.ranges)
             if (r.$2 > r.$1)
@@ -453,6 +454,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                 start: _model.tokens[r.$1].startFrame,
                 end: _model.tokens[r.$2 - 1].endFrame,
                 words: _wordEnds(r),
+                said: _model.textOf(r.$1, r.$2),
               ),
         ];
     final picked =
@@ -478,7 +480,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     // place an edit left.
     _caretFrame = null;
     TranscriptSelection restore(
-        List<({int start, int end, (Object, Object)? words})> ranges,
+        List<({int start, int end, (Object, Object)? words, String said})>
+            ranges,
         {int? caret}) {
       var next = TranscriptSelection(caret: caret);
       for (final s in ranges) {
@@ -486,7 +489,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         if (from != null &&
             to != null &&
             to > from &&
-            _wordEnds((from, to)) == s.words) {
+            (_wordEnds((from, to)) == s.words ||
+                s.words != null && _model.textOf(from, to) == s.said)) {
           next = next.adding((from, to));
         }
       }
@@ -1150,15 +1154,20 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final b = _bridge;
     if (run == null || b == null || _hears([b.items[run.item]])) return;
     final was = _model.textOf(run.first, run.last);
+    final expected = [
+      for (final t in _model.tokens.sublist(run.first, run.last))
+        if (t.isWord) t.text,
+    ];
+    final word =
+        b.items[run.item].transcript()?.words.elementAtOrNull(run.from);
+    if (word == null || word.text != expected.first) return;
     _correctRun = (
       item: b.items[run.item],
       at: run.from,
       remove: run.to - run.from + 1,
       was: was,
-      expected: [
-        for (final t in _model.tokens.sublist(run.first, run.last))
-          if (t.isWord) t.text,
-      ],
+      expected: expected,
+      start: word.start,
     );
     _correct?.dispose();
     _correct = TextEditingController(text: was);
@@ -1190,10 +1199,29 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         expected: run.expected,
         texts: text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList(),
       ),
-    ]);
+    ], said: run.start);
   }
 
-  Future<void> _correctSource(List<BridgeWordsEdit> edits) async {
+  BridgeWordsEdit _placed(BridgeWordsEdit edit, BridgeRational start) =>
+      BridgeWordsEdit(
+        item: edit.item,
+        at: edit.item
+            .transcript()!
+            .words
+            .indexed
+            .firstWhere((w) =>
+                w.$2.start == start && w.$2.text == edit.expected!.first)
+            .$1,
+        remove: edit.remove,
+        expected: edit.expected,
+        texts: edit.texts,
+        start: edit.start,
+        end: edit.end,
+        boundary: edit.boundary,
+      );
+
+  Future<void> _correctSource(List<BridgeWordsEdit> edits,
+      {BridgeRational? said}) async {
     final project = _app.project;
     if (project == null || edits.isEmpty) return;
     if (_hears([for (final edit in edits) edit.item])) {
@@ -1201,7 +1229,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       return;
     }
     try {
-      final result = await project.correctWords(edits: edits);
+      final result = await project.correctWords(
+          edits: said == null ? edits : [_placed(edits.single, said)]);
       if (!mounted ||
           _app.project != project ||
           result == BridgeCorrection.cancelled) {
@@ -1327,7 +1356,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         start: edges.$1,
         end: edges.$2,
       ),
-    ]);
+    ], said: w.start);
   }
 
   Future<void> _previewCut() async {
