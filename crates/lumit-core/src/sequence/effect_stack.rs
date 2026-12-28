@@ -132,6 +132,22 @@ pub(crate) fn worn_mixed(
     }
     let mut worn = layer.clone();
     worn.adjustment |= adjustment;
+    if let (LayerKind::Sequence { clips }, true) = (
+        &layer.kind,
+        matches!(picture, Shown::One { .. }) && transition::keeps_to_itself(doc, layer, lead),
+    ) {
+        let mut alone = lead.clone();
+        let index = clips.index();
+        if index.joined(clips, lead, lead.place_start, true) {
+            alone.fade_in.seconds = crate::time::Rational::ZERO;
+        }
+        if index.joined(clips, lead, lead.place_end(), false) {
+            alone.fade_out.seconds = crate::time::Rational::ZERO;
+        }
+        worn.kind = LayerKind::Sequence {
+            clips: vec![alone].into(),
+        };
+    }
     if matches!(picture, Shown::One { .. }) || shares[0].is_some() {
         for (index, stroke) in lead.paint.iter().enumerate() {
             let mut stroke = stroke.clone();

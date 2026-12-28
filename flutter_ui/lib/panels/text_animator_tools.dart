@@ -478,7 +478,7 @@ Widget animatorSettingControl(
         alignment: Alignment.centerLeft,
         child: HouseCheckbox(key: key, value: value, onChanged: onChanged),
       );
-  Widget seed() => DragValueField(
+  Widget seed() => ValueCell(child: DragValueField(
         key: key,
         value: s.seed,
         min: 0,
@@ -487,7 +487,7 @@ Widget animatorSettingControl(
         decimals: 0,
         onChanged: (v) =>
             put(selectorWith(s, seed: v.round().clamp(0, 99999).toInt())),
-      );
+      ));
   return switch (setting) {
     AnimatorSetting.selector => BareDropdown<BridgeSelectorKind>(
         key: key,
@@ -584,7 +584,7 @@ Widget animatorSettingControl(
       ),
     AnimatorSetting.randomize =>
       check(s.randomize, (on) => put(selectorWith(s, randomize: on))),
-    AnimatorSetting.seed => dense ? SizedBox(width: 72, child: seed()) : seed(),
+    AnimatorSetting.seed => seed(),
     AnimatorSetting.order => BareDropdown<BridgeStaggerOrder>(
         key: key,
         dense: dense,

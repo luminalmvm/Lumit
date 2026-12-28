@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -298,9 +300,8 @@ class AnimationLaneControl extends StatelessWidget {
         else if (i > 0) const SizedBox(width: 4),
         Flexible(
             fit: effectControls ? FlexFit.loose : FlexFit.tight,
-            child: ConstrainedBox(
-                constraints: BoxConstraints(
-                    maxWidth: effectControls ? 72 : double.infinity),
+            child: SizedBox(
+                width: effectControls ? valueCellWidth : double.infinity,
                 child: PlayheadKeyedField(
                     fieldKey: ValueKey('animation-$path-$i'),
                     scalar: s,
@@ -338,15 +339,20 @@ class AnimationLaneControl extends StatelessWidget {
     return FxRowHoverRegion(child: LayoutBuilder(builder: (context, box) {
       final space = (box.maxWidth - col.rightInset).clamp(0.0, box.maxWidth);
       final width = col.width.clamp(0.0, space * 0.55);
+      final area = width +
+          col.rightInset.clamp(
+              0.0, (box.maxWidth - width - 110).clamp(0.0, box.maxWidth));
+      final count = scalars.length;
+      final linkable = count == 2 || count == 3;
+      final boxes = math.min(area,
+          count * valueCellWidth + (count - 1) * 4 + (linkable ? 14 : 0));
       final nav = keys.trailingNavigator;
       return Row(children: [
         keys,
         Expanded(child: name),
         if (nav != null && space - width > 128) nav,
-        SizedBox(width: width, child: Row(children: fields)),
-        SizedBox(
-            width: col.rightInset.clamp(
-                0.0, (box.maxWidth - width - 110).clamp(0.0, box.maxWidth))),
+        SizedBox(width: boxes, child: Row(children: fields)),
+        SizedBox(width: area - boxes),
       ]);
     }));
   }

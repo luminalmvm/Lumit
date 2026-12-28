@@ -60,6 +60,7 @@ pub struct LinearWipeOp {
     pub band: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub region: [f32; 4],
 }
 
 #[repr(C)]
@@ -72,6 +73,7 @@ struct LinearWipeParams {
     /// 1 = the matte scales Completion per pixel.
     matte_on: f32,
     _pad: [f32; 2],
+    region: [f32; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -199,6 +201,7 @@ impl FxEngine {
                 mix_amt: op.mix,
                 matte_on: f32::from(matte.is_some()),
                 _pad: [0.0; 2],
+                region: op.region,
             }),
         );
         out
@@ -397,6 +400,7 @@ pub struct CardWipeOp {
     pub seed: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub region: [i32; 4],
 }
 
 #[repr(C)]
@@ -418,6 +422,7 @@ struct CardWipeParams {
     /// 1 = the matte scales Completion per pixel.
     matte_on: f32,
     _pad: [f32; 2],
+    region: [i32; 4],
 }
 
 impl FxEngine {
@@ -522,6 +527,7 @@ impl FxEngine {
                 mix_amt: op.mix,
                 matte_on: f32::from(matte.is_some()),
                 _pad: [0.0; 2],
+                region: op.region,
             }),
         );
         out

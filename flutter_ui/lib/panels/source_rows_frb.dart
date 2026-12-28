@@ -191,7 +191,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         t,
         l10n.sourceTextContent,
         SizedBox(
-          width: _cellWidth + 40,
+          width: choiceCellWidth,
           child: BareDropdown<bool>(
             key: const ValueKey('src-text-content'),
             value: number != null,
@@ -235,7 +235,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         t,
         l10n.size,
         SizedBox(
-          width: _cellWidth,
+          width: valueCellWidth,
           child: DragValueField(
             key: const ValueKey('src-text-size'),
             value: document.size,
@@ -268,7 +268,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         t,
         l10n.sourceTextPath,
         SizedBox(
-          width: _cellWidth + 60,
+          width: choiceCellWidth,
           child: BareLazyDropdown<UuidValue?>(
             key: const ValueKey('src-text-path'),
             value: document.path,
@@ -290,7 +290,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           l10n.sourceTextPathOffset,
           offset is BridgeScalar_Static
               ? SizedBox(
-                  width: _cellWidth,
+                  width: valueCellWidth,
                   child: DragValueField(
                     key: const ValueKey('src-text-path-offset'),
                     value: offset.field0,
@@ -383,12 +383,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         name: Text(t.propertyCase(l10n.sourceText),
             style: t.body, overflow: TextOverflow.ellipsis),
         control: SizedBox(
-          width: _cellWidth + 60,
+          width: choiceCellWidth,
           child: HouseTextField(
             key: const ValueKey('src-text'),
             controller: _text!,
             focusNode: _textFocus,
-            width: _cellWidth + 60,
+            width: choiceCellWidth,
             keepsLines: true,
             submitOnLostFocus: true,
             onSubmitted: (value) {
@@ -460,7 +460,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           name: Text(t.propertyCase(l10n.sourceTextValue),
               style: t.body, overflow: TextOverflow.ellipsis),
           control: SizedBox(
-            width: _cellWidth,
+            width: valueCellWidth,
             child: DragValueField(
               key: const ValueKey('src-number-value'),
               value: switch (number.value.baseCurve) {
@@ -486,7 +486,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         t,
         l10n.sourceTextFormat,
         SizedBox(
-          width: _cellWidth + 40,
+          width: choiceCellWidth,
           child: BareDropdown<BridgeNumberFormat>(
             key: const ValueKey('src-number-format'),
             value: number.format,
@@ -504,7 +504,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           t,
           l10n.sourceTextRate,
           SizedBox(
-            width: _cellWidth + 40,
+            width: choiceCellWidth,
             child: BareDropdown<(int, int)>(
               key: const ValueKey('src-number-rate'),
               value: (number.rateNum, number.rateDen),
@@ -528,7 +528,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         t,
         l10n.sourceTextDecimals,
         SizedBox(
-          width: _cellWidth,
+          width: valueCellWidth,
           child: DragValueField(
             key: const ValueKey('src-number-decimals'),
             value: number.decimals,
@@ -545,7 +545,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           key: const ValueKey('src-number-prefix'),
           controller: _prefix!,
           focusNode: _prefixFocus,
-          width: _cellWidth + 60,
+          width: choiceCellWidth,
           submitOnLostFocus: true,
           onSubmitted: (value) {
             if (value != number.prefix) put(prefix: value);
@@ -559,7 +559,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           key: const ValueKey('src-number-suffix'),
           controller: _suffix!,
           focusNode: _suffixFocus,
-          width: _cellWidth + 60,
+          width: choiceCellWidth,
           submitOnLostFocus: true,
           onSubmitted: (value) {
             if (value != number.suffix) put(suffix: value);
@@ -571,7 +571,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         t,
         l10n.sourceTextSeparator,
         SizedBox(
-          width: _cellWidth,
+          width: valueCellWidth,
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             child: HouseCheckbox(
@@ -635,7 +635,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         t,
         l10n.sourceInBetweenFrames,
         SizedBox(
-          width: _cellWidth + 40,
+          width: choiceCellWidth,
           child: BareDropdown<BridgeRetimeInterp>(
             key: const ValueKey('src-retime-interp'),
             value: choices.contains(live) ? live : BridgeRetimeInterp.nearest,
@@ -664,7 +664,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         t,
         l10n.sourcePrecompCamera,
         SizedBox(
-          width: _cellWidth + 60,
+          width: choiceCellWidth,
           child: BareLazyDropdown<UuidValue?>(
             key: const ValueKey('src-precomp-camera'),
             value: camera.id,
@@ -691,10 +691,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   Widget _row(LumitTheme t, String label, Widget control) =>
       _sourceRow(context, t, label, control);
 }
-
-/// Matches the Effect controls panel's own cell width, so the two sections'
-/// values line up down the panel.
-const double _cellWidth = 78;
 
 class SolidSourceSection extends StatelessWidget {
   final SolidReference solid;
@@ -779,7 +775,7 @@ List<Widget> _solidRows(BuildContext context, LumitTheme t, SolidReference solid
         mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(child: SizedBox(
-            width: _cellWidth,
+            width: valueCellWidth,
             child: DragValueField(
               key: const ValueKey('src-solid-width'),
               value: definition.width,
@@ -790,7 +786,7 @@ List<Widget> _solidRows(BuildContext context, LumitTheme t, SolidReference solid
           )),
           const SizedBox(width: 6),
           Flexible(child: SizedBox(
-            width: _cellWidth,
+            width: valueCellWidth,
             child: DragValueField(
               key: const ValueKey('src-solid-height'),
               value: definition.height,
@@ -818,7 +814,7 @@ Widget _sourceSwatch(
       BridgeColourRgba(r: picked.r, g: picked.g, b: picked.b, a: colour.a));
 
   return SizedBox(
-    width: _cellWidth,
+    width: valueCellWidth,
     child: Align(
       alignment: AlignmentDirectional.centerStart,
       child: GestureDetector(

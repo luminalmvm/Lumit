@@ -52,12 +52,26 @@ pub(crate) fn own_placement(
     context: &Arc<ExpressionContext>,
 ) -> [[f32; 4]; 4] {
     let read = lumit_core::model::context_reader(context, t_comp);
+    let mut p = lumit_core::model::placement(layer, t_comp, &read);
+    face_camera(layer, context, &mut p);
+    place_of(&p)
+}
+
+fn face_camera(
+    layer: &lumit_core::model::Layer,
+    context: &Arc<ExpressionContext>,
+    p: &mut lumit_core::model::Placement,
+) {
+    if layer.transform.orient != lumit_core::orient::Orient::TowardsCamera {
+        return;
+    }
+    let Some((comp, t)) = context.scene() else {
+        return;
+    };
+    let comp = &*lumit_core::group::retime::stilled(&comp, t);
+    let read = lumit_core::model::context_reader(context, t);
     let solves = crate::track::solves_for(&context.document);
-    let comp = context.comp.and_then(|id| context.document.comp(id));
-    place_of(&match comp {
-        Some(comp) => lumit_core::orient::placed_in(comp, layer, t_comp, &read, solves),
-        None => lumit_core::model::placement(layer, t_comp, &read),
-    })
+    lumit_core::orient::face_camera(comp, layer, t, &read, solves, p);
 }
 
 #[derive(Clone, Copy)]
@@ -215,14 +229,7 @@ pub(crate) fn drawn_placement(
     let read = |p: &lumit_core::anim::Property| p.value_at_with_context(lt, context.clone());
     let flat = !layer.switches.three_d;
     let mut p = lumit_core::orient::placed_at(layer, lt, flat, &read);
-    if layer.transform.orient == lumit_core::orient::Orient::TowardsCamera {
-        let t = lt + layer.start_offset.0.to_f64();
-        if let Some(comp) = context.comp.and_then(|id| context.document.comp(id)) {
-            let read = lumit_core::model::context_reader(context, t);
-            let solves = crate::track::solves_for(&context.document);
-            lumit_core::orient::face_camera(comp, layer, t, &read, solves, &mut p);
-        }
-    }
+    face_camera(layer, context, &mut p);
     p
 }
 

@@ -215,6 +215,11 @@ impl DofInputDraw {
         self.rgba.name().filter(|_| plain)
     }
 
+    pub(crate) fn room(&self) -> [u32; 2] {
+        let (asked, bent) = (self.fx.room(), self.rgba.margin());
+        [asked[0].max(bent[0]), asked[1].max(bent[1])]
+    }
+
     pub(crate) fn past_edges(
         &self,
         texels: [u32; 2],

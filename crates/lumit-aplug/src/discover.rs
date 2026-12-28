@@ -43,7 +43,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::abi::AnyModule;
 use crate::describe::{describe_module_except, PluginDescriptor, ScanReport};
@@ -270,9 +270,23 @@ pub struct CachedModule {
     /// The file's size and when it was last written, so an update in place is
     /// described again.
     pub stamp: (u64, u64),
+    #[serde(serialize_with = "with_finite_ranges")]
     pub report: ScanReport,
     pub disabled: BTreeSet<String>,
     pub silent: bool,
+}
+
+fn with_finite_ranges<S: Serializer>(report: &ScanReport, to: S) -> Result<S::Ok, S::Error> {
+    let mut report = report.clone();
+    for param in report.described.iter_mut().flat_map(|p| &mut p.params) {
+        if !param.min.is_finite() || !param.max.is_finite() {
+            (param.min, param.max) = (0.0, 0.0);
+        }
+        if !param.default.is_finite() {
+            param.default = 0.0;
+        }
+    }
+    report.serialize(to)
 }
 
 /// A file's size and when it was last written, in nanoseconds. `None` when
@@ -530,7 +544,7 @@ fn ask(
                     entry.silent = true;
                 }
             }
-            if stamp.is_some() {
+            if stamp.is_some() && binary.to_str().is_some() {
                 cache.insert(binary.clone(), entry);
             }
         }
@@ -602,3 +616,7 @@ fn offer(
 fn skip_line(binary: &Path, reason: &str) -> String {
     format!("{}: {reason}", binary.display())
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

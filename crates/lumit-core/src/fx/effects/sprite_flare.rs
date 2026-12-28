@@ -392,6 +392,7 @@ impl SpriteFlare {
     /// untouched input.
     pub fn frame(p: Params<'_>) -> Frame {
         let s = Self::read(p);
+        let flicker_speed = crate::fx::drivers::pace::pace(p, s.flicker_speed);
         let px_scale = p.float(Self::DERIVED_PX_SCALE, 1.0).max(1e-6);
         let time = p.float(Self::DERIVED_TIME, 0.0);
         let mix = (s.mix / 100.0).clamp(0.0, 1.0);
@@ -400,7 +401,7 @@ impl SpriteFlare {
                 * value3(
                     s.flicker_seed.max(0) as u32,
                     0,
-                    time * s.flicker_speed,
+                    time * flicker_speed,
                     0.0,
                     0.0,
                     0,
@@ -531,15 +532,15 @@ pub struct Spots {
 /// One light the resolve found: comp x, y, gain and scale, and its colour.
 type Found = ([f32; 4], [f32; 3]);
 
-fn lights_at(cx: &ResolveCx<'_>, comp: &Composition, mode: u32, d: f64) -> Vec<Found> {
+fn lights_at(cx: &ResolveCx<'_>, (comp, t): (&Composition, f64), mode: u32, d: f64) -> Vec<Found> {
     let ctx = &cx.context;
     let on = |id: &str, default: bool| cx.inst.bool_of(id).unwrap_or(default);
     let at = |id: &str| {
         cx.inst
-            .float_at_with_context(id, cx.lt + d, ctx.clone())
+            .float_at_moment(id, cx.lt + d, (cx.lt, ctx))
             .unwrap_or(0.0)
     };
-    let t = ctx.comp_time + d;
+    let t = t + d;
     let (w, h) = (f64::from(comp.width), f64::from(comp.height));
     // Seen the way the 3D layers are, through the default camera when the
     // comp has none. Behind the eye is nowhere.
@@ -872,14 +873,16 @@ impl EffectDef for SpriteFlareDef {
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(SpriteFlare::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
         push(SpriteFlare::DERIVED_TIME, Value::Float(cx.lt as f32));
+        crate::fx::drivers::pace::push_pace(cx, "flicker_speed", push);
         let mode = match cx.inst.param("light_from") {
             Some(EffectValue::Choice(c)) => *c,
             _ => POINT,
         };
         let ctx = &cx.context;
-        let Some(comp) = ctx.comp.and_then(|id| ctx.document.comp(id)) else {
+        let Some((comp, t)) = ctx.scene() else {
             return;
         };
+        let comp = &*comp;
         if mode == BRIGHT_SPOTS || mode == POINTS {
             return;
         }
@@ -895,7 +898,7 @@ impl EffectDef for SpriteFlareDef {
         if mode == POINT && shutter.is_empty() {
             return;
         }
-        let now = lights_at(cx, comp, mode, 0.0);
+        let now = lights_at(cx, (comp, t), mode, 0.0);
         // Fewer samples when there are many lights, so the frame stays in
         // budget.
         let room = (MAX_LIGHTS / now.len().max(1)) as u32;
@@ -906,7 +909,7 @@ impl EffectDef for SpriteFlareDef {
         let at = |shutter: &[f64]| -> Vec<Vec<Found>> {
             shutter
                 .iter()
-                .map(|off| lights_at(cx, comp, mode, off * dt))
+                .map(|off| lights_at(cx, (comp, t), mode, off * dt))
                 .collect()
         };
         let mut samples = at(&shutter);

@@ -227,7 +227,7 @@ class _RetimeRowState extends State<RetimeRow> {
             SizedBox(
               width: widget.valueColumn.width,
               child: seconds
-                  ? (animated
+                  ? ValueCell(child: animated
                       ? KeyedValueField(
                           fieldKey: const ValueKey('tl-retime-seconds'),
                           onLive: (v) => _live(scalar, v, frame),

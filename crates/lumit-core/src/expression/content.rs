@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
@@ -9,7 +10,7 @@ use uuid::Uuid;
 
 use super::{ExpressionContext, OnLayer};
 use crate::anim::Property;
-use crate::group::retime::GroupClocks;
+use crate::group::retime::{on_own_clock, GroupClocks};
 use crate::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use crate::shape::contents_bounds;
 use crate::text::{selector::SelectorKind, TextAnimator};
@@ -56,6 +57,25 @@ impl OnLayer {
             inputs: None,
         };
         Self::at(Arc::new(context), 0.0)
+    }
+}
+
+impl ExpressionContext {
+    #[must_use]
+    pub fn scene(&self) -> Option<(Cow<'_, Composition>, f64)> {
+        let comp = self.document.comp(self.comp?)?;
+        let own = self.comp_time;
+        let clocks = GroupClocks::new(comp);
+        let Some(layer) = self.layer.filter(|l| !clocks.groups(*l).is_empty()) else {
+            return Some((Cow::Borrowed(comp), own));
+        };
+        let frame = super::ON_FRAME.get().filter(|(id, _)| *id == comp.id);
+        let Some((_, t)) = frame.filter(|(_, t)| *t != own || clocks.comp_time(layer, *t) == own)
+        else {
+            return Some((on_own_clock(comp, layer), own));
+        };
+        let at = t + (own - clocks.comp_time(layer, t));
+        Some((Cow::Borrowed(comp), at))
     }
 }
 
@@ -137,6 +157,9 @@ fn settle_letters(held: &mut Vec<TextAnimator>, read: &dyn Fn(&Property) -> Prop
     let from = held.clone();
     settle(held, read);
     for (now, from) in held.iter_mut().zip(&from) {
+        if from.has_box() && !now.has_box() {
+            now.box_opacity = Property::fixed(f64::MIN_POSITIVE);
+        }
         let rows = std::iter::once(&mut now.selector).chain(&mut now.selectors);
         for (now, from) in rows.zip(from.all_selectors()) {
             if from.kind == SelectorKind::Stagger {
@@ -328,6 +351,17 @@ mod tests {
         want.layers.pop();
         assert_eq!(*settled(&doc, &seen, 5.0), want);
         assert_eq!(*settled(&doc, comp, 6.0), at(6.0));
+    }
+
+    #[test]
+    fn a_text_box_keeps_its_room_while_an_expression_hides_it() {
+        let mut animator = TextAnimator::new("A");
+        let hidden = Animation::Expression("0.0".into());
+        animator.box_opacity.set_animation(hidden);
+        let mut held = vec![animator];
+        settle_letters(&mut held, &|_| Property::fixed(0.0));
+        assert!(held[0].has_box());
+        assert_eq!(held[0].box_opacity.value_at(0.0) as f32, 0.0);
     }
 
     #[test]

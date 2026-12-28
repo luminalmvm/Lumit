@@ -367,9 +367,9 @@ fn plan(
         .into_iter()
         .map(|found| {
             let found = found?;
-            let fingerprint = found
-                .fingerprint
-                .or_else(|| lumit_project::fingerprint_path(&found.path).ok());
+            let fingerprint = lumit_project::fingerprint_path(&found.path)
+                .ok()
+                .or(found.fingerprint);
             let sample = |r: BridgeRational| -> Option<u64> {
                 let v = time_of(r).ok()?;
                 u64::try_from(i128::from(v.num()) * i128::from(RATE) / i128::from(v.den())).ok()

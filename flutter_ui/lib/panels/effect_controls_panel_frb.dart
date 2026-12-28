@@ -3734,7 +3734,7 @@ class _EffectSection extends StatelessWidget {
       name: Text(t.propertyCase(engineLabel(label)),
           style: t.body, overflow: TextOverflow.ellipsis),
       control: SizedBox(
-        width: effectCellWidth + 40,
+        width: choiceCellWidth,
         child: BareLazyDropdown<BridgeOutputRef?>(
           key: ValueKey<String>('fx-points-${info.id}-$port'),
           // Ticked by the wire itself: two effects can share a name.

@@ -110,7 +110,6 @@ AudioFade? audioFadeOf(
 }
 
 const double audioLabelWidth = 74;
-const double audioValueWidth = 72;
 
 enum BeatRange { wholeComp, workArea }
 
@@ -511,7 +510,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
           Row(children: [
             _label(t, l10n.beatsMinSpacing),
             SizedBox(
-              width: audioValueWidth,
+              width: valueCellWidth,
               child: DragValueField(
                 key: const ValueKey('beats-spacing'),
                 value: _minSpacingMs.toDouble(),
@@ -535,7 +534,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
               Row(mainAxisSize: MainAxisSize.min, children: [
                 _label(t, l10n.beatsBpm),
                 SizedBox(
-                  width: audioValueWidth,
+                  width: valueCellWidth,
                   child: DragValueField(
                     key: const ValueKey('beats-bpm'),
                     value: bpmShown,
@@ -584,7 +583,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
           Row(children: [
             _label(t, l10n.beatsPerBar),
             SizedBox(
-              width: audioValueWidth,
+              width: valueCellWidth,
               child: DragValueField(
                 key: const ValueKey('beats-per-bar'),
                 value: grid?.beatsPerBar ?? _beatsPerBar,
@@ -1210,7 +1209,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                       style: t.body.copyWith(color: t.textMuted)),
                 ),
                 SizedBox(
-                  width: audioValueWidth,
+                  width: valueCellWidth,
                   child: volume is BridgeScalar_Expression
                       ? contentExpressionField(volume,
                           layer: layer,
@@ -1254,7 +1253,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                       style: t.body.copyWith(color: t.textMuted)),
                 ),
                 SizedBox(
-                  width: audioValueWidth,
+                  width: valueCellWidth,
                   child: pan is BridgeScalar_Expression
                       ? contentExpressionField(pan,
                           layer: layer,
@@ -1404,7 +1403,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
           child: Text(label, style: t.body.copyWith(color: t.textMuted)),
         ),
         SizedBox(
-          width: audioValueWidth,
+          width: valueCellWidth,
           child: DragValueField(
             key: ValueKey('$key-seconds'),
             value: seconds,

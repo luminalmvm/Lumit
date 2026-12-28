@@ -11,6 +11,7 @@ mod axis_modes;
 mod blend_mode;
 pub mod blending;
 pub(crate) mod dependencies;
+mod kept_param;
 mod light;
 mod light_file;
 mod material;
@@ -1470,21 +1471,20 @@ pub enum EffectValue {
     /// the box the rows beside it place. Static, and straightened on read
     /// ([`crate::fx::shape_points::ShapePoints::sanitised`]) as a curve is.
     Shape(Vec<[f32; 2]>),
-    /// A Gradient row's stops between its two colour rows, a shape gradient's
-    /// own stops. Static, and read through
-    /// [`crate::fx::colour_stops::ColourStops::sanitised`].
-    Gradient(Vec<crate::shape::GradientStop>),
+    /// A Gradient row's ramp between its two colour rows, with a shape
+    /// gradient's own stops. Static, and read through
+    /// [`crate::fx::colour_stops::ColourStops::of`].
+    Gradient(crate::fx::colour_stops::ColourRamp),
 }
 
 /// One named parameter on an effect instance. `id` is the stable snake_case
 /// identifier (expressions address it; the UI shows the declared label).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(from = "kept_param::Read")]
 pub struct EffectParam {
     pub id: String,
     pub value: EffectValue,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed_keys: Option<Property>,
-    #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
@@ -1610,6 +1610,23 @@ impl EffectInstance {
 
     pub fn float_at(&self, id: &str, lt: f64) -> Option<f64> {
         match self.param(id)? {
+            EffectValue::Float(p) => Some(p.value_at(lt)),
+            _ => None,
+        }
+    }
+
+    pub fn float_at_moment(
+        &self,
+        id: &str,
+        lt: f64,
+        (now, context): (f64, &Arc<ExpressionContext>),
+    ) -> Option<f64> {
+        match self.param(id)? {
+            EffectValue::Float(p)
+                if matches!(p.animation, crate::anim::Animation::Expression(_)) =>
+            {
+                Some(p.value_in(lt, &context.moved(lt - now)))
+            }
             EffectValue::Float(p) => Some(p.value_at(lt)),
             _ => None,
         }
@@ -3264,8 +3281,15 @@ pub fn context_reader(
             match held.as_ref().filter(|c| c.layer == Some(layer.id)) {
                 Some(own) => own.clone(),
                 None => {
+                    let stored = (context.comp)
+                        .and_then(|id| context.document.comp(id))
+                        .and_then(|comp| comp.layers.iter().find(|l| l.id == layer.id));
+                    let moved = stored.map_or(0.0, |l| {
+                        layer.start_offset.0.to_f64() - l.start_offset.0.to_f64()
+                    });
                     let own = Arc::new(ExpressionContext {
                         layer: Some(layer.id),
+                        comp_time: t - moved,
                         ..(**context).clone()
                     });
                     *held = Some(own.clone());

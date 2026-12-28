@@ -82,7 +82,7 @@ class GroupHeaderControls extends StatelessWidget {
                   void commit(num value) => setGroupRetime(context, comp, group, true,
                       scalarWithValueAt(curve, value.toDouble(),
                           onGroupClock(comp, group.id), frame));
-                  return DragValueField(
+                  return ValueCell(child: DragValueField(
                     value: sampledScalar(
                         curve, timeOfFrame(onGroupClock(comp, group.id), frame)),
                     min: -100000,
@@ -92,7 +92,7 @@ class GroupHeaderControls extends StatelessWidget {
                     speed: 0.02,
                     onChanged: commit,
                     onChangeEnd: commit,
-                  );
+                  ));
                 },
               )),
             ]),
@@ -189,7 +189,7 @@ class GroupSettingRowFrb extends StatelessWidget {
             void commit(num value) => setGroupRetime(context, comp, group, true,
                 scalarWithValueAt(curve, value.toDouble(),
                           onGroupClock(comp, group.id), frame));
-            return DragValueField(
+            return ValueCell(child: DragValueField(
               key: ValueKey('tl-group-retime-value-${group.id}'),
               value: sampledScalar(
                         curve, timeOfFrame(onGroupClock(comp, group.id), frame)),
@@ -200,7 +200,7 @@ class GroupSettingRowFrb extends StatelessWidget {
               speed: 0.02,
               onChanged: commit,
               onChangeEnd: commit,
-            );
+            ));
           },
         ),
       ),

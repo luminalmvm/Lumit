@@ -47,7 +47,7 @@ impl LinkCopies {
                 }
             }
             let originals: Vec<_> = layers.iter().filter(|l| required.contains(&l.id)).collect();
-            let mut copies = identity::layers(&originals);
+            let mut copies = identity::twins(&originals);
             let mut ids = HashMap::with_capacity(copies.len());
             for (original, copy) in originals.iter().zip(&mut copies) {
                 ids.insert(original.id, copy.id);

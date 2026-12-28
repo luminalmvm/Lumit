@@ -197,6 +197,8 @@ pub(crate) fn placed_at_points(
                 matches!(l.kind, lumit_core::model::LayerKind::Camera { solve_link: Some(id), .. } if id == tracked.layer_id)
             })?;
             let at = t.0.to_f64();
+            let c = &*lumit_core::group::retime::stilled(c, at);
+            let camera = c.layers.iter().find(|l| l.id == camera.id)?;
             let context = lumit_core::model::comp_context(&doc, c, at);
             let read = lumit_core::model::context_reader(&context, at);
             lumit_core::model::parent_space(c, camera, at, &read, lumit_render::track::solves_for(&doc))

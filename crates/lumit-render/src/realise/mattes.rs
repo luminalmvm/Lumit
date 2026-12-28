@@ -78,6 +78,7 @@ impl Realiser<'_> {
             if let Some(name) = sample.name.get() {
                 return Some(self.realise_nested(
                     Some(*name),
+                    None,
                     camera,
                     width,
                     height,

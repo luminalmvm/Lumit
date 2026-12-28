@@ -8,6 +8,7 @@
 use lumit_audio::block::{MixWork, SCRATCH_FRAMES};
 use lumit_audio::plan::{Fader, MixPlan};
 use lumit_audio::rack::RackPuller;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -156,6 +157,50 @@ impl Render {
     }
 }
 
+pub(super) fn each_step(
+    plan: Arc<MixPlan>,
+    rate: u32,
+    limit: bool,
+    on_step: &mut dyn FnMut(usize, &[f32]) -> bool,
+) {
+    let total = plan.total_frames;
+    let mut run = Render::new(plan, rate, limit);
+    let mut chunk = vec![0.0f32; total.min(STEP_FRAMES) * 2];
+    for at in (0..total).step_by(STEP_FRAMES) {
+        let step = &mut chunk[..(total - at).min(STEP_FRAMES) * 2];
+        run.fill(step);
+        if !on_step(at, step) {
+            return;
+        }
+    }
+}
+
+#[must_use]
+pub fn render_range(
+    plan: Arc<MixPlan>,
+    rate: u32,
+    limit: bool,
+    keep: Range<usize>,
+    stop: &AtomicBool,
+    on_progress: &mut dyn FnMut(f64),
+) -> Option<Vec<f32>> {
+    let end = keep.end.min(plan.total_frames);
+    if keep.start > keep.end || stop.load(Ordering::Relaxed) {
+        return None;
+    }
+    let mut out = Vec::new();
+    out.try_reserve_exact(end.saturating_sub(keep.start).checked_mul(2)?)
+        .ok()?;
+    each_step(plan, rate, limit, &mut |at, step| {
+        let done = at + step.len() / 2;
+        let within = |frame: usize| (frame.clamp(at, done) - at) * 2;
+        out.extend_from_slice(&step[within(keep.start)..within(end)]);
+        on_progress(done.min(end) as f64 / end.max(1) as f64);
+        done < end && !stop.load(Ordering::Relaxed)
+    });
+    (!stop.load(Ordering::Relaxed)).then_some(out)
+}
+
 #[must_use]
 pub fn render(
     plan: Arc<MixPlan>,
@@ -163,16 +208,9 @@ pub fn render(
     limit: bool,
     on_progress: &mut dyn FnMut(f64),
 ) -> Vec<f32> {
-    let total = plan.total_frames;
-    let mut out = vec![0.0f32; total * 2];
-    let mut run = Render::new(plan, rate, limit);
-    let mut done = 0usize;
-    for chunk in out.chunks_mut(STEP_FRAMES * 2) {
-        run.fill(chunk);
-        done += chunk.len() / 2;
-        on_progress(done as f64 / total.max(1) as f64);
-    }
-    out
+    let whole = 0..plan.total_frames;
+    let never = AtomicBool::new(false);
+    render_range(plan, rate, limit, whole, &never, on_progress).unwrap_or_default()
 }
 
 pub(crate) struct MixRange {

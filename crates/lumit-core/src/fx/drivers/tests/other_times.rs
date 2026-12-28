@@ -60,12 +60,40 @@ fn layer_points_reads_the_other_layer_at_its_own_time() {
             }
         }
     }
-    let context = Arc::new(ExpressionContext {
-        document: Arc::new(doc),
-        ..(*context).clone()
-    });
-    let stream = driver_stream(&graph, node, 6.0, context, None, points::Projection::FLAT);
-    assert_eq!(stream.expect("the other layer has points").len(), 401);
+    let count = |grouped: &[&str]| {
+        let mut doc = doc.clone();
+        let comp = doc.comp_mut(context.comp.unwrap()).unwrap();
+        let mut members = comp.layers.clone();
+        members.retain(|l| grouped.contains(&l.name.as_str()));
+        let half = [(0, 0), (10, 5)].map(|(at, to)| Keyframe {
+            time: Rational::new(at, 1).unwrap(),
+            value: f64::from(to),
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        });
+        comp.groups.push(crate::group::LayerGroup {
+            id: Uuid::now_v7(),
+            name: "Slowed".into(),
+            label: 0,
+            position: None,
+            pass_through: false,
+            retime: Some(Property {
+                animation: Animation::Keyframed(half.to_vec()),
+                ..Property::fixed(0.0)
+            }),
+            members: members.iter().map(|l| l.id).collect(),
+            effects: Vec::new(),
+        });
+        let context = Arc::new(ExpressionContext {
+            document: Arc::new(doc),
+            ..(*context).clone()
+        });
+        let stream = driver_stream(&graph, node, 6.0, context, None, points::Projection::FLAT);
+        stream.expect("the other layer has points").len()
+    };
+    assert_eq!(count(&[]), 401);
+    assert_eq!(count(&["source"]), 51, "slowed to half with its group");
+    assert_eq!(count(&["source", "reader"]), 401, "one group, one clock");
 }
 
 #[test]
@@ -211,4 +239,43 @@ fn a_wire_into_beat_triggers_threshold_is_read() {
     assert_eq!(count(None), 1.0);
     assert_eq!(count(Some(0.05)), 2.0);
     assert_eq!(count(Some(0.9)), 0.0);
+}
+
+struct Starts;
+
+impl AudioTap for Starts {
+    fn samples(&self, _: Uuid, _: f64, _: f64, _: &mut Vec<f32>) -> Option<f64> {
+        None
+    }
+
+    fn strip(
+        &self,
+        _: Option<Uuid>,
+        _: Option<Uuid>,
+        by: f64,
+        _: f64,
+        out: &mut Vec<f32>,
+    ) -> Option<f64> {
+        out.resize(480, if by > 0.0 { 0.9 } else { 0.0 });
+        Some(48_000.0)
+    }
+}
+
+#[test]
+fn smooth_reads_a_level_at_each_of_its_times() {
+    let (level, mut smooth, blur) = (inst("audio_level"), inst("smooth"), inst("blur"));
+    set(&mut smooth, "time", 1.0);
+    let graph = LayerGraph {
+        edges: vec![
+            edge(&level, "amplitude", NodeRef::Driver(smooth.id), "value"),
+            edge(&smooth, "value", NodeRef::Effect(blur.id), "radius"),
+        ],
+        nodes: vec![level, smooth],
+        ..LayerGraph::default()
+    };
+    let read = resolve_drivers(&graph, 3.0, ctx(), Some(&Starts))
+        .param(NodeRef::Effect(blur.id), ParamId::new("radius"))
+        .expect("the wire carries something")
+        .as_f32();
+    assert!((read - 0.4).abs() < 1e-3, "{read}");
 }

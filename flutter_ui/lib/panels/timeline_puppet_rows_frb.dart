@@ -123,7 +123,7 @@ class _ExtentFieldState extends State<_ExtentField> {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        width: 72,
+        width: valueCellWidth,
         child: LumitTooltip(
           message: l10n.tipPuppetExtent,
           child: DragValueField(
@@ -255,7 +255,7 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
             width: widget.valueColumn.width,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: SizedBox(width: 72, child: _field()),
+              child: SizedBox(width: valueCellWidth, child: _field()),
             ),
           ),
           SizedBox(width: widget.valueColumn.rightInset),

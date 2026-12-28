@@ -214,6 +214,10 @@ impl<'a> Source<'a> {
         })
     }
 
+    pub(crate) fn on_own_clock(&self) -> std::borrow::Cow<'a, Composition> {
+        lumit_core::group::retime::on_own_clock(self.comp, self.layer.id)
+    }
+
     pub(crate) fn context(&self, tc: f64) -> Arc<ExpressionContext> {
         Arc::new(ExpressionContext {
             document: Arc::clone(self.doc),

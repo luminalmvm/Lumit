@@ -26,15 +26,18 @@ outside a timeline.
 ## Browsing
 
 `Ctrl+0` shows or hides the Project panel. **Project** holds this project's items.
-**Library** holds material you can use in any project. Choose either name in the folder tree to see all its media. Click a folder to
-browse it. Returning to a folder restores its selection, scroll position, search, preview
+**Library** holds material you can use in any project. Switch between them beside
+search. Each opens where you left it. Choose **All media** under **Filters** to
+see everything, or choose a folder under **Folders**. Returning to a folder
+restores its selection, scroll position, search, preview
 size and sort order while you work.
 
 Drag **Preview size** on the bottom bar to resize pictures in Project and Library.
 Pictures wrap onto the next row as they grow. Drag left to switch to a list,
 then further left for shorter rows. The Project list has [columns](#columns). **Filmstrips**
 switches to a strip of frames or a waveform for each clip. The longest clip on
-show fills the row and the others use the same time scale.
+show fills the row and the others use the same time scale. A still appears once,
+at the start of its row, in its original proportions.
 
 **Folders** shows or hides the tree. Drag its edge to change its width. In a narrow
 panel the same button opens the tree over the items. Drag items onto a folder to
@@ -49,12 +52,14 @@ Double-click a folder or select it and press `Enter` to go inside. With **Folder
 the path above the items leads back up. The Back and Forward mouse buttons retrace
 your steps. Importing footage in a project folder files it there.
 
-Choose **Pin folder** from a folder’s menu to keep a shortcut above both trees.
-You can also middle-click or Ctrl-click a folder in the tree. Use the cross beside a
-pin to remove the shortcut. Each project keeps its own pins. Library pins are available
-across projects.
+Point at a folder and click its pin to show it once at the top of **Folders**.
+Click the pin again to return it to its usual place. Pinning a subfolder
+leaves its contents and location unchanged. You can also use **Pin folder**
+on its menu, middle-click or Ctrl-click. Each project keeps its own pins.
+Library pins are available across projects.
 
-Use **Type** to narrow the results to video, audio, stills, compositions or node graphs. Choose **All types** to clear the filter.
+Open **View options** beside search to narrow the results to video, audio, stills,
+compositions or node graphs. Choose **All types** to clear the filter.
 The arrows button sorts by name, type, size, date and more, and sets the direction.
 `Ctrl+F` focuses search. Library searches names, tags and paths.
 
@@ -90,15 +95,20 @@ the project.
 ### Saving an edit
 
 To save part of a timeline, select the clips or layers and choose **Save selection
-as composition** from **Add** in Library or by right-clicking empty space in
+to Library** from **Add** in Library or by right-clicking empty space in
 Project. You can also drag a selection onto Library. Include the parents and
 mattes the layers need. Linked selection applies as it does on the timeline.
 The first piece starts at zero in the saved composition.
 
-**Add to Library** keeps a snapshot of the composition and references its original
-footage. Keep those files in place. To include copies of the footage, right-click
-the composition in Project and choose **Copy into Library**. A copy can take as
-much space as the original files, even for a short edit.
+The saved composition uses the original footage where it is. Keep those files in
+place and connect the drive when you use the composition. Tick **Copy footage to
+Library** to save a separate copy of each available source file with it. Even a
+short edit can copy the whole recording. The box is off at first. After that it
+stays as it was the last time you saved.
+
+To save a whole composition, right-click it in Project. **Add to Library**
+keeps a snapshot linked to the original footage. **Copy into Library** includes
+copies of the footage.
 
 Drag a composition from Project or Library onto either timeline to nest it.
 Hold `Alt` as you drop to unpack its layers and clips at the drop point instead.
@@ -141,9 +151,14 @@ row's first frame in place of its glyph, at the row's height. Off by default.
 
 ## Previewing footage
 
-Click once to select. **Selection filmstrip** shows a strip below the items for a
-single selected clip when there is room. It always spans the full width, even for
-a short clip. Turn off **Filmstrips** to use it.
+Click once to select a file. By default, **By type** shows a filmstrip for video,
+a waveform for audio and file details for a still. The strip or waveform spans
+the width below the items when there is room. In **Filmstrips** the preview is
+already in the row.
+
+To change this, open **View options** beside search. Under **Preview**, choose
+**Information** for file details, **Selection filmstrip** for clips only, or
+**Off** to hide the selection preview.
 
 Move across a picture or a filmstrip to scrub it, then right-click
 and choose **Set poster frame** to keep that frame. Move across an audio waveform to hear the
@@ -355,7 +370,7 @@ table says one row.
 | Command | On | Does |
 | --- | --- | --- |
 | **Open** | Folders | Enters the folder. |
-| **Pin folder**, **Unpin folder** | Folders | Adds or removes a shortcut at the top of the tree. |
+| **Pin folder**, **Unpin folder** | Folders | Shows a folder at the top of **Folders** or returns it to its usual place. |
 | **New folder** | Folders | Makes a folder inside this one. |
 | **Make proxies** | Folders | Queues a proxy for every footage item in the folder and in the folders inside it. |
 | **Update all** | The **Graphics templates** folder, while the library has a newer version of one in it | Updates each of them. |

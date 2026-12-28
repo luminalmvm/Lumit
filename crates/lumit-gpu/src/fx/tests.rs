@@ -2059,7 +2059,7 @@ fn wgsl_shake_motion_blur_matches_the_cpu_oracle() {
             taps,
             count: SHAKE_MB_SAMPLES as u32,
             edge,
-            crop: Shaken::crop_px(crop, w, h),
+            crop: Shaken::crop_px(crop, Params::EMPTY, w, h),
             mix,
         };
         let tex = upload_linear_f32(&ctx, &img, w, h);
@@ -2526,6 +2526,7 @@ fn wgsl_block_glitch_matches_the_cpu_oracle() {
             chan_px: case.chan_px,
             slice_frac: case.slice_frac,
             mix: case.mix,
+            origin: [0, 0],
         };
         let out = fx.block_glitch(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -7524,6 +7525,7 @@ fn wgsl_noise_matches_the_cpu_oracle() {
             seed,
             tick: resolved_tick,
             mix: mix_amt,
+            origin: [0, 0],
         };
 
         let mut cpu = img.clone();
@@ -9106,6 +9108,7 @@ fn wgsl_linear_wipe_matches_the_cpu_oracle() {
             completion: p.completion,
             band: p.band,
             mix: p.mix,
+            region: p.region,
         }
     };
 
@@ -9574,6 +9577,7 @@ fn wgsl_card_wipe_matches_the_cpu_oracle() {
             randomness: p.randomness,
             seed: p.seed,
             mix: p.mix,
+            region: p.region,
         }
     };
     let read = |c: CardWipe| {
@@ -12892,6 +12896,7 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
             seed: p.seed,
             tick: p.tick,
             mix: p.mix,
+            origin: [0, 0],
         }
     };
     let run = |g: AddGrain, tick: i32| {
@@ -13100,6 +13105,7 @@ fn wgsl_path_draw_matches_the_cpu_oracle() {
         wiggle_amp: p.wiggle_amp,
         wiggle_freq: p.wiggle_freq,
         wiggle_tick: p.wiggle_tick,
+        origin: p.origin,
         seed: p.seed,
         colour: p.colour,
         opacity: p.opacity,
@@ -14428,6 +14434,7 @@ fn the_matte_scales_the_block_glitch_intensity() {
         chan_px: 1.5,
         slice_frac: 0.4,
         mix: 1.0,
+        origin: [0, 0],
     };
     check_matte_claim(
         &ctx,
@@ -15014,6 +15021,7 @@ fn the_matte_scales_the_add_grain_intensity() {
         seed: p.seed,
         tick: p.tick,
         mix: p.mix,
+        origin: [0, 0],
     };
     check_matte_claim(
         &ctx,
@@ -15220,6 +15228,7 @@ fn the_matte_scales_the_path_drawing_opacity() {
         wiggle_amp: p.wiggle_amp,
         wiggle_freq: p.wiggle_freq,
         wiggle_tick: p.wiggle_tick,
+        origin: p.origin,
         seed: p.seed,
         colour: p.colour,
         opacity: p.opacity,
@@ -15530,6 +15539,7 @@ fn the_matte_scales_the_linear_wipe_completion() {
         completion: p.completion,
         band: p.band,
         mix: p.mix,
+        region: p.region,
     };
     check_matte_claim(
         &ctx,
@@ -15740,6 +15750,7 @@ fn the_matte_scales_the_card_wipe_completion() {
         randomness: p.randomness,
         seed: p.seed,
         mix: p.mix,
+        region: p.region,
     };
     check_matte_claim(
         &ctx,
@@ -16516,6 +16527,7 @@ fn wgsl_pixel_sort_matches_the_cpu_oracle() {
             stride: p.stride,
             seed: p.seed,
             mix: p.mix,
+            origin: [0, 0],
         }
     };
 
@@ -16653,6 +16665,7 @@ fn the_matte_says_where_the_pixel_sort_spans_are() {
         stride: p.stride,
         seed: p.seed,
         mix: p.mix,
+        origin: [0, 0],
     };
     check_matte_claim(
         &ctx,

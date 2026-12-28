@@ -26,6 +26,7 @@ impl AudioTap for Tone {
         &self,
         _: Option<uuid::Uuid>,
         _: Option<uuid::Uuid>,
+        _: f64,
         half: f64,
         out: &mut Vec<f32>,
     ) -> Option<f64> {
@@ -261,6 +262,7 @@ impl AudioTap for Hit {
         &self,
         _: Option<uuid::Uuid>,
         _: Option<uuid::Uuid>,
+        _: f64,
         half: f64,
         out: &mut Vec<f32>,
     ) -> Option<f64> {

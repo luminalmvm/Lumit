@@ -125,6 +125,8 @@ void main() {
     await press(tester, 'project-row-${p.clip.internalid}');
     await press(tester, 'asset-tab-library');
     await press(tester, 'asset-tab-project');
+    expect(p.uiState.selectedProjectItem.value, isA<ItemReference_Footage>());
+    await press(tester, 'asset-all-project');
     expect(_key('project-column-header'), findsNothing);
     await press(tester, 'asset-place-${p.inner.internalid}');
     expect(_key('project-column-header'), findsOneWidget);
@@ -189,7 +191,7 @@ void main() {
     expect(find.text('Scene'), findsNothing);
     expect(p.uiState.projectPins, ['${p.day.internalid}']);
 
-    await press(tester, 'asset-tab-project');
+    await press(tester, 'asset-all-project');
     expect(find.text('Scene'), findsOneWidget);
 
     await show(tester, ui);
@@ -197,6 +199,13 @@ void main() {
     await press(tester, 'asset-unpin-project-${p.day.internalid}');
     expect(_key(tab), findsNothing);
     expect(p.uiState.projectPins, isEmpty);
+    await press(tester, 'asset-pin-button-project-${p.inner.internalid}');
+    await press(tester, 'asset-pin-project-${p.inner.internalid}');
+    expect(find.text('take.wav'), findsOneWidget);
+    expect(find.text('loose.wav'), findsNothing);
+    await press(tester, 'asset-unpin-project-${p.inner.internalid}');
+    await press(tester, 'asset-fold-${p.day.internalid}');
+    expect(_key('asset-place-${p.inner.internalid}'), findsNothing);
   });
 
   testWidgets('a deleted folder takes its pin with it', (tester) async {

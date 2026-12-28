@@ -833,11 +833,19 @@ fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
     };
     assert_eq!(*node, copy.graph.nodes[0].id);
     assert_eq!(*to, NodeRef::Effect(copy.effects[0].id));
+    let wiggle = |of: &Layer| lumit_core::fx::drivers::wiggle::seed_of(of.graph.nodes[0].id);
+    let shader = |of: &Layer| {
+        let id = of.effects[0].id.as_u128();
+        (id ^ (id >> 64)) as u32
+    };
+    assert_ne!(*node, row.graph.nodes[0].id);
+    assert_eq!((wiggle(&copy), shader(&copy)), (wiggle(&row), shader(&row)));
 
     let mut other = row.clone();
     other.id = Uuid::now_v7();
     let copies = layer_copies(&[row.clone(), other]).unwrap();
     let (first, second) = (&copies[0], &copies[1]);
+    assert_ne!(wiggle(first), wiggle(&row));
     let link = |layer: &Layer| match &layer.kind {
         LayerKind::Sequence { clips } => clips[0].link,
         _ => panic!("a Sequence layer"),
@@ -1298,6 +1306,50 @@ fn precomposing_layers_in_a_group_keeps_their_place_in_it() {
         expect.retain(|l| !ids.contains(l));
         let after = GroupOrder::read(comp(&doc, c)).unwrap();
         assert_eq!(after.siblings(Some(group)).unwrap(), expect);
+    }
+}
+
+#[test]
+fn precomposing_more_than_a_group_takes_the_group_in_too() {
+    let mut doc = Document::new();
+    let (c, _) = grouped_pair(&mut doc);
+    let names = |comp: &Composition| -> Vec<String> {
+        let spans = GroupOrder::spans(comp).unwrap();
+        let grouped = |at: usize| spans.iter().any(|s| (s.start..s.end).contains(&at));
+        let named = |(at, l): (usize, &Layer)| format!("{}{}", l.name, u8::from(grouped(at)));
+        comp.layers.iter().enumerate().map(named).collect()
+    };
+    for (picks, inner_names, outer_names) in [
+        (vec!["a", "b", "c"], vec!["a1", "b1", "c0"], vec!["P0"]),
+        (vec!["b", "c"], vec!["b0", "c0"], vec!["a1", "P0"]),
+    ] {
+        let mut doc = doc.clone();
+        let layers = &comp(&doc, c).layers;
+        let picked = layers.iter().filter(|l| picks.contains(&l.name.as_str()));
+        let ids: Vec<Uuid> = picked.map(|l| l.id).collect();
+        let (ops, id) = precompose_ops(
+            &doc,
+            comp(&doc, c),
+            Precompose {
+                layers: &ids,
+                name: "P".into(),
+                leave_attributes: false,
+                adjust_duration: false,
+                group: None,
+                keep_group: true,
+                source_length: &no_length,
+                source_size: &|_| None,
+            },
+        )
+        .unwrap();
+        run(&mut doc, &ops);
+        let outer = comp(&doc, c);
+        assert_eq!(names(outer), outer_names);
+        let pre = outer.layers.iter().find(|l| l.id == id).unwrap();
+        let LayerKind::Precomp { comp: inner } = pre.kind else {
+            panic!("a Precomp layer");
+        };
+        assert_eq!(names(comp(&doc, inner)), inner_names);
     }
 }
 

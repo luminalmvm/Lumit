@@ -14,7 +14,7 @@ section below, and when the release note is written the lines move into it.
 - Delay's **Sync** and **Note** now work, where they did nothing. A project that already has Sync on will sound different. Turn it off to go back to **Time**.
 - Gradients in 16-bit PNG and TIFF files and 10-bit and 12-bit video can show less banding. Lumit used to read them at 8 bits.
 - Accumulation motion blur on float footage now averages the colour values, so blurred highlights can look different.
-- Shape layers are drawn with smoother curves and exact edges, and outlines at their full width, where they came out about half a pixel thin. A Shape layer shown very large now stays sharp. Shape edges and outlines can look slightly different.
+- Shape layers are drawn with smoother curves and exact edges, and outlines at their full width, where they came out about half a pixel thin. A Shape layer shown very large now stays sharp. A wide **Offset paths** rounds its corners smoothly, where they were cut in flat steps. Shape edges and outlines can look slightly different.
 - Text and Shape layers shown very large stay sharp with colour effects, blurs, glows, shadows and most layer styles on them. A layer that is only moved or scaled is drawn on the frame's own pixels, so small text and icons are crisper, and dark gradients and very dim colours no longer show steps. Tapered outlines are drawn at their full width too. Text edges can look slightly different.
 - Letters turned by a text animator turn clockwise, as layers do, and are scaled and skewed before they turn. They turned anticlockwise. Letters on a path lean with the curve, where they leaned against it.
 - Accumulation motion blur and Posterize time now see the layers below them through the camera and lights above them. A Shape layer close to that camera stays sharp under the shutter, and layers below can be lit and focused as they are without it.
@@ -61,6 +61,8 @@ section below, and when the release note is written the lines move into it.
 - Cloud turns the 3D switch on when it is added to a 2D layer, where it drew nothing until the switch was turned on.
 - A text expression in Rhai now runs as several statements, so one that sets a value with `let` shows its result, where the layer showed its typed words.
 - Cloud draws rounder, less repetitive clouds, and blurs under its own layer's motion blur switch and the camera's depth of field, so clouds in existing projects look different.
+- An OCIO config that undoes a table with flat ends gives black and white the first value that reaches them, as OpenColorIO does, so whites undone this way can come out darker.
+- An OCIO config that undoes an ASC CDL grade keeps the result between black and white, as the CDL standard says, where brighter colours went past it.
 - Video marked as full range, as many phones and screen recorders save it, is read at its full range, where its shadows and highlights could be cut off.
 - Glow set to show only its halo has a see-through background that follows the halo's brightness, so it can blend differently over the layers below.
 - On a Lens flare with Squeeze, the starburst is stretched along the frame's width whichever way it's turned, so it can change shape.
@@ -169,6 +171,40 @@ section below, and when the release note is written the lines move into it.
 - A layer, group, clip or template that is sped up, slowed or reversed shows each cut inside it on the right frame, where some came a frame late.
 - Posterize time, Timewarp and Optical flow slow motion with a rate of 23.976, 29.97 or 59.94 show the right frame, where they could be a frame late. So do expressions that use `posterizeTime` or `timeToFrames`.
 - Letters that a text animator moves past the layer's left or top edge are drawn whole in a layer shown very large, where they could be cut off.
-- A clip in the Cut timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
+- An effect with a place on the picture, such as Light rays' source or Twirl's centre, stays where it is on a Text layer while a text animator moves letters past the layer's left or top edge. It moved with them.
+- A Node graph effect below one that spreads past the layer, such as Light rays or Drop shadow, keeps its effects where they are placed. They were drawn up and to the left.
+- Words stay still while an expression takes a text animator's Box opacity to 0. They moved by the box's padding.
+- A clip in the NLE timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
 - Mesh warp keeps its shape when Rows or Columns has an expression, where it went flat, so a layer set up that way is bent again.
 - A baked Particulate or Smoke and fire with an expression on it, or hitting a layer placed by one, needs baking again.
+- The patterns in Noise, Add grain, Block glitch, Pixel sort, Film, TV signal, Camera sensor's grain, Gradient's Scatter, Scribble's waver and Turbiniu's noise in **Image coordinates** stay where they are below an effect that spreads the picture, such as a Drop shadow with keyframes on **Distance**. They moved with it, so they can look different. Shake's crop and Lens distort's **Fill frame** keep to the layer's own frame there.
+- Linear wipe, Card wipe, Venetian blinds and Vegas' dashes stay still on a Text layer while a text animator moves letters past the layer's edge. They moved with them.
+- Light rays' shimmer, and lens effects such as Lens flare and Depth of field pro, stay still on a Text layer while a text animator moves letters past its edge. Shake turns about the layer's own middle there.
+- Keyframed speeds build up over time, where a change of speed made the motion jump: the Wiggly selector's **Wiggles/second**, Sprite flare's **Flicker speed**, TV signal's **Rate** and warp **Speed**, Label points' **Scramble rate**, Shatter burst's **Tumble** and **Spin**, and the Time node's **Speed**.
+- Smooth, and particles, hear the sound at each moment they read, so motion driven through Audio level is steadier.
+- Random, TV signal, Label points and Block glitch change on the frame each step is due, where some came a frame late.
+- A flash on beats lasts exactly the frames it is set to, where it could last one more. A Physical burst begins on the frame **Start** names, where it could start one late.
+- An outline that turns straight back on itself is rounded at the turn whichever way it heads, where some turns were cut flat.
+- An OpenColorIO config that shares values between entries keeps the ones an entry sets for itself, so colours in a project using one can change.
+- An effect on a layer group now reads a hidden layer it points at, such as a displacement map or a matte, where it read it as empty.
+- Keyframes on an audio effect that sits after one that delays the sound now land with the sound, where they came early. A layer with both sounds different.
+- An EXR export at another size uses the resize filter you chose, where it always used the same one.
+- An Energy line whose points move keeps its place below a blur or a shadow when the layer has motion blur, where it jumped away from them.
+- TV signal's warp moves when its **Speed** is an expression that starts at 0, where it stood still.
+- Expressions are read at each moment an effect looks at, where the current frame's value was used throughout. Smooth, a Trail of points, Particulate's **Emit rate** and bursts, and the motion blur of Energy line and Sprite flare can look different.
+- Particulate bursts set off by an Audio level follow the sound as it was at each earlier frame, where they followed the current one.
+- A matte or map set to **As placed** lines up with a Text layer whose letters have moved past its left or top edge, and with a caption moved from its place, where it was read off to one side.
+- Centred or right-aligned text whose words come from an expression, a number or keys is drawn as sharply as typed text, where it could look slightly soft.
+- Captions made from a clip in a retimed layer group show when its words are heard, where they kept to the clip's own speed.
+- The Layer points node reads a layer in a retimed layer group at the speed of the group, where it kept to the speed of the layer.
+- A 3D shape, a model and extruded text in a retimed layer group play at the speed of the group, where they kept to their own while the layer moved with the group.
+- A Smoke or Cloud layer that moves in a retimed layer group stays where the layer is, where the speed of the group was counted twice.
+- Particles and smoke hit, follow and are pushed by a layer in a retimed layer group where it is drawn. They read it at its own speed.
+- Time loop and Jolt's time hits show a Text or Shape layer at its own size and place while its letters move or its art changes size, where they stretched it.
+- Time loop's **Source layer**, and a Clone to points copy with its own time, stay where the source is in the composition when the layer they are on moves.
+- Depth points on text keeps the letters in place when one moves past the left or top edge, where the whole line moved the other way.
+- A 3D layer with Echo, Motion blur or Timewarp keeps in line with a moving camera when both are in one retimed layer group, where its earlier moments landed off to one side.
+- Echo, Motion blur, Denoise and Posterize time on a clip in NLE keep to that clip, where the first frames after a cut showed the clip before.
+- Motion blur keeps its blur on a layer's last frame, where that frame came out sharp.
+- Depth points with **Density** below 100 keep their cover in an export smaller than the composition, where they thinned out.
+- The points of Scatter and Emit from image keep their places on the layer below an effect that spreads the picture, such as a Glow or a Drop shadow with keyframes. They moved with it, so they can sit elsewhere.

@@ -6,6 +6,7 @@
 //! Gaussian Blur lands as the same effect does in an imported project.
 
 use lumit_core::anim::{Animation, Property};
+use lumit_core::fx::colour_stops::ColourRamp;
 use lumit_core::fx::{self, schema::FxCategory, schema::ParamKind, schema::ParamSchema};
 use lumit_core::group::LayerGroup;
 use lumit_core::model::{
@@ -167,13 +168,17 @@ pub(super) fn effect_json(index: usize, e: &EffectInstance, offset: Rational) ->
                 EffectValue::Layer(id) => ("layer", json!(id)),
                 EffectValue::Clip(id) => ("clip", json!(id)),
                 EffectValue::MaskPath(id) => ("mask", json!(id)),
-                EffectValue::Gradient(stops) => ("gradient", json!(stops)),
+                EffectValue::Gradient(ramp) => ("gradient", json!(ramp.stops)),
                 EffectValue::Curve(points) => ("curve", json!(points)),
             };
             let mut row =
                 json!({ "id": p.id, "label": label_of(e, &p.id), "kind": kind, "value": value });
             if let (EffectValue::Choice(_), options @ [_, ..]) = (&p.value, options_of(e, &p.id)) {
                 row["options"] = json!(options);
+            }
+            if let EffectValue::Gradient(ramp) = &p.value {
+                row["ends"] = json!([ramp.start, ramp.end]);
+                row["midpoints"] = json!(ramp.midpoints);
             }
             row
         })
@@ -394,6 +399,15 @@ pub(super) fn add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
         fx::builtins::point_self_layer_params_at(&mut instance, layer.id);
         fx::builtins::spread_on_art(&mut instance, &layer.kind);
         lumit_core::scene_layer::start_on(&layer.kind, &mut instance);
+    }
+    if let Owner::Group(group) = target.owner {
+        if group.pass_through
+            && !lumit_core::group::supports_pass_through(&instance.effect.match_name)
+        {
+            return Err(bad(
+                "This effect needs a group with pass_through off. group.set turns it off.",
+            ));
+        }
     }
     instance.custom_name = a.name;
     let id = instance.id;
@@ -715,12 +729,18 @@ fn set_own(
             *text = next;
             return Ok(());
         }
-        EffectValue::Gradient(stops) => {
+        EffectValue::Gradient(ramp) => {
             let Change::Value(v) = change else {
                 return Err(bad(format!("{what} takes gradient stops.")));
             };
-            *stops = serde_json::from_value(v)
+            let whole = v.is_object();
+            let next: ColourRamp = serde_json::from_value(v)
                 .map_err(|_| bad(format!("{what} takes a list of gradient stops.")))?;
+            if whole {
+                *ramp = next;
+            } else {
+                ramp.stops = next.stops;
+            }
             return Ok(());
         }
         EffectValue::File(file) => {

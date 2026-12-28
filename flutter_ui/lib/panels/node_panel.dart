@@ -1702,7 +1702,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
   /// back. The float row's own split.
   Widget _number(String key, double value, ValueChanged<double> onChanged) =>
       SizedBox(
-        width: effectCellWidth,
+        width: valueCellWidth,
         child: DragValueField(
           key: ValueKey<String>(key),
           value: _numberDrag?.key == key ? _numberDrag!.value : value,

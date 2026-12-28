@@ -128,8 +128,8 @@ impl BridgeEffectInstance {
         let Some(def) = Definition::get(&self.effect.effect.match_name) else {
             return Vec::new();
         };
-        def.params()
-            .map(|param| bridge_param(&param))
+        bridge_params(def.params())
+            .into_iter()
             .chain(def.derived(&self.effect).iter().map(bridge_derived_param))
             .collect()
     }

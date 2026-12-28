@@ -63,6 +63,7 @@ pub struct GradientOp {
     pub mid: [[f32; 4]; 3],
     /// The alpha of each colour in between.
     pub mid_alpha: [f32; 3],
+    pub origin: [i32; 2],
     /// Mix the colours as display values (cpu::gradient::GradientParams::display).
     pub display: bool,
     pub blend: u32,
@@ -89,6 +90,7 @@ struct GradientParams {
     shape_k: [f32; 4],
     /// xyz = each colour in between's alpha; w = 1 display, 2 OKLab, 3 OKLCh.
     mid_alpha: [f32; 4],
+    origin: [i32; 4],
 }
 
 /// The parity test's copy of the renderer's `gradient_op`: this crate sees
@@ -113,6 +115,7 @@ impl From<&lumit_core::fx::cpu::gradient::GradientParams> for GradientOp {
             mids: p.mids,
             mid: p.mid,
             mid_alpha: p.mid_alpha,
+            origin: p.origin,
             display: p.display,
             blend: p.blend,
         }
@@ -132,6 +135,7 @@ pub struct NoiseOp {
     pub tick: i32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub origin: [i32; 2],
 }
 
 #[repr(C)]
@@ -143,8 +147,7 @@ struct NoiseParams {
     tick: i32,
     gaussian: u32,
     colour_noise: u32,
-    _pad0: u32,
-    _pad1: u32,
+    origin: [i32; 2],
 }
 
 /// One resolved Fractal noise (docs/08 §3.37). Mirrors
@@ -284,6 +287,7 @@ impl FxEngine {
                         _ => f32::from(u8::from(op.display)),
                     },
                 ],
+                origin: [op.origin[0], op.origin[1], 0, 0],
             }),
         );
         out
@@ -316,8 +320,7 @@ impl FxEngine {
                 tick: op.tick,
                 gaussian: u32::from(op.gaussian),
                 colour_noise: u32::from(op.colour_noise),
-                _pad0: 0,
-                _pad1: 0,
+                origin: op.origin,
             }),
         );
         out
@@ -621,6 +624,7 @@ pub struct PathDrawOp {
     pub wiggle_freq: f32,
     /// Where in the wobble's evolution this frame sits, taken host-side.
     pub wiggle_tick: f32,
+    pub origin: [f32; 2],
     pub seed: u32,
     /// The drawing's colour, scene-linear RGB.
     pub colour: [f32; 3],
@@ -651,8 +655,7 @@ struct PathDrawParams {
     style: u32,
     /// 1 = the matte scales Opacity per pixel.
     matte_on: f32,
-    _pad1: u32,
-    _pad2: u32,
+    origin: [f32; 2],
     segs: [[f32; 4]; PATH_PRIMITIVES],
     // Four distances-along to an element, which is what a uniform array's
     // 16-byte stride costs if they are stored one to an element instead.
@@ -681,6 +684,7 @@ pub struct AddGrainOp {
     pub tick: i32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub origin: [i32; 2],
 }
 
 #[repr(C)]
@@ -697,6 +701,8 @@ struct AddGrainParams {
     monochrome: u32,
     /// 1 = the matte scales Intensity per pixel.
     matte_on: f32,
+    origin: [i32; 2],
+    _pad: [i32; 2],
 }
 
 impl FxEngine {
@@ -912,8 +918,7 @@ impl FxEngine {
                 count: op.count,
                 style: op.style,
                 matte_on: f32::from(matte.is_some()),
-                _pad1: 0,
-                _pad2: 0,
+                origin: op.origin,
                 segs: op.segments,
                 arcs,
             }),
@@ -955,6 +960,8 @@ impl FxEngine {
                 tick: op.tick,
                 monochrome: u32::from(op.monochrome),
                 matte_on: f32::from(matte.is_some()),
+                origin: op.origin,
+                _pad: [0; 2],
             }),
         );
         out

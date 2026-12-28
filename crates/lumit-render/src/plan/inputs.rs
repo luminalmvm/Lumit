@@ -1,3 +1,4 @@
+use lumit_core::group::header_live;
 use lumit_core::model::{Document, EffectInstance, EffectValue, Layer, LayerKind};
 use lumit_core::sequence::{shown_at, transition, Shown};
 use std::collections::HashMap;
@@ -10,6 +11,13 @@ pub(super) struct Input<'a> {
     pub picture: Option<Shown<'a>>,
     pub effective: Option<Box<Layer>>,
     inspect: bool,
+}
+
+fn layers_read(effect: &EffectInstance) -> impl Iterator<Item = (Uuid, bool)> + '_ {
+    effect.params.iter().filter_map(|param| match param.value {
+        EffectValue::Layer(Some(id)) => Some((id, effect.layer_source(&param.id).folds_effects())),
+        _ => None,
+    })
 }
 
 pub(super) fn collect<'a>(
@@ -35,6 +43,40 @@ pub(super) fn collect<'a>(
         }
     }
     let mut paths = None;
+    let mut read = |inputs: &mut Vec<Input<'a>>, pending: &mut Vec<usize>, id, with_effects| {
+        let order = paths.get_or_insert_with(|| {
+            comp.layers
+                .iter()
+                .enumerate()
+                .map(|(i, l)| (l.id, i))
+                .collect::<HashMap<_, _>>()
+        });
+        let Some(at) = order.get(&id).copied().or_else(|| {
+            comp.layers.iter().enumerate().position(|(i, l)| {
+                let at = clocks.comp_time(l.id, times[i]);
+                lumit_core::sequence::list::picture_clip(l, id, at).is_some()
+            })
+        }) else {
+            return;
+        };
+        let source = &comp.layers[at];
+        if source.audio_only || !active(at, source) {
+            return;
+        }
+        let input = &mut inputs[at];
+        input.referenced = true;
+        input.decode = true;
+        if with_effects && !input.inspect {
+            input.inspect = true;
+            pending.push(at);
+        }
+    };
+    let headers = comp.groups.iter().filter(|g| header_live(g));
+    for effect in headers.flat_map(|g| &g.effects).filter(|e| e.enabled) {
+        for (id, with_effects) in layers_read(effect) {
+            read(&mut inputs, &mut pending, id, with_effects);
+        }
+    }
     let mut next = 0;
     while let Some(&index) = pending.get(next) {
         next += 1;
@@ -51,45 +93,16 @@ pub(super) fn collect<'a>(
         .map(Box::new);
         let layer = effective.as_deref().unwrap_or(original);
         inputs[index].decode |= !layer.is_adjustment();
-        let mut read = |id: Uuid, with_effects: bool| {
-            let order = paths.get_or_insert_with(|| {
-                comp.layers
-                    .iter()
-                    .enumerate()
-                    .map(|(i, l)| (l.id, i))
-                    .collect::<HashMap<_, _>>()
-            });
-            let Some(at) = order.get(&id).copied().or_else(|| {
-                comp.layers.iter().enumerate().position(|(i, l)| {
-                    let at = clocks.comp_time(l.id, times[i]);
-                    lumit_core::sequence::list::picture_clip(l, id, at).is_some()
-                })
-            }) else {
-                return;
-            };
-            let source = &comp.layers[at];
-            if source.audio_only || !active(at, source) {
-                return;
-            }
-            let input = &mut inputs[at];
-            input.referenced = true;
-            input.decode = true;
-            if with_effects && !input.inspect {
-                input.inspect = true;
-                pending.push(at);
-            }
-        };
         for (matte, _) in lumit_eval::matte::sources(comp, layer) {
-            read(matte.layer, matte.source.folds_effects());
+            let with_effects = matte.source.folds_effects();
+            read(&mut inputs, &mut pending, matte.layer, with_effects);
         }
         if layer.switches.fx
             || matches!(layer.kind, LayerKind::Model { .. } | LayerKind::Mesh { .. })
         {
             for effect in lumit_core::model_material::and_effects(layer).filter(|e| e.enabled) {
-                for param in &effect.params {
-                    if let EffectValue::Layer(Some(id)) = param.value {
-                        read(id, effect.layer_source(&param.id).folds_effects());
-                    }
+                for (id, with_effects) in layers_read(effect) {
+                    read(&mut inputs, &mut pending, id, with_effects);
                 }
                 if effect.effect.match_name == lumit_core::comp_graph::NODE_GRAPH {
                     let at = lumit_core::fx::temporal::effect_time_on(layer, lt);

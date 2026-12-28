@@ -888,6 +888,10 @@ pub(crate) fn queue_add_job(
     driving::queue_add_job(job, folder, comp, comp_name, spec, out_path)
 }
 
+pub(crate) fn keep_analyses(closing: impl Fn(uuid::Uuid) -> bool) {
+    driving::snapshots::keep_analyses(closing);
+}
+
 pub(crate) fn queue_job_ready(id: u32) {
     driving::job_ready(id);
 }

@@ -443,7 +443,7 @@ impl SequenceShape {
 pub(crate) fn respawn(effects: &[EffectInstance]) -> Vec<EffectInstance> {
     let mut copies = effects.to_vec();
     for fx in &mut copies {
-        fx.id = Uuid::now_v7();
+        fx.id = crate::edits::twin_id(fx.id);
     }
     crate::fx::effects::particulate::systems::settle(&mut copies);
     copies

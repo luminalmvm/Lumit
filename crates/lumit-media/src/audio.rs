@@ -719,6 +719,11 @@ impl AudioReader {
         let at = self.ready.len();
         self.ready.resize(at + floats, 0.0);
         byte_to_f32(&bytes[drop * 8..], &mut self.ready[at..]);
+        for sample in &mut self.ready[at..] {
+            if !sample.is_finite() {
+                *sample = 0.0;
+            }
+        }
         Ok(())
     }
 }

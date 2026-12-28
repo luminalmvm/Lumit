@@ -60,7 +60,24 @@ pub fn this_layer_effect_time(
 #[must_use]
 pub fn effect_time_on(layer: &Layer, lt: f64) -> f64 {
     let _on = crate::expression::OnLayer::of(layer, lt);
-    this_layer_effect_time(&layer.effects, layer.switches.fx, lt, layer.start_offset.0)
+    let (fx, on) = (&layer.effects, layer.switches.fx);
+    let held = this_layer_effect_time(fx, on, lt, layer.start_offset.0);
+    let crate::model::LayerKind::Sequence { clips } = &layer.kind else {
+        return held;
+    };
+    let hold = fx.iter().find(|e| is_posterize(e));
+    let of_clip =
+        |c: &&crate::sequence::Clip| hold.is_some_and(|e| c.effects.iter().any(|x| x.id == e.id));
+    match clips.playing(lt).find(of_clip) {
+        Some(clip) => held.max(clip.place_start.to_f64()),
+        None => held,
+    }
+}
+
+fn is_posterize(e: &EffectInstance) -> bool {
+    e.enabled
+        && e.effect.namespace == EffectNamespace::Builtin
+        && e.effect.match_name == "posterize_time"
 }
 
 /// The first enabled built-in Posterize Time effect in a live stack, resolved
@@ -75,15 +92,11 @@ pub fn stack_posterize(
     if !fx_on {
         return None;
     }
-    effects
-        .iter()
-        .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
-        .find(|e| e.effect.match_name == "posterize_time")
-        .map(|e| {
-            let rate = crate::time::FrameRate::typed(e.float_at("rate", lt).unwrap_or(12.0));
-            let phase = e.float_at("phase", lt).unwrap_or(0.0);
-            PosterizeParams { rate, phase }
-        })
+    effects.iter().find(|e| is_posterize(e)).map(|e| {
+        let rate = crate::time::FrameRate::typed(e.float_at("rate", lt).unwrap_or(12.0));
+        let phase = e.float_at("phase", lt).unwrap_or(0.0);
+        PosterizeParams { rate, phase }
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

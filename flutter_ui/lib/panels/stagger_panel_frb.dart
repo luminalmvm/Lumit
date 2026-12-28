@@ -184,7 +184,7 @@ class _StaggerPanelFrbState extends State<StaggerPanelFrb> {
       Row(
         children: [
           SizedBox(
-            width: 64,
+            width: valueCellWidth,
             child: DragValueField(
               key: ValueKey<String>(key),
               value: value,

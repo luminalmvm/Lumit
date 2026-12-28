@@ -51,6 +51,7 @@ mod file_stamp;
 pub mod graph;
 mod graph_host_key;
 mod graph_time_key;
+mod kept_text;
 pub mod key_memo;
 mod lights;
 mod material;

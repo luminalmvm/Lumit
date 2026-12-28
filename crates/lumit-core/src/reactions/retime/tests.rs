@@ -173,7 +173,14 @@ fn a_rows_own_keys_stay_and_the_sound_adds_to_them() {
         inputs: None,
     });
     for (t, want) in [(0.5, 5.0), (1.2, 20.0), (1.7, 17.0), (9.0, 90.0)] {
-        let got = driven_param(&graph, blur.id, "radius", t, context.clone(), Some(&Hits));
+        let got = driven_param(
+            &graph,
+            blur.id,
+            "radius",
+            (t, t),
+            context.clone(),
+            Some(&Hits),
+        );
         assert!((got.unwrap() - want).abs() < 1e-3, "{t}: {got:?}");
     }
 }

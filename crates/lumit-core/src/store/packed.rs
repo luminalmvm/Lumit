@@ -121,6 +121,7 @@ impl Element for ShapeEntry {
             &item.gradient_start_y,
             &item.gradient_end_x,
             &item.gradient_end_y,
+            &item.gradient_start_position,
             &item.gradient_highlight,
             &item.gradient_highlight_angle,
         ];
@@ -130,6 +131,7 @@ impl Element for ShapeEntry {
                 &ramp.start_y,
                 &ramp.end_x,
                 &ramp.end_y,
+                &ramp.start_position,
                 &ramp.highlight,
                 &ramp.highlight_angle,
             ]);

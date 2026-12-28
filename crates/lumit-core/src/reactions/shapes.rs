@@ -118,6 +118,8 @@ macro_rules! slots {
                 "gradient_end_y" => &$($m)? i.gradient_end_y,
                 "gradient_start_opacity" => &$($m)? i.gradient_start_opacity,
                 "gradient_end_opacity" => &$($m)? i.gradient_end_opacity,
+                "gradient_start_position" => &$($m)? i.gradient_start_position,
+                "gradient_end_position" => &$($m)? i.gradient_end_position,
                 "gradient_highlight" => &$($m)? i.gradient_highlight,
                 "gradient_highlight_angle" => &$($m)? i.gradient_highlight_angle,
                 "stroke_gradient_start_x" => &$($m)? i.stroke_gradient.$as()?.start_x,
@@ -126,6 +128,8 @@ macro_rules! slots {
                 "stroke_gradient_end_y" => &$($m)? i.stroke_gradient.$as()?.end_y,
                 "stroke_gradient_start_opacity" => &$($m)? i.stroke_gradient.$as()?.start_opacity,
                 "stroke_gradient_end_opacity" => &$($m)? i.stroke_gradient.$as()?.end_opacity,
+                "stroke_gradient_start_position" => &$($m)? i.stroke_gradient.$as()?.start_position,
+                "stroke_gradient_end_position" => &$($m)? i.stroke_gradient.$as()?.end_position,
                 "stroke_gradient_highlight" => &$($m)? i.stroke_gradient.$as()?.highlight,
                 "stroke_gradient_highlight_angle" => {
                     &$($m)? i.stroke_gradient.$as()?.highlight_angle
@@ -191,7 +195,10 @@ slots!(Seen, seen, seen_item, seen_modifier, as_ref, get);
 slots!(Slot, slot, slot_item, slot_modifier, as_mut, get_mut, mut);
 
 fn limits(value: &str) -> (f64, f64) {
-    let percent = value.ends_with("opacity") || value.starts_with("taper_");
+    let percent = ["opacity", "start_position", "end_position"]
+        .iter()
+        .any(|end| value.ends_with(end))
+        || value.starts_with("taper_");
     match value {
         _ if percent => (0.0, 100.0),
         "trim_start" | "trim_end" | "morph_mix" | "cap_roundness" => (0.0, 100.0),

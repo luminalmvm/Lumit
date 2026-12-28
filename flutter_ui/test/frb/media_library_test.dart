@@ -1,15 +1,18 @@
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
+import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/fold/decompose.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
-import 'package:lumit_flutter/src/rust/api/template/media_library.dart';
 import 'package:lumit_flutter/state/media_library.dart';
 import 'package:lumit_flutter/state/workspace.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
 import 'test_signal.dart';
@@ -352,26 +355,65 @@ void main() {
   });
 
   testWidgets(
-      'library compositions reference original footage unless a copy was requested',
+      'saving a selection remembers whether footage is copied, only once it saves',
       (tester) async {
     final path = toneWavFile();
     final folder = Directory.systemTemp.createTempSync('lumit-link-');
-    addTearDown(() => folder.deleteSync(recursive: true));
-    final project = freshProject().state.project!;
+    final prior = Workspace.libraryHome;
+    Workspace.libraryHome = folder.path;
+    addTearDown(() {
+      Workspace.libraryHome = prior;
+      folder.deleteSync(recursive: true);
+    });
+    final p = freshProject();
+    final project = p.state.project!;
     final source = project.newComposition(name: 'Scene');
     source.addFootageLayer(footage: project.importFootage(path: path));
+    p.uiState
+      ..setSelectedComp(source)
+      ..setSelection(source.getLayers());
+    final library = MediaLibrary.current;
+    await tester.pumpWidget(hostPanel(
+        child: const ProjectPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(800, 600)));
+    await settleFrb(tester, until: () => library.loaded);
+    await tester.tap(find.byKey(const ValueKey('asset-tab-library')));
+    await settleFrb(tester);
+
+    final tick = find.byKey(const ValueKey('save-selection-copy'));
+    Future<void> choose(
+        {required bool remembered,
+        bool flip = false,
+        bool cancel = false}) async {
+      await tester.tap(find.text(l10n.fxAdd));
+      await tester.pump();
+      await tester.tap(find.text(l10n.assetsSave));
+      await tester.pump();
+      expect(tester.widget<HouseCheckbox>(tick).value, remembered);
+      if (flip) {
+        await tester.tap(tick);
+        await tester.pump();
+      }
+      await tester.tap(
+          find.byKey(ValueKey(cancel ? 'theme-name-cancel' : 'theme-name-ok')));
+      await settleFrb(tester, until: () => !library.busy);
+    }
+
+    await choose(remembered: false, flip: true, cancel: true);
+    await choose(remembered: false);
+    await choose(remembered: false, flip: true);
+    await choose(remembered: true, flip: true, cancel: true);
+    await choose(remembered: true);
+    await choose(remembered: true, flip: true);
+    await choose(remembered: false, cancel: true);
+    expect([for (final item in library.entries.values) item.name],
+        everyElement('Scene selection'));
+    expect(library.entries, hasLength(4));
     await tester.runAsync(() async {
-      for (final copy in [false, true]) {
-        final file = '${folder.path}/$copy.lumt';
-        final saved = await LibrarySave().save(
-            composition: source,
-            path: file,
-            name: 'Scene',
-            clips: [],
-            layers: [],
-            linked: true,
-            copyMedia: copy);
-        expect(saved, isNotNull);
+      for (final (index, item) in library.entries.values.indexed) {
+        final file = library.resolve(item);
         final target = freshProject().state.project!;
         final dest = target.newComposition(name: 'Edit');
         expect(
@@ -385,7 +427,7 @@ void main() {
             .field0
             .filePath();
         expect(File(used).existsSync(), isTrue);
-        expect(FileSystemEntity.identicalSync(used, path), !copy);
+        expect(FileSystemEntity.identicalSync(used, path), index == 0 || index == 3);
       }
     });
   });

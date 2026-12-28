@@ -1,3 +1,4 @@
+use lumit_audio::plan::{Fader, MixPlan};
 use lumit_audio::stream::Source;
 use lumit_core::model::{Composition, Document};
 use std::sync::atomic::AtomicBool;
@@ -7,7 +8,7 @@ use super::bake::job_bake;
 use super::graph::build_graph;
 use super::jobs::{AudioJob, Retimed};
 use super::live::RackBakes;
-use super::render::render;
+use super::render::{each_step, render};
 use super::stage::{bus_runs, in_a_bus, MixRun, PlacedJob};
 
 /// **The comp's mix**, as an export writes it: the jobs built into the comp's
@@ -37,17 +38,32 @@ pub fn mixdown(
     on_progress: &mut dyn FnMut(f64),
 ) -> Vec<f32> {
     let pool = lumit_audio::stream::pool();
-    mix_sources(
-        doc,
-        comp,
-        jobs,
-        &|job| Some(pool.source(&job.sound, rate)),
-        rate,
-        duration_s,
-        desk,
-        listen,
-        on_progress,
-    )
+    let source_of = |job: &AudioJob| Some(pool.source(&job.sound, rate));
+    plan_of(doc, comp, jobs, &source_of, rate, duration_s, desk, listen)
+        .map_or_else(Vec::new, |plan| render(plan, rate, desk, on_progress))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn mixdown_in_steps(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    jobs: Vec<AudioJob>,
+    rate: u32,
+    duration_s: f64,
+    desk: bool,
+    listen: Option<uuid::Uuid>,
+    on_step: &mut dyn FnMut(&[f32], f64),
+) {
+    let pool = lumit_audio::stream::pool();
+    let source_of = |job: &AudioJob| Some(pool.source(&job.sound, rate));
+    let Some(plan) = plan_of(doc, comp, jobs, &source_of, rate, duration_s, desk, listen) else {
+        return;
+    };
+    let total = plan.total_frames as f64;
+    each_step(plan, rate, desk, &mut |at, step| {
+        on_step(step, (at + step.len() / 2) as f64 / total);
+        true
+    });
 }
 
 pub fn mixdown_prepared(
@@ -64,21 +80,12 @@ pub fn mixdown_prepared(
             .find(|(_, j)| j.item == job.item && j.sound == job.sound)
             .map(|(b, _)| Source::whole(Arc::clone(b)))
     };
-    mix_sources(
-        doc,
-        comp,
-        jobs,
-        &source_of,
-        rate,
-        duration_s,
-        true,
-        None,
-        &mut |_| {},
-    )
+    plan_of(doc, comp, jobs, &source_of, rate, duration_s, true, None)
+        .map_or_else(Vec::new, |plan| render(plan, rate, true, &mut |_| {}))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn mix_sources(
+fn plan_of(
     doc: &Arc<Document>,
     comp: &Composition,
     jobs: Vec<AudioJob>,
@@ -87,10 +94,9 @@ fn mix_sources(
     duration_s: f64,
     desk: bool,
     listen: Option<uuid::Uuid>,
-    on_progress: &mut dyn FnMut(f64),
-) -> Vec<f32> {
+) -> Option<Arc<MixPlan>> {
     let never = AtomicBool::new(false);
-    let built = build_graph(
+    let (mut plan, _) = build_graph(
         doc,
         comp,
         jobs,
@@ -102,14 +108,12 @@ fn mix_sources(
         true,
         &never,
         listen,
-    );
-    let Ok((mut plan, _)) = built else {
-        return Vec::new();
-    };
+    )
+    .ok()?;
     if !desk {
-        plan.master = lumit_audio::plan::Fader::default();
+        plan.master = Fader::default();
     }
-    render(Arc::new(plan), rate, desk, on_progress)
+    Some(Arc::new(plan))
 }
 
 /// Where a job lands: [`lumit_audio::mix::place_on_timeline`] over its

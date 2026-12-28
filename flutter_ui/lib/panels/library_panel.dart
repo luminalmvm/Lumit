@@ -699,6 +699,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
 
   Widget _tree() => widget.owner._tree(this);
   Widget _tools(LumitTheme t, double width) => _browserHeader(context, b, width,
+      owner: widget.owner,
       clearSelection: _clear,
       query: search,
       search: SizedBox(
@@ -1020,10 +1021,10 @@ class _LibraryContentsState extends State<_LibraryContents> {
                                           _payload([item]),
                                           item.name),
                                   ]))),
-                      if (b.info &&
-                          height > 360 &&
+                      if (height > 360 &&
                           selected.length == 1 &&
-                          item != null)
+                          item != null &&
+                          (b.info || b.byType && _kind(item) == _Kind.stills))
                         _info(t, item),
                       if (lib.busy && room)
                         ValueListenableBuilder<double>(

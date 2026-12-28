@@ -236,3 +236,46 @@ fn a_shadow_above_a_spectrum_leaves_the_bars_their_height() {
         .unwrap_or(0);
     assert!(off <= 1, "the bars are {off} out below a shadow");
 }
+
+#[test]
+fn a_graph_below_a_spreading_effect_keeps_its_place() {
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let (w, h) = (64, 36);
+    let (store, comp) = doc_with_solid(LinearColour([0.8, 0.6, 0.3, 1.0]), w, h);
+    let mut base = (*store.snapshot()).clone();
+    {
+        let layer = &mut base.comp_mut(comp).unwrap().layers[0];
+        layer.transform.scale_x = Property::fixed(40.0);
+        layer.transform.scale_y = Property::fixed(40.0);
+        layer.effects = vec![effect("light_rays", &[], &[])];
+    }
+    let ends = [
+        ("start_x", 10.0),
+        ("start_y", 6.0),
+        ("end_x", 50.0),
+        ("end_y", 30.0),
+    ];
+    let ramp = effect("gradient", &ends, &[]);
+    let mut stacked = base.clone();
+    let layer = &mut stacked.comp_mut(comp).unwrap().layers[0];
+    layer.effects.push(ramp.clone());
+    let mut graphed = base.clone();
+    let graph = applied(&mut graphed, w, h, vec![ramp]);
+    let layer = &mut graphed.comp_mut(comp).unwrap().layers[0];
+    layer.effects.push(graph);
+    let mut shown = |doc: Document| {
+        r.render_preview(&Arc::new(doc), comp, 0, Default::default(), 1.0)
+            .expect("render")
+            .0
+    };
+    let (want, got) = (shown(stacked), shown(graphed));
+    let worst = want.iter().zip(&got).map(|(a, b)| a.abs_diff(*b)).max();
+    assert!(worst <= Some(1), "{worst:?} out in the graph");
+    assert!(want[0] > 40, "the rays reach past the layer");
+}

@@ -533,7 +533,7 @@ fn linked_captions_are_heard_through_a_retime_and_a_precomp() {
     assert_eq!(seen.text, "fast talk");
     assert!(near(seen.words[0].start, 5.0), "{:?}", seen.words);
     let outer = doc.comp(outer_id).unwrap();
-    let anything = heard_at(&doc, &outer.layers[1], 5.5, &|_, _| true);
+    let anything = heard_at(&doc, (outer, text_id), &outer.layers[1], 5.5, &|_, _| true);
     assert_eq!(anything.map(|h| h.item), Some(broll));
     let placed = placed_in(&doc, &held, outer, &captioned);
     assert!(
@@ -642,6 +642,53 @@ fn captions_in_a_retimed_group_are_written_when_they_are_seen() {
     assert_eq!(words, vec![(0.5, 0.75), (0.75, 1.0)]);
 }
 
+#[test]
+fn captions_outside_a_retimed_group_follow_the_clip_inside_it() {
+    let item = Uuid::now_v7();
+    let clip = layer_named("Clip", item);
+    let words = vec![word("One", 1000, 1500), word("two", 1500, 2000)];
+    let held = captions(Some(clip.id), vec![cue(Some(item), words)]);
+    let text = caption_layer(held.clone());
+    let (id, source) = (text.id, clip.id);
+    let mut fast = crate::anim::Property::fixed(0.0);
+    fast.animation = crate::anim::Animation::Keyframed(vec![key(0, 0.0), key(5, 10.0)]);
+    let group = |retime| crate::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Fast".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(retime),
+        members: vec![source],
+        effects: Vec::new(),
+    };
+    let mut main = comp("Main", vec![text, clip]);
+    main.groups.push(group(fast.clone()));
+    let main_id = main.id;
+
+    let mut inner = comp("Inner", vec![main.layers[1].clone()]);
+    inner.groups.push(group(fast));
+    let nested = layer("Nested", LayerKind::Precomp { comp: inner.id });
+    let mut around = captions(Some(nested.id), held.cues.clone());
+    around.language = "fr".into();
+    let around = caption_layer(around);
+    let around_id = around.id;
+    let outer = comp("Outer", vec![around, nested]);
+    let outer_id = outer.id;
+    let doc = holding(vec![main, inner, outer]);
+
+    for (comp, text) in [(main_id, id), (outer_id, around_id)] {
+        let (layer, held, seen) = look(&doc, comp, text, 0.6);
+        assert_eq!(seen.text, "One two");
+        let said: Vec<_> = seen.words.iter().map(|w| w.start).collect();
+        assert!(near(said[0], 0.5) && near(said[1], 0.75), "{said:?}");
+        assert_eq!(look(&doc, comp, text, 1.2).2, Shown::default());
+        let placed = placed_in(&doc, &held, doc.comp(comp).unwrap(), &layer);
+        let (from, to) = placed[0];
+        assert!(near(from, 0.5) && near(to, 1.0), "{placed:?}");
+    }
+}
+
 fn layer_named(name: &str, item: Uuid) -> Layer {
     layer(name, LayerKind::Footage { item })
 }
@@ -712,13 +759,15 @@ fn an_index_changes_no_caption_of_a_cut() {
             cue(Some(item), words.collect())
         });
         let held = captions(Some(row.id), cues.collect());
+        let cut = comp("Cut", vec![row.clone()]);
+        let source = made_from(&held, Some(&cut), None);
         let doc = holding(vec![inner]);
 
         let index = Index::new(&held);
         for step in 0..90 {
             let t = f64::from(step) * 0.17;
-            let plain = said_at(&doc, &held, Some(&row), t, 0.0, None);
-            let found = said_at(&doc, &held, Some(&row), t, 0.0, Some(&index));
+            let plain = said_at(&doc, &held, source.as_ref(), t, 0.0, None);
+            let found = said_at(&doc, &held, source.as_ref(), t, 0.0, Some(&index));
             assert_eq!(found, plain, "round {round} at {t}");
             said += usize::from(plain.cue.is_some());
         }

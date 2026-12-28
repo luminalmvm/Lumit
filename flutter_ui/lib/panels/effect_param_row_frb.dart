@@ -70,6 +70,7 @@ import '../state/template_controls.dart' show ControlRow;
 import 'control_rows.dart' show ControlMark;
 import 'expression_editor.dart';
 import 'fx_key_strip.dart';
+import 'gradient_ramp.dart';
 import 'gradient_stops_popover.dart';
 import 'layer_fold_frb.dart' show stillColour;
 import 'fx_section.dart';
@@ -113,7 +114,6 @@ double logSliderTravel(double value, double min, double max) {
   return (math.log(at / min) / math.log(max / min)).clamp(0.0, 1.0).toDouble();
 }
 
-const double effectCellWidth = 78;
 
 const double colourSwatchWidth = 28;
 const double colourSwatchGap = 6;
@@ -410,6 +410,21 @@ class EffectParamRowFrb extends StatelessWidget {
               _ => false,
             })) {
       return false;
+    }
+    if ((param.kind, value)
+        case (
+          BridgeParamKind_Gradient(:final from, :final to),
+          BridgeEffectValue_Gradient(:final stops)
+        )) {
+      return [
+        for (final row in [from, to])
+          if (siblings[row] case BridgeEffectValue_Colour(:final field0)) ...[
+            field0.r,
+            field0.g,
+            field0.b,
+          ],
+        for (final s in stops) ...scalarsOf(s),
+      ].every((s) => s is BridgeScalar_Static);
     }
     final scalars = _animatableScalarsOf(value);
     return scalars == null || scalars.every((s) => s is BridgeScalar_Static);
@@ -1205,7 +1220,7 @@ class EffectParamRowFrb extends StatelessWidget {
           BridgeEffectValue_Float(field0: final s)
         )
             when s is! BridgeScalar_Expression && !asTick =>
-          effectCellWidth + unitRiderWidth(t, param.unit),
+          valueCellWidth + unitRiderWidth(t, param.unit),
         _ => null,
       };
 
@@ -1365,7 +1380,7 @@ class EffectParamRowFrb extends StatelessWidget {
       );
       if (!twoColumn || valueColumn != null) return readout;
       return Container(
-        width: effectCellWidth,
+        width: valueCellWidth,
         padding: const EdgeInsetsDirectional.only(end: 7),
         child: readout,
       );
@@ -1522,10 +1537,16 @@ class EffectParamRowFrb extends StatelessWidget {
 
       // The ramp, from one colour row to the other through the stops this
       // row holds. A click opens it to edit the stops.
-      case BridgeParamKind_Gradient(:final from, :final to):
-        if (value case BridgeEffectValue_Gradient(:final field0)) {
+      case BridgeParamKind_Gradient(:final from, :final to, :final max):
+        if (value
+            case BridgeEffectValue_Gradient(
+              :final start,
+              :final end,
+              :final midpoints,
+              stops: final held
+            )) {
           double at(BridgeScalar s) => scalarValueAt(s, comp, frame) ?? 0;
-          BridgeColourRgba end(String row) {
+          BridgeColourRgba edge(String row) {
             final v = siblings[row];
             if (v is! BridgeEffectValue_Colour) {
               return const BridgeColourRgba(r: 1, g: 1, b: 1, a: 1);
@@ -1551,39 +1572,87 @@ class EffectParamRowFrb extends StatelessWidget {
             return BridgeColourRgba(r: v[0], g: v[1], b: v[2], a: v[3]);
           }
 
+          final mixing = switch (siblings['colour_mixing']) {
+            BridgeEffectValue_Choice(:final field0) => field0.toInt(),
+            _ => null,
+          };
+          final owner = currentLayer;
+          final shared = owner == null
+              ? null
+              : rampMixing(
+                  Provider.of<LumitUiState>(context, listen: false), owner);
+          RampStop side(String row, int i, double place) {
+            final colour = edge(row);
+            final midpoint = midpoints.elementAtOrNull(i) ?? 50.0;
+            return RampStop(
+              position: place,
+              colour: colour,
+              midpoint: midpoint,
+              stored: BridgeGradientStop(
+                position: BridgeScalar.static_(place),
+                colour: switch (siblings[row]) {
+                  BridgeEffectValue_Colour(:final field0) => field0,
+                  _ => stillColour(colour),
+                },
+                opacity: const BridgeScalar.static_(100),
+                midpoint: midpoint,
+              ),
+            );
+          }
+
           final ramp = GradientRamp(
-            startColour: end(from),
-            startOpacity: 100,
-            endColour: end(to),
-            endOpacity: 100,
+            start: side(from, 0, start),
+            end: side(to, 1, end),
             between: [
-              for (final s in field0)
+              for (final s in held)
                 RampStop(
+                    stored: s,
                     position: at(s.position),
                     colour: stopColour(s.colour),
-                    opacity: at(s.opacity)),
+                    opacity: at(s.opacity),
+                    midpoint: s.midpoint),
             ],
+            choice: mixing ?? 0,
+            project: shared?.project ?? oklabMixing,
           );
-          BridgeEffectValue stops(GradientRamp r) => BridgeEffectValue.gradient([
-                for (final s in r.between)
-                  BridgeGradientStop(
-                    position: BridgeScalar.static_(s.position),
-                    colour: stillColour(s.colour),
-                    opacity: BridgeScalar.static_(s.opacity),
-                  ),
-              ]);
+          Map<String, BridgeEffectValue> written(GradientRamp r) {
+            BridgeScalar key(BridgeScalar was, double to) =>
+                scalarWithValueAt(was, to, comp, frame);
+            return {
+              param.id: BridgeEffectValue.gradient(
+                start: r.start.position,
+                end: r.end.position,
+                midpoints:
+                    Float64List.fromList([r.start.midpoint, r.end.midpoint]),
+                stops: [for (final s in r.between) s.written(key)],
+              ),
+              for (final (row, stop) in [(from, r.start), (to, r.end)])
+                if (siblings.containsKey(row))
+                  row: BridgeEffectValue.colour(stop.written(key).colour),
+              if (mixing != null)
+                'colour_mixing': BridgeEffectValue.choice(r.choice),
+            };
+          }
+
           return RampChip(
             key: ValueKey<String>('fx-gradient-$id-${param.id}'),
             ramp: ramp,
-            onOpen: (where, live) => showGradientStopsPopover(
-              context: context,
-              position: where,
-              live: live,
-              fixedEnds: true,
-              onPreview: (r) => _setLive(stops(r)),
-              onCommit: (r) => _set(stops(r)),
+            solidEnds: true,
+            rowMenu: true,
+            max: max,
+            edits: RampEdits(
+              onPreview: (r) => written(r)
+                  .forEach((row, value) => onLive(effectId, row, value)),
+              onCommit: (r) {
+                final values = written(r);
+                if (onWritePair case final write?) {
+                  write(effectId, values);
+                } else {
+                  values.forEach((row, value) => onWrite(effectId, row, value));
+                }
+              },
               onCancel: EffectStackEditor.abandon,
-            ).whenComplete(EffectStackEditor.abandon),
+            ),
           );
         }
         return Text('—', style: t.small);
@@ -1609,7 +1678,7 @@ class EffectParamRowFrb extends StatelessWidget {
       case BridgeParamKind_Bool():
         if (value case BridgeEffectValue_Bool(:final field0)) {
           return SizedBox(
-            width: effectCellWidth,
+            width: valueCellWidth,
             child: Align(
               alignment: AlignmentDirectional.centerStart,
               child: HouseCheckbox(
@@ -1655,13 +1724,13 @@ class EffectParamRowFrb extends StatelessWidget {
                   onChanged: (i) => _setChoice(i, index, frame),
                 );
           if (!options.any((o) => o.length > _longChoice)) {
-            return SizedBox(width: effectCellWidth + 40, child: picker);
+            return SizedBox(width: choiceCellWidth, child: picker);
           }
           return LayoutBuilder(
             builder: (context, box) => SizedBox(
               width: box.maxWidth.isFinite
-                  ? math.min(box.maxWidth, effectCellWidth * 4)
-                  : effectCellWidth + 40,
+                  ? math.min(box.maxWidth, valueCellWidth * 4)
+                  : choiceCellWidth,
               child: picker,
             ),
           );
@@ -1671,7 +1740,7 @@ class EffectParamRowFrb extends StatelessWidget {
       case BridgeParamKind_Seed():
         if (value case BridgeEffectValue_Seed(:final field0)) {
           return SizedBox(
-            width: effectCellWidth,
+            width: valueCellWidth,
             child: DragValueField(
               key: ValueKey<String>('fx-seed-$id-${param.id}'),
               value: scalarValueAt(field0, comp, frame)?.round() ?? 0,
@@ -1725,7 +1794,7 @@ class EffectParamRowFrb extends StatelessWidget {
         }
         if (value case BridgeEffectValue_Text(:final field0)) {
           return SizedBox(
-            width: effectCellWidth + 60,
+            width: choiceCellWidth,
             child: _EffectTextField(
               key: ValueKey<String>('fx-text-$id-${param.id}'),
               text: field0,
@@ -1745,7 +1814,7 @@ class EffectParamRowFrb extends StatelessWidget {
           // hour. A set row grows a clear button, because a File value's
           // neutral state is "none" and there was no way back to it.
           return SizedBox(
-            width: effectCellWidth + 60,
+            width: choiceCellWidth,
             child: Row(
               children: [
                 Flexible(
@@ -1850,7 +1919,7 @@ class EffectParamRowFrb extends StatelessWidget {
           _ => null,
         };
     return SizedBox(
-      width: effectCellWidth + 40,
+      width: choiceCellWidth,
       child: BareDropdown<String>(
         key: ValueKey<String>('fx-colour-name-$id-${param.id}'),
         value: current,
@@ -1927,7 +1996,7 @@ class EffectParamRowFrb extends StatelessWidget {
     if (scalar case BridgeScalar_Keyframed()) {
       final sampled = sampledScalar(scalar, timeOfFrame(comp, frame));
       return SizedBox(
-        width: effectCellWidth,
+        width: valueCellWidth,
         child: KeyedValueField(
           fieldKey: ValueKey<String>('fx-float-$keyName'),
           resetTo: resetTo,
@@ -1971,7 +2040,7 @@ class EffectParamRowFrb extends StatelessWidget {
     }
 
     return SizedBox(
-      width: effectCellWidth,
+      width: valueCellWidth,
       child: DragValueField(
         key: ValueKey<String>('fx-float-$keyName'),
         value: (scalar as BridgeScalar_Static).field0,
@@ -2168,7 +2237,7 @@ class EffectParamRowFrb extends StatelessWidget {
       ],
     );
     return LayoutBuilder(builder: (context, box) {
-      final room = box.maxWidth - effectCellWidth - 6;
+      final room = box.maxWidth - valueCellWidth - 6;
       return room < 60 ? field : both(math.min(room, 78));
     });
   }
@@ -2220,7 +2289,7 @@ class EffectParamRowFrb extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) => box.maxWidth < TurnsAndDegreesField.width
           ? SizedBox(
-              width: effectCellWidth,
+              width: valueCellWidth,
               child: DragValueField(
                 key: ValueKey<String>('angle-whole-$keyName'),
                 value: shown,
@@ -2311,7 +2380,7 @@ class EffectParamRowFrb extends StatelessWidget {
     }
 
     return SizedBox(
-      width: effectCellWidth + 22,
+      width: valueCellWidth + 22,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -2400,7 +2469,7 @@ class EffectParamRowFrb extends StatelessWidget {
                 clip.effects.any((e) => e.id == id && e.name == 'node_graph')));
     final media = context.read<LumitUiState>().model.media;
     return SizedBox(
-      width: riders.isEmpty ? effectCellWidth + 40 : null,
+      width: riders.isEmpty ? choiceCellWidth : null,
       child: LayerPicker(
         key: ValueKey<String>('fx-layer-$id-${param.id}'),
         clips: graphPicture
@@ -2478,7 +2547,7 @@ class EffectParamRowFrb extends StatelessWidget {
     // the layer picker's own numbering is.
     String named(BridgeClip c) => '${c.sourceName} · ${c.startFrame}';
     return SizedBox(
-      width: effectCellWidth + 40,
+      width: choiceCellWidth,
       child: BareLazyDropdown<UuidValue?>(
         key: ValueKey<String>('fx-clip-$id-${param.id}'),
         value: current,
@@ -2526,7 +2595,7 @@ class EffectParamRowFrb extends StatelessWidget {
             .firstOrNull ??
         const <BridgeMask>[];
     return SizedBox(
-      width: effectCellWidth + 40,
+      width: choiceCellWidth,
       child: BareLazyDropdown<UuidValue?>(
         key: ValueKey<String>('fx-mask-$id-${param.id}'),
         value: current,
@@ -2618,7 +2687,7 @@ class EffectParamRowFrb extends StatelessWidget {
                 ? null
                 : wrapped
                     ? room
-                    : math.max(20.0, room - effectCellWidth - 2),
+                    : math.max(20.0, room - valueCellWidth - 2),
           ),
         ],
       ];
@@ -3087,7 +3156,7 @@ class EffectPointRowFrb extends StatelessWidget {
       if (scalar case BridgeScalar_Keyframed()) {
         final sampled = sampledScalar(scalar, timeOfFrame(comp, frame));
         return SizedBox(
-          width: effectCellWidth,
+          width: valueCellWidth,
           child: KeyedValueField(
             fieldKey: ValueKey<String>('fx-float-$id-${param.id}'),
             resetTo: kind.default_,
@@ -3102,7 +3171,7 @@ class EffectPointRowFrb extends StatelessWidget {
         );
       }
       return SizedBox(
-        width: effectCellWidth,
+        width: valueCellWidth,
         child: DragValueField(
           key: ValueKey<String>('fx-float-$id-${param.id}'),
           value: (scalar as BridgeScalar_Static).field0,
@@ -3123,33 +3192,36 @@ class EffectPointRowFrb extends StatelessWidget {
     }
 
     final pickPixels = _pickPixels;
-    // In the Effect controls the two wells give way when the column is too
-    // narrow for both at full width with the chain, unit and dropper. The
-    // Timeline's fold-out gives the row all the width it asks for.
+    final needs = 2 * valueCellWidth +
+        (onToggleLink == null ? effectRiderGap : 18) +
+        unitRiderWidth(t, xParam.unit) +
+        (pickPixels == null ? 0 : dropperWidth + effectRiderGap);
+    // In the Effect controls the unit goes first when the column is too
+    // narrow, then the two wells give way. The Timeline's fold-out gives the
+    // row all the width it asks for.
     Widget well(Widget w) => twoColumn ? Flexible(child: w) : w;
-    final control = Row(
+    Widget pair({required bool roomy}) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         well(field(xParam, sx)),
-        if (onToggleLink != null) ...[
-          const SizedBox(width: effectRiderGap),
+        if (onToggleLink == null)
+          const SizedBox(width: effectRiderGap)
+        else
           AxisLinkButton(
             key: ValueKey<String>('fx-pair-link-$id-${xParam.id}'),
             linked: linked,
             onToggle: onToggleLink!,
           ),
-        ],
-        const SizedBox(width: effectRiderGap),
         well(field(yParam, sy)),
         // **One rider for the pair**, after both wells, as the mockup draws
         // it: x and y are two halves of one measurement, and stating the unit
         // twice would read as two.
-        if (unitRiderText(xParam.unit) case final unit?) ...[
+        if (unitRiderText(xParam.unit) case final unit? when roomy) ...[
           const SizedBox(width: effectRiderGap),
           Text(unit, style: unitRiderStyle(t)),
         ],
         if (pickPixels != null) ...[
-          const SizedBox(width: effectRiderGap),
+          SizedBox(width: roomy ? effectRiderGap : 2),
           DropperButton(
             id: 'fx-$id-${xParam.id}',
             glyph: LumitIcons.pointPicker,
@@ -3230,6 +3302,10 @@ class EffectPointRowFrb extends StatelessWidget {
         ],
       ],
     );
+    final control = twoColumn
+        ? LayoutBuilder(
+            builder: (context, box) => pair(roomy: box.maxWidth >= needs))
+        : pair(roomy: true);
 
     final menu = ParamMenu(
       control: switch (controlRow) {
@@ -3285,11 +3361,7 @@ class EffectPointRowFrb extends StatelessWidget {
         child: fxTwoColumnRow(
           context: context,
           name: label,
-          controlNeeds: 2 * effectCellWidth +
-              (onToggleLink == null ? 0 : 18 + effectRiderGap) +
-              effectRiderGap +
-              unitRiderWidth(t, xParam.unit) +
-              (pickPixels == null ? 0 : dropperWidth + effectRiderGap),
+          controlNeeds: needs,
           keyframeControls: keyframes == null ? null : greyed(keyframes),
           control: greyed(control),
           lane: sx == null || sy == null
@@ -4070,7 +4142,11 @@ BridgeEffectValue? defaultEffectValue(BridgeParamKind kind) => switch (kind) {
         curveValue(curvePointsOf(default_)),
       BridgeParamKind_Shape() => const BridgeEffectValue.shape([]),
       // No stops: the plain blend between the two colour rows.
-      BridgeParamKind_Gradient() => const BridgeEffectValue.gradient([]),
+      BridgeParamKind_Gradient() => BridgeEffectValue.gradient(
+          start: 0,
+          end: 100,
+          midpoints: Float64List.fromList(const [50, 50]),
+          stops: const []),
     };
 
 /// Whether [value] is what [fallback] declares, to the precision a number field
@@ -4734,7 +4810,7 @@ class _PartsFieldState extends State<_PartsField> {
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          width: effectCellWidth + 60,
+          width: choiceCellWidth,
           child: Builder(
             builder: (context) => dropdownButton(
               t: t,

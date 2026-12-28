@@ -511,7 +511,7 @@ impl LayerReference {
                 &graph,
                 probe,
                 port,
-                lt,
+                (lt, lt),
                 context.clone(),
                 Some(&tap),
             )

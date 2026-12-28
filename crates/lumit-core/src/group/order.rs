@@ -629,6 +629,23 @@ impl GroupOrder {
         Ok(position)
     }
 
+    pub(crate) fn keep_only(
+        mut self,
+        groups: &HashSet<Uuid>,
+        layers: &HashSet<Uuid>,
+    ) -> Result<Self, OpError> {
+        let others: Vec<_> = self.children.keys().copied().collect();
+        for id in others.into_iter().filter(|id| !groups.contains(id)) {
+            self.dissolve(id)?;
+        }
+        let kept = |id: &Uuid| groups.contains(id) || layers.contains(id);
+        self.root.retain(kept);
+        for siblings in self.children.values_mut() {
+            siblings.retain(kept);
+        }
+        Ok(self)
+    }
+
     pub(crate) fn move_entries(
         &mut self,
         comp: &Composition,

@@ -254,7 +254,7 @@ pub fn layer_glyph_xforms(
             let interval = if crate::captions::titles::timed(captions) {
                 Some((layer.in_point.0.to_f64(), layer.out_point.0.to_f64()))
             } else {
-                crate::captions::show::interval(doc, comp, captions, own, offset)
+                crate::captions::show::interval(doc, (comp, layer.id), captions, own, offset)
             };
             near.caption = interval.map(|(start, end)| super::selector::CaptionSpan {
                 start: edge(start),

@@ -599,15 +599,16 @@ class _AssetTileState extends State<_AssetTile> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final info = facts ?? widget.info;
-    final seconds = widget.duration > 0
-        ? widget.duration
-        : info?.isStill == true
-            ? 0.0
+    final still = info?.isStill ?? widget.type == _Kind.stills;
+    final seconds = still
+        ? 0.0
+        : widget.duration > 0
+            ? widget.duration
             : _seconds(info);
     final face = switch (widget.view) {
       _View.list => _row(t, info, seconds),
       _View.pictures => _card(t, seconds),
-      _View.strips => _strip(t, seconds),
+      _View.strips => _strip(t, seconds, still),
     };
     return Semantics(
         label: [
@@ -651,7 +652,7 @@ class _AssetTileState extends State<_AssetTile> {
                     ]))),
       ]);
 
-  Widget _strip(LumitTheme t, double seconds) {
+  Widget _strip(LumitTheme t, double seconds, bool still) {
     Widget film(double longest) => LayoutBuilder(builder: (context, box) {
           final high = box.maxHeight - _captionHeight;
           final marks = widget.longest == null && seconds > 0 ? _region : null;
@@ -662,13 +663,25 @@ class _AssetTileState extends State<_AssetTile> {
                   ? least
                   : (box.maxWidth * seconds / longest)
                       .clamp(least, box.maxWidth);
+          final image = still ? poster : null;
           return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                    width: wide,
-                    height: high,
-                    child: _well(t, seconds, (box) => _film(t, seconds, box))),
+                if (image != null)
+                  SizedBox(
+                      height: high,
+                      child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: AspectRatio(
+                              aspectRatio: image.width / image.height,
+                              child: _well(t, seconds,
+                                  (box) => _still(t, seconds, box)))))
+                else
+                  SizedBox(
+                      width: wide,
+                      height: high,
+                      child:
+                          _well(t, seconds, (box) => _film(t, seconds, box))),
                 SizedBox(
                     height: _captionHeight,
                     child: Row(children: [

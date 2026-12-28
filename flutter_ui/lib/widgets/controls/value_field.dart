@@ -107,6 +107,23 @@ class ValueEditorFocusNode extends FocusNode {
 /// from the number inside it, so it does not drift with the face.
 const double wellHeight = 20;
 
+const double valueCellWidth = 84;
+const double choiceCellWidth = 124;
+
+class ValueCell extends StatelessWidget {
+  final Widget child;
+
+  const ValueCell({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: SizedBox(width: valueCellWidth, child: child),
+      );
+}
+
 /// The number inside a well: **11px mono** (§7.1's mono row).
 const double wellTextSize = 11;
 

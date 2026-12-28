@@ -78,7 +78,7 @@ class _AudioNleMaster {
           write: (next) => track.writeLevel(comp, next),
           live: track.target(comp, ui.playing),
           pass: pass,
-          valueColumn: const ValueColumn(90, outlineRowTrailing),
+          valueColumn: const ValueColumn(valueCellWidth, outlineRowTrailing),
           indent: 6,
           selected: false,
           onSelect: () {},

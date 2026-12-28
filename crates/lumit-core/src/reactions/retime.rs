@@ -179,7 +179,7 @@ impl Recipe {
                 &self.graph,
                 SUBJECT,
                 SPEED,
-                time - row.to_f64(),
+                (time - row.to_f64(), time - row.to_f64()),
                 Arc::clone(&context),
                 Some(audio),
             );

@@ -21,7 +21,7 @@
 //!
 //! [Rhai]: https://rhai.rs
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::{Arc, OnceLock};
 
 use crate::model::Document;
@@ -95,6 +95,17 @@ impl ExpressionContext {
         }
     }
 
+    #[must_use]
+    pub fn moved(self: &Arc<Self>, by: f64) -> Arc<Self> {
+        if by == 0.0 {
+            return Arc::clone(self);
+        }
+        Arc::new(ExpressionContext {
+            comp_time: self.comp_time + by,
+            ..(**self).clone()
+        })
+    }
+
     /// The context an expression is running under, read back off the engine
     /// inside a `layer(…)` or `comp(…)` helper.
     ///
@@ -128,18 +139,32 @@ impl ExpressionContext {
 
 thread_local! {
     static ON_LAYER: RefCell<Option<(Arc<ExpressionContext>, f64)>> = const { RefCell::new(None) };
+    static ON_FRAME: Cell<Option<(Uuid, f64)>> = const { Cell::new(None) };
 }
 
+pub type Frame = Option<(Uuid, f64)>;
+
 #[must_use]
-pub struct OnLayer(Option<(Arc<ExpressionContext>, f64)>);
+pub struct OnLayer(Option<(Arc<ExpressionContext>, f64)>, Frame);
 
 impl OnLayer {
     pub fn at(context: Arc<ExpressionContext>, lt: f64) -> Self {
-        Self(ON_LAYER.replace(Some((context, lt))))
+        let frame = ON_FRAME.get();
+        if let (Some(comp), None) = (context.comp, context.layer) {
+            ON_FRAME.set(Some((comp, context.comp_time)));
+        }
+        Self(ON_LAYER.replace(Some((context, lt))), frame)
+    }
+
+    pub fn on_frame(self, frame: Frame) -> Self {
+        if frame.is_some() {
+            ON_FRAME.set(frame);
+        }
+        self
     }
 
     pub fn none() -> Self {
-        Self(ON_LAYER.take())
+        Self(ON_LAYER.take(), ON_FRAME.get())
     }
 
     pub fn of(layer: &crate::model::Layer, lt: f64) -> Option<Self> {
@@ -156,6 +181,7 @@ impl OnLayer {
 impl Drop for OnLayer {
     fn drop(&mut self) {
         ON_LAYER.set(self.0.take());
+        ON_FRAME.set(self.1);
     }
 }
 

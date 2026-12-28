@@ -25,7 +25,10 @@ use uuid::Uuid;
 
 use crate::{
     expression::ExpressionContext,
-    group::{retime::GroupClocks, LayerGroup},
+    group::{
+        retime::{through, GroupClocks},
+        LayerGroup,
+    },
     model::{Composition, Document, Layer, LayerKind, TextDocument},
     sequence::{list::Clips, Clip, ClipSource},
     text::SpokenWord,
@@ -159,25 +162,86 @@ pub fn at(captions: &Captions, context: &ExpressionContext) -> Shown {
     let offset = comp
         .and_then(|c| c.layers.iter().find(|l| Some(l.id) == context.layer))
         .map_or(0.0, |l| l.start_offset.0.to_f64());
-    let source = made_from(captions, comp);
-    said_at(&context.document, captions, source, t, offset, None)
+    let source = made_from(captions, comp, context.layer);
+    said_at(
+        &context.document,
+        captions,
+        source.as_ref(),
+        t,
+        offset,
+        None,
+    )
 }
 
-fn made_from<'c>(captions: &Captions, comp: Option<&'c Composition>) -> Option<&'c Layer> {
-    let id = captions.source?;
-    comp?.layers.iter().find(|l| l.id == id)
+struct Source<'c> {
+    layer: &'c Layer,
+    clock: Clock<'c>,
+}
+
+fn made_from<'c>(
+    captions: &Captions,
+    comp: Option<&'c Composition>,
+    reader: Option<Uuid>,
+) -> Option<Source<'c>> {
+    let (id, comp) = (captions.source?, comp?);
+    let layer = comp.layers.iter().find(|l| l.id == id)?;
+    let clock = Clock::of(comp, reader, id);
+    Some(Source { layer, clock })
+}
+
+struct Clock<'c> {
+    groups: Vec<&'c LayerGroup>,
+    end: f64,
+}
+
+impl<'c> Clock<'c> {
+    fn of(comp: &'c Composition, reader: Option<Uuid>, layer: Uuid) -> Self {
+        Self {
+            groups: GroupClocks::new(comp).groups_beyond(reader, layer),
+            end: comp.duration.0.to_f64(),
+        }
+    }
+
+    fn at(&self, t: f64) -> f64 {
+        through(&self.groups, t)
+    }
+
+    fn speed(&self, t: f64) -> f64 {
+        let step = |(time, speed): (f64, f64), group: &&LayerGroup| {
+            let by = crate::retime::property_speed_at(group.retime.as_ref(), time);
+            (through(&[*group], time), speed * by)
+        };
+        self.groups.iter().fold((t, 1.0), step).1
+    }
+
+    fn back(&self, near: f64, at: f64) -> Option<f64> {
+        back(&self.groups, (0.0, self.end), near, at)
+    }
+
+    fn heard(&self, t: f64, heard: impl FnOnce(f64) -> Option<Heard>) -> Option<Heard> {
+        heard(self.at(t)).map(|h| Heard {
+            speed: h.speed * self.speed(t),
+            ..h
+        })
+    }
+
+    fn placed(&self, t: f64, place: impl FnOnce(f64) -> Option<(f64, f64)>) -> Option<(f64, f64)> {
+        let (at, speed) = place(self.at(t))?;
+        let at = self.back(t, at)?;
+        Some((at, speed * self.speed(at)))
+    }
 }
 
 fn said_at(
     doc: &Document,
     captions: &Captions,
-    source: Option<&Layer>,
+    source: Option<&Source<'_>>,
     t: f64,
     offset: f64,
     index: Option<&Index>,
 ) -> Shown {
     match source {
-        Some(layer) => linked(doc, captions, layer, t, offset, index),
+        Some(source) => linked(doc, captions, source, t, offset, index),
         // Unlinked, or the layer they were made from has gone: the cues on
         // this layer's own clock show by it.
         None => own(captions, t - offset, index),
@@ -186,18 +250,17 @@ fn said_at(
 
 pub(crate) fn interval(
     doc: &Document,
-    comp: &Composition,
+    (comp, reader): (&Composition, Uuid),
     captions: &Captions,
     t: f64,
     offset: f64,
 ) -> Option<(f64, f64)> {
-    if let Some(layer) = captions
-        .source
-        .and_then(|id| comp.layers.iter().find(|l| l.id == id))
-    {
-        let (_, cue, heard) = active_link(doc, captions, layer, t, None)?;
+    if let Some(source) = made_from(captions, Some(comp), Some(reader)) {
+        let (_, cue, heard) = active_link(doc, captions, &source, t, None)?;
+        let Source { layer, clock } = source;
         let edge = |s: f64| {
-            place(doc, layer, heard.item, s, t, 0)
+            clock
+                .placed(t, |t| place(doc, layer, heard.item, s, t, 0))
                 .map(|(at, _)| at)
                 .or_else(|| {
                     (heard.speed.abs() > 1e-6).then(|| t + (s - heard.source) / heard.speed)
@@ -205,9 +268,13 @@ pub(crate) fn interval(
         };
         let a = edge(cue.start.to_f64())?;
         let b = edge(cue.end.to_f64())?;
+        let mut ends = [layer.in_point, layer.out_point].map(|p| clock.back(t, p.0.to_f64()));
+        if clock.speed(t) < 0.0 {
+            ends.reverse();
+        }
         return Some((
-            a.min(b).max(layer.in_point.0.to_f64()),
-            a.max(b).min(layer.out_point.0.to_f64()),
+            a.min(b).max(ends[0].unwrap_or(f64::NEG_INFINITY)),
+            a.max(b).min(ends[1].unwrap_or(f64::INFINITY)),
         ));
     }
     let local = t - offset;
@@ -246,7 +313,7 @@ fn own(captions: &Captions, lt: f64, ix: Option<&Index>) -> Shown {
 fn active_link<'a>(
     doc: &Document,
     captions: &'a Captions,
-    layer: &Layer,
+    Source { layer, clock }: &Source<'_>,
     t: f64,
     ix: Option<&Index>,
 ) -> Option<(usize, &'a Cue, Heard)> {
@@ -264,7 +331,8 @@ fn active_link<'a>(
             .enumerate()
             .find(|(_, c)| c.item == Some(item) && c.start.to_f64() <= s && s < c.end.to_f64())
     };
-    let heard = heard_in(doc, layer, t, &|item, s| covering(item, s).is_some(), 0)?;
+    let wanted = |item: Uuid, s: f64| covering(item, s).is_some();
+    let heard = clock.heard(t, |t| heard_in(doc, layer, t, &wanted, 0))?;
     let (index, cue) = covering(heard.item, heard.source)?;
     Some((index, cue, heard))
 }
@@ -272,18 +340,19 @@ fn active_link<'a>(
 fn linked(
     doc: &Document,
     captions: &Captions,
-    layer: &Layer,
+    source: &Source<'_>,
     t: f64,
     offset: f64,
     ix: Option<&Index>,
 ) -> Shown {
-    let Some((index, cue, heard)) = active_link(doc, captions, layer, t, ix) else {
+    let Some((index, cue, heard)) = active_link(doc, captions, source, t, ix) else {
         return Shown::default();
     };
+    let Source { layer, clock } = source;
     let item = heard.item;
     let (start, end) = (cue.start.to_f64(), cue.end.to_f64());
     let reach = WINDOW.max((end - start) / heard.speed.abs().max(1e-6));
-    let map = |s| place(doc, layer, item, s, t, 0);
+    let map = |s| clock.placed(t, |t| place(doc, layer, item, s, t, 0));
     let ends = map(start).zip(map(end));
     let shows = ends.map(|((a, _), (b, _))| (a.min(b), a.max(b)));
     compose(index, &cue.displayed(&captions.limits), |start, end| {
@@ -327,18 +396,20 @@ pub struct Heard {
     pub speed: f64,
 }
 
-/// Which footage `layer` plays at comp time `t`, how far into it and how fast,
+/// Which footage `layer` plays at `reader`'s own time `t`, how far into it and how fast,
 /// taking only what `wanted` accepts of an item and a moment in it. Where
 /// several play at once, in a dissolve or inside a Precomp layer, the first
 /// accepted wins: the later clip, or the top layer inside.
 #[must_use]
 pub fn heard_at(
     doc: &Document,
+    (comp, reader): (&Composition, Uuid),
     layer: &Layer,
     t: f64,
     wanted: &dyn Fn(Uuid, f64) -> bool,
 ) -> Option<Heard> {
-    heard_in(doc, layer, t, wanted, 0)
+    let clock = Clock::of(comp, Some(reader), layer.id);
+    clock.heard(t, |t| heard_in(doc, layer, t, wanted, 0))
 }
 
 fn heard_in(
@@ -373,8 +444,11 @@ fn heard_in(
                 ClipSource::Comp(_) => {
                     let nested = crate::multicam::nested_for(doc, clip)?;
                     let inner = clip.source_time(lt);
-                    let found = crate::sequence::spoken::heard_layers(&nested)
-                        .find_map(|(_, l)| heard_in(doc, l, inner, wanted, depth + 1));
+                    let found =
+                        crate::sequence::spoken::heard_layers(&nested).find_map(|(_, l)| {
+                            let clock = Clock::of(&nested, None, l.id);
+                            clock.heard(inner, |t| heard_in(doc, l, t, wanted, depth + 1))
+                        });
                     found.map(|h| Heard {
                         speed: h.speed * clip.speed_at(lt),
                         ..h
@@ -391,7 +465,10 @@ fn heard_in(
                 .layers
                 .iter()
                 .filter(|l| l.switches.audible)
-                .find_map(|l| heard_in(doc, l, inner, wanted, depth + 1))
+                .find_map(|l| {
+                    let clock = Clock::of(nested, None, l.id);
+                    clock.heard(inner, |t| heard_in(doc, l, t, wanted, depth + 1))
+                })
                 .map(|h| Heard {
                     speed: h.speed * outer,
                     ..h
@@ -475,7 +552,8 @@ fn place(
                             .max(clip.place_start.to_f64())
                             .min(clip.place_start.to_f64() + clip.place_duration.to_f64());
                         let layers = crate::sequence::spoken::heard_layers(&nested).map(|(_, l)| l);
-                        nearest(doc, layers, item, s, clip.source_time(local), depth)?
+                        let within = (doc, &*nested);
+                        nearest(within, layers, item, s, clip.source_time(local), depth)?
                     }
                     _ => return None,
                 };
@@ -515,12 +593,8 @@ fn place(
         LayerKind::Precomp { comp } => {
             let nested = doc.comp(*comp)?;
             let inner_t = crate::model::nested_source_time(layer, nested, t - offset);
-            let (inner, speed) = nested
-                .layers
-                .iter()
-                .filter(|l| l.switches.audible)
-                .filter_map(|l| place(doc, l, item, s, inner_t, depth + 1))
-                .min_by(|a, b| (a.0 - inner_t).abs().total_cmp(&(b.0 - inner_t).abs()))?;
+            let layers = nested.layers.iter().filter(|l| l.switches.audible);
+            let (inner, speed) = nearest((doc, nested), layers, item, s, inner_t, depth)?;
             let lt = outer(inner)?;
             let at = offset + lt;
             let outer_speed = layer.speed_at(lt);
@@ -531,7 +605,7 @@ fn place(
 }
 
 fn nearest<'a>(
-    doc: &Document,
+    (doc, comp): (&Document, &Composition),
     layers: impl Iterator<Item = &'a Layer>,
     item: Uuid,
     s: f64,
@@ -539,7 +613,10 @@ fn nearest<'a>(
     depth: u32,
 ) -> Option<(f64, f64)> {
     layers
-        .filter_map(|l| place(doc, l, item, s, t, depth + 1))
+        .filter_map(|l| {
+            let clock = Clock::of(comp, None, l.id);
+            clock.placed(t, |t| place(doc, l, item, s, t, depth + 1))
+        })
         .min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs()))
 }
 
@@ -756,13 +833,13 @@ pub fn spans(
         output.sort_by_key(|cue| cue.start);
         return output;
     }
-    let source = made_from(captions, comp);
+    let source = made_from(captions, comp, context.layer);
     let index = Index::new(captions);
     let doc = &context.document;
     let shown = |t: f64| {
         let own = layer.map_or(t, |l| clocks.comp_time(l.id, t));
         if own >= from && own < to {
-            said_at(doc, captions, source, own, offset, Some(&index))
+            said_at(doc, captions, source.as_ref(), own, offset, Some(&index))
         } else {
             Shown::default()
         }
@@ -817,21 +894,27 @@ fn runs(
     Some(out)
 }
 
-fn outside(groups: &[&LayerGroup], (lo, hi): (f64, f64), own: f64) -> f64 {
+fn back(groups: &[&LayerGroup], (lo, hi): (f64, f64), near: f64, at: f64) -> Option<f64> {
     let Some((group, inner)) = groups.split_first() else {
-        return own;
+        return Some(at);
     };
     let Some(curve) = &group.retime else {
-        return outside(inner, (lo, hi), own);
+        return back(inner, (lo, hi), near, at);
     };
     let (a, b) = (curve.value_at(lo), curve.value_at(hi));
-    let at = outside(inner, (a.min(b), a.max(b)), own);
-    let end = if (at - a).abs() <= (at - b).abs() {
-        lo
-    } else {
-        hi
-    };
-    inverse(curve, lo, hi, at, lo).unwrap_or(end)
+    let at = back(inner, (a.min(b), a.max(b)), curve.value_at(near), at)?;
+    inverse(curve, lo, hi, at, near)
+}
+
+fn outside(groups: &[&LayerGroup], (lo, hi): (f64, f64), own: f64) -> f64 {
+    back(groups, (lo, hi), lo, own).unwrap_or_else(|| {
+        let off = |t: f64| (through(groups, t) - own).abs();
+        if off(lo) <= off(hi) {
+            lo
+        } else {
+            hi
+        }
+    })
 }
 
 fn cue_in_comp_time(
@@ -911,16 +994,19 @@ pub(super) fn detach(
     layer: &Layer,
     require_all: bool,
 ) -> Option<Vec<Cue>> {
-    let source = made_from(captions, Some(comp))?;
+    let source = made_from(captions, Some(comp), Some(layer.id))?;
     let rate = comp.frame_rate;
-    let from = layer.in_point.max(source.in_point);
-    let to = layer.out_point.min(source.out_point);
+    let (mut from, mut to) = (layer.in_point, layer.out_point);
+    if source.clock.groups.is_empty() {
+        from = from.max(source.layer.in_point);
+        to = to.min(source.layer.out_point);
+    }
     let times: Vec<f64> = (rate.frame_from(from)..rate.frame_from(to))
         .filter_map(|n| rate.time_of_frame(n).ok())
         .map(|t| t.0.to_f64())
         .collect();
     let index = Index::new(captions);
-    let shown = |t: f64| said_at(doc, captions, Some(source), t, 0.0, Some(&index));
+    let shown = |t: f64| said_at(doc, captions, Some(&source), t, 0.0, Some(&index));
     let shift = layer.start_offset.0;
     let local = |t: f64| {
         let at = Rational::from_f64_on_grid(t, 48_000_000).ok()?;

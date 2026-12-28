@@ -167,6 +167,38 @@ fn a_collider_turned_in_3d_is_a_surface() {
     assert!(format!("{walls:?}").contains("surface: false"));
     assert!(format!("{surface:?}").contains("surface: true"));
 
+    let mut moving = facing.clone();
+    moving.transform.position_x = Property {
+        animation: crate::anim::Animation::Expression("time * 100.0".into()),
+        ..Property::zero()
+    };
+    let mut slow = comp.clone();
+    let half = [(0, 0.0), (4, 2.0)].map(|(at, value)| crate::anim::Keyframe {
+        time: Rational::new(at, 1).unwrap(),
+        value,
+        interp_in: crate::anim::SideInterp::Linear,
+        interp_out: crate::anim::SideInterp::Linear,
+    });
+    slow.groups = vec![crate::group::LayerGroup {
+        id: uuid::Uuid::now_v7(),
+        name: "Slow".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(Property {
+            animation: crate::anim::Animation::Keyframed(half.to_vec()),
+            ..Property::zero()
+        }),
+        members: vec![moving.id],
+        effects: Vec::new(),
+    }];
+    let edges = |comp: &Composition, t: f64| {
+        let hit = Collider::of(&doc, comp, &owner, &moving, t, &context);
+        hit.edges().to_vec()
+    };
+    assert_ne!(edges(&comp, 1.0), edges(&comp, 2.0));
+    assert_eq!(edges(&slow, 2.0), edges(&comp, 1.0), "at its group's pace");
+
     let e = particulate(&[
         ("gravity", fixed(900.0)),
         ("emit_rate", fixed(300.0)),

@@ -501,6 +501,38 @@ fn trail_keys_the_earlier_moments_it_reads_its_stream_at() {
         key(&doc, &edited, 2.5),
         "a tail read through a tap keys the far layer's earlier moments"
     );
+
+    let mut late = tapped.clone();
+    late.layers[1].start_offset = secs(1.0);
+    let mut edited = late.clone();
+    set(&mut edited.layers[1].effects[0], "position_x", slide(20.0));
+    assert_ne!(
+        key(&doc, &late, 3.5),
+        key(&doc, &edited, 3.5),
+        "a layer that starts later is keyed at its own time"
+    );
+
+    let mut slow = tapped;
+    slow.groups.push(lumit_core::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Slowed".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(linear_retime(&[(0.0, 0.0), (10.0, 5.0)])),
+        members: vec![slow.layers[0].id],
+        effects: Vec::new(),
+    });
+    let clone = lumit_core::fx::builtins::instantiate("clone_to_points").unwrap();
+    slow.layers[0].graph.edges[0].to = into_points(clone.id);
+    slow.layers[0].effects = vec![clone];
+    let mut edited = slow.clone();
+    set(&mut edited.layers[1].effects[0], "position_x", slide(20.0));
+    assert_ne!(
+        key(&doc, &slow, 2.5),
+        key(&doc, &edited, 2.5),
+        "a reader in a slowed group reads the other layer earlier"
+    );
 }
 
 #[test]

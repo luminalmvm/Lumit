@@ -76,6 +76,7 @@ fn solid_scene() -> (Document, Uuid) {
 enum Effect<'a> {
     Transform(&'a [(&'a str, f64)]),
     SourceRed,
+    Loop { placed: bool },
 }
 
 fn ink(room: bool, effect: Effect<'_>) -> Option<(u32, u32, u32, u32)> {
@@ -102,6 +103,7 @@ fn ink(room: bool, effect: Effect<'_>) -> Option<(u32, u32, u32, u32)> {
             ..TransformGroup::default()
         },
     );
+    let loops = matches!(effect, Effect::Loop { .. });
     let effect = match effect {
         Effect::Transform(rows) => {
             let mut transform = lumit_core::fx::builtins::instantiate("transform").unwrap();
@@ -111,7 +113,7 @@ fn ink(room: bool, effect: Effect<'_>) -> Option<(u32, u32, u32, u32)> {
             }
             transform
         }
-        Effect::SourceRed => {
+        Effect::SourceRed | Effect::Loop { .. } => {
             let mut source = lumit_core::edits::base_layer(
                 "Source".into(),
                 LayerKind::Shape { contents: square() },
@@ -120,9 +122,13 @@ fn ink(room: bool, effect: Effect<'_>) -> Option<(u32, u32, u32, u32)> {
             );
             source.transform.position_x = Property::fixed(200.0);
             source.switches.visible = false;
-            let mut channels = lumit_core::fx::builtins::instantiate("set_channels").unwrap();
+            let own = matches!(effect, Effect::Loop { placed: false });
+            let name = if loops { "time_loop" } else { "set_channels" };
+            let mut channels = lumit_core::fx::builtins::instantiate(name).unwrap();
             for p in &mut channels.params {
                 match p.id.as_str() {
+                    "duration" => p.value = EffectValue::Float(Property::fixed(0.4)),
+                    "source" if own => {}
                     "source" => p.value = EffectValue::Layer(Some(source.id)),
                     "red_from" => p.value = EffectValue::Choice(5),
                     _ => {}
@@ -151,12 +157,13 @@ fn ink(room: bool, effect: Effect<'_>) -> Option<(u32, u32, u32, u32)> {
         },
     )
     .unwrap();
-    lit(doc, comp)
+    lit(doc, comp, if loops { 30 } else { 0 })
 }
 
-fn lit(doc: Document, comp: Uuid) -> Option<(u32, u32, u32, u32)> {
+fn lit(doc: Document, comp: Uuid, frame: u64) -> Option<(u32, u32, u32, u32)> {
     let mut shared = HeadlessRenderer::shared().unwrap();
-    let (rgba, ..) = shared.render_rgba(&Arc::new(doc), comp, 0, 1.0).unwrap();
+    let doc = Arc::new(doc);
+    let (rgba, ..) = shared.render_rgba(&doc, comp, frame, 1.0).unwrap();
     let mut found = None;
     for y in 0..SIZE {
         for x in 0..SIZE {
@@ -203,6 +210,10 @@ fn effect_room_keeps_what_an_effect_moves_past_the_art() {
     }
     assert_eq!(ink(false, Effect::SourceRed), Some((120, 120, 199, 199)));
     assert_eq!(ink(true, Effect::SourceRed), Some((160, 120, 199, 199)));
+    for (placed, right) in [(false, 199), (true, 239)] {
+        let looped = ink(true, Effect::Loop { placed });
+        assert_eq!(looped, Some((120, 120, right, 199)), "placed: {placed}");
+    }
 }
 
 #[test]
@@ -228,7 +239,7 @@ fn a_reactions_transform_keeps_a_solid_past_its_edges() {
             transform.extra.insert(key, true.into());
         }
         layer.effects = vec![transform];
-        lit(doc, comp).unwrap()
+        lit(doc, comp, 0).unwrap()
     };
     assert_eq!(grown(false), (120, 120, 199, 199));
     let (left, top, right, bottom) = grown(true);
@@ -254,7 +265,7 @@ fn a_wire_on_a_stroke_draws_it_wider_around_the_same_middle() {
     let port = shapes::port(item.id, "stroke_width");
     let layer = &mut doc.comp_mut(comp).unwrap().layers[0];
     layer.kind = LayerKind::Shape { contents };
-    assert_eq!(lit(doc.clone(), comp), Some((120, 120, 199, 199)));
+    assert_eq!(lit(doc.clone(), comp, 0), Some((120, 120, 199, 199)));
 
     let mut math = lumit_core::fx::builtins::instantiate("math").unwrap();
     for p in &mut math.params {
@@ -277,8 +288,8 @@ fn a_wire_on_a_stroke_draws_it_wider_around_the_same_middle() {
         },
     });
     layer.graph.nodes.push(math);
-    assert_eq!(lit(doc.clone(), comp), Some((100, 100, 219, 219)));
+    assert_eq!(lit(doc.clone(), comp, 0), Some((100, 100, 219, 219)));
 
     doc.comp_mut(comp).unwrap().layers[0].switches.fx = false;
-    assert_eq!(lit(doc, comp), Some((120, 120, 199, 199)));
+    assert_eq!(lit(doc, comp, 0), Some((120, 120, 199, 199)));
 }

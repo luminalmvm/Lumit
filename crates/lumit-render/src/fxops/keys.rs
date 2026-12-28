@@ -21,12 +21,9 @@ pub(crate) fn op_keys(
     let mut h = blake3::Hasher::new();
     h.update(b"fxcache/1/");
     h.update(&input_key.to_le_bytes());
-    if ops.corner() != [0, 0] {
-        h.update(b"corner/");
-        for n in ops.corner() {
-            h.update(&n.to_le_bytes());
-        }
-    }
+    ops.laid().feed(&mut |bytes| {
+        h.update(bytes);
+    });
     h.update(&w.to_le_bytes());
     h.update(&h_px.to_le_bytes());
     h.update(&flare_substitutions.to_le_bytes());

@@ -206,7 +206,7 @@ pub fn source(
         .filter(|l| layer.parent == Some(l.id))
         .and_then(|l| pose_of(doc, comp, l, first))
         .map_or((0.0, 0.0, 0.0), |at_first| {
-            let lt = crate::time::layer_time(t, layer.start_offset.0);
+            let lt = crate::group::retime::shown_at(comp, layer, t);
             let by = layer.transform.position_z.value_at(lt)
                 * (pose.zoom / at_first.zoom.max(1e-9) - 1.0);
             let f = crate::camera::forward(pose.rotation_deg);

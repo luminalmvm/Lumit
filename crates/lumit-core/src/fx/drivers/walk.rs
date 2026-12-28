@@ -49,8 +49,9 @@ impl Eval<'_> {
         });
         let ev = Eval {
             graph: self.graph,
-            context: Arc::clone(&context),
+            context: context.moved(self.frame_t - lt),
             audio: self.audio,
+            frame_t: self.frame_t,
             projection: points::Projection::FLAT,
             budget: Cell::new(EVAL_BUDGET),
             streams: RefCell::new(Vec::new()),
@@ -136,6 +137,7 @@ pub fn rows_at(
         graph,
         context,
         audio,
+        frame_t: lt,
         projection: points::Projection::FLAT,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
