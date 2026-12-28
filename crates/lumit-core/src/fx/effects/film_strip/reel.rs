@@ -105,10 +105,16 @@ pub fn run_by(inst: &EffectInstance, row: &str, lt: f64) -> Vec<f64> {
 pub fn times(inst: &EffectInstance, lt: f64, fps: f64) -> Vec<f64> {
     let fps = if fps.is_finite() { fps.max(1.0) } else { 1.0 };
     let start = host(inst).map_or(Rational::ZERO, |h| h.start);
-    let now = whole((lt + start.to_f64()) * fps);
+    let at = (lt + start.to_f64()) * fps;
+    let now = whole(at);
     let then = |offset: i32| layer_time((now + f64::from(offset)) / fps, start);
-    let others = Reel::of(inst, lt, fps).other_offsets();
-    others.into_iter().map(then).collect()
+    let reel = Reel::of(inst, lt, fps);
+    let between = (at - now).abs() > 1e-3;
+    let built = match between {
+        true => reel.offsets(),
+        false => reel.other_offsets(),
+    };
+    built.into_iter().map(then).collect()
 }
 
 impl Reel {
@@ -117,7 +123,8 @@ impl Reel {
         let fps = if fps.is_finite() { fps.max(1.0) } else { 1.0 };
         let strip = FilmStrip::at(inst, lt);
         let host = host(inst);
-        let now = whole(lt * fps).clamp(-ENDLESS, ENDLESS);
+        let start = host.as_ref().map_or(0.0, |h| h.start.to_f64() * fps);
+        let now = whole(whole(lt * fps + start) - start).clamp(-ENDLESS, ENDLESS);
         let [first, last] = host.as_ref().map_or([0.0, ENDLESS], |h| {
             let [from, to] = h.span.map(|at| whole(at * fps).clamp(-ENDLESS, ENDLESS));
             [from, (to - 1.0).max(from)]

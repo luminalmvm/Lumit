@@ -1979,10 +1979,10 @@ fn comp_walk(
             below,
             nested_input_for(
                 src,
-                if upto.is_none() {
-                    Default::default()
-                } else {
-                    lumit_core::model::LayerInputSource::None
+                match upto {
+                    None => Default::default(),
+                    Some(_) if film_strip::on(src) => lumit_core::model::LayerInputSource::Masks,
+                    Some(_) => lumit_core::model::LayerInputSource::None,
                 },
             ),
         ) {

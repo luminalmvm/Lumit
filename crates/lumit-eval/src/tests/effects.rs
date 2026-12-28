@@ -811,7 +811,8 @@ fn a_film_strip_is_named_by_where_it_sits() {
         comp.layers[0].effects = vec![strip];
         comp.layers[0].in_point = CompTime(Rational::new(from, 240).unwrap());
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp.clone().into()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         key(&doc, &comp, 3.0)
     };
     let still = |v: f64| Property::fixed(v);

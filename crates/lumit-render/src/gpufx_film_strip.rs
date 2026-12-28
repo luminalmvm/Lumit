@@ -94,10 +94,14 @@ impl GpuEffect for FilmStripFx {
     ) -> wgpu::Texture {
         let strip = FilmStrip::read(p);
         let reel = Reel::read(p);
-        let (offsets, others) = (reel.offsets(), reel.other_offsets());
         let built = aux.layer_inputs();
+        let offsets = reel.offsets();
+        let handed = match built.len() == offsets.len() {
+            true => offsets.clone(),
+            false => reel.other_offsets(),
+        };
         let picture = |offset: i32| {
-            let at = others.binary_search(&offset).ok();
+            let at = handed.binary_search(&offset).ok();
             match at.and_then(|at| built.get(at)) {
                 Some(frame) => frame.as_ref().map(|frame| frame.tex.clone()),
                 None => Some(tex.clone()),

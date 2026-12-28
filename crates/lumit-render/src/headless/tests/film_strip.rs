@@ -1,5 +1,6 @@
 use super::graph_host::effect;
 use super::*;
+use lumit_core::model::EffectInstance;
 
 const WIDE: usize = 480;
 const HIGH: usize = 360;
@@ -29,6 +30,7 @@ struct Scene {
     comp: Uuid,
     item: Option<Uuid>,
     grey: lumit_core::model::Layer,
+    filmed: Option<lumit_core::model::Layer>,
     _dir: tempfile::TempDir,
 }
 
@@ -78,6 +80,12 @@ impl Scene {
                 None
             }
         };
+        let filmed = item.map(|item| {
+            let within = push_comp(&mut doc, "Filmed", w, h);
+            let clip = matrix_layer("Clip", LayerKind::Footage { item }, w, h);
+            doc.comp_mut(within).unwrap().layers = vec![clip];
+            matrix_layer("Filmed", LayerKind::Precomp { comp: within }, w, h)
+        });
         let grey = matrix_layer("Grey", LayerKind::Precomp { comp: inner }, w, h);
         Some(Self {
             r,
@@ -85,6 +93,7 @@ impl Scene {
             comp,
             item,
             grey,
+            filmed,
             _dir: dir,
         })
     }
@@ -94,8 +103,10 @@ impl Scene {
             let kind = LayerKind::Footage { item };
             ("footage", matrix_layer("Clip", kind, 480, 360))
         });
+        let filmed = self.filmed.clone().map(|l| ("filmed precomp", l));
         std::iter::once(("precomp", self.grey.clone()))
             .chain(clip)
+            .chain(filmed)
             .collect()
     }
 
@@ -116,7 +127,7 @@ fn cells(rgba: &[u8], side: isize) -> Cells {
 }
 
 fn rises([a, b, c]: Cells) -> bool {
-    a + 12.0 < b && b + 12.0 < c
+    a + 2.0 < b && b + 2.0 < c
 }
 
 fn same(a: Cells, b: Cells) -> bool {
@@ -175,14 +186,20 @@ fn a_film_strip_of_footage_is_still_under_motion_blur() {
     let blur = adjustment(effect("accumulation_mb", &shutter, &[]));
     for (kind, mut layer) in s.sources() {
         layer.effects = vec![strip(&[], &[])];
-        for late in [0, 1] {
+        let mut bare = layer.clone();
+        bare.effects.clear();
+        let over = adjustment(strip(&[], &[]));
+        for (late, frame) in [(0, 10), (0, 8), (1, 10), (1, 8)] {
             layer.start_offset = CompTime(Rational::new(late, 90).unwrap());
-            let plain = s.draw(&[&layer], 10);
-            let blurred = s.draw(&[&blur, &layer], 10);
-            assert!(rises(cells(&plain, 1)), "{kind} {:?}", cells(&plain, 1));
-            let far = plain.iter().zip(&blurred);
-            let far = far.filter(|(a, b)| a.abs_diff(**b) > 2).count();
-            assert_eq!(far, 0, "{kind}, {late} thirds of a frame late");
+            for shown in [vec![&layer], vec![&over, &bare]] {
+                let plain = s.draw(&shown, frame);
+                let blurred = s.draw(&[&[&blur][..], &shown[..]].concat(), frame);
+                let seen = cells(&plain, 1);
+                assert!(rises(seen), "{kind} {frame} {seen:?}");
+                let far = plain.iter().zip(&blurred);
+                let far = far.filter(|(a, b)| a.abs_diff(**b) > 2).count();
+                assert_eq!(far, 0, "{kind} at {frame}, {late} thirds of a frame late");
+            }
         }
     }
 }

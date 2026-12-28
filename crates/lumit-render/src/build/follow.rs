@@ -314,6 +314,10 @@ pub(super) fn wrap(
         with.on.map_or(frame_t, |on| on.frame),
     );
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let own = match with.strips > 0 {
+        true => planned,
+        false => pixels_by_layer,
+    };
     let held = times.first().filter(|_| how == Follow::Hold).map(|held| {
         let on = held.on.or(with.on);
         let at = (&Moment { on, ..*held }, frame_t, dt);
@@ -331,7 +335,7 @@ pub(super) fn wrap(
                 &within,
                 tau.time,
                 frame_t,
-                held.as_ref().unwrap_or(pixels_by_layer),
+                held.as_ref().unwrap_or(own),
                 visited,
                 None,
                 false,
