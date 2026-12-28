@@ -408,6 +408,7 @@ void main() {
       h.release(pointer, at);
     }
     for (var i = 0; i < 2; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 800));
       final shut = shutRows();
       final id = shut[(i * 3 + 1) % shut.length];
       final at = twirlOf(id)!.center;

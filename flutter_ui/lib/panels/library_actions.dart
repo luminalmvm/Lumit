@@ -200,7 +200,11 @@ Future<void> _addPaths(LumitState app, List<String> paths, String dest,
       final source = copy && !folder ? await lib.copy(path) : path;
       if (source != null) {
         entries.add(LibraryAsset(MediaLibrary.newId(), assetName(path),
-            folder ? AssetKind.external : AssetKind.media,
+            folder
+                ? AssetKind.external
+                : _extensionOf(path) == 'lumt'
+                    ? AssetKind.composition
+                    : AssetKind.media,
             parent: dest, path: source));
       }
     }
@@ -411,11 +415,9 @@ extension _AssetActions on _LibraryContentsState {
           }
         }
       } else {
-        final imported = await importLibraryFiles(app, files);
-        if (imported.isEmpty) throw FileSystemException();
-        if (mounted) {
-          widget.added(imported.map(ItemReference.footage).toList());
-        }
+        final imported = await addLibraryFiles(context, app, files);
+        if (imported.isEmpty) return;
+        if (mounted) widget.added(imported);
       }
       if (lib.entries.containsKey(item.id)) {
         await lib.used(media.map((e) => e.id));

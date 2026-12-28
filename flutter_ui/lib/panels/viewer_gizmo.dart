@@ -5294,10 +5294,8 @@ final z = switch (tf.positionZ) {
     final mask = _featherNow();
     if (f == null || mask == null || _delta == Offset.zero) return;
     try {
-      f.box.editMask(widget.uiState, mask.id, (layer, id) => layer.setMask(
-        mask: maskWith(mask, id: id),
-        at: timeOfFrame(_compositionOf(f.box), _frameOf(f.box)),
-      ));
+      f.box.editMask(widget.uiState, mask.id,
+          (layer, id) => layer.setMask(mask: maskWith(mask, id: id)));
       _changed();
     } catch (_) {
     }

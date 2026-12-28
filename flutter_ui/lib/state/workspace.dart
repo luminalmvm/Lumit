@@ -387,6 +387,8 @@ class SavedSession {
       mapEquals(other.posters, posters) &&
       listEquals(other.stars, stars) &&
       listEquals(other.recentItems, recentItems) &&
+      other.projectFolder == projectFolder &&
+      listEquals(other.projectPins, projectPins) &&
       listEquals(other.openComps, openComps);
 
   @override
@@ -416,6 +418,8 @@ class SavedSession {
         Object.hashAll([
           ...stars,
           ...recentItems,
+          projectFolder,
+          ...projectPins,
           for (final e in posters.entries) Object.hash(e.key, e.value),
         ]),
       );

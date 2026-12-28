@@ -3586,7 +3586,9 @@ impl LayerReference {
         let t = shown_moment(comp, self.layer_id, frame)?;
         let host =
             crate::api::composition::CompositionReference::new(self.project_id, self.comp_id);
-        let (tail, ops) = host.split_layer_ops(&doc, index, layer, t)?;
+        let (tail, mut ops) = host.split_layer_ops(&doc, index, layer, t)?;
+        let order = GroupOrder::copies_above(comp, &[(layer.id, tail.layer_id)]);
+        ops.extend(order.map_err(BridgeError::OpError)?);
         self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(tail)
     }

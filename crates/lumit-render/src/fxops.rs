@@ -1189,7 +1189,8 @@ pub fn run_ops(
             }
             s
         });
-        let moved_paths: Vec<lumit_core::mask::MaskPolyline> = if moved == [0, 0] {
+        let still = moved == [0, 0] || slot.is_some() && !slides(resolved.def, false);
+        let moved_paths: Vec<lumit_core::mask::MaskPolyline> = if still {
             Vec::new()
         } else {
             mask_paths_of_op
@@ -1204,7 +1205,7 @@ pub fn run_ops(
                 })
                 .collect()
         };
-        let mask_paths_of_op = if moved == [0, 0] {
+        let mask_paths_of_op = if still {
             mask_paths_of_op
         } else {
             &moved_paths[..]

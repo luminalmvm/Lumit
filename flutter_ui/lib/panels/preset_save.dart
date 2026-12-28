@@ -22,6 +22,7 @@ import '../state/file_dialogs.dart';
 import '../state/effect_target.dart';
 import '../state/workspace.dart';
 import '../widgets/controls.dart';
+import 'preset_library.dart' show PresetHistory;
 
 /// Save [layer] as a `.lumfx` in the preset library, asking for a name and,
 /// where there's a choice, which parts. [picker] names a file instead, for a
@@ -155,19 +156,25 @@ Future<bool> renamePresetFile(Workspace workspace, String path, String target,
       writeWhole(File(target), text);
       await File(path).delete();
     }
-    final picture = _pictureOf(path);
-    if (picture.existsSync()) await picture.rename(_pictureOf(target).path);
+    final picture = presetPicture(path);
+    if (picture.existsSync()) {
+      await picture.rename(presetPicture(target).path);
+    }
   } catch (_) {
     return false;
   }
-  if (workspace.isFavouriteEffect('preset:$from')) {
-    workspace.toggleFavouriteEffect('preset:$from');
-    workspace.toggleFavouriteEffect('preset:$to');
+  if (switch (path.substring(path.lastIndexOf('.')).toLowerCase()) {
+    '.lumfx' => 'preset',
+    '.lumgrp' => 'node',
+    '.lumngrp' => 'graph',
+    _ => null,
+  } case final kind?) {
+    workspace.renamedPreset('$kind:$from', '$kind:$to');
   }
   return true;
 }
 
-File _pictureOf(String preset) =>
+File presetPicture(String preset) =>
     File(preset.replaceFirst(RegExp(r'\.[^.\\/]*$'), '.jpg'));
 
 Future<void> deletePreset(
@@ -187,7 +194,7 @@ Future<void> deletePreset(
     ui.workspace.toggleFavouriteEffect('preset:${preset.name}');
   }
   try {
-    final picture = _pictureOf(preset.path);
+    final picture = presetPicture(preset.path);
     if (picture.existsSync()) picture.deleteSync();
   } catch (_) {}
   ui.presetsChanged.value++;
