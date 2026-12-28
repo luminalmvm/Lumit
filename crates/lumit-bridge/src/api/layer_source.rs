@@ -235,7 +235,7 @@ impl CompositionReference {
         let file = state.path.clone();
         drop(state);
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
-        let selected = Selection::resolve(comp, &layers, false).map_err(BridgeError::OpError)?;
+        let selected = Selection::resolve(comp, &layers).map_err(BridgeError::OpError)?;
         let targets = Targets::new(&doc, file.as_deref(), &selected)?;
         Ok(doc
             .project_items()

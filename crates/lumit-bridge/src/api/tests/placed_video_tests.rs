@@ -3,6 +3,7 @@ use crate::api::composition::layer_edit::BridgeLayerEdit;
 use crate::api::retime::BridgeRetimeInterp;
 use crate::api::stabilise::stabilise_status;
 use crate::api::template::{BridgeRowKind, BridgeRowRef};
+use crate::api::track::fire_effect_action;
 use lumit_core::fx::drivers::measure;
 use lumit_core::fx::effects::{bake_points, track_points};
 use lumit_core::model::{Document, Layer, LayerKind};
@@ -363,6 +364,8 @@ fn stabilise_steadies_a_placed_video_from_its_row_and_from_its_clip() {
         let status = stabilise_status(p.layer.clone(), effect);
         assert_eq!(status.frames, 120);
         assert!(status.can_precomp && status.can_convert);
+        fire_effect_action(p.layer.clone(), effect, "use_frame".into(), Some(30))
+            .expect("the frame is taken");
 
         let (doc, row) = (p.doc(), p.row());
         let comp = doc.comp(p.comp.id()).expect("comp");

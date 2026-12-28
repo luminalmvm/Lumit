@@ -890,6 +890,8 @@ enum ShapePaint {
   lineCap,
 
   lineJoin,
+
+  keepWidth,
 }
 
 final class FoldShapePaintRow extends LayerFoldRow {
@@ -914,6 +916,7 @@ String shapePaintLabel(ShapePaint which) => switch (which) {
       ShapePaint.taperScope => l10n.shapeTaperScope,
       ShapePaint.lineCap => l10n.shapeLineCap,
       ShapePaint.lineJoin => l10n.shapeLineJoin,
+      ShapePaint.keepWidth => l10n.shapeKeepWidth,
     };
 
 /// One of a shape item's numbers, or one of a modifier entry's, on a row of
@@ -2241,6 +2244,7 @@ BridgeShapeItem shapeItemWith(
   int? taperScope,
   int? lineCap,
   int? lineJoin,
+  bool? keepWidth,
   bool removeTaper = false,
   bool removeFill = false,
   bool removeStroke = false,
@@ -2374,6 +2378,7 @@ BridgeShapeItem shapeItemWith(
                     ease: at(ShapeValue.taperEase, tapered.ease),
                     scope: taperScope ?? tapered.scope,
                   )),
+    keepWidth: keepWidth ?? item.keepWidth,
     strokeEnds: lineCap == null &&
             lineJoin == null &&
             value != ShapeValue.capRoundness &&
@@ -3949,6 +3954,8 @@ List<LayerFoldRow> layerFoldRows({
                 }
               }
               rows.add(FoldShapeValueRow(item, ShapeValue.strokeWidth,
+                  depth: depth + 1));
+              rows.add(FoldShapePaintRow(item, ShapePaint.keepWidth,
                   depth: depth + 1));
               rows.add(FoldShapePaintRow(item, ShapePaint.lineCap,
                   depth: depth + 1));

@@ -35,6 +35,7 @@ pub(super) struct Walk<'a> {
     pub(super) chain: Option<&'a [(f32, f32)]>,
     pub(super) through: Option<&'a super::motion_blur::Through<'a>>,
     pub(super) on: Option<On>,
+    pub(super) shadow_sides: Option<[u32; 2]>,
     pub(super) host: Option<super::room::Host>,
 }
 
@@ -54,6 +55,7 @@ impl Walk<'static> {
         chain: None,
         through: None,
         on: None,
+        shadow_sides: None,
         host: None,
     };
 }

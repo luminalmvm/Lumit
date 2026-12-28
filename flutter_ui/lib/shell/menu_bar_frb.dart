@@ -2681,6 +2681,20 @@ void addEffectsToTargets(LumitState app, LumitUiState ui,
   if (changed) app.notifyDocumentChanged();
 }
 
+void pasteEffectsToTargets(LumitState app, List<EffectTarget> targets, String text, int frame) {
+  var pasted = 0;
+  asOneUndoStep(app.project, () {
+    for (final target in targets) {
+      try {
+        target.paste(text, frame);
+        pasted++;
+      } catch (_) {}
+    }
+  });
+  if (pasted < targets.length) app.postNotice(l10n.layerIsLocked);
+  if (pasted > 0) app.notifyDocumentChanged();
+}
+
 String? _lastEffectLabel() {
   final name = EffectDragData.last;
   if (name == null) return null;
@@ -3415,14 +3429,7 @@ VoidCallback? _pasteAction(
     case ClipboardKind.effects:
       if (layer == null) return null;
       final targets = selectedEffectTargets(ui, [layer]);
-      return () {
-        asOneUndoStep(app.project, () {
-          for (final target in targets) {
-            target.paste(text, ui.playheadFrame.value);
-          }
-        });
-        app.notifyDocumentChanged();
-      };
+      return () => pasteEffectsToTargets(app, targets, text, ui.playheadFrame.value);
     case ClipboardKind.masks:
       if (layer == null) return null;
       return () => pasteMasksOnto(app, ui, [

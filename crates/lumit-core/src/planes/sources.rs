@@ -39,6 +39,11 @@ pub fn of_layer(layer: &Layer) -> Vec<Cow<'_, Layer>> {
     files(layer).into_iter().map(shown).collect()
 }
 
+pub fn on_clips(layer: &Layer) -> impl Iterator<Item = Layer> + '_ {
+    let worn = clips(layer).iter().filter(|c| !c.effects.is_empty());
+    worn.filter_map(|clip| Some(alone(layer, clip, footage(clip)?)))
+}
+
 #[must_use]
 pub fn files(layer: &Layer) -> Vec<Uuid> {
     let mut seen = HashSet::new();

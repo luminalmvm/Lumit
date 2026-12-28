@@ -7487,6 +7487,10 @@
   "@fxRowsColumnsJitter": {
     "description": "Effect controls — a control on Block glitch."
   },
+  "fxEvenSpacing": "Even spacing",
+  "@fxEvenSpacing": {
+    "description": "Effect controls — a control in Shake's Motion blur twirl: how far the blur's samples are spread evenly along the movement rather than in time."
+  },
   "fxSamples": "Samples",
   "@fxSamples": {
     "description": "Effect controls — a control on RGB split."
@@ -14959,6 +14963,10 @@
   "shapeCapRoundness": "Cap roundness",
   "@shapeCapRoundness": {
     "description": "Timeline row under a shape layer's outline, shown with a Butt or Square cap: how round the end's two corners are, per cent. 100 on a Square cap is a round end."
+  },
+  "shapeKeepWidth": "Keep width",
+  "@shapeKeepWidth": {
+    "description": "Timeline row under a shape layer's outline: a tick that keeps the outline's width the same when the layer is scaled."
   },
   "shapeLineJoin": "Line join",
   "@shapeLineJoin": {

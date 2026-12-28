@@ -172,6 +172,56 @@ fn key(time: i64, value: f64) -> Keyframe {
 }
 
 #[test]
+fn a_retimed_group_says_its_words_where_the_picture_does() {
+    let mut doc = Document::new();
+    let item = footage(&mut doc);
+    transcribe(&mut doc, item, "en", TALK);
+    let c = comp(&mut doc, 25);
+    let sound = row(&mut doc, c, vec![clip(item, 0, 2500, 0)]);
+    let look = Look::default();
+    let plain = said(&doc, c);
+    let edits = tokens(&doc, doc.comp(c).unwrap(), &look);
+    doc.comp_mut(c).unwrap().groups = vec![crate::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Fast".into(),
+        label: 0,
+        position: None,
+        pass_through: true,
+        retime: Some(Property {
+            animation: Animation::Keyframed(vec![key(0, 0.0), key(10_000, 20.0)]),
+            extra: serde_json::Map::new(),
+        }),
+        members: vec![sound],
+        effects: Vec::new(),
+    }];
+    let at = |words: &[(usize, f64, f64)], scale: f64| {
+        assert_eq!(words.len(), plain.len(), "{words:?}");
+        for (word, was) in words.iter().zip(&plain) {
+            assert_eq!(word.0, was.0);
+            assert!((word.1 - was.1 * scale).abs() < 0.1, "{words:?}");
+            assert!((word.2 - was.2 * scale).abs() < 0.1, "{words:?}");
+        }
+    };
+    at(&said(&doc, c), 0.5);
+    assert_eq!(
+        tokens(&doc, doc.comp(c).unwrap(), &look),
+        edits,
+        "cut by its own time"
+    );
+
+    let outer = comp(&mut doc, 25);
+    let nested = Clip::new(
+        ClipSource::Comp(c),
+        Rational::ZERO,
+        ms(2500),
+        Rational::ZERO,
+        ms(2500),
+    );
+    row(&mut doc, outer, vec![nested]);
+    at(&said(&doc, outer), 0.5);
+}
+
+#[test]
 fn retimed_clips_say_their_words_where_the_map_puts_them() {
     let mut doc = Document::new();
     let item = footage(&mut doc);

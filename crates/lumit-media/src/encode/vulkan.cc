@@ -7,6 +7,7 @@ extern "C" {
 #include <libavfilter/buffersrc.h>
 #include <libavutil/hwcontext_vulkan.h>
 }
+#include "../decode/vulkan/calls.hpp"
 #include <array>
 #include <cstdio>
 #include <memory>

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
@@ -9,6 +10,25 @@ use super::jobs::{retimed_reach, AudioJob, BusRetime, Carrier};
 use super::mixdown::{place, read_retimed};
 
 type SoundOf<'a> = dyn Fn(&AudioJob) -> Arc<Source> + 'a;
+
+#[derive(Clone, Copy)]
+struct Sounds<'a> {
+    of: &'a SoundOf<'a>,
+    late: Option<&'a Cell<bool>>,
+}
+
+impl Sounds<'_> {
+    fn read(&self, file: &Arc<Source>, first: usize, len: usize) -> Vec<f32> {
+        let Some(late) = self.late else {
+            return file.read(first, len, true);
+        };
+        if !file.ready(first, len) {
+            late.set(true);
+            return Vec::new();
+        }
+        file.read(first, len, false)
+    }
+}
 
 pub(crate) struct Piece {
     start_frame: i64,
@@ -35,7 +55,27 @@ pub(crate) fn pieces(
     rate: u32,
     sound: &SoundOf<'_>,
 ) -> Vec<Piece> {
-    pieces_at(jobs, 0, first, last, rate, sound)
+    let sounds = Sounds {
+        of: sound,
+        late: None,
+    };
+    pieces_at(jobs, 0, first, last, rate, sounds)
+}
+
+pub(crate) fn decoded_pieces(
+    jobs: &[&AudioJob],
+    first: i64,
+    last: i64,
+    rate: u32,
+    sound: &SoundOf<'_>,
+) -> Option<Vec<Piece>> {
+    let late = Cell::new(false);
+    let sounds = Sounds {
+        of: sound,
+        late: Some(&late),
+    };
+    let pieces = pieces_at(jobs, 0, first, last, rate, sounds);
+    (!late.get()).then_some(pieces)
 }
 
 fn window_gain(
@@ -67,14 +107,14 @@ fn pieces_at(
     first: i64,
     last: i64,
     rate: u32,
-    sound: &SoundOf<'_>,
+    sounds: Sounds<'_>,
 ) -> Vec<Piece> {
     let r = f64::from(rate);
     let mut out = Vec::new();
     let mut summed: Vec<*const BusRetime> = Vec::new();
     for job in jobs {
         let Some((at, bus)) = bus_of(job, depth) else {
-            out.extend(own(job, depth, first, last, rate, sound));
+            out.extend(own(job, depth, first, last, rate, sounds));
             continue;
         };
         let mark = Arc::as_ptr(bus);
@@ -105,7 +145,7 @@ fn pieces_at(
         let total = usize::try_from((ends * r).ceil() as i64 - base).unwrap_or(0);
         let read = |from: usize, len: usize| {
             let from = base + from as i64;
-            let inner = pieces_at(&group, at + 1, from, from + len as i64, rate, sound);
+            let inner = pieces_at(&group, at + 1, from, from + len as i64, rate, sounds);
             let placed: Vec<_> = inner.iter().map(|p| p.placed(from)).collect();
             lumit_audio::mix::sum_stereo(&placed, len)
         };
@@ -148,14 +188,14 @@ fn own(
     first: i64,
     last: i64,
     rate: u32,
-    sound: &SoundOf<'_>,
+    sounds: Sounds<'_>,
 ) -> Option<Piece> {
     let r = f64::from(rate);
     let start = (job.in_s * r).round() as i64;
     if last <= start || first >= (job.out_s * r).ceil() as i64 {
         return None;
     }
-    let file = sound(job);
+    let file = (sounds.of)(job);
     let (origin, start_frame, samples) = match &job.retime {
         None => {
             let (start, src_start, len) = place(&file, job, rate, false)?;
@@ -165,7 +205,7 @@ fn own(
                 return None;
             }
             let head = src_start.checked_add((from - start) as usize)?;
-            let samples = file.read(head, (to - from) as usize, true);
+            let samples = sounds.read(&file, head, (to - from) as usize);
             if samples.is_empty() {
                 return None;
             }
@@ -182,7 +222,7 @@ fn own(
                 0.0,
                 rate,
                 || file.frames().unwrap_or(usize::MAX / 4),
-                |at, n| file.read(at, n, true),
+                |at, n| sounds.read(&file, at, n),
                 &AtomicBool::new(false),
             )?;
             (start, at, samples)
