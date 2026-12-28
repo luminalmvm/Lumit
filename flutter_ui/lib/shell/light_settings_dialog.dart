@@ -178,7 +178,8 @@ Future<LayerReference?> newLightFrb({
   final picture = layers.where((l) =>
       l.layer.internallayerId == selected &&
       (l.info.kind == BridgeLayerKind.footage ||
-          l.info.kind == BridgeLayerKind.precomp) &&
+          l.info.kind == BridgeLayerKind.precomp ||
+          l.info.kind == BridgeLayerKind.sequence) &&
       canSurround(ui, l));
   if (start.settings.source == null && picture.isNotEmpty) {
     start.settings = lightSettingsWith(start.settings, source: (selected,));

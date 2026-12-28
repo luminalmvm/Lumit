@@ -22,6 +22,8 @@ use lumit_core::fx::effects::stabilise::{self as fx, DROPPED_KEY, MATCH_NAME, MO
 use lumit_core::model::{
     Composition, Document, EffectInstance, EffectParam, EffectValue, Layer, LayerKind,
 };
+use lumit_core::planes::sources;
+use lumit_core::sequence::effect_stack::is_intrinsic;
 use lumit_render::track::{AnalysisError, Progress};
 use uuid::Uuid;
 
@@ -139,10 +141,35 @@ fn failure_of(why: &AnalysisError) -> BridgeTrackFailure {
 
 /// The instance `effect` on `layer`, if it is a Stabilise.
 fn instance(layer: &Layer, effect: Uuid) -> Option<&EffectInstance> {
-    layer
-        .effects
-        .iter()
-        .find(|e| e.id == effect && e.effect.match_name == MATCH_NAME)
+    sources::instance(layer, effect).filter(|e| e.effect.match_name == MATCH_NAME)
+}
+
+fn whole(layer: &Layer, effect: Uuid) -> bool {
+    match &layer.kind {
+        LayerKind::Sequence { clips } => {
+            clips.len() == 1 || layer.effects.iter().any(|e| e.id == effect)
+        }
+        _ => true,
+    }
+}
+
+#[frb(sync)]
+#[must_use]
+pub fn can_stabilise(layer: LayerReference, clip: Option<Uuid>) -> bool {
+    let Ok(row) = layer.item() else {
+        return false;
+    };
+    let has = |stack: &[EffectInstance]| stack.iter().any(|e| e.effect.match_name == MATCH_NAME);
+    let worn = match &row.kind {
+        LayerKind::Sequence { clips } => clips
+            .iter()
+            .any(|c| clip.is_none_or(|id| c.id == id) && has(&c.effects)),
+        _ => false,
+    };
+    !worn
+        && !row.audio_only
+        && !has(&row.effects)
+        && fx::source_of(&sources::playing(&row, clip)).is_some()
 }
 
 /// The analysis job `fx` on `item` of `comp` would be asked for now. `fresh`
@@ -265,9 +292,10 @@ pub fn stabilise_status(layer: LayerReference, effect: Uuid) -> BridgeStabiliseS
     let Some(comp) = doc.comp(layer.comp_id) else {
         return status;
     };
-    let Some(item) = comp.layers.iter().find(|l| l.id == layer.layer_id) else {
+    let Some(row) = comp.layers.iter().find(|l| l.id == layer.layer_id) else {
         return status;
     };
+    let item = &*sources::played(row, effect);
     let Some(fx) = instance(item, effect) else {
         return status;
     };
@@ -305,8 +333,8 @@ pub fn stabilise_status(layer: LayerReference, effect: Uuid) -> BridgeStabiliseS
             fx::Held::Making => status.scale_ready = false,
             fx::Held::Nothing => {}
         }
-        status.can_convert = fx.enabled && !item.switches.guide;
-        status.can_precomp = fx.enabled && !item.switches.guide;
+        status.can_precomp = fx.enabled && !item.switches.guide && whole(row, effect);
+        status.can_convert = status.can_precomp && !item.effects.iter().any(is_intrinsic);
     }
     // Whether what is filed is still what the rows ask for. Asked before the
     // progress is read, so the read that asks already says it is waiting.
@@ -355,6 +383,7 @@ pub fn stabilise_points(layer: LayerReference, effect: Uuid, frame: i64) -> Brid
         let doc = layer.document().ok()?;
         let comp = doc.comp(layer.comp_id)?;
         let item = comp.layers.iter().find(|l| l.id == layer.layer_id)?;
+        let item = &*sources::played(item, effect);
         let fx = instance(item, effect)?;
         let t = comp.frame_rate.time_of_frame(frame).ok()?.0.to_f64();
         Some(fx::points_at(&doc, comp, item, fx, t))
@@ -394,22 +423,12 @@ fn commit_instance(
     item: &Layer,
     inst: EffectInstance,
 ) -> Result<(), BridgeError> {
-    let effects = item
-        .effects
-        .iter()
-        .map(|e| {
-            if e.id == inst.id {
-                inst.clone()
-            } else {
-                e.clone()
-            }
-        })
-        .collect();
-    layer.commit(lumit_core::ops::Op::SetLayerEffects {
-        comp: layer.comp_id,
-        layer: layer.layer_id,
-        effects,
-    })
+    let effect = inst.id;
+    layer.commit(sources::rewrite(layer.comp_id, item, effect, |effects| {
+        for e in effects.iter_mut().filter(|e| e.id == effect) {
+            e.clone_from(&inst);
+        }
+    }))
 }
 
 /// Drop `tracks` from `effect`'s analysis, and every point that moves with
@@ -467,7 +486,9 @@ pub fn make_stabilised_precomp(
     let doc = layer.document()?;
     let comp = layer.composition()?;
     let item = layer.item()?;
-    instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
+    instance(&item, effect)
+        .filter(|_| whole(&item, effect))
+        .ok_or(BridgeError::InvalidEffect)?;
     let index = comp
         .layers
         .iter()
@@ -480,7 +501,7 @@ pub fn make_stabilised_precomp(
         .ok_or(BridgeError::InvalidLayer)?;
     lumit_render::passes::follow_copy(&doc, &item, &mut copy);
     copy.switches.guide = true;
-    for e in copy.effects.iter_mut().filter(|e| e.id == effect) {
+    for e in (sources::stack_mut(&mut copy, effect).iter_mut()).filter(|e| e.id == effect) {
         set(e, "edges", EffectValue::Choice(0));
         set(e, "mode", EffectValue::Choice(0));
     }
@@ -504,8 +525,9 @@ pub fn make_stabilised_precomp(
     lumit_render::passes::follow_link_copies(&doc, &with_copy, &mut ops);
 
     // The original plays as filmed, so it gives its Stabilise up.
-    let mut original = item.effects.clone();
-    original.retain(|e| e.id != effect);
+    let original = sources::rewrite(comp.id, &item, effect, |effects| {
+        effects.retain(|e| e.id != effect);
+    });
     // The Precomp layer puts the shake back: a Reverse naming itself, which
     // reads the stabilised layer inside it.
     let mut reverse =
@@ -527,11 +549,7 @@ pub fn make_stabilised_precomp(
         layer: precomp,
         effects: vec![reverse],
     });
-    all.push(lumit_core::ops::Op::SetLayerEffects {
-        comp: comp.id,
-        layer: item.id,
-        effects: original,
-    });
+    all.push(original);
     layer.commit(lumit_core::ops::Op::Batch { ops: all })?;
     Ok(LayerReference::new(
         layer.project_id,
@@ -552,8 +570,10 @@ pub fn make_stabilised_precomp(
 pub fn stabilise_bake_keyframes(layer: LayerReference, effect: Uuid) -> Result<u32, BridgeError> {
     let doc = layer.document()?;
     let item = layer.item()?;
-    instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
-    fx::source_of(&item).ok_or(BridgeError::NotFootage)?;
+    instance(&item, effect)
+        .filter(|_| whole(&item, effect))
+        .ok_or(BridgeError::InvalidEffect)?;
+    fx::source_of(&sources::played(&item, effect)).ok_or(BridgeError::NotFootage)?;
     let (op, keys) = lumit_core::stabilise::keys::bake(&doc, layer.comp_id, layer.layer_id, effect)
         .ok_or(BridgeError::InvalidEffect)?;
     layer.commit(op)?;
@@ -573,6 +593,8 @@ pub(crate) fn press(
         "analyse" => {
             let doc = layer.document()?;
             let comp = doc.comp(layer.comp_id).ok_or(BridgeError::InvalidItem)?;
+            let item = &*sources::played(item, fx.id);
+            let fx = instance(item, fx.id).ok_or(BridgeError::InvalidEffect)?;
             lumit_render::stabilise::request(job_of(layer, &doc, comp, item, fx, true)?);
             Ok(())
         }
@@ -589,7 +611,8 @@ pub(crate) fn press(
                 .map_err(|_| BridgeError::InvalidTime)?
                 .0
                 .to_f64();
-            let lt = lumit_core::group::retime::shown_at(&comp, item, t).max(0.0);
+            let from = sources::wearing(item, fx.id).map_or(0.0, |c| c.place_start.to_f64());
+            let lt = (lumit_core::group::retime::shown_at(&comp, item, t) - from).max(0.0);
             let mut inst = fx.clone();
             set(
                 &mut inst,
