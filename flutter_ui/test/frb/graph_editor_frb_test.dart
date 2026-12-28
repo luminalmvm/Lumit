@@ -11,6 +11,8 @@ import 'package:lumit_flutter/panels/graph_curve_list.dart'
     show GraphCurveList, curveListFolded;
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
+    show TimelineAxis;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -31,6 +33,21 @@ Future<void> pressStrip(WidgetTester tester, String key, String label) async {
   await tester.tap(find.byKey(const ValueKey('tl-lane-bar-overflow')));
   await tester.pumpAndSettle();
   await tester.tap(find.text(label).last);
+}
+
+class _Drawn implements Canvas {
+  _Drawn(this.clip);
+  final Rect clip;
+  final paths = <Path>[];
+
+  @override
+  Rect getLocalClipBounds() => clip;
+
+  @override
+  void drawPath(Path path, Paint paint) => paths.add(path);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 void main() {
@@ -581,32 +598,192 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('the speed lens shows independent in and out dots',
+    testWidgets('a speed point is one until its sides are separated',
         (tester) async {
       final p = withLayer();
       animateOpacity(p.comp, p.layer, frames: [0, 50, 100]);
       await mountGraph(tester, p);
-
-      // The button strip scrolls sideways in a narrow panel; bring the lens
-      // switch into view first.
-      await tester
-          .ensureVisible(find.byKey(const ValueKey('graph-lens-speed')));
-      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       final base =
           'graph-key-${p.layer.internallayerId}/transform/opacity@opacity#1';
-      expect(find.byKey(ValueKey<String>('$base-in')), findsOneWidget);
-      expect(find.byKey(ValueKey<String>('$base-out')), findsOneWidget);
+      final into = find.byKey(ValueKey<String>('$base-in'));
+      final out = find.byKey(ValueKey<String>('$base-out'));
+      double speed({required bool isOut}) =>
+          sideSpeedAtKey(opacityKeys(p.layer), 1, isOut: isOut);
+      Future<void> separate(Finder dot) async {
+        await tester.tap(dot, buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('graph-key-menu-separate')));
+        await tester.pumpAndSettle();
+      }
 
-      await _drag(tester, find.byKey(ValueKey<String>('$base-out')),
-          const Offset(0, 60));
-      final key = opacityKeys(p.layer)[1];
-      expect(key.interpOut, isA<BridgeSideInterp_Bezier>(),
-          reason: 'the dragged side became a shaped ease');
-      expect(key.interpIn, isA<BridgeSideInterp_Linear>(),
-          reason: 'the other side did not move');
+      expect(into, findsNothing, reason: 'one speed, one point');
+      final flat = speed(isOut: true);
+      await _drag(tester, out, const Offset(0, 60));
+      expect(speed(isOut: true), isNot(closeTo(flat, 1e-3)));
+      expect(speed(isOut: false), speed(isOut: true),
+          reason: 'both sides went with the point');
+      expect(
+          tester
+              .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+              .selectedKeys,
+          hasLength(1),
+          reason: 'its handles are up for the next drag');
+
+      await separate(out);
+      expect(into, findsOneWidget);
+      expect(tester.getCenter(into).dy, closeTo(tester.getCenter(out).dy, 0.5),
+          reason: 'the halves start where the point was');
+      expect(tester.getRect(into).right,
+          lessThanOrEqualTo(tester.getRect(out).left + 0.01),
+          reason: 'either can be caught at the same height');
+      final before = speed(isOut: true);
+      await _drag(tester, into, const Offset(0, -40));
+      expect(speed(isOut: true), before);
+      expect(speed(isOut: false), isNot(closeTo(before, 1e-3)));
+
+      final frame = opacityKeys(p.layer)[1].time;
+      await _drag(tester, into,
+          tester.getCenter(out) - tester.getCenter(into) + const Offset(0, 2));
+      expect(into, findsNothing, reason: 'brought level, they are one again');
+      expect(opacityKeys(p.layer)[1].time, frame,
+          reason: 'dropping one on the other is not a move in time');
+
+      await separate(out);
+      await _drag(tester, out, const Offset(0, 40));
+      await separate(out);
+      expect(into, findsNothing, reason: 'the ticked row joins them');
+      expect(speed(isOut: false), speed(isOut: true));
+    });
+
+    testWidgets('an acceleration point joins and moves both sides',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer, frames: [0, 200, 400]);
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(ValueKey<String>(opacityKey(p.layer, 1))));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.f9);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('graph-lens-acceleration')));
+      await tester.pumpAndSettle();
+
+      final base =
+          'graph-key-${p.layer.internallayerId}/transform/opacity@opacity#1';
+      final into = find.byKey(ValueKey<String>('$base-in'));
+      final out = find.byKey(ValueKey<String>('$base-out'));
+      double turn({required bool isOut}) =>
+          sideAccelerationAtKey(opacityKeys(p.layer), 1, isOut: isOut);
+      expect(into, findsOneWidget, reason: 'an ease turns both ways at its key');
+      expect(turn(isOut: true) * turn(isOut: false), lessThan(0));
+      await tester.tap(out, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('graph-key-menu-separate')));
+      await tester.pumpAndSettle();
+      expect(into, findsNothing);
+      final joined = turn(isOut: true);
+      expect(joined, closeTo(turn(isOut: false), 1e-6));
+      await _drag(tester, out, const Offset(0, -40));
+      expect(turn(isOut: true), isNot(closeTo(joined, 1e-3)));
+      expect(turn(isOut: false),
+          closeTo(turn(isOut: true), turn(isOut: true).abs() * 1e-5),
+          reason: 'both sides went with the point');
+
+      final was = opacityKeys(p.layer)[1].time;
+      await _drag(tester, out, const Offset(30, 0));
+      expect(opacityKeys(p.layer)[1].time, isNot(was));
+      expect(into, findsNothing, reason: 'one point wherever it goes in time');
+    });
+
+    testWidgets('a key after a hold is one point while it is at one height',
+        (tester) async {
+      final p = withLayer();
+      p.layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final (f, out) in const [
+            (0, BridgeSideInterp.hold()),
+            (100, BridgeSideInterp.linear()),
+            (200, BridgeSideInterp.linear()),
+          ])
+            BridgeKeyframe(
+              time: p.comp.timeOfFrame(frame: f),
+              value: 40,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: out,
+            ),
+        ]),
+      );
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+      await tester.pumpAndSettle();
+      final base =
+          'graph-key-${p.layer.internallayerId}/transform/opacity@opacity#1';
+      final out = find.byKey(ValueKey<String>('$base-out'));
+      expect(find.byKey(ValueKey<String>('$base-in')), findsNothing);
+      await _drag(tester, out, const Offset(0, -40));
+      final keys = opacityKeys(p.layer);
+      expect(keys[0].interpOut, isA<BridgeSideInterp_Hold>());
+      expect(sideSpeedAtKey(keys, 1, isOut: true).abs(), greaterThan(1e-3));
+    });
+
+    testWidgets('a point leaves room for its own handles, and they join halves',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer, frames: [0, 200, 300, 400]);
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+      await tester.pumpAndSettle();
+      final base =
+          '${p.layer.internallayerId}/transform/opacity@opacity#1';
+      final point = find.byKey(ValueKey<String>('graph-key-$base-out'));
+      final into = find.byKey(ValueKey<String>('graph-key-$base-in'));
+      final handle = find.byKey(ValueKey<String>('graph-handle-$base-out'));
+      await tester.tap(point);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(handle).dx - tester.getCenter(point).dx,
+          lessThan(16),
+          reason: 'near enough for the two to share the space');
+      expect(tester.getRect(point).right,
+          lessThanOrEqualTo(tester.getRect(handle).left + 1.01));
+
+      await _drag(tester, point, const Offset(0, -30));
+      await tester.tap(point, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('graph-key-menu-separate')));
+      await tester.pumpAndSettle();
+      final level = tester.getCenter(handle);
+      await _drag(tester, handle, const Offset(0, 40));
+      expect(into, findsOneWidget);
+      await _drag(tester, handle, level - tester.getCenter(handle));
+      expect(into, findsNothing,
+          reason: 'a handle brought level makes them one as a half does');
+    });
+
+    testWidgets('halves of points close together never cover each other',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer, frames: [0, 200, 240, 400]);
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+      await tester.pumpAndSettle();
+      Finder half(int i, String side) => find.byKey(ValueKey<String>(
+          'graph-key-${p.layer.internallayerId}/transform/opacity@opacity#$i-$side'));
+      for (final i in [1, 2]) {
+        if (half(i, 'in').evaluate().isNotEmpty) continue;
+        await tester.tap(half(i, 'out'), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('graph-key-menu-separate')));
+        await tester.pumpAndSettle();
+      }
+      final first = tester.getRect(half(1, 'out'));
+      final second = tester.getRect(half(2, 'in'));
+      expect(second.right - first.left, lessThan(32));
+      expect(first.right, lessThanOrEqualTo(second.left + 0.01));
     });
 
     testWidgets('Shift keeps a speed dot level while it moves in time',
@@ -1026,6 +1203,98 @@ void main() {
       expect([
         for (final k in after) p.comp.frameAtTime(time: k.time)
       ], timesBefore, reason: 'no keyframe moved in time: beats stay synced');
+    });
+
+    testWidgets('a curve is drawn once through a point, wherever it is sampled',
+        (tester) async {
+      List<Offset> drawn(double Function(TimelineAxis axis) point, double off) {
+        final paint = tester.widget<CustomPaint>(find.byWidgetPredicate((w) =>
+            w is CustomPaint && '${w.painter.runtimeType}' == '_GraphPainter'));
+        final size = tester.getSize(find.byWidget(paint));
+        final at = point((paint.painter as dynamic).axis as TimelineAxis);
+        final canvas = _Drawn(
+            Rect.fromLTRB(at - 20 - off, 0, at + 20, size.height));
+        paint.painter!.paint(canvas, size);
+        return [
+          for (final part in canvas.paths.last.computeMetrics())
+            for (var d = 0.0; d <= part.length; d += 0.25)
+              part.getTangentForOffset(d)!.position,
+        ];
+      }
+
+      final p = withLayer();
+      const frames = [157, 463, 787, 1103, 1427];
+      p.layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final (i, f) in frames.indexed)
+            BridgeKeyframe(
+              time: p.comp.timeOfFrame(frame: f),
+              value: i.isOdd ? 90 : 0,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]),
+      );
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+      await tester.pumpAndSettle();
+      for (final f in frames) {
+        for (final off in [0.0, 1.1]) {
+          final line = drawn((axis) => axis.xOf(f), off);
+          var climbed = 0.0;
+          for (var i = 1; i < line.length; i++) {
+            climbed += (line[i].dy - line[i - 1].dy).abs();
+          }
+          final jump = (line.last.dy - line.first.dy).abs();
+          expect(jump, greaterThan(20));
+          expect(climbed, closeTo(jump, 1), reason: 'key $f, $off before it');
+        }
+      }
+
+      await tester.pumpWidget(const SizedBox());
+      final r = withLayer();
+      await openRetime(tester, r, vegas: true);
+      final last = keysOf(r.layer.getRetimeProperty() as BridgeScalar).last;
+      for (final off in [0.0, 1.1]) {
+        final line = drawn(
+            (axis) => axis.xOf(r.comp.frameAtTime(time: last.time)), off);
+        expect({for (final at in line) at.dy.round()}, hasLength(1),
+            reason: 'the speed holds to the last point');
+        expect(line.last.dx - line.first.dx, closeTo(20 + off, 0.3));
+      }
+    });
+
+    testWidgets('a speed point\'s handle eases the speed beside it',
+        (tester) async {
+      final p = withLayer();
+      await openRetime(tester, p, vegas: true);
+      List<BridgeKeyframe> retimeKeys() =>
+          keysOf(p.layer.getRetimeProperty() as BridgeScalar);
+      final id = '${p.layer.internallayerId}/retime#0-out';
+      await _drag(tester, find.byKey(ValueKey<String>('graph-key-$id')),
+          const Offset(0, -60));
+      final speeds = envelopeSpeeds(retimeKeys());
+      final half = (rationalSeconds(retimeKeys().first.time) +
+              rationalSeconds(retimeKeys().last.time)) /
+          2;
+      final middle = envelopeSpeedAt(retimeKeys(), half);
+
+      final handle = find.byKey(ValueKey<String>('graph-handle-$id'));
+      expect(handle, findsOneWidget, reason: 'the point dragged is picked');
+      await _drag(tester, handle, const Offset(80, 30));
+      final after = retimeKeys();
+      expect(envelopeCurves(after).first.isShaped, isTrue);
+      expect(envelopeSpeeds(after),
+          [closeTo(speeds.first, 1e-6), closeTo(speeds.last, 1e-6)],
+          reason: 'a handle leaves the points\' speeds alone');
+      expect(envelopeSpeedAt(after, half), greaterThan(middle + 1),
+          reason: 'a longer handle holds its point\'s speed for longer');
+
+      await tester.tap(handle, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('graph-key-menu-speed')), findsOneWidget,
+          reason: 'its menu is the speed point\'s own');
     });
 
     // The straightness invariant this lens shares with the sequence view —
