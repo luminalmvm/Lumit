@@ -1,3 +1,4 @@
+import 'animation_lanes.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -1215,9 +1216,9 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
 
   List<double> _colourAt(BridgeRational time) => sampledColour(
           BridgeColour(
-              r: _scalars[0],
-              g: _scalars[1],
-              b: _scalars[2],
+              r: _scalars[0].baseCurve,
+              g: _scalars[1].baseCurve,
+              b: _scalars[2].baseCurve,
               a: const BridgeScalar.static_(1)),
           time,
           widget.layer)

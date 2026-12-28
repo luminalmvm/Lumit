@@ -953,8 +953,9 @@ class FoldRow extends StatelessWidget {
   Widget _control(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return switch (row) {
-      FoldAnimationRow(:final lane, :final weight, :final scalars, :final expanded) =>
+      FoldAnimationRow(:final parent, :final lane, :final weight, :final scalars, :final expanded) =>
         AnimationLaneControl(
+          colour: foldRowIsColour(parent),
           parent: (artwork?.placement.propertyPath(path) ?? path).split('/lane/').first,
           lane: lane,
           weight: weight,

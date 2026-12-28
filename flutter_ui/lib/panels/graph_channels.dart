@@ -417,6 +417,33 @@ class GraphChannel {
       };
 }
 
+const _colourProps = {
+  BridgeTransformProp.lightColourR: 0,
+  BridgeTransformProp.lightColourG: 1,
+  BridgeTransformProp.lightColourB: 2,
+  BridgeTransformProp.hazeColourR: 0,
+  BridgeTransformProp.hazeColourG: 1,
+  BridgeTransformProp.hazeColourB: 2,
+  BridgeTransformProp.grazingColourR: 0,
+  BridgeTransformProp.grazingColourG: 1,
+  BridgeTransformProp.grazingColourB: 2,
+};
+
+int? colourPartOf(GraphChannel channel) {
+  if (channel.laneWeight) return null;
+  final native = channel.artwork?.source ?? channel;
+  final owner = native.laneOwner ?? native;
+  if (owner.prop case final prop?) return _colourProps[prop];
+  final shape = owner.shapeValue;
+  if (shape != null) {
+    return isColourValue(shape) ? owner.shapeStop % 4 : null;
+  }
+  final colour = owner.effect?.values.any((v) =>
+          v.id == owner.param?.id && v.value is BridgeEffectValue_Colour) ??
+      false;
+  return colour && owner.component < 3 ? owner.component : null;
+}
+
 List<GraphChannel> currentGraphChannels(
   LumitUiState ui,
   List<String> paths, {

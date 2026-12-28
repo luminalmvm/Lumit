@@ -80,6 +80,25 @@ For a pulse during a zoom, animate Scale on the base row. Add a Multiply lane an
 
 A lane holds its first and last values beyond its keys. Expand it to edit **Weight**. Key Weight at 0% before and after the part you want to affect. Use Hold keys for a hard switch or ease the weight for a smooth change. The lane menu lets you rename, disable, reorder or delete a lane. Order matters. Lumit applies the rows from top to bottom.
 
+### Shade or light a colour
+
+A colour takes lanes too: a shape's fill, stroke or gradient, an effect's colour, a light's
+colour. Choose **+** after its name and a mode. The lane has a colour of its own, black until
+you pick another.
+
+| Mode | What it does |
+| --- | --- |
+| Additive | Adds its colour to the one above. Black changes nothing. A little green pushes any colour towards green. |
+| Multiply | Multiplies the two. Black darkens for a shadow, white changes nothing, and a colour tints. |
+| Override | Covers with its colour. Black makes a shadow, white a light. |
+
+Multiply and Override start at 50% **Weight**. Raise it for more. Because the lane works on
+whatever colour is above it, the same shade holds when that colour changes, by keyframes or
+through a [linked palette](/panels/palettes/#link-colours).
+
+A text layer's own fill and a solid's colour are not keyed properties and take no lanes. Add a
+**Fill** effect and use its colour.
+
 ## Move and delete
 
 - Drag a keyframe along the layer's row to move it in time. It can go past other keyframes,

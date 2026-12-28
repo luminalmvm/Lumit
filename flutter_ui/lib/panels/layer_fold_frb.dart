@@ -88,11 +88,22 @@ List<BridgeScalar> animationAxes(LayerFoldRow row) => switch(row) {
   ],
   FoldEffectParamRow(value:BridgeEffectValue_Colour(:final field0))=>[field0.r,field0.g,field0.b,field0.a],
   FoldEffectParamRow(value:BridgeEffectValue_Point(:final field0))=>[field0.x,field0.y],
+  FoldShapeValueRow(:final item?,:final value,:final stop) when isColourValue(value)=>[
+    for(final channel in const [0,1,2])
+      shapeScalarOf(item,value,stop:shapeSlot(value,stop,channel))
+  ],
   FoldEffectParamRow(value:BridgeEffectValue_Seed(:final field0))=>[field0],
   FoldAnimationRow() => const [],
   FoldRetimeRow(:final scalar) when scalar.baseCurve is BridgeScalar_Expression => const [],
   FoldTextRow(:final source) when !source.counts => const [],
   _=>[if(foldRowScalar(row) case final s?)s],
+};
+
+bool foldRowIsColour(LayerFoldRow row) => switch (row) {
+  FoldTransformRow(:final group) => group.colour,
+  FoldEffectParamRow(value: BridgeEffectValue_Colour()) => true,
+  FoldShapeValueRow(:final value) => isColourValue(value),
+  _ => false,
 };
 
 Iterable<FoldAnimationRow> animationChildren(

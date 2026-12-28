@@ -965,7 +965,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     return effectAnimationRows(context,child,_graphPath(widget.group),widget.comp,[
       for(final axis in widget.group.axes)
         widget.artwork?.placement.onProgrammeClock(read(widget.transform,axis.prop)) ?? read(widget.transform,axis.prop)
-    ],widget.onSeek,widget.onChanged);
+    ],widget.onSeek,widget.onChanged,colour:widget.group.colour);
   }
 
   Widget _row(BridgeTransform transform, TransformGroup group, int frame) {
@@ -1313,9 +1313,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           BridgeTransform transform, TransformGroup group, BridgeRational time) =>
       sampledColour(
               BridgeColour(
-                  r: read(transform, group.axes[0].prop),
-                  g: read(transform, group.axes[1].prop),
-                  b: read(transform, group.axes[2].prop),
+                  r: read(transform, group.axes[0].prop).baseCurve,
+                  g: read(transform, group.axes[1].prop).baseCurve,
+                  b: read(transform, group.axes[2].prop).baseCurve,
                   a: const BridgeScalar.static_(1)),
               time,
               widget.layer)
