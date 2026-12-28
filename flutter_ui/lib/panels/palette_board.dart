@@ -309,8 +309,9 @@ class _PaletteBoardState extends State<PaletteBoard> {
       }
       top = bottom;
     }
-    return Stack(
-        clipBehavior: Clip.hardEdge, children: [...blocks, ...lit, ...edges, ...corners]);
+    return ClipRRect(
+        borderRadius: BorderRadius.circular(t.tokens.cardRadius),
+        child: Stack(children: [...blocks, ...lit, ...edges, ...corners]));
   }
 
   BoardSide _sideAt(BuildContext context, Offset at) {
