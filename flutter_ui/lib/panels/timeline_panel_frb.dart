@@ -1661,10 +1661,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _publishEasingClaim();
   }
 
-  /// Settings ▸ Interface ▸ Editing ▸ *Retime opens to Speed*, which the
-  /// Retiming workspace has on whatever the setting says.
+  /// Settings ▸ Interface ▸ Editing ▸ *Retime opens to Speed*.
   bool _vegas(BuildContext context) =>
-      _retiming ||
       Provider.of<LumitUiState>(context, listen: false)
           .workspace
           .interface
@@ -2515,67 +2513,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _ui!.playheadFrame.addListener(_edgeFollow);
     // The workspace strip landed on an arrangement.
     _ui!.workspace.presetApplied.addListener(_onPresetApplied);
-    _ui!.model.addListener(_followRetime);
     _ui!.model.addListener(_refreshClipBindings);
-    _ui!.selectedLayers.addListener(_followRetime);
-    _ui!.cutClips.addListener(_followRetime);
-    _ui!.cutClip.addListener(_followRetime);
-    if (_retiming) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _enterRetiming();
-      });
-    }
-  }
-
-  bool get _retiming =>
-      _ui?.workspace.activePreset == WorkspacePreset.retiming;
-
-  /// The view and the lens the Timeline had when Retiming changed them, to go
-  /// back to on the way out. Null outside Retiming.
-  (TimelineMode, GraphLens)? _beforeRetiming;
-  List<String> _automaticRetimePaths = const [];
-
-  /// The Retiming arrangement is about the speed graph, which a dock tree cannot
-  /// say: the graph comes up on the speed lens, with the selected layer's Retime
-  /// on it. Nothing in the document changes for choosing a workspace.
-  void _enterRetiming() {
-    _beforeRetiming ??= (_mode, _graphLens);
-    _setMode(TimelineMode.graph);
-    setState(() => _graphLens = GraphLens.speed);
-    _publishEasingClaim();
-    _followRetime();
-  }
-
-  /// In Retiming, a layer picked with no property of it picked brings up its
-  /// Retime. After the frame, so it reads where the selection and the model
-  /// came to rest, whichever of them moved first.
-  void _followRetime() {
-    if (!_retiming || !_graph) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ui = _ui;
-      if (ui == null || !mounted || !_retiming || !_graph) return;
-      if (_selectedProperties.isNotEmpty &&
-          !listEquals(_selectedProperties, _automaticRetimePaths)) {
-        return;
-      }
-      final clips = retimeClips(ui);
-      final paths = clips.isEmpty
-          ? [for (final entry in retimeTargets(ui))
-                if (entry.info.retime != null)
-                  retimePath(entry.layer.internallayerId.toString())]
-          : [for (final pick in clips)
-                if (pick.clip.retimed) retimePath(clipFoldPrefix(pick.clip.id))];
-      if (listEquals(paths, _selectedProperties)) return;
-      _automaticRetimePaths = paths;
-      setState(() {
-        _graphKeySelection.clear();
-        _selectedProperties
-          ..clear()
-          ..addAll(paths);
-      });
-      _publishPropertySelection();
-      _publishRowSelection();
-    });
   }
 
   /// A shipped preset or workspace was applied.
@@ -2583,16 +2521,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final ui = _ui;
     if (ui == null || !mounted) return;
     _revealHeldSequence();
-    if (_retiming) {
-      _enterRetiming();
-      return;
-    }
-    if (_beforeRetiming case (final mode, final lens)?) {
-      _beforeRetiming = null;
-      _setMode(mode);
-      setState(() => _graphLens = lens);
-      _publishEasingClaim();
-    }
     if (ui.workspace.activePreset != WorkspacePreset.audio) return;
     for (final entry in ui.model.layers) {
       final id = entry.layer.internallayerId.toString();
@@ -4059,11 +3987,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       _ui!.timelineShortcuts.remove(_host);
     }
     _ui?.workspace.presetApplied.removeListener(_onPresetApplied);
-    _ui?.model.removeListener(_followRetime);
     _ui?.model.removeListener(_refreshClipBindings);
-    _ui?.selectedLayers.removeListener(_followRetime);
-    _ui?.cutClips.removeListener(_followRetime);
-    _ui?.cutClip.removeListener(_followRetime);
     _ui?.selectedLayer.removeListener(_onPrimaryChanged);
     _ui?.selectedGroupHeader.removeListener(_onGroupSelectionChanged);
     _ui?.selectedLayers.removeListener(_onLayerSelectionChanged);
@@ -4362,10 +4286,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       return [group];
     }
     // With nothing picked, a selected layer's animated curves rather than an
-    // empty plot; while retiming, the empty plot offers Retime instead.
+    // empty plot.
     final scope = _graphScope == GraphScope.selected &&
             picked.isEmpty &&
-            !_retiming &&
             (ui.selectedLayerIds.isNotEmpty || ui.timelineClipIds.value.isNotEmpty)
         ? GraphScope.layer
         : _graphScope;
@@ -6042,22 +5965,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                     onCopyKeys: _copySelectedKeys,
                                     onPasteKeys: _pasteKeysIntoSelection,
                                     onOpenEase: _openEasePopover,
-                                    onEnableRetime: shown.isEmpty && _retiming &&
-                                            (retimeClips(ui).isNotEmpty || retimeTargets(ui).isNotEmpty)
-                                        ? () {
-                                            final clips = retimeClips(ui);
-                                            if (clips.isNotEmpty) {
-                                              enableClipRetime(context, clips);
-                                            } else {
-                                              setRetime(context, retimeTargets(ui), true);
-                                            }
-                                          }
-                                        : null,
-                                    emptyHint: !_retiming
-                                        ? null
-                                        : ui.selectedLayerIds.isEmpty
-                                            ? l10n.retimePickLayer
-                                            : '',
                                   ),
                                 ],
                               ),

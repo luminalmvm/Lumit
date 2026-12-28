@@ -127,7 +127,7 @@ void main() {
         frame: const FloatingFrame(Rect.fromLTWH(-1800, 40, 900, 600),
             maximised: true, display: Rect.fromLTWH(-1920, 0, 1920, 1080)))!;
     window.onTop = true;
-    floatGroup(root, Panel.text.pane());
+    floatGroup(root, Panel.project.pane());
     final json = root.toJson();
     final back = DockNode.fromJson(json) as DockSplit;
     expect(back.toJson(), json);
@@ -137,7 +137,7 @@ void main() {
     expect(panelsIn(back).toSet(), panelsIn(defaultLayout()).toSet(),
         reason: 'every panel is still there, once');
     dockPane(back, Panel.notes.pane());
-    expect(groupOf(back, Panel.project.pane())?.children.map((c) => c.panel),
+    expect(groupOf(back, Panel.align.pane())?.children.map((c) => c.panel),
         contains(Panel.notes));
     expect(defaultLayout().toJson().containsKey('windows'), isFalse);
   });

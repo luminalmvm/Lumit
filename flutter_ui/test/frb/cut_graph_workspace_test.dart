@@ -986,7 +986,7 @@ void main() {
         final clip = pick.layer.getClips().firstWhere((c) => c.id == pick.clip);
         expect((clip.startFrame, clip.endFrame), (5, 29));
         sources.add(clip.source.toString());
-        ui.workspace.applyWorkspacePreset(WorkspacePreset.effects);
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.colour);
         expect(ui.selectedCutPlacements, [pick.clip]);
         ui.setSelection([pick.layer]);
         expect(ui.selectedCutPlacements, isEmpty);

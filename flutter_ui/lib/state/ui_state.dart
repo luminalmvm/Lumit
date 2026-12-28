@@ -3257,6 +3257,7 @@ class LumitUiState extends ChangeNotifier {
     // have to stay in sight.
     if (primary != null &&
         !_restoring &&
+        !frontedOver(split, Panel.properties, Panel.effectControls) &&
         !frontedOver(split, Panel.mixer, Panel.effectControls) &&
         !frontedOver(split, Panel.grade, Panel.effectControls) &&
         !frontedOver(split, Panel.gradeNodes, Panel.effectControls) &&
