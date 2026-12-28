@@ -862,7 +862,23 @@ fn is_still_zero3(p: &[Property; 3]) -> bool {
     p.iter().all(crate::paint::is_static_zero)
 }
 
+fn is_laned(p: &Property) -> bool {
+    use crate::anim::Animation;
+    matches!(&p.animation, Animation::Layered(s) if !matches!(s.base, Animation::Expression(_)))
+}
+
 impl TransformGroup {
+    fn orientation_alone(&self) -> Self {
+        let mut alone = Self {
+            orientation: self.orientation.clone(),
+            ..Self::default()
+        };
+        for p in alone.orientation.iter_mut().filter(|p| is_laned(p)) {
+            p.animation = p.animation.base().clone();
+        }
+        alone
+    }
+
     /// The Orientation at layer time `lt`, each angle read by `read`.
     ///
     /// After Effects moves from one Orientation key to the next along the
@@ -875,15 +891,9 @@ impl TransformGroup {
     pub fn orientation_at(&self, lt: f64, read: &dyn Fn(&Property) -> f64) -> (f64, f64, f64) {
         use crate::anim::{evaluate, Animation};
         let o = &self.orientation;
-        let laned = |p: &Property| matches!(&p.animation, Animation::Layered(s) if !matches!(s.base, Animation::Expression(_)));
-        if o.iter().any(laned) {
-            let mut under = Self::default();
-            under.orientation = o.clone();
-            for p in under.orientation.iter_mut().filter(|p| laned(p)) {
-                p.animation = p.animation.base().clone();
-            }
-            let (x, y, z) = under.orientation_at(lt, read);
-            let over = |i: usize, v: f64| match laned(&o[i]) {
+        if o.iter().any(is_laned) {
+            let (x, y, z) = self.orientation_alone().orientation_at(lt, read);
+            let over = |i: usize, v: f64| match is_laned(&o[i]) {
                 true => o[i].under_lanes(v, read),
                 false => v,
             };
@@ -958,12 +968,13 @@ impl TransformGroup {
             return Vec::new();
         };
         let mut planted = Vec::new();
-        if let Animation::Keyframed(keys) = &animation {
+        let alone = self.orientation_alone();
+        if let Animation::Keyframed(keys) = animation.base() {
             for (j, other) in self.orientation.iter().enumerate() {
-                if j == i || matches!(other.animation, Animation::Expression(_)) {
+                if j == i || matches!(other.animation.base(), Animation::Expression(_)) {
                     continue;
                 }
-                let held = match &other.animation {
+                let held = match other.animation.base() {
                     Animation::Keyframed(held) => held.clone(),
                     _ => Vec::new(),
                 };
@@ -973,7 +984,7 @@ impl TransformGroup {
                         continue;
                     }
                     let lt = key.time.to_f64();
-                    let now = self.orientation_at(lt, &|p: &Property| p.value_at(lt));
+                    let now = alone.orientation_at(lt, &|p: &Property| p.value_at(lt));
                     // The written key's ease, unless it carries a speed, which
                     // belonged to that one angle.
                     let side = |side: SideInterp| match side {
@@ -989,7 +1000,7 @@ impl TransformGroup {
                 }
                 if next.len() != held.len() {
                     next.sort_by_key(|k| k.time);
-                    planted.push((j, Animation::Keyframed(next)));
+                    planted.push((j, other.animation.with_base(Animation::Keyframed(next))));
                 }
             }
         }
@@ -1014,10 +1025,7 @@ impl TransformGroup {
     ) -> Option<Vec<(TransformProp, crate::anim::Animation)>> {
         use crate::anim::{Animation, Keyframe, SideInterp};
         let rows = [&self.rotation_x, &self.rotation_y, &self.rotation];
-        if rows
-            .iter()
-            .any(|p| matches!(p.animation, Animation::Expression(_)))
-        {
+        if rows.iter().any(|p| p.animation.has_expression()) {
             return None;
         }
         let from = self.after_effects_order;
@@ -1028,11 +1036,14 @@ impl TransformGroup {
                 rows[2].value_at(t),
             )
         };
-        let keys = rows.map(|p| match &p.animation {
+        let keys = rows.map(|p| match p.animation.base() {
             Animation::Keyframed(keys) => keys.clone(),
             _ => Vec::new(),
         });
-        let mut times: Vec<crate::time::Rational> = keys.iter().flatten().map(|k| k.time).collect();
+        let mut times: Vec<crate::time::Rational> = Vec::new();
+        for p in rows {
+            p.animation.visit_times(&mut |time| times.push(time));
+        }
         times.sort();
         times.dedup();
         let props = [

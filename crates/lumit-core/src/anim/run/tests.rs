@@ -79,13 +79,6 @@ fn an_effect_whose_speed_slows_to_nothing_comes_to_rest() {
         ),
     ] {
         let e = with(name, slows, held);
-        let mut laned = e.clone();
-        for p in &mut laned.params {
-            if let (true, EffectValue::Float(p)) = (slows.contains(&p.id.as_str()), &mut p.value) {
-                *p = p.with_still_lane();
-            }
-        }
-        assert_eq!(params(&at(&laned, 3.0)), params(&at(&e, 3.0)), "{name}");
         let [moving, five, eight] = [3.0, 5.0, 8.0].map(|t| at(&e, t));
         let read = |ops: &ResolvedStack| -> Vec<(ParamId, Value)> {
             let keyed = |id| slows.iter().any(|s| ParamId::new(s) == id);
@@ -105,6 +98,39 @@ fn an_effect_whose_speed_slows_to_nothing_comes_to_rest() {
             }
         }
     }
+}
+
+#[test]
+fn a_still_lane_leaves_an_effect_with_a_keyed_row_alone() {
+    let rows = [
+        ("flicker", "speed"),
+        ("wave_warp", "wave_speed"),
+        ("shake", "frequency"),
+        ("shake", "amplitude"),
+        ("jolt", "rate"),
+        ("light_leak", "drift"),
+        ("film", "weave_speed"),
+        ("cloud", "wind_speed"),
+        ("hologram", "auto_tilt_speed"),
+        ("holographic_foil", "auto_tilt_speed"),
+    ];
+    let moved = rows.map(|(name, row)| {
+        let mut e = with(name, &[row], &[("auto_tilt", 12.0)]);
+        if row == "amplitude" {
+            e.effect.version = 2;
+        }
+        let mut laned = e.clone();
+        for p in laned.params.iter_mut().filter(|p| p.id == row) {
+            if let EffectValue::Float(p) = &mut p.value {
+                *p = p.with_still_lane();
+            }
+        }
+        let read = |e: &EffectInstance| {
+            [0.5, 1.1, 2.0, 3.3, 3.9, 5.0].map(|t| format!("{:?}", params(&at(e, t))))
+        };
+        (read(&laned) != read(&e)).then_some((name, row))
+    });
+    assert_eq!(moved, rows.map(|_| None));
 }
 
 #[test]

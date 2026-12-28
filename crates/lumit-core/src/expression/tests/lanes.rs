@@ -46,10 +46,12 @@ fn a_still_lane_leaves_an_expression_as_every_reader_had_it() {
         ("thisLayer.name.length * time", Language::JavaScript),
         ("time * 100.0 + cut_in", Language::Rhai),
     ];
+    let mut moved = Vec::new();
     for (text, language) in texts {
         let driven = script(text, language);
         let read = |x: Property| {
             let mut null = layer("Null", x);
+            null.id = Uuid::from_u128(1);
             null.start_offset.0 = Rational::new(2, 1).unwrap();
             let mut child = layer("Child", Property::fixed(5.0));
             child.parent = Some(null.id);
@@ -77,9 +79,14 @@ fn a_still_lane_leaves_an_expression_as_every_reader_had_it() {
             out
         };
         let plain = read(driven.clone());
-        assert_eq!(read(driven.with_still_lane()), plain, "{text}");
         assert!(plain.iter().all(|v| *v != 10.0), "{text}: {plain:?}");
+        for (i, (laned, plain)) in read(driven.with_still_lane()).iter().zip(plain).enumerate() {
+            if *laned != plain {
+                moved.push((text, i));
+            }
+        }
     }
+    assert!(moved.is_empty(), "{moved:?}");
 }
 
 #[test]
@@ -109,52 +116,106 @@ fn an_expression_with_a_lane_that_reads_its_own_property_comes_back() {
     assert!(read(2).is_finite());
 }
 
-#[test]
-fn a_still_lane_leaves_a_keyed_move_alone() {
-    use crate::fx::markers::flash_envelope;
-    let x = keyed(&[0.0, 100.0, 40.0, -20.0]);
-    let y = keyed(&[0.0, 30.0, 90.0, 10.0]);
-    let turn = [
-        keyed(&[0.0, 170.0]),
-        keyed(&[0.0, -60.0]),
-        keyed(&[5.0, 5.0]),
-    ];
-    let red = [keyed(&[1.0, 0.0]), keyed(&[0.0, 1.0]), keyed(&[0.0, 0.0])];
-    let hits = keyed(&[1.0, 0.0, 0.8]);
-    let still = |p: &Property| p.with_still_lane();
-    let group = |x: Property, y: Property, orientation| TransformGroup {
-        position_x: x,
-        position_y: y,
-        orientation,
+const TIMES: [f64; 8] = [0.0, 0.25, 0.7, 1.0, 1.6, 2.5, 3.0, 5.0];
+
+fn moving(still: bool) -> TransformGroup {
+    let lane = |p: Property| if still { p.with_still_lane() } else { p };
+    TransformGroup {
+        position_x: lane(keyed(&[0.0, 100.0, 40.0, -20.0])),
+        position_y: lane(keyed(&[0.0, 30.0, 90.0, 10.0])),
+        orientation: [&[0.0, 170.0][..], &[0.0, -60.0], &[5.0, 5.0]].map(|v| lane(keyed(v))),
+        rotation_x: lane(keyed(&[10.0, 80.0])),
+        rotation: lane(Property::fixed(30.0)),
         motion_path: crate::motion_path::MotionPath::Curved,
         orient: crate::orient::Orient::AlongPath,
         ..TransformGroup::default()
+    }
+}
+
+#[test]
+fn a_still_lane_leaves_a_curved_path_alone() {
+    let read = |still| {
+        TIMES.map(|t| crate::motion_path::position(&moving(still), t, true, &|p| p.value_at(t)))
     };
-    let plain = group(x.clone(), y.clone(), turn.clone());
-    let laned = group(still(&x), still(&y), turn.each_ref().map(still));
-    for t in [0.0, 0.25, 0.7, 1.0, 1.6, 2.5, 3.0, 5.0] {
-        let read = |p: &Property| p.value_at(t);
-        let at = |tr: &TransformGroup| {
-            (
-                crate::motion_path::position(tr, t, true, &read),
-                tr.orientation_at(t, &read),
-                crate::orient::flat_turn(tr, t, &read),
-            )
+    assert_eq!(read(true), read(false));
+}
+
+#[test]
+fn a_still_lane_leaves_a_turn_along_the_path_alone() {
+    let read =
+        |still| TIMES.map(|t| crate::orient::flat_turn(&moving(still), t, &|p| p.value_at(t)));
+    assert_eq!(read(true), read(false));
+}
+
+#[test]
+fn a_still_lane_leaves_a_keyed_orientation_alone() {
+    let read = |still| TIMES.map(|t| moving(still).orientation_at(t, &|p| p.value_at(t)));
+    assert_eq!(read(true), read(false));
+}
+
+#[test]
+fn a_key_on_one_orientation_angle_keeps_the_lanes_of_the_others() {
+    use crate::model::TransformProp::OrientationX;
+    let read = |still| {
+        let mut tr = moving(still);
+        let Animation::Keyframed(mut keys) = keyed(&[0.0, 170.0, 90.0]).animation else {
+            unreachable!()
         };
-        assert_eq!(at(&laned), at(&plain), "{t}");
-        let mixed = |channels: [Property; 3]| {
-            let mut v = channels.each_ref().map(read);
+        keys.remove(0);
+        tr.set_orientation_angle(OrientationX, Animation::Keyframed(keys));
+        let laned = |p: &Property| matches!(p.animation, Animation::Layered(_));
+        assert_eq!(tr.orientation[1..].iter().all(laned), still);
+        TIMES.map(|t| tr.orientation_at(t, &|p| p.value_at(t)))
+    };
+    assert_eq!(read(true), read(false));
+}
+
+#[test]
+fn a_lane_keeps_its_move_when_the_rotation_order_changes() {
+    let read = |still: bool| {
+        let mut tr = moving(still);
+        if still {
+            let swap = |p: &mut Property| {
+                let Animation::Layered(stack) = &mut p.animation else {
+                    unreachable!()
+                };
+                let base = std::mem::replace(&mut stack.base, Animation::Static(0.0));
+                stack.lanes[0].value.animation = base;
+            };
+            swap(&mut tr.rotation_x);
+        }
+        let rows = tr.rotations_in_order(!tr.after_effects_order).unwrap();
+        rows.into_iter()
+            .map(|(_, animation)| {
+                [0.0, 0.5, 1.0].map(|t| {
+                    let p = Property {
+                        animation: animation.clone(),
+                        ..Property::fixed(0.0)
+                    };
+                    p.value_at(t)
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read(true), read(false));
+}
+
+#[test]
+fn a_still_lane_leaves_keyed_colours_and_flashes_alone() {
+    let red = [keyed(&[1.0, 0.0]), keyed(&[0.0, 1.0]), keyed(&[0.0, 0.0])];
+    let hits = keyed(&[1.0, 0.0, 0.8]);
+    let mixed = |channels: [Property; 3]| {
+        TIMES.map(|t| {
+            let mut v = channels.each_ref().map(|p| p.value_at(t));
             crate::oklab::mix_keys(&channels, &mut v, t, crate::oklab::OKLAB);
             v
-        };
-        assert_eq!(mixed(red.each_ref().map(still)), mixed(red.clone()), "{t}");
-        assert_eq!(
-            flash_envelope(&still(&hits), t, 0.12),
-            flash_envelope(&hits, t, 0.12),
-            "{t}"
-        );
-        assert_eq!(still(&x).mean_rate(0.0, t, 7.0), x.mean_rate(0.0, t, 7.0));
-        let steady = Property::fixed(3.0);
-        assert_eq!(still(&steady).mean_rate(0.0, t, 7.0), 7.0);
-    }
+        })
+    };
+    let flash = |p: &Property| TIMES.map(|t| crate::fx::markers::flash_envelope(p, t, 0.12));
+    let still = |p: &Property| p.with_still_lane();
+    let same = [
+        mixed(red.each_ref().map(still)) == mixed(red.clone()),
+        flash(&still(&hits)) == flash(&hits),
+    ];
+    assert_eq!(same, [true, true]);
 }

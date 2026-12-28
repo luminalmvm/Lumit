@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use super::HolographicFoil;
+use crate::anim::Animation;
 use crate::expression::ExpressionContext;
 use crate::fx::params::{ParamId, Params, Value};
 use crate::fx::registry::ResolveCx;
