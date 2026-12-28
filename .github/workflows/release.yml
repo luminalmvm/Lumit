@@ -76,6 +76,9 @@ jobs:
     # Forks inherit the schedule, and have no business cutting nightlies.
     if: github.event_name != 'schedule' || github.repository == 'luminalmvm/Lumit'
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
       sha: ${{ steps.plan.outputs.sha }}
@@ -86,13 +89,25 @@ jobs:
           REQUESTED: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          # The schedule always starts on main, but a nightly is built from
-          # the nightly branch. Every other run builds the commit it started on.
-          sha="$GITHUB_SHA"
+          # The schedule always starts on main, but a nightly is built by the
+          # nightly branch's own copy of this file, which knows what its code
+          # needs. It is a manual run there, and this one ends.
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            # The last nightly, by version rather than by date published.
+            last="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select(.draft | not) | .tag_name' \
+              | grep -e '-nightly\.' | sort -V | tail -n 1 || true)"
             sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/nightly" --jq .sha)"
+            if [ -n "$last" ] \
+              && [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$last" --jq .sha)" = "$sha" ]; then
+              echo "Nothing has landed since $last. No nightly tonight."
+              exit 0
+            fi
+            gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref nightly \
+              -f version=nightly -f publish=true
+            exit 0
           fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           # Publishing a draft makes its tag, and that push lands here too. The
           # release it belongs to is already out, so there is nothing to build.
           if [ "$GITHUB_EVENT_NAME" = push ] \
@@ -100,17 +115,8 @@ jobs:
             echo "$REQUESTED is already published. Nothing to build."
             exit 0
           fi
-          if [ "$GITHUB_EVENT_NAME" != schedule ] && [ "$REQUESTED" != nightly ]; then
+          if [ "$REQUESTED" != nightly ]; then
             echo "version=$REQUESTED" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # The last nightly, by version rather than by date published.
-          last="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select(.draft | not) | .tag_name' \
-            | grep -e '-nightly\.' | sort -V | tail -n 1 || true)"
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -n "$last" ] \
-            && [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$last" --jq .sha)" = "$sha" ]; then
-            echo "Nothing has landed since $last. No nightly tonight."
             exit 0
           fi
           # Named for the patch after the latest release, so a nightly is newer
