@@ -782,6 +782,10 @@ class LumitUiState extends ChangeNotifier {
       workspace.touch();
     }
     frontPanel(panel);
+    if (groupOf(split, panel.pane()) case final group? when group.stacked) {
+      group.toShow = panel.pane();
+      notifyListeners();
+    }
   }
 
   /// Bumped when `Ctrl+F` asks the focused panel to put the cursor in its
