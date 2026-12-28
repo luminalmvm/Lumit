@@ -346,7 +346,7 @@ class _AssetTileState extends State<_AssetTile>
     final ui = context.read<LumitUiState>();
     ui.stopAudioPreview?.call();
     if (ui.playing.value) ui.stopPlayback();
-    if (ui.sourcePlaying.value) ui.sourcePlayToggle?.call();
+    if (ui.sourcePlaying.value) ui.sourceStop?.call();
     _sound = _heard = false;
     if (info.audioCodec != null) {
       try {
@@ -432,10 +432,7 @@ class _AssetTileState extends State<_AssetTile>
       } else {
         final img =
             await source.frame(requested, edge: widget.playable ? 256 : 448);
-        if (!mounted ||
-            generation != _generation ||
-            frame == null ||
-            (!_playing && frame != requested)) {
+        if (!mounted || generation != _generation || frame == null) {
           img?.dispose();
           return;
         }

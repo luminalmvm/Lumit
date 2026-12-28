@@ -1,12 +1,16 @@
 // The Project panel's ways of looking: Project and Library, the folders beside
 // the items, a folder opened by itself, pictures and filmstrips.
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui show Image;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show BaseHandler, NormalTask;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
@@ -56,8 +60,23 @@ String _sound(String name, {int tenths = 10}) {
   return (File('${dir.path}/$name')..writeAsBytesSync(out.takeBytes())).path;
 }
 
+class _ThumbnailGate extends BaseHandler {
+  Future<void> Function(int)? hold;
+
+  @override
+  Future<S> executeNormal<S, E extends Object>(NormalTask<S, E> task) async {
+    final result = await super.executeNormal(task);
+    if (task.constMeta.debugName == 'footage_reference_thumbnail' &&
+        task.argValues[1] == 256) {
+      await hold?.call(task.argValues[2] as int);
+    }
+    return result;
+  }
+}
+
 void main() {
-  setUpAll(initEngineForTests);
+  final frames = _ThumbnailGate();
+  setUpAll(() => initEngineForTests(handler: frames));
 
   Future<void> show(
       WidgetTester tester, ({LumitState state, LumitUiState uiState}) p,
@@ -293,6 +312,68 @@ void main() {
     await press(tester, 'asset-clear-range');
     expect(clip.trim().trimIn, isNull);
     expect(clip.trim().trimOut, isNull);
+  });
+
+  testWidgets('a moving pointer shows decoded pictures before the next seek',
+      (tester) async {
+    final p = freshProject();
+    final clip = p.state.project!.importFootage(
+        path: File('../web/src/assets/projects/stack.mp4').absolute.path);
+    await show(tester, (state: p.state, uiState: p.uiState));
+    await press(tester, 'project-row-${clip.internalid}');
+    final strip = _key('asset-selected-strip');
+    final play = _key('project-preview-play');
+    await settleFrb(tester, until: () => play.evaluate().isNotEmpty);
+    final box = tester.getRect(strip).deflate(12);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    final first = Completer<void>();
+    final next = Completer<void>();
+    final requests = <int>[];
+    frames.hold = (at) {
+      requests.add(at);
+      return requests.length == 1 ? first.future : next.future;
+    };
+    addTearDown(() {
+      frames.hold = null;
+      if (!first.isCompleted) first.complete();
+      if (!next.isCompleted) next.complete();
+    });
+    Future<void> move(double fraction) async {
+      await mouse.moveTo(Offset(box.left + box.width * fraction, box.top + 12));
+      await tester.pump();
+    }
+
+    bool painted() {
+      final pictures = find.descendant(
+          of: strip, matching: find.byType(CustomPaint));
+      for (final picture in tester.widgetList<CustomPaint>(pictures)) {
+        final canvas = TestRecordingCanvas();
+        picture.painter?.paint(canvas, tester.getSize(find.byWidget(picture)));
+        for (final call in canvas.invocations) {
+          final op = call.invocation;
+          if (op.memberName == #drawImageRect) {
+            final image = op.positionalArguments.first as ui.Image;
+            if (image.width == 256 || image.height == 256) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    await move(.2);
+    await settleFrb(tester, until: () => requests.isNotEmpty);
+    await move(.4);
+    await move(.8);
+    expect(requests, hasLength(1));
+    first.complete();
+    await settleFrb(tester, until: () => requests.length == 2);
+    expect(requests.last, greaterThan(requests.first));
+    expect(painted(), isTrue);
+    await mouse.removePointer();
+    next.complete();
+    await settleFrb(tester);
+    expect(painted(), isFalse);
   });
 
   testWidgets('Project video playback yields to Source and a new selection',
