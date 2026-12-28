@@ -26,7 +26,7 @@ pub mod preview;
 pub(crate) mod rate;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod resume;
-mod sound_only;
+pub mod sound_only;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 mod write;
