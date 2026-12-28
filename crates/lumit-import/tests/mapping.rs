@@ -1339,7 +1339,10 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
                     keyed("ADBE Vector Grad End Pt", serde_json::json!([30.0, 40.0])),
                     keyed(
                         "ADBE Vector Grad Colors",
-                        serde_json::json!({ "colours": [[0.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 1.0]] })
+                        serde_json::json!({
+                            "colours": [[0.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 1.0]],
+                            "middles": [[0.0, 0.25]]
+                        })
                     )
                 ])
             )
@@ -1445,6 +1448,7 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
         [1.0, 0.0, 0.0, 1.0]
     );
     assert_eq!(shaded.gradient, 2);
+    assert_eq!(shaded.gradient_midpoints, [25.0, 50.0]);
 }
 
 #[test]

@@ -183,6 +183,7 @@ fn draw_matches_the_cpu_reference(projection: Option<lumit_core::fx::points::Pro
             position: lumit_core::anim::Property::fixed(at),
             colour: lumit_core::shape::colour::still(lumit_core::model::LinearColour(c)),
             opacity: lumit_core::anim::Property::fixed(opacity),
+            midpoint: 50.0,
         };
         inst.particle.colour_over_life = lumit_core::fx::colour_stops::ColourStops::sanitised(
             &[

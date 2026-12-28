@@ -28,6 +28,51 @@ fn revised_export_keeps_the_prefix_and_replaces_the_changed_frames() {
     }
 }
 
+#[test]
+fn a_resumed_export_redraws_what_was_drawn_before_its_analysis() {
+    let (mut doc, child) = solid_doc(16, 16);
+    let depth = lumit_core::fx::builtins::instantiate(lumit_core::planes::DEPTH).unwrap();
+    let effect = depth.id;
+    let mut parent = doc.comp(child).unwrap().clone();
+    let id = Uuid::now_v7();
+    parent.id = id;
+    parent.layers[0].id = Uuid::now_v7();
+    parent.layers[0].kind = lumit_core::model::LayerKind::Precomp { comp: child };
+    parent.layers[0].effects.push(depth);
+    Arc::make_mut(&mut doc)
+        .items
+        .push(ProjectItem::Composition(parent.into()));
+    let plane = crate::planes::PlaneOut {
+        width: 16,
+        height: 16,
+        kind: crate::planes::PlaneKind::Depth,
+        data: vec![128; 16 * 16 * 2],
+    };
+    let run = crate::planes::run_from_planes(30.0, 2, "test", &[(0, plane.clone()), (1, plane)]);
+    let before = Arc::new(ExportAnalyses::default());
+    let mut after = ExportAnalyses::default();
+    after.planes.insert(effect, Arc::new(run.unwrap()));
+    let after = Arc::new(after);
+
+    let comp = doc.comp(id).unwrap();
+    let setup = spec(ExportFormat::Images(ImageFormat::Png), 16, 16);
+    let dir = tempfile::tempdir().unwrap();
+    let kept = |analyses: &Arc<ExportAnalyses>| {
+        let span = frame::Span::of(comp, &setup);
+        let drawn = Completed {
+            folder: Folder::beside(dir.path()).unwrap(),
+            document: doc.clone(),
+            analyses: analyses.clone(),
+            span: frame::Span::of(comp, &setup),
+            written: 2,
+            settings: vec![],
+            sources: sources(&doc, comp),
+        };
+        after.with(|| drawn.unchanged(&doc, comp, &span, &setup, &|| false))
+    };
+    assert_eq!((kept(&before), kept(&after)), (0, 2));
+}
+
 fn check(format: ExportFormat, ext: &str) {
     use lumit_core::model::{FootageItem, LayerKind, MediaRef};
     let (mut doc, child) = solid_doc(320, 240);

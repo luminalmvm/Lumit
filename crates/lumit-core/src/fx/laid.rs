@@ -34,6 +34,15 @@ impl Laid {
     }
 
     #[must_use]
+    pub fn with_room(self, room: [u32; 2]) -> Self {
+        Laid {
+            inset: [0, 1].map(|k| self.inset[k] + room[k]),
+            past: [0, 1].map(|k| self.past[k] + room[k]),
+            ..self
+        }
+    }
+
+    #[must_use]
     pub fn lean(&self) -> [i32; 2] {
         [0, 1].map(|k| self.past[k].cast_signed() - self.inset[k].cast_signed())
     }

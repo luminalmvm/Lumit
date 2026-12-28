@@ -48,7 +48,18 @@ fn a_save_keeps_the_footage_the_project_packs() -> Result<(), Box<dyn std::error
     lumit_script::dispatch(&host, "comp.new", serde_json::json!({ "name": "Added" }))?;
     host.save(None)?;
 
-    let (mut saved, _) = lumit_project::open(&lum)?;
+    let autosave = lumit_project::autosave(&host.store.snapshot(), &lum, 2)?;
+    let (recovered, missing) = Headless::open(&autosave)?;
+    assert!(missing.is_empty());
+    let rescued = recovered.save(Some(&dir.path().join("rescued.lum")))?;
+    assert!(lumit_project::open(&rescued)?.0.packed.contains_key(&id));
+
+    let moved = dir.path().join("moved.lum");
+    host.save(Some(&moved))?;
+    std::fs::remove_file(&lum)?;
+    host.save(None)?;
+
+    let (mut saved, _) = lumit_project::open(&moved)?;
     assert!(saved.items.iter().any(|item| match item {
         ProjectItem::Composition(c) => c.name == "Added",
         _ => false,
@@ -69,7 +80,7 @@ fn a_save_keeps_the_footage_the_project_packs() -> Result<(), Box<dyn std::error
     let out = dir.path().join("read-out");
     let restored = lumit_project::pack::restore_packed(
         &mut saved,
-        std::slice::from_ref(&lum),
+        std::slice::from_ref(&moved),
         dir.path(),
         &out,
         &mut |_, _| true,

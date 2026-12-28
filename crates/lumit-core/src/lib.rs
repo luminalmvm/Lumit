@@ -6,6 +6,7 @@
 // resolve inside this crate as well as outside it (docs/impl/effect-registry.md).
 extern crate self as lumit_core;
 
+pub mod analysis;
 pub mod anim;
 pub mod camera;
 pub mod camera_lens;

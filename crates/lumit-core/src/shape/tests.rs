@@ -440,6 +440,7 @@ fn a_gradient_passes_through_the_stops_between_its_ends() {
         position: Property::fixed(50.0),
         colour: colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])),
         opacity: Property::fixed(0.0),
+        midpoint: 50.0,
     }];
     let rgba = rasterise_contents(
         &entries(vec![it.clone()]),
@@ -457,6 +458,17 @@ fn a_gradient_passes_through_the_stops_between_its_ends() {
         "the far colour at the end"
     );
     assert!(alpha_at(&rgba, 20, 10, 10) < 40, "and clear at the stop");
+
+    let mut moved = it.clone();
+    moved.gradient_stops.clear();
+    moved.gradient_start_position = Property::fixed(80.0);
+    moved.gradient_end_position = Property::fixed(30.0);
+    let rgba = rasterise_contents(&entries(vec![moved]), 20, 20, 0.0, 0.0, 20.0, 20.0, 0.0);
+    let read = [0, 5, 10, 16, 19].map(|x| rgb_at(&rgba, 20, x, 10));
+    assert_eq!(read[0], read[1], "flat before the first colour");
+    assert_eq!(read[3], read[4], "flat after the last");
+    assert!(read[0][2] > 250 && read[0][0] < 5 && read[4][0] > 250 && read[4][2] < 5);
+    assert!(read[2][0] > 50 && read[2][2] > 50, "and mixed between");
 
     let key = |secs: i64, value: f64| crate::anim::Keyframe {
         time: crate::time::Rational::new(secs, 1).expect("a whole second"),
@@ -791,6 +803,7 @@ fn an_unkeyed_shape_is_absent_from_the_file() {
         position: Property::fixed(40.0),
         colour: colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])),
         opacity: Property::fixed(50.0),
+        midpoint: 50.0,
     }];
     let json = serde_json::to_string(&keyed).unwrap();
     assert!(json.contains("path_keys"), "{json}");

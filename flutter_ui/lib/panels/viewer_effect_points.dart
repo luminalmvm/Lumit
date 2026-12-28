@@ -36,7 +36,8 @@ import '../state/effect_target.dart';
 import '../state/grade_target.dart' show correctionName;
 import '../state/os_keys.dart' show ctrlHeld;
 import '../state/staged_edit.dart';
-import '../widgets/controls.dart' show MenuDivider, ThemeScope, dragDevices;
+import '../widgets/controls.dart'
+    show MenuDivider, ThemeScope, dragDevices, popupPressPasses, settleTyping;
 import 'clip_curve_clock.dart';
 import 'picture_crop.dart';
 import 'viewer_artwork.dart' show clipPlacementMap, placedTransformMap;
@@ -50,9 +51,14 @@ import 'effect_param_row_frb.dart'
         disabledParams,
         scalarValueAt,
         seededStart;
+import 'gradient_ramp.dart' show GradientRamp;
+import 'gradient_stops_popover.dart' show RampEdits;
 import 'graph_panel.dart' show drivenParamsOf;
 import 'viewer_animation.dart';
-import 'layer_fold_frb.dart' show effectPath, shapeScalarOf;
+import 'layer_fold_frb.dart'
+    show effectPath, shapeOutlineAsFill, shapeScalarOf;
+import 'shape_entries.dart';
+import 'shape_ramp.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'timeline_snap.dart' show snapSuspended;
 import 'viewer_anchor.dart' show constrainToAxis;
@@ -175,13 +181,30 @@ class _Mark {
 
   final String? far;
 
+  final Rect? cup;
+
+  Rect get grip =>
+      cup ??
+      Rect.fromCenter(
+          center: at, width: gizmoAnchorSlop, height: gizmoAnchorSlop);
+
   const _Mark(this.target, this.effect, this.matchName, this.x, this.y, this.xWas, this.yWas,
-      this.span, this.size, this.map, this.at, this.driven, {this.ramp, this.origin=Offset.zero, this.locked=false,this.far});
+      this.span, this.size, this.map, this.at, this.driven,
+      {this.ramp, this.origin = Offset.zero, this.locked = false, this.far, this.cup});
 
   LayerReference get layer => target.layer;
   UuidValue? get clip => target.clip;
   String get key => '${target.path}/$effect/$x';
 }
+
+typedef _Slide = ({
+  RampLine line,
+  int stop,
+  GradientRamp ramp,
+  Offset patch,
+  double grip,
+  GradientRamp? now,
+});
 
 class ViewerEffectPoints extends StatefulWidget {
   final CompositionReference comp;
@@ -231,16 +254,54 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   Offset _from = Offset.zero;
   Offset? _to;
   double? _caughtX, _caughtY;
+  _Slide? _slid;
 
   @override
   void dispose() {
     _escape.dispose();
+    if (_slid case final slid? when slid.now != null) {
+      _editsOf(slid.line).onCancel();
+      final hand = _ui.rampInHand;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (hand.value case final held? when held.id == slid.line.id) {
+          hand.value = (id: held.id, stop: held.stop, ramp: null, open: held.open);
+        }
+      });
+    }
     _ramps.cancel();
     _editor.clear();
     super.dispose();
   }
 
   LumitUiState get _ui => widget.uiState;
+
+  bool _lost(List<_Mark> marks, List<RampLine> lines) {
+    if (_held == null && _slid == null) return false;
+    if (widget.tool.group != ToolGroup.select) return true;
+    if (_held case final m? when marks.every((o) => o.key != m.key)) {
+      return true;
+    }
+    final slid = _slid;
+    return slid != null &&
+        (lines.every((l) => l.id != slid.line.id) || _changed(slid));
+  }
+
+  bool _changed(_Slide slid) =>
+      !(_rampNow(slid.line)?.storedAs(slid.ramp) ?? false);
+
+  GradientRamp? _rampNow(RampLine line) {
+    for (final entry in _ui.model.layers) {
+      if (entry.layer.internallayerId != line.layer.internallayerId) continue;
+      final item = entry.info.shapeContents.items
+          .where((i) => i.id == line.item)
+          .firstOrNull;
+      return item == null
+          ? null
+          : shapeRampOf(_ui, entry.layer,
+              line.outline ? shapeOutlineAsFill(item) : item);
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) => Positioned.fill(
@@ -255,15 +316,31 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
             // A layer moved in the Viewer or scrubbed in its rows carries its
             // points with it.
             _ui.liveTransforms,
+            _ui.rampInHand,
           ]),
           builder: (context, _) {
             final crops = <Widget>[];
-            final marks = _marks(crops);
-            if (marks.isEmpty) return crops.isEmpty ? const SizedBox.shrink() : Stack(children: crops);
+            final lines = <RampLine>[];
+            final all = _marks(crops, lines);
+            if (_lost(all, lines)) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _cancel();
+              });
+            }
+            if (all.isEmpty) return crops.isEmpty ? const SizedBox.shrink() : Stack(children: crops);
+            bool held(_Mark m) =>
+                m.key == _held?.key || (m.key == _hover && !_hoverDriven);
+            final marks = [
+              for (final m in all)
+                if (m.cup == null) m
+            ];
+            final cups = [
+              for (final m in all)
+                if (m.cup != null) m
+            ];
             final lit = [
               for (final m in marks)
-                if (m.key == _held?.key || (m.key == _hover && !_hoverDriven))
-                  m.at
+                if (held(m)) m.at
             ];
             return Stack(
               children: [
@@ -295,39 +372,148 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
                     ),
                   ),
                 ),
-                if (widget.tool.group == ToolGroup.select)
-                  for (final m in marks) _grip(m),
+                if (lines.isNotEmpty)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        painter: RampLinesPainter(lines, [
+                          for (var i = 0; i < lines.length; i++)
+                            (held(cups[i * 2]), held(cups[i * 2 + 1])),
+                        ]),
+                      ),
+                    ),
+                  ),
+                if (widget.tool.group == ToolGroup.select) ...[
+                  for (final m in all) _grip(m),
+                  for (final line in lines)
+                    for (var i = 0; i < line.ramp.stops.length; i++)
+                      if (i != line.lit) _stopGrip(line, i),
+                  for (final line in lines)
+                    if (line.lit case final i?) _stopGrip(line, i),
+                ],
               ],
             );
           },
         ),
       );
 
-  Widget _grip(_Mark m) => Positioned(
+  Widget _stopGrip(RampLine line, int stop) => Positioned.fromRect(
+        key: ValueKey<String>('viewer-ramp-stop-${line.id}/$stop'),
+        rect: line.ring(stop),
+        child: MetaData(
+          metaData: popupPressPasses,
+          child: MouseRegion(
+            cursor: line.locked || line.ramp.stops[stop].driven
+                ? SystemMouseCursors.forbidden
+                : SystemMouseCursors.grab,
+            child: GestureDetector(
+              supportedDevices: dragDevices,
+              behavior: HitTestBehavior.opaque,
+              onPanDown: (d) => _startStop(line, stop, d.localPosition),
+              onPanUpdate: (d) => _slide(d.localPosition),
+              onPanEnd: (_) => _endStop(),
+              onPanCancel: _cancel,
+            ),
+          ),
+        ),
+      );
+
+  void _share(RampLine line, int stop, [GradientRamp? ramp]) {
+    final hand = _ui.rampInHand;
+    hand.value = (
+      id: line.id,
+      stop: stop,
+      ramp: ramp,
+      open: hand.value?.id == line.id && hand.value!.open,
+    );
+  }
+
+  void _startStop(RampLine line, int stop, Offset at) {
+    _cancel();
+    settleTyping();
+    _share(line, stop);
+    final patch = line.ring(stop).topLeft;
+    final place = line.placeOf(patch + at);
+    final ramp = _rampNow(line)?.held;
+    final held = ramp?.stops.elementAtOrNull(stop);
+    if (line.locked || place == null || held == null || held.driven) return;
+    _escape.begin(_drop);
+    _slid = (
+      line: line,
+      stop: stop,
+      ramp: ramp!,
+      patch: patch,
+      grip: held.place - place,
+      now: null,
+    );
+  }
+
+  void _slide(Offset at) {
+    final slid = _slid;
+    if (slid == null) return;
+    final (:line, :stop, :ramp, :patch, :grip, now: _) = slid;
+    final under = line.placeOf(patch + at);
+    if (under == null) return;
+    var place = under + grip;
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      place = (place / 5).round() * 5;
+    }
+    final now = ramp.withStop(
+        stop, ramp.stops[stop].copyWith(position: place.clamp(0.0, 100.0)));
+    _slid = (
+      line: line,
+      stop: stop,
+      ramp: ramp,
+      patch: patch,
+      grip: grip,
+      now: now,
+    );
+    _editsOf(line).onPreview(now);
+    _share(line, stop, now);
+  }
+
+  void _endStop() {
+    _escape.end();
+    final slid = _slid;
+    _slid = null;
+    if (slid == null) return;
+    if (slid.now case final now?) {
+      _changed(slid)
+          ? _editsOf(slid.line).onCancel()
+          : _editsOf(slid.line).onCommit(now);
+    }
+    _share(slid.line, slid.stop);
+  }
+
+  RampEdits _editsOf(RampLine line) =>
+      shapeRampEdits(_ui, line.layer, line.item,
+          outline: line.outline, onChanged: widget.onChanged);
+
+  Widget _grip(_Mark m) => Positioned.fromRect(
         key: ValueKey<String>('viewer-fx-point-${m.key}'),
-        left: m.at.dx - gizmoAnchorSlop / 2,
-        top: m.at.dy - gizmoAnchorSlop / 2,
-        width: gizmoAnchorSlop,
-        height: gizmoAnchorSlop,
-        child: MouseRegion(
-          cursor: m.key != _hover
-              ? MouseCursor.defer
-              : _hoverDriven || m.locked
-                  ? SystemMouseCursors.forbidden
-                  : SystemMouseCursors.move,
-          onEnter: (_) => setState(() {
-            _hover = m.key;
-            _hoverDriven = m.driven || _wired(m);
-          }),
-          onExit: (_) => setState(() => _hover = null),
-          child: GestureDetector(
-            supportedDevices: dragDevices,
-            behavior: HitTestBehavior.opaque,
-            onSecondaryTapUp: (d) => _menu(m, d.globalPosition),
-            onPanDown: (d) => _start(m, d.localPosition),
-            onPanUpdate: (d) => _move(d.localPosition),
-            onPanEnd: (_) => _end(),
-            onPanCancel: _cancel,
+        rect: m.grip,
+        child: MetaData(
+          metaData: m.cup == null ? null : popupPressPasses,
+          child: MouseRegion(
+            cursor: m.key != _hover
+                ? MouseCursor.defer
+                : _hoverDriven || m.locked
+                    ? SystemMouseCursors.forbidden
+                    : SystemMouseCursors.move,
+            onEnter: (_) => setState(() {
+              _hover = m.key;
+              _hoverDriven = m.driven || _wired(m);
+            }),
+            onExit: (_) => setState(() => _hover = null),
+            child: GestureDetector(
+              supportedDevices: dragDevices,
+              behavior: HitTestBehavior.opaque,
+              onSecondaryTapUp: (d) => _menu(m, d.globalPosition),
+              onPanDown: (d) => _start(m, d.localPosition),
+              onPanUpdate: (d) => _move(d.localPosition),
+              onPanEnd: (_) => _end(),
+              onPanCancel: _cancel,
+            ),
           ),
         ),
       );
@@ -372,7 +558,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
             field0,
           _ => fallback,
         };
-    final defX = m.ramp == null ? def(m.x) : null, defY = m.ramp == null ? def(m.y) : null;
+    final defX = def(m.x), defY = def(m.y);
     showMenuAt<void>(
       context: context,
       position: at,
@@ -387,18 +573,20 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
                       Offset(m.span.width / 2, m.span.height / 2)),
               close,
               id: 'viewer-fx-point-centre'),
-          viewerRow(
-              l10n.viewerMenuResetPoint,
-              fixed || defX == null || defY == null
-                  ? null
-                  : () => place(Offset(start(m.x, defX), start(m.y, defY))),
-              close,
-              id: 'viewer-fx-point-reset'),
-          const MenuDivider(),
-          viewerRow(l10n.viewerMenuPointReveal, () {
-            _ui.setEffectSelection(m.layer, [m.effect], clip: m.clip);
-            _ui.frontPanel(Panel.effectControls);
-          }, close, id: 'viewer-fx-point-reveal'),
+          if (m.ramp == null) ...[
+            viewerRow(
+                l10n.viewerMenuResetPoint,
+                fixed || defX == null || defY == null
+                    ? null
+                    : () => place(Offset(start(m.x, defX), start(m.y, defY))),
+                close,
+                id: 'viewer-fx-point-reset'),
+            const MenuDivider(),
+            viewerRow(l10n.viewerMenuPointReveal, () {
+              _ui.setEffectSelection(m.layer, [m.effect], clip: m.clip);
+              _ui.frontPanel(Panel.effectControls);
+            }, close, id: 'viewer-fx-point-reveal'),
+          ],
         ];
       },
     );
@@ -423,7 +611,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     _escape.begin(_drop);
     setState(() {
       _held = m;
-      _patch = m.at - const Offset(gizmoAnchorSlop / 2, gizmoAnchorSlop / 2);
+      _patch = m.grip.topLeft;
       _down = at;
       _from = Offset(x, y);
     });
@@ -452,6 +640,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         other: _farOf(m, _marks([]))?.at,
       );
     }
+    if (m.map.depthAt(_patch + _down + d) == null) return;
     final from = m.map.layerOf(_patch + _down);
     final now = m.map.layerOf(_patch + _down + d);
     final to = _from +
@@ -498,6 +687,14 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   }
 
   void _drop() {
+    if (_slid case final slid?) {
+      _slid = null;
+      if (slid.now != null) {
+        _editsOf(slid.line).onCancel();
+        _share(slid.line, slid.stop, slid.ramp);
+        _share(slid.line, slid.stop);
+      }
+    }
     if (_held == null) return;
     _editor.clear();
     _ramps.cancel();
@@ -510,9 +707,13 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     _caughtX = _caughtY = null;
   }
 
-  List<_Mark> _marks(List<Widget> crops) {
+  List<_Mark> _marks(List<Widget> crops, [List<RampLine>? lines]) {
     final picked = _ui.selectedEffects.value;
-    final rows = picked.isEmpty ? _ui.selectedProperties.value : const <String>[];
+    final hand = _ui.rampInHand.value;
+    final rows = [
+      if (picked.isEmpty) ..._ui.selectedProperties.value,
+      if (hand != null && hand.open) hand.id,
+    ];
     if (picked.isEmpty && rows.isEmpty) return const [];
     final owner = _ui.selectedEffectTarget;
     final staged = EffectStackEditor.staging.value;
@@ -643,7 +844,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         final ramps = pickedRamps(entry.info.shapeContents, '$layerId', rows);
         if (ramps.isNotEmpty) {
           if (boxes[layerId] case final box? when !box.bounds.isEmpty) {
-            _rampMarks(out, entry, box, ramps, onClock(widget.comp, entry.layer), frame);
+            _rampMarks(out, lines, entry, box, ramps, onClock(widget.comp, entry.layer), frame);
           }
         }
       }
@@ -667,22 +868,55 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
 
   void _rampMarks(
       List<_Mark> out,
+      List<RampLine>? lines,
       BridgeLayerEntry entry,
       LayerBox box,
-      List<(BridgeShapeItem, RampPoint, RampPoint)> ramps,
+      List<PickedRamp> ramps,
       CompositionReference comp,
       int frame) {
     final layer = '${entry.layer.internallayerId}';
-    for (final (item, start, end) in ramps) {
-      for (final (point, far) in [(start, end), (end, start)]) {
-        final key = '$layer/${item.id}/${point.x.name}';
+    for (final (:item, :start, :end, :outline, :stops) in ramps) {
+      Offset place(RampPoint point) =>
+          (_held?.key == '$layer/${item.id}/${point.x.name}' ? _to : null) ??
+          Offset(
+              rampValueAt(
+                  shapeScalarOf(item, point.x), entry.layer, comp, frame),
+              rampValueAt(
+                  shapeScalarOf(item, point.y), entry.layer, comp, frame));
+      final from = place(start) - box.artOrigin;
+      final to = place(end) - box.artOrigin;
+      final id = shapeRampId(entry.layer, item.id, outline: outline);
+      final hand = switch (_ui.rampInHand.value) {
+        final hand? when hand.id == id => hand,
+        _ => null,
+      };
+      final ramp = lines == null || !stops
+          ? null
+          : hand?.ramp ??
+              shapeRampOf(_ui, entry.layer,
+                  outline ? shapeOutlineAsFill(item) : item);
+      final line = ramp != null &&
+              box.map.inFront(from.dx, from.dy) &&
+              box.map.inFront(to.dx, to.dy)
+          ? RampLine(
+              id: id,
+              layer: entry.layer,
+              item: item.id,
+              outline: outline,
+              locked: entry.info.switches.locked,
+              ramp: ramp,
+              lit: hand == null || hand.stop >= ramp.stops.length
+                  ? null
+                  : hand.stop,
+              map: box.map,
+              from: from,
+              to: to,
+            )
+          : null;
+      if (line != null) lines!.add(line);
+      for (final (point, far, p) in [(start, end, from), (end, start, to)]) {
         final x = shapeScalarOf(item, point.x);
         final y = shapeScalarOf(item, point.y);
-        final to = _held?.key == key ? _to : null;
-        final p = (to ??
-                Offset(rampValueAt(x, entry.layer, comp, frame),
-                    rampValueAt(y, entry.layer, comp, frame))) -
-            box.artOrigin;
         if (!box.map.inFront(p.dx, p.dy)) continue;
         out.add(_Mark(
           (layer:entry.layer,clip:null), item.id, '',
@@ -699,6 +933,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
           origin: box.artOrigin,
           locked: entry.info.switches.locked,
           far: '$layer/${item.id}/${far.x.name}',
+          cup: line?.cup(end: point == end),
         ));
       }
     }

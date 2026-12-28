@@ -6,6 +6,7 @@
 //! Gaussian Blur lands as the same effect does in an imported project.
 
 use lumit_core::anim::{Animation, Property};
+use lumit_core::fx::colour_stops::ColourRamp;
 use lumit_core::fx::{self, schema::FxCategory, schema::ParamKind, schema::ParamSchema};
 use lumit_core::group::LayerGroup;
 use lumit_core::model::{
@@ -167,13 +168,17 @@ pub(super) fn effect_json(index: usize, e: &EffectInstance, offset: Rational) ->
                 EffectValue::Layer(id) => ("layer", json!(id)),
                 EffectValue::Clip(id) => ("clip", json!(id)),
                 EffectValue::MaskPath(id) => ("mask", json!(id)),
-                EffectValue::Gradient(stops) => ("gradient", json!(stops)),
+                EffectValue::Gradient(ramp) => ("gradient", json!(ramp.stops)),
                 EffectValue::Curve(points) => ("curve", json!(points)),
             };
             let mut row =
                 json!({ "id": p.id, "label": label_of(e, &p.id), "kind": kind, "value": value });
             if let (EffectValue::Choice(_), options @ [_, ..]) = (&p.value, options_of(e, &p.id)) {
                 row["options"] = json!(options);
+            }
+            if let EffectValue::Gradient(ramp) = &p.value {
+                row["ends"] = json!([ramp.start, ramp.end]);
+                row["midpoints"] = json!(ramp.midpoints);
             }
             row
         })
@@ -724,12 +729,18 @@ fn set_own(
             *text = next;
             return Ok(());
         }
-        EffectValue::Gradient(stops) => {
+        EffectValue::Gradient(ramp) => {
             let Change::Value(v) = change else {
                 return Err(bad(format!("{what} takes gradient stops.")));
             };
-            *stops = serde_json::from_value(v)
+            let whole = v.is_object();
+            let next: ColourRamp = serde_json::from_value(v)
                 .map_err(|_| bad(format!("{what} takes a list of gradient stops.")))?;
+            if whole {
+                *ramp = next;
+            } else {
+                ramp.stops = next.stops;
+            }
             return Ok(());
         }
         EffectValue::File(file) => {

@@ -748,8 +748,8 @@ pub fn run_ops(
     // How many texels the ops so far have spread or grown the picture by on
     // the left and top, and its size counting that. A later op's places are
     // moved this far in to stay on the picture where they were.
-    let laid = ops.laid();
-    let (inset, lean) = (laid.inset, laid.lean());
+    let (inset, lean) = (ops.laid().inset, ops.laid().lean());
+    let laid = ops.laid().with_room(moved_by);
     let (mut moved, mut tiled) = ([0, 1].map(|k| moved_by[k] + inset[k]), [0, 0]);
     let (mut spread_w, mut spread_h) = (w, h);
     // The name of each op's output: the input's name, the raster, the flare

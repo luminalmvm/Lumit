@@ -69,14 +69,25 @@ BridgeEffectInstanceInfo clipEffectOnProgrammeClock(
           BridgeEffectValue.colour(colour(field0)),
         BridgeEffectValue_File(:final field0) => BridgeEffectValue.file(
             BridgeFileParam(paths: field0.paths, index: shift(field0.index))),
-        BridgeEffectValue_Gradient(:final field0) =>
-          BridgeEffectValue.gradient([
-            for (final stop in field0)
-              BridgeGradientStop(
-                  position: shift(stop.position),
-                  colour: colour(stop.colour),
-                  opacity: shift(stop.opacity)),
-          ]),
+        BridgeEffectValue_Gradient(
+          :final start,
+          :final end,
+          :final midpoints,
+          :final stops
+        ) =>
+          BridgeEffectValue.gradient(
+            start: start,
+            end: end,
+            midpoints: midpoints,
+            stops: [
+              for (final stop in stops)
+                BridgeGradientStop(
+                    position: shift(stop.position),
+                    colour: colour(stop.colour),
+                    opacity: shift(stop.opacity),
+                    midpoint: stop.midpoint),
+            ],
+          ),
         _ => v,
       };
   return BridgeEffectInstanceInfo(
