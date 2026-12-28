@@ -107,7 +107,6 @@ pub(crate) fn plain_name(name: &str) -> bool {
 }
 
 fn plain_path(name: &str) -> bool {
-    // Do not copy obsolete hidden metadata out of an existing archive.
     !(name.starts_with('.') && name.ends_with(".lumit-alpha")) && name.split('/').all(plain_name)
 }
 
