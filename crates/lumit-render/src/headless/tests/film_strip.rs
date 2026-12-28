@@ -24,7 +24,7 @@ fn strip(own: &[(&str, f64)], choices: &[(&str, u32)]) -> EffectInstance {
 }
 
 struct Scene {
-    r: HeadlessRenderer,
+    r: crate::headless::test_support::TestRenderer,
     doc: Document,
     comp: Uuid,
     item: Option<Uuid>,
@@ -214,25 +214,21 @@ fn a_film_strip_has_its_frames_at_every_moment_a_time_effect_shows() {
         let over = adjustment(playing.clone());
         let bare = with(&[]);
         let cases = [
-            ("held above", vec![&above, &alone], 11, at[1]),
-            (
-                "held, on an adjustment",
-                vec![&above, &over, &bare],
-                11,
-                at[1],
-            ),
+            ("held above", vec![above.clone(), alone.clone()], 11, at[1]),
+            ("held, on an adjustment", vec![above, over, bare], 11, at[1]),
             (
                 "held in the stack",
-                vec![&with(&[&playing, &hold])],
+                vec![with(&[&playing, &hold])],
                 11,
                 at[1],
             ),
-            ("retimed after", vec![&with(&[&playing, &warp])], 8, at[0]),
-            ("retimed before", vec![&with(&[&warp, &playing])], 8, slow),
-            ("echoed after", vec![&with(&[&playing, &echo])], 8, at[0]),
-            ("echoed before", vec![&with(&[&echo, &playing])], 8, at[0]),
+            ("retimed after", vec![with(&[&playing, &warp])], 8, at[0]),
+            ("retimed before", vec![with(&[&warp, &playing])], 8, slow),
+            ("echoed after", vec![with(&[&playing, &echo])], 8, at[0]),
+            ("echoed before", vec![with(&[&echo, &playing])], 8, at[0]),
         ];
         for (name, layers, frame, want) in cases {
+            let layers: Vec<_> = layers.iter().collect();
             let got = cells(&s.draw(&layers, frame), 1);
             if !same(got, want) {
                 wrong.push((kind, name, got, want));
@@ -289,7 +285,14 @@ fn a_gap_in_a_sequence_is_blank_film() {
         let first = Clip::new(source.clone(), at(8), at(12), at(0), at(4));
         let last = Clip::new(source, at(8), at(12), at(8), at(4));
         let clips = vec![first, last];
-        let mut layer = matrix_layer("Cut", LayerKind::Sequence { clips }, 480, 360);
+        let mut layer = matrix_layer(
+            "Cut",
+            LayerKind::Sequence {
+                clips: clips.into(),
+            },
+            480,
+            360,
+        );
         layer.effects = vec![strip(&[], &[])];
         for frame in [1, 9] {
             let [a, gap, b] = cells(&s.draw(&[&layer], frame), 1);
