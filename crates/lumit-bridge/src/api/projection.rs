@@ -47,10 +47,9 @@ impl LayerReference {
                 }
             )
         });
-        let footage = find(picture).and_then(|l| match l.kind {
-            LayerKind::Footage { item } => doc.item(item),
-            _ => None,
-        });
+        let footage = find(picture)
+            .and_then(lumit_core::model::Layer::single_footage)
+            .and_then(|item| doc.item(item));
         let (Some(ProjectItem::Footage(footage)), false) = (footage, solved) else {
             return false;
         };

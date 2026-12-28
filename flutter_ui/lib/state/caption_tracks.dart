@@ -148,7 +148,44 @@ class CaptionTrack {
 
   /// Where caption [i] is by its place in the layer's own list.
   int? placeOf(int index) => _places[index];
+
+  int? follow(CaptionTrack before, int index) {
+    if (identical(this, before)) return index;
+    final old = before.captions.cues, now = captions.cues;
+    final was = old.elementAtOrNull(index);
+    if (was == null) return null;
+    int? only(bool Function(BridgeCue) same) {
+      final at = now.indexWhere(same);
+      return at < 0 || now.indexWhere(same, at + 1) >= 0 ? null : at;
+    }
+
+    if (was.clip != null) return only((c) => c.clip == was.clip);
+    final words = wordsOf(was);
+    bool said(BridgeCue c) => wordsOf(c) == words;
+    bool starts(BridgeCue c) => c.start == was.start;
+    bool stays(int at) =>
+        at < 0 || at >= now.length || wordsOf(old[at]) == wordsOf(now[at]);
+    if (now.length == old.length &&
+        stays(index) &&
+        (starts(now[index]) || stays(index - 1) && stays(index + 1))) {
+      return index;
+    }
+    return only((c) => starts(c) && said(c)) ??
+        (old.where(said).length == 1 ? only(said) : null) ??
+        only(starts);
+  }
+
+  int? unchanged(CaptionTrack before, int index) {
+    final at = follow(before, index);
+    return at != null &&
+            wordsOf(captions.cues[at]) ==
+                wordsOf(before.captions.cues[index])
+        ? at
+        : null;
+  }
 }
+
+String wordsOf(BridgeCue cue) => cue.original ?? cue.text;
 
 /// Every caption layer in the fronted comp, read when its layer changes and
 /// kept for the Timeline and the Viewer to draw from, so neither asks the
@@ -168,6 +205,7 @@ class CaptionTracks extends ChangeNotifier {
   final LumitUiState _ui;
   late final StreamSubscription<ScopedChange> _changes;
   final Map<String, CaptionTrack> _tracks = {};
+  (String, CaptionTrack)? _left;
 
   final _placements = <String, Object>{};
   final _owners = <String, Set<String>>{};
@@ -211,7 +249,18 @@ class CaptionTracks extends ChangeNotifier {
     if (captions == null) {
       return _tracks.remove(id) != null;
     }
-    _tracks[id] = CaptionTrack.of(captions, _ui.model.heldFps, revision);
+    final before = _tracks[id] ?? (_left?.$1 == id ? _left!.$2 : null);
+    final now = CaptionTrack.of(captions, _ui.model.heldFps, revision);
+    _tracks[id] = now;
+    if (_left?.$1 == id) _left = (id, now);
+    final picked = _ui.captionSelection;
+    if (picked.layer == layer.internallayerId) {
+      picked.choose(picked.layer, {
+        if (before != null)
+          for (final cue in picked.cues)
+            if (now.follow(before, cue) case final at?) at,
+      });
+    }
     return true;
   }
 
@@ -221,6 +270,8 @@ class CaptionTracks extends ChangeNotifier {
     if (comp != _comp) {
       _comp = comp;
       moved = _tracks.isNotEmpty;
+      final picked = _ui.captionSelection.layer.toString();
+      if (_tracks[picked] case final track?) _left = (picked, track);
       _tracks.clear();
       _placements.clear();
       _owners.clear();

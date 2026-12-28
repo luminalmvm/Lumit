@@ -2,7 +2,7 @@ pub mod bring;
 mod by_name;
 mod dirs;
 pub mod fixtures;
-mod journal_queue;
+pub mod journal_queue;
 pub mod library_home;
 mod manifest;
 pub mod moved;

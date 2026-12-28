@@ -97,10 +97,9 @@ impl GraphLower<'_> {
                     (nested.width as f32, nested.height as f32),
                 )
             }
-            _ if let Some(lp) = self.pixels_by_layer.get(&id) => decoded::picture(
-                lp,
-                crate::colour::footage_colour_space(self.doc, &layer.kind),
-            ),
+            _ if let Some(lp) = self.pixels_by_layer.get(&id) => {
+                decoded::picture(lp, crate::colour::item_colour_space(self.doc, item))
+            }
             LayerKind::Footage { .. } if scope.timed => return None,
             _ => {
                 let (rgba, tex_w, tex_h, natural, format) = (self.pixels_for)(&layer)?;
@@ -110,7 +109,7 @@ impl GraphLower<'_> {
                         tex_w,
                         tex_h,
                         format,
-                        colour_space: crate::colour::footage_colour_space(self.doc, &layer.kind),
+                        colour_space: crate::colour::item_colour_space(self.doc, item),
                     },
                     natural,
                 )

@@ -918,3 +918,29 @@ fn opening_my_copy_restores_the_correction_from_before_a_remote_deletion() {
     assert_eq!(mine.transcripts[&item].words, [word("herd")]);
     kept::forget_before_return(copy);
 }
+
+#[test]
+fn every_refusal_before_the_person_looks_keeps_its_own_copy() {
+    let seed = DocumentStore::new(Document::new());
+    let item = solid(&seed, "before");
+    let doc = Document::clone(&seed.snapshot());
+    let copy = doc.id;
+    let names = ["first", "second", "third"];
+    for name in names {
+        let store = DocumentStore::new(doc.clone());
+        store.share(true, Arc::new(|_| {}));
+        rename(&store, item, name);
+        let gone = Op::RemoveItem { id: item };
+        let tag = RemoteTag { peer: 2, id: 1 };
+        store.commit_remote(&gone, None, tag).unwrap();
+        kept::keep_lost(store.cast_adrift());
+    }
+    let mut kept: Vec<_> = kept::before_returns(copy)
+        .iter()
+        .map(|copy| lumit_project::open(&copy.path).unwrap().0)
+        .map(|doc| doc.item(item).unwrap().name().to_owned())
+        .collect();
+    kept.sort();
+    assert_eq!(kept, names);
+    kept::forget_before_return(copy);
+}

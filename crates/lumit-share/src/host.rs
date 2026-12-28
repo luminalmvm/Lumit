@@ -9,23 +9,24 @@ use crate::invite::{locked_key, Lock};
 use crate::kept::{HostLog, Pair};
 use crate::link::Link;
 use crate::local::{place, sane};
-use crate::reach::{self, Closed};
 use crate::wire::{self, decode, encode, Message, Names, Out, Packet, Receiver, Sender};
 use crate::{
-    dialled, invite::Invite, local_address, room, Event, Events, Person, Presence, Reach, Refusal,
-    Relayed, ShareError, MAX_PEOPLE,
+    invite::Invite, local_address, Event, Events, Person, Presence, Reach, Refusal, Relayed,
+    ShareError, MAX_PEOPLE,
 };
 use lumit_core::store::{Moved, RemoteTag};
 use lumit_core::{model::Document, store::DocumentStore};
 use parking_lot::Mutex;
 use std::net::{IpAddr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver as Done};
+use std::sync::mpsc::Receiver as Done;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use uuid::Uuid;
 use web_time::{Duration, Instant};
+
+mod reaching;
 
 /// Both ends have to run this, edits being the wire format.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -55,6 +56,12 @@ const BEAT: Duration = Duration::from_millis(50);
 
 const HEARD: usize = 4 * MAX_PEOPLE;
 
+struct Heard {
+    token: u64,
+    id: u64,
+    refused: Vec<u64>,
+}
+
 struct Seats {
     /// The invite's secret. Replaced when a guest is removed, so it is read
     /// under the lock a caller is seated under.
@@ -64,9 +71,9 @@ struct Seats {
     lock: Option<Lock>,
     people: Vec<Person>,
     links: Vec<Link>,
-    /// The last edit taken from each guest, by the token it says hello with,
-    /// to tell one that comes back. The newest [`HEARD`] guests, oldest first.
-    heard: Vec<(u64, u64)>,
+    /// The last edit heard from each guest and those refused, by the token it
+    /// says hello with. The newest [`HEARD`] guests, oldest first.
+    heard: Vec<Heard>,
     next: u32,
     changed: bool,
 }
@@ -130,7 +137,7 @@ const CLOSING: Duration = Duration::from_millis(1500);
 /// document it has opened again does not hold. Its guests were working on a
 /// document with them in. Each is landed, so one the document already has
 /// changes nothing. Answers how many changed something.
-fn restore(store: &DocumentStore, lost: &[Pair]) -> usize {
+fn restore(store: &DocumentStore, lost: Vec<Pair>, root: Option<&Path>) -> usize {
     if lost.is_empty() {
         return 0;
     }
@@ -138,11 +145,15 @@ fn restore(store: &DocumentStore, lost: &[Pair]) -> usize {
     // edit that is nobody's undo step.
     store.share(false, Arc::new(|_| {}));
     let tag = RemoteTag { peer: 0, id: 0 };
-    let changed = |(op, was): &&Pair| {
+    let changed = |(mut op, was): Pair| {
         let before = store.snapshot();
-        store.commit_remote(op, Some(was), tag).is_ok() && *before != *store.snapshot()
+        place(&mut op, &before, root);
+        store.commit_remote(&op, Some(&was), tag).is_ok() && *before != *store.snapshot()
     };
-    lost.iter().filter(changed).count()
+    lost.into_iter()
+        .map(changed)
+        .filter(|&changed| changed)
+        .count()
 }
 
 /// Listen at `address`. Every address, `0.0.0.0`, means IPv6 as well where
@@ -194,7 +205,7 @@ pub fn host(
         }
     };
     let (log, lost) = HostLog::open(store.snapshot().id, fresh).unzip();
-    let restored = restore(&store, &lost.unwrap_or_default());
+    let restored = restore(&store, lost.unwrap_or_default(), root.as_deref());
     let hub = Arc::new(Hub {
         store,
         port,
@@ -249,7 +260,7 @@ pub fn host(
             restored,
         }),
         Err(e) => {
-            hub.store.unshare();
+            crate::local::unshare(&hub.store);
             Err(e.into())
         }
     }
@@ -345,74 +356,6 @@ impl Host {
         self.hub.seats.lock().people.clone()
     }
 
-    /// Ask this network's router to send the port here, so people outside
-    /// the network can join without a VPN. Answers at once. What comes of it
-    /// is an [`Event::Reach`], and [`Self::reach`] from then on. The port is
-    /// closed again when sharing stops.
-    pub fn reach_out(&self) {
-        let mut reaching = self.reaching.lock();
-        if reaching.is_some() {
-            return;
-        }
-        *self.hub.reach.lock() = Reach::Asking;
-        let (done, gone) = sync_channel(1);
-        let hub = self.hub.clone();
-        let spawned = thread::Builder::new()
-            .name("lumit-share-reach".into())
-            .spawn(move || {
-                hub.reach();
-                let _ = done.try_send(());
-            });
-        match spawned {
-            Ok(_) => *reaching = Some(gone),
-            Err(_) => *self.hub.reach.lock() = Reach::Refused,
-        }
-    }
-
-    /// For a share that is not asking the router for anything: take back a
-    /// port an earlier run left open for good and never got to close.
-    /// Answers at once, and does nothing where no run left one.
-    pub fn reach_back(&self) {
-        let hub = self.hub.clone();
-        let _ = thread::Builder::new()
-            .name("lumit-share-reach".into())
-            .spawn(move || reach::take_back(&hub.stop));
-    }
-
-    #[must_use]
-    pub fn reach(&self) -> Reach {
-        self.hub.reach.lock().clone()
-    }
-
-    /// Keep a room at the relay at `relay`, a `host:port`, so a guest that
-    /// no address of this machine lets in can still join. Answers at once.
-    /// What comes of it is an [`Event::Relayed`], and [`Self::relayed`] from
-    /// then on. An invite made after this names the relay. The room goes
-    /// when sharing stops.
-    pub fn relay_through(&self, relay: &str) {
-        let relay = relay.trim().to_owned();
-        {
-            let mut asked = self.hub.relay.lock();
-            if relay.is_empty() || asked.is_some() {
-                return;
-            }
-            *asked = Some((relay.clone(), Relayed::Asking));
-        }
-        let hub = self.hub.clone();
-        let spawned = thread::Builder::new()
-            .name("lumit-share-relay".into())
-            .spawn(move || hub.relayed(&relay));
-        if spawned.is_err() {
-            *self.hub.relay.lock() = None;
-        }
-    }
-
-    #[must_use]
-    pub fn relayed(&self) -> Relayed {
-        let relay = self.hub.relay.lock();
-        relay.as_ref().map_or(Relayed::Off, |(_, relayed)| *relayed)
-    }
-
     pub fn carry_footage(&self, footage: Arc<dyn Footage>, limits: Arc<Limits>) {
         let mut bulk = self.hub.bulk.lock();
         if bulk.is_none() && !self.hub.stop.load(Ordering::Relaxed) {
@@ -501,7 +444,7 @@ impl Host {
         if let Some(bulk) = self.hub.bulk.lock().take() {
             bulk.stop();
         }
-        self.hub.store.unshare();
+        crate::local::unshare(&self.hub.store);
         {
             let mut seats = self.hub.seats.lock();
             for link in seats.links.drain(..) {
@@ -534,107 +477,6 @@ impl Drop for Host {
 }
 
 impl Hub {
-    fn reach(&self) {
-        let said = |reach: Reach| {
-            self.reach.lock().clone_from(&reach);
-            (self.events)(Event::Reach(reach));
-        };
-        let mapping = match reach::open(self.port, &self.stop) {
-            // Sharing ended while the router was being asked. Nothing was
-            // open before, and nothing is left open or said to be.
-            Ok((mapping, _)) if self.stop.load(Ordering::Relaxed) => return mapping.close(),
-            Ok((mapping, address)) => {
-                said(Reach::Open {
-                    address: address.to_string(),
-                });
-                mapping
-            }
-            Err(Closed::Refused) => return said(Reach::Refused),
-            Err(Closed::Behind) => return said(Reach::Behind),
-        };
-        let mut asked = Instant::now();
-        while !self.stop.load(Ordering::Relaxed) {
-            thread::sleep(BEAT);
-            if asked.elapsed() < reach::RENEW {
-                continue;
-            }
-            asked = Instant::now();
-            if !mapping.renew() {
-                said(Reach::Refused);
-            }
-        }
-        mapping.close();
-    }
-
-    /// The relay thread: keep a room at `relay` for as long as the project
-    /// is shared, and take each guest that comes to it. The room is named
-    /// after the invite's secret, so when that is replaced the room is too.
-    fn relayed(self: &Arc<Self>, relay: &str) {
-        let said = |relayed: Relayed| {
-            let mut now = self.relay.lock();
-            let changed = now.as_ref().is_some_and(|(_, was)| *was != relayed);
-            if let Some((_, was)) = now.as_mut() {
-                *was = relayed;
-            }
-            drop(now);
-            if changed {
-                (self.events)(Event::Relayed(relayed));
-            }
-        };
-        while !self.stop.load(Ordering::Relaxed) {
-            // The link's own secret, and never the key a password has gone
-            // into: the name is said in the clear.
-            let key = self.seats.lock().key;
-            let name = room(&key);
-            let current = || !self.stop.load(Ordering::Relaxed) && self.seats.lock().key == key;
-            // Lumit's own relay with no door to it open is as good as one
-            // that does not answer.
-            let at = dialled(relay);
-            match at
-                .as_deref()
-                .map(|at| (at, lumit_relay::Room::open(at, &name)))
-            {
-                Some((at, Ok(mut kept))) => {
-                    said(Relayed::Open);
-                    while current() {
-                        match kept.guest(BEAT) {
-                            Ok(Some(guest)) => self.take(at, &name, kept.token(), guest),
-                            Ok(None) => {}
-                            Err(_) => break,
-                        }
-                    }
-                }
-                _ => said(Relayed::Unreachable),
-            }
-            let asked = Instant::now();
-            while current() && asked.elapsed() < lumit_relay::PING {
-                thread::sleep(BEAT);
-            }
-        }
-    }
-
-    fn take(self: &Arc<Self>, relay: &str, name: &str, token: &str, guest: u64) {
-        let Some(id) = self.greet(None, None) else {
-            return;
-        };
-        let (hub, relay, name) = (self.clone(), relay.to_owned(), name.to_owned());
-        let token = token.to_owned();
-        let spawned = thread::Builder::new()
-            .name("lumit-share-guest".into())
-            .spawn(
-                move || match lumit_relay::take(relay.as_str(), &name, &token, guest) {
-                    Ok(socket) => {
-                        hub.arrived(id, &socket);
-                        let _ = hub.seat(socket, id);
-                    }
-                    Err(_) => hub.greeted(id),
-                },
-            );
-        if spawned.is_err() {
-            self.greeted(id);
-        }
-    }
-
     /// Give a caller a place among those saying hello. `None` when there is
     /// no room: too many are at it already, or too many from its address.
     fn greet(&self, from: Option<IpAddr>, socket: Option<TcpStream>) -> Option<u64> {
@@ -905,11 +747,11 @@ impl Hub {
             });
             seats.links.push(Link::new(id, token, seat_out, socket));
             seats.changed = true;
-            let heard = seats.heard.iter().find(|(t, _)| *t == token);
-            let heard = heard.map_or(0, |(_, id)| *id);
+            let heard = seats.heard.iter().find(|h| h.token == token);
+            let heard = heard.map_or((0, Vec::new()), |h| (h.id, h.refused.clone()));
             Ok(Some((id, heard, document, seats.people.clone())))
         })?;
-        let Some((id, heard, document, people)) = seated else {
+        let Some((id, (heard, refused), document, people)) = seated else {
             self.refuse(&mut sender, Refusal::Full);
             return Ok(());
         };
@@ -921,6 +763,7 @@ impl Hub {
             &Message::Welcome {
                 you: id,
                 heard,
+                refused,
                 document: Box::new(Document::clone(&document)),
                 people,
             },
@@ -962,13 +805,24 @@ impl Hub {
             return false;
         }
         if token != 0 {
-            seats.heard.retain(|(t, _)| *t != token);
-            seats.heard.push((token, id));
+            let known = seats.heard.iter().position(|h| h.token == token);
+            let refused = known.map_or(Vec::new(), |at| seats.heard.remove(at).refused);
+            seats.heard.push(Heard { token, id, refused });
             if seats.heard.len() > HEARD {
                 seats.heard.remove(0);
             }
         }
         true
+    }
+
+    fn refused(&self, token: u64, id: u64) {
+        let mut seats = self.seats.lock();
+        if let Some(heard) = seats.heard.iter_mut().find(|h| h.token == token) {
+            if heard.refused.len() == wire::OUTBOX {
+                heard.refused.remove(0);
+            }
+            heard.refused.push(id);
+        }
     }
 
     fn listen(&self, (peer, token): (u32, u64), receiver: &mut Receiver, out: &wire::Queue) {
@@ -1006,6 +860,7 @@ impl Hub {
                     if sane && self.store.commit_remote(&op, Some(&was), tag).is_ok() {
                         continue;
                     }
+                    self.refused(token, id);
                     let Ok(bytes) = encode(&Message::Rejected { id }, &self.names) else {
                         break;
                     };

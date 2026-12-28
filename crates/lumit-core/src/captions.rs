@@ -162,7 +162,7 @@ pub(crate) fn apply(
 /// Every cue has words and starts before it ends, its words in order and its
 /// line breaks inside it, and the cues of one footage item run in order
 /// without overlapping.
-fn check(captions: &Captions) -> Result<(), OpError> {
+pub(crate) fn check(captions: &Captions) -> Result<(), OpError> {
     for cue in &captions.cues {
         let words_in_order = cue.words.windows(2).all(|w| w[0].start <= w[1].start)
             && cue.words.iter().all(|w| w.start <= w.end);

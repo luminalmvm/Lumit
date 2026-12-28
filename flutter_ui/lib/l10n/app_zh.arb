@@ -3736,7 +3736,7 @@
   "shareReplacedSaid": "主机更换了邀请。粘贴新邀请之前，编辑会暂存在本机。",
   "shareResolveRefused": "{count, plural, =1{其中 1 项更改已不再适用，已被丢弃} other{其中 {count} 项更改已不再适用，已被丢弃}}",
   "shareRestored": "{count, plural, =1{上次保存后所做的 1 项更改已恢复} other{上次保存后所做的 {count} 项更改已恢复}}",
-  "shareReturnForgetTitle": "{count, plural, =1{删除你的副本？} other{删除你的两个副本？}}",
+  "shareReturnForgetTitle": "{count, plural, =1{删除你的副本？} =2{删除你的两个副本？} other{删除你的所有副本？}}",
   "shareReview": "查看…",
   "shareSending": "正在发送 {name}，{percent}%",
   "shareShowConfirm": "显示链接",
