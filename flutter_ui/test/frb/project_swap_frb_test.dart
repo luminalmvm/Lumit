@@ -55,10 +55,14 @@ void main() {
       final making = state.newProject();
       expect(state.opening.value, isTrue);
       await state.openProject('${dir.path}/other.lum');
+      final asked = state.openWhenFree('${dir.path}/other.lum');
       await making;
+      expect(state.opening.value, isFalse);
+      expect(state.project!.path(), isNull);
+      expect(state.comps(), hasLength(1));
+      await asked;
     });
-    expect(state.opening.value, isFalse);
-    expect(state.project!.path(), isNull);
-    expect(state.comps(), hasLength(1));
+    expect(state.project!.path(), '${dir.path}/other.lum');
+    state.project!.close();
   });
 }

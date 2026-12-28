@@ -156,3 +156,25 @@ fn walk(dir: &std::path::Path) -> Option<std::path::PathBuf> {
         }
     })
 }
+
+#[test]
+fn closing_a_project_keeps_the_cut_outs_of_the_one_that_replaced_it() {
+    use lumit_render::roto::{propagated, publish, run_from_planes};
+    let _store = track_store_test();
+    let (old, _) = project_with_layer();
+    let (new, layer) = project_with_layer();
+    layer
+        .add_effect(lumit_core::roto::ROTO_BRUSH.to_owned())
+        .expect("a brush");
+    let stack = layer.get_effects().expect("stack");
+    let brush = stack.last().expect("the brush").id();
+    let matte = run_from_planes(4, 4, 25.0, 1, &[(0, [1; 32], vec![255; 16])]);
+    publish(brush, matte.expect("a run"));
+
+    old.close().expect("closed");
+    assert!(propagated(brush).is_some());
+    old.close().expect("closed again, as File > Open does");
+    assert!(propagated(brush).is_some());
+    new.close().expect("closed");
+    assert!(propagated(brush).is_none());
+}

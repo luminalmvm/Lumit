@@ -165,6 +165,52 @@ impl BucketGrid {
     }
 }
 
+pub(crate) fn best_response(
+    resp: &[f32],
+    grid: &BucketGrid,
+    margin: usize,
+    masks: &[ExclusionMask],
+) -> f32 {
+    let mut xs = margin..grid.w.saturating_sub(margin);
+    let mut ys = margin..grid.h.saturating_sub(margin);
+    for mask in masks {
+        let (contours, inverted) = mask.outlines();
+        if !inverted {
+            continue;
+        }
+        let mut left = grid.w;
+        let mut top = grid.h;
+        let mut right = 0;
+        let mut bottom = 0;
+        for &[x, y] in contours.iter().flatten() {
+            left = left.min(x as usize);
+            top = top.min(y as usize);
+            right = right.max(x.ceil() as usize);
+            bottom = bottom.max(y.ceil() as usize);
+        }
+        xs = xs.start.max(left)..xs.end.min(right);
+        ys = ys.start.max(top)..ys.end.min(bottom);
+    }
+    if xs.is_empty() || ys.is_empty() {
+        return 0.0;
+    }
+    let mut best = 0.0_f32;
+    for y in ys {
+        let offset = y * grid.w;
+        let row = &resp[offset + xs.start..offset + xs.end];
+        if masks.is_empty() {
+            best = row.iter().copied().fold(best, f32::max);
+        } else {
+            for (i, &value) in row.iter().enumerate() {
+                if value > best && !excluded(masks, (xs.start + i) as f64, y as f64) {
+                    best = value;
+                }
+            }
+        }
+    }
+    best
+}
+
 /// Detect up to `want` new features in each named bucket.
 ///
 /// Deterministic ordering, exactly as docs/impl/tracking.md §2 pins it: buckets
@@ -230,4 +276,33 @@ pub(crate) fn detect(
         }
     }
     out
+}
+
+#[test]
+fn a_bright_corner_outside_the_search_box_does_not_hide_a_faint_one_inside(
+) -> Result<(), crate::TrackError> {
+    use crate::{FramePlane, TrackSettings, Tracker};
+
+    let area = vec![[12.0, 12.0], [40.0, 12.0], [40.0, 52.0], [12.0, 52.0]];
+    let track = |image: &[f32]| {
+        let mut tracker = Tracker::new(TrackSettings::default())
+            .with_masks(vec![ExclusionMask::from_points(area.clone(), true)]);
+        tracker.push(0, FramePlane::new(image, 96, 64)?, None)?;
+        Ok::<_, crate::TrackError>(tracker.finish())
+    };
+    let mut image = vec![0.0; 96 * 64];
+    for y in 24..40 {
+        image[y * 96 + 62..y * 96 + 78].fill(1.0);
+    }
+    assert!(track(&image)?.tracks().is_empty());
+    for y in 24..40 {
+        image[y * 96 + 18..y * 96 + 34].fill(0.02);
+    }
+    let both = track(&image)?;
+    assert!(!both.tracks().is_empty());
+    for y in 24..40 {
+        image[y * 96 + 62..y * 96 + 78].fill(0.0);
+    }
+    assert_eq!(both, track(&image)?);
+    Ok(())
 }

@@ -476,6 +476,23 @@ void main() {
           reason: 'the flag moved as far as the pointer did');
     });
 
+    testWidgets('a playhead on the work area edge is what the clock row grabs',
+        (tester) async {
+      final p = withComp();
+      p.comp.addSolidLayer();
+      await mount(tester, p);
+
+      final edge = tester.getRect(find.byKey(const ValueKey('tl-work-start')));
+      final ruler = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
+      final gesture = await dragging(tester,
+          Offset(edge.center.dx, ruler.top + 6), perFrameOf(tester, p) * 100);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(p.uiState.playheadFrame.value, closeTo(100, 2));
+      expect(p.comp.getWorkArea(), isNull);
+    });
+
     testWidgets('a work-area edge follows the pointer when it is scaled',
         (tester) async {
       final p = withComp();

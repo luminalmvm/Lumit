@@ -660,5 +660,6 @@ fn the_colour_space_reaches_the_containers_colr_box() {
 }
 
 mod default_tags;
+mod device_loss;
 mod overrides;
 mod viewer_projection;
