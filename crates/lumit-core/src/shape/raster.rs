@@ -713,6 +713,10 @@ impl Ramp {
         self.shape == RampShape::Along
     }
 
+    fn level(&self) -> bool {
+        self.shape == RampShape::Linear && self.axis.0 == 0.0
+    }
+
     /// The colour at a pixel centre, `[r, g, b]` encoded and the alpha 0..1.
     pub(super) fn at(&self, x: f64, y: f64) -> ([f32; 3], f32) {
         self.at_place(self.place(x, y))
@@ -805,26 +809,33 @@ pub(super) fn painter<'a, I: Ink<N> + 'a, const N: usize>(
         }
     };
     move |dst: &mut [u8], y: usize, x: usize, row: &[u8]| {
+        let level = plain
+            .filter(|r| row.len() >= AT_ONCE && r.level())
+            .map(|r| {
+                let place = r.place(x as f64 + 0.5, y as f64 + 0.5);
+                I::solid(&r.lut)[step(place)]
+            });
+        let same = level.or((ramp.is_none() && alpha >= 1.0).then_some(whole));
         let parts = dst.chunks_mut(AT_ONCE * N).zip(row.chunks(AT_ONCE));
         for (i, (dst, row)) in parts.enumerate() {
             let x = x + i * AT_ONCE;
             let covered = row
                 .first_chunk::<AT_ONCE>()
                 .map(|r| u128::from_ne_bytes(*r));
-            match (covered, plain) {
-                (Some(0), _) => {}
-                (Some(u128::MAX), Some(ramp)) => {
+            match (covered, same, plain) {
+                (Some(0), ..) => {}
+                (Some(u128::MAX), Some(same), _) => {
+                    for px in dst.chunks_exact_mut(N) {
+                        px.copy_from_slice(&same);
+                    }
+                }
+                (Some(u128::MAX), None, Some(ramp)) => {
                     let solid = I::solid(&ramp.lut);
                     let y = y as f64 + 0.5;
                     let steps: [usize; AT_ONCE] =
                         std::array::from_fn(|i| step(ramp.place((x + i) as f64 + 0.5, y)));
                     for (px, step) in dst.chunks_exact_mut(N).zip(steps) {
                         px.copy_from_slice(&solid[step]);
-                    }
-                }
-                (Some(u128::MAX), None) if ramp.is_none() && alpha >= 1.0 => {
-                    for px in dst.chunks_exact_mut(N) {
-                        px.copy_from_slice(&whole);
                     }
                 }
                 _ => some(dst, y, x, row),
