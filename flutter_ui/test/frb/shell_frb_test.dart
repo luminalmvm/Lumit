@@ -1239,7 +1239,7 @@ void main() {
 
       expect(find.text('An addon this project needs is not installed'),
           findsOneWidget,
-          reason: 'the footer says what is wrong, in the reader\'s language');
+          reason: 'the window says what is wrong, in the reader\'s language');
       expect(find.byKey(const ValueKey('export-open-addons')), findsOneWidget,
           reason: 'and the page that mends it is one press away');
       expect(exportQueueList().where((i) => i.path == target), isEmpty,

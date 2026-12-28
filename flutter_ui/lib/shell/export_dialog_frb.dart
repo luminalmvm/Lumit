@@ -1135,12 +1135,16 @@ class _ExportDialogState extends State<ExportSettingsBody> {
             ),
           ),
         ),
+        if (_refusal.isNotEmpty)
+          Padding(
+            padding: exportBodyPadding,
+            child: Text(_refusal,
+                key: const ValueKey('export-refused'), style: dialogMono(t)),
+          ),
         dialogFooter(
           t,
-          summary: _waiting ??
-              _refused ??
-              (_check.isNotEmpty ? _check : _remoteSummary ?? _summary),
-          leading: _waiting == null && _refused == null && _check.isEmpty
+          summary: _waiting ?? _remoteSummary ?? _summary,
+          leading: _waiting == null && _refusal.isEmpty
               ? _lacksLine(t)
               : null,
           keyPrefix: 'export',
@@ -1209,8 +1213,10 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     );
   }
 
-  /// A spec the format will actually carry. A refusal stands in the footer
-  /// where the summary was, so the reason is read before the button is missed.
+  String get _refusal => _waiting != null ? '' : _refused ?? _check;
+
+  /// A spec the format will actually carry. A refusal stands above the footer,
+  /// so the reason is read before the button is missed.
   /// Somewhere to write is not asked for here: with none chosen yet, pressing
   /// the button asks.
   bool get _canQueue => _check.isEmpty && _waiting == null;
