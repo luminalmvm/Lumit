@@ -173,7 +173,7 @@ pub(super) fn seen_part(
     let world = box_of(world_placement(comp, layer, t_comp, context.clone()));
     let still = seen.still(world, three_d, size);
     let (mut shown, mut part) = seen.view(world, three_d, size);
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     for off in shutter(comp, layer) {
         let t = t_comp + off * dt;
         let at = Arc::new(ExpressionContext {

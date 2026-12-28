@@ -107,7 +107,7 @@ impl Clock {
     #[must_use]
     pub fn of(comp: &Composition) -> Self {
         Self {
-            dt: 1.0 / comp.frame_rate.fps().max(1.0),
+            dt: comp.frame_seconds(),
             start: Rational::ZERO,
             end: Some(comp.duration.0.to_f64()),
         }
