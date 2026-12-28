@@ -87,8 +87,8 @@ use luma::analysis_scale;
 mod solve;
 #[cfg(test)]
 use solve::analyse;
-pub(crate) use solve::read;
 use solve::{bake, is_bake_points, pack_bake};
+pub(crate) use solve::{read, refiled};
 mod regions;
 
 mod analysis_settings;
@@ -538,7 +538,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<Job> {
             let bakes = layer.effects.iter().filter(is_bake_points);
             out.extend(bakes.map(|fx| Job {
                 media: fx.id,
-                key: Some(AnalysisKey::bake(fx.id)),
+                key: Some(AnalysisKey::bake_on_disk(doc.id, fx.id)),
                 settings: AnalysisSettings::default(),
                 kind: JobKind::Bake,
                 masks: MaskTrack::default(),
@@ -651,7 +651,7 @@ pub fn request_bake(doc: Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -
             Ok(baked) => {
                 // Written before the table is filled, as a solve is.
                 if let (Some(dir), Some(bytes)) = (cache_dir(), pack_bake(&baked)) {
-                    let (key, span) = (AnalysisKey::bake(effect), baked.span as usize);
+                    let (key, span) = (AnalysisKey::bake(doc.id, effect), baked.span as usize);
                     write_sidecar(&dir, key, baked.fps, span, &Answer::Bake(bytes));
                 }
                 if solve::if_open(cancel, || bake_points::publish(effect, baked)) {

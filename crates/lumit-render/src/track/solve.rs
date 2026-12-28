@@ -260,6 +260,18 @@ fn unpack_bake(bytes: &[u8]) -> Option<bake_points::Baked> {
     bake_points::Baked::restored(&bincode::deserialize(&body).ok()?)
 }
 
+pub(crate) fn refiled(job: &Job, bytes: &[u8]) -> Option<Vec<u8>> {
+    let key = job.key?;
+    if job.kind != JobKind::Bake {
+        return decode(bytes, key).map(|_| bytes.to_vec());
+    }
+    let body = sidecar::unframe(bytes, MAGIC, FORMAT_VERSION)?;
+    let mut record: Record = bincode::deserialize(body).ok()?;
+    record.key = key.0;
+    let body = bincode::serialize(&record).ok()?;
+    matches!(record.answer, Answer::Bake(_)).then(|| sidecar::frame(MAGIC, FORMAT_VERSION, &body))
+}
+
 pub(super) fn is_bake_points(fx: &&EffectInstance) -> bool {
     fx.effect.match_name == bake_points::MATCH_NAME
 }
