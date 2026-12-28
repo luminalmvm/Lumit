@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/palettes.dart';
+import '../state/comp_time.dart';
 import '../state/property_changes.dart';
 import '../state/ui_state.dart' show LumitUiState;
 import '../widgets/colour_picker.dart' show PickedColour;
@@ -221,6 +222,46 @@ bool _give(LumitUiState ui, PickedColour light, ColourTargets targets) {
       first: (changes) =>
           edits.isNotEmpty &&
           commitChannelEdits(edits, changes: changes, sourceKeys: true));
+}
+
+BridgeOwnColour? _movingFill(LumitUiState ui, LayerReference layer) {
+  final own =
+      ui.model.byId(layer.internallayerId)?.info.transform.ownColour;
+  if (own == null) return null;
+  return [own.r, own.g, own.b].every((s) => s.baseCurve is BridgeScalar_Static)
+      ? null
+      : own;
+}
+
+PickedColour? movingFillAt(
+    LumitUiState ui, LayerReference layer, int frame) {
+  final own = _movingFill(ui, layer);
+  final comp = ui.selectedComp;
+  if (own == null || comp == null) return null;
+  final time = timeOfFrame(onClock(comp, layer), frame);
+  double at(BridgeScalar s) => sampledScalar(s.baseCurve, time, on: layer);
+  return PickedColour(at(own.r), at(own.g), at(own.b));
+}
+
+bool giveMovingFill(
+    LumitUiState ui, List<LayerReference> layers, PickedColour colour) {
+  final moving = [
+    for (final layer in layers)
+      if (_movingFill(ui, layer) != null) layer
+  ];
+  if (moving.isEmpty) return false;
+  return _give(ui, colour,
+      ColourTargets([
+        for (final channel in currentGraphChannels(ui, [
+          for (final layer in moving)
+            '${transformPath(layer.internallayerId.toString())}/${BridgeTransformProp.ownColourR.name}'
+        ]))
+          if (colourPartOf(channel) != null) channel
+      ], [
+        for (final layer in layers)
+          if (!moving.contains(layer))
+            ColourSpot(layer, null, layer.internallayerId, 'fill')
+      ]));
 }
 
 BridgeColourLink? selectedColourLink(LumitUiState ui) {

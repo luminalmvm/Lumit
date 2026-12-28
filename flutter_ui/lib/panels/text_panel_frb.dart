@@ -21,6 +21,7 @@ import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'control_rows.dart' show ControlMark, layerControlRow;
+import 'palette_use.dart' show giveMovingFill, movingFillAt;
 import 'param_row_menu.dart';
 import 'clip_artwork_binding.dart';
 import 'text_target.dart';
@@ -248,14 +249,30 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                             ui, target, restyle((s) => s.copyWith(fillOn: on))),
                       ),
                       const SizedBox(width: 8),
-                      _swatch(
-                        named: named(BridgeRowKind.textFill, l10n.toolFill),
-                        keyName: 'text-fill',
-                        colour: document.fill,
-                        // White, as a new Text layer is set.
-                        resetTo: const PickedColour(1, 1, 1),
-                        onPicked: (c) =>
-                            commitText(ui, target, (d) => d.copyWith(fill: c.over(d.fill))),
+                      ValueListenableBuilder(
+                        valueListenable: ui.playheadFrame,
+                        builder: (context, frame, _) {
+                          final moving = target.artwork == null &&
+                                  target.layers.isNotEmpty
+                              ? movingFillAt(ui, target.layers.first, frame)
+                              : null;
+                          return _swatch(
+                            named: named(BridgeRowKind.textFill, l10n.toolFill),
+                            keyName: 'text-fill',
+                            colour:
+                                moving?.over(document.fill) ?? document.fill,
+                            // White, as a new Text layer is set.
+                            resetTo: const PickedColour(1, 1, 1),
+                            onPicked: (c) {
+                              if (target.artwork == null &&
+                                  giveMovingFill(ui, target.layers, c)) {
+                                return;
+                              }
+                              commitText(ui, target,
+                                  (d) => d.copyWith(fill: c.over(d.fill)));
+                            },
+                          );
+                        },
                       ),
                     ],
                   ),
