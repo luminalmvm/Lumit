@@ -2344,6 +2344,24 @@ fn shake_even_spacing_leaves_no_bunch_where_the_shake_turns() {
 }
 
 #[test]
+fn a_shake_saved_before_even_spacing_keeps_its_blur() {
+    let even = |e: &EffectInstance| match e.param("mb_even") {
+        Some(EffectValue::Float(v)) => v.value_at(0.0),
+        other => panic!("{other:?}"),
+    };
+    let fresh = shake_with_mb(0.5);
+    assert_eq!(even(&fresh), 100.0);
+    let mut saved = fresh.clone();
+    saved.params.retain(|p| p.id != "mb_even");
+    let before = shake_packed(&saved, 0.4, 1000.0);
+    assert_ne!(before, shake_packed(&fresh, 0.4, 1000.0));
+    let mut opened = [saved];
+    crate::fx::builtins::backfill_builtin_params(&mut opened);
+    assert_eq!(even(&opened[0]), 0.0);
+    assert_eq!(before, shake_packed(&opened[0], 0.4, 1000.0));
+}
+
+#[test]
 fn shake_migrates_old_zoom_pump_and_auto_scale_params() {
     let mut old = instantiate("shake").unwrap();
     old.params.retain(|p| {

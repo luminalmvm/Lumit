@@ -62,7 +62,7 @@ Wobbles the layer as though the camera were handheld.
 | **Motion blur** | Checkbox | On or off | Off | - |
 | **Shutter** | Slider | 0 to 1; up to 4 | 0.5 | - |
 | **Samples** | Slider | 2 to 64 | 9 | - |
-| **Even spacing** | Slider | 0 to 100 | 0 | Per cent |
+| **Even spacing** | Slider | 0 to 100 | 100 | Per cent |
 | **Scale** | Slider | 100 to 200; down to 1 and up to 1000 | 100 | Per cent |
 | **Edges** | Dropdown | None · Edge repeat · Mirror repeat | Mirror repeat | - |
 | **Y edges** | Dropdown | Same · None · Edge repeat · Mirror repeat | Same | - |
@@ -161,8 +161,8 @@ The **Motion blur** group adds the shake's own smear:
   channels are shaken apart, each channel takes at most 21.
 - **Even spacing**: how far the samples are spread by distance rather than by time. At 0
   they bunch up where the shake slows down or turns, which leaves a sharp copy of the
-  picture in the smear. At 100 the smear is even all the way along. It has no effect while
-  **Style** is Jumpy.
+  picture in the smear. At 100 the smear is even all the way along. A shake saved before this
+  row existed opens at 0, so it looks the same. It has no effect while **Style** is Jumpy.
 
 ## Presets
 
