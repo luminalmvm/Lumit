@@ -109,6 +109,35 @@ fn splitting_gives_each_stream_a_row_and_merging_folds_them_back() {
 }
 
 #[test]
+fn a_grouped_recording_keeps_its_sound_in_its_group() {
+    let (mut doc, id, take) = recording();
+    let comp = doc.comp_mut(id).unwrap();
+    let mut below = comp.layers[0].clone();
+    below.id = Uuid::now_v7();
+    below.kind = LayerKind::Null;
+    let last = below.id;
+    comp.layers.push(below);
+    comp.groups.push(crate::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Take".into(),
+        label: 0,
+        position: None,
+        pass_through: true,
+        retime: None,
+        members: vec![take],
+        effects: Vec::new(),
+    });
+    assert!(change(&mut doc, id, 0, &TAKE, Change::Split).unwrap());
+    let comp = doc.comp(id).unwrap();
+    let stack: Vec<_> = comp.layers.iter().map(|layer| layer.id).collect();
+    assert_eq!(comp.groups[0].members, stack[..3]);
+    assert_eq!((stack.len(), stack[0], stack[3]), (4, take, last));
+    for (place, layer) in comp.layers[..3].iter().enumerate() {
+        assert_eq!(clip(layer).audio_streams.places(), [place as u32]);
+    }
+}
+
+#[test]
 fn a_detached_picture_is_split_through_its_sound() {
     let streams = TAKE;
     let (mut doc, id, picture) = recording();

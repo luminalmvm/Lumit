@@ -1177,7 +1177,7 @@ class FoldRow extends StatelessWidget {
                           solid: _solid(context),
                           onChanged: onChanged,
                           comp: comp,
-                          frame: artwork?.playhead.value ?? playheadFrame,
+                          frame: rowPlayhead(context).value,
                           onAdd: artwork == null ? null : (animators) =>
                               _editLayer((content) => addTextAnimator(content, adding: animators)),
                         ),

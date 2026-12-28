@@ -59,6 +59,26 @@ fn precompose_packs_the_chosen_layers_and_leaves_one_precomp_behind() -> Result<
 }
 
 #[test]
+fn precomposing_words_wider_than_the_comp_keeps_them_whole() -> Result<(), BridgeError> {
+    let project = LumitBridgeState::new_project(None)?;
+    let comp = project.new_composition("Scene".into(), None)?;
+    let words = comp.add_text_layer(None)?;
+    let mut text = words.get_text()?.ok_or(BridgeError::InvalidLayer)?;
+    text.text = "Past the edge ".repeat(20);
+    words.set_text(text)?;
+    let (doc, scene, row) = (words.document()?, comp.composition()?, words.item()?);
+    let (wide, _) = lumit_text::seed::seed_size(&doc, &scene, &row);
+    assert!(wide > comp.composition()?.width);
+
+    let packed = comp.precompose(vec![words.layer_id], String::new(), true, false, None)?;
+    let Some(ItemReference::Composition(inner)) = packed.get_source_item()? else {
+        return Err(BridgeError::InvalidComp);
+    };
+    assert_eq!(inner.composition()?.width, wide);
+    Ok(())
+}
+
+#[test]
 fn precompose_adjusting_the_duration_trims_the_new_comp_to_the_selection() -> Result<(), BridgeError>
 {
     use crate::api::effect::BridgeRational;

@@ -1,5 +1,5 @@
 use super::*;
-use lumit_core::model::EffectNamespace;
+use lumit_core::{model::EffectNamespace, planes::sources};
 
 pub(super) fn press(
     layer: LayerReference,
@@ -14,11 +14,9 @@ pub(super) fn press(
         return pressed;
     }
     let item = layer.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let fx = sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
+    let shown = sources::behind(&item, effect);
+    let shown = shown.as_deref();
 
     let span = layer
         .composition()
@@ -29,7 +27,7 @@ pub(super) fn press(
     }
 
     if fx.effect.match_name == lumit_core::roto::ROTO_BRUSH {
-        let source = crate::api::roto::layer_source(&layer);
+        let source = crate::api::roto::source_of(layer.project_id, shown);
         let range = crate::api::roto::analysis_range(&source, span);
         return crate::api::roto::press(source, fx, &param, range);
     }
@@ -50,13 +48,14 @@ pub(super) fn press(
             PIN => create_corner_pin(layer, effect),
             TRANSFORM_KEYS => create_transform_keys(layer, effect),
             ANALYSE => {
+                let item = shown.ok_or(BridgeError::NotFootage)?;
                 let job = match item.kind {
                     LayerKind::Footage { item: media } => {
                         let (path, fingerprint) = media_source(&layer, media)?;
-                        lumit_render::track::planar_job_for(&item, path, &fingerprint, true)
+                        lumit_render::track::planar_job_for(item, path, &fingerprint, true)
                     }
                     _ => {
-                        lumit_render::track::planar_job_for_precomp(&snapshot(&layer)?, &item, true)
+                        lumit_render::track::planar_job_for_precomp(&snapshot(&layer)?, item, true)
                     }
                 }
                 .ok_or(BridgeError::NotFootage)?;
@@ -76,14 +75,15 @@ pub(super) fn press(
                 Ok(())
             }
             ANALYSE => {
+                let item = shown.ok_or(BridgeError::NotFootage)?;
                 let job = match item.kind {
                     LayerKind::Footage { item: media } => {
                         let (path, fingerprint) = media_source(&layer, media)?;
-                        lumit_render::track::points_job_for(&item, fx, path, &fingerprint, true)
+                        lumit_render::track::points_job_for(item, fx, path, &fingerprint, true)
                     }
                     _ => lumit_render::track::points_job_for_precomp(
                         &snapshot(&layer)?,
-                        &item,
+                        item,
                         fx,
                         true,
                     ),
@@ -128,7 +128,7 @@ pub(super) fn press(
     }
 
     if lumit_core::planes::task_of(fx).is_some() {
-        let source = crate::api::roto::layer_source(&layer);
+        let source = crate::api::roto::source_of(layer.project_id, shown);
         let range = crate::api::roto::analysis_range(&source, span);
         return crate::api::planes::press(source, fx, &param, range);
     }
@@ -139,7 +139,8 @@ pub(super) fn press(
         return Err(BridgeError::InvalidParam);
     }
 
-    let media = lumit_core::track::tracked_source_id(&item).ok_or(BridgeError::NotFootage)?;
+    let item = shown.ok_or(BridgeError::NotFootage)?;
+    let media = lumit_core::track::tracked_source_id(item).ok_or(BridgeError::NotFootage)?;
     match param.as_str() {
         CANCEL => {
             lumit_render::track::cancel(media);
@@ -149,9 +150,9 @@ pub(super) fn press(
             let job = match item.kind {
                 LayerKind::Footage { .. } => {
                     let (path, fingerprint) = media_source(&layer, media)?;
-                    lumit_render::track::job_for(&item, path, &fingerprint, true)
+                    lumit_render::track::job_for(item, path, &fingerprint, true)
                 }
-                _ => lumit_render::track::job_for_precomp(&snapshot(&layer)?, &item, true),
+                _ => lumit_render::track::job_for_precomp(&snapshot(&layer)?, item, true),
             }
             .ok_or(BridgeError::NotFootage)?;
             match lumit_render::track::request(job.within(span)) {

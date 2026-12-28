@@ -31,6 +31,8 @@ use lumit_core::model::{Folder, FootageItem, MediaRef, ProjectItem};
 use lumit_core::ops::Op;
 use uuid::Uuid;
 
+#[cfg(feature = "media")]
+mod analyse_tests;
 mod animator_tests;
 mod beat_tests;
 mod caption_tests;

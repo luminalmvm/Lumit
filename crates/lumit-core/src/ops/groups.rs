@@ -163,7 +163,7 @@ pub(super) fn tail_batch(doc: &mut crate::model::Document, ops: &[Op]) -> Option
     Some(Op::Batch { ops: inverse })
 }
 
-pub(super) fn add_layer(
+pub(crate) fn add_layer(
     comp: &mut Composition,
     index: usize,
     layer: &Layer,

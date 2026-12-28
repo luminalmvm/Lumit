@@ -11,6 +11,7 @@ fn row(clip: Clip, audio_only: bool) -> edit::Row {
         clips: vec![clip].into(),
         fresh: None,
         at: 0,
+        under: None,
     }
 }
 
