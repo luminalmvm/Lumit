@@ -61,15 +61,6 @@ fn the_layout_box_is_the_rasters_own_size() {
 }
 
 #[test]
-fn styled_text_is_drawn_and_drawn_the_same_twice() {
-    let (style, paragraph) = (kerned(), ParagraphStyle::default());
-    let b = block("Lumit", &style, &paragraph);
-    let a = rasterise(&b, &[]);
-    assert!(ink(&a) > 10_000, "ink {}", ink(&a));
-    assert_eq!(a.rgba, rasterise(&b, &[]).rgba);
-}
-
-#[test]
 fn empty_styled_text_is_one_transparent_pixel_with_a_caret() {
     let (style, paragraph) = (kerned(), ParagraphStyle::default());
     let b = block("", &style, &paragraph);

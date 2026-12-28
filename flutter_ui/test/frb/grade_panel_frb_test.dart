@@ -99,7 +99,7 @@ void main() {
 
     comp.addSolidLayer();
     project.undo();
-    expect(comp.getLayers().length, 1,
+    expect(layer.getEffects(), isNotEmpty,
         reason: 'the layer after the drag is a step of its own');
   });
 

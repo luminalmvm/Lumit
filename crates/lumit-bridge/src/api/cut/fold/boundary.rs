@@ -1,5 +1,6 @@
 use super::*;
 use lumit_core::comp_graph::GraphNode;
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{Document, EffectInstance, EffectValue};
 
 pub(super) fn linked_carrier(
@@ -53,10 +54,9 @@ pub(super) fn issue(
         .filter(|row| layers.contains(&row.id) && row.clips.iter().any(|c| !clips.contains(&c.id)))
         .map(|row| row.id)
         .collect();
-    if comp
-        .groups
+    if GroupOrder::holding(comp, layers)
         .iter()
-        .any(|g| !g.effects.is_empty() && g.members.iter().any(|id| layers.contains(id)))
+        .any(|g| !g.effects.is_empty())
     {
         return Some(BridgeFoldIssue::Group);
     }

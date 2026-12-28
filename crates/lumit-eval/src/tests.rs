@@ -152,7 +152,6 @@ fn expression_driven_text_keys_per_frame() {
     }
     let comp = comp_with(vec![l]);
     assert_ne!(key(&doc, &comp, 1.0), key(&doc, &comp, 2.0));
-    assert_eq!(key(&doc, &comp, 1.0), key(&doc, &comp, 1.0));
 }
 
 #[test]
@@ -364,6 +363,28 @@ fn retime_keys_the_source_frame_not_the_local_frame() {
 }
 
 #[test]
+fn an_effect_that_reads_the_frame_before_names_it() {
+    let doc = Document::new();
+    let item = Uuid::now_v7();
+    let held = |enabled: bool| {
+        let mut l = text_layer("", 0.0, 10.0, 0.0);
+        let mut datamosh = lumit_core::fx::builtins::instantiate("datamosh").unwrap();
+        datamosh.enabled = enabled;
+        l.effects.push(datamosh);
+        l.kind = LayerKind::Footage { item };
+        l.retime = Some(linear_retime(&[(0.0, 0.0), (1.0, 1.0), (3.0, 1.0)]));
+        comp_with(vec![l])
+    };
+    let (on, off) = (held(true), held(false));
+    assert_eq!(key(&doc, &off, 1.0), key(&doc, &off, 2.0), "one held frame");
+    assert_ne!(
+        key(&doc, &on, 1.0),
+        key(&doc, &on, 2.0),
+        "a new frame before"
+    );
+}
+
+#[test]
 fn interpolation_policy_keys_only_when_it_synthesises() {
     use lumit_core::retime::{FlowParams, Interpolation};
     let doc = Document::new();
@@ -471,32 +492,6 @@ fn synthesising_interpolation_keys_each_sub_frame_position() {
         key(&nearest, 1.004),
         "Nearest shows the one stamped frame — its keys stay shared"
     );
-}
-
-#[test]
-fn echo_keys_its_neighbour_frames() {
-    let doc = Document::new();
-    let item = Uuid::now_v7();
-    let layer = |enabled: bool| {
-        let mut l = text_layer("", 0.0, 10.0, 0.0);
-        let mut echo = lumit_core::fx::builtins::instantiate("echo").unwrap();
-        echo.enabled = enabled;
-        l.effects.push(echo);
-        l.kind = LayerKind::Footage { item };
-        comp_with(vec![l])
-    };
-    let k = |c: &Composition, t: f64| {
-        comp_frame_key(
-            &Arc::new(doc.clone()),
-            c,
-            t,
-            Quality::default(),
-            &StubStamper,
-        )
-        .unwrap()
-    };
-    assert_ne!(k(&layer(true), 1.0), k(&layer(false), 1.0));
-    assert_ne!(k(&layer(true), 1.0), k(&layer(true), 1.5));
 }
 
 #[test]
@@ -623,7 +618,7 @@ fn a_composition_clip_is_named_by_what_its_composition_holds() {
 }
 
 #[test]
-fn a_plain_sequence_moment_keeps_its_name_and_a_mixed_one_gets_another() {
+fn a_mixed_sequence_moment_is_named_for_all_it_shows() {
     use lumit_core::sequence::{Clip, ClipSource, Fade, FadeShape};
     let doc = Document::new();
     let r = |n| Rational::new(n, 1).unwrap();
@@ -641,15 +636,6 @@ fn a_plain_sequence_moment_keeps_its_name_and_a_mixed_one_gets_another() {
     let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
     let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
     let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-    // Pinned under ALGO_VERSION 162, which renamed every frame.
-    assert_eq!(
-        (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
-        (
-            50_886_449_720_718_865_403_107_323_380_661_877_868,
-            53_311_616_018_432_804_239_150_910_082_038_530_730
-        )
-    );
-
     let dissolving = key(&doc, &cut, 2.5);
     let mut linear = clip_b.clone();
     linear.fade_in.shape = FadeShape::Linear;

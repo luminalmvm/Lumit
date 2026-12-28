@@ -314,7 +314,8 @@ class ViewerStage extends StatelessWidget {
   /// camera. The one place the overlays read it.
   BridgeCameraPose? _viewPose() => uiState.viewPoseOf(viewId);
 
-  LayerBox? _pictureBox(ViewerClipTarget pick, List<LayerBox> boxes, int frame) {
+  LayerBox? _pictureBox(ViewerClipTarget pick, List<LayerBox> boxes) {
+    final frame = uiState.frameOn(pick.layer);
     final row = boxes.where((b) => b.layer == pick.layer).firstOrNull;
     final placement = uiState.model.placement(pick.clip.toString());
     final clip = placement?.clip;
@@ -324,7 +325,7 @@ class ViewerStage extends StatelessWidget {
       return null;
     }
     final tf = uiState.liveTransforms.value[clip.id] ?? content.transform;
-    final time = timeOfFrame(comp, frame);
+    final time = uiState.timeOn(pick.layer, comp);
     double at(BridgeScalar s) => s is BridgeScalar_Static
         ? s.field0 : sampledScalar(s, time);
     final rotation = at(tf.rotation);
@@ -1096,7 +1097,8 @@ class ViewerStage extends StatelessWidget {
                   final parent = visibleArtwork == null ? null : allBoxes
                       .where((box) => box.id == visibleArtwork.target.layer.internallayerId)
                       .firstOrNull;
-                  final frame = uiState.playheadFrame.value;
+                  final frame = visibleArtwork == null ? 0
+                      : uiState.frameOn(visibleArtwork.target.layer);
                   final placed = visibleArtwork == null || parent == null ||
                           frame < visibleArtwork.clip.startFrame || frame >= visibleArtwork.clip.endFrame
                       ? null
@@ -1111,7 +1113,7 @@ class ViewerStage extends StatelessWidget {
                     }
                   }
                   final picture = artwork == null && picked != null
-                      ? _pictureBox(picked, allBoxes, frame) : null;
+                      ? _pictureBox(picked, allBoxes) : null;
                   final editingBoxes = box == null && picture == null
                       ? boxes
                       : [if (box != null) box, if (picture != null) picture, ...boxes];

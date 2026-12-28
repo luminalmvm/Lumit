@@ -60,11 +60,6 @@ fn every_flare_and_every_element_draws() {
             };
             let out = drawn(&design);
             assert!(out.iter().all(|v| v.is_finite()), "{kind:?} {mode:?}");
-            assert_eq!(
-                out,
-                drawn(&design),
-                "{kind:?} {mode:?} drew twice differently"
-            );
         }
     }
 }

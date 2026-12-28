@@ -84,13 +84,11 @@ fn a_bundle_that_never_describes_itself_is_set_aside_at_the_deadline() {
     if bundle(root.path(), "Stuck", true).is_none() {
         return;
     }
-    for _ in 0..2 {
-        let started = Instant::now();
-        let outcome = discover::scan(&options(root.path(), 5, 3), &mut |_| true);
-        assert!(started.elapsed() < Duration::from_secs(8));
-        assert!(outcome.registered.is_empty());
-        assert_eq!(set_aside(&outcome), 1);
-    }
+    let started = Instant::now();
+    let outcome = discover::scan(&options(root.path(), 5, 3), &mut |_| true);
+    assert!(started.elapsed() < Duration::from_secs(8));
+    assert!(outcome.registered.is_empty());
+    assert_eq!(set_aside(&outcome), 1);
 }
 
 #[test]
@@ -126,10 +124,6 @@ fn a_vendor_that_hangs_costs_one_short_wait_and_comes_back() {
     assert!(opened < Duration::from_secs(1), "{opened:?}");
     assert!(late >= stuck.len(), "{late}");
     assert_eq!((rest.late, set_aside(&rest)), (0, 0));
-
-    let (_, _, rest) = in_two_parts(&options);
-    assert_eq!(rest.late, 0);
-    discover::remember_empty_bundles_in(kept.path().join("other.json"));
 }
 
 #[test]

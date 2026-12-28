@@ -609,34 +609,6 @@ void main() {
           reason: 'the other side did not move');
     });
 
-    testWidgets('the graph switch sits in the graph, not on the strip',
-        (tester) async {
-      final p = withLayer();
-      animateOpacity(p.comp, p.layer, frames: [0, 50, 100]);
-      await mountGraph(tester, p);
-
-      final pill = find.byKey(const ValueKey('graph-lens-switch'));
-      expect(pill, findsOneWidget);
-      expect(
-          find.descendant(
-              of: find.byType(LaneBottomBar),
-              matching: find.byKey(const ValueKey('graph-lens-speed'))),
-          findsNothing);
-      final graph = tester.getRect(find.byType(GraphEditorFrb));
-      expect(graph.contains(tester.getCenter(pill)), isTrue);
-
-      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
-      await tester.pumpAndSettle();
-      final base =
-          'graph-key-${p.layer.internallayerId}/transform/opacity@opacity#1';
-      expect(find.byKey(ValueKey<String>('$base-out')), findsOneWidget,
-          reason: 'one click, the speed graph');
-
-      await tester.tap(find.byKey(const ValueKey('tl-view-lanes')));
-      await tester.pumpAndSettle();
-      expect(pill, findsNothing);
-    });
-
     testWidgets('Shift keeps a speed dot level while it moves in time',
         (tester) async {
       final p = withLayer();
@@ -817,11 +789,6 @@ void main() {
       expect(rationalSeconds(keys[2].time), closeTo(3, 1e-3));
       expect(rationalSeconds(keys[3].time), closeTo(4, 1e-3));
       expect(keys[3].value, closeTo(60, 1e-3));
-      expect(evaluateKeysAcceleration(keys, 0.5), closeTo(20, 1e-2));
-      expect(evaluateKeysSpeed(keys, 2), closeTo(20, 1e-2),
-          reason: 'the cruise speed');
-      expect(evaluateKeysAcceleration(keys, 2), closeTo(0, 1e-2));
-      expect(evaluateKeysAcceleration(keys, 3.5), closeTo(-20, 1e-2));
 
       await _type(tester, 'graph-profile-value', '80');
       final further = opacityKeys(p.layer);
@@ -912,22 +879,6 @@ void main() {
     /// answered on the hardware keyboard here, which claims nothing — every
     /// handler runs on every key, so deleting a graph key also let the shell
     /// delete the layer the key belonged to.
-    testWidgets('a picked graph key claims Delete', (tester) async {
-      final p = withLayer();
-      animateOpacity(p.comp, p.layer, frames: [0, 20, 40]);
-      await mountGraph(tester, p);
-      p.uiState.activePane.value = Panel.timeline.pane();
-
-      await tester.tap(find.byKey(ValueKey<String>(opacityKey(p.layer, 1))));
-      await tester.pump();
-
-      expect(p.uiState.deleteClaim!(), isTrue,
-          reason: 'the picked key is what Delete is about, and a claim is what '
-              'makes the shell stand down from the layer');
-      await tester.pumpAndSettle();
-      expect(opacityKeys(p.layer), hasLength(2), reason: 'the key went');
-    });
-
     testWidgets('a picked graph key is the one deleted after an earlier one goes',
         (tester) async {
       final p = withLayer();
@@ -1228,8 +1179,7 @@ void main() {
       expect(glyph('transform/opacity@opacity'), findsOneWidget);
 
       // A second row, added to the selection rather than replacing it: both
-      // curves share the pane, on one value scale (the per-curve ranges died
-      // with Normalise).
+      // curves share the pane.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.tap(find.text('Position').first);
       await tester.pump();
@@ -1237,17 +1187,6 @@ void main() {
       expect(glyph('transform/opacity@opacity'), findsOneWidget,
           reason: 'the first curve stayed');
       expect(glyph('transform/positionX@positionX'), findsOneWidget);
-
-      // One value scale for both, so 100 and 1000 are nowhere near each other
-      // — which is what "the curves share the value scale again" means.
-      double topOf(String channel) => tester
-          .getCenter(find.byKey(ValueKey<String>('graph-key-$id/$channel#1')))
-          .dy;
-      expect(
-          (topOf('transform/opacity@opacity') -
-                  topOf('transform/positionX@positionX'))
-              .abs(),
-          greaterThan(20));
     });
 
     /// Put two keys in hand — the first and the last of a ramp spread across

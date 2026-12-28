@@ -34,7 +34,7 @@
 
 import 'dart:async';
 import 'dart:io' show Directory, File;
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
@@ -61,6 +61,7 @@ import '../panels/loudness_commands.dart'
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
 import '../state/file_dialogs.dart';
 import '../state/comp_time.dart' as clock;
+import '../state/group_clock.dart' show FloorNear, clockOf;
 import '../state/remote_exports_frb.dart' show remoteAwayWords;
 import '../state/timecode.dart';
 import '../theme/theme.dart';
@@ -754,11 +755,17 @@ class _ExportDialogState extends State<ExportSettingsBody> {
           if (ids.isNotEmpty)
             HouseButton(
               onPressed: () {
-                final clips = [for (final id in ids)
-                  if (ui.model.placement(id) case final p?) p.clip];
-                if (clips.isEmpty) return;
-                _mark(clips.map((c) => c.startFrame).reduce((a,b) => a < b ? a : b),
-                    clips.map((c) => c.endFrame).reduce((a,b) => a > b ? a : b));
+                var (start, end) = (_limit, 0);
+                for (final id in ids) {
+                  final placed = ui.model.placement(id);
+                  if (placed == null) continue;
+                  final clip = placed.clip;
+                  final shown = clockOf(placed.entry.layer)?.spansOrEdge(
+                      clip.startFrame.toDouble(), clip.endFrame.toDouble());
+                  start = min(start, shown?.first.from.floorNear ?? clip.startFrame);
+                  end = max(end, shown?.last.to.ceil() ?? clip.endFrame);
+                }
+                _mark(start, end);
               },
               child: Text(l10n.cutMarkSelectedClips),
             ),

@@ -209,7 +209,7 @@ void main() {
           reason: 'search hides the rows that do not match');
     });
 
-    testWidgets('the parent picker parents a layer and refuses a cycle',
+    testWidgets('the parent picker parents a layer, and None clears it',
         (tester) async {
       final p = withComp();
       final parent = p.comp.addAdjustmentLayer();

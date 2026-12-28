@@ -154,7 +154,6 @@ pub(crate) fn feed_view_then(
     h: &mut blake3::Hasher,
     doc: &Arc<Document>,
     (comp, seen_at): (&Composition, f64),
-    (clocked, lit_at): (&Composition, f64),
     stamper: &dyn SourceStamper,
 ) {
     let moves = |l: &lumit_core::model::Layer| {
@@ -163,9 +162,9 @@ pub(crate) fn feed_view_then(
     if comp.layers.iter().any(moves) {
         h.update(b"view-then/");
         crate::feed_camera(h, doc, comp, seen_at, stamper);
-        feed_lighting(h, doc, clocked, lit_at, stamper);
+        feed_lighting(h, doc, comp, seen_at, stamper);
     }
-    feed_shadow_sides(h, doc, clocked, lit_at);
+    feed_shadow_sides(h, doc, comp, seen_at);
 }
 
 pub(crate) fn feed_shadow_sides(

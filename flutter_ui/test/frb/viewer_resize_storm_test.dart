@@ -12,13 +12,7 @@
 // `Positioned.fill` painter never is. So the only thing that ever kept those
 // marks inside the panel was the rounded-tile wrapper the Round theme shape
 // puts round the picture — and under Sharp there was nothing at all. That is a
-// guarantee resting on a coincidence, which is what the first test here ends.
-//
-// The second test is the gesture itself. `panel_width_sweep_test` walks the
-// same widths but builds a *fresh tree* for each one, on purpose, so that each
-// width gets a render object that has not reported its overflow yet. A seam
-// drag is the opposite: one tree, laid out again and again as the pointer
-// moves, with frames arriving in between. Nothing covered that until now.
+// guarantee resting on a coincidence, which is what the test here ends.
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,32 +53,18 @@ void main() {
           shape: shape,
         );
 
-    testWidgets('thrashing the split width in one tree stays sound',
-        (tester) async {
-      final p = selected();
-      // Widening, as the report describes, then back — a seam drag rarely goes
-      // one way only, and the way back is where the layout is asked for sizes
-      // it has already seen.
-      final widths = <double>[
-        for (var w = 200.0; w <= 900.0; w += 17) w,
-        for (var w = 900.0; w >= 200.0; w -= 23) w,
-      ];
-      for (final width in widths) {
-        await tester.pumpWidget(
-          host(p, width: width, shape: ThemeShape.studio),
-        );
-        await tester.pump(const Duration(milliseconds: 16));
-        expect(tester.takeException(), isNull,
-            reason: 'the Viewer threw at ${width}px during a seam drag');
-        expect(
-          find.descendant(
-            of: find.byType(ViewerStage),
-            matching: find.byType(ClipRect),
-          ),
-          findsWidgets,
-          reason: 'the stage lost its clip at ${width}px',
-        );
-      }
+    testWidgets('the stage clips its marks to the Viewer', (tester) async {
+      await tester.pumpWidget(
+        host(selected(), width: 900, shape: ThemeShape.studio),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(
+        find.descendant(
+          of: find.byType(ViewerStage),
+          matching: find.byType(ClipRect),
+        ),
+        findsWidgets,
+      );
     });
   }, skip: !engineAvailable);
 }

@@ -44,17 +44,7 @@ pub fn shading_lights(
         return Vec::new();
     }
     let encoded = comp.lighting == lumit_core::model::CompLighting::AfterEffects { linear: false };
-    let scene = context.scene();
-    let (seen, at) = match &scene {
-        Some((seen, at)) if *at != t_comp => (&**seen, *at),
-        _ => (comp, t_comp),
-    };
-    let mut lights = seen.lights_at(
-        at,
-        &lumit_core::model::context_reader(context, at),
-        crate::track::solves_for(&context.document),
-        context.document.colour_mixing,
-    );
+    let mut lights = seen_lights(comp, t_comp, context);
     if unlit {
         lights.retain(|l| l.shadow_darkness > 0.0);
     }
@@ -82,6 +72,24 @@ pub fn shading_lights(
     }
 
     lights.iter().map(|l| lighting_light(l, encoded)).collect()
+}
+
+pub(super) fn seen_lights(
+    comp: &lumit_core::model::Composition,
+    t_comp: f64,
+    context: &Arc<ExpressionContext>,
+) -> Vec<lumit_core::model::ResolvedLight> {
+    let scene = context.rebuilt_scene();
+    let (seen, at) = match &scene {
+        Some((seen, at)) => (&**seen, *at),
+        None => (comp, t_comp),
+    };
+    seen.lights_at(
+        at,
+        &lumit_core::model::context_reader(context, at),
+        crate::track::solves_for(&context.document),
+        context.document.colour_mixing,
+    )
 }
 
 /// A 3D layer from a collapsed precomp taking `lights` beside its own, up to

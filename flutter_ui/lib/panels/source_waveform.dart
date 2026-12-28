@@ -333,6 +333,7 @@ class SourceWaveViews {
     });
   }
 
+  bool get isEmpty => _views.isEmpty;
   bool contains(String id) => _views.containsKey(id);
   bool hasSound(String id) =>
       _views[id]?.query != null || store.hasSound(_views[id]?.source ?? id);

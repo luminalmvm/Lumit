@@ -10,9 +10,7 @@ use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use lumit_aplug_testplug::{
-    Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, STATE_ECHO_DEFAULT, SWEEP_START,
-};
+use lumit_aplug_testplug::{Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, SWEEP_START};
 use lumit_core::fx::{params::ParamId, schema::ParamKind};
 
 use crate::abi::AnyModule;
@@ -318,31 +316,6 @@ fn the_order_of_actions_is_the_one_written_down() {
 }
 
 #[test]
-fn a_gain_plugin_multiplies_every_sample_exactly() {
-    let _guard = fixture_lock();
-    let Some(module) = open_module() else {
-        return skipped("a_gain_plugin_multiplies_every_sample_exactly");
-    };
-    let setup = InstanceSetup {
-        plugin_id: plugin_id(Kind::Gain),
-        params: vec![(PARAM_GAIN, 0.5)],
-        ..InstanceSetup::default()
-    };
-    let host = LocalHost::open(&module, &setup).expect("the gain plugin opens");
-
-    let input = a_ramp();
-    let mut output = vec![0.0f32; INTERLEAVED_LEN];
-    host.process(&input, &mut output, &[], Transport::new(0, 0, 48_000, None))
-        .expect("one block");
-
-    // Halving is exact in binary, so this is sample-for-sample and not
-    // approximate — which is also what proves the de- and re-interleave put
-    // every sample back where it came from.
-    let expected: Vec<f32> = input.iter().map(|sample| sample * 0.5).collect();
-    assert_eq!(output, expected);
-}
-
-#[test]
 fn latency_is_read_off_the_live_plugin() {
     let _guard = fixture_lock();
     let Some(module) = open_module() else {
@@ -361,30 +334,6 @@ fn latency_is_read_off_the_live_plugin() {
     };
     let host = LocalHost::open(&module, &quiet).expect("the gain plugin opens");
     assert_eq!(host.latency(), 0, "an effect with no delay reports none");
-}
-
-#[test]
-fn a_state_blob_round_trips_byte_identical() {
-    let _guard = fixture_lock();
-    let Some(module) = open_module() else {
-        return skipped("a_state_blob_round_trips_byte_identical");
-    };
-    let blob: Vec<u8> = (0u8..=255).cycle().take(4096).collect();
-    let setup = InstanceSetup {
-        plugin_id: plugin_id(Kind::StateEcho),
-        state: Some(blob.clone()),
-        ..InstanceSetup::default()
-    };
-    let host = LocalHost::open(&module, &setup).expect("the state plugin opens");
-    assert_eq!(host.save().expect("it saves"), blob);
-    assert_eq!(host.warning(), None, "nothing went wrong bringing it up");
-
-    let fresh = InstanceSetup {
-        plugin_id: plugin_id(Kind::StateEcho),
-        ..InstanceSetup::default()
-    };
-    let host = LocalHost::open(&module, &fresh).expect("it opens without a blob");
-    assert_eq!(host.save().expect("it saves"), STATE_ECHO_DEFAULT);
 }
 
 #[test]

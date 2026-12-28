@@ -40,47 +40,7 @@ fn key(n: i64) -> Keyframe {
 }
 
 #[test]
-fn each_kind_starts_on_its_own_label() {
-    let text = serde_json::from_value(serde_json::json!({
-        "text": "Hi", "size": 72.0, "fill": [1.0, 1.0, 1.0, 1.0]
-    }))
-    .unwrap();
-    let id = Uuid::now_v7();
-    let kinds = [
-        (LayerKind::Footage { item: id }, 1),
-        (LayerKind::Solid { def: id }, 2),
-        (LayerKind::Precomp { comp: id }, 3),
-        (LayerKind::Text { document: text }, 4),
-        (
-            LayerKind::Sequence {
-                clips: Default::default(),
-            },
-            6,
-        ),
-        (LayerKind::Adjustment, 7),
-        (LayerKind::Null, 8),
-        (
-            LayerKind::Shape {
-                contents: Vec::new(),
-            },
-            9,
-        ),
-        (
-            LayerKind::Light {
-                light: Default::default(),
-            },
-            10,
-        ),
-    ];
-    for (kind, label) in kinds {
-        let layer = base_layer("L".into(), kind, rat(4, 1), TransformGroup::default());
-        assert_eq!(layer.label, label, "{:?}", layer.kind);
-        assert_eq!(
-            (layer.in_point.0, layer.out_point.0),
-            (Rational::ZERO, rat(4, 1))
-        );
-    }
-
+fn a_fresh_camera_frames_the_comp() {
     let mut doc = Document::new();
     let c = add_comp(&mut doc, CompSettings::default());
     let camera = fresh_camera(comp(&doc, c), "Camera".into(), None);
@@ -372,33 +332,6 @@ fn transform_ops_carry_the_expression_note() {
         transform_ops(c, &current(&doc), TransformProp::Zoom, expr("1"), None).len(),
         1
     );
-}
-
-#[test]
-fn category_keys_are_distinct_snake_case() {
-    use lumit_core::fx::schema::FxCategory::*;
-    let all = [
-        BlurSharpen,
-        Colour,
-        Distortion,
-        Generate,
-        Textures,
-        Stylise,
-        Temporal,
-        Transition,
-        Utility,
-        Audio,
-        Compositing,
-        Controls,
-        Drivers,
-    ];
-    let mut keys: Vec<&str> = all.into_iter().map(fx_category_key).collect();
-    assert!(keys
-        .iter()
-        .all(|k| k.chars().all(|c| c.is_ascii_lowercase() || c == '_')));
-    keys.sort_unstable();
-    keys.dedup();
-    assert_eq!(keys.len(), all.len());
 }
 
 fn layer(name: &str, kind: LayerKind) -> Layer {

@@ -351,7 +351,12 @@ impl Edit<'_> {
             source_out = source_in.checked_add(length)?;
         }
         let (at, end) = match span {
-            Some(span) => span,
+            Some((start, end)) => {
+                let clocks = GroupClocks::new(&self.comp);
+                let on = |at| target.map_or(Ok(at), |row| self.on_clock(&clocks, None, row, at));
+                let (a, b) = (on(start)?, on(end)?);
+                (a.min(b), a.max(b))
+            }
             None => {
                 let at = self.time_on(target, at_frame.max(0))?;
                 (at, at.checked_add(source_out.checked_sub(source_in)?)?)

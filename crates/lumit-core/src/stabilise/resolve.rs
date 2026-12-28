@@ -297,34 +297,7 @@ mod tests {
         }
     }
 
-    /// Reverse puts back exactly what the stabilised layer took out, its
-    /// Amount and Extra scale included: a point drawn through both comes back
-    /// where it started.
-    #[test]
-    fn reverse_puts_back_what_a_stabilise_at_half_amount_took_out() {
-        let footage = Uuid::now_v7();
-        let layer = |name: &str, kind| {
-            crate::edits::base_layer(
-                name.into(),
-                kind,
-                Rational::new(10, 1).unwrap(),
-                TransformGroup::default(),
-            )
-        };
-        let mut shot = layer("shot", LayerKind::Footage { item: footage });
-        let mut fx = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
-        set(&mut fx, "amount", EffectValue::Float(Property::fixed(50.0)));
-        set(
-            &mut fx,
-            "extra_scale",
-            EffectValue::Float(Property::fixed(110.0)),
-        );
-        shot.effects.push(fx.clone());
-        let mut work = layer("work", LayerKind::Null);
-        let mut back = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
-        set(&mut back, "mode", EffectValue::Choice(MODE_REVERSE));
-        set(&mut back, "stabilised", EffectValue::Layer(Some(shot.id)));
-        work.effects.push(back.clone());
+    fn shaken(layers: Vec<Layer>) -> (Arc<Document>, Composition, Analysis) {
         let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
@@ -344,7 +317,7 @@ mod tests {
             duration: Duration(Rational::new(10, 1).unwrap()),
             background: LinearColour([0.0, 0.0, 0.0, 1.0]),
             work_area: None,
-            layers: vec![work.clone(), shot.clone()],
+            layers,
             markers: Vec::new(),
             motion_blur: Default::default(),
             extra: serde_json::Map::new(),
@@ -376,6 +349,38 @@ mod tests {
             runs: Vec::new(),
             readout: [0.0; 2],
         };
+        (doc, comp, analysis)
+    }
+
+    /// Reverse puts back exactly what the stabilised layer took out, its
+    /// Amount and Extra scale included: a point drawn through both comes back
+    /// where it started.
+    #[test]
+    fn reverse_puts_back_what_a_stabilise_at_half_amount_took_out() {
+        let footage = Uuid::now_v7();
+        let layer = |name: &str, kind| {
+            crate::edits::base_layer(
+                name.into(),
+                kind,
+                Rational::new(10, 1).unwrap(),
+                TransformGroup::default(),
+            )
+        };
+        let mut shot = layer("shot", LayerKind::Footage { item: footage });
+        let mut fx = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
+        set(&mut fx, "amount", EffectValue::Float(Property::fixed(50.0)));
+        set(
+            &mut fx,
+            "extra_scale",
+            EffectValue::Float(Property::fixed(110.0)),
+        );
+        shot.effects.push(fx.clone());
+        let mut work = layer("work", LayerKind::Null);
+        let mut back = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
+        set(&mut back, "mode", EffectValue::Choice(MODE_REVERSE));
+        set(&mut back, "stabilised", EffectValue::Layer(Some(shot.id)));
+        work.effects.push(back.clone());
+        let (doc, comp, analysis) = shaken(vec![work.clone(), shot.clone()]);
         publish(fx.id, [3; 32], footage, analysis);
         let reader = |layer, inst| Reader {
             doc: &doc,
@@ -410,57 +415,7 @@ mod tests {
         );
         let fx = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
         shot.effects.push(fx.clone());
-        let comp = Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: Uuid::now_v7(),
-            name: "c".into(),
-            width: 64,
-            height: 36,
-            frame_rate: FrameRate::new(30, 1).unwrap(),
-            duration: Duration(Rational::new(10, 1).unwrap()),
-            background: LinearColour([0.0, 0.0, 0.0, 1.0]),
-            work_area: None,
-            layers: vec![shot.clone()],
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
-        let mut doc = Document::new();
-        doc.items
-            .push(ProjectItem::Composition(comp.clone().into()));
-        let doc = Arc::new(doc);
-        let steps = (0..9)
-            .map(|i| Step {
-                similarity: [1.0, 0.0, if i % 2 == 0 { 5.0 } else { -5.0 }, 0.0],
-                homography: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-                kept: 100,
-                kept_similarity: 100,
-                seen: 100,
-                cut: false,
-            })
-            .collect();
-        let analysis = Analysis {
-            fps: 30.0,
-            rate_scale: 1.0,
-            width: 64,
-            height: 36,
-            scale: 1.0,
-            first: 0,
-            frames: 10,
-            asked: 10,
-            steps,
-            runs: Vec::new(),
-            readout: [0.0; 2],
-        };
+        let (doc, comp, analysis) = shaken(vec![shot.clone()]);
         publish(fx.id, [4; 32], footage, analysis);
         let read = || needed_scale(&doc, &comp, &shot, &fx);
         assert_eq!(read(), Held::Making, "no frame has made the plan yet");

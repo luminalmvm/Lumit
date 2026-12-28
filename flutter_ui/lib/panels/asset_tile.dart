@@ -1,15 +1,18 @@
 part of 'project_panel_frb.dart';
 
 final _images = RegExp(
-    r'\.(png|jpe?g|gif|bmp|tiff?|exr|dpx|tga|webp|heic|avif|svg|psd|ai)$',
+    r'\.(png|jpe?g|gif|bmp|tiff?|exr|hdr|dpx|tga|targa|p[pgnb]m|webp|heic|avif|svg|eps|psd|ai)$',
     caseSensitive: false);
 final _sounds = RegExp(r'\.(mp3|wav|flac|aif[fc]?|m4a|ogg|opus|aac|wma|ac3)$',
     caseSensitive: false);
 final _movies = RegExp(
-    r'\.(mov|mp4|m4v|mkv|avi|webm|mpg|mpeg|mts|m2ts|mxf|flv|wmv|vob|ts|ogv|r3d|glb|gltf|fbx|obj)$',
+    r'\.(mov|mp4|m4v|mkv|avi|webm|mpg|mpeg|mts|m2ts|mxf|flv|wmv|vob|ts|ogv|r3d|glb|gltf|fbx|obj|lottie)$',
     caseSensitive: false);
 bool _allowed(String path) =>
-    _images.hasMatch(path) || _sounds.hasMatch(path) || _movies.hasMatch(path);
+    footageExtensions.contains(_extensionOf(path)) ||
+    _images.hasMatch(path) ||
+    _sounds.hasMatch(path) ||
+    _movies.hasMatch(path);
 _Kind _type(String name, BridgeMediaInfo? info) {
   if (info != null) {
     return info.videoCodec == null

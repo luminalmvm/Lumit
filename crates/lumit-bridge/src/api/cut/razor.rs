@@ -4,6 +4,7 @@
 use super::*;
 use crate::captioning;
 use lumit_core::captions::titles;
+use lumit_core::group::order::GroupOrder;
 use std::collections::{HashMap, HashSet};
 
 #[frb(ignore)]
@@ -192,7 +193,7 @@ impl CompositionReference {
     pub(crate) fn split_layer_ops(
         &self,
         doc: &lumit_core::model::Document,
-        _index: usize,
+        index: usize,
         layer: &Layer,
         t: CompTime,
     ) -> Result<(LayerReference, Vec<Op>), BridgeError> {
@@ -232,11 +233,11 @@ impl CompositionReference {
                 retime: head.retime.clone(),
             });
         }
-        let comp = doc.comp(self.id()).ok_or(BridgeError::InvalidLayer)?;
-        ops.push(
-            lumit_core::group::order::GroupOrder::add_above(comp, layer.id, tail)
-                .map_err(BridgeError::OpError)?,
-        );
+        ops.push(Op::AddLayer {
+            comp: self.id(),
+            index,
+            layer: Box::new(tail),
+        });
         Ok((
             LayerReference::new(self.project_id(), self.id(), tail_id),
             ops,
@@ -276,6 +277,7 @@ impl CompositionReference {
                 }
             }
             let mut rows = Vec::new();
+            let mut tails = Vec::new();
             for (index, layer) in comp.layers.iter().enumerate().rev() {
                 if !ids.remove(&layer.id) {
                     continue;
@@ -288,10 +290,13 @@ impl CompositionReference {
                 } else {
                     let at = edit.time_on(Some(layer.id), frame)?;
                     let (tail, ops) = self.split_layer_ops(doc, index, layer, CompTime(at))?;
+                    tails.push((layer.id, tail.id()));
                     made.push(tail);
                     edit.first.extend(ops);
                 }
             }
+            let order = GroupOrder::copies_above(comp, &tails).map_err(BridgeError::OpError)?;
+            edit.first.extend(order.filter(|_| !tails.is_empty()));
             if !ids.is_empty() {
                 return Err(BridgeError::InvalidLayer.into());
             }

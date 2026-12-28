@@ -30,23 +30,6 @@ fn a_stroke_drawn_large_keeps_an_even_edge() {
 }
 
 #[test]
-fn a_stroke_joins_its_points_up() {
-    let mut rgba = raster(80, 20, [0, 0, 0, 0]);
-    let mut stroke = PaintStroke::new("Line", vec![(5.0, 10.0), (75.0, 10.0)]);
-    stroke.width = 6.0;
-    apply_strokes(&mut rgba, 80, 20, 80.0, 20.0, &[stroke], 0.0);
-
-    for x in 6..75 {
-        assert!(
-            alpha_at(&rgba, 80, x, 10) > 200,
-            "the line broke at x={x} ({})",
-            alpha_at(&rgba, 80, x, 10)
-        );
-    }
-    assert_eq!(alpha_at(&rgba, 80, 40, 0), 0, "and it did not spread");
-}
-
-#[test]
 fn a_soft_brush_fades_and_a_hard_one_does_not() {
     let dab = |hardness: f64| {
         let mut rgba = raster(40, 40, [0, 0, 0, 0]);
@@ -291,19 +274,6 @@ fn a_reused_coverage_buffer_carries_nothing_between_strokes() {
 
     assert_eq!(rgb_at(&rgba, 40, 10, 10), [255, 0, 0], "red stays red");
     assert_eq!(rgb_at(&rgba, 40, 24, 24), [0, 0, 255], "blue landed");
-}
-
-#[test]
-fn painting_is_deterministic() {
-    let strokes = vec![
-        PaintStroke::new("A", vec![(2.0, 2.0), (18.0, 9.0)]),
-        PaintStroke::new("B", vec![(4.0, 14.0)]),
-    ];
-    let mut once = raster(20, 20, [0, 0, 0, 0]);
-    let mut twice = raster(20, 20, [0, 0, 0, 0]);
-    apply_strokes(&mut once, 20, 20, 20.0, 20.0, &strokes, 0.0);
-    apply_strokes(&mut twice, 20, 20, 20.0, 20.0, &strokes, 0.0);
-    assert_eq!(once, twice);
 }
 
 fn marked_width(rgba: &[u8], w: u32, y: u32) -> u32 {

@@ -946,6 +946,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// And once more after the frame, in case something else answering the same
   /// press (a panel claiming the click, say) moved focus after this did.
   void _takeKeyboard() {
+    widget.state.heldTyping.add(_finish);
     _focus.canRequestFocus = true;
     if (!_focus.hasFocus) _focus.requestFocus();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1147,7 +1148,6 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
         selection: TextSelection.collapsed(offset: caret),
       );
     });
-    widget.state.heldTyping.add(_finish);
     _takeKeyboard();
     _publishLive(layer);
   }
@@ -1231,6 +1231,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   }
 
   void _finish() {
+    widget.state.heldTyping.remove(_finish);
     if (_pending case final pending?) {
       final text = _controller.text;
       setState(() => _pending = null);

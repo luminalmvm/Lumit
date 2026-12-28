@@ -2,45 +2,6 @@
 
 use super::*;
 
-/// The panel draws roots then recurses, so a folder must report its own
-/// children and nothing else — a flat list of everything would nest wrongly.
-#[test]
-fn a_folder_reports_only_its_own_children() {
-    let (project, folder, filed, _loose) = project_with_folder();
-
-    // Roots only: the folder and the unfiled item. The filed footage is reached
-    // through the folder, never listed again at the top level — drawing it at both
-    // levels was the bug this asserts against.
-    let roots = project.get_items().expect("roots");
-    assert_eq!(roots.len(), 2, "the folder and the unfiled item");
-    assert!(
-        !roots.iter().any(|r| r.equals(&filed)),
-        "a filed item must not also appear at the root"
-    );
-
-    let ItemReference::Folder(folder_ref) = &folder else {
-        panic!("the fixture built a folder");
-    };
-    let children = folder_ref.get_children().expect("children");
-    assert_eq!(children.len(), 1);
-    assert!(children[0].equals(&filed));
-}
-
-#[test]
-fn delete_removes_the_item_and_a_second_delete_is_a_calm_error() {
-    let (project, _folder, _filed, loose) = project_with_folder();
-
-    loose.delete().expect("deleted");
-    assert_eq!(
-        project.get_items().expect("roots").len(),
-        1,
-        "just the folder is left at the root"
-    );
-
-    // The reference now outlives its item: an error, never a panic.
-    assert!(matches!(loose.delete(), Err(BridgeError::InvalidItem)));
-}
-
 /// Deleting a folder takes what is inside it and the layers showing it, and
 /// one undo puts them all back.
 #[test]
@@ -51,6 +12,8 @@ fn deleting_a_folder_takes_its_footage_and_layers_and_one_undo_restores_them() {
         panic!("seeded as footage")
     };
     comp.add_footage_layer(footage, None, None).expect("placed");
+    let layers = comp.get_layers().expect("layers");
+    assert_eq!(layers[0].get_name().expect("name"), "filed.mp4");
     assert_eq!(folder.uses().expect("counted"), 1);
 
     folder.delete().expect("deleted");
@@ -132,66 +95,27 @@ fn relinking_one_clip_rewrites_the_prefix_for_every_other_lost_clip() {
     // Where the project says they were: another root entirely, as an import
     // from another machine leaves them.
     let old_root = std::path::Path::new("/nowhere/Set Me Free Edit");
-    let footage = |name: &str, folder: &str| FootageItem {
-        colour_space: None,
-        sequence: None,
-        id: Uuid::now_v7(),
-        name: name.into(),
-        media: MediaRef {
-            relative_path: name.into(),
-            absolute_path: old_root
-                .join("Clips")
-                .join(folder)
-                .join(name)
-                .to_string_lossy()
-                .into_owned(),
-            fingerprint: None,
-            extra: serde_json::Map::new(),
-        },
-        extra: serde_json::Map::new(),
-        source_layer: None,
-        interpretation: Default::default(),
-    };
-    let picked_item = footage("Depth.avi", "Cine1");
-    let sibling = footage("World.avi", "Cine5");
-    let (picked_id, sibling_id) = (picked_item.id, sibling.id);
-
     let project = LumitBridgeState::new_project(None).expect("a new project");
-    {
-        let state = project.state().expect("state");
-        let state = state.write().expect("write");
-        for (index, item) in [
-            ProjectItem::Footage(picked_item),
-            ProjectItem::Footage(sibling),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            state
-                .store
-                .commit(Op::AddItem {
-                    index,
-                    item: Box::new(item),
-                })
-                .expect("seeded");
-        }
-    }
+    let lost = |folder: &str, name: &str| {
+        let path = old_root.join("Clips").join(folder).join(name);
+        project
+            .import_footage(path.to_string_lossy().into_owned())
+            .expect("imported")
+    };
+    let picked = lost("Cine1", "Depth.avi");
+    let sibling = lost("Cine5", "World.avi");
 
     let new_path = root.join("Clips").join("Cine1").join("Depth.avi");
-    FootageReference::new(project.id, picked_id)
+    picked
         .relink(new_path.to_string_lossy().into_owned())
         .expect("relinked");
 
-    let state = project.state().expect("state");
-    let state = state.read().expect("read");
-    let doc = state.store.snapshot();
-    let media_of = |id: Uuid| match doc.item(id) {
-        Some(ProjectItem::Footage(f)) => f.media.absolute_path.clone(),
-        _ => panic!("the footage is still there"),
-    };
-    assert_eq!(media_of(picked_id), new_path.to_string_lossy());
     assert_eq!(
-        media_of(sibling_id),
+        picked.file_path().expect("a path"),
+        new_path.to_string_lossy()
+    );
+    assert_eq!(
+        sibling.file_path().expect("a path"),
         root.join("Clips")
             .join("Cine5")
             .join("World.avi")
@@ -425,28 +349,6 @@ fn a_packed_project_keeps_its_footage_when_the_original_goes() {
     let again = open();
     assert!(again.pack_state().expect("state").auto_pack);
     again.close().expect("closed");
-}
-
-/// A placed clip must land in the composition; the span/size fallbacks are what
-/// let a *missing* file still place, so the user can relink rather than being
-/// unable to add it at all.
-#[test]
-fn footage_places_into_a_composition_even_when_the_media_is_missing() {
-    let (project, _folder, filed, _loose) = project_with_folder();
-    let ItemReference::Footage(footage) = &filed else {
-        panic!("the fixture built footage");
-    };
-
-    let comp = add_comp(&project, "Scene");
-    assert!(comp.get_layers().expect("layers").is_empty());
-
-    // The fixture's media has an empty absolute path and an unsaved project, so
-    // it cannot resolve — the comp's own duration and size are used.
-    comp.add_footage_layer(footage, None, None).expect("placed");
-
-    let layers = comp.get_layers().expect("layers");
-    assert_eq!(layers.len(), 1);
-    assert_eq!(layers[0].get_name().expect("name"), "filed.mp4");
 }
 
 #[test]

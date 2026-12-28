@@ -124,7 +124,7 @@ mod tests {
             tracker.set_masks(vec![region.region()]);
             let luma = card(frame);
             let plane = FramePlane::new(&luma, SIZE.0, SIZE.1).unwrap();
-            tracker.push(frame, plane, None).unwrap();
+            tracker.push(frame, plane).unwrap();
             assert!(region.follow(&tracker, frame), "lost on frame {frame}");
         }
         let track = solve(&tracker.finish());

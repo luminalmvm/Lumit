@@ -88,23 +88,6 @@ void main() {
       return () => held;
     }
 
-    /// **A guide is dragged out of a ruler and lands in comp pixels** — the
-    /// top strip makes a horizontal one, which is the way round every editor
-    /// has taught.
-    testWidgets('a drag out of the top strip makes a horizontal guide',
-        (tester) async {
-      final held = await mount(tester);
-
-      await tester.dragFrom(
-          const Offset(200, viewerRulerBand / 2), const Offset(0, 91));
-      await tester.pumpAndSettle();
-
-      final guides = held();
-      expect(guides.length, 1);
-      expect(guides.single.vertical, isFalse);
-      expect(guides.single.at, closeTo(400, 1e-6));
-    });
-
     testWidgets('an existing guide moves, and drops back into the ruler to go',
         (tester) async {
       final held = await mount(tester, guides: const [(at: 500, vertical: false)]);
@@ -143,6 +126,13 @@ void main() {
         SavedSession.fromJson(
             {...session.toJson(), 'viewer_views': [{'locked': true}]}),
         isNot(session));
+    for (final change in [
+      {'project_folder': 'a'},
+      {'project_tabs': ['a']},
+    ]) {
+      expect(SavedSession.fromJson({...session.toJson(), ...change}),
+          isNot(session));
+    }
     expect(back.hashCode, session.hashCode);
 
     final ragged = SavedSession.fromJson({

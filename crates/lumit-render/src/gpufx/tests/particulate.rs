@@ -2,23 +2,12 @@ use super::*;
 
 #[test]
 fn the_particulate_stream_agrees_with_the_cpu_reference() {
-    stream_agrees_with_the_cpu_reference(None);
-}
-
-fn stream_agrees_with_the_cpu_reference(projection: Option<lumit_core::fx::points::Projection>) {
-    stream_agrees_with_the_cpu_reference_of(2, projection);
-}
-
-fn stream_agrees_with_the_cpu_reference_of(
-    shape: u32,
-    projection: Option<lumit_core::fx::points::Projection>,
-) {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
         return;
     };
     let fx = ctx.fx();
     let (w, h) = (128u32, 96u32);
-    let (mut inst, mut sched, mut carriage) = particulate_fixture_3d(0, 20_000, projection);
+    let (mut inst, mut sched, mut carriage) = particulate_fixture(0, 20_000);
 
     sched.add_bursts(
         lumit_core::fx::points::Burst::Every,
@@ -32,10 +21,6 @@ fn stream_agrees_with_the_cpu_reference_of(
     inst.motion.edge_margin = 0.0;
 
     inst.particle.size_by = 1;
-    inst.emitter.shape = shape;
-    if lumit_core::fx::points::emitter::EmitterShape::from_code(shape).is_outline() {
-        inst.motion.turbulence_amount = 0.0;
-    }
     let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
     let packed = packed.framed(w as f32, h as f32);
 
@@ -82,7 +67,7 @@ fn stream_agrees_with_the_cpu_reference_of(
         &path,
         outline.length(),
         0,
-        carriage.projection.map(|proj| proj.m),
+        None,
         Some(&density_tex),
         0,
     );
@@ -160,10 +145,6 @@ fn stream_agrees_with_the_cpu_reference_of(
 
 #[test]
 fn the_particulate_draw_matches_the_cpu_reference_in_every_mode() {
-    draw_matches_the_cpu_reference(None);
-}
-
-fn draw_matches_the_cpu_reference(projection: Option<lumit_core::fx::points::Projection>) {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
         return;
     };
@@ -173,7 +154,7 @@ fn draw_matches_the_cpu_reference(projection: Option<lumit_core::fx::points::Pro
     let sprite_px: Vec<f32> = vec![0.5; (8 * 8 * 4) as usize];
     let sprite_tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &sprite_px, 8, 8);
     for mode in [0u32, 1, 2] {
-        let (mut inst, sched, carriage) = particulate_fixture_3d(mode, 4_000, projection);
+        let (mut inst, sched, carriage) = particulate_fixture(mode, 4_000);
         inst.motion.edge = 2;
         inst.motion.edge_margin = 0.0;
         inst.particle.opacity_by = 2;
@@ -217,26 +198,6 @@ fn draw_matches_the_cpu_reference(projection: Option<lumit_core::fx::points::Pro
             }),
         );
 
-        if projection.is_some() {
-            let mut flat_stream = cpu_stream.clone();
-            flat_stream.projection = lumit_core::fx::points::Projection::FLAT;
-            let mut flat = vec![0.0f32; (w * h * 4) as usize];
-            lumit_core::fx::points::raster::draw_stream(
-                &mut flat,
-                w,
-                h,
-                &flat_stream,
-                &tails,
-                &style,
-                (mode == 1).then_some(lumit_core::fx::points::raster::Sprite {
-                    rgba: &sprite_px,
-                    w: 8,
-                    h: 8,
-                }),
-            );
-            assert_ne!(cpu, flat, "mode {mode}: the camera moved nothing at all");
-        }
-
         let op = particulate_op(
             &packed,
             style,
@@ -246,7 +207,7 @@ fn draw_matches_the_cpu_reference(projection: Option<lumit_core::fx::points::Pro
             &[],
             0.0,
             mode,
-            carriage.projection.map(|proj| proj.m),
+            None,
             None,
             0,
         );
@@ -279,7 +240,7 @@ fn the_particulate_blend_modes_match_the_cpu_reference() {
     };
     let fx = ctx.fx();
     let (w, h) = (128u32, 96u32);
-    let (mut inst, sched, carriage) = particulate_fixture_3d(0, 4_000, None);
+    let (mut inst, sched, carriage) = particulate_fixture(0, 4_000);
     let ground: Vec<f32> = (0..w * h).flat_map(|_| [0.2, 0.1, 0.05, 1.0]).collect();
     let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &ground, w, h);
     for blend in [6u32, 2, 8, 11, 1, 25] {
@@ -305,7 +266,7 @@ fn the_particulate_blend_modes_match_the_cpu_reference() {
             &[],
             0.0,
             0,
-            carriage.projection.map(|proj| proj.m),
+            None,
             None,
             blend,
         );

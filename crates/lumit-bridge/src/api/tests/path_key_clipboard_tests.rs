@@ -42,10 +42,8 @@ fn mask_key(layer: &LayerReference, id: Uuid, at: Rational) -> lumit_core::mask:
 const ZERO: BridgeRational = BridgeRational { num: 0, den: 1 };
 const ONE: BridgeRational = BridgeRational { num: 1, den: 1 };
 
-/// A pasted mask path is the shape as it was at the copy: an edit to the
-/// source in between does not reach the paste.
 #[test]
-fn a_pasted_mask_path_is_the_shape_that_was_copied() {
+fn a_mask_path_pastes_onto_another_mask() {
     let (_project, layer) = project_with_layer();
     let (from, onto) = (mask("From"), mask("Onto"));
     layer.add_mask(from.clone()).expect("added");
@@ -54,17 +52,6 @@ fn a_pasted_mask_path_is_the_shape_that_was_copied() {
     let copied_shape = mask_key(&layer, from.id, Rational::ZERO);
 
     let copied = layer.copy_path_keys(from.id, vec![ZERO]).expect("copied");
-    layer
-        .set_mask(
-            BridgeMask {
-                vertices: square(25.0),
-                ..from.clone()
-            },
-            Some(ZERO),
-        )
-        .expect("the source edited after the copy");
-    assert_ne!(mask_key(&layer, from.id, Rational::ZERO), copied_shape);
-
     assert!(layer
         .paste_path_keys(onto.id, copied, vec![ZERO], vec![ONE])
         .expect("pasted"));

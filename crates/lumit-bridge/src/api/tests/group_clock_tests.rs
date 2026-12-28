@@ -95,6 +95,27 @@ fn what_is_done_at_the_playhead_reads_a_slowed_groups_moment() {
     let x = pose.expect("a camera").x;
     assert!((x - at * 10.0).abs() < 1e-6, "the camera is at {x}");
 
+    use crate::api::cut::attributes::{
+        AttributeMode, AttributeTiming, BridgeAttributeOptions, BridgeAttributeTargets,
+    };
+    let one = |layer: &LayerReference| BridgeAttributeTargets {
+        clips: Vec::new(),
+        layers: vec![layer.layer_id],
+    };
+    let copied = comp.copy_attributes(one(&camera), frame).expect("copied");
+    let options = BridgeAttributeOptions {
+        keys: vec!["transform/position".into()],
+        timing: AttributeTiming::Preserve,
+        animation: false,
+        mode: AttributeMode::Update,
+        matches: Default::default(),
+    };
+    let revision = comp.document_revision().expect("revision");
+    comp.paste_selected_attributes(&copied, one(&shot), revision, options)
+        .expect("pasted");
+    let x = shot.item().expect("layer").transform.position_x;
+    assert!((x.value_at(0.0) - at * 10.0).abs() < 1e-6, "pasted {x:?}");
+
     let shapes = words.create_shapes(frame, false).expect("outlines");
     let LayerKind::Shape { contents } = shapes.item().expect("copy").kind else {
         panic!("the copy is not a shape layer");

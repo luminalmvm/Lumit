@@ -20,57 +20,37 @@ import 'package:lumit_flutter/state/tools.dart';
 /// rasteriser and no golden file to keep up to date.
 class _RecordingCanvas implements Canvas {
   final List<({Path path, Paint paint})> paths = [];
-  final List<({Offset centre, double radius})> circles = [];
 
   @override
   void drawPath(Path path, Paint paint) => paths.add((path: path, paint: paint));
 
   @override
-  void drawCircle(Offset c, double radius, Paint paint) =>
-      circles.add((centre: c, radius: radius));
-
-  @override
-  void drawLine(Offset a, Offset b, Paint paint) {}
-
-  @override
   void noSuchMethod(Invocation invocation) {}
 }
-
-ShapeSpace compSpace() => ShapeSpace(
-      toScreen: (x, y) => Offset(100 + x * 0.5, 50 + y * 0.5),
-      ofScreen: (at) => ((at.dx - 100) / 0.5, (at.dy - 50) / 0.5),
-    );
-
-ShapePreviewPainter painter({
-  required Offset? from,
-  required Offset? to,
-  Color fill = const Color(0xFF3366CC),
-  Color? stroke,
-  double strokeWidth = 0,
-}) =>
-    ShapePreviewPainter(
-      tool: ToolMode.shapeRectangle,
-      space: compSpace(),
-      fill: fill,
-      stroke: stroke,
-      strokeWidth: strokeWidth,
-      from: from,
-      to: to,
-      square: false,
-      draft: const PathDraft(),
-      penPointer: null,
-      handleFrom: null,
-      handleTo: null,
-      closing: false,
-      accent: const Color(0xFF00FF88),
-    );
 
 void main() {
   group('the shape preview', () {
     test('places the shape where the drag was, in composition pixels', () {
       final canvas = _RecordingCanvas();
-      painter(from: const Offset(120, 70), to: const Offset(200, 150))
-          .paint(canvas, const Size(400, 300));
+      ShapePreviewPainter(
+        tool: ToolMode.shapeRectangle,
+        space: ShapeSpace(
+          toScreen: (x, y) => Offset(100 + x * 0.5, 50 + y * 0.5),
+          ofScreen: (at) => ((at.dx - 100) / 0.5, (at.dy - 50) / 0.5),
+        ),
+        fill: const Color(0xFF3366CC),
+        stroke: null,
+        strokeWidth: 0,
+        from: const Offset(120, 70),
+        to: const Offset(200, 150),
+        square: false,
+        draft: const PathDraft(),
+        penPointer: null,
+        handleFrom: null,
+        handleTo: null,
+        closing: false,
+        accent: const Color(0xFF00FF88),
+      ).paint(canvas, const Size(400, 300));
 
       final box = canvas.paths.first.path.getBounds();
       expect(box.left, closeTo(120, 1));
