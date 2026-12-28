@@ -37,6 +37,7 @@ struct Connected {
     you: u32,
     /// The last of this guest's edits the host took before, or 0.
     heard: u64,
+    refused: Vec<u64>,
     people: Vec<Person>,
 }
 
@@ -140,14 +141,13 @@ pub(crate) fn left(
     let doubted = finding.online.as_ref().map_or(0, |kept| kept.sent.len());
     let (mut nth, mut whole) = (0, since.len() >= doubted);
     // Landed, as each was on the copy when it was closed. One that does not
-    // land follows a line the file lost, and is left out of the merge too.
-    since.retain_mut(|(op, was)| {
+    // land is left for the merge, which says so.
+    for (op, was) in &mut since {
         place(op, file, root);
         let lands = land(&mut document, op, Some(was)).is_ok();
         whole &= lands || nth >= doubted;
         nth += 1;
-        lands
-    });
+    }
     if let Some(kept) = finding.online.as_mut().filter(|_| !whole) {
         kept.sent.clear();
     }
@@ -257,6 +257,7 @@ fn connect(seat: &Seat) -> Result<(Connected, Document), ShareError> {
         Message::Welcome {
             you,
             heard,
+            refused,
             document,
             people,
         } => {
@@ -270,6 +271,7 @@ fn connect(seat: &Seat) -> Result<(Connected, Document), ShareError> {
                 socket,
                 you,
                 heard,
+                refused,
                 people,
             };
             Ok((connected, *document))
@@ -658,7 +660,7 @@ impl Drop for Guest {
         // Said first, so a merge finishing this moment leaves what is kept.
         self.inner.stop.store(true, Ordering::Relaxed);
         let away = self.away();
-        self.inner.store.cast_adrift();
+        crate::kept::adrift(&self.inner.store);
         let held = !self.inner.conflicts.lock().is_empty();
         if away || held || self.inner.store.unanswered() > 0 {
             let discard = self.inner.discard.load(Ordering::Relaxed);
@@ -848,7 +850,7 @@ impl Inner {
                     return;
                 }
             }
-            self.store.cast_adrift();
+            crate::kept::adrift(&self.store);
             self.alone();
             (self.events)(Event::Away);
             self.keep(false);
@@ -874,9 +876,10 @@ impl Inner {
                         wait = self.wait(wait);
                         continue;
                     }
-                    Ok((connected, mut document)) => {
+                    Ok((mut connected, mut document)) => {
                         // The way out before the merge, which sends through it.
                         let heard = connected.heard;
+                        let refused = std::mem::take(&mut connected.refused);
                         let room = self.store.unanswered();
                         let Some(live) = self.link_up(connected, room) else {
                             wait = self.wait(wait);
@@ -885,7 +888,8 @@ impl Inner {
                         let have = self.store.snapshot();
                         settle(&mut document, Some(&have), self.seat.root.as_deref());
                         self.keep(false);
-                        let (conflicts, refused, before) = self.store.rejoin(document, heard);
+                        let (conflicts, refused, before) =
+                            self.store.rejoin(document, heard, &refused);
                         {
                             // Merged, so there is nothing left to keep. Not
                             // if the project closed meanwhile: then nothing

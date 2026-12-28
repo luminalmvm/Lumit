@@ -3494,7 +3494,7 @@
   "shareReplaced": "邀請已更換",
   "shareReplacedSaid": "主持人已更換邀請。編輯會在此等待，直到貼上新邀請。",
   "shareResolveRefused": "{count, plural, =1{其中 1 項更改已不再適用，已捨棄} other{其中 {count} 項更改已不再適用，已捨棄}}",
-  "shareReturnForgetTitle": "{count, plural, =1{要刪除你的副本嗎？} other{要刪除你的兩份副本嗎？}}",
+  "shareReturnForgetTitle": "{count, plural, =1{要刪除你的副本嗎？} =2{要刪除你的兩份副本嗎？} other{要刪除你的所有副本嗎？}}",
   "shareReview": "檢閱…",
   "shareSending": "正在傳送 {name}，{percent}%",
   "shareShowConfirm": "顯示連結",

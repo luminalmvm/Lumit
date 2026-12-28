@@ -3099,7 +3099,7 @@
   "shareResolveRefused": "{count, plural, =1{1 z tych zmian nie dało się już zastosować i została odrzucona} few{{count} z tych zmian nie dało się już zastosować i zostały odrzucone} many{{count} z tych zmian nie dało się już zastosować i zostały odrzucone} other{{count} z tych zmian nie dało się już zastosować i zostały odrzucone}}",
   "shareRestored": "{count, plural, =1{Przywrócono 1 zmianę wprowadzoną od ostatniego zapisu} few{Przywrócono {count} zmiany wprowadzone od ostatniego zapisu} many{Przywrócono {count} zmian wprowadzonych od ostatniego zapisu} other{Przywrócono {count} zmian wprowadzonych od ostatniego zapisu}}",
   "shareReturnCopyKept": "{count, plural, =1{Twoja kopia sprzed powrotu tego komputera} few{Twoje kopie sprzed powrotu tego komputera} many{Twoje kopie sprzed powrotu tego komputera} other{Twoje kopie sprzed powrotu tego komputera}}",
-  "shareReturnForgetTitle": "{count, plural, =1{Usunąć Twoją kopię?} few{Usunąć obie Twoje kopie?} many{Usunąć obie Twoje kopie?} other{Usunąć obie Twoje kopie?}}",
+  "shareReturnForgetTitle": "{count, plural, =1{Usunąć Twoją kopię?} =2{Usunąć obie Twoje kopie?} few{Usunąć wszystkie Twoje kopie?} many{Usunąć wszystkie Twoje kopie?} other{Usunąć wszystkie Twoje kopie?}}",
   "shareReview": "Przejrzyj…",
   "shareSending": "Wysyłanie {name}, {percent}%",
   "shareShowConfirm": "Pokaż link",

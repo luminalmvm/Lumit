@@ -207,7 +207,7 @@ impl Inner {
             }
             *self.doubt.lock() = flight.edits.iter().map(|(id, _)| *id).collect();
         }
-        self.store.cast_adrift();
+        crate::kept::adrift(&self.store);
     }
 
     pub(super) fn tell_people(&self, people: Vec<Person>) {

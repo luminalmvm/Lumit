@@ -2,7 +2,8 @@ use crate::{wire::file_name, Dropped, MAX_DROPPED};
 use lumit_core::model::{MediaRef, ProjectItem};
 use lumit_core::{model::Document, ops::Op};
 use lumit_project::moved::{resolve_among, MovedFiles};
-use lumit_project::{comp_size_is_sane, resolve_all_media, Resolved};
+use lumit_project::{comp_size_is_sane, fingerprint_path, resolve_all_media, Resolved};
+use parking_lot::Mutex;
 use std::path::Path;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -155,7 +156,8 @@ fn place_among(op: &mut Op, have: &Document, root: Option<&Path>, moved: &mut Mo
             .for_each(|op| place_among(op, have, root, moved)),
         Op::AddItem { item, .. } => {
             if let ProjectItem::Footage(footage) = &mut **item {
-                find(&mut footage.media, have.packed_ref(footage.id), root, moved);
+                let had = have.packed_ref(footage.id);
+                find(&mut footage.media, had, have.id, root, moved);
             }
             if let ProjectItem::Composition(comp) = &mut **item {
                 let file = comp.template_data_file();
@@ -164,14 +166,21 @@ fn place_among(op: &mut Op, have: &Document, root: Option<&Path>, moved: &mut Mo
                 }
             }
         }
-        Op::SetMediaRef { id, media } => find(media, have.packed_ref(*id), root, moved),
-        Op::SetItemProxy {
-            id,
-            proxy: Some(proxy),
-        } => find(&mut proxy.media, proxy_of(have, *id), root, moved),
-        Op::SetColourConfig {
-            config: Some(config),
-        } => find(config, have.colour.config.as_ref(), root, moved),
+        Op::SetMediaRef { id, media } => {
+            find(media, have.packed_ref(*id), have.id, root, moved);
+        }
+        Op::SetItemProxy { id, proxy } => match proxy {
+            Some(proxy) => find(&mut proxy.media, proxy_of(have, *id), have.id, root, moved),
+            None => let_go(have.id, proxy_of(have, *id)),
+        },
+        Op::SetColourConfig { config } => match config {
+            Some(config) => find(config, have.colour.config.as_ref(), have.id, root, moved),
+            None => let_go(have.id, have.colour.config.as_ref()),
+        },
+        Op::RemoveItem { id } => {
+            let_go(have.id, have.packed_ref(*id));
+            let_go(have.id, proxy_of(have, *id));
+        }
         Op::SetCompTemplateData {
             comp,
             data: Some(data),
@@ -184,39 +193,83 @@ fn place_among(op: &mut Op, have: &Document, root: Option<&Path>, moved: &mut Mo
     }
 }
 
-/// Keep the path this machine already has when the peer means the same file,
-/// which is every relink a peer makes to its own copy. Otherwise look for the
-/// file under `root`, by name and then by fingerprint. Not found is not an
+static LET_GO: Mutex<Vec<(Uuid, MediaRef)>> = Mutex::new(Vec::new());
+
+fn let_go(doc: Uuid, had: Option<&MediaRef>) {
+    let Some(had) = had.filter(|had| linked(had)) else {
+        return;
+    };
+    let mut files = LET_GO.lock();
+    files.retain(|(of, file)| *of != doc || file.absolute_path != had.absolute_path);
+    files.push((doc, had.clone()));
+}
+
+fn same_content(own: &MediaRef, media: &MediaRef) -> bool {
+    let print = own.fingerprint.clone();
+    let print = print.or_else(|| fingerprint_path(Path::new(&own.absolute_path)).ok());
+    print
+        .zip(media.fingerprint.as_ref())
+        .is_some_and(|(own, media)| own.likely_same_content(media))
+}
+
+/// Keep the path this machine already has when the peer means the same file.
+/// Otherwise look among those peers' edits took out, then under `root`, and
+/// failing both keep this machine's own of that name. Not found is not an
 /// error: the item shows as missing here until it is relinked.
-fn find(media: &mut MediaRef, had: Option<&MediaRef>, root: Option<&Path>, moved: &mut MovedFiles) {
-    if let Some(had) = had {
-        let same = match (&had.fingerprint, &media.fingerprint) {
-            (Some(a), Some(b)) => a.likely_same_content(b),
-            _ => false,
-        };
-        if same && !had.absolute_path.is_empty() {
+fn find(
+    media: &mut MediaRef,
+    had: Option<&MediaRef>,
+    doc: Uuid,
+    root: Option<&Path>,
+    moved: &mut MovedFiles,
+) {
+    if let Some(had) = had.filter(|had| !had.absolute_path.is_empty()) {
+        if same_content(had, media) {
             media.absolute_path.clone_from(&had.absolute_path);
             if Path::new(&had.absolute_path).is_file() {
                 return;
             }
         }
     }
+    let own = had.filter(|had| is_own(had, media));
     if media.fingerprint.is_none() {
-        if let Some(own) = had.filter(|had| is_own(had, media)) {
+        if let Some(own) = own {
             media.clone_from(own);
         }
     }
     // A name with no fingerprint beside it is not enough. Whatever this
     // machine holds the original of it will send to whoever asks, and a peer
     // that could name any file kept beside the project would be sent it.
-    if media.fingerprint.is_none() {
-        return;
-    }
-    if let Some(root) = root {
-        if let Resolved::Found { path, .. } = resolve_among(media, root, &[], moved) {
-            media.absolute_path = path.to_string_lossy().into_owned();
+    if media.fingerprint.is_some() {
+        let kept = own.filter(|own| linked(own));
+        let found = took_out(doc, media).or_else(|| under(root?, media, moved));
+        if let Some(path) = found.or_else(|| Some(kept?.absolute_path.clone())) {
+            media.absolute_path = path;
         }
     }
+    if had.is_some_and(|had| had.absolute_path != media.absolute_path) {
+        let_go(doc, had);
+    }
+}
+
+fn took_out(doc: Uuid, media: &MediaRef) -> Option<String> {
+    let files = LET_GO.lock();
+    let held =
+        |(of, file): &&(Uuid, MediaRef)| *of == doc && same_content(file, media) && linked(file);
+    Some(files.iter().find(held)?.1.absolute_path.clone())
+}
+
+fn under(root: &Path, media: &MediaRef, moved: &mut MovedFiles) -> Option<String> {
+    match resolve_among(media, root, &[], moved) {
+        Resolved::Found { path, .. } => Some(path.to_string_lossy().into_owned()),
+        Resolved::Missing => None,
+    }
+}
+
+fn linked(own: &MediaRef) -> bool {
+    let path = Path::new(&own.absolute_path);
+    let sent = lumit_project::shared_footage_dir();
+    path.is_file() && !sent.is_some_and(|sent| path.starts_with(sent))
 }
 
 fn is_own(had: &MediaRef, media: &MediaRef) -> bool {
@@ -268,14 +321,15 @@ pub(crate) fn carry(doc: &mut Document, have: &Document) {
     let none = &mut MovedFiles::of([]);
     for item in &mut doc.items {
         if let ProjectItem::Footage(footage) = item {
-            find(&mut footage.media, have.packed_ref(footage.id), None, none);
+            let had = have.packed_ref(footage.id);
+            find(&mut footage.media, had, have.id, None, none);
         }
     }
     for (id, proxy) in &mut doc.proxies {
-        find(&mut proxy.media, proxy_of(have, *id), None, none);
+        find(&mut proxy.media, proxy_of(have, *id), have.id, None, none);
     }
     if let Some(config) = &mut doc.colour.config {
-        find(config, have.colour.config.as_ref(), None, none);
+        find(config, have.colour.config.as_ref(), have.id, None, none);
     }
 }
 

@@ -3407,7 +3407,7 @@
   "shareResolveRefused": "{count, plural, =1{1 de esos cambios ya no se podía aplicar y se descartó} other{{count} de esos cambios ya no se podían aplicar y se descartaron}}",
   "shareRestored": "{count, plural, =1{Se recuperó 1 cambio hecho desde el último guardado} other{Se recuperaron {count} cambios hechos desde el último guardado}}",
   "shareReturnCopyKept": "{count, plural, =1{Su copia de antes de que este equipo volviera} other{Sus copias de antes de que este equipo volviera}}",
-  "shareReturnForgetTitle": "{count, plural, =1{¿Eliminar su copia?} other{¿Eliminar sus dos copias?}}",
+  "shareReturnForgetTitle": "{count, plural, =1{¿Eliminar su copia?} =2{¿Eliminar sus dos copias?} other{¿Eliminar todas sus copias?}}",
   "shareReview": "Revisar…",
   "shareSending": "Enviando {name}, {percent}%",
   "shareShowConfirm": "Mostrar enlace",

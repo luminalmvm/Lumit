@@ -81,7 +81,7 @@ impl Inner {
                             // it or all of what came of it.
                             let mut kept = self.kept.lock();
                             let (mut conflicts, mut refused, before) =
-                                self.store.rejoin(document, heard);
+                                self.store.rejoin(document, heard, &[]);
                             // Nothing made on a machine that can only look
                             // goes in, so there is nothing to choose between
                             // and nothing lost.
