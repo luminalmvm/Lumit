@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io' hide Platform;
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/src/rust/api/library.dart'
@@ -21,15 +22,18 @@ const _id = 'night';
 
 class _Account extends AccountState {
   final said = <String>[];
+  final holds = <Object?>[];
   int n = 2;
   bool gone = false;
+  String hash = '0' * 64;
+  int size = 4;
 
   Map<String, Object> get theirs => {
         'n': n,
         'files': [
-          {'name': '', 'hash': '0' * 64, 'size': 4},
+          {'name': '', 'hash': hash, 'size': size},
         ],
-        'size': 4,
+        'size': size,
       };
 
   @override
@@ -51,6 +55,7 @@ class _Account extends AccountState {
         ],
       };
     }
+    if (path == '/v1/library/here') holds.add((body as Map)['holds']);
     if (method == 'DELETE' || path.endsWith('/restore')) {
       said.add('$method ${path.split('/').last}');
       gone = method == 'DELETE';
@@ -133,6 +138,24 @@ void main() {
     await library.undelete(library.recentlyDeleted.single);
     await library.undo();
     expect(account.said.skip(1), ['POST restore', 'DELETE $_id?base=4']);
+  }, skip: !engineAvailable);
+
+  test('Remove from this computer is told to the account at once', () async {
+    final (library, account, dir) = open();
+    expect(Workspace.themesFolder(), startsWith(dir.path));
+    final theme = File('${Workspace.themesFolder()}/night.lumtheme')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('{}');
+    account
+      ..hash = sha256.convert(theme.readAsBytesSync()).toString()
+      ..size = theme.lengthSync();
+    await library.syncNow();
+    expect(account.holds.last, {_id: 2});
+
+    await library
+        .removeHere(library.entries.firstWhere((e) => e.key == _id));
+    expect(theme.existsSync(), isFalse);
+    expect(account.holds.last, isEmpty);
   }, skip: !engineAvailable);
 
   test('a file saved by renaming another over it is noticed', () async {
