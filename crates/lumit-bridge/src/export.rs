@@ -38,6 +38,7 @@ use serde_json::{json, Value};
 
 mod also;
 pub(crate) mod caps;
+pub(crate) mod check;
 mod names;
 #[cfg(target_os = "windows")]
 mod reveal;
