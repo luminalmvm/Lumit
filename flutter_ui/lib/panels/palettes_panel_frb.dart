@@ -19,6 +19,7 @@ import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/twirl_sweep.dart';
 import 'fx_section.dart' show FxRenameField;
 import 'grade_actions.dart' show shortClock;
 import 'grade_controls.dart';
@@ -578,13 +579,17 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
                               style: t.body.copyWith(color: t.textPrimary)),
                         ),
                 ),
-                if (!_using) GradeIconButton(
-                  key: ValueKey('palette-shown-${palette.key}'),
-                  glyph: _hidden.contains(palette.key)
-                      ? LumitIcons.hidden
-                      : LumitIcons.visible,
-                  tip: l10n.paletteShown,
-                  onPressed: () => _hide(palette),
+                if (!_using) TwirlSweep(
+                  open: !_hidden.contains(palette.key),
+                  onToggle: () => _hide(palette),
+                  child: GradeIconButton(
+                    key: ValueKey('palette-shown-${palette.key}'),
+                    glyph: _hidden.contains(palette.key)
+                        ? LumitIcons.hidden
+                        : LumitIcons.visible,
+                    tip: l10n.paletteShown,
+                    onPressed: () => _hide(palette),
+                  ),
                 ),
                 Builder(
                   builder: (anchor) => GradeIconButton(
