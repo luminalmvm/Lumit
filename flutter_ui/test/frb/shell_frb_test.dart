@@ -986,6 +986,46 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('HAP keeps an odd size and HAP Alpha turns the alpha on',
+        (tester) async {
+      await open(tester, before: (_, comp) {
+        final was = comp.getSettings();
+        comp.setSettings(
+          settings: BridgeCompSettings(
+            name: was.name,
+            width: 1831,
+            height: 1079,
+            fpsNum: was.fpsNum,
+            fpsDen: was.fpsDen,
+            duration: was.duration,
+            background: was.background,
+            shutterAngle: was.shutterAngle,
+            motionBlurSamples: was.motionBlurSamples,
+            motionBlurLimit: was.motionBlurLimit,
+          ),
+        );
+      });
+      Future<void> pick(String format) async {
+        await tester.tap(find.byKey(const ValueKey('export-format')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(format).last);
+        await tester.tap(find.text(format).last);
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.textContaining('1830×1078'), findsWidgets);
+      expect(find.text('RGB'), findsOneWidget);
+      await pick('HAP Alpha (.mov)');
+      expect(find.textContaining('1831×1079'), findsWidgets);
+      expect(find.text('RGB + alpha'), findsOneWidget);
+      await pick('HAP Q (.mov)');
+      expect(find.textContaining('1831×1079'), findsWidgets);
+      expect(find.text('RGB'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('export-close')));
+      await tester.pumpAndSettle();
+    });
+
     /// A spec the format cannot carry is refused *here*, in the footer, before
     /// anything is queued — and the actions go inert until it is answered. The
     /// engine refuses the same thing as a backstop; the point of asking early

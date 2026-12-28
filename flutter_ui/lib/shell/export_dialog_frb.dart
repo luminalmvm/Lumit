@@ -913,7 +913,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   }
 
   int _written(int side) =>
-      _caps.video && !_images && _caps.maxFps == 0 ? max(2, side & ~1) : side;
+      _caps.video && !_caps.anySize ? max(2, side & ~1) : side;
 
   /// The rate the file is written at: the one chosen, held to the fastest the
   /// format plays.
@@ -2938,6 +2938,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
 
   void _setFormat(_Format format) => _edit(() {
         _format = format;
+        if (format.key == 'hap_alpha') _alphaChannel = true;
         _fit();
         _retypePath();
       });
