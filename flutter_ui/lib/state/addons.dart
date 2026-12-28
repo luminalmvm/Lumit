@@ -841,7 +841,7 @@ String defaultPlatformKey() {
   return '${parts.first}-$architecture';
 }
 
-/// Read the catalogue: `{ "format": 1, "addons": [ <manifest>, ... ] }`.
+/// Read the catalogue: `{ "format": 1, "addons": [ <manifest>, ... ], "programs": [ ... ] }`.
 ///
 /// Null when it is not that shape at all, which the page reports as a
 /// catalogue this build cannot read. Entries with nothing for [platformKey] are
@@ -861,8 +861,9 @@ List<Addon>? parseCatalogue(
   if (json is! Map<String, dynamic>) return null;
   final addons = json['addons'];
   if (addons is! List) return null;
+  final programs = json['programs'];
   final out = <Addon>[];
-  for (final raw in addons) {
+  for (final raw in [...addons, if (programs is List) ...programs]) {
     final addon = Addon.fromManifest(raw, platform: platformKey);
     if (addon == null || _cuda(addon, platformKey)?['enabled'] == true) {
       continue;

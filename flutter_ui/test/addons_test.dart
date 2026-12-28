@@ -273,7 +273,8 @@ void main() {
         runtime: RuntimeState.missing,
         space: () async => free,
         fetch: (url) async => jsonEncode({
-          'addons': [program]
+          'addons': [],
+          'programs': [program],
         }),
       );
       await service.check();
