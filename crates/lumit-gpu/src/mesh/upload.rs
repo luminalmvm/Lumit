@@ -139,7 +139,11 @@ impl GpuModel {
         }
         let fallback = scene.materials.len();
         let largest = u64::from(ctx.device.limits().max_storage_buffer_binding_size);
-        let most_kept = largest.min(super::deform::MOST_KEPT);
+        let most_kept = if scene.ours {
+            largest.min(super::deform::MOST_KEPT)
+        } else {
+            largest
+        };
         let plan = super::deform::Plan::new(scene, most_kept, |m, i| {
             let range = ranges.get(m)?.get(i)?.as_ref()?;
             Some(range.2)

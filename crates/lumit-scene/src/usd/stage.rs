@@ -62,10 +62,7 @@ pub(super) struct Attr<'a> {
 
 fn told(r: &mut Reader, error: SceneError, named: &str) -> Result<(), SceneError> {
     match error {
-        SceneError::Read { .. } => {
-            r.missing.push(named.into());
-            Ok(())
-        }
+        SceneError::Read { .. } => r.miss(named),
         other => Err(other),
     }
 }
@@ -186,7 +183,7 @@ impl Stage {
         };
         match found {
             Ok(Some(bytes)) => return Ok(Some(bytes)),
-            Ok(None) => r.missing.push(asset),
+            Ok(None) => r.miss(&asset)?,
             Err(e) => told(r, e, &asset)?,
         }
         Ok(None)
@@ -203,7 +200,7 @@ impl Stage {
             Err(e) => return told(r, e, asset).map(|()| None),
         };
         let Some((file, inside)) = place else {
-            r.missing.push(asset.into());
+            r.miss(asset)?;
             return Ok(None);
         };
         let key = (file.clone(), inside.clone().unwrap_or_default());

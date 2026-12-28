@@ -250,7 +250,7 @@ impl Stamper<'_> {
                     true => 0,
                     false => lt.to_bits(),
                 };
-                let ours = match crate::model::read_by_lumit(self.doc, item) {
+                let ours = match crate::model::read_by_lumit(self.doc, item)? {
                     true => format!("#ours{}", lumit_scene::READS_AS),
                     false => String::new(),
                 };

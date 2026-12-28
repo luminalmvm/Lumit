@@ -102,6 +102,57 @@ fn view(nodes: &str) -> String {
     )
 }
 
+fn turned(kinds: usize) -> String {
+    let numbers = |id: &str, list: &str| {
+        format!("<source id='{id}'><float_array>{list}</float_array></source>")
+    };
+    let words = "LINEAR ".repeat(kinds);
+    format!(
+        "<rotate sid='t'>0 0 1 0</rotate></node></library_nodes><library_animations><animation>{}{}\
+        <source id='k'><Name_array>{words}</Name_array></source>\
+        <sampler id='s'><input semantic='INPUT' source='#i'/><input semantic='OUTPUT' source='#o'/>\
+        <input semantic='INTERPOLATION' source='#k'/></sampler><channel source='#s' \
+        target='n1/t.ANGLE'/></animation></library_animations><library_nodes><node>",
+        numbers("i", "0 1"),
+        numbers("o", "0 9"),
+    )
+}
+
+fn wide(corners: usize) -> String {
+    let points = "0 0 1 ".repeat(corners);
+    let order: String = (0..corners).map(|k| format!("{k} ")).collect();
+    format!(
+        "<instance_geometry url='#g'/></node></library_nodes><library_geometries><geometry id='g'>\
+        <mesh><source id='p'><float_array>{points}</float_array><technique_common>\
+        <accessor stride='3'/></technique_common></source><vertices><input semantic='POSITION' \
+        source='#p'/></vertices><triangles><input semantic='VERTEX' offset='0'/><p>{order}</p>\
+        </triangles></mesh></geometry></library_geometries><library_nodes><node>"
+    )
+}
+
+#[test]
+fn a_dae_skin_bound_beside_its_parent_stays_with_its_bones() {
+    let held = ARM
+        .replace(
+            r#"<node name="Body">"#,
+            r#"<node><translate>0 0 7</translate><node name="Body">"#,
+        )
+        .replace(
+            "</instance_controller></node>",
+            "</instance_controller></node></node>",
+        );
+    for (tool, up) in [
+        ("Blender 2.79.0", 0.0),
+        ("Blender 4.5.18 LTS", 0.07),
+        ("Blender", 0.0),
+    ] {
+        let by =
+            format!("<asset><contributor><authoring_tool>{tool}</authoring_tool></contributor>");
+        let scene = read("held.dae", held.replace("<asset>", &by).as_bytes());
+        close(at(&scene, 0.0, 3, 1), [1.0, up, 0.0]);
+    }
+}
+
 #[test]
 fn a_dae_file_that_holds_itself_or_swells_is_refused() {
     let itself = view("<node id='n0'><instance_node url='#n0'/></node>");
@@ -126,8 +177,24 @@ fn a_dae_file_that_holds_itself_or_swells_is_refused() {
         format!("<COLLADA{given}/>"),
         deep("<a>"),
         deep("<a b='/>'><!--</a>--><![CDATA[</a>]]><?c </a>?>"),
+        deep("<a>").replace("<COLLADA>", "<COLLADA><!--><![CDATA[-->"),
     ] {
         let told = refused("swells.dae", file.as_bytes());
+        assert!(told.contains("larger than"), "{told}");
+    }
+    for (many, inside) in [
+        (
+            1000,
+            format!("<instance_geometry url='#{}'/>", "x".repeat(60_000)),
+        ),
+        (1000, turned(60_000)),
+        (1000, wide(60_000)),
+    ] {
+        let one = "<instance_node url='#n1'/>".repeat(many);
+        let file = view(&format!(
+            "<node id='n0'>{one}</node><node id='n1'>{inside}</node>"
+        ));
+        let told = refused("again.dae", file.as_bytes());
         assert!(told.contains("larger than"), "{told}");
     }
     let entity = "<!DOCTYPE a [<!ENTITY b SYSTEM 'file:///etc/hosts'>]><COLLADA>&b;</COLLADA>";

@@ -555,7 +555,10 @@ fn a_posed_model_draws_and_casts_as_its_pose_has_it() {
         draw(std::slice::from_ref(&bent)),
         "the same moment again"
     );
-    let mut long = (*rig).clone();
+    let mut long = lumit_scene::ModelScene {
+        ours: true,
+        ..(*rig).clone()
+    };
     let targets = &mut long.meshes[0].primitives[0].morph_targets;
     *targets = vec![targets[0].clone(); 2400];
     let mut far = bent.clone();
