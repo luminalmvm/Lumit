@@ -175,6 +175,18 @@ class _PaletteBoardState extends State<PaletteBoard> {
         ]);
   }
 
+  Map<int, double> _resized(List<_Row> rows, Size size) {
+    if (_live == null || !_held) return const {};
+    Map<int, double> shares(List<_Row> rows) => {
+          for (final row in rows)
+            for (final (index, width) in row.blocks) index: row.height * width
+        };
+    final was = shares(_rowsOf(widget.palette.colours.length,
+        widget.palette.palette.board, size));
+    return shares(rows)
+      ..removeWhere((index, share) => (share - was[index]!).abs() < 1e-4);
+  }
+
   void _light(_Seam? on) {
     if (!_held && _hot != on) setState(() => _hot = on);
   }
@@ -206,6 +218,7 @@ class _PaletteBoardState extends State<PaletteBoard> {
     if (colours.isEmpty) return const SizedBox.shrink();
     final rows =
         _rowsOf(colours.length, _live ?? widget.palette.palette.board, size);
+    final resized = _resized(rows, size);
     final blocks = <Widget>[], edges = <Widget>[], corners = <Widget>[];
     final lit = <Widget>[];
     Widget grip(String id, Rect rect, MouseCursor cursor,
@@ -266,7 +279,8 @@ class _PaletteBoardState extends State<PaletteBoard> {
         blocks.add(Positioned.fromRect(
           key: ValueKey('board-block-$index'),
           rect: Rect.fromLTRB(left, top, right, bottom),
-          child: _block(t, index, Size(right - left, bottom - top), size),
+          child: _block(t, index, Size(right - left, bottom - top), size,
+              resized[index]),
         ));
         if (c > 0) {
           if (_hot case (row: final row?, column: final column?, seam: _)
@@ -307,7 +321,8 @@ class _PaletteBoardState extends State<PaletteBoard> {
     return y < 0 ? BoardSide.top : BoardSide.bottom;
   }
 
-  Widget _block(LumitTheme t, int index, Size block, Size board) {
+  Widget _block(
+      LumitTheme t, int index, Size block, Size board, double? share) {
     final palette = widget.palette;
     final kept = palette.colours[index];
     final colour = PickedColour(kept.r, kept.g, kept.b).clipped;
@@ -330,6 +345,11 @@ class _PaletteBoardState extends State<PaletteBoard> {
               right: 6,
               top: 6,
               child: LumitIcon(LumitIcons.link, size: 14, colour: ink),
+            ),
+          if (share != null)
+            Center(
+              child: Text('${(share * 100).round()}%',
+                  style: t.kickerOn.copyWith(color: ink)),
             ),
           if (block.width >= 58 && block.height >= 22)
             Positioned(
