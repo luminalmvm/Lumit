@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn warm_job_for_comp(fx: &EffectInstance, comp: Uuid) -> RotoJob {
+pub(super) fn warm_job_for_comp(fx: &EffectInstance, doc: Uuid, comp: Uuid) -> RotoJob {
     let block = fx.roto.clone().unwrap_or_default();
     let mut settings = RotoSettings::of(fx);
     if settings.segments() {
@@ -8,7 +8,7 @@ pub(super) fn warm_job_for_comp(fx: &EffectInstance, comp: Uuid) -> RotoJob {
     }
     RotoJob {
         instance: fx.id,
-        key: Some(RotoKey::rendered(fx.id, comp, &block, settings)),
+        key: Some(RotoKey::rendered(doc, fx.id, comp, &block, settings)),
         settings,
         block,
         open: Box::new(|| None),

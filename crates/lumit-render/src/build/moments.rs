@@ -200,6 +200,7 @@ pub(super) fn sprite_pictures(
 pub(super) fn plain_input(
     doc: &Document,
     layer: &lumit_core::model::Layer,
+    lt: f64,
     ((rgba, tex_w, tex_h, natural, format), resident): super::decoded::Input,
 ) -> DofInputDraw {
     DofInputDraw {
@@ -214,7 +215,7 @@ pub(super) fn plain_input(
         roto_mattes: Vec::new(),
         planes: Vec::new(),
         nested: None,
-        colour_space: crate::colour::footage_colour_space(doc, &layer.kind),
+        colour_space: crate::colour::footage_colour_space(doc, &layer.kind, lt),
         natural: [natural.0, natural.1],
         graph_fx: Vec::new(),
         place: None,

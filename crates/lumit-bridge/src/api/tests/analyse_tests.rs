@@ -2,13 +2,13 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::api::track::{fire_effect_action, planar_status, track_status, BridgeTrackStage};
-use lumit_core::fx::effects::track_points;
+use lumit_core::fx::effects::{stabilise, track_points};
 use lumit_core::model::LayerKind;
 use lumit_core::planes::{task_of_name, DEPTH, DEPTH_POINTS, REMOVE_BACKGROUND};
 use lumit_core::roto::ROTO_BRUSH;
 use lumit_core::track::{CAMERA_TRACK, PLANAR_TRACK};
 
-const EFFECTS: [&str; 7] = [
+const EFFECTS: [&str; 8] = [
     CAMERA_TRACK,
     PLANAR_TRACK,
     track_points::MATCH_NAME,
@@ -16,6 +16,7 @@ const EFFECTS: [&str; 7] = [
     DEPTH_POINTS,
     REMOVE_BACKGROUND,
     ROTO_BRUSH,
+    stabilise::MATCH_NAME,
 ];
 
 #[test]

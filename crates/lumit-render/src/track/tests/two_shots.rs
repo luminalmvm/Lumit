@@ -125,8 +125,11 @@ fn every_shot_of_a_file_reaches_another_machine() {
         again.with(|| assert_eq!(solved(media, 0).map(|s| s.first_frame), Some(0)));
     }
     crate::sent::warm(&doc);
-    drop(crate::retained::ExportAnalyses::on_disk(|_| false).read_back(&doc));
+    publish(media, FPS, 500, shot(10));
+    let closed = crate::retained::ExportAnalyses::on_disk(|_| false).read_back(&doc);
     assert_eq!(progress(media), Some(Progress::Done), "another project's");
+    assert_eq!(solved(media, 0).map(|s| s.first_frame), Some(10));
+    closed.with(|| assert_eq!(solved(media, 0).map(|s| s.first_frame), Some(0)));
     clear();
 }
 

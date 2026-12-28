@@ -96,6 +96,7 @@ impl Edit<'_> {
         frozen.place_start = at;
         frozen.place_duration = hold;
         frozen.retime = Some(held(moment.to_f64(), hold));
+        frozen.keep_held(&this);
         frozen.fade_in = Fade::default();
         frozen.fade_out = Fade::default();
         frozen.link = None;

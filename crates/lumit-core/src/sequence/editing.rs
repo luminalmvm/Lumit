@@ -1,5 +1,12 @@
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(crate) struct SpeedEnd {
+    pub time: f64,
+    pub source: f64,
+    pub speed: f64,
+}
+
 impl Clip {
     fn ramp_property(&self, v0: Rational, v1: Rational) -> Option<(Property, Rational)> {
         let d = self.place_duration;
@@ -226,6 +233,25 @@ impl Clip {
             out.push(side(crate::anim::resolved_side(keys, i + 1, false), chord));
         }
         Some(out)
+    }
+
+    pub(crate) fn speed_ends(&self) -> Option<[SpeedEnd; 2]> {
+        let Animation::Keyframed(keys) = &self.retime.as_ref()?.animation else {
+            return None;
+        };
+        let speeds = self.end_speeds().unwrap_or_default();
+        let end = |key: &Keyframe, speed: f64| SpeedEnd {
+            time: key.time.to_f64(),
+            source: key.value,
+            speed: if speed == 0.0 { 1.0 } else { speed },
+        };
+        Some([end(keys.first()?, speeds.0), end(keys.last()?, speeds.1)])
+    }
+
+    pub fn keep_held(&mut self, was: &Clip) {
+        if let Ok(from) = self.place_start.checked_sub(was.place_start) {
+            crate::stabilise::span::keep_held(was, self, from, Rational::ONE);
+        }
     }
 
     fn end_speeds(&self) -> Option<(f64, f64)> {
@@ -472,6 +498,8 @@ impl Clip {
         right.transition = None;
         right.edges[0] = None;
         right.shift_keys(Rational::ZERO.checked_sub(tau_clip).ok()?);
+        left.keep_held(self);
+        right.keep_held(self);
         Some((left, right))
     }
 
@@ -529,12 +557,14 @@ impl Clip {
             return None;
         }
         let (left, _, source_out) = self.map_split(tau)?;
-        Some(Clip::from(ClipData {
+        let mut trimmed = Clip::from(ClipData {
             source_out,
             place_duration: tau,
             retime: left,
             ..(**self).clone()
-        }))
+        });
+        trimmed.keep_held(self);
+        Some(trimmed)
     }
 
     pub fn trim_start(&self, new_start: Rational) -> Option<Clip> {
@@ -552,6 +582,7 @@ impl Clip {
             ..(**self).clone()
         });
         trimmed.shift_keys(Rational::ZERO.checked_sub(tau).ok()?);
+        trimmed.keep_held(self);
         Some(trimmed)
     }
 
@@ -560,7 +591,9 @@ impl Clip {
         if duration <= self.place_duration {
             return None;
         }
-        self.extended(duration.checked_sub(self.place_duration).ok()?, false)
+        let mut extended = self.extended(duration.checked_sub(self.place_duration).ok()?, false)?;
+        extended.keep_held(self);
+        Some(extended)
     }
 
     pub fn extend_start(&self, new_start: Rational) -> Option<Clip> {
@@ -570,6 +603,7 @@ impl Clip {
         let by = self.place_start.checked_sub(new_start).ok()?;
         let mut extended = self.extended(by, true)?;
         extended.shift_keys(by);
+        extended.keep_held(self);
         Some(extended)
     }
 

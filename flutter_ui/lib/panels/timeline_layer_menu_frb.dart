@@ -4,7 +4,6 @@
 // code as the Layer and Edit menus and wears the same chord.
 
 import '../panels/paste_attributes.dart';
-import 'retime_commands.dart' show canFreezeAt;
 import 'dart:math' as math;
 
 import 'dart:async';
@@ -38,7 +37,7 @@ import 'audio_streams_menu_frb.dart';
 import 'control_rows.dart' show layerControlRow;
 import 'cut_kinds.dart' show transitionMenu;
 import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
-import 'retime_commands.dart' show canRetime, reverseRow, setRetime;
+import 'retime_commands.dart';
 import 'sequence_view_frb.dart';
 import 'stagger_panel_frb.dart' show showStaggerPanel;
 import 'timeline_extras_frb.dart' show showLabelPicker;
@@ -245,7 +244,10 @@ List<MenuEntry> layerMenuEntries(
             }),
             action: 'layer.retime.hold'),
         MenuEntry(l10n.easingReverse, reverseRow(context, ui)),
-      ]),
+      ])
+    else if (soleClips([entry]).firstOrNull?.clip case final own?)
+      MenuEntry.submenu(
+          l10n.retime, _clipRetimeRows(context, ui, own, soleClips(unlocked))),
     MenuEntry.submenu(l10n.menuMarkers, markerRows(app, ui)),
     if (kind == BridgeLayerKind.text)
       MenuEntry.submenu(l10n.menuAnimateText, textPresetRows(app, ui)),
@@ -344,7 +346,7 @@ List<MenuEntry> layerMenuEntries(
       if (hasThreeDSwitch(kind)) threeDRow(app, ui),
       _switchRow(app, ui, comp, entry, entries, l10n.switchAcceptsLights,
           BridgeLayerSwitch.acceptsLights, info.switches.acceptsLights),
-      if (hasFlow(kind)) flowRow(app, ui),
+      if (hasFlow(info)) flowRow(app, ui),
     ]),
     MenuEntry.submenu(l10n.menuSelectSimilar, [
       MenuEntry(
@@ -417,6 +419,27 @@ List<MenuEntry> layerMenuEntries(
   ];
 }
 
+List<MenuEntry> _clipRetimeRows(BuildContext context, LumitUiState ui,
+        BridgeClip own, List<RetimeClip> clips) =>
+    [
+      MenuEntry(
+          own.retimed ? l10n.menuDisableRetime : l10n.menuEnableRetime,
+          clips.isEmpty
+              ? null
+              : () => toggleClipRetime(context, clips, !own.retimed),
+          action: 'layer.retime.enable'),
+      MenuEntry(l10n.menuStretch,
+          clips.isEmpty ? null : () => askToStretchClips(context, clips)),
+      MenuEntry(
+          l10n.retimeFreeze,
+          clips.any((c) => frameUnder(ui, c) != null)
+              ? () => freezeClips(context, clips)
+              : null,
+          action: 'layer.retime.hold'),
+      MenuEntry(l10n.easingReverse,
+          clips.isEmpty ? null : () => reverseClips(context, clips)),
+    ];
+
 /// Add to controls ▸: the layer's own rows a control of the composition's
 /// graphics template can name. One that is a control is ticked, and choosing
 /// it removes the control. Every selected layer that has the row goes with
@@ -424,10 +447,15 @@ List<MenuEntry> layerMenuEntries(
 List<MenuEntry> _controlRows(LumitUiState ui, BridgeLayerEntry entry,
     List<BridgeLayerEntry> entries) {
   final controls = ui.templateControls;
-  bool pictured(BridgeLayerKind kind) =>
-      kind == BridgeLayerKind.footage || kind == BridgeLayerKind.precomp;
+  bool pictured(BridgeLayerInfo info) => switch (info.kind) {
+        BridgeLayerKind.footage || BridgeLayerKind.precomp => true,
+        BridgeLayerKind.sequence =>
+          info.source is ItemReference_Footage ||
+              info.source is ItemReference_Composition,
+        _ => false,
+      };
   MenuEntry row(
-      String label, BridgeRowKind kind, bool Function(BridgeLayerKind) has) {
+      String label, BridgeRowKind kind, bool Function(BridgeLayerInfo) has) {
     BridgeRowRef of(BridgeLayerEntry e) =>
         layerControlRow(kind, e.layer.internallayerId, label);
     final on = controls.controlFor(of(entry)) != null;
@@ -438,7 +466,7 @@ List<MenuEntry> _controlRows(LumitUiState ui, BridgeLayerEntry entry,
           of(entry),
           for (final e in entries)
             if (e.layer.internallayerId != entry.layer.internallayerId &&
-                has(e.info.kind))
+                has(e.info))
               of(e),
         ];
         on ? controls.remove(rows) : controls.add(rows);
@@ -451,8 +479,8 @@ List<MenuEntry> _controlRows(LumitUiState ui, BridgeLayerEntry entry,
   return [
     if (kind == BridgeLayerKind.text)
       row(l10n.controlsWords, BridgeRowKind.text,
-          (k) => k == BridgeLayerKind.text),
-    if (pictured(kind))
+          (i) => i.kind == BridgeLayerKind.text),
+    if (pictured(entry.info))
       row(l10n.controlsFootage, BridgeRowKind.source, pictured),
     row(l10n.controlsVisibility, BridgeRowKind.visible, (_) => true),
   ];
