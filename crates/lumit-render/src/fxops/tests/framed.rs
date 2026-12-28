@@ -37,6 +37,11 @@ fn an_effect_after_a_blur_measures_the_layer() {
         }
         inst
     };
+    let paths = [lumit_core::mask::MaskPolyline {
+        points: vec![[30.0, 30.0], [70.0, 40.0]],
+        arc: vec![0.0, 1700.0f32.sqrt()],
+        ..Default::default()
+    }];
     let on = |inst: &lumit_core::model::EffectInstance,
               room: u32,
               grow: Option<u32>,
@@ -59,6 +64,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
             &lumit_core::fx::markers::MarkerContext::NONE,
             std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
         );
+        let paths_n = ops.iter().map(|op| op.def.schema().mask_path_count()).sum();
         ops.set_room([room; 2]);
         ops.set_laid(lumit_core::fx::laid::Laid {
             inset: [left, top],
@@ -78,7 +84,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
             &[],
             &[],
             &[],
-            &[],
+            paths.get(..paths_n).unwrap_or(&[]),
             schedules.as_slice(),
             &Side::NONE,
             &[],
@@ -168,6 +174,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
         ("light_rays", [("source_x", 30.0), ("shimmer_radius", 10.0)]),
         ("scatter", [("density", 100.0), ("size", 9.0)]),
         ("emit_from_image", [("density", 100.0), ("size", 9.0)]),
+        ("points_along_path", [("size", 9.0), ("mix", 100.0)]),
     ] {
         let more: &[(&str, f64)] = match name {
             "jolt" => &[("edge", 0.0), ("blur_amount", 0.0)],
@@ -185,7 +192,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
             _ if lumit_core::fx::laid::measured_from_the_middle(name) => [40, 16, 40, 16],
             _ => [24, 10, 40, 16],
         };
-        let seen = matches!(name, "scatter" | "emit_from_image").then_some(0);
+        let seen = matches!(name, "scatter" | "emit_from_image" | "points_along_path").then_some(0);
         let after = [
             ("spread", draw(&inst, ROOM, seen)),
             ("grown", on(&inst, 0, seen, sides)),
