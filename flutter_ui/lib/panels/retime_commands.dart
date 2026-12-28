@@ -461,8 +461,31 @@ VoidCallback? reverseRow(BuildContext context, LumitUiState ui) {
 }
 
 /// One straight run at 100% again, keeping the Retime.
-void resetSpeed(BuildContext context, List<BridgeLayerEntry> targets) =>
-    _editLayerKeys(context, targets, (_, keys) => resetEnvelope(keys));
+void resetSpeed(BuildContext context, List<BridgeLayerEntry> targets) {
+  final fps = _uiOf(context).model.fps;
+  _editLayerKeys(
+      context, targets, (entry, keys) => resetKeys(entry, null, keys, fps));
+}
+
+List<BridgeKeyframe> resetKeys(BridgeLayerEntry entry, BridgeClip? clip,
+    List<BridgeKeyframe> keys, double fps) {
+  final span = entry.info.span;
+  final start = clip == null ? span.inPoint : clipProgrammeStart(entry, clip);
+  if (keys.length < 2 ||
+      keys.first.value <= keys.last.value ||
+      rationalSeconds(keys.first.time) > rationalSeconds(start) - 1e-6) {
+    return resetEnvelope(keys);
+  }
+  final end =
+      clip == null ? span.outPoint : addCurveTime(start, clip.placeDuration);
+  final heard = entry.info.kind == BridgeLayerKind.audio;
+  final from =
+      evaluateKeys(keys, rationalSeconds(end) - (heard ? 0 : 1 / fps));
+  return resetEnvelope([
+    keyframeAmong(keys, start, from),
+    keyframeAmong(keys, end, from + 1),
+  ]);
+}
 
 void setInterpolation(BuildContext context, List<BridgeLayerEntry> targets,
     BridgeRetimeInterp interpolation) =>

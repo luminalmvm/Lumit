@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/clip_curve_clock.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
+import 'package:lumit_flutter/panels/retime_commands.dart' show reverseClips;
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -537,17 +539,8 @@ void main() {
       await tester.tap(name);
       await tester.pumpAndSettle();
       final before = layer.getClips().single;
-      final frames = (before.endFrame - before.startFrame).toInt();
-      p.uiState.writeClipCurves([BridgeClipCurve(
-          clip: before.id,
-          value: BridgeScalar.keyframed([
-            for (final frame in [0, frames])
-              BridgeKeyframe(
-                  time: p.comp.timeOfFrame(frame: frame),
-                  value: (frames - frame) / p.comp.fps(),
-                  interpIn: const BridgeSideInterp.linear(),
-                  interpOut: const BridgeSideInterp.linear())
-          ]))]);
+      reverseClips(tester.element(find.byType(TimelinePanelFrb)),
+          [(layer: layer, clip: before)]);
       p.uiState.model.refresh();
       await tester.pumpAndSettle();
 
@@ -561,10 +554,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('seq-envelope-reset-clip')));
       await tester.pumpAndSettle();
 
-      final keys =
-          (layer.getClips().single.retime as BridgeScalar_Keyframed).field0;
-      expect(keys.first.value, closeTo(0, 1e-9));
-      expect(keys.last.value, closeTo(frames / p.comp.fps(), 1e-6));
+      expect(keysOf(layer.getClips().single.displayedRetime),
+          keysOf(before.displayedRetime));
     });
 
     testWidgets('Escape leaves a speed line as it was', (tester) async {
