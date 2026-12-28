@@ -1141,7 +1141,7 @@ the particles, and [Timewarp](/effects/temporal/timewarp/) plays them backwards.
 
 - **Emitter speed x**, **Emitter speed y** and **Emitter speed z**: move the emitter and its
   target at this speed from the layer's start.
-- **Emitter orbit radius** and **Emitter orbit speed**: circle the emitter about its axis at
+- **Emitter orbit radius** and **Emitter orbit frequency**: circle the emitter about its axis at
   this radius, this many turns a second.
 - **Carry emitter motion**: how much of the emitter's own speed a particle starts with.
 
@@ -1345,7 +1345,7 @@ A burning particle splits into smaller ones. Needs a Burning time above 0.
 - **Particle shape**: **Round** draws each particle as a disc, **Flakes** as a thin plate and
   **Sprite** as a picture. See [Sprite](#sprite).
 - **Flake**: which of six kinds, each cut in sixteen shapes.
-- **Flake turn speed**: how fast a flake turns.
+- **Flake turn frequency**: how many times a second a flake can turn.
 - **Flutter**: how far it rocks.
 - **Tumbling**: the share of flakes that roll right over.
 - **Glide**: how fast a rocking flake slides sideways.
@@ -1466,7 +1466,7 @@ The second event's rows start with **Second event**.
 
 - **Turbulence strength**: how fast the noise moves the air.
 - **Turbulence swirl size**: how big its swirls are.
-- **Turbulence change speed**: how fast it changes.
+- **Turbulence change frequency**: how many times a second it changes.
 - **Turbulence layers**: how many finer layers of noise are added.
 - **Swirliness**: how much the noise folds over on itself.
 - **Turbulence build-up**: the seconds a newborn particle takes to feel it in full.
@@ -1519,7 +1519,7 @@ The five rows under Air scale the air, Simple or Simulated:
 - **Lift**: scales Rising air and Heat source.
 - **Stir**: scales Turbulence strength and Swirl round emitter, and by less the Churn, Small
   swirls and Fine detail.
-- **Calm**: scales Air cools and Turbulence build-up, slows Turbulence change speed, and
+- **Calm**: scales Air cools and Turbulence build-up, slows Turbulence change frequency, and
   above 100 adds to Air settles.
 - **Particles affect air**: scales Particles push air and Particles warm air.
 - **Air swirl size**: scales Turbulence swirl size, Churn size and Fine detail size.
@@ -1792,7 +1792,7 @@ need a check. The effect card lists the affected settings.
 | The Bursts group | Burst and its rows in Timing. |
 | Gravity, Drag | Gravity, at 600 pixels to the metre, and a Weight that carries a particle as far. |
 | Wind x, Wind y and Wind z | Wind speed, Wind direction and Wind lean. |
-| The Turbulence rows | Turbulence strength, Turbulence swirl size and Turbulence change speed. |
+| The Turbulence rows | Turbulence strength, Turbulence swirl size and Turbulence change frequency. |
 | Attractor, Vortex, Sphere | Force, Second force and Third force as Pull or Push, Vortex and Push, at the field's place. |
 | The Edges and Flock groups | The Edges and Flock groups. |
 | Collide with, All 3D layers, Ground | Layer to hit, All 3D layers and Floor, with On contact, Bounce and Friction. |

@@ -1551,10 +1551,11 @@
     EffectProperty.prototype.constructor = EffectProperty;
     // Lumit's own control by this name, if it is one.
     EffectProperty.prototype._own = function () {
-        var name = this._name, lower = name.toLowerCase();
-        return this._effect._info().params.filter(function (p) {
-            return p.id === name || p.label.toLowerCase() === lower;
-        })[0];
+        var name = this._name, lower = name.toLowerCase(), params = this._effect._info().params;
+        function called(label) {
+            return params.filter(function (p) { return p.id === name || p.label.toLowerCase() === label; })[0];
+        }
+        return called(lower) || called(lower.replace('speed', 'frequency'));
     };
     // An After Effects control starts empty, as Lumit cannot read its value
     // back in After Effects' units.

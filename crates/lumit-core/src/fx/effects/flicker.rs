@@ -50,7 +50,7 @@ pub struct Flicker {
     pub amount: f32,
 
     /// Flickers a second.
-    #[slider(min = 0.0, max = 60.0, default = 12.0, hard_min = 0.0, unit = Raw)]
+    #[slider(label = "Frequency", min = 0.0, max = 60.0, default = 12.0, hard_min = 0.0, unit = Raw)]
     pub speed: f32,
 
     /// Per instance, so two layers do not flicker together.
