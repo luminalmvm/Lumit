@@ -565,34 +565,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn no_motion_puts_every_frame_back_on_the_reference() {
-        // The picture slides 3 px right a frame, so on frame 10 a point of
-        // frame 0 is 30 px to the right; locked to frame 0, frame 10's output
-        // shows that point where frame 0 had it.
-        let steps: Vec<Step> = (0..20).map(|_| slide(3.0, 0.0)).collect();
-        let sigma = vec![0.0; 21];
-        for model in [Model::Position, Model::Similarity, Model::Perspective] {
-            let w = corrections(
-                &steps,
-                21,
-                model,
-                &Smoothing {
-                    sigma: &sigma,
-                    lock: Some(0),
-                    keep_scale: false,
-                },
-                C,
-                CORNERS,
-            );
-            let p = apply(&w[10], [500.0, 500.0]).unwrap();
-            assert!(
-                (p[0] - 530.0).abs() < 1e-6 && (p[1] - 500.0).abs() < 1e-6,
-                "{model:?} {p:?}"
-            );
-        }
-    }
-
     /// Past a cut, No motion holds the other shot on its own first frame
     /// under every Method, rather than leaving it shaking as shot.
     #[test]

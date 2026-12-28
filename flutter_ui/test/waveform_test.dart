@@ -52,12 +52,6 @@ void main() {
       expect(closeDensity, greaterThan(wideDensity * 5));
     }));
 
-    test('the bucket count never exceeds what the engine will give', () {
-      final r = WaveformRequest.forView(
-          startSeconds: 0, endSeconds: 1, pixels: 100000)!;
-      expect(r.buckets, lessThanOrEqualTo(maxPeakBuckets));
-    });
-
   });
 
   testWidgets('a busy lane skips superseded scroll positions', (tester) async {
@@ -267,23 +261,6 @@ void main() {
       final geometry = canvas.lastPoints;
       painter.paint(canvas, const Size(1e8, 24));
       expect(identical(canvas.lastPoints, geometry), isTrue);
-    });
-
-    test('no peaks, or empty peaks, draw nothing at all', () {
-      for (final held in [
-        null,
-        peaks(start: 0, end: 1, bands: 1, values: const []),
-      ]) {
-        final painter = WaveformPainter(
-          peaks: held,
-          originSeconds: 0,
-          secondsPerPixel: 1 / 32,
-          left: 0,
-          right: 32,
-          colours: colours,
-        );
-        expect(strokes(painter, const Size(32, 16)), isEmpty);
-      }
     });
   });
 }

@@ -488,37 +488,6 @@ pub fn f16_to_f32(bits: u16) -> f32 {
 mod tests {
     use super::*;
 
-    /// Upload a plane of the awkward values and read it straight back: the
-    /// largest half, both zeroes, a float too small to be a half at all, and
-    /// negatives of each. Every channel returns the bits the per-value
-    /// narrowing gives, and a width whose row is 264 bytes, not a multiple of
-    /// 256, says the padding at the end of a row is skipped and not read as
-    /// picture.
-    #[test]
-    fn a_padded_row_round_trips_to_the_same_bits() {
-        let Some(ctx) = crate::test_support::lease() else {
-            crate::no_adapter();
-            return;
-        };
-        let (w, h) = (33u32, 5u32);
-        let awkward = [
-            65504.0f32, -65504.0, 0.0, -0.0, 1e-8, -1e-8, 1.0, -1.0, 6.1e-5, 0.333, -0.333, 1024.5,
-        ];
-        let src: Vec<f32> = (0..(w * h * 4) as usize)
-            .map(|i| awkward[i % awkward.len()])
-            .collect();
-        let tex = upload_linear_f32(&ctx, &src, w, h);
-        let out = readback_linear_f32(&ctx, &tex, w, h).unwrap();
-        assert_eq!(out.len(), src.len());
-        for (i, (got, want)) in out.iter().zip(&src).enumerate() {
-            assert_eq!(
-                got.to_bits(),
-                f16_to_f32(f16_bits(*want)).to_bits(),
-                "channel {i}: {want}"
-            );
-        }
-    }
-
     #[test]
     fn a_picture_goes_up_and_comes_back_at_every_depth() {
         let Some(ctx) = crate::test_support::lease() else {

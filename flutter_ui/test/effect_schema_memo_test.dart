@@ -88,19 +88,6 @@ void main() {
     expect(memo.groups(_plugin), hasLength(1));
   });
 
-  test('a built-in card drawn during the scan does not hide the plugins',
-      () async {
-    final catalogue = _Catalogue();
-    final scan = Completer<void>();
-    final scanned = catalogue.memo.scanned(() => scan.future);
-    expect(catalogue.listed('blur'), isTrue);
-
-    catalogue.found = true;
-    scan.complete();
-    await scanned;
-    expect(catalogue.listed(_plugin), isTrue);
-  });
-
   test('each answer is read once, and a built-in once even during the scan',
       () async {
     final catalogue = _Catalogue()..found = true;

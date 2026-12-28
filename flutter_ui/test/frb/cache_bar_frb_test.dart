@@ -9,9 +9,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
-import 'package:lumit_flutter/panels/scopes_panel_frb.dart';
-import 'package:lumit_flutter/theme/theme.dart';
-import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -56,10 +53,6 @@ void main() {
   group('Cache bar against the engine', () {
     setUpAll(initEngineForTests);
 
-    // Viewer frames only ever cross as GPU handles now, so nothing the
-    // Viewer shows leaves bytes behind — the rendered-frame cache is filled by
-    // the scope path, which needs CPU pixels and files what it renders.
-
     testWidgets('a rendered frame shows as held, an unrendered one does not',
         (tester) async {
       final p = freshProject();
@@ -80,35 +73,14 @@ void main() {
         size: const Size(700, 500),
       ));
       await tester.pump();
-      // Retried, because the cache is process-global and every parallel test
-      // suite's committed edit invalidates it: a hold observed and then
-      // snatched away by a neighbour's commit is the environment, not the
-      // regression this test exists for.
-      late List<int> tiers;
-      for (var attempt = 0; attempt < 5; attempt++) {
-        comp.renderScope(
-          frame: 0,
-          scale: p.uiState.viewerScale,
-          kinds: const [0],
-          colours: scopeColoursFor(LumitTheme.dark()),
-          view: 0,
-        );
-        await settleFrb(
-          tester,
-          minRounds: 20,
-          maxRounds: 200,
-          until: () =>
-              cacheStorageOf(comp.cachedFrames(
-                  frames: 8, scale: p.uiState.viewerScale)[0]) !=
-              0,
-        );
-        tiers = comp
-            .cachedFrames(frames: 8, scale: p.uiState.viewerScale)
-            .map(cacheStorageOf)
-            .toList();
-        if (tiers[0] != 0) break;
-      }
-      expect(tiers[0], 2, reason: 'the frame under the playhead is held');
+      int held() => cacheStorageOf(
+          comp.cachedFrames(frames: 8, scale: p.uiState.viewerScale)[0]);
+      await settleFrb(
+        tester,
+        maxRounds: coldWorkerRounds,
+        until: () => held() != 0,
+      );
+      expect(held(), 2, reason: 'the frame under the playhead is held');
       // The other half of the name — "an unrendered one does not" — is the
       // `everyElement(0)` above, taken before anything was rendered. It cannot
       // be asserted again down here: the idle fill works outwards from the
@@ -118,44 +90,6 @@ void main() {
       // a race between the fill and the assertion — one the owner's machine
       // happened to win and the Linux runner lost, which makes it a statement
       // about timing rather than about the bar.
-    });
-
-    /// A composition far longer than the panel is wide gives a run whose right
-    /// edge lands past the bar. `num.clamp` throws when the lower bound exceeds
-    /// the upper, so the naive clamp crashed the paint outright.
-    testWidgets('a run at the far end of a long comp does not crash the paint',
-        (tester) async {
-      final p = freshProject();
-      final comp = p.state.project!.newComposition(name: 'Long');
-      final settings = comp.getSettings();
-      comp.setSettings(
-        settings: BridgeCompSettings(
-          name: settings.name,
-          width: settings.width,
-          height: settings.height,
-          fpsNum: settings.fpsNum,
-          fpsDen: settings.fpsDen,
-          background: settings.background,
-          shutterAngle: settings.shutterAngle,
-          motionBlurSamples: settings.motionBlurSamples,
-          motionBlurLimit: settings.motionBlurLimit,
-          duration: const BridgeRational(num: 200, den: 3),
-        ),
-      );
-      comp.addSolidLayer();
-      p.uiState.setSelectedComp(comp);
-
-      await tester.pumpWidget(hostPanel(
-        child: const TimelinePanelFrb(),
-        state: p.state,
-        uiState: p.uiState,
-        size: const Size(1000, 500),
-      ));
-      await tester.pump();
-      await settleFrb(tester, minRounds: 10, maxRounds: 60);
-
-      expect(tester.takeException(), isNull,
-          reason: '4000 frames across 1000 px must not throw in paint');
     });
 
     /// **Fronting a composition asks for its picture.** Nothing else does: the

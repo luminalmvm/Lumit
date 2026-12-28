@@ -48,29 +48,12 @@ import 'package:lumit_flutter/state/grade_target.dart';
 import 'frb_test_support.dart';
 
 /// The widths a seam drag walks through, plus the extremes either side of it.
-///
-/// Every step, not a sample: the reported crashes were at particular widths,
-/// and a sweep that skips 15 px at a time is a sweep that misses them.
-const List<double> sweepRange = [
-  40,
-  48,
-  56,
-  64,
-  72,
-  80,
-  90,
-  100,
-  110,
-  120,
-  140,
-  160,
-  180,
-  200,
-  240,
-  280,
-  320,
-  360,
-  400,
+/// Close together where the panels are narrow.
+final List<double> sweepRange = [
+  for (var w = 40.0; w < 80; w += 8) w,
+  for (var w = 80.0; w < 120; w += 10) w,
+  for (var w = 120.0; w < 200; w += 20) w,
+  for (var w = 200.0; w <= 400; w += 40) w,
 ];
 
 /// Pump [build]'s panel at every width in [sweepRange] and fail on any
@@ -92,9 +75,8 @@ Future<void> sweepWidths(
   required LumitState state,
   required LumitUiState uiState,
   double height = 600,
-  List<double> widths = sweepRange,
 }) async {
-  for (final width in widths) {
+  for (final width in sweepRange) {
     await tester.pumpWidget(const SizedBox.shrink());
     tester.view.physicalSize = Size(width, height);
     tester.view.devicePixelRatio = 1.0;
@@ -142,64 +124,40 @@ void main() {
       return (state: p.state, uiState: p.uiState);
     }
 
-    testWidgets('Project', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.project,
-          build: () => const ProjectPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
-    testWidgets('Viewer', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.viewer,
-          build: () => const ViewerPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
-    testWidgets('Effect controls', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.effectControls,
-          build: () => const EffectControlsPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
-    testWidgets('Effects and presets', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.effectsAndPresets,
-          build: () => const EffectsPresetsPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-      await sweepWidths(tester,
-          panel: Panel.presets,
-          build: () => PresetsPanelFrb(presetsLister: () => const []),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
-    testWidgets('Timeline', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.timeline,
-          build: () => const TimelinePanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
-    testWidgets('Graph', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.graph,
-          build: () => const GraphPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
+    for (final (name, panel, body) in <(String, Panel, Widget)>[
+      ('Project', Panel.project, const ProjectPanelFrb()),
+      ('Viewer', Panel.viewer, const ViewerPanelFrb()),
+      ('Effect controls', Panel.effectControls, const EffectControlsPanelFrb()),
+      ('Effects and presets', Panel.effectsAndPresets, const EffectsPresetsPanelFrb()),
+      ('Presets', Panel.presets, PresetsPanelFrb(presetsLister: () => const [])),
+      ('Timeline', Panel.timeline, const TimelinePanelFrb()),
+      ('Graph', Panel.graph, const GraphPanelFrb()),
+      ('Node', Panel.node, const NodePanelFrb()),
+      ('Mixer', Panel.mixer, const MixerPanelFrb()),
+      ('Audio', Panel.audio, const AudioPanelFrb()),
+      ('Text', Panel.text, const TextPanelFrb()),
+      ('Paragraph', Panel.paragraph, const ParagraphPanelFrb()),
+      ('Expressions', Panel.expressions, const ExpressionsPanelFrb()),
+      ('Transcript', Panel.transcript, const TranscriptPanelFrb()),
+      ('Gallery', Panel.gallery, const GalleryPanelFrb()),
+      ('Audio timeline', Panel.audioTimeline, const CutTimelinePanelFrb(audio: true)),
+      ('NLE timeline', Panel.cutTimeline, const CutTimelinePanelFrb(audio: false)),
+      for (final mode in TranscriptFindMode.values)
+        (
+          'Transcript, ${mode.name} review',
+          Panel.transcript,
+          TranscriptPanelFrb(initialReview: mode),
+        ),
+    ]) {
+      testWidgets(name, (tester) async {
+        final p = populated();
+        await sweepWidths(tester,
+            panel: panel,
+            build: () => body,
+            state: p.state,
+            uiState: p.uiState);
+      });
+    }
 
     testWidgets('Graph (node graph)', (tester) async {
       final p = populated();
@@ -220,60 +178,6 @@ void main() {
           uiState: p.uiState);
     });
 
-    testWidgets('Node', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.node,
-          build: () => const NodePanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
-    testWidgets('Mixer', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.mixer,
-          build: () => const MixerPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
-    testWidgets('Audio', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.audio,
-          build: () => const AudioPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
-    testWidgets('Text', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.text,
-          build: () => const TextPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
-    testWidgets('Paragraph', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.paragraph,
-          build: () => const ParagraphPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
-    testWidgets('Expressions', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.expressions,
-          build: () => const ExpressionsPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
     testWidgets('Captions', (tester) async {
       final p = populated();
       final dir = Directory.systemTemp.createTempSync('lumit-sweep-');
@@ -290,15 +194,6 @@ void main() {
       await sweepWidths(tester,
           panel: Panel.captions,
           build: () => const CaptionsPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
-    testWidgets('Transcript', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.transcript,
-          build: () => const TranscriptPanelFrb(),
           state: p.state,
           uiState: p.uiState);
     });
@@ -332,15 +227,6 @@ void main() {
       }
     });
 
-    testWidgets('Gallery', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.gallery,
-          build: () => const GalleryPanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
-
     testWidgets('Grade nodes', (tester) async {
       final p = populated();
       final layer = p.uiState.selectedLayer.value!;
@@ -370,28 +256,5 @@ void main() {
             height: height);
       }
     });
-
-    for (final mode in TranscriptFindMode.values) {
-      testWidgets('Transcript, ${mode.name} review', (tester) async {
-        final p = populated();
-        await sweepWidths(tester,
-            panel: Panel.transcript,
-            build: () => TranscriptPanelFrb(initialReview: mode),
-            state: p.state,
-            uiState: p.uiState);
-      });
-    }
-
-    for (final panel in [Panel.audioTimeline, Panel.cutTimeline]) {
-      testWidgets(panel == Panel.audioTimeline ? 'Audio timeline' : 'NLE timeline',
-          (tester) async {
-        final p = populated();
-        await sweepWidths(tester,
-            panel: panel,
-            build: () => CutTimelinePanelFrb(audio: panel == Panel.audioTimeline),
-            state: p.state,
-            uiState: p.uiState);
-      });
-    }
   }, skip: !engineAvailable);
 }

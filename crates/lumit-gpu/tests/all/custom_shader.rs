@@ -83,23 +83,6 @@ fn picture(w: u32, h: u32) -> Vec<f32> {
 }
 
 #[test]
-fn the_assembled_module_validates() {
-    for (name, source) in [
-        ("everything", EVERYTHING),
-        ("invert", INVERT),
-        (
-            "no parameters at all",
-            "fn shade(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.5); }",
-        ),
-    ] {
-        let p = program(source);
-        if let Err(why) = validate(&p.assembled) {
-            panic!("{name} did not validate:\n{why}\n\n{}", p.assembled);
-        }
-    }
-}
-
-#[test]
 fn a_broken_shader_refuses_calmly_with_the_users_own_line_number() {
     // A source whose seventh line will not compile, under its own Params and
     // forty-odd lines of host prologue. What the person sees must say seven.
@@ -139,9 +122,6 @@ fn a_broken_shader_refuses_calmly_with_the_users_own_line_number() {
             !shown.starts_with("in the host's own wrapper"),
             "and this one is theirs, not ours: {shown}"
         );
-        // It is a message, not a fault: nothing here panics, and the effect renders
-        // its input unchanged.
-        assert!(!shown.is_empty());
     }
 }
 

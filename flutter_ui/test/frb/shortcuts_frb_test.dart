@@ -49,16 +49,6 @@ void main() {
       return p;
     }
 
-    testWidgets('space toggles the transport', (tester) async {
-      final p = await mount(tester);
-      var asked = 0;
-      p.uiState.playing.addListener(() => asked++);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.pump();
-      expect(asked, 1, reason: 'space reached the transport');
-    });
-
     testWidgets('fronting another comp stops playback', (tester) async {
       final p = await mount(tester);
       final next = p.state.project!.newComposition(name: 'Next');

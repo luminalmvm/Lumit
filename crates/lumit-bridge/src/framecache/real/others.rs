@@ -129,13 +129,3 @@ pub(super) fn card_used_by_all(luid: (i32, u32)) -> Option<u64> {
     let seen = *SEEN.lock().unwrap_or_else(|p| p.into_inner());
     seen.filter(|(at, _)| *at == luid).map(|(_, used)| used)
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_card_counter_opens_reads_and_closes() {
-        if let Some(query) = super::Query::open() {
-            let _ = query.used((0, 0));
-        }
-    }
-}

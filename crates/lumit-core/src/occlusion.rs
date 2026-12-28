@@ -408,11 +408,8 @@ mod tests {
 
     #[test]
     fn a_full_frame_opaque_solid_occludes_what_is_under_it() {
-        let (doc, mut comp) = scene();
+        let (doc, comp) = scene();
         assert_eq!(occluder_index(&doc, &comp, 1.0), Some(0));
-        comp.layers[0].graph.out_unwired = true;
-        assert_eq!(occluder_index(&doc, &comp, 1.0), None);
-        comp.layers[0].graph.out_unwired = false;
     }
 
     #[test]

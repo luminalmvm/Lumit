@@ -2581,7 +2581,6 @@ version = "0.12.1"
 dependencies = [
  "blake3",
  "lumit-core",
- "rayon",
  "serde_json",
  "uuid",
 ]
@@ -2637,7 +2636,6 @@ dependencies = [
  "lumit-budget",
  "lumit-cache",
  "lumit-core",
- "lumit-eval",
  "lumit-gpu",
  "lumit-ingress",
  "lumit-scene",
@@ -2649,7 +2647,6 @@ dependencies = [
  "rayon",
  "serde_json",
  "thiserror 2.0.18",
- "uuid",
  "wasm-bindgen",
  "web-sys",
  "web-time",

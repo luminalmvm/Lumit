@@ -72,26 +72,6 @@ List<BridgeEffectInfo> aCatalogueWithPlugins() => [
       ),
     ];
 
-/// The Audio group as a real build has it (docs/impl/audio-effects.md §5):
-/// one of Lumit's own effects, which brings the engine's Audio heading with
-/// it, and an installed plugin behind it, which brings none.
-List<BridgeEffectInfo> anAudioCatalogue() => [
-      entry(
-        name: 'audio_gain',
-        label: 'Gain',
-        category: 'audio',
-        categoryLabel: 'Audio',
-        namespace: 'builtin',
-      ),
-      entry(
-        name: 'clap:com.example.eq',
-        label: 'Example EQ',
-        category: 'audio',
-        categoryLabel: '',
-        namespace: 'audio',
-      ),
-    ];
-
 void main() {
   setUpAll(initEngineForTests);
 

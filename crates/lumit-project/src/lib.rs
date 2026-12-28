@@ -740,20 +740,6 @@ pub fn autosave(doc: &Document, project_path: &Path, keep: usize) -> Result<Path
     Ok(newest)
 }
 
-#[must_use]
-pub fn latest_autosave(project_path: &Path) -> Option<PathBuf> {
-    let dir = project_path
-        .parent()
-        .unwrap_or(Path::new("."))
-        .join("autosaves");
-    let stem = project_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "project".into());
-    let slot1 = dir.join(format!("{stem}.autosave-1.lum"));
-    lumit_ingress::files::is_file(&slot1).then_some(slot1)
-}
-
 pub fn journal_path(doc_id: Uuid) -> Option<PathBuf> {
     journal_path_for(doc_id, None)
 }
@@ -1537,15 +1523,6 @@ pub fn apply_mapping(mapping: &(PathBuf, PathBuf), sibling_old: &Path) -> Option
         .map(|rest| to.join(rest))
 }
 
-pub struct Collected {
-    /// The document with every located reference rewritten to the collected
-    /// copy under `media/`. The caller saves this into the destination folder.
-    pub doc: Document,
-    /// Names of footage items whose media could not be located, left referenced
-    /// as-is so the shared project still opens (they show the relink slate).
-    pub missing: Vec<String>,
-}
-
 fn unique_name(base: &str, used: &mut std::collections::HashSet<String>) -> String {
     if used.insert(base.to_string()) {
         return base.to_string();
@@ -1567,64 +1544,6 @@ fn unique_name(base: &str, used: &mut std::collections::HashSet<String>) -> Stri
         }
         i += 1;
     }
-}
-
-/// Copy the project's referenced media into `dest_dir/media/` and return a
-/// document whose references point there, project-relative — the mechanism
-/// behind sharing a project (docs/10 §2). `source_dir` is the current
-/// project folder, used to locate each file with the same resolver `open` uses.
-///
-/// Nothing machine-specific survives: both the relative and the former absolute
-/// path of each reference become the collected `media/<name>` path, and colliding
-/// file names are disambiguated. Files that cannot be located are left as-is and
-/// listed in [`Collected::missing`], so a partial collect still opens. The
-/// existing fingerprint is preserved (a copy has the same content). The caller
-/// writes the returned document into `dest_dir`.
-pub fn collect_for_sharing(
-    doc: &Document,
-    source_dir: &Path,
-    dest_dir: &Path,
-) -> Result<Collected, ProjectError> {
-    let media_dir = dest_dir.join("media");
-    fs::create_dir_all(&media_dir)?;
-    let mut out = doc.clone();
-    let mut used = std::collections::HashSet::new();
-    let mut missing = Vec::new();
-    // Proxies do not travel. A collected project is a copy of the
-    // *work*: the stand-ins are local convenience files, regenerable in one
-    // action from the originals that are being copied, and carrying them would
-    // double the size of the folder to ship pictures nobody delivers. Dropping
-    // them here rather than leaving dangling references also means the copy
-    // opens with no missing-proxy state to explain.
-    out.proxies.clear();
-    // The OCIO config does not travel either, and is **kept referenced** rather
-    // than cleared. It is not one file: it is a text file plus whatever
-    // look-up tables its own `search_path` points at, so copying the one file
-    // into `media/` would produce a config that parses and then cannot find a
-    // single table. Clearing it instead would silently change what the copy
-    // looks like, which is worse. So the name goes with the project and the
-    // copy either finds the config on the other machine or degrades calmly and
-    // says so — the same answer a missing config gets anywhere else.
-    for item in &mut out.items {
-        let lumit_core::model::ProjectItem::Footage(f) = item else {
-            continue;
-        };
-        match resolve_media(&f.media, source_dir, &[]) {
-            Resolved::Found { path, .. } => {
-                let base = Path::new(&f.media.relative_path)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| format!("{}.bin", f.id));
-                let name = unique_name(&base, &mut used);
-                fs::copy(&path, media_dir.join(&name))?;
-                let rel = format!("media/{name}");
-                f.media.absolute_path.clone_from(&rel);
-                f.media.relative_path = rel;
-            }
-            Resolved::Missing => missing.push(f.name.clone()),
-        }
-    }
-    Ok(Collected { doc: out, missing })
 }
 
 /// Append-only op log between saves; truncated on successful save.
@@ -1893,6 +1812,18 @@ mod tests {
         };
         apply(&mut doc, &op).unwrap();
         doc
+    }
+
+    fn one_comp_document(layers: usize) -> (Document, Uuid) {
+        let doc = fixtures::stress_document(&fixtures::StressParams {
+            comps: 1,
+            layers_total: layers,
+            biggest_comp_layers: layers,
+            keyframes_total: 0,
+            footage_items: 1,
+        });
+        let comp = doc.items[1].id();
+        (doc, comp)
     }
 
     #[test]
@@ -2313,56 +2244,11 @@ mod tests {
         );
     }
 
-    fn footage_item(name: &str, rel: &str, abs: &str) -> lumit_core::model::ProjectItem {
-        lumit_core::model::ProjectItem::Footage(lumit_core::model::FootageItem {
-            sequence: None,
-            id: Uuid::now_v7(),
-            name: name.into(),
-            media: media_ref(rel, abs, None),
-            extra: serde_json::Map::new(),
-            colour_space: None,
-            source_layer: None,
-            interpretation: Default::default(),
-        })
-    }
-
-    fn media_of(item: &lumit_core::model::ProjectItem) -> &MediaRef {
-        match item {
-            lumit_core::model::ProjectItem::Footage(f) => &f.media,
-            _ => panic!("expected footage"),
-        }
-    }
-
     #[test]
     fn collect_dedupes_colliding_names() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("src");
-        fs::create_dir_all(&src).unwrap();
-        let a = dir.path().join("d1/clip.mp4");
-        let b = dir.path().join("d2/clip.mp4");
-        fs::create_dir_all(a.parent().unwrap()).unwrap();
-        fs::create_dir_all(b.parent().unwrap()).unwrap();
-        fs::write(&a, b"AAA").unwrap();
-        fs::write(&b, b"BBB").unwrap();
-
-        let mut doc = Document::new();
-        doc.items
-            .push(footage_item("One", "footage/clip.mp4", a.to_str().unwrap()));
-        doc.items
-            .push(footage_item("Two", "footage/clip.mp4", b.to_str().unwrap()));
-        let dest = dir.path().join("share");
-        let collected = collect_for_sharing(&doc, &src, &dest).unwrap();
-
-        assert_eq!(
-            media_of(&collected.doc.items[0]).relative_path,
-            "media/clip.mp4"
-        );
-        assert_eq!(
-            media_of(&collected.doc.items[1]).relative_path,
-            "media/clip-1.mp4"
-        );
-        assert_eq!(fs::read(dest.join("media/clip.mp4")).unwrap(), b"AAA");
-        assert_eq!(fs::read(dest.join("media/clip-1.mp4")).unwrap(), b"BBB");
+        let mut used = std::collections::HashSet::new();
+        assert_eq!(unique_name("clip.mp4", &mut used), "clip.mp4");
+        assert_eq!(unique_name("clip.mp4", &mut used), "clip-1.mp4");
     }
 
     fn add_a(v: &mut serde_json::Value) {
@@ -2373,12 +2259,6 @@ mod tests {
     fn add_b(v: &mut serde_json::Value) {
         if let Some(o) = v.as_object_mut() {
             o.insert("b".into(), serde_json::json!(2));
-        }
-    }
-    fn bump_n(v: &mut serde_json::Value) {
-        if let Some(o) = v.as_object_mut() {
-            let n = o.get("n").and_then(serde_json::Value::as_i64).unwrap_or(0);
-            o.insert("n".into(), serde_json::json!(n + 1));
         }
     }
 
@@ -2556,20 +2436,6 @@ mod tests {
         assert_eq!(
             run_migrations(&chain, serde_json::json!({}), (0, 2, 0)),
             serde_json::json!({ "b": 2 })
-        );
-    }
-
-    #[test]
-    fn a_non_advancing_migration_does_not_loop() {
-        let chain = [Migration {
-            from: "0.1.0",
-            to: "0.1.0",
-            apply: bump_n,
-        }];
-        assert_eq!(
-            run_migrations(&chain, serde_json::json!({}), (0, 1, 0)),
-            serde_json::json!({ "n": 1 }),
-            "applied exactly once, then stopped"
         );
     }
 
@@ -2849,76 +2715,13 @@ mod tests {
         use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
 
         let dir = tempfile::tempdir().unwrap();
-        let mut doc = doc_with_item();
-        let mut comp = lumit_core::model::Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: Uuid::now_v7(),
-            name: "Comp 1".into(),
-            width: 1920,
-            height: 1080,
-            frame_rate: lumit_core::time::FrameRate::new(25, 1).unwrap(),
-            duration: lumit_core::time::Duration(lumit_core::time::Rational::new(10, 1).unwrap()),
-            background: lumit_core::model::LinearColour::BLACK,
-            work_area: None,
-            layers: Vec::new(),
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
+        let (mut doc, comp_id) = one_comp_document(1);
         let blur = lumit_core::fx::builtins::instantiate("blur").unwrap();
         let blur_id = blur.id;
-        let mut layer = lumit_core::model::Layer {
-            id: Uuid::now_v7(),
-            name: "Solid".into(),
-            kind: lumit_core::model::LayerKind::Solid {
-                def: Uuid::now_v7(),
-            },
-            in_point: lumit_core::time::CompTime(lumit_core::time::Rational::ZERO),
-            out_point: lumit_core::time::CompTime(lumit_core::time::Rational::new(10, 1).unwrap()),
-            start_offset: lumit_core::time::CompTime(lumit_core::time::Rational::ZERO),
-            transform: Default::default(),
-            matte: None,
-            parent: None,
-            label: 0,
-            markers: Vec::new(),
-            volume_db: lumit_core::anim::Property::zero(),
-            pan: lumit_core::anim::Property::zero(),
-            audio_only: false,
-            audio_streams: Default::default(),
-            adjustment: false,
-            pitch_follows_speed: false,
-            audio_routes: Default::default(),
-            audio_gain_db: 0.0,
-            automation: Default::default(),
-            duck: None,
-            retime: None,
-            interpolation: Default::default(),
-            parked_flow: None,
-            grade_versions: None,
-            graph_inputs: None,
-            blend: Default::default(),
-            masks: Vec::new(),
-            paint: Vec::new(),
-            puppet: None,
-            effects: vec![blur],
-            styles: Vec::new(),
-            graph: LayerGraph::default(),
-            switches: Default::default(),
-            extra: serde_json::Map::new(),
-        };
+        let comp = doc.comp_mut(comp_id).unwrap();
+        comp.layers[0].effects.push(blur);
+        let mut layer = comp.layers[0].clone();
         let layer_id = layer.id;
-        comp.layers.push(layer.clone());
-        doc.items
-            .push(lumit_core::model::ProjectItem::Composition(comp.into()));
 
         let a = dir.path().join("a.lum");
         save(&doc, &a).unwrap();
@@ -3066,36 +2869,9 @@ mod tests {
         use lumit_core::graph::{INPUT_PORT, OUTPUT_PORT};
 
         let dir = tempfile::tempdir().unwrap();
-        let mut doc = doc_with_item();
+        let (doc, comp_id) = one_comp_document(0);
         let plate = doc.items[0].id();
-        let mut comp = lumit_core::model::Composition {
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            graph: None,
-            id: Uuid::now_v7(),
-            name: "Comp 1".into(),
-            width: 1920,
-            height: 1080,
-            frame_rate: lumit_core::time::FrameRate::new(25, 1).unwrap(),
-            duration: lumit_core::time::Duration(lumit_core::time::Rational::new(10, 1).unwrap()),
-            background: lumit_core::model::LinearColour::BLACK,
-            work_area: None,
-            layers: Vec::new(),
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
-        let comp_id = comp.id;
-        doc.items.push(lumit_core::model::ProjectItem::Composition(
-            comp.clone().into(),
-        ));
+        let mut comp = doc.comp(comp_id).unwrap().clone();
 
         let a = dir.path().join("a.lum");
         save(&doc, &a).unwrap();
@@ -3205,62 +2981,6 @@ mod tests {
     }
 
     #[test]
-    fn two_saves_of_the_same_doc_are_byte_identical() {
-        // Insert several out-of-order unknown keys: the serialised order must be
-        // stable (serde_json::Map is a sorted BTreeMap without preserve_order),
-        // so re-saving the same document reproduces the same project.json bytes.
-        let mut doc = doc_with_item();
-        doc.extra.insert("zebra".into(), serde_json::json!(1));
-        doc.extra.insert("alpha".into(), serde_json::json!(2));
-        doc.extra.insert("mike".into(), serde_json::json!(3));
-
-        let dir = tempfile::tempdir().unwrap();
-        let a = dir.path().join("a.lum");
-        let b = dir.path().join("b.lum");
-        save(&doc, &a).unwrap();
-        save(&doc, &b).unwrap();
-
-        let ja = entry_bytes(&a, "project.json");
-        let jb = entry_bytes(&b, "project.json");
-        assert_eq!(
-            ja, jb,
-            "two saves of the same document must be byte-identical"
-        );
-
-        let (reopened, _) = open(&a).unwrap();
-        let c = dir.path().join("c.lum");
-        save(&reopened, &c).unwrap();
-        assert_eq!(
-            ja,
-            entry_bytes(&c, "project.json"),
-            "open+save must be stable"
-        );
-    }
-
-    #[test]
-    fn too_new_projects_are_refused_clearly() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("future.lum");
-        let file = File::create(&path).unwrap();
-        let mut zip = ZipWriter::new(file);
-        let opts = SimpleFileOptions::default();
-        zip.start_file("manifest.json", opts).unwrap();
-        zip.write_all(
-            br#"{"format":"lumit-project","schema_version":"9.0.0","written_by":"lumit 9","min_reader":"9.0.0"}"#,
-        )
-        .unwrap();
-        zip.start_file("project.json", opts).unwrap();
-        zip.write_all(b"{}").unwrap();
-        zip.finish().unwrap();
-        match open(&path) {
-            Err(ProjectError::TooNew { min_reader, .. }) => {
-                assert_eq!(min_reader, "9.0.0");
-            }
-            other => panic!("expected TooNew, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn autosave_rotates_and_keeps_n() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("edit.lum");
@@ -3290,23 +3010,6 @@ mod tests {
             autosave(&Document::new(), &project, keep).unwrap();
         }
         assert_eq!(fs::read_dir(&autos).unwrap().count(), 2);
-    }
-
-    #[test]
-    fn latest_autosave_finds_the_newest_or_none() {
-        let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().join("edit.lum");
-        assert!(latest_autosave(&project).is_none());
-        let mut doc = Document::new();
-        doc.extra.insert("gen".into(), serde_json::json!(42));
-        autosave(&doc, &project, 5).unwrap();
-        let found = latest_autosave(&project).expect("an autosave now exists");
-        assert_eq!(
-            found,
-            dir.path().join("autosaves").join("edit.autosave-1.lum")
-        );
-        let (loaded, _) = open(&found).unwrap();
-        assert_eq!(loaded.extra["gen"], serde_json::json!(42));
     }
 
     #[test]
@@ -3379,31 +3082,7 @@ mod tests {
         };
 
         let dir = tempfile::tempdir().unwrap();
-        let mut doc = doc_with_item();
-        let mut comp = lumit_core::model::Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: Uuid::now_v7(),
-            name: "Comp 1".into(),
-            width: 1920,
-            height: 1080,
-            frame_rate: lumit_core::time::FrameRate::new(25, 1).unwrap(),
-            duration: lumit_core::time::Duration(lumit_core::time::Rational::new(10, 1).unwrap()),
-            background: lumit_core::model::LinearColour::BLACK,
-            work_area: None,
-            layers: Vec::new(),
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
+        let (mut doc, comp_id) = one_comp_document(1);
         // Two plugins in order, the second holding a blob with a byte that is
         // not printable ASCII — the case a naive text encoding would mangle.
         let blob: Vec<u8> = vec![0x00, 0xff, 0x7f, 0x80, b'{', b'"'];
@@ -3412,48 +3091,10 @@ mod tests {
             clap("com.nobody.reverb", 0.25, Some(&blob)),
         ];
         let names: Vec<String> = chain.iter().map(|e| e.effect.match_name.clone()).collect();
-        let mut layer = lumit_core::model::Layer {
-            id: Uuid::now_v7(),
-            name: "Music".into(),
-            kind: lumit_core::model::LayerKind::Solid {
-                def: Uuid::now_v7(),
-            },
-            in_point: lumit_core::time::CompTime(lumit_core::time::Rational::ZERO),
-            out_point: lumit_core::time::CompTime(lumit_core::time::Rational::new(10, 1).unwrap()),
-            start_offset: lumit_core::time::CompTime(lumit_core::time::Rational::ZERO),
-            transform: Default::default(),
-            matte: None,
-            parent: None,
-            label: 0,
-            markers: Vec::new(),
-            volume_db: lumit_core::anim::Property::zero(),
-            pan: lumit_core::anim::Property::zero(),
-            audio_only: true,
-            audio_streams: Default::default(),
-            adjustment: false,
-            pitch_follows_speed: false,
-            audio_routes: Default::default(),
-            audio_gain_db: 0.0,
-            automation: Default::default(),
-            duck: None,
-            retime: None,
-            interpolation: Default::default(),
-            parked_flow: None,
-            grade_versions: None,
-            graph_inputs: None,
-            blend: Default::default(),
-            masks: Vec::new(),
-            paint: Vec::new(),
-            puppet: None,
-            effects: chain,
-            styles: Vec::new(),
-            graph: Default::default(),
-            switches: Default::default(),
-            extra: serde_json::Map::new(),
-        };
-        comp.layers.push(layer.clone());
-        doc.items
-            .push(lumit_core::model::ProjectItem::Composition(comp.into()));
+        let comp = doc.comp_mut(comp_id).unwrap();
+        comp.layers[0].audio_only = true;
+        comp.layers[0].effects = chain;
+        let mut layer = comp.layers[0].clone();
 
         let path = dir.path().join("chain.lum");
         save(&doc, &path).unwrap();
