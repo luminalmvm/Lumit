@@ -299,7 +299,7 @@ fn a_gap_in_a_sequence_is_blank_film() {
     let mut sources = vec![("precomp", ClipSource::Comp(comp))];
     sources.extend(s.item.map(|item| ("footage", ClipSource::Footage(item))));
     for (kind, source) in sources {
-        let first = Clip::new(source.clone(), at(8), at(12), at(0), at(4));
+        let first = Clip::new(source, at(8), at(12), at(0), at(4));
         let last = Clip::new(source, at(8), at(12), at(8), at(4));
         let clips = vec![first, last];
         let mut layer = matrix_layer(
