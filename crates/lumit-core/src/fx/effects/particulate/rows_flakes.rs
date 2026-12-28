@@ -12,7 +12,7 @@ pub struct PhysicalFlakes {
     pub flake: u32,
 
     #[slider(
-        label = "Flake turn speed",
+        label = "Flake turn frequency",
         min = 0.0,
         max = 5.0,
         default = 0.7,

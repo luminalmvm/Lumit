@@ -63,9 +63,10 @@ pub(super) fn find_param(inst: &EffectInstance, name: &str) -> Option<(usize, Op
         return Some((x, Some(y)));
     }
     if let Some(def) = crate::fx::registry::installed::Definition::get(&inst.effect.match_name) {
+        let label = crate::fx::names::label_now(def.rows(inst).map(|row| row.label), name);
         let row = def
             .rows(inst)
-            .find(|row| row.label.eq_ignore_ascii_case(name));
+            .find(|row| row.label.eq_ignore_ascii_case(label));
         if let Some(i) = row.and_then(|row| at(row.id)) {
             return Some((i, None));
         }

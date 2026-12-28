@@ -269,7 +269,7 @@ pub struct FlowPoints {
 
     /// How fast the swirls themselves change, per second. 0 holds them still.
     #[slider(
-        label = "Noise speed",
+        label = "Noise frequency",
         min = 0.0,
         max = 5.0,
         default = 0.0,

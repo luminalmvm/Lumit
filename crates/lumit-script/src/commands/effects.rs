@@ -120,7 +120,9 @@ fn fill(e: &mut EffectInstance, row: &ParamSchema) {
 
 pub(super) fn row_of(e: &EffectInstance, key: &str) -> Option<EffectParam> {
     let mut e = e.clone();
-    for row in rows_of(&e) {
+    let rows = rows_of(&e);
+    let key = fx::names::label_now(rows.iter().map(|p| p.label), key);
+    for row in rows {
         if !e.params.iter().any(|p| p.id == row.id) {
             fill(&mut e, row);
         }
@@ -620,6 +622,7 @@ pub(super) fn set_param(
     change: Change,
 ) -> Result<(), ScriptError> {
     let rows = rows_of(e);
+    let key = fx::names::label_now(rows.iter().map(|p| p.label), key);
     let physical = fx::effects::particulate::convert::is_physical(e);
     let classic = |id: &str| physical && fx::effects::particulate::convert::rule(id).is_some();
     let declared = rows

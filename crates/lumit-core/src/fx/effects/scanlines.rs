@@ -50,7 +50,7 @@ pub struct Scanlines {
     /// Lines (periods) per second; either direction. What it *produces*
     /// — the pattern's pixel offset this frame — is
     /// [`Scanlines::DERIVED_ROLL_PX`].
-    #[slider(label = "Roll speed", min = -30.0, max = 30.0, default = 0.0, unit = Raw)]
+    #[slider(label = "Roll frequency", min = -30.0, max = 30.0, default = 0.0, unit = Raw)]
     pub scanline_roll: f32,
 
     /// Alternates which half of each period darkens on odd periods: the classic
