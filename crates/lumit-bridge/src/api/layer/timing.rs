@@ -278,6 +278,10 @@ impl LayerReference {
             .animation
             .stretched(in_local, k)
             .ok_or(BridgeError::InvalidTime)?;
+        let mut map = map;
+        lumit_core::reactions::retime::stretch(&mut map, (in_local, k), || {
+            Self::identity(layer).ok()
+        });
 
         Ok(Op::Batch {
             ops: vec![
@@ -293,7 +297,7 @@ impl LayerReference {
                     layer: self.layer_id,
                     retime: Some(Property {
                         animation: scaled,
-                        extra: map.extra.clone(),
+                        extra: map.extra,
                     }),
                 },
             ],

@@ -12,7 +12,7 @@ use crate::fx::drivers::driven_param;
 use crate::fx::registry::AudioTap;
 use crate::graph::LayerGraph;
 use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
-use crate::time::{CompTime, FrameRate};
+use crate::time::{CompTime, FrameRate, Rational};
 
 pub mod clip;
 
@@ -247,13 +247,32 @@ impl Recipe {
     }
 }
 
+pub fn stretch(
+    map: &mut Property,
+    (about, by): (Rational, Rational),
+    plain: impl FnOnce() -> Option<Property>,
+) {
+    let Some(mut told) = Recipe::read(map) else {
+        return;
+    };
+    let Some(mut was) = told.was.take().or_else(plain) else {
+        return;
+    };
+    let Some(slower) = was.animation.stretched(about, by) else {
+        return;
+    };
+    was.animation = slower;
+    told.was = Some(was);
+    map.extra.insert(KEY.to_owned(), told.written());
+}
+
 fn covers(map: Option<&Property>, at: f64) -> bool {
     matches!(map.map(|m| &m.animation), Some(Animation::Keyframed(keys))
         if keys.first().is_some_and(|k| k.time.to_f64() <= at + 1e-9)
             && keys.last().is_some_and(|k| k.time.to_f64() >= at))
 }
 
-fn thin(path: &[(crate::time::Rational, f64)]) -> Vec<(crate::time::Rational, f64)> {
+fn thin(path: &[(Rational, f64)]) -> Vec<(Rational, f64)> {
     let Some(first) = path.first() else {
         return Vec::new();
     };
@@ -262,7 +281,7 @@ fn thin(path: &[(crate::time::Rational, f64)]) -> Vec<(crate::time::Rational, f6
     let (mut low, mut high) = (f64::NEG_INFINITY, f64::INFINITY);
     for pair in path.windows(2) {
         let (before, now) = (pair[0], pair[1]);
-        let slope = |from: (crate::time::Rational, f64), by: f64| {
+        let slope = |from: (Rational, f64), by: f64| {
             (now.1 + by - from.1) / (now.0.to_f64() - from.0.to_f64())
         };
         if !(low..=high).contains(&slope(from, 0.0)) {

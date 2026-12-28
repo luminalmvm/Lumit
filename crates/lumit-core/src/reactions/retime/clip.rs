@@ -37,6 +37,27 @@ fn recipe(clip: &Clip) -> Option<Recipe> {
     Some(told)
 }
 
+pub(crate) fn stretch(map: &mut Property, length: Rational, by: Rational) {
+    let since = placement::source_clock(map).map_or(Rational::ZERO, |(local, _)| local);
+    let spanned = Recipe::read(map).and_then(|mut told| {
+        let was = told.was.as_mut()?;
+        was.extra.remove(PLAIN)?;
+        let key = |time: Rational| Keyframe {
+            time,
+            value: was.value_at(time.to_f64()),
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        let keys = vec![key(since), key(since.checked_add(length).ok()?)];
+        was.animation = Animation::Keyframed(keys);
+        Some(told)
+    });
+    if let Some(told) = spanned {
+        map.extra.insert(KEY.to_owned(), told.written());
+    }
+    super::stretch(map, (since, by), || None);
+}
+
 #[must_use]
 pub fn takes(clip: &Clip) -> bool {
     matches!(clip.source, ClipSource::Footage(_) | ClipSource::Comp(_))

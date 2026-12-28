@@ -217,3 +217,32 @@ fn a_clips_reaction_survives_cuts_and_gives_the_clip_back() {
     let half = undo(&right).unwrap();
     assert_eq!((half.retime.as_ref(), half.source_in), (None, r(12)));
 }
+
+#[test]
+fn a_stretched_clip_gives_back_the_stretched_clip() {
+    use super::clip::{as_layer, put, undo};
+    use crate::sequence::{Clip, ClipSource};
+    let mut comp = scene();
+    let r = |n: i64| Rational::new(n, 1).unwrap();
+    let source = ClipSource::Footage(Uuid::now_v7());
+    let plain = Clip::new(source, r(10), r(14), r(1), r(4));
+    let row = bare_layer(LayerKind::Sequence {
+        clips: vec![plain.clone()].into(),
+    });
+    comp.layers.push(row.clone());
+    let layer = as_layer(&row, &plain).unwrap();
+    let gate = Change::React(Reaction::Gate, Hearing::Comp);
+    let recipe = changed(&layer, &comp, gate);
+    let mut made = plain.clone();
+    put(&mut made, baked(&recipe, &comp, &layer).retime.unwrap()).unwrap();
+    let (_, right) = made.cut(r(3)).unwrap();
+    for (clip, bare) in [(made, plain.clone()), (right, plain.cut(r(3)).unwrap().1)] {
+        let to = clip.place_start.checked_add(r(8)).unwrap();
+        let back = undo(&clip.stretched(clip.place_start, to).unwrap()).unwrap();
+        let want = bare.stretched(bare.place_start, to).unwrap();
+        for t in [0.0, 3.0, 7.5] {
+            let (got, want) = (back.source_time(t), want.source_time(t));
+            assert!((got - want).abs() < 1e-6, "{t}: {got} for {want}");
+        }
+    }
+}

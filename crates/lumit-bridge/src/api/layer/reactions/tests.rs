@@ -189,4 +189,13 @@ fn a_retime_reaction_is_written_as_keys_tuned_and_taken_off() {
     let after = clip.item().unwrap();
     assert_eq!((after.retime, after.in_point), (None, before.in_point));
     assert!(on().is_none());
+
+    let start = BridgeRetimeChange::React {
+        reaction: "gate".into(),
+        hearing: BridgeHearing::Layer(sound.layer_id),
+    };
+    clip.react_retime(start, false).unwrap();
+    clip.stretch(200.0).unwrap();
+    clip.remove_retime_reaction(false).unwrap();
+    assert!((shown(1.0) - 2.0).abs() < 1e-6, "{}", shown(1.0));
 }

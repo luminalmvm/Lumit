@@ -164,8 +164,9 @@ impl Clip {
             return None;
         }
         let k = length.checked_div(self.place_duration).ok()?;
-        let map = self.effective_retime();
+        let mut map = self.effective_retime();
         let animation = map.animation.stretched(Rational::ZERO, k)?;
+        crate::reactions::retime::clip::stretch(&mut map, self.place_duration, k);
         Some(Clip::from(ClipData {
             place_start: start,
             place_duration: length,
