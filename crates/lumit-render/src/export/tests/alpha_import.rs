@@ -22,7 +22,7 @@ fn export_alpha_round_trip() {
     for (format, name) in formats {
         let path = dir.path().join(name);
         let mut sp = spec(format, 64, 32);
-        sp.range = Some((0, 1));
+        sp.range = Some((0, 2));
         sp.channels = Channels::RgbAlpha;
         sp.metadata.set("title", "Alpha test");
         if name == "image.exr" {
@@ -69,6 +69,10 @@ fn export_alpha_round_trip() {
             item.interpretation.alpha = Reading::Straight;
             assert!(!crate::source::associated_movie(&item));
             if still {
+                assert!(!lumit_project::alpha_record::record(&file).unwrap().exists());
+                let copy = dir.path().join(format!("renamed-{name}"));
+                std::fs::copy(sequence_frame_path(&path, 2), &copy).unwrap();
+                assert_eq!(crate::export_alpha::detected(&copy, None), Some(mode));
                 std::fs::write(&file, b"replacement").unwrap();
                 let fp = lumit_project::fingerprint_path(&file).unwrap();
                 assert_eq!(crate::export_alpha::detected(&file, Some(&fp)), None);

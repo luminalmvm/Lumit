@@ -1,8 +1,7 @@
-use crate::export::{format::ExportFormat, AlphaMode, Channels, ExportSpec};
+use crate::export::{AlphaMode, Channels, ExportSpec};
 use lumit_core::model::FootageItem;
-use lumit_media::encode::{sequence_frame_path, Metadata};
+use lumit_media::encode::Metadata;
 use lumit_project::alpha_record::{mode, read_record, record, PRE, STRAIGHT};
-use std::io::Write;
 use std::path::Path;
 
 const ORIGIN: &str = "lumit_linear_alpha";
@@ -25,36 +24,6 @@ pub(crate) fn metadata(spec: &ExportSpec) -> Metadata {
     metadata
 }
 
-pub(crate) fn save_sequence(path: &Path, spec: &ExportSpec) -> Option<()> {
-    if !matches!(spec.format, ExportFormat::Images(_)) {
-        return None;
-    }
-    let first = sequence_frame_path(path, 1);
-    let file = record(&first)?;
-    let mode = tag(spec).unwrap_or("opaque");
-    if mode == "opaque" && !file.exists() {
-        return None;
-    }
-    let fp = lumit_project::fingerprint_path(&first).ok()?;
-    let text = format!("LumitAlpha1 {} {}", fp.head_tail_hash, mode);
-    if file.exists() && !read_record(&file)?.starts_with("LumitAlpha1 ") {
-        return None;
-    }
-    let temp = file.with_extension(uuid::Uuid::now_v7().to_string());
-    let mut output = std::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&temp)
-        .ok()?;
-    let result = output.write_all(text.as_bytes());
-    drop(output);
-    if result.and_then(|_| std::fs::rename(&temp, &file)).is_err() {
-        let _ = std::fs::remove_file(temp);
-        return None;
-    }
-    Some(())
-}
-
 pub(crate) fn detected(
     path: &Path,
     fp: Option<&lumit_core::model::Fingerprint>,
@@ -63,6 +32,14 @@ pub(crate) fn detected(
     let value = match ext.as_str() {
         "mov" | "webm" => lumit_media::probe::export_alpha_tag(path)?,
         "png" | "tif" | "tiff" | "exr" => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(mode) = lumit_media::encode::image_alpha::read(path) {
+                use lumit_media::encode::image_alpha::ImageAlpha;
+                return Some(match mode {
+                    ImageAlpha::Straight => AlphaMode::Straight,
+                    ImageAlpha::Premultiplied => AlphaMode::Premultiplied,
+                });
+            }
             let text = read_record(&record(path)?)?;
             mode(&text, fp?)?.to_owned()
         }

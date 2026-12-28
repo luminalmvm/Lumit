@@ -31,6 +31,8 @@ pub mod gif;
 
 pub const ALPHA_TAG: &str = "lumit_alpha";
 #[cfg(not(target_arch = "wasm32"))]
+pub mod image_alpha;
+#[cfg(not(target_arch = "wasm32"))]
 mod planes;
 #[cfg(not(target_arch = "wasm32"))]
 mod subtitles;
@@ -624,6 +626,7 @@ pub struct ImageSequenceEncoder(pub(crate) std::convert::Infallible);
 /// has nowhere for sound to go.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct ImageSequenceEncoder {
+    alpha: Option<Box<image_alpha::Writer>>,
     output: AVFormatContextOutput,
     video: AVCodecContext,
     width: i32,
@@ -638,6 +641,16 @@ pub struct ImageSequenceEncoder {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl ImageSequenceEncoder {
+    pub fn with_alpha(
+        mut self,
+        path: &Path,
+        format: ImageFormat,
+        mode: image_alpha::ImageAlpha,
+    ) -> Self {
+        self.alpha = Some(Box::new(image_alpha::Writer::new(path, format, mode)));
+        self
+    }
+
     /// Open a sequence at `path` (e.g. `shot.png` — the numbered pattern is
     /// derived beside it), sized `width`×`height`, stamped at `fps_num/fps_den`,
     /// carrying `depth` bits per channel and stating `colour`.
@@ -717,6 +730,7 @@ impl ImageSequenceEncoder {
 
         Ok(Self {
             output,
+            alpha: None,
             video: ctx,
             width: w,
             height: h,
@@ -770,6 +784,9 @@ impl ImageSequenceEncoder {
         self.next_pts += 1;
 
         self.video.send_frame(Some(&frame))?;
+        if let Some(writer) = &mut self.alpha {
+            return writer.drain(&mut self.video);
+        }
         drain_packets(&mut self.video, &mut self.output, 0, false)
     }
 
@@ -780,7 +797,11 @@ impl ImageSequenceEncoder {
         }
         self.finished = true;
         self.video.send_frame(None)?;
-        drain_packets(&mut self.video, &mut self.output, 0, true)?;
+        if let Some(writer) = &mut self.alpha {
+            writer.drain(&mut self.video)?;
+        } else {
+            drain_packets(&mut self.video, &mut self.output, 0, true)?;
+        }
         self.output
             .write_trailer()
             .map_err(at("finishing the file"))?;

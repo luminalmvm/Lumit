@@ -71,7 +71,8 @@ none of the original files. The commands are under **File ▸ Packed project fil
   and saves the project without it. Lumit reuses original footage that is still available
   with its matching alpha information.
 
-For PNG, TIFF and OpenEXR sequences exported by Lumit, Pack includes the matching
+New PNG, TIFF and OpenEXR exports carry the alpha setting inside each frame.
+For older sequences, Pack also includes the matching
 `.lumit-alpha` file. Unpack keeps it beside the frames so a new project can read the
 [alpha setting](/use/export/#bringing-transparent-renders-back-into-lumit) on import.
 If the original companion file is missing or no longer matches, Lumit extracts the

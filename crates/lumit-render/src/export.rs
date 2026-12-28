@@ -1745,9 +1745,6 @@ fn run(
             }
         }
     } else {
-        for out in &outs {
-            let _ = crate::export_alpha::save_sequence(&out.path, &out.spec);
-        }
         for out in outs.iter().skip(1) {
             beside.extend(out.sink.files(&out.path));
         }
@@ -1832,6 +1829,17 @@ fn open_sink(
                 spec.colour_space.tags(),
             )
             .map_err(|e| e.to_string())?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let encoder = if spec.channels == Channels::RgbAlpha {
+                use lumit_media::encode::image_alpha::ImageAlpha;
+                let mode = match spec.alpha {
+                    AlphaMode::Premultiplied => ImageAlpha::Premultiplied,
+                    AlphaMode::Straight => ImageAlpha::Straight,
+                };
+                encoder.with_alpha(out_path, format, mode)
+            } else {
+                encoder
+            };
             let _ = tx.send(ExportEvent::Encoder(format.label()));
             Sink::Images {
                 encoder,
