@@ -27,6 +27,7 @@ import 'notes_panel_frb.dart';
 import 'captions_panel_frb.dart';
 import 'project_panel_frb.dart';
 import 'properties_panel_frb.dart';
+import 'palettes_panel_frb.dart';
 import 'retime_panel_frb.dart';
 import 'paragraph_panel_frb.dart';
 import 'scopes_panel_frb.dart';
@@ -49,6 +50,7 @@ const Set<Panel> _changing = {
   Panel.presets,
   Panel.grade,
   Panel.gallery,
+  Panel.palettes,
   Panel.gradeNodes,
   Panel.easing,
   Panel.node,
@@ -142,6 +144,7 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.scopes => ScopesPanelFrb(instance: pane.instance),
       Panel.grade => const GradePanelFrb(),
       Panel.gallery => const GalleryPanelFrb(),
+      Panel.palettes => const PalettesPanelFrb(),
       Panel.gradeNodes => const GradeNodesPanelFrb(),
       Panel.shots => const ShotsPanelFrb(),
       Panel.hierarchy => const HierarchyPanelFrb(),

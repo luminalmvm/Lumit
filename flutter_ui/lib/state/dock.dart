@@ -27,6 +27,8 @@ enum Panel {
   /// Stills kept with their grades, in albums, to compare and grade from.
   gallery,
 
+  palettes,
+
   gradeNodes,
 
   shots,
@@ -123,6 +125,7 @@ enum Panel {
         Panel.scopes => l10n.panelScopes,
         Panel.grade => l10n.panelGrade,
         Panel.gallery => l10n.panelGallery,
+        Panel.palettes => l10n.panelPalettes,
         Panel.gradeNodes => l10n.panelGradeNodes,
         Panel.shots => l10n.panelShots,
         Panel.hierarchy => l10n.panelHierarchy,

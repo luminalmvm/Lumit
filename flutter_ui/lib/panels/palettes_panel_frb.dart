@@ -1,0 +1,550 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
+
+import '../icons/lumit_icons.dart';
+import '../l10n/strings.dart';
+import '../main.dart' show LumitState, LumitUiState;
+import '../shell/settings_account.dart' show askBefore;
+import '../shell/theme_name_dialog.dart';
+import '../src/rust/api/palettes.dart';
+import '../src/rust/api/project.dart';
+import '../state/palettes.dart';
+import '../state/timecode.dart';
+import '../theme/theme.dart';
+import '../widgets/colour_picker.dart';
+import '../widgets/controls.dart';
+import '../widgets/edge_fade.dart';
+import 'expressions_panel_frb.dart' show panelBar;
+import 'grade_actions.dart' show shortClock;
+import 'grade_controls.dart';
+import 'timeline_extras_frb.dart' show Segment, SegmentOption;
+
+class _SwatchDrag {
+  final KeptPalette from;
+  final int index;
+  const _SwatchDrag(this.from, this.index);
+}
+
+const Size _chip = Size(28, 22);
+
+class PalettesPanelFrb extends StatefulWidget {
+  const PalettesPanelFrb({super.key});
+
+  @override
+  State<PalettesPanelFrb> createState() => _PalettesPanelFrbState();
+}
+
+class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
+  late final LumitState _app = Provider.of<LumitState>(context, listen: false);
+  late final LumitUiState _ui =
+      Provider.of<LumitUiState>(context, listen: false);
+
+  List<KeptPalette> _project = const [], _library = const [];
+  late bool _inLibrary = _ui.workspace.paletteLibrary;
+  bool _taking = false;
+  int _reading = 0, _waiting = 0;
+  Future<void> _saving = Future.value();
+  (String, int, PickedColour)? _live;
+  (String, int)? _opening;
+  final GlobalKey<ColourPickerTapState> _opened = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _project = palettesIn(_app.project);
+    _app.addListener(_readProject);
+    _ui.presetsChanged.addListener(_readLibrary);
+    _readLibrary();
+  }
+
+  @override
+  void dispose() {
+    _app.removeListener(_readProject);
+    _ui.presetsChanged.removeListener(_readLibrary);
+    super.dispose();
+  }
+
+  List<KeptPalette> get _shown => _inLibrary ? _library : _project;
+
+  void _readProject() {
+    final now = palettesIn(_app.project);
+    if (now.isEmpty && _project.isEmpty) return;
+    setState(() => _project = now);
+  }
+
+  Future<void> _readLibrary() async {
+    final id = ++_reading;
+    final now = await palettesInLibrary();
+    if (mounted && id == _reading && _waiting == 0) {
+      setState(() => _library = now);
+    }
+  }
+
+  bool _writeProject(List<BridgePalette> palettes) {
+    final project = _app.project;
+    if (project == null) return false;
+    try {
+      project.setProjectPalettes(palettes: palettes);
+    } catch (_) {
+      _app.postNotice(l10n.paletteNotSaved, error: true);
+      return false;
+    }
+    _app.notifyDocumentChanged();
+    return true;
+  }
+
+  Future<KeptPalette?> _writeLibrary(BridgePalette palette, {String? path}) {
+    final done = Completer<KeptPalette?>();
+    _waiting++;
+    _saving = _saving.then((_) async {
+      try {
+        done.complete(KeptPalette.library(
+            await saveLibraryPalette(path: path, palette: palette)));
+      } catch (_) {
+        _app.postNotice(l10n.paletteNotSaved, error: true);
+        done.complete(null);
+      }
+      if (--_waiting == 0) _ui.presetsChanged.value++;
+    });
+    return done.future;
+  }
+
+  Future<KeptPalette?> _add(BridgePalette palette,
+      {required bool library}) async {
+    if (library) return _writeLibrary(palette);
+    final kept = _writeProject([for (final p in _project) p.palette, palette]);
+    return kept ? KeptPalette.project(palette) : null;
+  }
+
+  void _change(KeptPalette was, BridgePalette now) {
+    if (was.path case final path?) {
+      setState(() => _library = [
+            for (final p in _library)
+              if (p.path == path)
+                KeptPalette.library(
+                    BridgeLibraryPalette(path: path, palette: now))
+              else
+                p
+          ]);
+      _writeLibrary(now, path: path);
+    } else {
+      _writeProject([
+        for (final p in _project) p.key == was.key ? now : p.palette
+      ]);
+    }
+  }
+
+  Future<bool> _remove(KeptPalette palette) async {
+    if (palette.path case final path?) {
+      try {
+        await deleteLibraryPalette(path: path);
+      } catch (_) {
+        _app.postNotice(l10n.libraryNotDeleted(palette.name), error: true);
+        return false;
+      }
+      _ui.presetsChanged.value++;
+      return true;
+    }
+    return _writeProject([
+      for (final p in _project)
+        if (p.key != palette.key) p.palette
+    ]);
+  }
+
+  String get _freshName {
+    final taken = {for (final p in _shown) p.name};
+    var number = 1;
+    while (taken.contains(l10n.paletteNumber(number))) {
+      number++;
+    }
+    return l10n.paletteNumber(number);
+  }
+
+  Future<void> _take(
+      Future<List<BridgeSwatch>> Function() read, String name) async {
+    final project = _app.project;
+    final library = _inLibrary;
+    setState(() => _taking = true);
+    List<BridgeSwatch>? colours;
+    try {
+      colours = await read();
+    } catch (_) {
+      _app.postNotice(l10n.paletteReadFailed, error: true);
+    }
+    if (!mounted) return;
+    setState(() => _taking = false);
+    if (colours == null || !library && _app.project != project) return;
+    if (colours.isEmpty) {
+      _app.postNotice(l10n.paletteNoColours);
+      return;
+    }
+    await _add(freshPalette(name, colours), library: library);
+  }
+
+  void _fromFrame() {
+    final comp = _ui.selectedComp;
+    if (comp == null) return;
+    final frame = _ui.playheadFrame.value;
+    final (num, den) = _ui.model.fpsExact;
+    final clock =
+        shortClock(timecodeOfRate(frame + _ui.model.startFrame, num, den));
+    _take(
+        () => comp.coloursOfFrame(
+            frame: frame,
+            count: _ui.workspace.frameColours,
+            colourView: _ui.colourView),
+        '${comp.getSettings().name} $clock');
+  }
+
+  void _fromComposition() {
+    final comp = _ui.selectedComp;
+    if (comp == null) return;
+    _take(() => comp.coloursInUse(frame: _ui.playheadFrame.value),
+        comp.getSettings().name);
+  }
+
+  Future<void> _rename(KeptPalette palette) async {
+    final name = await askThemeName(context,
+        title: l10n.rename,
+        suggested: palette.name,
+        confirm: l10n.rename,
+        label: l10n.name);
+    if (!mounted || name == null || name.trim().isEmpty) return;
+    _change(palette, palette.palette.named(name.trim()));
+  }
+
+  Future<void> _delete(KeptPalette palette) async {
+    if (palette.inLibrary &&
+        !await askBefore(
+            context, l10n.paletteDeleteQuestion(palette.name), l10n.delete)) {
+      return;
+    }
+    if (mounted) await _remove(palette);
+  }
+
+  Future<void> _send(KeptPalette palette, {required bool move}) async {
+    final copy = freshPalette(palette.name, palette.colours);
+    final kept = await _add(copy, library: !palette.inLibrary);
+    if (kept != null && move && mounted) await _remove(palette);
+  }
+
+  BridgeSwatch _swatch(PickedColour colour, [String name = '']) => BridgeSwatch(
+      r: colour.r, g: colour.g, b: colour.b, a: 1, name: name);
+
+  void _setColour(KeptPalette palette, int index, PickedColour colour) {
+    _live = null;
+    final colours = [...palette.colours];
+    colours[index] = _swatch(colour, colours[index].name);
+    _change(palette, palette.palette.holding(colours));
+  }
+
+  void _addColour(KeptPalette palette) {
+    final last = palette.colours.lastOrNull;
+    setState(() => _opening = (palette.key, palette.colours.length));
+    _change(
+        palette,
+        palette.palette.holding([
+          ...palette.colours,
+          _swatch(last == null
+              ? const PickedColour(1, 1, 1)
+              : PickedColour(last.r, last.g, last.b))
+        ]));
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _opened.currentState?.open());
+  }
+
+  Future<void> _nameColour(KeptPalette palette, int index) async {
+    final name = await askThemeName(context,
+        title: l10n.rename,
+        suggested: palette.colours[index].name,
+        confirm: l10n.rename,
+        label: l10n.name);
+    if (!mounted || name == null) return;
+    final colours = [...palette.colours];
+    final was = colours[index];
+    colours[index] =
+        BridgeSwatch(r: was.r, g: was.g, b: was.b, a: was.a, name: name.trim());
+    _change(palette, palette.palette.holding(colours));
+  }
+
+  void _drop(_SwatchDrag drag, KeptPalette onto, int at) {
+    final colour = drag.from.colours[drag.index];
+    final colours = [...onto.colours];
+    if (drag.from.key == onto.key) {
+      colours.removeAt(drag.index);
+      colours.insert(at.clamp(0, colours.length), colour);
+    } else {
+      colours.insert(at, colour);
+    }
+    _change(onto, onto.palette.holding(colours));
+  }
+
+  List<Widget> _menu(KeptPalette palette, VoidCallback close) {
+    Widget row(String id, String label, VoidCallback? run) =>
+        commandRow(label, run, close, id: 'palette-menu-$id');
+    final there = palette.inLibrary && _app.project == null;
+    return [
+      row('rename', l10n.renameEllipsis, () => _rename(palette)),
+      row(
+          'duplicate',
+          l10n.menuDuplicate,
+          () => _add(freshPalette(_freshName, palette.colours),
+              library: palette.inLibrary)),
+      const MenuDivider(),
+      row(
+          'copy',
+          palette.inLibrary
+              ? l10n.paletteCopyToProject
+              : l10n.paletteCopyToLibrary,
+          there ? null : () => _send(palette, move: false)),
+      row(
+          'move',
+          palette.inLibrary
+              ? l10n.paletteMoveToProject
+              : l10n.paletteMoveToLibrary,
+          there ? null : () => _send(palette, move: true)),
+      const MenuDivider(),
+      row('delete', l10n.delete, () => _delete(palette)),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Container(
+      color: t.m.panel,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+            child: panelBar(least: 236, child: _bar(t)),
+          ),
+          SizedBox(height: 1, child: ColoredBox(color: t.hairline)),
+          Expanded(child: _list(t)),
+        ],
+      ),
+    );
+  }
+
+  Widget _bar(LumitTheme t) {
+    Widget home(bool library, String label) => SegmentOption(
+          key: ValueKey(library ? 'palettes-library' : 'palettes-project'),
+          active: _inLibrary == library,
+          horizontalPadding: 8,
+          onTap: () {
+            _ui.workspace.paletteLibrary = library;
+            setState(() => _inLibrary = library);
+          },
+          child: Text(label,
+              style: t.small.copyWith(
+                  color: _inLibrary == library
+                      ? t.textPrimary
+                      : t.textSecondary)),
+        );
+    return ListenableBuilder(
+      listenable: _ui.model,
+      builder: (context, _) {
+        final held = _inLibrary || _app.project != null;
+        final takes = held && !_taking && _ui.selectedComp != null;
+        return Row(children: [
+          Segment(tall: 22, children: [
+            home(false, l10n.panelProject),
+            home(true, l10n.assetsLibrary),
+          ]),
+          const Spacer(),
+          LumitTooltip(
+            message: l10n.paletteCount,
+            child: SizedBox(
+              width: 34,
+              child: DragValueField(
+                key: const ValueKey('palettes-count'),
+                value: _ui.workspace.frameColours,
+                min: 2,
+                max: 16,
+                speed: 0.1,
+                onChanged: (v) =>
+                    setState(() => _ui.workspace.frameColours = v.toInt()),
+                stageLive: false,
+              ),
+            ),
+          ),
+          const SizedBox(width: 2),
+          GradeIconButton(
+            key: const ValueKey('palettes-frame'),
+            glyph: LumitIcons.snapshot,
+            tip: l10n.paletteFromFrame,
+            onPressed: takes ? _fromFrame : null,
+          ),
+          GradeIconButton(
+            key: const ValueKey('palettes-composition'),
+            glyph: LumitIcons.composition,
+            tip: l10n.paletteFromComposition,
+            onPressed: takes ? _fromComposition : null,
+          ),
+          GradeIconButton(
+            key: const ValueKey('palettes-new'),
+            glyph: LumitIcons.addEffect,
+            tip: l10n.paletteNew,
+            onPressed: held
+                ? () => _add(freshPalette(_freshName, const []),
+                    library: _inLibrary)
+                : null,
+          ),
+        ]);
+      },
+    );
+  }
+
+  Widget _list(LumitTheme t) {
+    final shown = _shown;
+    return EdgeFade(
+      axis: Axis.vertical,
+      child: ListView.builder(
+        key: ValueKey(_inLibrary),
+        primary: false,
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+        itemCount: shown.length,
+        itemBuilder: (context, i) => _palette(t, shown[i]),
+      ),
+    );
+  }
+
+  Widget _palette(LumitTheme t, KeptPalette palette) => GradeMenu(
+        key: ValueKey('palette-${palette.key}'),
+        rows: (close) => _menu(palette, close),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                Expanded(
+                  child: Text(palette.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.body.copyWith(color: t.textPrimary)),
+                ),
+                Builder(
+                  builder: (anchor) => GradeIconButton(
+                    key: ValueKey('palette-more-${palette.key}'),
+                    glyph: LumitIcons.more,
+                    tip: l10n.textMore,
+                    onPressed: () {
+                      final box = anchor.findRenderObject()! as RenderBox;
+                      GradeMenu.show(
+                          context,
+                          box.localToGlobal(Offset(0, box.size.height)),
+                          (close) => _menu(palette, close));
+                    },
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 4),
+              Wrap(spacing: 4, runSpacing: 4, children: [
+                for (var i = 0; i < palette.colours.length; i++)
+                  _colour(t, palette, i),
+                if (palette.colours.length < 64) _plus(t, palette),
+              ]),
+            ],
+          ),
+        ),
+      );
+
+  Widget _target(KeptPalette palette, int at, Widget child) =>
+      DragTarget<_SwatchDrag>(
+        onWillAcceptWithDetails: (d) =>
+            d.data.from.key != palette.key || d.data.index != at,
+        onAcceptWithDetails: (d) => _drop(d.data, palette, at),
+        builder: (context, over, _) =>
+            DropZone(lit: over.isNotEmpty, child: child),
+      );
+
+  Widget _colour(LumitTheme t, KeptPalette palette, int index) {
+    final kept = palette.colours[index];
+    final now = switch (_live) {
+      (final key, final at, final colour)
+          when key == palette.key && at == index =>
+        colour,
+      _ => PickedColour(kept.r, kept.g, kept.b),
+    };
+    final hex = '#${formatHex(now.clipped)}';
+    return _target(
+      palette,
+      index,
+      LiftDraggable<_SwatchDrag>(
+        data: _SwatchDrag(palette, index),
+        feedback: Container(
+          width: _chip.width,
+          height: _chip.height,
+          decoration: BoxDecoration(
+            color: now.clipped,
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
+          ),
+        ),
+        child: LumitTooltip(
+          message: kept.name.isEmpty ? hex : '${kept.name} $hex',
+          child: GestureDetector(
+            onSecondaryTapDown: (d) => showColourWellMenu(
+              context,
+              d.globalPosition,
+              current: now,
+              onPicked: (colour) => _setColour(palette, index, colour),
+              more: [
+                ('name', l10n.renameEllipsis, () => _nameColour(palette, index)),
+                (
+                  'remove',
+                  l10n.paletteRemoveColour,
+                  () => _change(palette,
+                      palette.palette.holding([...palette.colours]..removeAt(index)))
+                ),
+              ],
+            ),
+            child: ColourSwatchButton(
+              key: ValueKey('palette-colour-${palette.key}-$index'),
+              picker: _opening == (palette.key, index) ? _opened : null,
+              colour: now.clipped,
+              initial: now,
+              rowMenu: true,
+              size: _chip,
+              onPreview: (colour) =>
+                  setState(() => _live = (palette.key, index, colour)),
+              onPicked: (colour) => _setColour(palette, index, colour),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _plus(LumitTheme t, KeptPalette palette) => _target(
+        palette,
+        palette.colours.length,
+        LumitTooltip(
+          message: l10n.paletteAddColour,
+          child: GestureDetector(
+            key: ValueKey('palette-add-${palette.key}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _addColour(palette),
+            child: HoverMark(
+              swells: true,
+              builder: (context, lit) => Container(
+                width: _chip.width,
+                height: _chip.height,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: t.surface0,
+                  borderRadius: BorderRadius.circular(t.tokens.rSm),
+                  border: Border.all(color: swatchEdge(t, lit)),
+                ),
+                child: Text('+',
+                    style: t.small.copyWith(
+                        color: Color.lerp(t.textMuted, t.textPrimary, lit))),
+              ),
+            ),
+          ),
+        ),
+      );
+}

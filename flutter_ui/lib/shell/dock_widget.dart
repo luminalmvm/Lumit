@@ -74,6 +74,7 @@ double panelMinWidth(Panel panel) => switch (panel) {
       Panel.grade => 200,
       // One still across, its name under it.
       Panel.gallery => 160,
+      Panel.palettes => 180,
       // The header's scope switch and the add button; the canvas zooms.
       Panel.gradeNodes => 160,
       // The count and the filter; the strip scrolls.
@@ -2828,7 +2829,14 @@ List<List<Panel>> panelGroups(DockNode root) {
       Panel.effectsAndPresets,
       Panel.presets,
     ],
-    [Panel.scopes, Panel.grade, Panel.gradeNodes, Panel.shots, Panel.gallery],
+    [
+      Panel.scopes,
+      Panel.grade,
+      Panel.gradeNodes,
+      Panel.shots,
+      Panel.gallery,
+      Panel.palettes,
+    ],
     [Panel.graph, Panel.node],
     [Panel.mixer, Panel.audio, Panel.audioTimeline],
     [Panel.cutTimeline, Panel.transcript],

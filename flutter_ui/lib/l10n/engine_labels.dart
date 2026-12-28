@@ -4014,6 +4014,7 @@ Map<String, String> get _built => {
       "Set colour mixing": l10n.histSetColourMixing,
       "Set node graph overscan": l10n.histSetGraphRoom,
       "Edit swatches": l10n.histEditSwatches,
+      "Edit palettes": l10n.histEditPalettes,
       "Edit notes": l10n.histEditNotes,
       "Set colour management": l10n.histSetColourManagement,
       "Set footage colour space": l10n.histSetFootageColourSpace,

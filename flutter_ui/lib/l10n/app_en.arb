@@ -42349,5 +42349,83 @@
         "type": "int"
       }
     }
+  },
+  "panelPalettes": "Palettes",
+  "@panelPalettes": {
+    "description": "Name of the panel that keeps sets of colours, for the project or for every project. Also the type of preset a kept palette is listed under. Shown on its tab and in the Window menu."
+  },
+  "paletteNew": "New palette",
+  "@paletteNew": {
+    "description": "Tooltip on the plus in the Palettes panel's header: adds an empty set of colours."
+  },
+  "paletteFromFrame": "From this frame",
+  "@paletteFromFrame": {
+    "description": "Tooltip on a button in the Palettes panel: makes a palette of the colours seen most in the frame the Viewer shows."
+  },
+  "paletteFromComposition": "From this composition",
+  "@paletteFromComposition": {
+    "description": "Tooltip on a button in the Palettes panel: makes a palette of the colours set on the composition's solids, shapes, text and effects."
+  },
+  "paletteCount": "Colours to take from a frame",
+  "@paletteCount": {
+    "description": "Tooltip on the number beside the Palettes panel's From this frame button."
+  },
+  "paletteAddColour": "Add colour",
+  "@paletteAddColour": {
+    "description": "Tooltip on the plus after a palette's last colour."
+  },
+  "paletteRemoveColour": "Remove colour",
+  "@paletteRemoveColour": {
+    "description": "Row of the right-click menu on one colour of a palette."
+  },
+  "paletteCopyToLibrary": "Copy to library",
+  "@paletteCopyToLibrary": {
+    "description": "Palette menu: puts a copy among the palettes every project can use."
+  },
+  "paletteMoveToLibrary": "Move to library",
+  "@paletteMoveToLibrary": {
+    "description": "Palette menu: takes the palette out of this project and keeps it for every project."
+  },
+  "paletteCopyToProject": "Copy to project",
+  "@paletteCopyToProject": {
+    "description": "Palette menu: puts a copy of a library palette in the open project."
+  },
+  "paletteMoveToProject": "Move to project",
+  "@paletteMoveToProject": {
+    "description": "Palette menu: takes the palette out of the library and keeps it in the open project."
+  },
+  "paletteNoColours": "No colours found",
+  "@paletteNoColours": {
+    "description": "Notice when a frame or a composition has no colours to make a palette of."
+  },
+  "paletteReadFailed": "Couldn’t read the colours",
+  "@paletteReadFailed": {
+    "description": "Notice when the colours of a frame or a composition could not be read."
+  },
+  "paletteNotSaved": "Couldn’t save the palette",
+  "@paletteNotSaved": {
+    "description": "Notice when a change to a palette could not be kept."
+  },
+  "histEditPalettes": "Edit palettes",
+  "@histEditPalettes": {
+    "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
+  },
+  "paletteNumber": "Palette {number}",
+  "@paletteNumber": {
+    "description": "Name given to a new palette, the first number not taken.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "paletteDeleteQuestion": "Delete the palette {name}?",
+  "@paletteDeleteQuestion": {
+    "description": "Question before a palette kept for every project is deleted.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   }
 }
