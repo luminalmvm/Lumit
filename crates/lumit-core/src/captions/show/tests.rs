@@ -662,6 +662,7 @@ fn a_trimmed_caption_in_a_retimed_group_ends_everywhere_at_once() {
         let mut fast = crate::anim::Property::fixed(0.0);
         fast.animation = crate::anim::Animation::Keyframed(vec![key(0, 0.0), key(5, 10.0)]);
         let mut main = comp("Main", vec![text, clip]);
+        main.frame_rate = FrameRate::new(32, 1).unwrap();
         main.groups.push(crate::group::LayerGroup {
             id: Uuid::now_v7(),
             name: "Fast".into(),
