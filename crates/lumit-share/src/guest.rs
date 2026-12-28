@@ -784,12 +784,12 @@ impl Inner {
             bulk.stop();
         }
         self.hang_up();
-        self.store.unshare();
+        crate::local::unshare(&self.store);
     }
 
     fn finish(&self) {
         if !self.stop.load(Ordering::Relaxed) {
-            self.store.unshare();
+            crate::local::unshare(&self.store);
         }
     }
 

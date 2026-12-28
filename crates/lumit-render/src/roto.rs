@@ -677,16 +677,21 @@ pub fn clear() {
     discard(|_| true);
 }
 
-pub fn forget_document(doc: &Document) {
+pub fn forget(ids: &[Uuid]) {
+    let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
+    discard(|id| ids.contains(id));
+}
+
+#[must_use]
+pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
     let comps = doc.items.iter().filter_map(|item| match item {
         lumit_core::model::ProjectItem::Composition(comp) => Some(comp),
         _ => None,
     });
-    let mine: std::collections::HashSet<_> = comps
+    comps
         .flat_map(|comp| comp.effects())
         .map(|fx| fx.id)
-        .collect();
-    discard(|id| mine.contains(id));
+        .collect()
 }
 
 fn discard(closing: impl Fn(&Uuid) -> bool) {

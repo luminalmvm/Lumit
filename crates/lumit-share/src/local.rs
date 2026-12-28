@@ -1,6 +1,6 @@
 use crate::{wire::file_name, Dropped, MAX_DROPPED};
-use lumit_core::model::{Fingerprint, MediaRef, ProjectItem};
-use lumit_core::{model::Document, ops::Op};
+use lumit_core::model::{MediaRef, ProjectItem};
+use lumit_core::{model::Document, ops::Op, store::DocumentStore};
 use lumit_project::moved::{resolve_among, MovedFiles};
 use lumit_project::{comp_size_is_sane, fingerprint_path, resolve_all_media, Resolved};
 use parking_lot::Mutex;
@@ -219,18 +219,25 @@ fn let_go(by: (Uuid, Use), had: Option<&MediaRef>) {
     let Some(had) = had.filter(|had| linked(had)) else {
         return;
     };
+    let gone = (by, had.clone());
     let mut files = LET_GO.lock();
-    files.retain(|(of, file)| *of != by || file.absolute_path != had.absolute_path);
-    files.push((by, had.clone()));
+    files.retain(|file| *file != gone);
+    files.push(gone);
+}
+
+pub(crate) fn unshare(store: &DocumentStore) {
+    store.unshare();
+    let doc = store.snapshot().id;
+    LET_GO.lock().retain(|((of, _), _)| *of != doc);
 }
 
 fn same_content(own: &MediaRef, media: &MediaRef) -> bool {
     let Some(theirs) = &media.fingerprint else {
         return false;
     };
-    let same = |own: &Fingerprint| own.likely_same_content(theirs);
-    let now = || fingerprint_path(Path::new(&own.absolute_path));
-    own.fingerprint.as_ref().is_some_and(same) || now().is_ok_and(|own| same(&own))
+    let print = own.fingerprint.clone();
+    let print = print.or_else(|| fingerprint_path(Path::new(&own.absolute_path)).ok());
+    print.is_some_and(|own| own.likely_same_content(theirs))
 }
 
 /// Keep the path this machine already has when the peer means the same file.
@@ -246,7 +253,11 @@ fn find(
     let there = |media: &MediaRef| Path::new(&media.absolute_path).is_file();
     let had_file = had.filter(|had| !had.absolute_path.is_empty() && !there(media));
     if let Some(had) = had_file {
-        if same_content(had, media) {
+        let now = || MediaRef {
+            fingerprint: None,
+            ..had.clone()
+        };
+        if same_content(had, media) || same_content(&now(), media) {
             media.absolute_path.clone_from(&had.absolute_path);
         }
     }
@@ -264,7 +275,8 @@ fn find(
             media.absolute_path = path;
         }
     }
-    if had.is_some_and(|had| had.absolute_path != media.absolute_path) {
+    let links = |media: &MediaRef| (media.absolute_path.clone(), media.fingerprint.clone());
+    if had.is_some_and(|had| links(had) != links(media)) {
         let_go(by, had);
     }
 }

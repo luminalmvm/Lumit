@@ -127,7 +127,7 @@ impl Inner {
     pub(super) fn end(&self) {
         self.stop.store(true, Ordering::Relaxed);
         self.hang_up();
-        self.store.unshare();
+        crate::local::unshare(&self.store);
     }
 
     /// The person has left, or it is over for them: the copy is a member no

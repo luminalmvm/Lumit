@@ -260,7 +260,7 @@ pub fn host(
             restored,
         }),
         Err(e) => {
-            hub.store.unshare();
+            crate::local::unshare(&hub.store);
             Err(e.into())
         }
     }
@@ -444,7 +444,7 @@ impl Host {
         if let Some(bulk) = self.hub.bulk.lock().take() {
             bulk.stop();
         }
-        self.hub.store.unshare();
+        crate::local::unshare(&self.hub.store);
         {
             let mut seats = self.hub.seats.lock();
             for link in seats.links.drain(..) {

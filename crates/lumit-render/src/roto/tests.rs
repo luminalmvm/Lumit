@@ -872,7 +872,7 @@ fn closing_a_project_leaves_the_mattes_another_is_still_reading() {
         publish(brush, run.expect("a run"));
         jobs().lock().expect("the jobs").warming.register(brush)
     });
-    forget_document(&doc);
+    forget(&owned_ids(&doc));
     assert!(propagated(brushes[0]).is_none() && reading[0].load(Ordering::Relaxed));
     assert!(propagated(brushes[1]).is_some() && !reading[1].load(Ordering::Relaxed));
     clear();

@@ -13,7 +13,7 @@ impl Inner {
                 self.hang_up();
                 if ended.is_some() || self.stop.load(Ordering::Relaxed) {
                     if !self.stop.load(Ordering::Relaxed) {
-                        self.store.unshare();
+                        crate::local::unshare(&self.store);
                     }
                     if let Some(ending) = ended {
                         self.forget();
@@ -177,7 +177,7 @@ impl Inner {
                 if self.stop.load(Ordering::Relaxed) {
                     return;
                 }
-                self.store.unshare();
+                crate::local::unshare(&self.store);
                 // Not kept past here. The copy is edited on with nothing
                 // writing those edits down, so what was kept would be an
                 // older copy by the time it was opened again.

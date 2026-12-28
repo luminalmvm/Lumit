@@ -265,6 +265,21 @@ fn a_change_of_file_on_one_machine_never_loses_the_others_own() {
     };
     kept("each has its own to begin with");
 
+    let print = |store: &DocumentStore| match store.snapshot().item(CLIP) {
+        Some(ProjectItem::Footage(clip)) => clip.media.fingerprint.clone(),
+        _ => None,
+    };
+    for machine in [&one, &other] {
+        std::fs::write(machine.0.join("clip.mov"), "rendered again").unwrap();
+    }
+    let media = Box::new(other.media("clip.mov"));
+    joined.commit(Op::SetMediaRef { id: CLIP, media }).unwrap();
+    until("the host hears", || print(&hosted) == print(&joined));
+    kept("each has its own copy of the new render");
+    joined.undo().unwrap();
+    until("the host hears", || print(&hosted) == print(&joined));
+    kept("each still has it once that is undone");
+
     for name in ["only here.mov", "only here.ocio"] {
         std::fs::write(other.0.join(name), name).unwrap();
     }
@@ -303,10 +318,6 @@ fn a_change_of_file_on_one_machine_never_loses_the_others_own() {
         kept(&what);
     }
 
-    let print = |store: &DocumentStore| match store.snapshot().item(CLIP) {
-        Some(ProjectItem::Footage(clip)) => clip.media.fingerprint.clone(),
-        _ => None,
-    };
     std::fs::create_dir(other.0.join("smaller")).unwrap();
     std::fs::write(other.0.join("smaller/clip.mov"), "smaller").unwrap();
     let media = Box::new(MediaRef {
@@ -320,16 +331,6 @@ fn a_change_of_file_on_one_machine_never_loses_the_others_own() {
     assert!(missing(&hosted.snapshot(), CLIP), "it is another clip");
     joined.undo().unwrap();
     kept("each has its own clip back");
-
-    for machine in [&one, &other] {
-        std::fs::write(machine.0.join("clip.mov"), "rendered again").unwrap();
-    }
-    let media = Box::new(other.media("clip.mov"));
-    joined.commit(Op::SetMediaRef { id: CLIP, media }).unwrap();
-    until("the host hears the clip was rendered again", || {
-        print(&hosted) == print(&joined)
-    });
-    kept("each has its own copy of the new render");
     drop(host);
     std::fs::remove_dir_all(&root).unwrap();
 }
