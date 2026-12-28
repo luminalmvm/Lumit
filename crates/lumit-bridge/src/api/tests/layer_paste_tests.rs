@@ -1,5 +1,5 @@
 use super::*;
-use crate::api::layer::BridgeSpan;
+use crate::api::layer::{BridgeLayerSwitch, BridgeSpan};
 
 #[test]
 fn layers_pasted_together_keep_their_parent_and_their_spacing() {
@@ -52,6 +52,24 @@ fn layers_pasted_together_keep_their_parent_and_their_spacing() {
         project.undo().expect("undone");
         assert_eq!(comp.get_layers().expect("layers").len(), before);
     }
+}
+
+#[test]
+fn a_locked_layer_is_duplicated_with_the_rest_of_the_selection() {
+    use crate::api::composition::layer_edit::BridgeLayerEdit;
+    let (project, comp, _, _) = cut_row(1);
+    let open = comp.add_solid_layer(None).expect("a layer");
+    let shut = comp.add_solid_layer(None).expect("a layer");
+    shut.set_switch(BridgeLayerSwitch::Locked, true)
+        .expect("locked");
+    let before = comp.get_layers().expect("layers");
+    let copies = comp
+        .edit_layers(vec![open.id(), shut.id()], BridgeLayerEdit::Duplicate, None)
+        .expect("duplicated");
+    assert_eq!(copies.len(), 2);
+    assert_eq!(comp.get_layers().expect("layers").len(), before.len() + 2);
+    project.undo().expect("undone");
+    assert_eq!(comp.get_layers().expect("layers"), before);
 }
 
 #[test]

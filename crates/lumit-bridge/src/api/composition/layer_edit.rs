@@ -335,7 +335,8 @@ impl CompositionReference {
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let allow_locked = matches!(
             action,
-            BridgeLayerEdit::Label { .. }
+            BridgeLayerEdit::Duplicate
+                | BridgeLayerEdit::Label { .. }
                 | BridgeLayerEdit::Switch {
                     which: BridgeLayerSwitch::Locked | BridgeLayerSwitch::Shy,
                     ..
