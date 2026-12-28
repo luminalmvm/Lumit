@@ -37,6 +37,32 @@ static POOL: Mutex<Option<SharedGpu>> = Mutex::new(None);
 /// a message rather than a silent deadlock.
 static HOLDER: Mutex<Option<ThreadId>> = Mutex::new(None);
 
+thread_local! {
+    static STARVED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+pub fn starve_frames(frames: u32) {
+    STARVED.set(frames);
+}
+
+pub(crate) fn starve(
+    device: &wgpu::Device,
+    mut encoder: wgpu::CommandEncoder,
+) -> wgpu::CommandEncoder {
+    let Some(left) = STARVED.get().checked_sub(1) else {
+        return encoder;
+    };
+    STARVED.set(left);
+    let refused = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(crate::device::NO_ROOM),
+        size: 4,
+        usage: wgpu::BufferUsages::empty(),
+        mapped_at_creation: false,
+    });
+    encoder.clear_buffer(&refused, 0, None);
+    encoder
+}
+
 pub struct Lease {
     guard: MutexGuard<'static, Option<SharedGpu>>,
 }

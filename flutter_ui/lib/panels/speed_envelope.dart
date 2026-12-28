@@ -34,7 +34,7 @@ import '../widgets/marquee.dart' show MarqueeDrag, MarqueeOverlay;
 import 'graph_key_fields.dart';
 import '../src/rust/api/cut/selection.dart';
 import 'clip_curve_clock.dart';
-import 'retime_commands.dart' show applyClipCurves;
+import 'retime_commands.dart' show applyClipCurves, resetClips;
 import 'timeline_clip_window.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart' show timeOfSubframe;
@@ -835,8 +835,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         );
         if (stretched.isNotEmpty) _write(clip, stretched);
       case 'reset':
-        _write(clip, envelopeToKeys(keys, [for (final _ in keys) 100.0],
-            curves: [for (var i = 1; i < keys.length; i++) SpeedCurve.linear]));
+        resetClips(context, [(layer: widget.entry.layer, clip: clip)]);
       case final SpeedCurve curve:
         _write(clip, setEnvelopeCurve(keys, span, curve));
     }
