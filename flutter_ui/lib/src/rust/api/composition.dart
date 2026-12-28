@@ -56,6 +56,7 @@ import 'particle_design.dart';
 import 'place.dart';
 import 'planes.dart';
 import 'precomp_camera.dart';
+import 'project.dart';
 import 'project_item.dart';
 import 'remote.dart';
 import 'retime.dart';
@@ -1165,6 +1166,17 @@ class CompositionReference {
   void clearLook({required String id, required int option}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceClearLook(
           that: this, id: id, option: option);
+
+  Future<List<BridgeSwatch>> coloursInUse({required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceColoursInUse(
+              that: this, frame: frame);
+
+  Future<List<BridgeSwatch>> coloursOfFrame(
+          {required int frame, required int count, List<String>? colourView}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceColoursOfFrame(
+              that: this, frame: frame, count: count, colourView: colourView);
 
   int compositionUseCount() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCompositionUseCount(

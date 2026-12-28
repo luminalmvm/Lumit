@@ -26,6 +26,7 @@ import 'layer_source.dart';
 import 'multicam/make.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
+import 'palettes.dart';
 import 'project_item.dart';
 import 'script.dart';
 import 'share.dart';
@@ -991,6 +992,11 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferencePreviewLibraryAsset(
           that: this, path: path, package: package);
 
+  List<BridgePalette> projectPalettes() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceProjectPalettes(
+        that: this,
+      );
+
   /// The project's colour shelf, in the order the colours were kept.
   ///
   /// Empty for a project nobody has kept a colour in. The picker reads this
@@ -1182,6 +1188,10 @@ class ProjectReference {
   /// and saved in the `.lum`. The same text again is no edit.
   void setNotes({required String notes}) => BridgeLib.instance.api
       .crateApiProjectProjectReferenceSetNotes(that: this, notes: notes);
+
+  void setProjectPalettes({required List<BridgePalette> palettes}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceSetProjectPalettes(
+          that: this, palettes: palettes);
 
   /// Replace the colour shelf whole — which is how a colour is kept and how
   /// one is forgotten (`Op::SetProjectSwatches`).

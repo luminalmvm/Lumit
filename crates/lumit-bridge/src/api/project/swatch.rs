@@ -6,7 +6,7 @@ use super::BridgeSwatch;
 
 impl BridgeSwatch {
     #[frb(ignore)]
-    pub(super) fn of(swatch: &lumit_core::model::Swatch) -> Self {
+    pub(crate) fn of(swatch: &lumit_core::model::Swatch) -> Self {
         let [r, g, b, a] = swatch.colour.0;
         Self {
             r,
@@ -18,7 +18,7 @@ impl BridgeSwatch {
     }
 
     #[frb(ignore)]
-    pub(super) fn to_model(&self) -> lumit_core::model::Swatch {
+    pub(crate) fn to_model(&self) -> lumit_core::model::Swatch {
         lumit_core::model::Swatch {
             colour: lumit_core::model::LinearColour([self.r, self.g, self.b, self.a]),
             name: (!self.name.is_empty()).then(|| self.name.clone()),

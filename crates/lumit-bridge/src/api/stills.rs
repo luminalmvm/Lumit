@@ -134,7 +134,7 @@ impl CompositionReference {
         let text = serde_json::to_string_pretty(&still).map_err(|_| BridgeError::WriteFailed)?;
 
         let (rgba, width, height) =
-            crate::render::viewed_frame(&doc, self.id, frame, colour_view_pair(colour_view))
+            crate::render::viewed_frame(&doc, self.id, frame, colour_view_pair(colour_view), 1.0)
                 .ok_or(BridgeError::InvalidWorkerState)?;
         let png =
             crate::render::png_of(&rgba, width, height).map_err(|_| BridgeError::WriteFailed)?;

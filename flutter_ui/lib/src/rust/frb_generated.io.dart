@@ -86,6 +86,7 @@ import 'api/multicam/make.dart';
 import 'api/new_keys.dart';
 import 'api/orient.dart';
 import 'api/otio.dart';
+import 'api/palettes.dart';
 import 'api/particle_design.dart';
 import 'api/particle_systems.dart';
 import 'api/particle_wires.dart';
@@ -981,6 +982,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeOtioImport dco_decode_box_autoadd_bridge_otio_import(dynamic raw);
+
+  @protected
+  BridgePalette dco_decode_box_autoadd_bridge_palette(dynamic raw);
 
   @protected
   BridgeParagraphStyle dco_decode_box_autoadd_bridge_paragraph_style(
@@ -2114,6 +2118,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeLibraryPackItem dco_decode_bridge_library_pack_item(dynamic raw);
 
   @protected
+  BridgeLibraryPalette dco_decode_bridge_library_palette(dynamic raw);
+
+  @protected
   BridgeLibraryPreview dco_decode_bridge_library_preview(dynamic raw);
 
   @protected
@@ -2319,6 +2326,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePaintMode dco_decode_bridge_paint_mode(dynamic raw);
+
+  @protected
+  BridgePalette dco_decode_bridge_palette(dynamic raw);
 
   @protected
   BridgeParagraphStyle dco_decode_bridge_paragraph_style(dynamic raw);
@@ -3431,6 +3441,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  List<BridgeLibraryPalette> dco_decode_list_bridge_library_palette(
+      dynamic raw);
+
+  @protected
   List<BridgeLibraryTemplate> dco_decode_list_bridge_library_template(
       dynamic raw);
 
@@ -3472,6 +3486,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeOtioIssue> dco_decode_list_bridge_otio_issue(dynamic raw);
+
+  @protected
+  List<BridgePalette> dco_decode_list_bridge_palette(dynamic raw);
 
   @protected
   List<BridgeParamGroup> dco_decode_list_bridge_param_group(dynamic raw);
@@ -5399,6 +5416,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgePalette sse_decode_box_autoadd_bridge_palette(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeParagraphStyle sse_decode_box_autoadd_bridge_paragraph_style(
       SseDeserializer deserializer);
 
@@ -6731,6 +6752,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeLibraryPalette sse_decode_bridge_library_palette(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeLibraryPreview sse_decode_bridge_library_preview(
       SseDeserializer deserializer);
 
@@ -6967,6 +6992,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePaintMode sse_decode_bridge_paint_mode(SseDeserializer deserializer);
+
+  @protected
+  BridgePalette sse_decode_bridge_palette(SseDeserializer deserializer);
 
   @protected
   BridgeParagraphStyle sse_decode_bridge_paragraph_style(
@@ -8299,6 +8327,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeLibraryPalette> sse_decode_list_bridge_library_palette(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeLibraryTemplate> sse_decode_list_bridge_library_template(
       SseDeserializer deserializer);
 
@@ -8351,6 +8383,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeOtioIssue> sse_decode_list_bridge_otio_issue(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgePalette> sse_decode_list_bridge_palette(
       SseDeserializer deserializer);
 
   @protected
@@ -10453,6 +10489,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeOtioImport self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_palette(
+      BridgePalette self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_paragraph_style(
       BridgeParagraphStyle self, SseSerializer serializer);
 
@@ -11885,6 +11925,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeLibraryPackItem self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_library_palette(
+      BridgeLibraryPalette self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_library_preview(
       BridgeLibraryPreview self, SseSerializer serializer);
 
@@ -12153,6 +12197,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_paint_mode(
       BridgePaintMode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_palette(BridgePalette self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_paragraph_style(
@@ -13578,6 +13625,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeLibraryPackItem> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_library_palette(
+      List<BridgeLibraryPalette> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_library_template(
       List<BridgeLibraryTemplate> self, SseSerializer serializer);
 
@@ -13632,6 +13683,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_otio_issue(
       List<BridgeOtioIssue> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_palette(
+      List<BridgePalette> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_param_group(
