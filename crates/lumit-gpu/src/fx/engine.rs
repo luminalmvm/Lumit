@@ -615,9 +615,15 @@ impl FxEngine {
         let lightning = pipeline(&lightning_mod, "fx-lightning", "lightning");
         let radio_waves = pipeline(&radio_waves_mod, "fx-radio-waves", "radio_waves");
         let grid_lines = pipeline(&grid_lines_mod, "fx-grid-lines", "grid_lines");
-        let vegas = pipeline(&vegas_mod, "fx-vegas", "vegas");
+        let vegas = pipeline_zeroed(&pipeline_layout, &vegas_mod, "fx-vegas", "vegas", false);
         let path_draw = pipeline(&path_draw_mod, "fx-path-draw", "path_draw");
-        let add_grain = pipeline(&add_grain_mod, "fx-add-grain", "add_grain");
+        let add_grain = pipeline_zeroed(
+            &pipeline_layout,
+            &add_grain_mod,
+            "fx-add-grain",
+            "add_grain",
+            false,
+        );
         let turbulent_displace = pipeline_zeroed(
             &pipeline_layout,
             &turbdisplace_mod,
@@ -675,7 +681,13 @@ impl FxEngine {
         let transform = pipeline(&transform_mod, "fx-transform", "transform");
         let shake_mb = pipeline(&shake_mb_mod, "fx-shake-mb", "shake_mb");
         let jolt = pipeline(&jolt_mod, "fx-jolt", "jolt");
-        let light_leak = pipeline(&light_leak_mod, "fx-light-leak", "light_leak");
+        let light_leak = pipeline_zeroed(
+            &pipeline_layout,
+            &light_leak_mod,
+            "fx-light-leak",
+            "light_leak",
+            false,
+        );
         let flicker = pipeline(&flicker_mod, "fx-flicker", "flicker");
         let premultiply = pipeline(&premultiply_mod, "fx-premultiply", "premultiply");
         let slices = pipeline(&slices_mod, "fx-slices", "slices");
@@ -688,7 +700,13 @@ impl FxEngine {
         let accum_shutter = pipeline(&accum_shutter_mod, "fx-accum-shutter", "accum_shutter");
         let time_loop = pipeline_on(&echo_pl, &echo_mod, "fx-time-loop", "time_loop");
         let kaleidoscope_mod = module(include_str!("../fx_kaleidoscope.wgsl"), "fx-kaleidoscope");
-        let mb_tilemax = pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-tilemax", "mb_tilemax");
+        let mb_tilemax = pipeline_zeroed(
+            &mb_tile_pl,
+            &mb_tilemax_mod,
+            "fx-mb-tilemax",
+            "mb_tilemax",
+            false,
+        );
         // The supplied Motion vectors layer read as a flow field: the
         // same layout, since it is also "a picture in, an rgba32float field
         // out", and so no seam of its own.

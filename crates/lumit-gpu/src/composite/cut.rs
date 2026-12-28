@@ -808,6 +808,7 @@ impl Compositor {
             while end < draws.len() && !snaps(end) && draws[end].2 == run {
                 end += 1;
             }
+            let resolve = end == draws.len() || snaps(end) || plate_at(end);
             let depth = match (run, &cut_depth) {
                 (Some(run), Some((_, _, view, _))) => {
                     let load = if cleared == Some(run) {
@@ -839,18 +840,22 @@ impl Compositor {
                         ops.load = wgpu::LoadOp::Load;
                     }
                 }
-
+                let resolve = resolve && n + 1 == tiles.len();
                 // `LoadOp::Load` loads the MULTISAMPLE attachment, whose
                 // contents persist between passes — not the resolve target,
                 // which the API offers no way to load from and which is not
                 // what is wanted anyway (docs/impl/anti-aliasing.md §3).
                 let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("composite"),
-                    color_attachments: &[Some(attachment(if first_pass {
-                        clear
-                    } else {
-                        wgpu::LoadOp::Load
-                    }))],
+                    color_attachments: &[Some({
+                        let mut colour = attachment(if first_pass {
+                            clear
+                        } else {
+                            wgpu::LoadOp::Load
+                        });
+                        colour.resolve_target = colour.resolve_target.filter(|_| resolve);
+                        colour
+                    })],
                     depth_stencil_attachment: depth,
                     ..Default::default()
                 });
