@@ -80,8 +80,8 @@ impl DocumentAudio<'_> {
         } = want;
         let (first, last) = self.frames(layer, clip, reach)?;
         let mixed = self.sum(
+            (layer, clip),
             &filtered(&self.jobs_of(layer), layer, clip),
-            layer.is_none() && clip.is_none(),
             first,
             last,
         )?;
@@ -105,8 +105,8 @@ impl DocumentAudio<'_> {
             let end = (at + CHUNK).min(last);
             mono.clear();
             match self.sum(
+                (layer, clip),
                 &filtered(&self.jobs_of(layer), layer, clip),
-                layer.is_none() && clip.is_none(),
                 at,
                 end,
             ) {

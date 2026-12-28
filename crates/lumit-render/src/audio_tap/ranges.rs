@@ -4,7 +4,7 @@ use lumit_audio::bands::{BandSpectrogram, HOP};
 use lumit_core::fx::drivers::frequency_band::track::{BandRange, BandTrack, BandWant};
 use uuid::Uuid;
 
-use super::{filtered, fingerprint, DocumentAudio, CACHE_ONLY, TAP_RATE};
+use super::{filtered, DocumentAudio, CACHE_ONLY, TAP_RATE};
 use crate::mix::jobs::AudioJob;
 
 pub(super) type Strip = ((Option<Uuid>, Option<Uuid>), u64);
@@ -21,12 +21,12 @@ type Name = (u64, bool);
 type Slot = Arc<OnceLock<Option<Arc<Heard>>>>;
 type TrackName = (Name, u64, u64);
 
-struct Kept<K, V> {
-    used: Vec<(K, V)>,
+pub(super) struct Kept<K, V> {
+    pub(super) used: Vec<(K, V)>,
 }
 
 impl<K: PartialEq, V: Clone> Kept<K, V> {
-    fn get(&mut self, key: &K) -> Option<V> {
+    pub(super) fn get(&mut self, key: &K) -> Option<V> {
         let at = self.used.iter().position(|(k, _)| k == key)?;
         let hit = self.used.remove(at);
         let value = hit.1.clone();
@@ -34,7 +34,7 @@ impl<K: PartialEq, V: Clone> Kept<K, V> {
         Some(value)
     }
 
-    fn trim(&mut self, most: usize, bytes: impl Fn(&V) -> usize) {
+    pub(super) fn trim(&mut self, most: usize, bytes: impl Fn(&V) -> usize) {
         let mut held: usize = self.used.iter().map(|(_, v)| bytes(v)).sum();
         while held > most && self.used.len() > 1 {
             held -= bytes(&self.used.remove(0).1);
@@ -45,7 +45,7 @@ impl<K: PartialEq, V: Clone> Kept<K, V> {
 static SOUNDS: Mutex<Kept<Name, Slot>> = Mutex::new(Kept { used: Vec::new() });
 static TRACKS: Mutex<Kept<TrackName, BandTrack>> = Mutex::new(Kept { used: Vec::new() });
 
-fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -63,7 +63,7 @@ impl DocumentAudio<'_> {
         if let Some((_, name)) = strips.iter().find(|(k, _)| *k == (layer, clip)) {
             return (*name, master);
         }
-        let name = fingerprint(self.doc, self.comp, jobs.iter().copied(), master);
+        let name = self.print(jobs, master);
         let name = if self.pre_duck { !name } else { name };
         strips.push(((layer, clip), name));
         (name, master)
@@ -100,7 +100,7 @@ impl DocumentAudio<'_> {
             return None;
         }
         let found = slot
-            .get_or_init(|| self.listen(&jobs, name.1).map(Arc::new))
+            .get_or_init(|| self.listen((layer, clip), &jobs).map(Arc::new))
             .clone();
         lock(&SOUNDS).trim(SOUND_BYTES, |slot| {
             slot.get()
@@ -110,7 +110,7 @@ impl DocumentAudio<'_> {
         found.map(|heard| (name, heard))
     }
 
-    fn listen(&self, jobs: &[&AudioJob], master: bool) -> Option<Heard> {
+    fn listen(&self, strip: super::racked::Strip, jobs: &[&AudioJob]) -> Option<Heard> {
         let rate = f64::from(TAP_RATE);
         let (from, to) = jobs
             .iter()
@@ -118,26 +118,22 @@ impl DocumentAudio<'_> {
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (from, to)| {
                 (a.min(from), b.max(to))
             });
+        let end = self.comp.duration.0.to_f64();
+        let to = if super::racked::racked(jobs) {
+            end
+        } else {
+            to.min(end)
+        };
         let hop = HOP as i64;
         let first = (from.max(0.0) * rate).floor() as i64 / hop * hop;
-        let last = (to.min(self.comp.duration.0.to_f64()) * rate).ceil() as i64;
+        let last = (to * rate).ceil() as i64;
         if last <= first {
             return None;
         }
-        let block = (lumit_audio::stream::BLOCK_SECONDS * TAP_RATE as usize) as i64;
-        let mut sounded = false;
-        let mono = (first..last).step_by(block as usize).flat_map(|at| {
-            let end = (at + block).min(last);
-            match self.sum(jobs, master, at, end) {
-                Some(samples) => {
-                    sounded = true;
-                    lumit_audio::mix::downmix_to_mono(&samples)
-                }
-                None => vec![0.0; (end - at) as usize],
-            }
-        });
+        let sounded = std::cell::Cell::new(false);
+        let mono = self.blocks(strip, jobs, (first, last), &sounded).flatten();
         let grid = BandSpectrogram::analyse(mono, TAP_RATE);
-        sounded.then_some(Heard {
+        sounded.get().then_some(Heard {
             first: first as f64 / rate,
             grid,
         })

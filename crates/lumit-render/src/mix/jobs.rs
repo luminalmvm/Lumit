@@ -346,7 +346,7 @@ impl AudioChain {
         nodes.any(|n| LISTENERS.contains(&n.effect.match_name.as_str()))
     }
 
-    pub(super) fn tap(&self, t_comp: f64) -> Option<crate::audio_tap::DocumentAudio<'_>> {
+    pub(crate) fn tap(&self, t_comp: f64) -> Option<crate::audio_tap::DocumentAudio<'_>> {
         use crate::audio_tap::DocumentAudio;
         let comp = self.doc.comp(self.comp).filter(|_| self.hears())?;
         let jobs = self
