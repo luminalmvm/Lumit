@@ -1,5 +1,6 @@
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/dock_widget.dart';
@@ -183,6 +184,52 @@ void main() {
       expect(stackOf(root).isOpen(Panel.text.pane()), isFalse);
       expect(tester.getSize(body(Panel.effectsAndPresets)).height,
           greaterThan(first));
+    });
+
+    testWidgets('a click with Ctrl or Command keeps the others open',
+        (tester) async {
+      final root = layout(solo: true);
+      await tester.pumpWidget(harness(root));
+      for (final key in [
+        LogicalKeyboardKey.metaLeft,
+        LogicalKeyboardKey.controlLeft
+      ]) {
+        await tester.sendKeyDownEvent(key);
+        await tester.tap(header(Panel.text));
+        await tester.sendKeyUpEvent(key);
+        await tester.pump();
+        expect(stackOf(root).open,
+            {Panel.effectsAndPresets.pane(), Panel.text.pane()});
+        await tester.tap(header(Panel.text));
+        await tester.pump();
+        expect(stackOf(root).open, {Panel.effectsAndPresets.pane()});
+      }
+      await tester.tap(header(Panel.text));
+      await tester.pump();
+      expect(stackOf(root).open, {Panel.text.pane()});
+    });
+
+    testWidgets('a stack too short for its panels scrolls', (tester) async {
+      tester.view
+        ..physicalSize = const Size(800, 200)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final root = layout(solo: true);
+      await tester.pumpWidget(harness(root));
+      expect(tester.getSize(body(Panel.effectsAndPresets)).height,
+          greaterThanOrEqualTo(150));
+      expect(tester.getTopLeft(header(Panel.paragraph)).dy, greaterThan(170));
+
+      await tester.drag(header(Panel.text), const Offset(0, -80),
+          kind: PointerDeviceKind.trackpad);
+      await tester.pump();
+      await tester.tap(header(Panel.paragraph));
+      await tester.pump();
+      await tester.pump();
+      expect(stackOf(root).open, {Panel.paragraph.pane()});
+      final shown = tester.getRect(body(Panel.paragraph));
+      expect(shown.bottom, lessThanOrEqualTo(200));
+      expect(shown.height, greaterThanOrEqualTo(130));
     });
 
     testWidgets('a panel keeps its state through being shut', (tester) async {

@@ -375,13 +375,14 @@ class DockTabs extends DockNode {
     if (stacked) setOpen(children[active].id, true);
   }
 
-  /// Twirl [pane] open or shut. With [solo] on, opening one shuts the rest.
-  void setOpen(PaneId pane, bool value) {
+  /// Twirl [pane] open or shut. With [solo] on, opening one shuts the rest,
+  /// unless [keepOthers].
+  void setOpen(PaneId pane, bool value, {bool keepOthers = false}) {
     if (!value) {
       open.remove(pane);
       return;
     }
-    if (solo) open.clear();
+    if (solo && !keepOthers) open.clear();
     open.add(pane);
   }
 
