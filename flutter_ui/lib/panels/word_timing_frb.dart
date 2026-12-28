@@ -18,7 +18,7 @@ import 'waveform_frb.dart';
 
 typedef WordEdges = (BridgeRational, BridgeRational);
 
-Future<VoidCallback?> captionWordTiming(
+Future<ValueChanged<int>?> captionWordTiming(
     BuildContext context, LayerReference layer, BridgeCue cue, int index,
     {BridgeRational? before, BridgeRational? after}) async {
   final word = cue.words[index];
@@ -31,7 +31,7 @@ Future<VoidCallback?> captionWordTiming(
     after: index + 1 < cue.words.length ? cue.words[index + 1].start : after,
   );
   if (edges == null) return null;
-  return () => layer.timeCueWord(index: cue.index, word: index,
+  return (at) => layer.timeCueWord(index: at, word: index,
       start: edges.$1, end: edges.$2);
 }
 

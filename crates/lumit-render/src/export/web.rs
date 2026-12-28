@@ -123,7 +123,7 @@ pub fn start(
         total: span.total,
     });
     let export = WebExport {
-        analyses: crate::retained::ExportAnalyses::current(&doc),
+        analyses: crate::retained::ExportAnalyses::current(&doc).read_back(&doc),
         pack,
         doc,
         comp,

@@ -766,20 +766,25 @@ fn versioned(
 /// same row. Answers the new item's id, or `None` for an id that has gone or
 /// a remote export, which only the computer that sent it can send again.
 pub(super) fn queue_again(id: u32) -> Option<u32> {
+    let place = |run: &Run| run.queue.iter().position(|item| item.id == id);
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     drain(&mut guard);
-    let at = guard.queue.iter().position(|item| item.id == id)?;
-    let Source::Document(doc) = &guard.queue[at].source else {
+    let Source::Document(doc) = &guard.queue[place(&guard)?].source else {
         return None;
     };
     let doc = doc.clone();
+    drop(guard);
+    let open = crate::closing::is_open;
+    let kept = (!open(doc.id)).then(|| ExportAnalyses::on_disk(open));
+    let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    let at = place(&guard)?;
     let new = guard.next_id;
     guard.next_id += 1;
     let was = &guard.queue[at];
     let again = Item {
         id: new,
         comp_name: was.comp_name.clone(),
-        kept: None,
+        kept,
         source: Source::Document(doc),
         comp: was.comp,
         spec: was.spec.clone(),

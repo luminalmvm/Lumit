@@ -189,18 +189,24 @@ pub fn read(doc: &Document, ids: &HashSet<Uuid>) -> bool {
         .any(|id| planes::analysed(*id).is_some() || roto::propagated(*id).is_some())
 }
 
-/// Read every analysis `doc` has in this machine's sidecar folders into the
-/// stores, on this thread. Opening a project does the same on threads of its
+/// Read every analysis `doc` has in this machine's sidecar folders and not
+/// in the stores into them, on this thread. Opening a project does the same on threads of its
 /// own, which an export that starts straight after would race.
 pub fn warm(doc: &Document) {
     let never = AtomicBool::new(false);
     for job in planes::warm_jobs(doc) {
-        planes::run(job, &never);
+        if planes::analysed(job.instance).is_none() {
+            planes::run(job, &never);
+        }
     }
     for job in roto::warm_jobs(doc) {
-        roto::run(job, &never);
+        if roto::propagated(job.instance).is_none() {
+            roto::run(job, &never);
+        }
     }
-    for job in track::warm_jobs(doc) {
+    let mut tracks = track::warm_jobs(doc);
+    tracks.retain(|job| track::progress(job.media).is_none());
+    for job in tracks {
         track::run(job, &never);
     }
 }
