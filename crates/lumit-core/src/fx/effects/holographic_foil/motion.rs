@@ -275,7 +275,7 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         .context
         .comp
         .and_then(|id| doc.comp(id))
-        .map_or(24.0, |c| c.frame_rate.fps());
+        .map_or(24.0, |c| c.drawn_rate().fps());
     let dt = share.clamp(0.0, 1.0) / fps.max(1.0);
     if let Some(EffectValue::Float(p)) = cx.inst.param("auto_tilt_speed") {
         if matches!(p.animation, Animation::Keyframed(_)) {

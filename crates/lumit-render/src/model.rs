@@ -229,7 +229,7 @@ pub(crate) fn draw(
         });
         crate::placement::world_placement(comp, layer, t, context)
     };
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let offsets = match layer.switches.motion_blur {
         true => comp.motion_blur.sample_offsets(),
         false => Vec::new(),
