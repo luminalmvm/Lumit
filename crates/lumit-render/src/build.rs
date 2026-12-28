@@ -702,7 +702,11 @@ fn comp_walk(
     let shadow_sides = if spliced {
         with.shadow_sides
     } else {
-        lumit_core::shadow_size::sides(doc, comp, t_comp)
+        let moment = lumit_core::group::retime::Moment {
+            time: t_comp,
+            on: with.on,
+        };
+        lumit_core::shadow_size::sides(doc, comp, moment.beside(filed_t))
     };
     let inner = Walk {
         shadow_sides,

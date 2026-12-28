@@ -187,4 +187,20 @@ fn a_layer_in_a_slowed_group_sees_the_scene_the_frame_shows() {
     };
     assert!(ghosts(&echoed).iter().any(|(_, lit)| !lit.is_empty()));
     assert_eq!(ghosts(&slowed(&echoed, &card_only)), ghosts(&echoed));
+
+    echoed.layers.extend((0..17).map(|_| {
+        let mut caster = base(LayerKind::Solid { def: solid.id });
+        caster.switches.three_d = true;
+        caster.transform.material.casts_shadows = lumit_core::model::ShadowMode::On;
+        caster.in_point = lumit_core::time::CompTime(Rational::new(3, 1).unwrap());
+        caster
+    }));
+    let sizes = |comp: &Composition| {
+        let ghosts = card(comp, 4.0).flow_below;
+        let sizes = (ghosts.iter()).flat_map(|(_, draws, ..)| draws);
+        sizes.map(|d| d.material.shadow_sides).collect::<Vec<_>>()
+    };
+    let full = sizes(&echoed);
+    assert!(full.iter().any(Option::is_some));
+    assert_eq!(sizes(&slowed(&echoed, &card_only)), full);
 }
