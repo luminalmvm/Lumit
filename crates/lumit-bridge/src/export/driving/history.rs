@@ -93,6 +93,7 @@ impl Queue {
             run.queue.push(Item {
                 id: run.next_id,
                 relinks: Vec::new(),
+                kept: None,
                 comp_name: job.comp_name,
                 source: Source::Document(doc),
                 comp: job.comp,

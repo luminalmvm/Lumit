@@ -206,3 +206,5 @@ section below, and when the release note is written the lines move into it.
 - A 3D layer with Echo, Motion blur or Timewarp keeps in line with a moving camera when both are in one retimed layer group, where its earlier moments landed off to one side.
 - Echo, Motion blur, Denoise and Posterize time on a clip in NLE keep to that clip, where the first frames after a cut showed the clip before.
 - Motion blur keeps its blur on a layer's last frame, where that frame came out sharp.
+- Depth points with **Density** below 100 keep their cover in an export smaller than the composition, where they thinned out.
+- The points of Scatter and Emit from image keep their places on the layer below an effect that spreads the picture, such as a Glow or a Drop shadow with keyframes. They moved with it, so they can sit elsewhere.

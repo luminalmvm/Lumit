@@ -22,6 +22,7 @@ fn item(id: u32, doc: &Arc<Document>, comp: Uuid, state: ItemState) -> Item {
     Item {
         id,
         relinks: Vec::new(),
+        kept: None,
         comp_name: format!("comp {id}"),
         source: Source::Document(doc.clone()),
         comp,
