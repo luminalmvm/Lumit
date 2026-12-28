@@ -20,7 +20,7 @@ fn child<'a>(of: Xml<'a, 'a>, name: &'static str) -> Option<Xml<'a, 'a>> {
 }
 
 fn named<'a>(of: Xml<'a, 'a>, name: &'static str) -> impl Iterator<Item = Xml<'a, 'a>> + 'a {
-    of.children().filter(move |c| kind(c) == name)
+    of.children().filter(move |&c| kind(c) == name)
 }
 
 fn kind<'a>(of: Xml<'a, 'a>) -> &'a str {
@@ -79,7 +79,7 @@ struct Dae<'a> {
     scene: ModelScene,
 }
 
-fn options() -> ParsingOptions<'static> {
+fn options<'a>() -> ParsingOptions<'a> {
     ParsingOptions {
         nodes_limit: MOST_XML,
         ..ParsingOptions::default()
@@ -269,7 +269,7 @@ impl<'a> Dae<'a> {
         let libraries = named(root, "library_animations");
         let channels = libraries
             .flat_map(|l| l.descendants())
-            .filter(|n| kind(n) == "channel");
+            .filter(|&n| kind(n) == "channel");
         for channel in channels {
             r.step(1, 1)?;
             let target = channel.attribute("target").and_then(|t| t.split_once('/'));
@@ -504,7 +504,7 @@ impl<'a> Dae<'a> {
         let profile = effect.and_then(|e| child(e, "profile_COMMON"));
         let shader = profile.and_then(|p| child(p, "technique")).and_then(|t| {
             let kinds = ["phong", "blinn", "lambert", "constant"];
-            t.children().find(|c| kinds.contains(&kind(c)))
+            t.children().find(|&c| kinds.contains(&kind(c)))
         });
         if let (Some(profile), Some(shader)) = (profile, shader) {
             let float = |name: &'static str| {
@@ -802,7 +802,7 @@ impl<'a> Dae<'a> {
         r.take(places.count().saturating_mul(12))?;
         let points: Vec<[f32; 3]> = (0..places.count()).map_while(|k| places.at(k)).collect();
         let mut made = Vec::new();
-        for shape in mesh.children().filter(|c| SHAPES.contains(&kind(c))) {
+        for shape in mesh.children().filter(|&c| SHAPES.contains(&kind(c))) {
             r.step(1, vertices.children().count())?;
             let stride = stride(shape);
             let (all, rows, sizes) = corners(r, shape, stride)?;

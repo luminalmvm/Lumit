@@ -188,6 +188,17 @@ fn converted_before(cache_dir: &Path, place: u64, source: &std::fs::Metadata) ->
         .map(|entry| entry.path())
 }
 
+fn place(source: &Path) -> DefaultHasher {
+    let mut hash = DefaultHasher::new();
+    source.hash(&mut hash);
+    hash
+}
+
+pub fn converted(source: &Path, cache_dir: &Path) -> bool {
+    std::fs::metadata(source)
+        .is_ok_and(|meta| converted_before(cache_dir, place(source).finish(), &meta).is_some())
+}
+
 /// Turn `source` into a GLB in `cache_dir` and give its path, once Blender has
 /// finished, whose first launch can take a while. A source already being
 /// converted is waited for rather than converted twice. Setting `cancel`
@@ -206,8 +217,7 @@ pub fn to_glb(source: &Path, cache_dir: &Path, cancel: &AtomicBool) -> Result<Pa
         path: source.to_path_buf(),
         reason: e.to_string(),
     })?;
-    let mut hash = DefaultHasher::new();
-    source.hash(&mut hash);
+    let mut hash = place(source);
     let place = hash.finish();
     let Some(blender) = find() else {
         if let Some(glb) = converted_before(cache_dir, place, &meta) {

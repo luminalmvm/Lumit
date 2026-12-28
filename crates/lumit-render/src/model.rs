@@ -441,8 +441,21 @@ pub fn known_still(doc: &Document, item: Uuid) -> bool {
 }
 
 pub fn read_by_lumit(doc: &Document, item: Uuid) -> bool {
-    let key = key_of(doc, item);
-    key.is_some_and(|key| key.4 || kept(&key).flatten().is_some_and(|scene| scene.ours))
+    let ours = |key: Key| match kept(&key).flatten() {
+        _ if key.4 => true,
+        Some(scene) => scene.ours,
+        None => {
+            lumit_scene::opens_either_way(&key.0)
+                && !lumit_scene::blender::converted(&key.0, &converted_dir())
+        }
+    };
+    key_of(doc, item).is_some_and(ours)
+}
+
+fn converted_dir() -> PathBuf {
+    lumit_project::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("models")
 }
 
 /// How far along the ray from `origin` by `direction`, in its layer's pixels,
@@ -560,9 +573,7 @@ pub fn scene_hit(
 
 fn read_and_keep(key: Key) -> Option<Arc<ModelScene>> {
     let stop = STOP.with(|s| s.borrow().clone()).unwrap_or_default();
-    let cache = lumit_project::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("models");
+    let cache = converted_dir();
     let read = lumit_scene::read(&key.0, key.4, lumit_ingress::Limits::MODEL, &cache, &stop);
     // A read stopped part way says nothing about the file, so it isn't kept.
     if matches!(read, Err(lumit_scene::SceneError::Cancelled)) {

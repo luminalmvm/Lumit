@@ -239,6 +239,7 @@ fn a_model_in_an_old_project_keeps_its_converted_copy() {
     };
     assert!(read(true).ours && read(false).ours);
     assert_eq!(crate::blender::state(&path), None);
+    assert!(!crate::blender::converted(&path, &cache));
 
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut place = DefaultHasher::new();
@@ -252,6 +253,7 @@ fn a_model_in_an_old_project_keeps_its_converted_copy() {
     std::fs::create_dir_all(&cache).unwrap();
     let kept = cache.join(format!("{:016x}-0.glb", place.finish()));
     std::fs::write(kept, copy).unwrap();
+    assert!(crate::blender::converted(&path, &cache));
     assert_eq!(read(false).nodes[0].name, "copy");
     assert_eq!(read(true).nodes[0].name, "wall");
 }

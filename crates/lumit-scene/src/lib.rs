@@ -435,6 +435,8 @@ pub const EXTENSIONS: [&str; 9] = [
     "gltf", "glb", "fbx", "obj", "vdb", "stl", "ply", "dae", "abc",
 ];
 
+pub const READS_AS: u32 = 1;
+
 pub fn is_model(path: impl AsRef<FilePath>) -> bool {
     let ext = extension(path.as_ref());
     EXTENSIONS.contains(&ext.as_str()) || blender::EXTENSIONS.contains(&ext.as_str())
