@@ -13,6 +13,6 @@ fn an_export_keeps_an_effect_that_stays_the_same() {
         let next = renderer.render_rgba(&doc, comp_id, frame, 1.0).unwrap();
         assert!(first == next, "frame {frame} is the same picture");
     }
-    let (_, (_, held)) = renderer.effect_cache_stats();
-    assert!(held > 0, "the effect was drawn again for every frame");
+    let (_, (drawn, _)) = renderer.effect_cache_stats();
+    assert!(drawn <= 2, "the effect was drawn {drawn} times in 4 frames");
 }
