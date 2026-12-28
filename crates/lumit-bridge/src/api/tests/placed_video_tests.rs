@@ -79,6 +79,11 @@ impl Placed {
         self.clips()[0].effects.last().expect("worn").id
     }
 
+    fn steady_with(&self, effect: Uuid, analysis: Analysis) {
+        lumit_render::stabilise::wait_for(&self.doc(), None, &|| false);
+        publish(effect, [9; 32], self.footage.id(), analysis);
+    }
+
     fn replace(&self, source: ItemReference) {
         self.comp
             .edit_layers(
@@ -413,7 +418,7 @@ fn stabilise_steadies_a_placed_video_from_its_row_and_from_its_clip() {
     p.set_clips(vec![clip]);
     for effect in [p.effect("stabilise"), p.clip_effect("stabilise")] {
         assert!(stabilise_status(p.layer.clone(), effect).analysable);
-        publish(effect, [9; 32], p.footage.id(), shaken(120));
+        p.steady_with(effect, shaken(120));
         let status = stabilise_status(p.layer.clone(), effect);
         assert_eq!(status.frames, 120);
         assert!(status.can_precomp && status.can_convert);
@@ -657,7 +662,7 @@ fn stabilise_follows_a_cut_row_whose_clips_were_moved_and_sped_up() {
     p.set_clips(clips);
     assert!(can_stabilise(p.layer.clone(), None));
     let effect = p.effect("stabilise");
-    publish(effect, [9; 32], p.footage.id(), wandering(120));
+    p.steady_with(effect, wandering(120));
     assert!(stabilise_status(p.layer.clone(), effect).can_convert);
     let keys = stabilise_bake_keyframes(p.layer.clone(), effect).expect("converted");
     let Animation::Keyframed(anchor) = p.row().transform.anchor_x.animation else {
@@ -688,7 +693,7 @@ fn stabilise_is_offered_where_it_steadies() {
     assert!(can_stabilise(p.layer.clone(), Some(clip)));
     let effect = p.clip_effect("stabilise");
     assert!(!can_stabilise(p.layer.clone(), Some(clip)), "it has one");
-    publish(effect, [9; 32], p.footage.id(), shaken(120));
+    p.steady_with(effect, shaken(120));
     let status = stabilise_status(p.layer.clone(), effect);
     assert!(status.analysable && status.can_precomp && !status.can_convert);
     assert!(stabilise_bake_keyframes(p.layer.clone(), effect).is_err());
@@ -764,7 +769,7 @@ fn a_clip_with_a_transform_of_its_own_is_steadied_as_a_layer_is() {
         frame.expect("a frame").0
     };
     let as_shot = drawn();
-    publish(effect, [9; 32], p.footage.id(), wandering(120));
+    p.steady_with(effect, wandering(120));
     let steady = drawn();
     assert_ne!(as_shot, steady);
 
