@@ -193,7 +193,6 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
 /// image sequence. Working out a run is the decoder crate's job, so a build
 /// without it packs the one file it can name.
 fn run_files(first: PathBuf, sequence: bool) -> Vec<PathBuf> {
-    let companion = lumit_project::alpha_record::companion(&first);
     #[cfg(feature = "media")]
     if sequence {
         if let Some(run) = lumit_media::sequence::detect(&first) {
@@ -201,15 +200,12 @@ fn run_files(first: PathBuf, sequence: bool) -> Vec<PathBuf> {
                 .map(|n| run.file_at(n))
                 .filter(|file| *file != first)
                 .collect();
-            return std::iter::once(first)
-                .chain(rest)
-                .chain(companion)
-                .collect();
+            return std::iter::once(first).chain(rest).collect();
         }
     }
     #[cfg(not(feature = "media"))]
     let _ = sequence;
-    std::iter::once(first).chain(companion).collect()
+    vec![first]
 }
 
 /// The archives a project's packed footage is read from: the file itself, and

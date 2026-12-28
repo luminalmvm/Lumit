@@ -21,8 +21,8 @@ pub enum ImageAlpha {
 impl ImageAlpha {
     fn value(self) -> &'static [u8] {
         match self {
-            Self::Straight => b"lumit-v1-straight",
-            Self::Premultiplied => b"lumit-v1-linear-premultiplied",
+            Self::Straight => super::ALPHA_STRAIGHT.as_bytes(),
+            Self::Premultiplied => super::ALPHA_PREMULTIPLIED.as_bytes(),
         }
     }
 

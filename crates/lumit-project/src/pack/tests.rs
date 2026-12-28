@@ -45,6 +45,13 @@ fn file_ref(dir: &Path, relative: &str, bytes: &[u8]) -> MediaRef {
 }
 
 #[test]
+fn obsolete_metadata_is_not_a_packed_media_entry() {
+    assert!(split_entry("media/shot/.gem.png.lumit-alpha").is_none());
+    assert!(split_entry("media/shot/.gem.00001.png").is_some());
+    assert!(split_entry("media/shot/gem.00001.png").is_some());
+}
+
+#[test]
 fn packed_footage_outlives_its_original() {
     let dir = tempfile::tempdir().unwrap();
     let bytes: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();

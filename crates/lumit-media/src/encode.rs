@@ -29,6 +29,8 @@ use std::path::Path;
 
 pub mod gif;
 
+pub const ALPHA_PREMULTIPLIED: &str = "lumit-v1-linear-premultiplied";
+pub const ALPHA_STRAIGHT: &str = "lumit-v1-straight";
 pub const ALPHA_TAG: &str = "lumit_alpha";
 #[cfg(not(target_arch = "wasm32"))]
 pub mod image_alpha;

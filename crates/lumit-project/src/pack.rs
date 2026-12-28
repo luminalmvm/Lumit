@@ -32,8 +32,6 @@ use crate::{fingerprint_path, relative_between, Manifest, ProjectError};
 
 mod plan;
 
-mod alpha;
-
 pub const MEDIA_PREFIX: &str = "media/";
 
 const CHUNK: usize = 1 << 20;
@@ -109,7 +107,8 @@ pub(crate) fn plain_name(name: &str) -> bool {
 }
 
 fn plain_path(name: &str) -> bool {
-    name.split('/').all(plain_name)
+    // Do not copy obsolete hidden metadata out of an existing archive.
+    !(name.starts_with('.') && name.ends_with(".lumit-alpha")) && name.split('/').all(plain_name)
 }
 
 /// The stored media files of an archive, by folder.
@@ -194,7 +193,7 @@ fn copy_chunks(
     total: u64,
     progress: Progress<'_>,
 ) -> Result<(), CopyError> {
-    let mut buf = vec![0u8; usize::try_from(size).unwrap_or(CHUNK).min(CHUNK)];
+    let mut buf = vec![0u8; CHUNK];
     let mut left = size;
     while left > 0 {
         let want = usize::try_from(left).unwrap_or(CHUNK).min(CHUNK);
@@ -671,10 +670,7 @@ pub fn unpack(
             continue;
         };
         if now.is_file() && !now.starts_with(dest_root) {
-            let files = split_entry(&media.entry).and_then(|(folder, _)| held.get(folder));
-            if files.is_none_or(|files| alpha::matches(now, &media.fingerprint, files)) {
-                continue;
-            }
+            continue;
         }
         let Some((folder, name)) = split_entry(&media.entry) else {
             out.kept.insert(*id, media.clone());
@@ -691,14 +687,12 @@ pub fn unpack(
         }
     }
 
-    for (folder, name, ..) in &folders {
+    for (folder, ..) in &folders {
         if held.contains_key(folder) {
             continue;
         }
         let mut files = Vec::new();
-        let root = dest_root.join(folder);
-        read_out_files(&root, "", &mut files);
-        alpha::from_cache(&root, name, &mut files);
+        read_out_files(&dest_root.join(folder), "", &mut files);
         if !files.is_empty() {
             held.insert(folder.clone(), files);
         }
@@ -833,9 +827,7 @@ fn unpack_place(
         if files.len() > 1 {
             // A run keeps its file names and gets a folder to itself.
             let dir = media_dir.join(&numbered);
-            if !dir.exists()
-                || (same(&dir.join(name)) && alpha::matches(&dir.join(name), fingerprint, files))
-            {
+            if !dir.exists() || same(&dir.join(name)) {
                 return (dir, name.to_owned());
             }
         } else {

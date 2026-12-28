@@ -415,28 +415,52 @@ fn footage_places_into_a_composition_even_when_the_media_is_missing() {
     assert_eq!(layers[0].get_name().expect("name"), "filed.mp4");
 }
 
-#[cfg(feature = "media")]
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 #[test]
 fn packed_alpha_survives_transfer_and_fresh_import() {
-    use lumit_project::{alpha_record, pack};
-    use std::fs;
-    use std::path::Path;
-    for (ext, mode, frames) in [
-        ("png", alpha_record::PRE, 2),
-        ("tiff", alpha_record::STRAIGHT, 2),
-        ("exr", alpha_record::PRE, 1),
+    use lumit_media::encode::{
+        image_alpha::{self, ImageAlpha},
+        sequence_frame_path, BitDepth, ColourTags, ImageFormat, ImageSequenceEncoder,
+    };
+    use lumit_project::pack;
+    use std::{fs, path::Path};
+    for (name, format, depth, mode, frames) in [
+        (
+            "gem.png",
+            ImageFormat::Png,
+            BitDepth::Eight,
+            ImageAlpha::Premultiplied,
+            2,
+        ),
+        (
+            "gem.tiff",
+            ImageFormat::Tiff,
+            BitDepth::Eight,
+            ImageAlpha::Straight,
+            2,
+        ),
+        (
+            "gem.exr",
+            ImageFormat::Exr,
+            BitDepth::Half,
+            ImageAlpha::Premultiplied,
+            1,
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let first = root.join(format!("gem.00001.{ext}"));
-        for n in 1..=frames {
-            fs::write(root.join(format!("gem.{n:05}.{ext}")), b"frame").unwrap();
+        let path = root.join(name);
+        let first = sequence_frame_path(&path, 1);
+        let mut encoder =
+            ImageSequenceEncoder::open(&path, format, 32, 16, 30, 1, depth, ColourTags::Srgb)
+                .unwrap()
+                .with_alpha(&path, format, mode);
+        let pixels = vec![0; 32 * 16 * if depth == BitDepth::Half { 16 } else { 4 }];
+        for _ in 0..frames {
+            encoder.write_rgba(&pixels).unwrap();
         }
-        let record = alpha_record::record(&first).unwrap();
-        let fp = lumit_project::fingerprint_path(&first).unwrap();
-        let value = format!("LumitAlpha1 {} {mode}", fp.head_tail_hash);
-        fs::write(&record, &value).unwrap();
-        fs::write(root.join(".unrelated.lumit-alpha"), &value).unwrap();
+        encoder.finish().unwrap();
+        drop(encoder);
         let read =
             |path: &Path| ProjectReference::footage_from_disk(&path.to_string_lossy()).unwrap();
         let item = read(&first);
@@ -447,35 +471,34 @@ fn packed_alpha_survives_transfer_and_fresh_import() {
         let archive = root.join("transfer.lum");
         let mut progress = |_, _| true;
         let packed = pack::save_packed(&doc, &archive, None, &sources, &mut progress).unwrap();
-        assert_eq!(packed.files, frames + 1);
+        assert_eq!(packed.files, frames);
         doc.packed = packed.packed;
         let cache = root.join("cache");
         let archives = std::slice::from_ref(&archive);
-        fs::write(&record, b"invalid").unwrap();
-        assert_eq!(
-            crate::packing::sources(&doc, root, true)[0].files.len() as u64,
-            frames
-        );
+        for n in 1..=frames {
+            fs::remove_file(sequence_frame_path(&path, n as usize)).unwrap();
+        }
         let unpack = |doc: &lumit_core::model::Document,
                       paths: &[std::path::PathBuf],
                       dest: &str| {
             let out = pack::unpack(doc, paths, &root.join(dest), &cache, &mut |_, _| true).unwrap();
-            assert_eq!(out.written, frames + 1);
+            assert_eq!(out.written, frames);
             let restored = Path::new(&out.moved[0].1.absolute_path);
-            assert_eq!(
-                fs::read_to_string(alpha_record::record(restored).unwrap()).unwrap(),
-                value
-            );
+            for n in 1..=frames {
+                let frame = restored
+                    .with_file_name(sequence_frame_path(&path, n as usize).file_name().unwrap());
+                assert_eq!(image_alpha::read(&frame), Some(mode));
+            }
             assert_eq!(
                 matches!(
                     read(restored).interpretation.alpha,
                     lumit_core::interpretation::AlphaMode::Premultiplied { .. }
                 ),
-                mode == alpha_record::PRE
+                mode == ImageAlpha::Premultiplied
             );
         };
         unpack(&doc, archives, "extracted");
-        assert_eq!(fs::read(&record).unwrap(), b"invalid");
+
         doc.packed_path_mut(id).unwrap().clear();
         pack::restore_packed(
             &mut doc,

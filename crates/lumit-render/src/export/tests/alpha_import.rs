@@ -46,7 +46,7 @@ fn export_alpha_round_trip() {
                 media: MediaRef {
                     relative_path: name.into(),
                     absolute_path: file.to_string_lossy().into_owned(),
-                    fingerprint: lumit_project::fingerprint_path(&file).ok(),
+                    fingerprint: None,
                     extra: Default::default(),
                 },
                 sequence: still.then(Default::default),
@@ -55,11 +55,7 @@ fn export_alpha_round_trip() {
                 extra: Default::default(),
                 interpretation: Default::default(),
             };
-            assert_eq!(
-                crate::export_alpha::detected(&file, item.media.fingerprint.as_ref()),
-                Some(mode),
-                "{name}"
-            );
+            assert_eq!(crate::export_alpha::detected(&file), Some(mode), "{name}");
             crate::export_alpha::on_import(&mut item);
             assert_eq!(
                 crate::source::associated_movie(&item),
@@ -69,13 +65,11 @@ fn export_alpha_round_trip() {
             item.interpretation.alpha = Reading::Straight;
             assert!(!crate::source::associated_movie(&item));
             if still {
-                assert!(!lumit_project::alpha_record::record(&file).unwrap().exists());
                 let copy = dir.path().join(format!("renamed-{name}"));
                 std::fs::copy(sequence_frame_path(&path, 2), &copy).unwrap();
-                assert_eq!(crate::export_alpha::detected(&copy, None), Some(mode));
+                assert_eq!(crate::export_alpha::detected(&copy), Some(mode));
                 std::fs::write(&file, b"replacement").unwrap();
-                let fp = lumit_project::fingerprint_path(&file).unwrap();
-                assert_eq!(crate::export_alpha::detected(&file, Some(&fp)), None);
+                assert_eq!(crate::export_alpha::detected(&file), None);
             }
         }
     }
@@ -86,7 +80,7 @@ fn export_alpha_without_a_lumit_tag_leaves_the_default_alone() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("old.mov");
     std::fs::write(&path, b"not a movie").unwrap();
-    assert_eq!(crate::export_alpha::detected(&path, None), None);
+    assert_eq!(crate::export_alpha::detected(&path), None);
     let mut sp = spec(ExportFormat::Video(VideoCodec::ProRes4444), 64, 32);
     sp.metadata.set(lumit_media::encode::ALPHA_TAG, "unknown");
     assert_eq!(

@@ -1,4 +1,3 @@
-pub mod alpha_record;
 pub mod bring;
 mod by_name;
 mod dirs;
