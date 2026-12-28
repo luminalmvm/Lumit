@@ -155,7 +155,7 @@ Audio level
 Audio spectrum
 Auto
 Auto tilt
-Auto tilt speed (Hz)
+Auto tilt frequency (Hz)
 Automatic fade
 Average
 Away from points
@@ -897,8 +897,8 @@ Emitter drags air
 Emitter height
 Emitter layer
 Emitter motion
+Emitter orbit frequency
 Emitter orbit radius
-Emitter orbit speed
 Emitter shape
 Emitter size
 Emitter speed x
@@ -937,8 +937,8 @@ Every layer
 Every mask
 Every nth
 Evolution
+Evolution frequency
 Evolution options
-Evolution speed
 Exact
 Exclusion
 Exhaust
@@ -1042,7 +1042,7 @@ Flake layers
 Flake shape
 Flake size (µm)
 Flake tilt
-Flake turn speed
+Flake turn frequency
 Flake weight
 Flakes
 Flame contrast
@@ -1058,7 +1058,7 @@ Flashes per strike
 Flat
 Flat middle
 Flicker
-Flicker speed
+Flicker frequency
 Flight
 Flip
 Flip axis
@@ -1762,11 +1762,11 @@ Noise
 Noise by size
 Noise by tone
 Noise dissolve
+Noise frequency
 Noise only
 Noise reduction
 Noise scale
 Noise size
-Noise speed
 Noise type
 None
 Normal
@@ -2224,7 +2224,7 @@ Rising air width
 Robust Video Matting
 Rocky
 Roll
-Roll speed
+Roll frequency
 Rolling shutter
 Rolloff
 Room
@@ -2885,7 +2885,7 @@ Turbiniu
 Turbulence
 Turbulence amount
 Turbulence build-up
-Turbulence change speed
+Turbulence change frequency
 Turbulence layers
 Turbulence scale
 Turbulence size
@@ -3020,10 +3020,10 @@ Wave 2 rate
 Wave angle
 Wave combine
 Wave depth
+Wave frequency
 Wave height
 Wave phase
 Wave rate
-Wave speed
 Wave type
 Wave warp
 Wave width

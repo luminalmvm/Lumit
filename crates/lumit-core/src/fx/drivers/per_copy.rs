@@ -1,6 +1,7 @@
 use crate::fx::drivers::{arena_pool::Settled, clone_index};
 use crate::fx::params::{ParamId, Value};
 use crate::fx::points::{self, PointsStream};
+use std::sync::Arc;
 
 /// The named columns [`drive_rows`] writes and Clone to points' stamps read: Scale, Rotation and Opacity per stamp, in the rows' own units.
 pub const COPY_SCALE: &str = "copy:scale";
@@ -60,7 +61,7 @@ pub fn drive_rows(
     stream: &mut PointsStream,
     rows: &[(&'static str, &'static str)],
     lt: f64,
-    context: &std::sync::Arc<crate::expression::ExpressionContext>,
+    context: &Arc<crate::expression::ExpressionContext>,
     audio: Option<&dyn crate::fx::registry::AudioTap>,
     projection: points::Projection,
 ) {
@@ -84,16 +85,17 @@ pub fn drive_rows(
     let count = u32::try_from(stream.len()).unwrap_or(u32::MAX);
     let cloud = points::schedule::Cloud::new(stream.position.iter().map(|p| [p[0], p[1]]));
     let settled = Settled::new(graph, lt, context);
+    let own = || Arc::new((**context).clone());
     use rayon::prelude::*;
     let per_point: Vec<Vec<Option<f32>>> = (0..n)
         .into_par_iter()
-        .map(|i| {
+        .map_init(own, |context, i| {
             let index = u32::try_from(i).unwrap_or(u32::MAX);
             let at = stream.position.get(i).map_or([0.0; 2], |p| [p[0], p[1]]);
             let resolved = crate::fx::drivers::resolve_drivers_at_point(
                 graph,
                 lt,
-                context.clone(),
+                Arc::clone(context),
                 audio,
                 projection,
                 (index, count),
