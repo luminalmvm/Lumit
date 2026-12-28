@@ -16,7 +16,6 @@ import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
-import 'expressions_panel_frb.dart' show panelBar;
 import 'grade_actions.dart' show shortClock;
 import 'grade_controls.dart';
 import 'timeline_extras_frb.dart' show Segment, SegmentOption;
@@ -320,7 +319,17 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
-            child: panelBar(least: 236, child: _bar(t)),
+            child: LayoutBuilder(
+              builder: (context, box) => EdgeFade(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: box.maxWidth),
+                    child: _bar(t),
+                  ),
+                ),
+              ),
+            ),
           ),
           SizedBox(height: 1, child: ColoredBox(color: t.hairline)),
           Expanded(child: _list(t)),
@@ -349,12 +358,16 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
       builder: (context, _) {
         final held = _inLibrary || _app.project != null;
         final takes = held && !_taking && _ui.selectedComp != null;
-        return Row(children: [
+        return Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
           Segment(tall: 22, children: [
             home(false, l10n.panelProject),
             home(true, l10n.assetsLibrary),
           ]),
-          const Spacer(),
+          const SizedBox(width: 8),
+          Row(mainAxisSize: MainAxisSize.min, children: [
           LumitTooltip(
             message: l10n.paletteCount,
             child: SizedBox(
@@ -393,6 +406,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
                     library: _inLibrary)
                 : null,
           ),
+          ]),
         ]);
       },
     );
