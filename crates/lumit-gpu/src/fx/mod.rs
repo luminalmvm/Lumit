@@ -664,6 +664,7 @@ impl FxEngine {
         params: &[u8],
     ) {
         let groups = [w.div_ceil(8), h.div_ceil(8)];
+        ctx.fills(dst, w, h, &[src, orig]);
         self.dispatch_groups(ctx, pipeline, src, orig, matte, dst, groups, params);
     }
 

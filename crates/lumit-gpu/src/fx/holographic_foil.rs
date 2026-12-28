@@ -293,7 +293,7 @@ fn pipeline_for(op: &HolographicFoilOp<'_>, flags: u32) -> usize {
 #[cfg(not(target_arch = "wasm32"))]
 fn build_the_rest(fx: &Arc<HolographicFoilFx>, first: usize) {
     let fx: std::sync::Weak<HolographicFoilFx> = Arc::downgrade(fx);
-    let lean = (0..KERNELS / 2).map(|m| 2 * m);
+    let lean = (0..KERNELS).map(|k| 2 * k);
     let order: Vec<usize> = std::iter::once(first ^ 1)
         .chain(lean.clone())
         .chain(lean.map(|at| at + 1))
