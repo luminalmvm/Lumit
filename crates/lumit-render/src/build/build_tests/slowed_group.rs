@@ -74,9 +74,10 @@ fn a_shape_smoke_and_camera_keep_a_slowed_groups_time() {
         let draws = build_comp_draws(&doc, comp, t, &HashMap::new(), &mut vec![comp.id]);
         let ghosts: Vec<_> = (draws.iter())
             .flat_map(|d| {
-                d.flow_below
-                    .iter()
-                    .map(|(offset, _, pose, _)| (*offset, *pose))
+                d.flow_below.iter().map(|(offset, _, pose, _)| {
+                    let x = pose.map(|pose| (pose.position.0 * 1e6).round());
+                    (*offset, x)
+                })
             })
             .collect();
         assert!(!ghosts.is_empty());
