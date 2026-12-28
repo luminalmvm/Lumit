@@ -117,11 +117,10 @@ fn a_dae_file_that_holds_itself_or_swells_is_refused() {
             )
         })
         .collect();
-    let deep = format!(
-        "<COLLADA>{}{}</COLLADA>",
-        "<a>".repeat(200_000),
-        "</a>".repeat(200_000)
-    );
+    let deep = |open: &str| {
+        let (open, close) = (open.repeat(200_000), "</a>".repeat(200_000));
+        format!("<COLLADA>{open}{close}</COLLADA>")
+    };
     let spaces: String = (0..9000).map(|k| format!(" xmlns:n{k}='u{k}'")).collect();
     let given: String = (0..9000).map(|k| format!(" n{k}=''")).collect();
     for file in [
@@ -129,11 +128,12 @@ fn a_dae_file_that_holds_itself_or_swells_is_refused() {
         view(&doubling),
         format!("<COLLADA{spaces}/>"),
         format!("<COLLADA{given}/>"),
+        deep("<a>"),
+        deep("<a b='/>'><!--</a>--><![CDATA[</a>]]><?c </a>?>"),
     ] {
         let told = refused("swells.dae", file.as_bytes());
         assert!(told.contains("larger than"), "{told}");
     }
-    refused("deep.dae", deep.as_bytes());
     let entity = "<!DOCTYPE a [<!ENTITY b SYSTEM 'file:///etc/hosts'>]><COLLADA>&b;</COLLADA>";
     refused("entity.dae", entity.as_bytes());
     refused("page.dae", b"<html/>");

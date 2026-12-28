@@ -508,6 +508,7 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
     }
     scene.nodes = tree.nodes;
     let start = start.unwrap_or(0.0);
+    clip.duration = 0.0;
     for time in clip.channels.iter_mut().flat_map(|c| &mut c.times) {
         *time -= start;
         clip.duration = clip.duration.max(*time);

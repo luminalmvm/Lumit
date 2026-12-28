@@ -125,7 +125,9 @@ fn every_kind_of_ply_opens_with_its_colours_and_its_hollows() {
             .sum();
         assert!((area - 2.5).abs() < 1e-5, "{area}");
         assert_eq!(p.normals[0], [0.0, 1.0, 0.0]);
-        assert_eq!(p.uv0[2], [2.0, -1.0]);
+        for (at, uv) in p.positions.iter().zip(&p.uv0) {
+            assert_eq!(*uv, [at[0], 1.0 + at[2]]);
+        }
         let [red, green, blue, alpha] = p.colours[0];
         assert_eq!((red, green, alpha), (1.0, 0.0, 1.0));
         assert!((blue - 0.5029).abs() < 1e-3, "{blue}");
