@@ -31,14 +31,16 @@ class BridgeBlender {
 
   /// As it names itself, "5.2.3".
   final String version;
+  final bool addon;
 
   const BridgeBlender({
     required this.path,
     required this.version,
+    required this.addon,
   });
 
   @override
-  int get hashCode => path.hashCode ^ version.hashCode;
+  int get hashCode => path.hashCode ^ version.hashCode ^ addon.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -46,7 +48,8 @@ class BridgeBlender {
       other is BridgeBlender &&
           runtimeType == other.runtimeType &&
           path == other.path &&
-          version == other.version;
+          version == other.version &&
+          addon == other.addon;
 }
 
 @freezed

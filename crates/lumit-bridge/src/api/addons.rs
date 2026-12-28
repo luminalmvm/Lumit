@@ -19,7 +19,7 @@ use lumit_ml::{error::MlError, store};
 
 use crate::api::BridgeError;
 
-/// Which of the two things an addon is.
+/// Which of the three things an addon is.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeAddonKind {
