@@ -158,7 +158,7 @@ fn linked_colours_follow_their_palette_and_let_go_when_edited_by_hand() {
         colour: ids[0],
         shown: [0.0; 3],
     };
-    let red = links::tie(&layer, vec![link.clone()], &doc.palettes).unwrap();
+    let red = links::tie(&doc, &layer, vec![link.clone()]).unwrap().layer;
     let mut shaded = layer.clone();
     if let LayerKind::Shape { contents } = &mut shaded.kind {
         modifier::items_mut(contents, &mut |item| {
@@ -178,7 +178,7 @@ fn linked_colours_follow_their_palette_and_let_go_when_edited_by_hand() {
             }
         });
     }
-    let shadow = links::tie(&shaded, vec![link], &doc.palettes).unwrap();
+    let shadow = links::tie(&doc, &shaded, vec![link]).unwrap().layer;
     let mut copy = shadow.clone();
     renew_layer(&mut copy);
     let mut edited = red.clone();
@@ -188,7 +188,7 @@ fn linked_colours_follow_their_palette_and_let_go_when_edited_by_hand() {
             item.fill = Some(colour::still(LinearColour([0.7, 0.7, 0.7, 1.0])));
         });
     }
-    assert!(links::live(&edited).is_empty());
+    assert!(links::live(&doc, &edited).is_empty());
     let mut other = shadow;
     other.id = Uuid::now_v7();
     doc.comp_mut(comp).unwrap().layers = vec![red, other, copy, edited];
@@ -230,5 +230,108 @@ fn linked_colours_follow_their_palette_and_let_go_when_edited_by_hand() {
 
     apply(&mut doc, &undo).unwrap();
     assert_eq!(fills(&doc), before);
-    assert_eq!(links::live(&doc.comp(comp).unwrap().layers[0]).len(), 1);
+    assert_eq!(
+        links::live(&doc, &doc.comp(comp).unwrap().layers[0]).len(),
+        1
+    );
+}
+
+#[test]
+fn a_linked_solid_and_light_follow_and_leave_an_unlinked_layer_alone() {
+    use super::links::{self, ColourLink};
+    use super::Palette;
+    use crate::edits::{base_layer, new_comp_ops, CompSettings};
+    use crate::model::{
+        Document, Layer, LayerKind, LightDef, LinearColour, ProjectItem, SolidDef, Swatch,
+    };
+    use crate::ops::{apply, Op};
+    use uuid::Uuid;
+
+    let (brand, swatch) = (Uuid::now_v7(), Uuid::now_v7());
+    let palette = |[r, g, b]: [f32; 3]| Palette {
+        id: brand,
+        name: "Brand".into(),
+        colours: vec![Swatch {
+            colour: LinearColour([r, g, b, 1.0]),
+            name: None,
+            id: Some(swatch),
+        }],
+        board: Vec::new(),
+        extra: serde_json::Map::new(),
+    };
+    let mut doc = Document::new();
+    let (comp, ops) = new_comp_ops(&doc, CompSettings::default(), None);
+    for op in &ops {
+        apply(&mut doc, op).unwrap();
+    }
+    doc.palettes = vec![palette([1.0, 0.0, 0.0])];
+    let def = Uuid::now_v7();
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: def,
+        name: "White".into(),
+        colour: LinearColour([1.0; 4]),
+        width: 100,
+        height: 100,
+        extra: serde_json::Map::new(),
+    }));
+    let span = doc.comp(comp).unwrap().duration.0;
+    let made = |kind| base_layer("Layer".into(), kind, span, Default::default());
+    doc.comp_mut(comp).unwrap().layers = vec![
+        made(LayerKind::Solid { def }),
+        made(LayerKind::Solid { def }),
+        made(LayerKind::Solid { def }),
+        made(LayerKind::Light {
+            light: Box::new(LightDef::default()),
+        }),
+    ];
+    let link = |doc: &mut Document, at: usize, slot: &str| {
+        let layer = doc.comp(comp).unwrap().layers[at].clone();
+        let wanted = ColourLink {
+            owner: layer.id,
+            slot: slot.into(),
+            palette: brand,
+            colour: swatch,
+            shown: [0.0; 3],
+        };
+        let after = links::tie(doc, &layer, vec![wanted]).unwrap();
+        let ops = links::ops_between(doc, comp, &layer, &after);
+        apply(doc, &Op::Batch { ops }).unwrap();
+    };
+    let shown = |doc: &Document| {
+        let of = |layer: &Layer| match &layer.kind {
+            LayerKind::Light { light } => [0, 1, 2].map(|i| light.colour[i].value_at(0.0) as f32),
+            _ => {
+                let LinearColour([r, g, b, _]) = layer.own_colour(doc).unwrap();
+                [r, g, b]
+            }
+        };
+        let layers = &doc.comp(comp).unwrap().layers;
+        layers.iter().map(of).collect::<Vec<_>>()
+    };
+    let (red, green, white) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0; 3]);
+    link(&mut doc, 0, "fill");
+    link(&mut doc, 3, "light");
+    assert_eq!(shown(&doc), [red, white, white, red]);
+
+    let first = doc.comp(comp).unwrap().layers[0].clone();
+    let mut copy = first.clone();
+    crate::edits::identity::renew_layer(&mut copy);
+    doc.comp_mut(comp).unwrap().layers.push(copy);
+    let items = doc.items.len();
+    let turn = |doc: &mut Document, to: [f32; 3]| {
+        let palettes = vec![palette(to)];
+        let mut ops = links::followed(doc, &palettes);
+        ops.insert(0, Op::SetProjectPalettes { palettes });
+        apply(doc, &Op::Batch { ops }).unwrap()
+    };
+    let undo = turn(&mut doc, green);
+    assert_eq!(shown(&doc), [green, white, white, green, green]);
+    assert_eq!(doc.items.len(), items);
+    apply(&mut doc, &undo).unwrap();
+    assert_eq!(shown(&doc), [red, white, white, red, red]);
+
+    let layers = &mut doc.comp_mut(comp).unwrap().layers;
+    layers[4].extra.clear();
+    turn(&mut doc, green);
+    assert_eq!(shown(&doc), [green, white, white, green, red]);
 }

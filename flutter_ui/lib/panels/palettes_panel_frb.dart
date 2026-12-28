@@ -398,11 +398,9 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   void _linkTo(KeptPalette palette, int index) {
     final targets = colourTargets(_ui);
     if (targets.spots.isEmpty) {
-      _app.postNotice(targets.solids.isNotEmpty
-          ? l10n.paletteSolidNotLinked
-          : targets.channels.isNotEmpty
-              ? l10n.paletteNotLinked
-              : l10n.paletteNoProperty);
+      _app.postNotice(targets.channels.isNotEmpty
+          ? l10n.paletteNotLinked
+          : l10n.paletteNoProperty);
       return;
     }
     if (_tied(palette, index) case (final held, final at)?) {

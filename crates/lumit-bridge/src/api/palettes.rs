@@ -167,7 +167,7 @@ impl LayerReference {
         &self,
         spot: BridgeColourSpot,
     ) -> Result<Option<BridgeColourLink>, BridgeError> {
-        let found = links::live(&self.item()?)
+        let found = links::live(&*self.document()?, &self.item()?)
             .into_iter()
             .find(|link| link.owner == spot.owner && link.slot == spot.slot);
         Ok(found.map(|link| BridgeColourLink {
@@ -184,12 +184,13 @@ impl LayerReference {
         g: f32,
         b: f32,
     ) -> Result<bool, BridgeError> {
+        let doc = self.document()?;
         let before = self.item()?;
         let spots = (spots.into_iter())
             .map(|spot| (spot.owner, spot.slot))
             .collect::<Vec<_>>();
-        let after = links::paint(&before, &spots, [r, g, b]);
-        let ops = links::ops_between(self.comp_id, &before, &after);
+        let after = links::paint(&doc, &before, &spots, [r, g, b]);
+        let ops = links::ops_between(&doc, self.comp_id, &before, &after);
         let painted = !ops.is_empty();
         if painted {
             self.commit(Op::Batch { ops })?;
@@ -203,6 +204,7 @@ impl LayerReference {
         spots: Vec<BridgeColourSpot>,
         link: Option<BridgeColourLink>,
     ) -> Result<bool, BridgeError> {
+        let doc = self.document()?;
         let before = self.item()?;
         let after = match link {
             Some(link) => {
@@ -215,7 +217,7 @@ impl LayerReference {
                         shown: [0.0; 3],
                     })
                     .collect();
-                match links::tie(&before, wanted, &self.document()?.palettes) {
+                match links::tie(&doc, &before, wanted) {
                     Some(after) => after,
                     None => return Ok(false),
                 }
@@ -224,10 +226,10 @@ impl LayerReference {
                 let spots = (spots.into_iter())
                     .map(|spot| (spot.owner, spot.slot))
                     .collect::<Vec<_>>();
-                links::untie(&before, &spots)
+                links::untie(&doc, &before, &spots)
             }
         };
-        let ops = links::ops_between(self.comp_id, &before, &after);
+        let ops = links::ops_between(&doc, self.comp_id, &before, &after);
         if !ops.is_empty() {
             self.commit(Op::Batch { ops })?;
         }

@@ -60,7 +60,7 @@ instead of editing them. The colours fill the panel, each with its hex code.
 - Click a colour to give it to the colour property selected in the Timeline. A property with
   keyframes takes a key at the playhead.
 - With no colour property selected, the click changes the fill of the selected layers: a
-  **Fill** effect, or else the fill of a shape, a text or a solid.
+  **Fill** effect, or else the fill of a shape, a text or a solid, or a light's colour.
 - Drag the line between two colours, or the corner where they meet, to resize them.
 - Drag a colour onto a side of another to place it there.
 - With a colour's lane selected, a click sets the colour of the lane.
@@ -90,9 +90,11 @@ Right-click the marked colour and choose **Unlink** to let go of it and keep the
 Giving a linked property another base colour, or a keyframe on it, also unlinks it. Linking to a library palette
 adds a copy of it to the project first.
 
-A base colour with keyframes can't be linked, nor can an effect on a clip, a light's colour,
-a gradient's middle stops or a solid's own colour. For a solid, add a **Fill** effect and link that. Linked
-colours on a locked layer stay as they are.
+A base colour with keyframes can't be linked, nor can an effect on a clip or a gradient's
+middle stops. Linked colours on a locked layer stay as they are.
+
+A linked solid shared with layers that aren't linked to the same colour becomes a solid of
+its own, so theirs keep their colour.
 
 Every [colour picker](/panels/effect-controls/#the-colour-picker) also lists the palettes of the
 project and the library. Choose one, then click a colour to apply it. The picker opens on

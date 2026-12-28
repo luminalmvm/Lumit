@@ -1,10 +1,8 @@
 import 'package:uuid/uuid.dart';
 
-import '../src/rust/api/assets.dart' show BridgeColourRgba, BridgeSolidDef;
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/palettes.dart';
-import '../src/rust/api/project.dart';
 import '../state/property_changes.dart';
 import '../state/ui_state.dart' show LumitUiState;
 import '../widgets/colour_picker.dart' show PickedColour;
@@ -39,16 +37,15 @@ class ColourSpot {
 
 class ColourTargets {
   final List<GraphChannel> channels;
-  final List<ColourSpot> texts;
-  final List<(LayerReference, BridgeSolidDef)> solids;
+  final List<ColourSpot> fills;
 
-  const ColourTargets(this.channels, this.texts, this.solids);
+  const ColourTargets(this.channels, this.fills);
 
   List<ColourSpot> get spots => [
         for (final channel in channels)
           if (colourPartOf(channel) == 0)
             if (_spotOf(channel) case final spot?) spot,
-        ...texts,
+        ...fills,
       ];
 }
 
@@ -67,9 +64,23 @@ ColourSpot? _spotOf(GraphChannel channel) {
     return slot == null ? null : ColourSpot(layer, target, item.id, slot);
   }
   if (native.prop?.name.startsWith('ownColour') ?? false) {
-    return channel.entry.info.kind == BridgeLayerKind.text || target != null
-        ? ColourSpot(layer, target, layer.internallayerId, 'fill')
-        : null;
+    return ColourSpot(layer, target, layer.internallayerId, 'fill');
+  }
+  if (channel.entry.info.kind == BridgeLayerKind.light && target == null) {
+    final slot = switch (native.prop) {
+      BridgeTransformProp.lightColourR ||
+      BridgeTransformProp.lightColourG ||
+      BridgeTransformProp.lightColourB =>
+        'light',
+      BridgeTransformProp.hazeColourR ||
+      BridgeTransformProp.hazeColourG ||
+      BridgeTransformProp.hazeColourB =>
+        'haze',
+      _ => null,
+    };
+    if (slot != null) {
+      return ColourSpot(layer, target, layer.internallayerId, slot);
+    }
   }
   return switch ((native.effect, native.param)) {
     (final effect?, final param?) =>
@@ -83,11 +94,10 @@ ColourTargets colourTargets(LumitUiState ui) {
     for (final channel in presetChannels(ui))
       if (colourPartOf(channel) != null) channel
   ];
-  if (picked.isNotEmpty) return ColourTargets(picked, const [], const []);
+  if (picked.isNotEmpty) return ColourTargets(picked, const []);
 
   final paths = <String>[];
-  final texts = <ColourSpot>[];
-  final solids = <(LayerReference, BridgeSolidDef)>[];
+  final fills = <ColourSpot>[];
   void fillsOf(LayerReference layer, BridgeLayerInfo info,
       ArtworkEditTarget? artwork, Set<UuidValue>? items) {
     if (info.switches.locked) return;
@@ -111,10 +121,11 @@ ColourTargets colourTargets(LumitUiState ui) {
         when [own.r, own.g, own.b]
             .any((s) => s.baseCurve is! BridgeScalar_Static)) {
       add('${transformPath(id.toString())}/${BridgeTransformProp.ownColourR.name}');
-    } else if (info.kind == BridgeLayerKind.text) {
-      texts.add(ColourSpot(layer, artwork, id, 'fill'));
-    } else if (info.solidSource case final solid? when artwork == null) {
-      solids.add((layer, solid));
+    } else if (info.kind == BridgeLayerKind.light && artwork == null) {
+      add('${transformPath(id.toString())}/${BridgeTransformProp.lightColourR.name}');
+    } else if (info.kind == BridgeLayerKind.text ||
+        info.solidSource != null && artwork == null) {
+      fills.add(ColourSpot(layer, artwork, id, 'fill'));
     }
   }
 
@@ -136,7 +147,7 @@ ColourTargets colourTargets(LumitUiState ui) {
   return ColourTargets([
     for (final channel in currentGraphChannels(ui, paths))
       if (colourPartOf(channel) != null) channel
-  ], texts, solids);
+  ], fills);
 }
 
 bool _onSpots(LumitUiState ui, List<ColourSpot> spots,
@@ -162,12 +173,13 @@ bool _onSpots(LumitUiState ui, List<ColourSpot> spots,
   }, scope: ui.propertyScope);
 }
 
-bool giveColour(LumitUiState ui, PickedColour shown) {
-  final light = shown.inLinear;
+bool giveColour(LumitUiState ui, PickedColour shown) =>
+    _give(ui, shown.inLinear, colourTargets(ui));
+
+bool _give(LumitUiState ui, PickedColour light, ColourTargets targets) {
   final parts = [light.r, light.g, light.b];
   final frame = ui.playheadFrame.value.toDouble();
   final (num, den) = ui.model.fpsExact;
-  final targets = colourTargets(ui);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in targets.channels) {
     final part = colourPartOf(channel)!;
@@ -195,37 +207,20 @@ bool giveColour(LumitUiState ui, PickedColour shown) {
             : key
     ]);
   }
-  var gave = targets.texts.isEmpty
-      ? edits.isNotEmpty && commitChannelEdits(edits, sourceKeys: true)
-      : _onSpots(
-          ui,
-          targets.texts,
-          (layer, spots) => layer.paintColours(
-              spots: [for (final spot in spots) spot.on(layer)],
-              r: light.r,
-              g: light.g,
-              b: light.b),
-          first: (changes) =>
-              edits.isNotEmpty &&
-              commitChannelEdits(edits, changes: changes, sourceKeys: true));
-  if (targets.solids.isNotEmpty) {
-    asOneUndoStep(
-        ProjectReference(
-            internalid: targets.solids.first.$1.internalprojectId), () {
-      for (final (layer, solid) in targets.solids) {
-        layer.setSolidSettings(
-            definition: BridgeSolidDef(
-                name: solid.name,
-                colour: BridgeColourRgba(
-                    r: light.r, g: light.g, b: light.b, a: solid.colour.a),
-                width: solid.width,
-                height: solid.height),
-            allLayers: false);
-      }
-    });
-    gave = true;
+  if (targets.fills.isEmpty) {
+    return edits.isNotEmpty && commitChannelEdits(edits, sourceKeys: true);
   }
-  return gave;
+  return _onSpots(
+      ui,
+      targets.fills,
+      (layer, spots) => layer.paintColours(
+          spots: [for (final spot in spots) spot.on(layer)],
+          r: light.r,
+          g: light.g,
+          b: light.b),
+      first: (changes) =>
+          edits.isNotEmpty &&
+          commitChannelEdits(edits, changes: changes, sourceKeys: true));
 }
 
 BridgeColourLink? selectedColourLink(LumitUiState ui) {

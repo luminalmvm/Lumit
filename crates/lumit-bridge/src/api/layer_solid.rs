@@ -2,10 +2,9 @@
 
 use flutter_rust_bridge::frb;
 use lumit_core::anim::Animation;
-use lumit_core::model::own_colour::OWN_COLOUR;
-use lumit_core::model::{Document, Layer, LayerKind, LinearColour, ProjectItem, SolidDef};
+use lumit_core::model::own_colour::{own_solid_ops, set_solid_ops, solid_users, OWN_COLOUR};
+use lumit_core::model::{Document, Layer, LayerKind, LinearColour, ProjectItem};
 use lumit_core::ops::Op;
-use lumit_core::sequence::ClipSource;
 use uuid::Uuid;
 
 use crate::api::{
@@ -16,29 +15,6 @@ use crate::api::{
     worker_thread::{preview::RenderCompRequestWithPreview, WorkerRequest},
     BridgeError,
 };
-
-/// How many layers, in every composition, draw the solid `def`. A Sequence
-/// layer counts once for each clip of it.
-fn users(doc: &Document, def: Uuid) -> u32 {
-    let mut n = 0;
-    for item in &doc.items {
-        let ProjectItem::Composition(comp) = item else {
-            continue;
-        };
-        for layer in &comp.layers {
-            n += match &layer.kind {
-                LayerKind::Solid { def: d } => u32::from(*d == def),
-                LayerKind::Sequence { clips } => clips
-                    .iter()
-                    .flat_map(|c| c.sources())
-                    .filter(|s| matches!(s, ClipSource::Solid(d) if *d == def))
-                    .count() as u32,
-                _ => 0,
-            };
-        }
-    }
-    n
-}
 
 #[allow(clippy::cast_possible_truncation)]
 fn put_base(colour: &mut LinearColour, channel: usize, value: &BridgeScalar) {
@@ -108,7 +84,7 @@ impl LayerReference {
         let LayerKind::Solid { def } = self.item()?.kind else {
             return Ok(0);
         };
-        Ok(users(&*self.document()?, def))
+        Ok(solid_users(&*self.document()?, def) as u32)
     }
 
     /// Change this solid layer's colour and size. With `all_layers`, or when
@@ -136,7 +112,7 @@ impl LayerReference {
         let colour = linear_of(definition.colour);
         let (width, height) = (definition.width.max(1), definition.height.max(1));
 
-        let shared = users(&doc, def) > 1;
+        let shared = solid_users(&doc, def) > 1;
         if all_layers || !shared {
             // The name in this window is the layer's, so it never renames a
             // shared solid.
@@ -161,31 +137,8 @@ impl LayerReference {
         own.width = width;
         own.height = height;
         self.commit(Op::Batch {
-            ops: self.own_solid_ops(&doc, own),
+            ops: own_solid_ops(&doc, self.comp_id, self.layer_id, own),
         })
-    }
-
-    #[frb(ignore)]
-    fn own_solid_ops(&self, doc: &Document, mut own: SolidDef) -> Vec<Op> {
-        let (folder, mut ops) =
-            lumit_core::edits::ensure_auto_folder_ops(doc, lumit_core::ops::AutoFolderKind::Solids);
-        let added = ops
-            .iter()
-            .filter(|o| matches!(o, Op::AddItem { .. }))
-            .count();
-        own.id = Uuid::now_v7();
-        let id = own.id;
-        ops.push(Op::AddItem {
-            index: doc.items.len() + added,
-            item: Box::new(ProjectItem::Solid(own)),
-        });
-        ops.push(lumit_core::edits::file_into_folder_op(doc, folder, id));
-        ops.push(Op::SetLayerKind {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            kind: Box::new(LayerKind::Solid { def: id }),
-        });
-        ops
     }
 
     #[frb(ignore)]
@@ -221,16 +174,10 @@ impl LayerReference {
             LayerKind::Solid { def } => {
                 let mut own = doc.solid(*def).ok_or(BridgeError::InvalidItem)?.clone();
                 own.colour = now;
-                if users(&doc, *def) > 1 {
-                    self.own_solid_ops(&doc, own)
+                if solid_users(&doc, *def) > 1 {
+                    own_solid_ops(&doc, self.comp_id, self.layer_id, own)
                 } else {
-                    vec![Op::SetSolidDef {
-                        def: own.id,
-                        name: own.name,
-                        colour: own.colour,
-                        width: own.width,
-                        height: own.height,
-                    }]
+                    set_solid_ops(own)
                 }
             }
             _ => Vec::new(),
@@ -288,7 +235,7 @@ pub(crate) fn stage_solid(
         }) => *def,
         _ => return,
     };
-    let shared = users(doc, def) > 1;
+    let shared = solid_users(doc, def) > 1;
     let Some(ProjectItem::Solid(solid)) = doc.item_mut(def) else {
         return;
     };

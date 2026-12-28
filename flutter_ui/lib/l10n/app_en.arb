@@ -42430,10 +42430,6 @@
   "@paletteNotLinked": {
     "description": "Notice after double-clicking a palette colour to link the selected property to it, when the property has keyframes or is one that can't follow a palette."
   },
-  "paletteSolidNotLinked": "Add a Fill effect to link a solid's colour",
-  "@paletteSolidNotLinked": {
-    "description": "Notice after double-clicking a palette colour with only a solid layer selected: a solid's own colour can't be linked, a Fill effect's can."
-  },
   "paletteNoLinks": "No colours are linked to another palette",
   "@paletteNoLinks": {
     "description": "Notice after choosing Use for linked colours when the project has no linked colours that would change."

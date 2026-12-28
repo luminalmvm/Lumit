@@ -1,5 +1,9 @@
-use super::{Document, Layer, LayerKind, LinearColour, TransformProp};
+use uuid::Uuid;
+
+use super::{Document, Layer, LayerKind, LinearColour, ProjectItem, SolidDef, TransformProp};
 use crate::anim::{Animation, Property};
+use crate::ops::{AutoFolderKind, Op};
+use crate::sequence::ClipSource;
 
 pub const OWN_COLOUR: [TransformProp; 3] = [
     TransformProp::OwnColourR,
@@ -54,4 +58,53 @@ impl Layer {
         }
         out
     }
+}
+
+#[must_use]
+pub fn solid_users(doc: &Document, def: Uuid) -> usize {
+    doc.comps()
+        .flat_map(|comp| &comp.layers)
+        .map(|layer| match &layer.kind {
+            LayerKind::Solid { def: d } => usize::from(*d == def),
+            LayerKind::Sequence { clips } => clips
+                .iter()
+                .flat_map(|c| c.sources())
+                .filter(|s| matches!(s, ClipSource::Solid(d) if *d == def))
+                .count(),
+            _ => 0,
+        })
+        .sum()
+}
+
+#[must_use]
+pub fn set_solid_ops(solid: SolidDef) -> Vec<Op> {
+    vec![Op::SetSolidDef {
+        def: solid.id,
+        name: solid.name,
+        colour: solid.colour,
+        width: solid.width,
+        height: solid.height,
+    }]
+}
+
+#[must_use]
+pub fn own_solid_ops(doc: &Document, comp: Uuid, layer: Uuid, mut own: SolidDef) -> Vec<Op> {
+    let (folder, mut ops) = crate::edits::ensure_auto_folder_ops(doc, AutoFolderKind::Solids);
+    let added = ops
+        .iter()
+        .filter(|o| matches!(o, Op::AddItem { .. }))
+        .count();
+    own.id = Uuid::now_v7();
+    let id = own.id;
+    ops.push(Op::AddItem {
+        index: doc.items.len() + added,
+        item: Box::new(ProjectItem::Solid(own)),
+    });
+    ops.push(crate::edits::file_into_folder_op(doc, folder, id));
+    ops.push(Op::SetLayerKind {
+        comp,
+        layer,
+        kind: Box::new(LayerKind::Solid { def: id }),
+    });
+    ops
 }
