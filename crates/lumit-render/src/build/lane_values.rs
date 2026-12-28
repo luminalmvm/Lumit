@@ -499,6 +499,7 @@ fn seen(doc: Document, comp: Composition) -> Vec<(String, f64)> {
                 let markers = MarkerContext {
                     beats: vec![0.5, 1.0],
                     fps: 30.0,
+                    drawn: 30.0,
                     cues: vec![0.8],
                 };
                 let one = std::slice::from_ref(e);
