@@ -251,8 +251,8 @@ class ReactionsBox extends StatelessWidget {
                   child: Row(children: [
                     SizedBox(
                       width: fxKeyColumnWidth,
-                      child: glyph.LumitIcon(LumitIcons.audio,
-                          size: 12,
+                      child: glyph.LumitIcon(reactionGlyph(r.reaction),
+                          size: 14,
                           colour: Color.lerp(t.accent, t.textPrimary, lit)!),
                     ),
                     const SizedBox(width: 4),

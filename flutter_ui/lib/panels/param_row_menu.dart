@@ -17,6 +17,7 @@ import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../icons/lumit_icon.dart' as glyph;
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_animation_frb.dart' show addExpressionRow;
@@ -24,6 +25,7 @@ import '../widgets/colour_picker.dart'
     show ColourClipboard, PickedColour, numbersOnly;
 import '../widgets/controls.dart';
 import 'drive_chain.dart';
+import 'reaction_dials.dart' show reactionGlyph;
 import 'reaction_marks.dart' show startRetimeReaction;
 import 'reaction_window.dart';
 import 'effect_param_row_frb.dart' show newExpressionLanguage;
@@ -640,7 +642,11 @@ Widget reactionsSubmenu(BuildContext context, LayerReference layer, String label
           ),
         );
       },
-      child: MenuLabel(name),
+      child: Row(children: [
+        glyph.LumitIcon(reactionGlyph(reaction)),
+        const SizedBox(width: 8),
+        Expanded(child: MenuLabel(name)),
+      ]),
     );
   }
 
@@ -648,7 +654,7 @@ Widget reactionsSubmenu(BuildContext context, LayerReference layer, String label
     key: ValueKey<String>('param-menu-react-$id'),
     closeParent: close,
     submenu: (dismiss) => FloatSurface(
-      width: 190,
+      width: 214,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

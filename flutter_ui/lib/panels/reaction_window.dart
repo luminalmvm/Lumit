@@ -611,6 +611,12 @@ class _ReactionWindowState extends State<ReactionWindow> {
         value: now.reaction ?? '',
         options: names.keys.toList(),
         label: (id) => names[id] ?? '',
+        face: Row(mainAxisSize: MainAxisSize.min, children: [
+          glyph.LumitIcon(reactionGlyph(now.reaction)),
+          const SizedBox(width: 6),
+          Text(names[now.reaction ?? ''] ?? ''),
+        ]),
+        mark: (id) => glyph.LumitIcon(reactionGlyph(id)),
         onChanged: (id) {
           if (id.isEmpty || id == now.reaction) return;
           if (_retime) {

@@ -572,6 +572,29 @@ abstract final class LumitIcons {
   static const String stop =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="8" height="8"/></svg>';
 
+  static const String reactionPulse =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5C4.25 12.5 4 4 6.5 4S9 11 10.75 12.2"/><circle cx="13" cy="12.5" r="1.25" fill="currentColor"/></svg>';
+  static const String reactionPulseRunning =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 13C4 13 3 8.5 5.5 8.5S7.5 4 10.5 4"/><circle cx="13" cy="4" r="1.25" fill="currentColor"/></svg>';
+  static const String reactionOscillate =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8C2.75 2.5 4.75 2.5 6 8s3.25 5.5 4.5 0c.25-1.1.5-1.8.85-2.4"/><circle cx="12.75" cy="4" r="1.25" fill="currentColor"/></svg>';
+  static const String reactionOscillateRunning =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8C2.5 2.5 4 2.5 5 8s2.5 5.5 3.5 0h2"/><circle cx="13" cy="8" r="1.25" fill="currentColor"/></svg>';
+  static const String reactionWiggle =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 9l1.75-4L5.5 11.5 7.5 3l2 8 1.5-3.2"/><circle cx="12.75" cy="5.75" r="1.25" fill="currentColor"/></svg>';
+  static const String reactionStrobe =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5V4h2.25v8.5H6V4h2.25v8.5h2.25"/><circle cx="13" cy="12.5" r="1.25" fill="currentColor"/></svg>';
+  static const String reactionGate =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5h2V4H8.5v8.5h2"/><circle cx="13" cy="12.5" r="1.25" fill="currentColor"/></svg>';
+  static const String reactionStep =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 13H4v-3h3V7h3V4h.5"/><circle cx="13" cy="4" r="1.25" fill="currentColor"/></svg>';
+  static const String reactionStepBack =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5h2v-4H6V4h2.75v4.5h1.75"/><circle cx="13" cy="8.5" r="1.25" fill="currentColor"/></svg>';
+  static const String reactionRise =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5L6.5 4v8.5l4.75-6.8"/><circle cx="12.75" cy="4" r="1.25" fill="currentColor"/></svg>';
+  static const String reactionBounce =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 2.75C3.25 4.75 4 8 4.25 12.5 5 5.5 8.75 5.5 9.5 12.5c.4-1.9.9-2.8 1.7-3.1"/><circle cx="13" cy="9.75" r="1.25" fill="currentColor"/></svg>';
+
   /// Every glyph by its chrome word — the names tooltips and
   /// the Words setting use (docs/15-DESIGN.md §5.1).
   static const Map<String, String> byName = <String, String>{
@@ -847,5 +870,16 @@ abstract final class LumitIcons {
     'Pick subtract on': pickSubtractOn,
     'Gradient window': gradientWindow,
     'Stop': stop,
+    'Reaction pulse': reactionPulse,
+    'Reaction pulse running': reactionPulseRunning,
+    'Reaction oscillate': reactionOscillate,
+    'Reaction oscillate running': reactionOscillateRunning,
+    'Reaction wiggle': reactionWiggle,
+    'Reaction strobe': reactionStrobe,
+    'Reaction gate': reactionGate,
+    'Reaction step': reactionStep,
+    'Reaction step back': reactionStepBack,
+    'Reaction rise': reactionRise,
+    'Reaction bounce': reactionBounce,
   };
 }

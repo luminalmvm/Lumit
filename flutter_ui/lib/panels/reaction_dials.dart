@@ -12,6 +12,21 @@ import 'timeline_extras_frb.dart' show showMenuAt;
 
 const int _mostColours = 12;
 
+String reactionGlyph(String? id) => switch (id) {
+      'pulse' => LumitIcons.reactionPulse,
+      'pulse_running' => LumitIcons.reactionPulseRunning,
+      'oscillate' => LumitIcons.reactionOscillate,
+      'oscillate_running' => LumitIcons.reactionOscillateRunning,
+      'wiggle' => LumitIcons.reactionWiggle,
+      'strobe' => LumitIcons.reactionStrobe,
+      'gate' => LumitIcons.reactionGate,
+      'step' => LumitIcons.reactionStep,
+      'step_back' => LumitIcons.reactionStepBack,
+      'rise' => LumitIcons.reactionRise,
+      'bounce' => LumitIcons.reactionBounce,
+      _ => LumitIcons.audio,
+    };
+
 typedef ReactionDial = ({
   BridgeDial dial,
   String label,
