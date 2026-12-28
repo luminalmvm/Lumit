@@ -172,7 +172,10 @@ extension _Checks on _ExportDialogState {
                 ? l10n.exportCheckKeepAlpha
                 : l10n.exportCheckUse(carrier!.label), () {
           if (!_caps.alpha) _setFormat(carrier!);
-          _edit(() => _alphaChannel = true);
+          _edit(() {
+            _alphaChannel = true;
+            _straightAlpha = _format.key != 'exr';
+          });
         }),
       if (there != null && _overwrites)
         line(
