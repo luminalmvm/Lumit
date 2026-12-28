@@ -244,8 +244,8 @@ void main() {
     await tester.tap(group);
     await tester.pumpAndSettle();
     final folded = tester.widget<KeyLane>(find.byKey(ValueKey('tl-keys-$path')));
-    expect(summaryFrames(folded.keys, folded.fps), [15, 60]);
-    expect(summaryFrames(folded.summaryKeys, folded.fps), [30, 40, 50, 80]);
+    expect(summaryMarks(folded.keys, folded.fps).frames, [15, 60]);
+    expect(summaryMarks(folded.summaryKeys, folded.fps).frames, [30, 40, 50, 80]);
     await tester.tap(group);
     await tester.pumpAndSettle();
     await reveal();
