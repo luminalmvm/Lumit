@@ -476,7 +476,8 @@ fn still_paths(folder: &Path, stem: &str) -> (PathBuf, PathBuf) {
 /// A name every system takes for a file or a folder: no character any of them
 /// refuses, no space or dot at the end, none of Windows' device names, and
 /// not too long.
-fn safe_name(name: &str) -> Result<String, BridgeError> {
+#[frb(ignore)]
+pub(crate) fn safe_name(name: &str) -> Result<String, BridgeError> {
     let cleaned: String = name
         .trim()
         .chars()
@@ -521,7 +522,8 @@ fn free_name(root: &Path, base: &str, own: Option<&str>) -> Result<String, Bridg
     })
 }
 
-fn numbered(base: &str, free: impl Fn(&str) -> bool) -> Result<String, BridgeError> {
+#[frb(ignore)]
+pub(crate) fn numbered(base: &str, free: impl Fn(&str) -> bool) -> Result<String, BridgeError> {
     if free(base) {
         return Ok(base.to_owned());
     }

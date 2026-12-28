@@ -9,8 +9,9 @@ use lumit_core::ops::Op;
 use lumit_core::palette::{self, Palette, MAX_COLOURS};
 
 use crate::api::composition::{colour_view_pair, CompositionReference};
-use crate::api::presets::{folders_under, group_of, is_stills};
+use crate::api::presets::{folders_under, group_of, is_stills, same_file};
 use crate::api::project::{BridgeSwatch, ProjectReference};
+use crate::api::stills::{numbered, safe_name};
 use crate::api::BridgeError;
 
 const EXTENSION: &str = "lumprop";
@@ -174,22 +175,39 @@ pub fn save_library_palette(
     if palette.name.trim().is_empty() {
         return Err(BridgeError::EmptyName);
     }
-    let library = library()?;
-    let (path, base) = match path {
+    save_in(&library()?, path, palette)
+}
+
+#[frb(ignore)]
+fn save_in(
+    library: &Path,
+    path: Option<String>,
+    palette: BridgePalette,
+) -> Result<BridgeLibraryPalette, BridgeError> {
+    let (held, base) = match path {
         Some(path) => {
-            let path = own(&library, &path)?;
+            let path = own(library, &path)?;
             let base = read(&path)?.palette;
-            (path, base)
+            (Some(path), base)
         }
         None => {
-            std::fs::create_dir_all(&library).map_err(|_| BridgeError::WriteFailed)?;
-            let id = Uuid::now_v7();
-            (library.join(format!("{id}.{EXTENSION}")), empty(id))
+            std::fs::create_dir_all(library).map_err(|_| BridgeError::WriteFailed)?;
+            (None, empty(Uuid::now_v7()))
         }
     };
-    let id = base.id;
+    let (id, was) = (base.id, base.name.clone());
     let mut palette = palette.put_on(base);
     palette.id = id;
+    let named = if held.is_none() || palette.name != was {
+        let folder = held.as_deref().and_then(Path::parent).unwrap_or(library);
+        Some(free_path(folder, &palette.name, held.as_deref())?)
+    } else {
+        None
+    };
+    let mut path = held
+        .clone()
+        .or_else(|| named.clone())
+        .ok_or(BridgeError::WriteFailed)?;
     let file = PaletteFile {
         version: FORMAT,
         kind: KIND.to_owned(),
@@ -198,10 +216,25 @@ pub fn save_library_palette(
     let text = serde_json::to_string_pretty(&file).map_err(|_| BridgeError::WriteFailed)?;
     lumit_ingress::files::write_whole(&path, text.as_bytes())
         .map_err(|_| BridgeError::WriteFailed)?;
+    if let Some(named) = named.filter(|named| *named != path) {
+        if std::fs::rename(&path, &named).is_ok() {
+            path = named;
+        }
+    }
     Ok(BridgeLibraryPalette {
         path: path.to_string_lossy().into_owned(),
         palette: BridgePalette::of(&file.palette),
     })
+}
+
+fn free_path(folder: &Path, name: &str, held: Option<&Path>) -> Result<PathBuf, BridgeError> {
+    let at = |stem: &str| folder.join(format!("{stem}.{EXTENSION}"));
+    let stem = numbered(&safe_name(name)?, |stem| {
+        let path = at(stem);
+        let ours = held.is_some_and(|held| same_file(held, &path));
+        ours || (!path.exists() && !folder.join(format!("{stem}.jpg")).exists())
+    })?;
+    Ok(at(&stem))
 }
 
 pub fn delete_library_palette(path: String) -> Result<(), BridgeError> {
@@ -259,4 +292,43 @@ fn swatch([r, g, b]: [f32; 3]) -> BridgeSwatch {
         colour: LinearColour([r, g, b, 1.0]),
         name: None,
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_palette_file_follows_its_name_and_never_takes_another_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = |path: Option<&str>, name: &str| {
+            let palette = BridgePalette {
+                id: Uuid::now_v7(),
+                name: name.to_owned(),
+                colours: Vec::new(),
+            };
+            let kept = save_in(dir.path(), path.map(str::to_owned), palette).unwrap();
+            let file = Path::new(&kept.path).file_name().unwrap();
+            (file.to_string_lossy().into_owned(), kept)
+        };
+        let (file, first) = save(None, "Sea 00:12");
+        assert_eq!(file, "Sea 00-12.lumprop");
+        let (file, second) = save(None, "Sea 00:12");
+        assert_eq!(file, "Sea 00-12 2.lumprop");
+        let (file, second) = save(Some(&second.path), "sand");
+        assert_eq!(file, "sand.lumprop");
+        let (file, second) = save(Some(&second.path), "Sand");
+        assert_eq!(file, "Sand.lumprop");
+        let (_, again) = save(Some(&second.path), "Sea 00:12");
+        assert_ne!(again.path, first.path);
+
+        let old = dir.path().join(format!("{}.lumprop", Uuid::now_v7()));
+        std::fs::rename(&first.path, &old).unwrap();
+        let (_, same) = save(old.to_str(), "Sea 00:12");
+        assert_eq!(Path::new(&same.path), old);
+        let (file, _) = save(old.to_str(), "Sky");
+        assert_eq!(file, "Sky.lumprop");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
 }
