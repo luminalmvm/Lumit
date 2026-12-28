@@ -51,7 +51,6 @@ def Xform "Chair" ( variantSets = "size" )
         int[] faceVertexCounts = [4]
         int[] faceVertexIndices = [0, 1, 2, 3]
         texCoord2f[] primvars:map = [(0.25, 0)] ( interpolation = "constant" )
-        float3 xformOp:scale = (1, 1, 1)
         double xformOp:rotateZ.timeSamples = { 0: 0, 24: 360, }
         uniform token[] xformOpOrder = ["xformOp:rotateZ", "xformOp:scale"]
         rel material:binding = </Chair/Wood>
@@ -420,7 +419,7 @@ fn zipped(files: &[(&str, &[u8])], method: u8) -> Vec<u8> {
 #[test]
 fn the_packed_and_zipped_kinds_of_usd_read_the_same_as_the_written_one() {
     let written = read("flag.usda", FLAG.as_bytes());
-    close(at(&written, 1.0, 0, 0), [0.0, 0.0, 1.0]);
+    close(at(&written, 1.0, 0, 2), [0.0, 0.0, 1.0]);
     assert_eq!(written.meshes[0].primitives[0].normals[0], [0.0, 0.0, -1.0]);
     let packed = packed(JUMPS);
     let outer = b"#usda 1.0\ndef \"Flag\" (references = @parts/flag.usdc@</Flag>) {}\n";
