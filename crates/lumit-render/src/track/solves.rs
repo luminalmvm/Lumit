@@ -43,10 +43,14 @@ pub(super) fn nearest(media: Uuid, frame: i64) -> Option<Arc<Solved>> {
 
 pub(super) fn put(media: Uuid, solved: Solved) {
     if let Ok(mut held) = held().write() {
-        let solves = held.entry(media).or_default();
-        solves.retain(|s| s.last_frame < solved.first_frame || s.first_frame > solved.last_frame);
-        solves.push(Arc::new(solved));
+        place(media, solved, &mut held);
     }
+}
+
+pub(super) fn place(media: Uuid, solved: Solved, into: &mut Held) {
+    let solves = into.entry(media).or_default();
+    solves.retain(|s| s.last_frame < solved.first_frame || s.first_frame > solved.last_frame);
+    solves.push(Arc::new(solved));
 }
 
 pub(super) fn retain(keep: impl Fn(&Uuid) -> bool) {
