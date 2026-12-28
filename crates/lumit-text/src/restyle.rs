@@ -16,15 +16,11 @@ pub fn shift(
             .iter()
             .any(lumit_core::text::TextAnimator::has_box)
     };
-    // Retyping the words alone leaves the anchor where it is, unless they are
-    // point text lined up on the centre or the right, which grows from there.
     // Words an expression gives are not the ones typed, so they move nothing.
     // A box an animator adds pads the block, so it moves the words too.
     let retyped = before.text != after.text
         && before.expression.is_none()
         && after.expression.is_none()
-        && (after.paragraph.align != lumit_core::text::TextAlign::Left
-            || crate::vertical::is_vertical(&after.paragraph))
         && after.paragraph.box_width <= 0.0;
     let restyled = before.size != after.size
         || before.style != after.style
@@ -179,6 +175,8 @@ mod tests {
         assert_eq!(shift(&line, &line), (0.0, 0.0));
         let retyped = document("Hello there", 48.0, TextAlign::Left);
         assert_eq!(shift(&line, &retyped), (0.0, 0.0));
+        let (x, y) = shift(&document("acorn", 48.0, TextAlign::Left), &line);
+        assert!(x == 0.0 && y > 5.0, "{x} {y}");
         let mut spoken = document("Hello", 48.0, TextAlign::Centre);
         spoken.expression = Some("\"Hi\"".into());
         let mut respoken = spoken.clone();
