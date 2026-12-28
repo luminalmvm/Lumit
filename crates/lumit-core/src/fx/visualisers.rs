@@ -130,6 +130,7 @@ fn particles() -> Option<(Vec<EffectInstance>, LayerGraph)> {
             ("emitter_position_y", 540.0),
             ("emitter_size", 40.0),
             ("physical_rate", 40.0),
+            ("physical_max_particles", 200_000.0),
             ("burst_mode", 3.0),
             ("emit_burst_count", 2000.0),
             ("launch_spread", 180.0),
