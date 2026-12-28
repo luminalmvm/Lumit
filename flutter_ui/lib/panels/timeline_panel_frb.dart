@@ -438,7 +438,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       // spectrogram in spectral mode, the peaks otherwise — never both.
       final mode = laneModes.of(id);
       final source = mode == LaneMode.wave
-          ? TimelineSourceWaves.directLayer(entry.info) : null;
+          ? TimelineSourceWaves.directLayer(entry) : null;
       if (source != null) {
         final start = entry.info.inFrame.toDouble() / fps;
         final end = entry.info.outFrame.toDouble() / fps;
@@ -503,9 +503,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// finer summary of somewhere else. Nothing is rebuilt here — the fetch calls
   /// `setState` only when an answer actually arrives.
   void _onLaneScroll() {
-    if (_peakKeys.isEmpty &&
-        _summaries.peaks.isEmpty &&
-        _spectraKeys.isEmpty) {
+    if (_editorial ||
+        _peakKeys.isEmpty &&
+            _summaries.peaks.isEmpty &&
+            _spectraKeys.isEmpty &&
+            _sourceWaves.views.isEmpty) {
       return;
     }
     _refreshPeaks(_lastLayers);
@@ -4257,9 +4259,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         entry: entry,
         hasAudio: ui.model.media.hasAudio(entry),
       )) {
-        final frame = keyFrame(key, ui.model.fps);
-        first = min(first ?? frame, frame);
-        last = max(last ?? frame, frame);
+        for (final frame in laneKeyFrames(
+            [key], ui.model.fps, onClock(compOfLayer(entry.layer), entry.layer))) {
+          first = min(first ?? frame, frame);
+          last = max(last ?? frame, frame);
+        }
       }
     }
     if (first == null || last == null) return false;

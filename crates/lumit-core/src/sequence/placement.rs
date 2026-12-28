@@ -141,26 +141,25 @@ pub fn collapsed(layer: &Layer, lt: f64) -> Option<&Clip> {
         return None;
     };
     match super::shown_at(clips, lt) {
-        Shown::One { clip, gain }
-            if gain == 1.0
-                && clip.placement.is_none()
-                && clip.masks.is_empty()
-                && clip.paint.is_empty()
-                && clip.puppet.is_none()
-                && clip.angle.is_none()
-                && clip.opacity == 1.0
-                && clip.blend.is_none()
-                && !clip
-                    .picture_effects(layer.switches.fx)
-                    .any(|effect| effect.enabled)
-                && clip.grade_versions.is_none()
-                && !matches!(clip.interpolation, crate::retime::Interpolation::Flow(_))
-                && matches!(clip.source, ClipSource::Comp(_)) =>
-        {
-            Some(clip)
-        }
+        Shown::One { clip, gain } if gain == 1.0 && collapses(layer, clip) => Some(clip),
         _ => None,
     }
+}
+
+pub(crate) fn collapses(layer: &Layer, clip: &Clip) -> bool {
+    clip.placement.is_none()
+        && clip.masks.is_empty()
+        && clip.paint.is_empty()
+        && clip.puppet.is_none()
+        && clip.angle.is_none()
+        && clip.opacity == 1.0
+        && clip.blend.is_none()
+        && !clip
+            .picture_effects(layer.switches.fx)
+            .any(|effect| effect.enabled)
+        && clip.grade_versions.is_none()
+        && !matches!(clip.interpolation, crate::retime::Interpolation::Flow(_))
+        && matches!(clip.source, ClipSource::Comp(_))
 }
 
 pub fn drawn_kind(layer: &Layer, lt: f64) -> Cow<'_, LayerKind> {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::ProjectItem;
 use crate::transcript::TranscriptEdit;
 
 pub mod impact;
@@ -18,7 +19,8 @@ impl DocumentStore {
 
     pub fn commit_if_current(&self, base: &Arc<Document>, op: Op) -> Result<bool, OpError> {
         let journal = self.journal.lock();
-        if !Arc::ptr_eq(base, &self.snapshot()) {
+        let now = self.snapshot();
+        if !Arc::ptr_eq(base, &now) && !only_footage_moved(base, &now) {
             return Ok(false);
         }
         self.commit_as(op, false, None, journal)?;
@@ -106,28 +108,34 @@ impl DocumentStore {
         arc
     }
 
-    pub fn commit_edit(&self, mut edit: PendingEdit) -> Option<Arc<Document>> {
+    pub fn commit_edit(&self, mut edit: PendingEdit) -> Option<(Arc<Document>, u64)> {
         let journal = self.journal.lock();
-        if !Arc::ptr_eq(&edit.base, &self.snapshot()) || edit.revision != self.revision() {
-            return None;
+        let now = self.snapshot();
+        if !Arc::ptr_eq(&edit.base, &now) || edit.revision != self.revision() {
+            if !only_footage_moved(&edit.base, &now) {
+                return None;
+            }
+            edit = edit.over_again(now, self.revision())?;
         }
+        let at = edit.resulting_revision();
         if edit.changes.is_empty() {
-            return Some(edit.base);
+            return Some((edit.base, at));
         }
         if edit.changes.len() == 1 {
             let (op, inverse) = edit.changes.pop()?;
             if self.staging.take(&op) {
-                return Some(edit.base);
+                return Some((edit.base, at));
             }
-            return Some(self.publish(edit.view, op, inverse, false, journal));
+            return Some((self.publish(edit.view, op, inverse, false, journal), at));
         }
         let (ops, mut inverses): (Vec<_>, Vec<_>) = edit.changes.into_iter().unzip();
         let op = Op::Batch { ops };
         if self.staging.take(&op) {
-            return Some(edit.base);
+            return Some((edit.base, at));
         }
         inverses.reverse();
-        Some(self.publish(edit.view, op, Op::Batch { ops: inverses }, false, journal))
+        let inverse = Op::Batch { ops: inverses };
+        Some((self.publish(edit.view, op, inverse, false, journal), at))
     }
 
     pub fn begin_edit(&self) -> PendingEdit {
@@ -157,7 +165,15 @@ impl PendingEdit {
         Self::over(self.base.clone(), self.revision)
     }
 
-    pub fn resulting_revision(&self) -> u64 {
+    fn over_again(self, base: Arc<Document>, revision: u64) -> Option<Self> {
+        self.changes
+            .into_iter()
+            .try_fold(Self::over(base, revision), |edit, (op, _)| {
+                edit.stage(op).ok()
+            })
+    }
+
+    fn resulting_revision(&self) -> u64 {
         self.revision + u64::from(!self.changes.is_empty())
     }
 
@@ -173,6 +189,20 @@ impl PendingEdit {
         self.changes.push((op, inverse));
         Ok(self)
     }
+}
+
+fn only_footage_moved(base: &Document, now: &Document) -> bool {
+    let footage = |item: &ProjectItem| matches!(item, ProjectItem::Footage(_));
+    base.items.len() == now.items.len()
+        && base
+            .items
+            .iter()
+            .zip(&now.items)
+            .all(|(was, is)| was == is || footage(was) && footage(is) && was.id() == is.id())
+        && Document {
+            items: now.items.clone(),
+            ..base.clone()
+        } == *now
 }
 
 /// The op that sets the transcript a [`TranscriptEdit::Passage`] left, which is

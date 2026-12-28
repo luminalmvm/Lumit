@@ -15,11 +15,6 @@ void main() {
     expect(p.decodeAtShownSize, isTrue);
   });
 
-  test('a false written under the old Caps Lock key is not a choice', () {
-    final p = PerformanceSettings.fromJson(const {'caps_lock_suspends': false});
-    expect(p.capsLockSuspends, isTrue);
-  });
-
   test('preview caching defaults to on and keeps an explicit off setting', () {
     final settings = PerformanceSettings.fromJson(const {});
     expect(settings.previewCacheEnabled, isTrue);

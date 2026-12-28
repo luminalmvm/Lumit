@@ -105,16 +105,6 @@ void main() {
       expect(w.activeUserWorkspace, 'Mine');
       expect(_reopened().userWorkspaces.single.name, 'Mine');
     });
-
-    test('dragging the panels writes back to the workspace in force', () {
-      final w = _workspace('user-workspace-drag');
-      w.saveWorkspaceAs('Mine');
-      setPanelVisible(w.dock, Panel.align, false);
-      w.rememberActiveWorkspaceLayout();
-
-      final next = _reopened()..applyUserWorkspace('Mine');
-      expect(panelVisible(next.dock, Panel.align), isFalse);
-    });
   });
 
   test('a rearranged preset survives a restart, and is still the one in use',

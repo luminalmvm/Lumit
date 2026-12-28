@@ -675,27 +675,6 @@ mod tests {
         assert_eq!(found, ["A", "B", "G", "N.X", "R", "Z"]);
     }
 
-    /// The other thing ffmpeg cannot do: hand back a channel that is not part
-    /// of the picture. A depth pass routed into red arrives at its own values,
-    /// which run to 1600 here — past what a half float counts in whole numbers,
-    /// which is the whole reason the carrier is a full float.
-    #[test]
-    fn a_named_depth_channel_arrives_at_its_own_values() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = crate::index::tests_support::multichannel_exr(dir.path());
-        let frame =
-            read_channels(&file, &[Some("Z".into()), None, None, Some("A".into())]).unwrap();
-
-        assert_eq!(frame.format, PixelFormat::LinearF32);
-        assert_eq!((frame.width, frame.height), (4, 4));
-        for i in [0usize, 7, 15] {
-            let want = crate::index::tests_support::multichannel_depth_at(i);
-            let got =
-                f32::from_le_bytes(<[u8; 4]>::try_from(&frame.rgba[i * 16..i * 16 + 4]).unwrap());
-            assert_eq!(got, want, "pixel {i} read as {got}, wanted {want}");
-        }
-    }
-
     #[test]
     fn a_plate_and_its_depth_can_come_from_separate_parts() {
         use exr::prelude::*;

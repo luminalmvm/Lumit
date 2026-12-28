@@ -77,41 +77,66 @@ fn whole_frames_are_written_as_whole_numbers() {
     }
 }
 
-#[test]
-fn a_clip_whose_picture_is_changed_is_listed() {
-    let length = Rational::new(2, 1).unwrap();
-    let plain = Clip::new(
+fn seconds(n: i64) -> Rational {
+    Rational::new(n, 1).unwrap()
+}
+
+fn footage(start: i64, length: i64) -> Clip {
+    Clip::new(
         ClipSource::Footage(Uuid::now_v7()),
         Rational::ZERO,
-        length,
-        Rational::ZERO,
-        length,
+        seconds(length),
+        seconds(start),
+        seconds(length),
+    )
+}
+
+fn written(clips: Vec<Clip>, sound: bool) -> (Value, super::Issues) {
+    let mut settings = BridgeCompSettings::defaults();
+    settings.fps_num = 25;
+    settings.fps_den = 1;
+    let mut doc = Document::new();
+    let (id, ops) =
+        ProjectReference::new_comp_ops(&doc, "Cut".into(), Some(settings), None).unwrap();
+    for op in ops {
+        lumit_core::ops::apply(&mut doc, &op).unwrap();
+    }
+    let mut comp = doc.comp(id).unwrap().clone();
+    let mut layer = base_layer(
+        "Row".into(),
+        LayerKind::Sequence {
+            clips: clips.into(),
+        },
+        comp.duration.0,
+        centred_transform(1920.0, 1080.0, 1920, 1080),
     );
-    let written = |clip: Clip| {
-        let mut settings = BridgeCompSettings::defaults();
-        settings.fps_num = 25;
-        settings.fps_den = 1;
-        let mut doc = Document::new();
-        let (id, ops) =
-            ProjectReference::new_comp_ops(&doc, "Cut".into(), Some(settings), None).unwrap();
-        for op in ops {
-            lumit_core::ops::apply(&mut doc, &op).unwrap();
-        }
-        let mut comp = doc.comp(id).unwrap().clone();
-        comp.layers.push(base_layer(
-            "Pictures".into(),
-            LayerKind::Sequence {
-                clips: vec![clip].into(),
-            },
-            length,
-            centred_transform(1920.0, 1080.0, 1920, 1080),
-        ));
-        let stop = AtomicBool::new(false);
-        let mut told = |_| {};
-        write::prepare(&doc, &comp, &mut Progress::new(&stop, &mut told))
-            .unwrap()
-            .1
+    layer.audio_only = sound;
+    comp.layers.push(layer);
+    let stop = AtomicBool::new(false);
+    let mut told = |_| {};
+    let (data, issues) = write::prepare(&doc, &comp, &mut Progress::new(&stop, &mut told)).unwrap();
+    (serde_json::from_slice(&data).unwrap(), issues)
+}
+
+#[test]
+fn a_sound_inside_another_is_written_on_a_track_of_its_own() {
+    let clips = vec![footage(0, 9), footage(3, 2), footage(8, 2)];
+    let (timeline, _) = written(clips, true);
+    let rows = timeline["tracks"]["children"].as_array().unwrap();
+    let count = |row: &Value| {
+        let children = row["children"].as_array().unwrap();
+        children
+            .iter()
+            .filter(|c| super::schema(c) == "Clip")
+            .count()
     };
+    assert_eq!(rows.iter().map(count).collect::<Vec<_>>(), [2, 1]);
+}
+
+#[test]
+fn a_clip_whose_picture_is_changed_is_listed() {
+    let written = |clip: Clip| written(vec![clip], false).1;
+    let plain = footage(0, 2);
     assert!(!written(plain.clone())
         .iter()
         .any(|(kind, _)| matches!(kind, Issue::Picture | Issue::Transition)));

@@ -578,28 +578,27 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
       ]);
     }
     if (_segment && held != null && clip.id == held.clip.id) {
-      final by = speed - _grabbedAt;
-      final speeds = envelopeSpeeds(keys);
-      if (index + 1 < speeds.length) {
-        speeds[index] += by;
-        speeds[index + 1] += by;
-        return envelopeToKeys(keys, speeds);
+      if (index + 1 < keys.length) {
+        return envelopeWithSpanMoved(keys, index, speed - _grabbedAt);
       }
     }
     // A caught set moves together, by the same amount the dragged point
     // moved. Its own points keep whatever spread they had — a selection is
     // for shifting a shape, not for flattening it.
-    if (_shifting) {
-      final by = speed - _grabbedAt;
+    if (held != null) {
+      double moved(double was) =>
+          was == _grabbedAt ? speed : was + speed - _grabbedAt;
       final speeds = envelopeSpeeds(keys);
+      final arrivals = envelopeArrivals(keys);
       var touched = false;
       for (var i = 0; i < speeds.length; i++) {
-        if (_selected.contains('${clip.id}#$i')) {
-          speeds[i] += by;
+        if (_shifting ? _selected.contains('${clip.id}#$i') : i == index) {
+          speeds[i] = moved(speeds[i]);
+          arrivals[i] = moved(arrivals[i]);
           touched = true;
         }
       }
-      if (touched) return envelopeToKeys(keys, speeds);
+      if (touched) return envelopeToKeys(keys, speeds, arrivals: arrivals);
     }
     return setEnvelopeSpeed(keys, index, speed);
   }
@@ -772,7 +771,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     final keys = _keysOf(clip);
     final span = _spanAt(clip, local.dx);
     if (span + 1 >= keys.length) return;
-    final current = speedCurveOf(keys[span].interpOut);
+    final current = envelopeCurves(keys)[span];
     final names = {
       SpeedCurve.linear: l10n.speedCurveLinear,
       SpeedCurve.fast: l10n.speedCurveFast,
@@ -925,7 +924,6 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     if (clip == null) return;
     final all = _keysOf(clip);
     final at = (widget.axis.frameAt(local.dx) - clip.startFrame) / widget.fps;
-    final speeds = envelopeSpeeds(all);
     var index = all.length;
     for (var i = 0; i < all.length; i++) {
       if (at < rationalSeconds(all[i].time)) {
@@ -940,16 +938,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         rationalSeconds(all[index].time) - at < half) {
       return;
     }
-    final planted = evaluateKeysSpeed(all, at) * 100;
-    final grown = [...all]..insert(
-        index,
-        BridgeKeyframe(
-          time: timeOfSubframe(at * widget.fps, widget.fpsNum, widget.fpsDen),
-          value: 0,
-          interpIn: const BridgeSideInterp.linear(),
-          interpOut: all[index - 1].interpOut,
-        ));
-    _write(clip, envelopeToKeys(grown, [...speeds]..insert(index, planted)));
+    _write(
+        clip,
+        envelopeWithPoint(all,
+            timeOfSubframe(at * widget.fps, widget.fpsNum, widget.fpsDen)));
   }
 
   void _commit({bool preview = false}) {

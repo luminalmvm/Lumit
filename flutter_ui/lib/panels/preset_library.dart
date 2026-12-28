@@ -112,6 +112,18 @@ extension PresetHistory on Workspace {
     settingsChanged();
   }
 
+  void renamedPreset(String from, String to) {
+    if (from == to) return;
+    if (presetBrowser.remove('folder:$from') case final folder?) {
+      presetBrowser['folder:$to'] = folder;
+    }
+    if (favouriteEffects.remove(from)) favouriteEffects.add(to);
+    presetBrowser['recent'] = [
+      for (final key in recentPresets) key == from ? to : key
+    ];
+    settingsChanged();
+  }
+
   void putPreset(String key, String folder) {
     presetBrowser['folder:$key'] = folder;
     settingsChanged();

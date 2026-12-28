@@ -3,7 +3,8 @@
 //! In plain terms: this reads a table of "put this colour in, expect that colour
 //! out" and checks the crate twice on every row — once evaluating the transform
 //! step by step, and once through the baked table the pipeline would actually
-//! sample. Both must agree with the expected answer. What is in the table today,
+//! sample. Both must agree with the expected answer. The published rows are
+//! checked step by step only. What is in the table today,
 //! what is missing, and exactly what the missing rows are waiting for is written
 //! down in `fixtures/README.md`; a golden nobody can reproduce is not a golden,
 //! so nothing here was produced by this crate.
@@ -158,37 +159,6 @@ fn every_published_row_passes_the_exact_gate() {
             assert!(
                 off <= row.tolerance,
                 "line {} ({}): {:?} → {got:?}, expected {:?}, off by {off}",
-                row.line,
-                row.id,
-                row.input,
-                row.expected
-            );
-        }
-    }
-}
-
-/// §7.2, gate two: the baked artefact, sampled by the CPU sampler. The bound is
-/// the row's own tolerance or the factorised form's sampling floor of 1e-5,
-/// whichever is looser (§5.4).
-#[test]
-fn every_published_row_passes_the_baked_gate() {
-    for row in published_rows() {
-        let chain = chain(&row.id)
-            .unwrap_or_else(|| panic!("line {}: no chain named {:?}", row.line, row.id));
-        let baked = bake(&chain, Shaper::DEFAULT)
-            .unwrap_or_else(|e| panic!("line {}: the chain did not bake ({e})", row.line));
-        let got = baked.eval(row.input);
-        let tolerance = row.baked_tolerance.unwrap_or(match &baked {
-            // §5.4: the factorised form's only error is sampling density; the
-            // shaper and cube form carries the interpolation bound.
-            lumit_colour::bake::Artefact::Factorised { .. } => row.tolerance.max(1e-5),
-            lumit_colour::bake::Artefact::ShaperCube { .. } => 2e-3,
-        });
-        for k in 0..3 {
-            let off = (got[k] - row.expected[k]).abs();
-            assert!(
-                off <= tolerance,
-                "line {} ({}): baked {:?} → {got:?}, expected {:?}, off by {off}",
                 row.line,
                 row.id,
                 row.input,

@@ -190,7 +190,11 @@ def verify(args):
     for component, abi in ABI.items():
         path = folder / library(TARGET, component)
         pattern = f"{component}-*.dll" if windows else f"lib{component}.so.*"
-        if not path.is_file() or any(not item.samefile(path) for item in folder.glob(pattern)):
+        found = list(folder.glob(pattern))
+        # packaging/linux/drop-unused-libs.sh takes this one out.
+        if component == "avdevice" and not found:
+            continue
+        if not path.is_file() or any(not item.samefile(path) for item in found):
             raise SystemExit(f"Missing or mixed FFmpeg libraries for {component} in {folder}")
         paths[component] = (path, abi)
     avutil = folder / library(TARGET, "avutil")

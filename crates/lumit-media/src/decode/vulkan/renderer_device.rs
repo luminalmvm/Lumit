@@ -70,6 +70,7 @@ impl MediaDevice {
 }
 
 pub struct Handles<'a> {
+    pub loader: *const c_void,
     pub instance: *mut c_void,
     pub physical: *mut c_void,
     pub device: *mut c_void,
@@ -88,6 +89,7 @@ pub struct Handles<'a> {
 extern "C" {
     fn lumit_vk_attach_device(
         reference: *mut ffi::AVBufferRef,
+        loader: *const c_void,
         instance: *mut c_void,
         physical: *mut c_void,
         device: *mut c_void,
@@ -112,6 +114,7 @@ extern "C" {
 
 /// # Safety
 /// The handles and feature/extension lists must describe the same live device.
+/// `loader` is `vkGetInstanceProcAddr` from a loader that never closes.
 /// Queue zero in both named families belongs exclusively to FFmpeg. Timeline
 /// semaphores, synchronization2 and sampler YCbCr conversion must be enabled.
 /// Holding `owner` must keep both the device and instance alive.
@@ -136,6 +139,7 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
     let status = unsafe {
         lumit_vk_attach_device(
             device.as_mut_ptr(),
+            handles.loader,
             handles.instance,
             handles.physical,
             handles.device,

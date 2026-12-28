@@ -5,9 +5,7 @@ use std::time::Instant;
 
 #[test]
 fn a_brokered_scan_offers_the_effects_without_opening_a_module_here() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let vendor = root.path().join("vendor").join("suite");
     std::fs::create_dir_all(&vendor).expect("vendor directory");
     if a_module_in(&vendor).is_none() {
@@ -112,9 +110,7 @@ fn rescan_moves_processing_and_editor_together_and_releases_old_modules(
 
 #[test]
 fn a_verified_module_is_offered_from_the_cache_without_a_broker() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(module) = a_module_in(root.path()) else {
         return skipped("a_verified_module_is_offered_from_the_cache_without_a_broker");
     };
@@ -164,9 +160,7 @@ fn a_verified_module_is_offered_from_the_cache_without_a_broker() {
 
 #[test]
 fn modules_that_hang_cost_one_wait_and_are_asked_again_later() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(source) = built_cdylib() else {
         return skipped("modules_that_hang_cost_one_wait_and_are_asked_again_later");
     };
@@ -216,9 +210,7 @@ fn modules_that_hang_cost_one_wait_and_are_asked_again_later() {
 
 #[test]
 fn a_switched_off_plugin_is_never_described_in_the_broker_either() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let disabled: DisableList = Arc::new(Mutex::new([plugin_id(Kind::Gain)].into_iter().collect()));
     let Some(mut broker) = a_broker(root.path(), &[], &disabled) else {
         return skipped("a_switched_off_plugin_is_never_described_in_the_broker_either");

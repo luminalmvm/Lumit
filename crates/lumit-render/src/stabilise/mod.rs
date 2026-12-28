@@ -784,7 +784,7 @@ fn analyse(
         }
         let fp = FramePlane::new(&plane.luma, tw, th).map_err(AnalysisError::Tracking)?;
         tracker
-            .push(plane.n as i64, fp, None)
+            .push(plane.n as i64, fp)
             .map_err(AnalysisError::Tracking)?;
         let sig = frames::signature(&plane.luma, tw, th);
         if let Some(prev) = previous {

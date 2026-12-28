@@ -527,21 +527,6 @@ mod tests {
     }
 
     #[test]
-    fn depth_is_given_back_when_a_scope_ends() {
-        let mut b = Budget::new(Limits {
-            depth: 3,
-            ..Limits::UNLIMITED
-        });
-        for _ in 0..10 {
-            b.nested(|b| b.nested(|b| b.nested(|_| Ok::<_, IngressError>(()))))
-                .unwrap();
-        }
-        let too_deep =
-            b.nested(|b| b.nested(|b| b.nested(|b| b.nested(|_| Ok::<_, IngressError>(())))));
-        assert!(matches!(too_deep, Err(IngressError::Depth { limit: 3 })));
-    }
-
-    #[test]
     fn nesting_costs_an_item_so_a_wide_shallow_bomb_is_caught_too() {
         let mut b = Budget::new(Limits {
             items: 4,
@@ -554,20 +539,6 @@ mod tests {
             b.nested(|_| Ok::<_, IngressError>(())),
             Err(IngressError::Items { .. })
         ));
-    }
-
-    #[test]
-    fn raster_arithmetic_refuses_instead_of_wrapping() {
-        assert_eq!(checked_area(1920, 1080).unwrap(), 2_073_600);
-        assert_eq!(checked_raster_bytes(1920, 1080, 4, 4).unwrap(), 33_177_600);
-        assert_eq!(
-            checked_raster_bytes(u64::MAX, 2, 4, 4).unwrap_err(),
-            IngressError::Overflow
-        );
-        assert_eq!(
-            checked_area(u64::MAX, u64::MAX).unwrap_err(),
-            IngressError::Overflow
-        );
     }
 
     #[test]

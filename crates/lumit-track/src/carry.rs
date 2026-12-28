@@ -22,9 +22,7 @@ use crate::exclude;
 use crate::geom::{project, Mat3};
 use crate::klt::{self, Step};
 use crate::pairs::{homography_ransac, GeometrySettings};
-use crate::{
-    Correspondence, FlowSeed, LiveTrack, Track, TrackPoint, TrackState, TrackStep, Tracker,
-};
+use crate::{Correspondence, LiveTrack, Track, TrackPoint, TrackState, TrackStep, Tracker};
 
 /// How many specks are followed the long way to measure the frame's motion.
 /// Enough for the homography fit to outvote a moving object, few enough that
@@ -188,28 +186,24 @@ impl Tracker {
 
     /// Where one live track went, by its place `i` in the live list: what the
     /// measurement already found for it, or followed from where the frame's
-    /// motion `h` puts it on the finer levels, or from the flow seed, or the
-    /// long way from `start`.
-    #[allow(clippy::too_many_arguments)]
+    /// motion `h` puts it on the finer levels, or the long way from `start`.
     fn outcome(
         &self,
         i: usize,
         l: &LiveTrack,
         measured: Option<&(Mat3, Vec<Followed>)>,
-        seed: Option<FlowSeed<'_>>,
         start: [f64; 2],
         fewer: usize,
     ) -> Followed {
         let half = self.settings.half_window as i64;
         let sampled = measured.and_then(|(_, found)| found.get(i).copied().flatten());
-        match (sampled, measured, seed) {
-            (Some(done), _, _) => Some(done),
-            (None, Some((h, _)), _) => {
+        match (sampled, measured) {
+            (Some(done), _) => Some(done),
+            (None, Some((h, _))) => {
                 let start = project(h, l.pos).map_or(l.vel, |p| [p[0] - l.pos[0], p[1] - l.pos[1]]);
                 follow(self, l.pos, start, fewer, half)
             }
-            (None, None, Some(f)) => follow(self, l.pos, f.at(l.pos[0], l.pos[1]), fewer, half),
-            (None, None, None) => follow(self, l.pos, start, self.settings.levels, half),
+            (None, None) => follow(self, l.pos, start, self.settings.levels, half),
         }
     }
 
@@ -221,13 +215,13 @@ impl Tracker {
     /// no warp, and when most tracks failed under the one it found. Only those
     /// steps pay for the search, and only the tracks that failed are followed
     /// again, once, in a wider window.
-    pub(crate) fn advance(&mut self, frame: i64, seed: Option<FlowSeed<'_>>) {
+    pub(crate) fn advance(&mut self, frame: i64) {
         let all = self.settings.levels;
         let fewer = match self.settings.seeded_levels {
             0 => all,
             n => n.min(all),
         };
-        let measuring = seed.is_none() && self.settings.seeded_levels > 0;
+        let measuring = self.settings.seeded_levels > 0;
         let mut slide: Option<[f64; 2]> = None;
         let mut measured = if measuring {
             self.measure(frame, &|l| l.vel)
@@ -246,9 +240,7 @@ impl Tracker {
             .live
             .iter()
             .enumerate()
-            .map(|(i, l)| {
-                self.outcome(i, l, measured.as_ref(), seed, slide.unwrap_or(l.vel), fewer)
-            })
+            .map(|(i, l)| self.outcome(i, l, measured.as_ref(), slide.unwrap_or(l.vel), fewer))
             .collect();
         let kept = outcomes.iter().filter(|o| held(o, fb_max)).count();
         let collapsed = 2 * kept < self.live.len() && self.live.len() >= MIN_AGREEING;

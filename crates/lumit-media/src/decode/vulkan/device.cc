@@ -4,6 +4,13 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext_vulkan.h>
 }
+#include "calls.hpp"
+
+namespace lumit_vk {
+#define LUMIT_VK_CALL(name) PFN_##name name{};
+LUMIT_VK_CALLS(LUMIT_VK_CALL)
+#undef LUMIT_VK_CALL
+}  // namespace lumit_vk
 
 namespace {
 struct DeviceLease {
@@ -26,12 +33,25 @@ struct DeviceLease {
   DeviceLease(void* p, void (*f)(void*)) : owner(p), release(f) {}
   ~DeviceLease() { release(owner); }
 };
+
+// The process has one loader and it stays open, so once is enough.
+bool find_calls(VkInstance instance, PFN_vkGetInstanceProcAddr find) {
+  static const bool found = [&] {
+#define LUMIT_VK_CALL(name) \
+  if (!(name = reinterpret_cast<PFN_##name>(find(instance, #name)))) return false;
+    LUMIT_VK_CALLS(LUMIT_VK_CALL)
+#undef LUMIT_VK_CALL
+    return true;
+  }();
+  return found;
+}
 }  // namespace
 
 // The caller holds a reference to the wgpu device. FFmpeg never creates or
 // destroys these Vulkan handles. Its queue index zero is reserved for media.
 extern "C" int lumit_vk_attach_device(
-    AVBufferRef* ref, VkInstance instance, VkPhysicalDevice physical,
+    AVBufferRef* ref, PFN_vkGetInstanceProcAddr loader, VkInstance instance,
+    VkPhysicalDevice physical,
     VkDevice device, const VkPhysicalDeviceFeatures* core,
     const VkPhysicalDeviceVulkan11Features* features11,
     const VkPhysicalDeviceVulkan12Features* features12,
@@ -50,6 +70,7 @@ extern "C" int lumit_vk_attach_device(
   ctx->free = [](AVHWDeviceContext* ctx) {
     delete static_cast<DeviceLease*>(ctx->user_opaque);
   };
+  if (!find_calls(instance, loader)) return AVERROR(ENOSYS);
   try {
     lease->instance_extensions.assign(instance_ext,
                                       instance_ext + instance_count);
@@ -60,7 +81,7 @@ extern "C" int lumit_vk_attach_device(
   hw->inst = instance;
   hw->phys_dev = physical;
   hw->act_dev = device;
-  hw->get_proc_addr = vkGetInstanceProcAddr;
+  hw->get_proc_addr = loader;
   hw->enabled_inst_extensions = lease->instance_extensions.data();
   hw->nb_enabled_inst_extensions = static_cast<int>(instance_count);
   hw->enabled_dev_extensions = lease->device_extensions.data();

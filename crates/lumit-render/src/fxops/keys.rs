@@ -65,17 +65,6 @@ pub(crate) fn op_keys(
                         h.update(&trails.key);
                     }
 
-                    if let Some(s) = &sched.stepped {
-                        let numbers = s.position.iter().chain(&s.speed).flatten();
-                        let numbers = numbers.chain(s.colour.iter().flatten());
-                        for v in numbers.chain(&s.size).chain(&s.rotation) {
-                            h.update(&v.to_le_bytes());
-                        }
-                        for id in &s.id {
-                            h.update(&id.to_le_bytes());
-                        }
-                    }
-
                     h.update(&sched.input_from.unwrap_or(u32::MAX).to_le_bytes());
                     for from in &sched.ports_from {
                         h.update(&from.to_le_bytes());

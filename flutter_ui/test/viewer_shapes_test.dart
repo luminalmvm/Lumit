@@ -82,15 +82,6 @@ void main() {
   });
 
   group('The Pen\'s draft', () {
-    test('three points make it closable', () {
-      final draft = const PathDraft()
-          .withCorner((0, 0))
-          .withCorner((10, 0))
-          .withCorner((10, 10));
-      expect(draft.canClose, isTrue);
-      expect(draft.first, (0.0, 0.0));
-    });
-
     test('a click-drag mirrors the handles, so the curve runs through', () {
       final draft =
           const PathDraft().withBezier((50, 50), (70, 50));

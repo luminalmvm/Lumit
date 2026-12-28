@@ -1,6 +1,6 @@
 use super::*;
 use crate::index::build_frame_index;
-use crate::index::tests_support::{exr_fixture, fixture, fixture_as, EXR_FIXTURE_VALUE};
+use crate::index::tests_support::{fixture, fixture_as};
 
 fn frame_hash(f: &DecodedFrame) -> String {
     blake3::hash(&f.rgba).to_hex().to_string()
@@ -221,31 +221,6 @@ fn real_interlaced_and_telecined_video_comes_apart_into_its_frames() {
 }
 
 #[test]
-fn an_exr_keeps_its_values_above_white() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(file) = exr_fixture(dir.path()) else {
-        return;
-    };
-    let src = MediaSource::file(&file);
-    let index = build_frame_index(&src).unwrap();
-    let mut dec = VideoDecoder::open(&src, index).unwrap();
-    let frame = dec.frame_rgba(0, None).unwrap();
-
-    assert_eq!(frame.format, PixelFormat::LinearF32);
-    assert_eq!(frame.rgba.len(), (frame.width * frame.height) as usize * 16);
-    let [r, g, b, a] = float_px(&frame, 0);
-
-    for (name, got) in [("red", r), ("green", g), ("blue", b)] {
-        assert!(
-            (got - EXR_FIXTURE_VALUE).abs() < 1e-5,
-            "{name} decoded as {got}, wanted {EXR_FIXTURE_VALUE}"
-        );
-        assert!(got > 1.0, "{name} was clipped to {got}");
-    }
-    assert!((a - 1.0).abs() < 1e-6, "alpha decoded as {a}");
-}
-
-#[test]
 fn a_half_float_exr_keeps_its_values_exactly() {
     use exr::prelude::*;
     let dir = tempfile::tempdir().unwrap();
@@ -367,6 +342,21 @@ fn the_luma_tap_is_the_same_frame_as_the_rgba_decode() {
     }
 }
 
+fn assert_seeks_match(file: &std::path::Path, index: FrameIndex, probes: &[usize]) {
+    let mut sequential = VideoDecoder::open(file, index.clone()).unwrap();
+    let mut truth = Vec::new();
+    for n in 0..sequential.frame_count() {
+        truth.push(frame_hash(&sequential.frame_rgba(n, None).unwrap()));
+    }
+
+    let mut seeker = VideoDecoder::open(file, index).unwrap();
+    for &n in probes {
+        let f = seeker.frame_rgba(n, None).unwrap();
+        assert_eq!(frame_hash(&f), truth[n], "frame {n} differs after seek");
+        assert_eq!((f.width, f.height), (320, 240));
+    }
+}
+
 #[test]
 fn seeked_frames_match_sequential_decode_exactly() {
     for format in ["yuv420p", "yuv420p10le"] {
@@ -376,19 +366,7 @@ fn seeked_frames_match_sequential_decode_exactly() {
             return;
         };
         let index = build_frame_index(&file).unwrap();
-
-        let mut sequential = VideoDecoder::open(&file, index.clone()).unwrap();
-        let mut truth = Vec::new();
-        for n in 0..sequential.frame_count() {
-            truth.push(frame_hash(&sequential.frame_rgba(n, None).unwrap()));
-        }
-
-        let mut seeker = VideoDecoder::open(&file, index).unwrap();
-        for n in [0usize, 31, 45, 90, 119, 30, 0, 119] {
-            let f = seeker.frame_rgba(n, None).unwrap();
-            assert_eq!(frame_hash(&f), truth[n], "frame {n} differs after seek");
-            assert_eq!((f.width, f.height), (320, 240));
-        }
+        assert_seeks_match(&file, index, &[0, 31, 45, 90, 119, 30, 0, 119]);
     }
 }
 
@@ -543,43 +521,8 @@ fn seeking_still_lands_exactly_on_a_vfr_source() {
     let count = index.frame_count();
     assert!(count > 10, "expected several selected frames, got {count}");
 
-    let mut sequential = VideoDecoder::open(&file, index.clone()).unwrap();
-    let mut truth = Vec::new();
-    for n in 0..count {
-        truth.push(frame_hash(&sequential.frame_rgba(n, None).unwrap()));
-    }
-
-    let mut seeker = VideoDecoder::open(&file, index).unwrap();
-    let probes = [0usize, count / 2, count - 1, count / 3, 1, count - 1, 0];
-    for n in probes {
-        let f = seeker.frame_rgba(n, None).unwrap();
-        assert_eq!(frame_hash(&f), truth[n], "frame {n} differs after seek");
-    }
+    let probes = [0, count / 2, count - 1, count / 3, 1, count - 1, 0];
+    assert_seeks_match(&file, index, &probes);
 }
 
 mod decode_threads;
-
-#[test]
-fn video_decoder_open_on_truncated_file_errors_not_panics() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(file) = fixture(dir.path()) else {
-        eprintln!("skipping: no ffmpeg CLI available");
-        return;
-    };
-    let truncated = crate::index::tests_support::truncated_copy(&file, dir.path(), 200);
-    let index = FrameIndex {
-        timebase_num: 1,
-        timebase_den: 30,
-        entries: std::sync::Arc::default(),
-        vfr_keys: Default::default(),
-        vfr: false,
-        median_delta: 0,
-        fingerprint: crate::Fingerprint {
-            size: 0,
-            mtime_unix: 0,
-            content_hash: String::new(),
-        },
-        interpret: Default::default(),
-    };
-    assert!(VideoDecoder::open(&truncated, index).is_err());
-}

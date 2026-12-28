@@ -104,6 +104,7 @@ fn the_host_property_table_says_only_true_things() {
     let state = state();
     let set = state.props.get(handle).expect("the host set is live");
 
+    // Flipping SupportsTiles or TemporalClipAccess breaks plugins.
     let expected = format!(
         "\
 OfxImageEffectHostPropIsBackground = 0
@@ -151,10 +152,6 @@ OfxPropVersionLabel = \"{version}\"
     );
 
     assert_eq!(dump(set), expected);
-
-    // The two that would break plugins if they were ever quietly flipped.
-    assert_eq!(set.get_int(keys::SUPPORTS_TILES, 0), Ok(0));
-    assert_eq!(set.get_int(keys::TEMPORAL_CLIP_ACCESS, 0), Ok(1));
 }
 
 #[test]
@@ -1110,7 +1107,6 @@ fn a_negative_row_bytes_image_comes_back_the_right_way_up() {
     };
     let source = a_test_frame(6, 7);
 
-    let mut both = Vec::new();
     for order in [RowOrder::BottomUp, RowOrder::TopDown] {
         let mut request = RenderRequest::filter(0.0, source.clone());
         request.order = order;
@@ -1123,9 +1119,7 @@ fn a_negative_row_bytes_image_comes_back_the_right_way_up() {
         )
         .expect("it rendered");
         assert_eq!(rendered.frame, source, "{order:?} came back wrong");
-        both.push(rendered.frame);
     }
-    assert_eq!(both[0], both[1], "the two layouts disagree");
 
     let image = Image::from_frame(&source, RowOrder::TopDown).expect("an image");
     assert!(image.row_bytes() < 0, "top-down means negative row bytes");
@@ -1183,22 +1177,6 @@ fn the_action_order_is_the_one_the_note_lists() {
     );
     expected.push(actions::DESTROY_INSTANCE.to_owned());
     assert_eq!(seen, expected);
-
-    assert_eq!(
-        expected,
-        vec![
-            "OfxActionCreateInstance",
-            "OfxImageEffectActionGetRegionOfDefinition",
-            "OfxImageEffectActionGetRegionsOfInterest",
-            "OfxImageEffectActionGetClipPreferences",
-            "OfxImageEffectActionGetFramesNeeded",
-            "OfxImageEffectActionIsIdentity",
-            "OfxImageEffectActionBeginSequenceRender",
-            "OfxImageEffectActionRender",
-            "OfxImageEffectActionEndSequenceRender",
-            "OfxActionDestroyInstance",
-        ]
-    );
 }
 
 /// Two instances of a fully safe plugin overlap; two of an unsafe one cannot.

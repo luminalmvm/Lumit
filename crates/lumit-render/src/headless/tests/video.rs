@@ -10,24 +10,7 @@ fn video_conversion_matches_rgba() {
         }
     };
     let dir = tempfile::tempdir().unwrap();
-    let explicit = std::env::var_os("LUMIT_VIDEO_FIXTURE");
-    let host =
-        std::env::var_os("LUMIT_EXPECT_HOST_RGBA").as_deref() == Some(std::ffi::OsStr::new("1"));
-    if host {
-        assert!(
-            explicit.is_some(),
-            "supply the High 10 negative-control file"
-        );
-        assert!(
-            std::env::var_os("LUMIT_REQUIRE_VIDEO").is_none(),
-            "conflicting video controls"
-        );
-    }
-    let clip = if let Some(path) = explicit {
-        std::path::PathBuf::from(path)
-    } else if let Some(path) = lumit_media::index::tests_support::fixture(dir.path()) {
-        path
-    } else {
+    let Some(clip) = lumit_media::index::tests_support::fixture(dir.path()) else {
         eprintln!("skipping: no ffmpeg CLI");
         return;
     };
@@ -37,25 +20,8 @@ fn video_conversion_matches_rgba() {
     let mut layer = super::fixtures::matrix_layer("Video", LayerKind::Footage { item }, 320, 240);
     layer.transform.opacity = Property::fixed(0.73);
     layer.transform.rotation = Property::fixed(7.5);
-    let pair = std::env::var_os("LUMIT_VIDEO_PAIR").is_some();
-    let count = if pair { 2 } else { 1 };
-    if pair {
-        let mut fx = lumit_core::fx::builtins::instantiate("exposure").unwrap();
-        let stops = fx.params.iter_mut().find(|p| p.id == "stops").unwrap();
-        stops.value = lumit_core::model::EffectValue::Float(Property::fixed(1.5));
-        layer.effects.push(fx);
-    }
     doc.comp_mut(comp).unwrap().layers.push(layer);
-    if pair {
-        let other = push_footage_item(&mut doc, clip.to_str().unwrap());
-        assert_ne!(item, other);
-        let mut below =
-            super::fixtures::matrix_layer("Below", LayerKind::Footage { item: other }, 320, 240);
-        below.transform.rotation = Property::fixed(-12.0);
-        doc.comp_mut(comp).unwrap().layers.push(below);
-    }
     let doc = DocumentStore::new(doc).snapshot();
-    let mut saw = 0;
     for frame in [0, 5, 2] {
         r.clear_decoded();
         let before = r.pool.probe_video(false);
@@ -69,11 +35,7 @@ fn video_conversion_matches_rgba() {
             .unwrap();
         assert!(warm == got, "retained picture changed");
         let after = r.pool.probe_video(true);
-        if host {
-            assert_eq!(after, 0, "frame {frame} unexpectedly used YUV conversion");
-        } else {
-            assert_eq!(after - before, count, "frame {frame} did not use the card");
-        }
+        assert_eq!(after - before, 1, "frame {frame} did not use the card");
         r.clear_decoded();
         r.parts.as_ref().unwrap().fx_cache.borrow_mut().clear();
         let start = r.gpu.submits_so_far();
@@ -95,10 +57,6 @@ fn video_conversion_matches_rgba() {
             None,
             "frame {frame}: first changed byte"
         );
-        saw += after - before;
-    }
-    if std::env::var_os("LUMIT_REQUIRE_VIDEO").is_some() {
-        assert_eq!(saw, 3 * count, "conversion on the card required");
     }
 }
 

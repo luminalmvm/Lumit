@@ -87,6 +87,41 @@ void main() {
     expect(maximised.value, isNull);
   });
 
+  testWidgets('a tab scrolled out of its strip takes no drop', (tester) async {
+    final root = DockSplit(
+      DockAxis.horizontal,
+      [
+        DockTabs([
+          for (final panel in [
+            Panel.project,
+            Panel.graph,
+            Panel.properties,
+            Panel.effectControls,
+            Panel.scopes,
+            Panel.mixer,
+            Panel.timeline,
+          ])
+            DockPane(panel),
+        ]),
+        DockTabs([DockPane(Panel.hierarchy), DockPane(Panel.audio)]),
+        DockPane(Panel.easing),
+      ],
+      [0.3, 0.35, 0.35],
+    );
+    await tester.pumpWidget(harness(root, onLayoutChanged: () {}));
+    Offset title(Panel panel) => tester
+        .getCenter(find.text(LumitTheme.dark().kickerCase(panel.title)).first);
+    final drag = await tester.startGesture(title(Panel.easing));
+    await drag.moveBy(const Offset(-20, 0));
+    await tester.pump();
+    await drag.moveTo(title(Panel.hierarchy) + const Offset(4, 0));
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+    expect(groupOf(root, Panel.easing.pane())?.children.map((c) => c.panel),
+        [Panel.hierarchy, Panel.easing, Panel.audio]);
+  });
+
   testWidgets('the keyboard goes to the panel a tab brings forward',
       (tester) async {
     final active = ValueNotifier<PaneId?>(Panel.project.pane());

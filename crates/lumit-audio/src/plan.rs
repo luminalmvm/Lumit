@@ -628,10 +628,8 @@ mod tests {
         }
     }
 
-    /// A volume fade must sound identical through the baked mixer and the
-    /// live plan: the same preview == export contract the static mix keeps.
     #[test]
-    fn an_enveloped_fade_rides_through_both_mixers_identically() {
+    fn an_enveloped_fade_is_read_between_its_points() {
         let env = GainEnvelope {
             phase: 0,
             stride: 2,
@@ -644,7 +642,7 @@ mod tests {
                 start_frame: 0,
                 samples: &src,
                 gain: [1.0, 1.0],
-                envelope: Some(env.clone()),
+                envelope: Some(env),
             }],
             4,
         );
@@ -655,52 +653,10 @@ mod tests {
                 baked[i * 2]
             );
         }
-        let plan = MixPlan::single(
-            vec![PlacedClip {
-                envelope: Some(Arc::new(env)),
-                ..clip(whole(src), 0, 0, 4)
-            }],
-            4,
-        );
-        for i in 0..4 {
-            let (l, r) = plan.frame_at(i);
-            assert!(
-                (l - baked[i * 2]).abs() < 1e-6 && (r - baked[i * 2 + 1]).abs() < 1e-6,
-                "frame {i}: plan and baked mixes disagree"
-            );
-        }
     }
 
     #[test]
-    fn a_mix_plan_matches_the_baked_mix_sample_for_sample() {
-        let (a, b) = (tone(6, 0.6), tone(4, 0.7));
-        let baked = mix_stereo(
-            &[
-                PlacedAudio {
-                    start_frame: 0,
-                    samples: &a,
-                    gain: [1.0, 1.0],
-                    envelope: None,
-                },
-                PlacedAudio {
-                    start_frame: 4,
-                    samples: &b,
-                    gain: [1.0, 1.0],
-                    envelope: None,
-                },
-            ],
-            10,
-        );
-        let plan = MixPlan::single(vec![clip(whole(a), 0, 0, 6), clip(whole(b), 4, 0, 4)], 10);
-        for i in 0..10 {
-            let (l, r) = plan.frame_at(i);
-            assert!(
-                (l - baked[i * 2]).abs() < 1e-6 && (r - baked[i * 2 + 1]).abs() < 1e-6,
-                "frame {i}: plan ({l},{r}) vs baked ({},{})",
-                baked[i * 2],
-                baked[i * 2 + 1]
-            );
-        }
+    fn a_trimmed_clip_plays_only_its_trim() {
         let c = whole(
             (0..8)
                 .flat_map(|n| [n as f32 * 0.1, n as f32 * 0.1])

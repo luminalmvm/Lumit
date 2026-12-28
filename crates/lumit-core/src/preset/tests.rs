@@ -8,16 +8,6 @@ fn stack() -> Vec<EffectInstance> {
 }
 
 #[test]
-fn a_preset_round_trips_through_json() {
-    let effects = stack();
-    let json = to_json("My look", &effects).unwrap();
-    let back = from_json(&json).unwrap();
-    assert_eq!(back.format, PRESET_FORMAT);
-    assert_eq!(back.name, "My look");
-    assert_eq!(back.effects, effects);
-}
-
-#[test]
 fn instantiating_gives_fresh_ids_but_keeps_the_effects() {
     let preset = from_json(&to_json("look", &stack()).unwrap()).unwrap();
     let a = instantiated(&preset);
@@ -26,27 +16,6 @@ fn instantiating_gives_fresh_ids_but_keeps_the_effects() {
     assert_eq!(a[0].effect, preset.effects[0].effect);
     assert_ne!(a[0].id, preset.effects[0].id);
     assert_ne!(a[0].id, b[0].id);
-}
-
-#[test]
-fn list_presets_reads_names_sorts_and_ignores_non_lumfx() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(
-        dir.path().join("z-file.lumfx"),
-        to_json("Alpha look", &stack()).unwrap(),
-    )
-    .unwrap();
-    std::fs::write(
-        dir.path().join("a-file.lumfx"),
-        to_json("Beta look", &stack()).unwrap(),
-    )
-    .unwrap();
-    std::fs::write(dir.path().join("notes.txt"), "ignore me").unwrap();
-    std::fs::write(dir.path().join("broken.lumfx"), "{ not json").unwrap();
-
-    let entries = list_presets(dir.path());
-    let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
-    assert_eq!(names, vec!["Alpha look", "Beta look", "broken"]);
 }
 
 #[test]

@@ -593,7 +593,7 @@ class KeyReadoutRow extends StatelessWidget {
     if (one == null) return const SizedBox.shrink();
     final (channel, index) = one;
     final key = channel.keys[index];
-    final frame = (rationalSeconds(key.time) * (fps <= 0 ? 1 : fps)).round();
+    final frame = laneKeyFrame(key, fps <= 0 ? 1 : fps, channel.on).round();
     final value = key.value;
     return Container(
       key: const ValueKey('tl-graph-key-readout'),
@@ -987,7 +987,7 @@ Widget timelinePropertyRow({
     return ValueListenableBuilder<int>(
       valueListenable: ui.playheadFrame,
       builder: (_, frame, __) {
-        final active = owner.atFrame(row, frame);
+        final active = owner.atFrame(row, ui.frameOn(owner.entry.layer, frame));
         if (current == null || last != active) {
           last = active;
           final child = controls(active ?? row, frame, outside: active == null && keyed);

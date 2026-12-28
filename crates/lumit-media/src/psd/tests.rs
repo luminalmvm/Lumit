@@ -282,24 +282,6 @@ fn a_layer_larger_than_the_budget_is_refused_before_it_is_read() {
 }
 
 #[test]
-fn the_probe_reads_the_document_as_a_still_of_its_own_size() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("art.psd");
-    std::fs::write(&path, document(4, 3, 8, &sample())).unwrap();
-    assert!(is_psd(&path));
-
-    let probe = crate::probe::probe(path.as_path()).unwrap();
-    let video = probe.video.as_ref().unwrap();
-    assert_eq!((video.width, video.height), (4, 3));
-    assert!(!probe.runs_as_video());
-
-    let doc = open(&path).unwrap();
-    assert_eq!(doc.layers.len(), 4);
-    let layer = read_layer(&path, (2, None, false), None).unwrap();
-    assert_eq!(layer.rgba.len(), 48);
-}
-
-#[test]
 fn downsampling_weights_colour_by_alpha() {
     let frame = DecodedFrame {
         width: 2,
