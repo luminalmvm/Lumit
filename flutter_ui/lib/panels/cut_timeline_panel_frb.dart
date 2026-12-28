@@ -2281,6 +2281,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         track != null &&
         tool == CutTool.select &&
         !keys.isShiftPressed && !keys.isAltPressed && hit.grab == BarGrab.move &&
+        (!ctrlHeld() || _heard(track, hit.clip)) &&
         _onGainLine(track, index, hit.clip, at)) {
       final id = hit.clip.id.toString();
       _lastPressed = id;
@@ -2657,6 +2658,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         !ctrlHeld() && _edgeAt(ui, at.dx) != null;
     _overGain.value = canPick && under != null && under.grab == BarGrab.move &&
         !HardwareKeyboard.instance.isAltPressed &&
+        (!ctrlHeld() || _heard(track!, under.clip)) &&
         _onGainLine(track!, row!, under.clip, at);
     _overChevron.value = canPick && under != null && fade == null &&
         _chevronAt(track!, row!, under.clip, at);
