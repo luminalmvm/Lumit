@@ -15,6 +15,10 @@ import 'track.dart';
 // These functions are ignored because they are not marked as `pub`: `asked_for`, `asked`, `commit_instance`, `failure_of`, `idle`, `instance`, `job_of`, `press`, `set`, `stage_of`, `whole`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
+bool canStabilise({required LayerReference layer, UuidValue? clip}) =>
+    BridgeLib.instance.api
+        .crateApiStabiliseCanStabilise(layer: layer, clip: clip);
+
 /// How `effect` on `layer` is getting on.
 ///
 /// Polled, never subscribed to, so it does no work twice: the key the rows

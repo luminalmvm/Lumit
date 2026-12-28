@@ -253,7 +253,7 @@ mod tests {
         let ([a, b, c, d], [x, y]) = crate::fx::maths::transform_inverse(
             [16.0, 9.0],
             [40.0, 18.0],
-            [200.0, 200.0],
+            [2.0, 2.0],
             30.0,
             [0.0; 2],
         )

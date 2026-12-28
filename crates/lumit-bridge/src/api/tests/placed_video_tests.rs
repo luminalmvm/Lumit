@@ -1,6 +1,7 @@
 use super::*;
 use crate::api::assets::{BridgeColourRgba, BridgeSolidDef};
 use crate::api::composition::layer_edit::BridgeLayerEdit;
+use crate::api::composition::timeline_model::BridgeTimelineControls;
 use crate::api::cut::BridgeCutResult;
 use crate::api::retime::BridgeRetimeInterp;
 use crate::api::solid::SolidReference;
@@ -737,9 +738,14 @@ fn a_frame_a_clip_is_held_on_goes_with_the_clip() {
 fn the_viewer_is_told_what_a_clips_stabilise_shows() {
     let Some(p) = placed() else { return };
     let effect = p.clip_effect("stabilise");
-    let info = p.layer.get_info().expect("info");
-    assert!(!info.clips[0].controls_loaded);
-    let worn = info.clips[0].effects.iter().find(|e| e.id == effect);
+    let folded = BridgeTimelineControls {
+        visible: Vec::new(),
+        reveal: Vec::new(),
+    };
+    let read = p.comp.read_timeline(None, Some(folded)).expect("read");
+    let clip = &read.model.layers[0].info.clips[0];
+    assert!(!clip.controls_loaded);
+    let worn = clip.effects.iter().find(|e| e.id == effect);
     let values = &worn.expect("worn").values;
     for id in ["mode", "show_points", "point_size"] {
         assert!(values.iter().any(|v| v.id == id), "{id}");
