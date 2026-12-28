@@ -243,12 +243,10 @@ pub(crate) fn keep_before(document: &Document, refused: usize, dropped: &[Droppe
     fs::create_dir_all(path.parent()?).ok()?;
     let mut own = document.clone();
     own.id = Uuid::now_v7();
-    // Gone first, so that what an earlier return dropped is never left
-    // beside this one's document.
-    let _ = fs::remove_file(lost(&path));
-    lumit_project::save(&own, &path).ok()?;
     let dropped = dropped.to_vec();
     let said = serde_json::to_vec(&Lost { refused, dropped }).ok()?;
+    lumit_project::save(&own, &path).ok()?;
+    let _ = fs::remove_file(lost(&path));
     fs::write(lost(&path), said).ok()
 }
 

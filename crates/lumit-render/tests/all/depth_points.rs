@@ -608,3 +608,25 @@ fn a_letter_past_the_edge_leaves_the_others_in_place() {
         "{flat:?} {points:?}"
     );
 }
+
+#[test]
+fn density_covers_as_much_at_half_size() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let noise = lumit_core::fx::builtins::instantiate("tint").expect("a built-in");
+    let s = scene(&noise, true, 2.0, false, true, 0.0);
+    let mut doc = Arc::unwrap_or_clone(s.doc);
+    let layers = &mut doc.comp_mut(s.comp).expect("the comp").layers;
+    let fx = layers[2].effects.last_mut().expect("Depth points");
+    set(fx, "density", float(10.0));
+    let doc = Arc::new(doc);
+    let mut lit = |scale: f32| {
+        let shot = r.render_rgba(&doc, s.comp, 0, scale).expect("a frame").0;
+        let light = |p: &[u8]| (f64::from(p[0]) / 255.0).powf(2.2);
+        shot.chunks_exact(4).map(light).sum::<f64>() * 4.0 / shot.len() as f64
+    };
+    let (full, half) = (lit(1.0), lit(0.5));
+    assert!((full - half).abs() < 0.15 * full, "{full} {half}");
+}

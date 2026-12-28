@@ -860,3 +860,20 @@ fn a_landed_propagation_renames_the_frames_it_cuts() {
         "dropping the run did not name the frame back"
     );
 }
+
+#[test]
+fn closing_a_project_leaves_the_mattes_another_is_still_reading() {
+    let _guard = serially();
+    clear();
+    let (doc, _, _) = a_document(block_of(Vec::new(), Vec::new()), 0);
+    let brushes = [uuid::Uuid::from_u128(9), uuid::Uuid::now_v7()];
+    let reading = brushes.map(|brush| {
+        let run = run_from_planes(64, 64, 30.0, 1, &[(0, [1; 32], vec![255; 64 * 64])]);
+        publish(brush, run.expect("a run"));
+        jobs().lock().expect("the jobs").warming.register(brush)
+    });
+    forget_document(&doc);
+    assert!(propagated(brushes[0]).is_none() && reading[0].load(Ordering::Relaxed));
+    assert!(propagated(brushes[1]).is_some() && !reading[1].load(Ordering::Relaxed));
+    clear();
+}

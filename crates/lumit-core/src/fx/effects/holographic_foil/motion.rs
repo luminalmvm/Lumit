@@ -176,9 +176,10 @@ pub(super) fn column(m: &Mat, c: usize) -> [f64; 3] {
 /// camera's taken out, at comp time `t`, as the sheet's `Rx Ry Rz` degrees.
 /// `None` off a layer or on a 2D one, whose rotation only turns the picture
 /// on screen.
-fn layer_turn(context: &Arc<ExpressionContext>, t: f64) -> Option<[f64; 3]> {
+fn layer_turn(context: &Arc<ExpressionContext>) -> Option<[f64; 3]> {
     let doc = &context.document;
-    let comp = doc.comp(context.comp?)?;
+    let (comp, t) = context.scene()?;
+    let comp = &*crate::group::retime::stilled(&comp, t);
     let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
     if !layer.switches.three_d {
         return None;
@@ -262,7 +263,7 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         }
     };
     if follow {
-        push_turn(push, DERIVED_TURN, layer_turn(&cx.context, now));
+        push_turn(push, DERIVED_TURN, layer_turn(&cx.context));
     }
     let share = cx
         .inst
@@ -320,6 +321,6 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         }
     }
     if follow {
-        push_turn(push, DERIVED_PREV_TURN, layer_turn(&then, now - dt));
+        push_turn(push, DERIVED_PREV_TURN, layer_turn(&then));
     }
 }

@@ -18,6 +18,7 @@ impl Journal {
                 id,
                 op: op.clone(),
                 was: inverse.clone(),
+                before_loss: None,
                 landed: Some((op.clone(), inverse.clone())),
             }),
             Link::Adrift { since, .. } => {

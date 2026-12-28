@@ -143,7 +143,7 @@ fn a_node_graph_plans_the_footage_its_boxes_read() {
         inverted: false,
         source: Default::default(),
     });
-    let matted = comp_of(vec![parent.layers[1].clone(), matte, consumer], None);
+    let matted = comp(60, vec![parent.layers[1].clone(), matte, consumer]);
     let jobs = plan_comp_frame(&doc, &matted, 0.0, Quality::default(), &probes);
     assert!(
         jobs.iter().any(|j| j.layer == read),

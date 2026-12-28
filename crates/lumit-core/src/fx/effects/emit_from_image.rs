@@ -27,7 +27,6 @@ use crate::fx::{
     schema::EffectSchema, schema::ParamGroup, schema::Port, schema::PortType,
 };
 use lumit_fx_macros::Effect;
-use rayon::prelude::*;
 
 const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 
@@ -50,8 +49,6 @@ pub const EMIT_FROM_IMAGE_GROUPS: &[ParamGroup] = &[
 ];
 
 mod attr {
-    pub const PLACE_U: u32 = 0;
-    pub const PLACE_V: u32 = 1;
     /// **The acceptance die** — the number the field under the candidate has to
     /// beat. The same id Scatter's is (`A_ACCEPT` in `fx_particulate.wgsl`),
     /// because it is the one die the WGSL draw re-rolls for itself and there is
@@ -194,39 +191,25 @@ impl EmitFromImage {
     /// accepted subset — the *stream* — is [`stream`](Self::stream).
     #[must_use]
     pub fn candidates(self, w: u32, h: u32, px_scale: f32, projection: Projection) -> PointsStream {
-        let n = self.candidate_count(w, h, px_scale);
-        let size = self.size.max(0.0);
-        let a = self.colour[3];
-        let colour = [
-            self.colour[0] * a,
-            self.colour[1] * a,
-            self.colour[2] * a,
-            a,
-        ];
-        let place = |i| {
-            [
-                points::closed::draw(self.seed, i, attr::PLACE_U) * w as f32,
-                points::closed::draw(self.seed, i, attr::PLACE_V) * h as f32,
-                0.0,
-            ]
-        };
-        PointsStream {
-            position: (0..n as u32)
-                .into_par_iter()
-                .with_min_len(2048)
-                .map(|i| place(u64::from(i)))
-                .collect(),
-            speed: vec![[0.0; 3]; n],
-            age: vec![0.0; n],
-            life: vec![1.0; n],
-            size: vec![size; n],
-            rotation: vec![0.0; n],
-            colour: vec![colour; n],
-            id: (0..n as u64).collect(),
-            projection,
-            px_scale,
-            ..PointsStream::default()
+        self.candidates_in([0.0, 0.0, w as f32, h as f32], (w, h), px_scale, projection)
+    }
+
+    #[must_use]
+    pub fn candidates_in(
+        self,
+        frame: [f32; 4],
+        raster: (u32, u32),
+        px_scale: f32,
+        projection: Projection,
+    ) -> PointsStream {
+        points::thrown::Throw {
+            seed: self.seed,
+            count: self.candidate_count(frame[2] as u32, frame[3] as u32, px_scale),
+            cap: self.max_points.clamp(0, points::CAP_HARD as i32) as usize,
+            size: self.size,
+            colour: self.colour,
         }
+        .over(frame, raster, px_scale, projection)
     }
 
     /// Whether candidate `id` stands where the field reads `field`.
