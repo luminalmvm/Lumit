@@ -19952,7 +19952,7 @@
   },
   "exportPresetMore": "More",
   "@exportPresetMore": {
-    "description": "Tooltip on the three dots beside the Export window's preset list, which open Edit and Set as default."
+    "description": "Tooltip on the three dots beside the Export window's preset list, which open Edit and Set as default, and on a finished row of the Export queue, which open its menu."
   },
   "exportPresetEdit": "Edit…",
   "@exportPresetEdit": {
@@ -30605,7 +30605,7 @@
   },
   "remoteExportAgain": "Export again",
   "@remoteExportAgain": {
-    "description": "Export queue window, right-click menu of an export sent to another computer: send the same export there once more."
+    "description": "Export queue, right-click menu and button: export this again. A finished one goes to a new file, from the composition as it is now. One sent to another computer goes there once more."
   },
   "remoteSendTo": "Send to",
   "@remoteSendTo": {
@@ -40599,6 +40599,64 @@
   "exportComplete": "Export complete",
   "@exportComplete": {
     "description": "Export progress and queue. Complete."
+  },
+  "exportCopyFile": "Copy file",
+  "@exportCopyFile": {
+    "description": "Export queue, button and right-click menu of a finished export: puts its file on the clipboard, to paste into a folder or a message."
+  },
+  "exportCopied": "Copied",
+  "@exportCopied": {
+    "description": "Export queue, the Copy file button for a moment after it is pressed."
+  },
+  "exportToProject": "Add to project",
+  "@exportToProject": {
+    "description": "Export queue, right-click menu of a finished export: import its file into the open project."
+  },
+  "exportToProjectDone": "{name} added to the project",
+  "@exportToProjectDone": {
+    "description": "Notice after Add to project in the Export queue.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Solstice.mp4"
+      }
+    }
+  },
+  "exportEditedSince": "Edited since",
+  "@exportEditedSince": {
+    "description": "Export queue, second line of a row: the composition has changed since this was queued or exported."
+  },
+  "exportUpdate": "Update",
+  "@exportUpdate": {
+    "description": "Export queue, button on a waiting row marked Edited since: export the composition as it is now."
+  },
+  "exportFileMissing": "Missing",
+  "@exportFileMissing": {
+    "description": "Export queue, second line of a finished row: its file has been moved or deleted."
+  },
+  "exportTookSeconds": "{seconds} s",
+  "@exportTookSeconds": {
+    "description": "Export queue, second line of a finished row: how long the export took, under a minute.",
+    "placeholders": {
+      "seconds": {
+        "type": "String",
+        "example": "23"
+      }
+    }
+  },
+  "exportTookMinutes": "{minutes} min {seconds} s",
+  "@exportTookMinutes": {
+    "description": "Export queue, second line of a finished row: how long the export took.",
+    "placeholders": {
+      "minutes": {
+        "type": "String",
+        "example": "3"
+      },
+      "seconds": {
+        "type": "String",
+        "example": "12"
+      }
+    }
   },
   "exportOpenFile": "Open file",
   "@exportOpenFile": {
