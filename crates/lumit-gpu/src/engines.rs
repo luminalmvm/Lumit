@@ -125,6 +125,26 @@ impl SharedGpu {
 }
 
 impl SharedGpu {
+    #[cfg(target_os = "macos")]
+    pub fn prepare_builtins(&self) {
+        let ctx = self.ctx.clone_handle();
+        let compositor = Arc::downgrade(&self.compositor);
+        let engines = Arc::downgrade(&self.fx);
+        let _ = std::thread::Builder::new()
+            .name("lumit-warm-pipelines".into())
+            .spawn(move || {
+                let (Some(engines), Some(compositor)) = (engines.upgrade(), compositor.upgrade())
+                else {
+                    return;
+                };
+                let ready = || !ctx.device_lost();
+                let fx = engines.for_gpu(&ctx);
+                let _ = compositor.prepare_builtin_pipelines(&ctx, fx, &ready)
+                    && fx.prepare_builtins(&ctx, &ready);
+            });
+    }
+
+    #[cfg(not(target_os = "macos"))]
     pub fn prepare_builtins(&self) {
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         {

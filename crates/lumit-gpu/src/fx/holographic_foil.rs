@@ -316,7 +316,10 @@ fn build_the_rest(fx: &Arc<HolographicFoilFx>, first: usize) {
 fn build_the_rest(_fx: &Arc<HolographicFoilFx>, _first: usize) {}
 
 impl FxEngine {
-    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    #[cfg(any(
+        target_os = "macos",
+        all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+    ))]
     pub(super) fn prepare_foil(&self, ctx: &GpuContext, checkpoint: &impl Fn() -> bool) -> bool {
         let fx = self
             .holographic_foil

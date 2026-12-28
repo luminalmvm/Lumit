@@ -258,7 +258,10 @@ impl FxEngine {
 }
 
 impl MeshFx {
-    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    #[cfg(any(
+        target_os = "macos",
+        all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+    ))]
     pub(crate) fn prepare_pipelines(
         ctx: &GpuContext,
         mesh: &OnceLock<MeshFx>,

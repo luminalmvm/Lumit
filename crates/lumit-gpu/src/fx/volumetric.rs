@@ -314,7 +314,10 @@ impl HazeFx {
     }
 }
 
-#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+#[cfg(any(
+    target_os = "macos",
+    all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+))]
 pub(super) fn build(ctx: &GpuContext, slot: &HazeSlot) {
     let fx = slot.get(ctx);
     fx.boxes(ctx);

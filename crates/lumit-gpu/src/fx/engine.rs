@@ -252,7 +252,10 @@ impl FxEngine {
                 })
             })))
         };
-        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        #[cfg(any(
+            target_os = "macos",
+            all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+        ))]
         let builtins = std::cell::RefCell::new(Vec::new());
         let pipeline_with = |layout: &wgpu::PipelineLayout,
                              shader: &DeferredModule,
@@ -276,7 +279,10 @@ impl FxEngine {
                         cache: None,
                     })
                 })));
-            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            #[cfg(any(
+                target_os = "macos",
+                all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+            ))]
             builtins.borrow_mut().push(pipeline.clone());
             pipeline
         };
@@ -884,7 +890,10 @@ impl FxEngine {
             kaleidoscope: pipeline(&kaleidoscope_mod, "fx-kaleidoscope", "kaleidoscope"),
             lut_layout,
             ocio_layout,
-            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            #[cfg(any(
+                target_os = "macos",
+                all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+            ))]
             builtins: builtins.into_inner(),
         }
     }
