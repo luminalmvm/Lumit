@@ -366,7 +366,7 @@ impl<'a> Archive<'a> {
         let from = p.first.saturating_sub(1);
         let times: Vec<f32> = (from..=p.last).map(|k| time(k) as f32).collect();
         let rising = times.windows(2).all(|t| t[0] < t[1]) && times.iter().all(|t| t.is_finite());
-        Ok(Some(times).filter(|_| rising))
+        Ok(rising.then_some(times))
     }
 
     fn given(
@@ -452,6 +452,8 @@ fn damaged(r: &Reader) -> SceneError {
 fn find<'p, 'a>(of: &'p [Property<'a>], name: &str) -> Option<&'p Property<'a>> {
     of.iter().find(|p| p.name == name)
 }
+
+type Painted = (Option<usize>, Vec<usize>);
 
 #[derive(Default)]
 struct Made {
@@ -575,7 +577,7 @@ impl Made {
         let yfov = |k: u32| {
             let [focal, _, _, tall] = file.rows(core, k).at(0).unwrap_or_default();
             let half = tall * 5.0 / focal;
-            Some(2.0 * half.atan()).filter(|_| half.is_finite() && half > 0.0)
+            (half.is_finite() && half > 0.0).then(|| 2.0 * half.atan())
         };
         let Some(rest) = yfov(0) else {
             return Ok(());
@@ -791,7 +793,7 @@ impl Made {
         file: &Archive,
         object: &Object,
         count: usize,
-    ) -> Result<Vec<(Option<usize>, Vec<usize>)>, SceneError> {
+    ) -> Result<Vec<Painted>, SceneError> {
         r.take(count.saturating_mul(16))?;
         let mut owner = vec![0; count];
         let mut lists = vec![(None, Vec::new())];

@@ -245,7 +245,7 @@ fn vertices(
             Kind::U16 => 65535.0,
             _ => 1.0,
         };
-        Some((slot, whole)).filter(|_| property.count.is_none())
+        property.count.is_none().then_some((slot, whole))
     };
     let slots: Vec<_> = element.properties.iter().map(slot).collect();
     let has = |k: usize| slots.iter().flatten().any(|s| s.0 == k);
