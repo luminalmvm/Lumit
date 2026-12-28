@@ -403,7 +403,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     if (widget.clipSelected) return widget.boxes.where((b) => b.clipId != null).firstOrNull;
     final target = primarySelectedBox(widget.boxes, widget.uiState.selectedLayerIds);
     return target != null && (!viewerEditsClips(widget.uiState) ||
-        HardwareKeyboard.instance.isAltPressed ||
+        _altForMask ||
         viewerRowCanMask(widget.uiState, target.id))
         ? target : null;
   }
@@ -414,8 +414,26 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     final box = _target;
     return box == null ||
         ((widget.artwork?.scope.isShape ?? box.isShape) &&
-            !HardwareKeyboard.instance.isAltPressed);
+            !_altForMask);
   }
+
+  bool? _maskHeld;
+
+  bool get _altForMask =>
+      _maskHeld ?? HardwareKeyboard.instance.isAltPressed;
+
+  bool get _altMakesMask {
+    if (!HardwareKeyboard.instance.isAltPressed) return false;
+    _maskHeld = false;
+    final plain = (_target?.id, _drawsArt);
+    _maskHeld = true;
+    final held = (_target?.id, _drawsArt);
+    _maskHeld = null;
+    return plain != held;
+  }
+
+  bool get _even =>
+      _maskHeld == false && HardwareKeyboard.instance.isAltPressed;
 
   ShapePaint get _paint {
     final box = _target;
@@ -498,6 +516,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
                       from: _from,
                       to: _to,
                       square: HardwareKeyboard.instance.isShiftPressed,
+                      even: _even,
                       draft: _draft,
                       penPointer: _penPointer == null
                           ? null
@@ -537,7 +556,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       });
       return;
     }
+    final masks = _altMakesMask;
     setState(() {
+      _maskHeld = masks;
       _from = at;
       _to = details.localPosition;
     });
@@ -565,13 +586,15 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     }
     final from = _from;
     final to = _to;
-    setState(() {
-      _from = null;
-      _to = null;
-    });
-    if (from == null || to == null) return;
+    final even = _even;
     // A drag of a few pixels is a slip of the hand, not a shape.
-    if ((to - from).distance < 4) return;
+    if (from != null && to != null && (to - from).distance >= 4) {
+      _finishDrag(from, to, even);
+    }
+    if (mounted) _dropDrag();
+  }
+
+  void _finishDrag(Offset from, Offset to, bool even) {
 
     // The layer's coordinates when one is selected, the composition's when
     // not — the same path either way, and only what it will belong to differs:
@@ -579,18 +602,20 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     // composition.
     final space = _space;
     final square = HardwareKeyboard.instance.isShiftPressed;
+    final (start, end) =
+        shapeCorners(space.ofScreen(from), space.ofScreen(to), even: even);
     final path = shapePath(
       tool: widget.tool,
-      from: space.ofScreen(from),
-      to: space.ofScreen(to),
+      from: start,
+      to: end,
       square: square,
     );
     // The numbers the same shape is made from, so a shape layer's art keeps
     // its size and corners as rows that key.
     final primitive = shapePrimitive(
       tool: widget.tool,
-      from: space.ofScreen(from),
-      to: space.ofScreen(to),
+      from: start,
+      to: end,
       square: square,
     );
     final box = _target;
@@ -607,6 +632,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   }
 
   void _dropDrag() => setState(() {
+        _maskHeld = null;
         _from = null;
         _to = null;
         _handleFrom = null;
@@ -1004,6 +1030,7 @@ class ShapePreviewPainter extends CustomPainter {
   final Offset? from;
   final Offset? to;
   final bool square;
+  final bool even;
   final PathDraft draft;
   final Offset? penPointer;
   final Offset? handleFrom;
@@ -1021,6 +1048,7 @@ class ShapePreviewPainter extends CustomPainter {
     required this.from,
     required this.to,
     required this.square,
+    this.even = false,
     required this.draft,
     required this.penPointer,
     required this.handleFrom,
@@ -1039,10 +1067,12 @@ class ShapePreviewPainter extends CustomPainter {
     // The dragged shape, drawn as the real path rather than as its bounding
     // box: an ellipse being dragged should look like an ellipse.
     if (from != null && to != null) {
+      final (start, end) =
+          shapeCorners(space.ofScreen(from!), space.ofScreen(to!), even: even);
       final path = shapePath(
         tool: tool,
-        from: space.ofScreen(from!),
-        to: space.ofScreen(to!),
+        from: start,
+        to: end,
         square: square,
       );
       if (path.isNotEmpty) {

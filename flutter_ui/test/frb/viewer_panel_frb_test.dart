@@ -2010,6 +2010,33 @@ void main() {
       expect(xs.reduce((a, b) => a > b ? a : b), lessThan(1920));
     });
 
+    testWidgets('Alt held through a drag grows an even shape from its middle',
+        (tester) async {
+      final p = withLayer();
+      p.uiState.tools.select(ToolMode.shapeEllipse);
+      await mount(tester, p);
+      final fitted = fittedRect(tester, p.comp);
+      final gesture = await tester.startGesture(fitted.center);
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await gesture.moveBy(const Offset(30, 10));
+      await gesture.moveBy(const Offset(30, 10));
+      await tester.pump();
+      await gesture.up();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+
+      final points = p.layer.getMasks().single.vertices;
+      double span(double Function(BridgeVertex) of) =>
+          points.map(of).reduce(math.max) - points.map(of).reduce(math.min);
+      double middle(double Function(BridgeVertex) of) =>
+          (points.map(of).reduce(math.max) + points.map(of).reduce(math.min)) /
+          2;
+      expect(span((v) => v.x), closeTo(span((v) => v.y), 0.5));
+      expect(middle((v) => v.x), closeTo(960, 1));
+      expect(middle((v) => v.y), closeTo(540, 1));
+    });
+
     testWidgets('the Pen closes on a press that slips, drops a point let go '
         'late, and draws nothing for a locked layer', (tester) async {
       final p = withLayer();
