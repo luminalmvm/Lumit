@@ -18,6 +18,67 @@ fn timed(original: &Word, start: Rational, end: Rational) -> Word {
 }
 
 #[frb(ignore)]
+fn unspaced(text: &str) -> bool {
+    !spaced(text, "a") || !spaced("a", text)
+}
+
+#[frb(ignore)]
+fn cut_like(old: &[Word], texts: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut at = 0;
+    for (i, text) in texts.iter().enumerate() {
+        if !unspaced(text) {
+            at += usize::from(old.get(at).is_some_and(|w| w.text == *text));
+            out.push(text.clone());
+            continue;
+        }
+        let mut rest = text.as_str();
+        while let Some(word) = old.get(at).filter(|w| !w.text.is_empty()) {
+            let Some(after) = rest.strip_prefix(word.text.as_str()) else {
+                break;
+            };
+            out.push(word.text.clone());
+            (rest, at) = (after, at + 1);
+        }
+        let mut tail: Vec<String> = Vec::new();
+        if i + 1 == texts.len() {
+            for word in old.iter().skip(at).rev().filter(|w| !w.text.is_empty()) {
+                let Some(before) = rest.strip_suffix(word.text.as_str()) else {
+                    break;
+                };
+                tail.push(word.text.clone());
+                rest = before;
+            }
+        }
+        if !rest.is_empty() {
+            out.push(rest.to_owned());
+        }
+        out.extend(tail.into_iter().rev());
+    }
+    out
+}
+
+#[frb(ignore)]
+fn kept_ends(old: &[Word], texts: &[String]) -> (usize, usize) {
+    let most = old.len().min(texts.len());
+    let same = |(word, text): &(&Word, &String)| word.text == **text;
+    let head = old.iter().zip(texts).take_while(same).count();
+    let tail = (old.iter().rev().zip(texts.iter().rev()))
+        .take(most - head)
+        .take_while(same)
+        .count();
+    if head + tail < old.len() {
+        (head, tail)
+    } else if old.len() == texts.len() {
+        (0, 0)
+    } else if head > 0 {
+        (head - 1, tail)
+    } else {
+        (0, tail.saturating_sub(1))
+    }
+}
+
+#[frb(ignore)]
 fn corrected(
     transcript: &Transcript,
     edit: &BridgeWordsEdit,
@@ -95,6 +156,25 @@ fn corrected(
             return Err(BridgeError::InvalidTime);
         }
         return Ok(vec![timed(&old[0], a, b)]);
+    }
+    let texts = &cut_like(old, texts)[..];
+    let (head, tail) = kept_ends(old, texts);
+    if head + tail > 0 {
+        let changed = head..old.len() - tail;
+        let edit = BridgeWordsEdit {
+            at: edit.at + head as u32,
+            remove: changed.len() as u32,
+            texts: texts[head..texts.len() - tail].to_vec(),
+            expected: None,
+            ..edit.clone()
+        };
+        let words = corrected(transcript, &edit, aligner)?;
+        let mut after = old[changed.end..].to_vec();
+        if let Some(next) = after.first_mut().filter(|_| words.is_empty()) {
+            next.paragraph |= old[changed].iter().any(|w| w.paragraph);
+        }
+        let before = old[..head].iter().cloned();
+        return Ok(before.chain(words).chain(after).collect());
     }
     let aligner = aligner.ok_or(BridgeError::InvalidParam)?;
     let folded = |s: &str| {
@@ -228,13 +308,23 @@ pub(super) fn correct(
             worker.advance();
         }
         let mut first = at;
-        let mut last = at + remove;
+        let mut end = at + remove;
         let mut words = words;
+        if words.is_empty() && transcript.words[at..end].iter().any(|w| w.paragraph) {
+            if let Some(next) = transcript.words.get(end) {
+                words.push(Word {
+                    paragraph: true,
+                    ..next.clone()
+                });
+                end += 1;
+            }
+        }
+        let mut last = end;
         if let (Some(a), Some(z)) = (words.first(), words.last()) {
             first = transcript.words[..at].partition_point(|w| w.start <= a.start);
             last += transcript.words[last..].partition_point(|w| w.start < z.start);
             words.extend_from_slice(&transcript.words[first..at]);
-            words.extend_from_slice(&transcript.words[at + remove..last]);
+            words.extend_from_slice(&transcript.words[end..last]);
             words.sort_by_key(|w| w.start);
         }
         changed.push((item, first, last - first, words.clone()));
