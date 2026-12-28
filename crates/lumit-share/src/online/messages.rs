@@ -406,7 +406,7 @@ impl Inner {
         let Entry {
             last,
             peer,
-            ops,
+            mut ops,
             by,
             notes,
         } = entered;
@@ -418,12 +418,12 @@ impl Inner {
             line.behind = line.behind.max(last);
         }
         let root = self.seat.root.as_deref();
-        for (nth, mut op) in ops.into_iter().enumerate() {
-            place(&mut op, &self.store.snapshot(), root);
-            let id = head.saturating_add(1 + nth as u64);
-            let tag = RemoteTag { peer, id };
-            self.store.commit_remote(&op, None, tag).ok()?;
+        let have = self.store.snapshot();
+        for op in &mut ops {
+            place(op, &have, root);
         }
+        let id = head.saturating_add(1);
+        self.store.commit_heard(&ops, RemoteTag { peer, id }).ok()?;
         // Into the list before the head moves on, so that whoever finds the
         // head there finds the list there too.
         {

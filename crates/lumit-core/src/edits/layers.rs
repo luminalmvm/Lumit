@@ -333,3 +333,7 @@ pub fn copy_audio(source: &Layer, name: String) -> Layer {
     crate::edits::identity::renew_layer(&mut sound);
     sound
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

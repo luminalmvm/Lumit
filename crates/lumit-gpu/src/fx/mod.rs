@@ -157,7 +157,10 @@ mod vignette_tests;
 use crate::OnFirstUse;
 type EffectPipeline = std::sync::Arc<OnFirstUse<wgpu::ComputePipeline>>;
 
-#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+#[cfg(any(
+    target_os = "macos",
+    all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+))]
 mod prepare;
 
 pub struct FxEngine {
@@ -166,7 +169,10 @@ pub struct FxEngine {
     /// rather than the shared fx five, exactly as the LUT's is — the two extra
     /// pictures and the user's own uniform have nowhere to go on that one.
     custom_shader: custom_shader::CustomShaderPipelines,
-    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    #[cfg(any(
+        target_os = "macos",
+        all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+    ))]
     builtins: Vec<EffectPipeline>,
     blur: EffectPipeline,
     sampled: sampled::LazySampled,
@@ -658,6 +664,7 @@ impl FxEngine {
         params: &[u8],
     ) {
         let groups = [w.div_ceil(8), h.div_ceil(8)];
+        ctx.fills(dst, w, h, &[src, orig]);
         self.dispatch_groups(ctx, pipeline, src, orig, matte, dst, groups, params);
     }
 

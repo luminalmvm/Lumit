@@ -163,23 +163,18 @@ impl DocumentStore {
         let Some(shared) = journal.shared.as_mut() else {
             return Ok(());
         };
+        match &shared.link {
+            Link::Adrift { .. } => return Ok(()),
+            Link::Guest { .. } => {
+                drop(journal);
+                return self.commit_heard(std::slice::from_ref(op), tag);
+            }
+            Link::Host => {}
+        }
         let snapshot = self.snapshot();
         let mut doc = Document::clone(&snapshot);
-        let (applied, replaced, keys) = match &mut shared.link {
-            Link::Adrift { .. } => return Ok(()),
-            Link::Host => {
-                let (applied, replaced) = land(&mut doc, op, was)?;
-                (applied, replaced, footprint(&snapshot, &doc))
-            }
-            Link::Guest { pending } => {
-                unwind(pending, &mut doc)?;
-                let theirs = (!pending.is_empty()).then(|| doc.clone());
-                let replaced = apply(&mut doc, op)?;
-                let keys = footprint(theirs.as_ref().unwrap_or(&snapshot), &doc);
-                relay(pending, &mut doc, &snapshot);
-                (op.clone(), replaced, keys)
-            }
-        };
+        let (applied, replaced) = land(&mut doc, op, was)?;
+        let keys = footprint(&snapshot, &doc);
         let revision = self.revision() + 1;
         shared
             .touched
@@ -194,6 +189,47 @@ impl DocumentStore {
         self.bump_revision();
         drop(journal);
         self.notify(applied, false);
+        Ok(())
+    }
+
+    pub fn commit_heard(&self, ops: &[Op], first: RemoteTag) -> Result<(), OpError> {
+        let mut journal = self.journal.lock();
+        let Some(shared) = journal.shared.as_mut() else {
+            return Ok(());
+        };
+        let Link::Guest { pending } = &mut shared.link else {
+            return Ok(());
+        };
+        if ops.is_empty() {
+            return Ok(());
+        }
+        let snapshot = self.snapshot();
+        let mut doc = Document::clone(&snapshot);
+        unwind(pending, &mut doc)?;
+        let theirs = (!pending.is_empty()).then(|| doc.clone());
+        let replaced = ops.iter().map(|op| apply(&mut doc, op));
+        let replaced = replaced.collect::<Result<Vec<_>, _>>()?;
+        let keys = footprint(theirs.as_ref().unwrap_or(&snapshot), &doc);
+        relay(pending, &mut doc, &snapshot);
+        let revision = self.revision() + 1;
+        shared
+            .touched
+            .extend(keys.into_iter().map(|k| (k, revision)));
+        for (nth, (op, was)) in ops.iter().zip(&replaced).enumerate() {
+            let id = first.id.saturating_add(nth as u64);
+            (shared.tap)(Moved::Remote {
+                tag: RemoteTag { id, ..first },
+                op,
+                was,
+                as_sent: true,
+            });
+        }
+        self.current.store(Arc::new(doc));
+        self.bump_revision();
+        drop(journal);
+        for op in ops {
+            self.notify(op.clone(), false);
+        }
         Ok(())
     }
 
