@@ -182,6 +182,7 @@ Widget _addEffectGlyph(Color ink, void Function(BuildContext) add, String key,
     {void Function(BuildContext, Offset)? onMenu}) => LumitTooltip(
       message: l10n.addEffect,
       child: HoverMark(
+        snaps: true,
         builder: (buttonContext, lit) => GestureDetector(
           key: ValueKey<String>(key),
           behavior: HitTestBehavior.opaque,
