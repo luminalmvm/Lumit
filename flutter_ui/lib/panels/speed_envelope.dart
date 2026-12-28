@@ -835,8 +835,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         );
         if (stretched.isNotEmpty) _write(clip, stretched);
       case 'reset':
-        _write(clip, envelopeToKeys(keys, [for (final _ in keys) 100.0],
-            curves: [for (var i = 1; i < keys.length; i++) SpeedCurve.linear]));
+        _write(clip, resetEnvelope(keys));
       case final SpeedCurve curve:
         _write(clip, setEnvelopeCurve(keys, span, curve));
     }

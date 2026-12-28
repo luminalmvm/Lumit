@@ -522,6 +522,51 @@ void main() {
       expect(layer.getClips().single.retime, after.retime);
     });
 
+    testWidgets('Reset speed plays a reversed clip forwards over the same footage',
+        (tester) async {
+      final p = withComp();
+      final layer = await sequencedLayer(p);
+      await mount(tester, p);
+      await tester.pump();
+      final name = find.descendant(
+        of: find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}')),
+        matching: find.text(layer.getName()),
+      );
+      await tester.tap(name);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+      final before = layer.getClips().single;
+      final frames = (before.endFrame - before.startFrame).toInt();
+      p.uiState.writeClipCurves([BridgeClipCurve(
+          clip: before.id,
+          value: BridgeScalar.keyframed([
+            for (final frame in [0, frames])
+              BridgeKeyframe(
+                  time: p.comp.timeOfFrame(frame: frame),
+                  value: (frames - frame) / p.comp.fps(),
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear())
+          ]))]);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+
+      final clip = find.byKey(ValueKey<String>('seq-clip-${before.id}'));
+      await toggleEnvelope(tester, clip);
+      final strip = tester.getRect(find.byKey(const ValueKey('seq-envelope')));
+      await tester.tapAt(
+          Offset(tester.getRect(clip).center.dx, strip.top + strip.height * 0.3),
+          buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('seq-envelope-reset-clip')));
+      await tester.pumpAndSettle();
+
+      final keys =
+          (layer.getClips().single.retime as BridgeScalar_Keyframed).field0;
+      expect(keys.first.value, closeTo(0, 1e-9));
+      expect(keys.last.value, closeTo(frames / p.comp.fps(), 1e-6));
+    });
+
     testWidgets('Escape leaves a speed line as it was', (tester) async {
       final p = withComp();
       final layer = await sequencedLayer(p);
