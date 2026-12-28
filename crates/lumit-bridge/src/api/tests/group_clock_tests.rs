@@ -416,3 +416,47 @@ fn learn_and_a_window_track_read_a_slowed_groups_own_time() {
         "a window track draws the frame it is on"
     );
 }
+
+#[test]
+fn what_is_dropped_into_a_slowed_group_starts_where_it_was_dropped() {
+    use crate::api::place::BridgeLayerPlacement;
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let inner = project.new_composition("Inner".into(), None).expect("comp");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let below = comp.add_solid_layer(None).expect("solid");
+    let above = comp.add_solid_layer(None).expect("solid");
+    let ids = vec![above.layer_id, below.layer_id];
+    let group = comp.group_layers(ids, "Slow".into()).expect("grouped");
+    above
+        .commit(Op::SetGroupRetime {
+            comp: comp.id,
+            group,
+            retime: Some(keyed(SideInterp::Linear, [(0, 0.0), (10, 5.0)])),
+        })
+        .expect("slowed");
+    let rate = comp.composition().expect("comp").frame_rate;
+    let frame = rate.frame_at(lumit_core::time::CompTime(second_at(4)));
+    for (row, start) in [(1, 2.0), (0, 4.0)] {
+        let placed = comp
+            .place_items(
+                vec![ItemReference::Composition(inner.clone())],
+                BridgeLayerPlacement {
+                    row: Some(row),
+                    start_frame: Some(frame),
+                    position: None,
+                    arrival: None,
+                    light_names: None,
+                    end_to_end: false,
+                    audio_only: false,
+                    source_drags: None,
+                },
+            )
+            .expect("placed");
+        let layer = placed[0].item().expect("layer");
+        assert!(
+            (layer.start_offset.0.to_f64() - start).abs() < 1e-6,
+            "{row}"
+        );
+        project.undo().expect("undone");
+    }
+}

@@ -705,7 +705,13 @@ fn comp_walk(
             .magnified(with.magnified)
     });
     let seen_through = seen.camera;
+    let shadow_sides = if spliced {
+        with.shadow_sides
+    } else {
+        lumit_core::shadow_size::sides(doc, comp, moment.beside(filed_t))
+    };
     let inner = Walk {
+        shadow_sides,
         video: None,
         values: &[],
         quiet: &[],
@@ -3964,7 +3970,10 @@ fn comp_walk(
             .map(lift)
             .collect(),
             lights: shading::shading_lights(comp, layer, t_comp, &context),
-            material: shading::shading_material(comp, layer, t_comp, &context),
+            material: lumit_gpu::fx::lighting::LightingMaterial {
+                shadow_sides,
+                ..shading::shading_material(comp, layer, t_comp, &context)
+            },
             temporal_below: None,
             accumulation_below,
             flow_below,

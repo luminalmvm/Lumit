@@ -71,11 +71,15 @@ pub(super) fn attach(
     ctx: &mut AVCodecContext,
     kind: HwKind<'_>,
 ) -> Result<Option<Arc<Shared>>, MediaError> {
-    let native = (matches!(kind, HwKind::Readback(None))
-        && par.codec_id == ffi::AV_CODEC_ID_AV1
-        && cfg!(not(target_os = "macos")))
-    .then(|| AVCodec::find_decoder_by_name(c"av1"))
-    .flatten();
+    let own = match kind {
+        HwKind::Readback(None) => true,
+        #[cfg(windows)]
+        HwKind::Private => true,
+        _ => false,
+    };
+    let native = (own && par.codec_id == ffi::AV_CODEC_ID_AV1 && cfg!(not(target_os = "macos")))
+        .then(|| AVCodec::find_decoder_by_name(c"av1"))
+        .flatten();
     let fits = |device| suits(native.as_deref().unwrap_or(codec), par, device);
     let device = match kind {
         HwKind::Readback(None) => {
@@ -84,7 +88,7 @@ pub(super) fn attach(
         }
         #[cfg(windows)]
         HwKind::Private => {
-            return Ok(d3d11_device().and_then(|device| share(None, par, ctx, device)));
+            return Ok(d3d11_device().and_then(|device| share(native.as_deref(), par, ctx, device)));
         }
         HwKind::Readback(Some(_)) if !fits(ffi::AV_HWDEVICE_TYPE_VULKAN) => {
             return Err(MediaError::Ffmpeg(

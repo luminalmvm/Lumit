@@ -12,7 +12,7 @@ import '../src/rust/api/layer.dart';
 import '../src/rust/api/captions.dart';
 import '../state/ui_state.dart';
 import '../theme/theme.dart';
-import '../widgets/controls.dart' show ThemeScope, showLumitModal;
+import '../widgets/controls.dart' show ThemeScope, dragDevices, showLumitModal;
 import 'timeline_source_wave.dart';
 import 'waveform_frb.dart';
 
@@ -167,6 +167,7 @@ class _WordTimingState extends State<_WordTiming>
     return MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
       child: GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         onHorizontalDragDown: (d) =>
             _left = d.localPosition.dx < (left + right) / 2,

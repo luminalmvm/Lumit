@@ -266,7 +266,7 @@ pub struct TvSignal {
     pub warp_distance: f32,
     #[slider(label = "Phase", min = -100.0, max = 100.0, default = 0.0, unit = Raw)]
     pub warp_phase: f32,
-    #[slider(label = "Speed", min = -10.0, max = 10.0, default = 0.0, hard_min = -1000.0, hard_max = 1000.0, unit = Raw)]
+    #[slider(label = "Frequency", min = -10.0, max = 10.0, default = 0.0, hard_min = -1000.0, hard_max = 1000.0, unit = Raw)]
     pub warp_speed: f32,
     #[seed(label = "Seed")]
     pub warp_seed: u32,

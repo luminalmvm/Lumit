@@ -209,12 +209,22 @@ void main() {
           find.byKey(const ValueKey<String>('tl-anim-0-target')), findsNothing,
           reason: 'a Range selector has no target');
 
+      await tester.tap(find.descendant(of: find.byKey(ValueKey<String>('tl-group-$id/animators')), matching: find.byType(Text)).first);
+      await tester.pumpAndSettle();
+      p.uiState.playheadFrame.value = 20;
+      await tester.pump();
       await tester.tap(add);
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey<String>('text-animate-preset-typeOn')),
-          findsOneWidget);
+      final typeOn =
+          find.byKey(const ValueKey<String>('text-animate-preset-typeOn'));
+      expect(typeOn, findsOneWidget);
+      await tester.tap(typeOn);
+      await tester.pumpAndSettle();
+      final typed = text.getText()!.animators.last.selector.start;
+      expect((typed as BridgeScalar_Keyframed).field0.first.time,
+          p.comp.timeOfFrame(frame: 20));
     });
 
     testWidgets('An animator heading has its eye, solo, grip and More',

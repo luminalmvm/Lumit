@@ -524,7 +524,8 @@ pub fn wears_camera_track(layer: &Layer) -> bool {
 #[must_use]
 pub fn tracked_source_id(layer: &Layer) -> Option<Uuid> {
     if !wears_camera_track(layer) {
-        return None;
+        let mut clips = crate::planes::sources::on_clips(layer);
+        return tracked_source_id(&clips.find(wears_camera_track)?);
     }
     match layer.kind {
         LayerKind::Footage { item } => Some(item),

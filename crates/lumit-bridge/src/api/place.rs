@@ -97,11 +97,11 @@ impl CompositionReference {
         drop(p);
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let index = insert_row(row, comp.layers.len());
-        let origin = comp
+        let dropped = comp
             .frame_rate
             .time_of_frame(start_frame.unwrap_or(0).max(0))
-            .map_err(|_| BridgeError::InvalidTime)?
-            .0;
+            .map_err(|_| BridgeError::InvalidTime)?;
+        let origin = lumit_core::group::retime::arrival_time(comp, index, dropped).0;
         let mut start = origin;
         let five = Rational::new(STILL_SECONDS, 1).map_err(|_| BridgeError::InvalidTime)?;
         let still = comp

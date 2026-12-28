@@ -206,10 +206,10 @@ mod tests {
         for alpha in [1.0, 0.5] {
             let colour = LinearColour([0.3, 0.02, 0.9, alpha]);
             let mut item = ShapeItem::filled("Rectangle", path.clone(), colour);
-            item.gradient_end_x = Property::fixed(170.0);
             item.gradient_end_y = Property::fixed(9.0);
-            for gradient in 0..=3 {
+            for (gradient, across) in [(0, 170.0), (1, 170.0), (1, 0.0), (2, 170.0), (3, 170.0)] {
                 item.gradient = gradient;
+                item.gradient_end_x = Property::fixed(across);
                 a_row_and_its_pixels_agree::<super::Eight, 4>(&item);
                 a_row_and_its_pixels_agree::<super::Sixteen, 8>(&item);
             }

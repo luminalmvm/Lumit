@@ -13,11 +13,7 @@ pub struct Selection<'a> {
 }
 
 impl<'a> Selection<'a> {
-    pub fn resolve(
-        composition: &'a Composition,
-        ids: &[Uuid],
-        allow_locked: bool,
-    ) -> Result<Self, OpError> {
+    pub fn resolve(composition: &'a Composition, ids: &[Uuid]) -> Result<Self, OpError> {
         let asked: BTreeSet<_> = ids.iter().copied().collect();
         let rows: Vec<_> = composition
             .layers
@@ -27,9 +23,6 @@ impl<'a> Selection<'a> {
             .collect();
         if rows.len() != asked.len() || asked.len() != ids.len() {
             return Err(OpError::UnknownLayer);
-        }
-        if !allow_locked && rows.iter().any(|(_, l)| l.switches.locked) {
-            return Err(OpError::LayerLocked);
         }
         Ok(Self { composition, rows })
     }

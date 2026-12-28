@@ -45,11 +45,9 @@ pub(super) fn drive(host: &dyn Host, a: DriveArgs) -> Result<Value, ScriptError>
     let target_effect = &layer.effects[find_effect(layer, &a.effect)?];
     let row = fx::builtins::def(&target_effect.effect.match_name)
         .and_then(|def| {
-            def.schema()
-                .params
-                .iter()
-                .chain(def.derived(target_effect))
-                .find(|p| p.id == a.param || p.label.eq_ignore_ascii_case(&a.param))
+            let rows = || (def.schema().params.iter()).chain(def.derived(target_effect));
+            let label = fx::names::label_now(rows().map(|p| p.label), &a.param);
+            rows().find(|p| p.id == a.param || p.label.eq_ignore_ascii_case(label))
         })
         .ok_or_else(|| bad(format!("The effect has no control {}.", a.param)))?;
     let port = row.id.to_owned();
