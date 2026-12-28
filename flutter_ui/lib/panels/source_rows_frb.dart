@@ -81,7 +81,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   void _seek(int frame) {
     final artwork = widget.artwork;
     if (artwork == null) {
-      context.read<LumitUiState>().playheadFrame.value = frame;
+      context.read<LumitUiState>().scrubTo(frame);
     } else {
       artwork.seek(frame);
     }

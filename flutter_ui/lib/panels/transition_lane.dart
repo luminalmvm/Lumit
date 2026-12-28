@@ -229,7 +229,7 @@ class _Lane extends State<TransitionLane> {
                 close(null);
                 action();
               },
-              child: MenuLabel(name, ticked: false));
+              child: MenuLabel(name));
           return [
             row(l10n.effectControls, () => select(s)),
             row(l10n.presetBrowserTransition,

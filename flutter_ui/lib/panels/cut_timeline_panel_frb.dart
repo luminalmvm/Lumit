@@ -3490,13 +3490,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         if (ui != null && comp != null && _micTarget(track))
           _row(close, 'ctl-head-record', _microphone.recording && _microphone.layer == layer
               ? l10n.cutMicStop : l10n.cutMicRecord,
-              () => _toggleMicrophone(ui, comp, track), ticked: false,
+              () => _toggleMicrophone(ui, comp, track),
               enabled: !_microphone.busy && (_microphone.recording
                   ? _microphone.layer == layer : !s.locked)),
         if (own) ...[
           _row(close, 'ctl-head-rename', l10n.rename,
               () => _startRename(track),
-              action: 'layer.rename', ticked: false),
+              action: 'layer.rename'),
           if (ui != null && comp != null)
             ..._syncAngleRows(close, ui, comp, track),
           const MenuDivider(),
@@ -3871,7 +3871,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           MenuRow(
             key: const ValueKey('ctl-fade-custom'),
             onPressed: () => close('custom'),
-            child: MenuLabel(l10n.clipFadeCustom, ticked: false),
+            child: MenuLabel(l10n.clipFadeCustom),
           ),
         const MenuDivider(),
         if (kinds && incoming?.transition != null)

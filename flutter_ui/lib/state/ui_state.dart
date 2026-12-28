@@ -5238,7 +5238,7 @@ class LumitUiState extends ChangeNotifier {
     final layer = clipGraph.value == null ? null : _nodeLayer;
     final own = _nodeTime(frame, toParent: true);
     final at = layer == null ? own : compFrameOf(layer, own, near: playheadFrame.value);
-    playheadFrame.value = at.clamp(0, end > 0 ? end - 1 : 0);
+    scrubTo(at.clamp(0, end > 0 ? end - 1 : 0));
   }
 
   DockSplit? _addedGraphTo;

@@ -151,12 +151,11 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
     final id = ui.selectedLayerIds.singleOrNull;
     if (id == null || !isCaptionLayer(ui.model.byId(id))) return null;
     final captions = ui.captionTracks.track(id.toString());
-    final at = captions?.at(ui.playheadFrame.value.toDouble());
-    final active = at == null ? null : captions?.cues[at].clip;
     final row = ui.selectedLayer.value;
-    return active == null || row == null || row.internallayerId != id
-        ? null
-        : (layer: row, clip: active);
+    if (row == null || row.internallayerId != id) return null;
+    final at = captions?.at(ui.frameOn(row).toDouble());
+    final active = at == null ? null : captions?.cues[at].clip;
+    return active == null ? null : (layer: row, clip: active);
   }
 
   List<Listenable> _signals(LumitUiState ui) =>
