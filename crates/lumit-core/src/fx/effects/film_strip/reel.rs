@@ -7,6 +7,7 @@ pub const MOST_FRAMES: u32 = 32;
 
 const LONGEST_BLUR: f64 = 4.0;
 const EDGE: f32 = 0.05;
+const FADE: f32 = 0.2;
 const ENDLESS: f64 = 1.0e6;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -107,8 +108,9 @@ impl Reel {
         let base = at.floor();
         let [at, open, close] = [at, open, close].map(|v| (v - base) as f32);
         let [top, bottom] = Bend::of(strip.curl).ends().map(|s| s * strip.view + 0.5);
-        let low = (top + at.min(open).min(close) - EDGE).floor();
-        let high = (bottom + at.max(open).max(close) + EDGE).floor();
+        let edge = EDGE + (close - open).abs() * FADE;
+        let low = (top + at.min(open).min(close) - edge).floor();
+        let high = (bottom + at.max(open).max(close) + edge).floor();
         Self {
             base: base as i32,
             at,

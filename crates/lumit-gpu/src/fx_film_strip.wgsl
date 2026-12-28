@@ -28,6 +28,7 @@ struct Strip {
 const SLOPE: f32 = 0.43958333;
 const STILL_TAPS: f32 = 2.0;
 const MOST_TAPS: f32 = 32.0;
+const FADE: f32 = 0.4;
 
 fn sane(c: vec3<f32>) -> vec3<f32> {
     return min(select(vec3<f32>(0.0), c, c > vec3<f32>(0.0)), vec3<f32>(4096.0));
@@ -190,7 +191,8 @@ fn frame(m: Spot, px: f32, rebate: vec3<f32>, bare: vec3<f32>) -> vec3<f32> {
     return mix(bare, p, ink);
 }
 
-fn wave(m: Spot, px: f32) -> f32 {
+fn wave(m: Spot, fine: f32) -> f32 {
+    let px = max(fine, abs(s.close - s.open) * 0.8);
     let cycles = max(round(11.0 * s.film.y / 6.2831853), 1.0);
     let turn = (m.u * cycles + 0.6366198 * line(m, 2.0, 0, 12u, px)) * 6.2831853;
     let beat = mix(0.6366198, abs(sin(turn)), kept(2.0 * cycles / s.film.y, px));
@@ -289,7 +291,8 @@ fn dusty(m: Spot, px: f32, size: f32, wear: f32, under: vec3<f32>) -> vec3<f32> 
         let rough = 0.7 + 0.6 * grain(m, vec2<f32>(14.0 * size), 60u, px);
         let long = 1.0 + 2.0 * hash(i, a.at, id + 6u);
         let d = length(q * vec2<f32>(1.0, long)) - seen * rough;
-        let cover = (1.0 - smoothstep(-px * 0.6, px * 0.6, d)) * (true_size / seen) * (true_size / seen);
+        let soft = max(px * 0.6, min(abs(s.close - s.open) * 0.2, seen));
+        let cover = (1.0 - smoothstep(-soft, soft, d)) * (true_size / seen) * (true_size / seen);
         let bright = vec3<f32>(0.9, 0.88, 0.8) * (0.3 + 0.6 * s.look.z);
         let ink = select(bright, vec3<f32>(0.02), hash(i, a.at, id + 7u) > 0.35);
         c = mix(c, ink, cover * 0.85);
@@ -358,16 +361,20 @@ fn film_strip(@builtin(global_invocation_id) id: vec3<u32>) {
     var out = vec4<f32>(0.0);
     if (x > -px && x < s.film.x + px) {
         let deep = max((next.x - near.x) * 255.0 / long, px);
-        let moved = abs(s.close - s.open);
-        let wanted = ceil((moved + deep) / px * 0.75);
+        let moved = abs(s.close - s.open) * (1.0 + FADE);
+        let wanted = ceil((moved + deep) / px);
         let taps = clamp(wanted, STILL_TAPS, MOST_TAPS);
         let shake = select(0.5, jitter(p), wanted > MOST_TAPS);
+        let ramp = FADE / (1.0 + FADE);
+        var sum = 0.0;
         for (var k = 0.0; k < taps; k += 1.0) {
             let at = (k + shake) / taps;
-            let y = b.x + s.run + mix(s.open, s.close, at) + (at - 0.5) * deep;
-            out += film(x, y, px);
+            let share = smoothstep(0.0, ramp, 0.5 - abs(at - 0.5));
+            let y = b.x + s.run + (s.open + s.close) * 0.5 + (at - 0.5) * (moved + deep);
+            out += film(x, y, px) * share;
+            sum += share;
         }
-        out /= taps;
+        out /= sum;
         if (out.a > 0.0) {
             let y = b.x + s.run;
             let turns = floor(y / s.film.y);
