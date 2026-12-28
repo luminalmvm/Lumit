@@ -262,7 +262,7 @@ pub(super) fn current(comp: Uuid) -> Option<Arc<Document>> {
         .find(|doc| doc.comp(comp).is_some())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "media"))]
 pub(crate) fn pass_for_test() {
     pass(&mut Stamps::new(), true);
 }
