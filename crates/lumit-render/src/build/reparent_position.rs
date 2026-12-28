@@ -25,7 +25,7 @@ pub(super) fn carried_position(
             .collect();
         let alone = from == [i];
         let unmoved = alone && (gain(i) - 1.0).abs() < 1e-6 && offset.abs() < 5e-4;
-        if unmoved || lanes[i].animation.has_expression() {
+        if unmoved {
             continue;
         }
         let moved = |t: f64| {
@@ -35,8 +35,13 @@ pub(super) fn carried_position(
         };
         let read: Vec<&Property> = from.iter().map(|&j| lanes[j]).collect();
         let (times, _) = key_times(&read);
-        let layered = matches!(lanes[i].animation, Animation::Layered(_));
-        let animation = if times.is_empty() && !(alone && layered) {
+        let is_layered = |p: &Property| matches!(p.animation, Animation::Layered(_));
+        let layered = is_layered(lanes[i]);
+        let animation = if lanes[i].animation.has_expression() {
+            (moved(lt) != at(i, lt))
+                .then(|| lanes[i].corrected(gain(i), moved(lt), lt, context))
+                .flatten()
+        } else if times.is_empty() && !(alone && layered) {
             let v = at(i, lt);
             (moved(lt) != v).then(|| lanes[i].seen_as(Animation::Static(moved(lt)), lt))
         } else if alone {
@@ -69,6 +74,10 @@ pub(super) fn carried_position(
                 }
                 _ => Some(lanes[i].seen_as(Animation::Keyframed(keys), lt)),
             }
+        };
+        let animation = match read.iter().any(|p| is_layered(p)) {
+            true => animation.map(|a| a.landed(moved(lt), lt)),
+            false => animation,
         };
         edits.extend(animation.map(|a| (props[i], a)));
     }

@@ -235,8 +235,26 @@ pub(super) fn reparented_eye(
     times.sort();
     times.dedup();
 
+    let now = carried(lt);
+    let laned = channels
+        .iter()
+        .any(|(_, p)| matches!(p.animation, Animation::Layered(_)));
+    for (prop, property) in &channels {
+        let (i, seen) = (
+            slot(*prop),
+            property.value_at_with_context(lt, context.clone()),
+        );
+        if property.animation.has_expression() && differs(seen, now[i]) {
+            let gain = match i {
+                0..=2 => carry.m[i][i],
+                6..=8 => carry.m[i - 6][i - 6],
+                _ => 1.0,
+            };
+            let animation = property.corrected(gain, now[i], lt, context);
+            edits.extend(animation.map(|a| (*prop, a)));
+        }
+    }
     if times.is_empty() {
-        let now = carried(lt);
         for (prop, property) in &channels {
             if let Some(v) = still(property) {
                 let to = now[slot(*prop)];
@@ -326,7 +344,12 @@ pub(super) fn reparented_eye(
             .iter()
             .all(|k| !differs(k.value, property.value_at(k.time.to_f64())));
         if !same {
-            edits.push((*prop, property.seen_as(Animation::Keyframed(new), lt)));
+            let animation = property.seen_as(Animation::Keyframed(new), lt);
+            let animation = match laned && !(3..6).contains(&i) {
+                true => animation.landed(now[i], lt),
+                false => animation,
+            };
+            edits.push((*prop, animation));
         }
     }
     edits
@@ -338,10 +361,10 @@ pub(super) fn reparented_eye(
 /// a scale, which goes by its own ratio.
 pub(super) fn made_up(
     property: &lumit_core::anim::Property,
-    from: f64,
-    to: f64,
+    (from, to): (f64, f64),
     turns: bool,
     gain: Option<f64>,
+    (lt, context): (f64, &Arc<ExpressionContext>),
 ) -> Option<lumit_core::anim::Animation> {
     use lumit_core::anim::Animation;
 
@@ -356,9 +379,13 @@ pub(super) fn made_up(
         return None;
     }
     let gain = gain.unwrap_or((from + delta) / from);
+    let to = from + delta;
     match &property.animation {
         Animation::Static(v) => Some(Animation::Static(v + delta)),
-        keyed => lumit_core::anim::remapped(keyed, gain, from + delta - gain * from),
+        laned if laned.has_expression() => property.corrected(gain, to, lt, context),
+        keyed => {
+            lumit_core::anim::remapped(keyed, gain, to - gain * from).map(|a| a.landed(to, lt))
+        }
     }
 }
 

@@ -168,6 +168,16 @@ impl OnLayer {
         Self(ON_LAYER.take(), ON_FRAME.get())
     }
 
+    pub fn reading(context: ExpressionContext, layer: &crate::model::Layer, t: f64) -> Self {
+        let own = ExpressionContext {
+            layer: Some(layer.id),
+            comp_time: t,
+            ..context
+        };
+        let lt = crate::time::layer_time(t, layer.start_offset.0);
+        Self::at(Arc::new(own), lt)
+    }
+
     pub fn of(layer: &crate::model::Layer, lt: f64) -> Option<Self> {
         let (context, _) = ON_LAYER.with_borrow(Clone::clone)?;
         let own = ExpressionContext {

@@ -1,4 +1,4 @@
-use super::{evaluate, Animation, Keyframe, Property, Rational, SideInterp};
+use super::{evaluate, remapped, Animation, Keyframe, Property, Rational, SideInterp};
 use crate::expression::ExpressionContext;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -70,6 +70,81 @@ impl Stack {
             }
         }
         current
+    }
+
+    fn cover(&self) -> Option<usize> {
+        self.lanes.iter().rposition(|lane| {
+            let whole = matches!(lane.weight.animation, Animation::Static(w) if w >= 100.0);
+            lane.enabled && lane.blend == Blend::Override && whole
+        })
+    }
+
+    fn shown(&self, cover: Option<usize>) -> &Animation {
+        cover.map_or(&self.base, |i| &self.lanes[i].value.animation)
+    }
+
+    fn showing(&self, cover: Option<usize>, curve: Animation) -> Animation {
+        let mut next = self.clone();
+        match cover {
+            Some(i) => next.lanes[i].value.animation = curve,
+            None => next.base = curve,
+        }
+        Animation::Layered(Box::new(next))
+    }
+
+    fn above(&self, cover: Option<usize>) -> Property {
+        let stack = Stack {
+            base: Animation::Static(0.0),
+            lanes: self.lanes[cover.map_or(0, |i| i + 1)..].to_vec(),
+        };
+        Property {
+            animation: Animation::Layered(Box::new(stack)),
+            extra: Default::default(),
+        }
+    }
+
+    pub(super) fn remapped(&self, gain: f64, offset: f64) -> Option<Animation> {
+        let mut next = self.clone();
+        let mut under = offset;
+        for lane in next.lanes.iter_mut().rev() {
+            match lane.blend {
+                Blend::Additive => lane.value.animation.scale_values(gain),
+                Blend::Override => {
+                    lane.value.animation = remapped(&lane.value.animation, gain, under)?;
+                }
+                Blend::Multiply if lane.enabled && under != 0.0 => {
+                    let still = [&lane.value, &lane.weight].map(|p| match p.animation {
+                        Animation::Static(v) => Some(v),
+                        _ => None,
+                    });
+                    let part = match still {
+                        [Some(v), Some(w)] => 1.0 + (v / 100.0 - 1.0) * w.clamp(0.0, 100.0) / 100.0,
+                        _ => 0.0,
+                    };
+                    if part.abs() > 1e-6 {
+                        under /= part;
+                        continue;
+                    }
+                    let seen = Property {
+                        animation: Animation::Layered(Box::new(self.clone())),
+                        extra: Default::default(),
+                    };
+                    if seen.animation.has_expression() {
+                        continue;
+                    }
+                    let (times, _) = key_times(&[&seen]);
+                    let moved = if times.is_empty() {
+                        Animation::Static(seen.value_at(0.0))
+                    } else {
+                        Animation::Keyframed(seen.keys_at(&times))
+                    };
+                    return Some(seen.seen_as(remapped(&moved, gain, offset)?, 0.0));
+                }
+                Blend::Multiply => {}
+            }
+        }
+        next.base = remapped(&next.base, gain, under)?;
+        Some(Animation::Layered(Box::new(next)))
     }
 
     pub(super) fn scale_values(&mut self, factor: f64) {
@@ -198,22 +273,52 @@ impl Property {
             })
     }
 
+    fn below_lanes(&self, seen: f64, read: &dyn Fn(&Property) -> f64) -> Option<f64> {
+        let offset = self.under_lanes(0.0, read);
+        let gain = self.under_lanes(1.0, read) - offset;
+        (gain.abs() > 1e-6).then(|| (seen - offset) / gain)
+    }
+
+    #[must_use]
+    pub fn corrected(
+        &self,
+        gain: f64,
+        to: f64,
+        lt: f64,
+        context: &Arc<ExpressionContext>,
+    ) -> Option<Animation> {
+        let Animation::Layered(stack) = &self.animation else {
+            return None;
+        };
+        let cover = stack.cover();
+        let read = |p: &Property| p.value_in(lt, context);
+        let to = stack.above(cover).below_lanes(to, &read)?;
+        let curve = stack.shown(cover);
+        let curve = remapped(curve, gain, to - gain * curve.sample(lt, &|_| 0.0))?;
+        Some(stack.showing(cover, curve))
+    }
+
     #[must_use]
     pub fn seen_as(&self, seen: Animation, lt: f64) -> Animation {
-        if !matches!(self.animation, Animation::Layered(_)) {
+        let Animation::Layered(stack) = &self.animation else {
+            return seen;
+        };
+        let cover = stack.cover();
+        if let Some(curve) = stack.above(cover).base_as(&seen, lt) {
+            return stack.showing(cover, curve);
+        }
+        let mut next = stack.clone();
+        next.lanes.retain(|lane| !lane.enabled);
+        if next.lanes.is_empty() {
             return seen;
         }
-        let over = |base: f64, t: f64| {
-            let animation = self.animation.with_base(Animation::Static(base));
-            let extra = Default::default();
-            Property { animation, extra }.value_at(t)
-        };
-        let under = |v: f64, t: f64| {
-            let offset = over(0.0, t);
-            let gain = over(1.0, t) - offset;
-            (gain.abs() > 1e-6).then(|| (v - offset) / gain)
-        };
-        let base = match &seen {
+        next.base = seen;
+        Animation::Layered(next)
+    }
+
+    fn base_as(&self, seen: &Animation, lt: f64) -> Option<Animation> {
+        let under = |v: f64, t: f64| self.below_lanes(v, &|p| p.value_at(t));
+        match seen {
             Animation::Static(v) => under(*v, lt).map(Animation::Static),
             Animation::Keyframed(keys) => {
                 let values: Option<Vec<f64>> = (keys.iter())
@@ -243,8 +348,7 @@ impl Property {
                 })
             }
             _ => None,
-        };
-        base.map_or(seen, |base| self.animation.with_base(base))
+        }
     }
 
     #[must_use]
@@ -318,6 +422,40 @@ impl Property {
 }
 
 impl Animation {
+    #[must_use]
+    pub fn landed(self, to: f64, lt: f64) -> Self {
+        let stack = match &self {
+            Self::Layered(stack) => (**stack).clone(),
+            plain => Stack {
+                base: plain.clone(),
+                lanes: Vec::new(),
+            },
+        };
+        let (cover, read) = (stack.cover(), |p: &Property| p.value_at(lt));
+        let above = stack.above(cover);
+        let mut curve = Property {
+            animation: stack.shown(cover).clone(),
+            extra: Default::default(),
+        };
+        let settled = self.has_expression()
+            || !curve.animation.is_keyed()
+            || (above.under_lanes(curve.value_at(lt), &read) - to).abs() < 1e-2;
+        let time = Rational::from_f64_on_grid(lt, Rational::FLICK_DEN);
+        let (false, Ok(time), Some(value)) = (settled, time, above.below_lanes(to, &read)) else {
+            return self;
+        };
+        curve.insert_key_preserving_shape(time);
+        if let Self::Keyframed(keys) = &mut curve.animation {
+            for key in keys.iter_mut().filter(|k| k.time == time) {
+                key.value = value;
+            }
+        }
+        match self {
+            Self::Layered(_) => stack.showing(cover, curve.animation),
+            _ => curve.animation,
+        }
+    }
+
     pub fn is_keyed(&self) -> bool {
         match self {
             Self::Keyframed(keys) => !keys.is_empty(),

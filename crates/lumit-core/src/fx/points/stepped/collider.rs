@@ -1,5 +1,5 @@
 use crate::camera::Place;
-use crate::expression::{space, ExpressionContext};
+use crate::expression::{space, ExpressionContext, OnLayer};
 use crate::mask::MaskPolyline;
 use crate::model::{Composition, Document, Layer, LayerKind};
 
@@ -32,6 +32,11 @@ impl Collider {
         let at = space::clock(comp, context.layer, t);
         let shown = at(target);
         let lt = crate::time::layer_time(shown, target.start_offset.0);
+        let own = ExpressionContext {
+            comp: Some(comp.id),
+            ..context.clone()
+        };
+        let _on = OnLayer::reading(own, target, shown);
         let mut lines: Vec<MaskPolyline> = target
             .masks
             .iter()

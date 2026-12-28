@@ -906,20 +906,7 @@ pub fn remapped(animation: &Animation, gain: f64, offset: f64) -> Option<Animati
         other => other,
     };
     match animation {
-        Animation::Layered(stack) => {
-            let mut next = stack.clone();
-            next.base = remapped(&next.base, gain, offset)?;
-            for lane in &mut next.lanes {
-                match lane.blend {
-                    lanes::Blend::Additive => lane.value.animation.scale_values(gain),
-                    lanes::Blend::Override => {
-                        lane.value.animation = remapped(&lane.value.animation, gain, offset)?
-                    }
-                    lanes::Blend::Multiply => {}
-                }
-            }
-            Some(Animation::Layered(next))
-        }
+        Animation::Layered(stack) => stack.remapped(gain, offset),
         Animation::Static(v) => Some(Animation::Static(gain * v + offset)),
         Animation::Keyframed(keys) => Some(Animation::Keyframed(
             keys.iter()

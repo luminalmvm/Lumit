@@ -889,13 +889,9 @@ impl TransformGroup {
     fn orientation_under_lanes(&self, lt: f64, read: &dyn Fn(&Property) -> f64) -> (f64, f64, f64) {
         use crate::anim::{evaluate, Animation};
         let o = &self.orientation;
-        let read = |p: &Property| match (is_laned(p), p.animation.base()) {
-            (true, Animation::Expression(text)) => read(&Property {
-                animation: Animation::Expression(text.clone()),
-                extra: p.extra.clone(),
-            }),
-            (true, base) => base.sample(lt, &|_| 0.0),
-            _ => read(p),
+        let read = |p: &Property| match is_laned(p) {
+            true => p.animation.base().sample(lt, &|_| 0.0),
+            false => read(p),
         };
         let each = || (read(&o[0]), read(&o[1]), read(&o[2]));
         let keys = o.each_ref().map(|p| match p.animation.base() {

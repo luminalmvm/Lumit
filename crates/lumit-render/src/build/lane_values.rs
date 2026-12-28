@@ -8,7 +8,9 @@ use lumit_core::expression::{
     script::{Language, Slot},
     ExpressionContext, OnLayer,
 };
-use lumit_core::fx::{builtins::instantiate, effects::timewarp};
+use lumit_core::fx::points::{stepped::collider::Collider, Projection};
+use lumit_core::fx::{builtins::instantiate, drivers::effect_stream};
+use lumit_core::fx::{effects::force, effects::timewarp};
 use lumit_core::fx::{markers::MarkerContext, resolved::resolve_stack};
 use lumit_core::mask::{Mask, PathKeyframe};
 use lumit_core::model::{
@@ -46,9 +48,13 @@ fn keyed(values: &[f64]) -> Property {
 }
 
 fn said(text: &str) -> Property {
+    said_in(Language::JavaScript, text)
+}
+
+fn said_in(language: Language, text: &str) -> Property {
     let mut p = Property::fixed(20.0);
     p.set_animation(Animation::Expression(text.into()));
-    let slot = Slot::new(&[20.0], 0, 7).in_language(Language::JavaScript);
+    let slot = Slot::new(&[20.0], 0, 7).in_language(language);
     slot.write(&mut p.extra);
     p
 }
@@ -102,8 +108,25 @@ fn shape() -> LayerKind {
     card.opacity = said("90 - time * 5");
     let mut sheet = ShapeItem::filled("Sheet", path, LinearColour([0.5; 4]));
     sheet.path_keys = keys;
-    let contents = vec![ShapeEntry::Item(card), ShapeEntry::Item(sheet)];
+    let corner = Mask::rectangle(9.0, 8.0, 7.0, 6.0).path;
+    let mut wire = ShapeItem::filled("Wire", corner, LinearColour([0.2; 4]));
+    let drawn = "createPath([[0, 0], [20 + time * 5, 0], [20, 30]])";
+    wire.path_expression = Some(drawn.into());
+    let contents = [card, sheet, wire].map(ShapeEntry::Item).to_vec();
     LayerKind::Shape { contents }
+}
+
+fn wall() -> LayerKind {
+    let path = Mask::rectangle(0.0, 0.0, 1.0, 1.0).path;
+    let mut wall = ShapeItem::filled("Wall", path, LinearColour([1.0; 4]));
+    wall.primitive = serde_json::from_value(serde_json::json!({
+        "kind": 0, "position_x": keyed(&[0.0, 25.0]), "position_y": 10.0,
+        "width": keyed(&[40.0, 90.0, 60.0]), "height": 50.0,
+    }))
+    .unwrap();
+    LayerKind::Shape {
+        contents: vec![ShapeEntry::Item(wall)],
+    }
 }
 
 fn words() -> LayerKind {
@@ -204,6 +227,8 @@ fn project() -> (Document, Uuid) {
         ("Looks", solid()),
         ("Words", words()),
         ("Song", LayerKind::Footage { item: song }),
+        ("Dust", solid()),
+        ("Wall", wall()),
     ];
     for (_, kind) in &kinds {
         push_layer(&mut doc, id, kind.clone());
@@ -216,7 +241,9 @@ fn project() -> (Document, Uuid) {
         layer.name = (*name).into();
     }
     let parent = comp.layers[3].id;
-    let [eye, lamp, follower, card, child, mover, looks, words, song] = &mut comp.layers[..] else {
+    let [eye, lamp, follower, card, child, mover, looks, words, song, dust, wall] =
+        &mut comp.layers[..]
+    else {
         unreachable!()
     };
     eye.transform.position_z = said("-800 + time * 30");
@@ -234,6 +261,8 @@ fn project() -> (Document, Uuid) {
 
     child.parent = Some(parent);
     child.transform.position_x = said("wiggle(1, 40) + index");
+    let lands = "layer(\"Wall\").to_comp([10.0, 5.0])[0]";
+    child.transform.position_y = said_in(Language::Rhai, lands);
     child.transform.scale_x = keyed(&[100.0, 40.0]);
 
     mover.switches.three_d = true;
@@ -244,6 +273,7 @@ fn project() -> (Document, Uuid) {
     tr.position_x = keyed(&[0.0, 200.0, 50.0]);
     tr.position_y = keyed(&[0.0, 90.0, 20.0]);
     tr.position_z = said("time * 25");
+    tr.anchor_x = said_in(Language::Rhai, "layer(\"Lamp\").x * 0.1 + time * 3.0");
     tr.opacity = keyed(&[0.0, 100.0]);
     mover.retime = Some(keyed(&[0.0, 2.0]));
     let (path, path_keys) = moving_path(16.0);
@@ -264,6 +294,19 @@ fn project() -> (Document, Uuid) {
     let gain = [("gain", EffectValue::Float(said("time * -8")))];
     song.effects = vec![effect("audio_gain", &gain)];
     song.effects[0].id = Uuid::from_u128(50);
+
+    let float = EffectValue::Float;
+    let rate = ("emit_rate", float(keyed(&[80.0, 10.0, 120.0])));
+    let life = ("life", float(said("1 + time * 0.2")));
+    let hits = ("physical_collide_with", EffectValue::Layer(Some(wall.id)));
+    dust.effects = vec![effect("particulate", &[rate, life, hits])];
+    dust.effects[0].id = Uuid::from_u128(60);
+    dust.transform.position_x = keyed(&[10.0, 40.0]);
+    let strength = ("strength", float(keyed(&[900.0, 3000.0])));
+    let radius = ("radius", float(said("200 + time * 30")));
+    wall.effects = vec![effect("force", &[strength, radius])];
+    wall.effects[0].id = Uuid::from_u128(61);
+    wall.transform.position_x = keyed(&[30.0, 140.0]);
     (doc, Uuid::from_u128(100))
 }
 
@@ -275,65 +318,130 @@ fn looks_with_ids() -> Vec<EffectInstance> {
     looks
 }
 
-fn lay(value: &mut serde_json::Value, lanes: &[Lane]) {
+fn lay(value: &mut serde_json::Value, onto: &dyn Fn(Property) -> Property, kept: &[&str]) {
     use serde_json::Value::{Array, Object};
-    if let Some(animation) = value.get_mut("animation") {
-        let base = serde_json::from_value(animation.take()).unwrap();
-        let lanes = lanes.to_vec();
-        let stack = Animation::Layered(Box::new(Stack { base, lanes }));
-        *animation = serde_json::to_value(stack).unwrap();
+    let id = value.get("id").and_then(|id| id.as_str());
+    if id.is_some_and(|id| kept.contains(&id)) {
+        return;
+    }
+    if value.get("animation").is_some() {
+        let p = serde_json::from_value(value.take()).unwrap();
+        *value = serde_json::to_value(onto(p)).unwrap();
         return;
     }
     match value {
-        Array(all) => all.iter_mut().for_each(|v| lay(v, lanes)),
-        Object(all) => all.values_mut().for_each(|v| lay(v, lanes)),
+        Array(all) => all.iter_mut().for_each(|v| lay(v, onto, kept)),
+        Object(all) => {
+            for (_, v) in all.iter_mut().filter(|(k, _)| !kept.contains(&k.as_str())) {
+                lay(v, onto, kept);
+            }
+        }
         _ => {}
     }
 }
 
-fn laned<T: serde::Serialize + serde::de::DeserializeOwned>(what: &T) -> T {
-    let lane = |(blend, value, weight)| Lane {
+fn lane(blend: Blend, value: Property, weight: f64) -> Lane {
+    Lane {
         id: Uuid::nil(),
         name: String::new(),
         enabled: true,
         linked: false,
         blend,
-        value: Property::fixed(value),
+        value,
         weight: Property::fixed(weight),
+    }
+}
+
+fn off() -> Lane {
+    Lane {
+        enabled: false,
+        ..lane(Blend::Additive, keyed(&[5.0, -9.0, 2.0]), 100.0)
+    }
+}
+
+fn under(p: Property, base: Animation, lanes: Vec<Lane>) -> Property {
+    Property {
+        animation: Animation::Layered(Box::new(Stack { base, lanes })),
+        extra: p.extra,
+    }
+}
+
+fn laned<T: serde::Serialize + serde::de::DeserializeOwned>(what: &T) -> T {
+    let still = |p: Property| {
+        let lanes = vec![
+            lane(Blend::Additive, Property::fixed(0.0), 100.0),
+            off(),
+            lane(Blend::Multiply, Property::fixed(100.0), 100.0),
+            lane(Blend::Override, Property::fixed(77.0), 0.0),
+        ];
+        let base = p.animation.clone();
+        under(p, base, lanes)
     };
-    let lanes = [
-        (Blend::Additive, 0.0, 100.0),
-        (Blend::Multiply, 100.0, 100.0),
-        (Blend::Override, 77.0, 0.0),
-    ];
     let mut value = serde_json::to_value(what).unwrap();
-    lay(&mut value, &lanes.map(lane));
+    lay(&mut value, &still, &[]);
     serde_json::from_value(value).unwrap()
 }
 
-fn numbers(value: &serde_json::Value, into: &mut Vec<f64>) {
+fn shared_out(p: Property) -> Property {
+    let part = |by: f64| {
+        let mut animation = p.animation.clone();
+        animation.scale_values(by);
+        animation
+    };
+    let (base, lane) = match &p.animation {
+        Animation::Static(v) => (
+            Animation::Static(v * 2.0),
+            lane(Blend::Multiply, Property::fixed(50.0), 100.0),
+        ),
+        Animation::Keyframed(_) => {
+            let value = Property {
+                animation: part(0.8),
+                ..Property::zero()
+            };
+            (part(0.6), lane(Blend::Additive, value, 50.0))
+        }
+        _ => (
+            Animation::Static(123.0),
+            lane(Blend::Override, p.clone(), 100.0),
+        ),
+    };
+    under(p, base, vec![off(), lane])
+}
+
+fn numbers(value: &serde_json::Value, read: &dyn Fn(&Property) -> f64, into: &mut Vec<f64>) {
     use serde_json::Value::{Array, Number, Object};
     if value.get("animation").is_some() {
         let p: Property = serde_json::from_value(value.clone()).unwrap();
-        return into.push(p.value_at(0.0));
+        return into.push(read(&p));
     }
     match value {
         Number(n) => into.extend(n.as_f64()),
-        Array(all) => all.iter().for_each(|v| numbers(v, into)),
-        Object(all) => all.values().for_each(|v| numbers(v, into)),
+        Array(all) => all.iter().for_each(|v| numbers(v, read, into)),
+        Object(all) => all.values().for_each(|v| numbers(v, read, into)),
         _ => {}
     }
 }
 
+fn rows(e: &EffectInstance, lt: f64, context: &Arc<ExpressionContext>) -> Vec<f64> {
+    let mut all = Vec::new();
+    let params = serde_json::to_value(&e.params).unwrap();
+    numbers(&params, &|p| p.value_in(lt, context), &mut all);
+    all
+}
+
 fn weighed(numbers: impl IntoIterator<Item = f64>) -> f64 {
     let kept = numbers.into_iter().filter(|v| v.abs() < 1e7);
-    (kept.zip(1..)).map(|(v, i)| v * f64::from(i % 97)).sum()
+    (kept.zip(0..))
+        .map(|(v, i)| v * f64::from(i % 97 + 1))
+        .sum()
 }
 
 fn told(seen: &impl Debug) -> f64 {
     let text = format!("{seen:?}");
     let words = text.split(|c: char| !(c.is_ascii_alphanumeric() || "+-.".contains(c)));
-    weighed(words.filter_map(|word| word.parse().ok()))
+    let all: Vec<f64> = words.filter_map(|word| word.parse().ok()).collect();
+    assert!(!all.is_empty(), "nothing to read in {text}");
+    weighed(all)
 }
 
 fn on(doc: &Arc<Document>, comp: &Composition, layer: &Layer, t: f64) -> Arc<ExpressionContext> {
@@ -396,7 +504,10 @@ fn seen(doc: Document, comp: Composition) -> Vec<(String, f64)> {
                 let one = std::slice::from_ref(e);
                 let stack = resolve_stack(one, lt, 367.0, 1.0, &markers, context.clone());
                 let row = format!("{name} {} {n}", e.effect.match_name);
-                add(row.clone(), told(&stack));
+                if stack.get(0).is_some() {
+                    add(row.clone(), told(&stack));
+                }
+                add(format!("{row} rows"), weighed(rows(e, lt, &context)));
                 if e.effect.match_name == "timewarp" {
                     let _on = OnLayer::of(layer, lt);
                     let time = timewarp::source_time(e, lt, 30.0).unwrap();
@@ -407,9 +518,12 @@ fn seen(doc: Document, comp: Composition) -> Vec<(String, f64)> {
                 LayerKind::Shape { contents } if !contents.is_empty() => {
                     let (drawn, origin) = contents_with_origin(contents, lt, &context);
                     let mut all = Vec::new();
-                    numbers(&serde_json::to_value(&drawn).unwrap(), &mut all);
+                    let drawn = serde_json::to_value(&drawn).unwrap();
+                    numbers(&drawn, &|p| p.value_at(0.0), &mut all);
                     add(format!("{name} art"), weighed(all));
-                    add(format!("{name} origin"), told(&origin));
+                    if name == "Box" {
+                        add(format!("{name} origin"), told(&origin.unwrap()));
+                    }
                 }
                 LayerKind::Text { document } => {
                     let _on = OnLayer::of(layer, lt);
@@ -419,6 +533,17 @@ fn seen(doc: Document, comp: Composition) -> Vec<(String, f64)> {
                 _ => {}
             }
         }
+        let (dust, wall) = (&comp.layers[9], &comp.layers[10]);
+        let own = on(&doc, comp, dust, t);
+        let hit = Collider::of_in_3d(&doc, comp, dust, wall, t, &own);
+        add("wall edges".into(), told(&hit.edges()));
+        add("wall from dust".into(), told(hit.to_layer()));
+        let forces = force::placed(&doc, comp, dust, t);
+        add("forces on dust".into(), told(&forces));
+        let id = dust.effects[0].id;
+        let points = effect_stream(&dust.graph, id, t, own, None, Projection::FLAT).unwrap();
+        assert!(t == 0.0 || !points.is_empty());
+        add("dust".into(), told(&(points.len(), &points.age)));
     }
     let mover = &comp.layers[5];
     let rows = mover.transform.rotations_in_order(true).unwrap();
@@ -486,6 +611,33 @@ fn every_kind_of_value_reads_the_same_with_and_without_lanes() {
 }
 
 #[test]
+fn a_value_shared_out_between_its_base_and_its_lanes_reads_as_it_did_whole() {
+    let (doc, id) = project();
+    let mut comp = Composition::clone(doc.comp(id).unwrap());
+    let old = |e: &EffectInstance| e.effect.match_name == "shake" && e.effect.version == 2;
+    comp.layers[6].effects.retain(|e| !old(e));
+    let mut value = serde_json::to_value(&comp).unwrap();
+    let kept = [
+        "orientation",
+        "colour",
+        "fill",
+        "stroke",
+        "Colour",
+        "trigger",
+    ];
+    lay(&mut value, &shared_out, &kept);
+    let shared: Composition = serde_json::from_value(value).unwrap();
+    let whole = seen(doc.clone(), comp);
+    let told: Vec<_> = (whole.iter().zip(&seen(doc, shared)))
+        .filter(|((name, was), (_, now))| {
+            (now - was).abs() > 1e-5 * was.abs() + 1e-3 && !name.ends_with("reordered")
+        })
+        .map(|(a, b)| format!("{}: {} became {}", a.0, a.1, b.1))
+        .collect();
+    assert!(told.is_empty(), "{told:#?}");
+}
+
+#[test]
 fn every_effect_reads_the_same_with_and_without_lanes() {
     let (doc, id) = project();
     let doc = Arc::new(doc);
@@ -515,12 +667,15 @@ fn every_effect_reads_the_same_with_and_without_lanes() {
         let read = |e: &EffectInstance| {
             TIMES.map(|t| {
                 let context = on(&doc, comp, layer, t);
-                let one = std::slice::from_ref(e);
+                let (one, held) = (std::slice::from_ref(e), rows(e, t, &context));
                 let stack = resolve_stack(one, t, 367.0, 1.0, &MarkerContext::NONE, context);
-                format!("{stack:?}")
+                (format!("{stack:?}"), held)
             })
         };
-        if read(&e) != read(&laned(&e)) {
+        let plain = read(&e);
+        let empty = plain.iter().any(|(_, held)| held.is_empty());
+        assert!(!empty || e.params.is_empty(), "{name} was not read");
+        if plain != read(&laned(&e)) {
             told.push(name);
         }
     }

@@ -296,20 +296,84 @@ fn an_expression_beside_a_keyed_colour_leaves_its_blend_alone() {
     assert_eq!(mix(&[under(&r, nothing, true), g, b]), plain);
 }
 
-fn boxed(art: Property, start: i64) -> Layer {
+fn rectangle(row: &str, value: &Property) -> crate::model::LayerKind {
     use crate::shape::{modifier::ShapeEntry, ShapeItem};
     let path = crate::mask::Mask::rectangle(0.0, 0.0, 1.0, 1.0).path;
     let mut item = ShapeItem::filled("Rectangle", path, crate::model::LinearColour([1.0; 4]));
-    item.primitive = serde_json::from_value(serde_json::json!({
-        "kind": 0, "position_x": art, "position_y": 0.0, "width": 100.0, "height": 100.0,
-    }))
-    .unwrap();
+    let mut made = serde_json::json!({
+        "kind": 0, "position_x": 0.0, "position_y": 0.0, "width": 100.0, "height": 100.0,
+    });
+    made[row] = serde_json::to_value(value).unwrap();
+    item.primitive = serde_json::from_value(made).unwrap();
+    crate::model::LayerKind::Shape {
+        contents: vec![ShapeEntry::Item(item)],
+    }
+}
+
+fn boxed(art: Property, start: i64) -> Layer {
     let mut layer = layer("Box", Property::fixed(300.0));
     layer.start_offset.0 = Rational::new(start, 1).unwrap();
-    layer.kind = crate::model::LayerKind::Shape {
-        contents: vec![ShapeEntry::Item(item)],
-    };
+    layer.kind = rectangle("position_x", &art);
     layer
+}
+
+#[test]
+fn particles_and_paths_meet_a_shape_where_its_art_is_drawn() {
+    use crate::fx::points::{layer_path, stepped::collider::Collider};
+    let still = || Property::fixed(0.0);
+    for (row, text) in [("width", "100 + time * 100"), ("position_x", "time * 100")] {
+        for (start, language) in [(1, Language::JavaScript), (0, Language::Rhai)] {
+            let text = match language {
+                Language::Rhai => text.replace("100", "100.0"),
+                Language::JavaScript => text.into(),
+            };
+            let mut shape = boxed(still(), start);
+            shape.kind = rectangle(row, &script(&text, language));
+            let (doc, comp) = doc_with(vec![layer("Owner", still()), shape]);
+            let c = doc.comp(comp).unwrap();
+            let (owner, shape) = (&c.layers[0], &c.layers[1]);
+            let art = |t: f64| 100.0 + if row == "width" { t * 100.0 } else { 0.0 };
+            let head = start as f64;
+            for t in [head, 4.0] {
+                let left = match row {
+                    "width" => 300.0 - (art(t) - art(head)) * 0.5,
+                    _ => 300.0 + (t - head) * 100.0,
+                };
+                let want = [left, left + art(t)];
+                let context = on(&doc, comp, owner.id, t);
+                let hit = Collider::of_in_3d(&doc, c, owner, shape, t, &context);
+                let path = layer_path(c, owner, shape, t, &context);
+                let edges: Vec<[f32; 2]> = hit.edges().iter().flatten().copied().collect();
+                for points in [&edges, &path.points] {
+                    let across = points.iter().map(|p| f64::from(p[0]));
+                    let seen = [
+                        across.clone().fold(f64::INFINITY, f64::min),
+                        across.fold(f64::NEG_INFINITY, f64::max),
+                    ];
+                    let near = (0..2).all(|i| (seen[i] - want[i]).abs() < 0.01);
+                    assert!(near, "{row} from {start} at {t}: {seen:?}, not {want:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_force_on_a_shape_whose_art_moves_names_that_art() {
+    use crate::fx::{builtins::instantiate, points::stepped::sim::definition};
+    let e = instantiate("particulate").unwrap();
+    let still = || Property::fixed(0.0);
+    let (doc, comp) = doc_with(vec![layer("Emitter", still()), boxed(still(), 0)]);
+    let mut c = crate::model::Composition::clone(doc.comp(comp).unwrap());
+    c.layers[1].effects = vec![instantiate("force").unwrap()];
+    let mut name = |art: Property| {
+        c.layers[1].kind = rectangle("position_x", &art);
+        definition(&doc, &c, &c.layers[0], &e)
+    };
+    assert_eq!(name(still()), name(Property::fixed(5.0)));
+    assert_ne!(name(keyed(&[0.0, 50.0])), name(keyed(&[0.0, 90.0])));
+    let script = |text| script(text, Language::JavaScript);
+    assert_ne!(name(script("time * 50")), name(script("time * 90")));
 }
 
 #[test]

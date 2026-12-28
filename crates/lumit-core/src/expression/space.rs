@@ -74,14 +74,9 @@ pub(crate) fn space(
     } else {
         let own = ExpressionContext {
             comp: Some(comp.id),
-            layer: Some(layer.id),
-            comp_time: t,
             ..context.increase_depth()
         };
-        OnLayer::at(
-            Arc::new(own),
-            crate::time::layer_time(t, layer.start_offset.0),
-        )
+        OnLayer::reading(own, layer, t)
     };
     let plain =
         |l: &Layer, p: &Property| underneath(p, crate::time::layer_time(at(l), l.start_offset.0));
