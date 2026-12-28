@@ -621,13 +621,15 @@ jobs:
         with:
           tool: cargo-llvm-cov
       # The threshold may rise, never fall. Every engine crate that builds without
-      # FFmpeg and tests without a graphics card belongs here.
+      # FFmpeg and tests without a graphics card belongs here. lumit-lottie, -ml,
+      # -scene and -script wait for more tests: they would pull it under.
       - run: >
           cargo llvm-cov
           -p lumit-core -p lumit-project -p lumit-eval
           -p lumit-cache -p lumit-flow -p lumit-text -p lumit-colour
           -p lumit-track -p lumit-roto
           -p lumit-ingress -p lumit-peer -p lumit-budget
+          -p lumit-import -p lumit-keymap -p lumit-relay -p lumit-share -p lumit-tether
           --fail-under-lines 80
       - uses: ./.github/actions/proven
         with:
