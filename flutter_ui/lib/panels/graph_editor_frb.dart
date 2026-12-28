@@ -69,7 +69,7 @@ import 'effect_param_row_frb.dart' show defaultEffectValue;
 import 'graph_curve_list.dart';
 import 'key_ease_fields.dart';
 import 'retime_commands.dart'
-    show askToRamp, canFreezeAt, freezeAtPlayhead, retimeTargets;
+    show askToRamp, canFreezeAt, freezeAtPlayhead, resetKeys, retimeTargets;
 import '../shell/keyframe_dialogs_frb.dart' show showKeyframeSpeedFrb;
 
 export 'graph_channels.dart';
