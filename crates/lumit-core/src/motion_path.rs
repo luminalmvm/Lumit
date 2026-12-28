@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::anim::{evaluate, Animation, Property};
+use crate::anim::{Animation, Property};
 use crate::model::{Document, TransformGroup};
 use crate::ops::{Op, OpError};
 use uuid::Uuid;
@@ -79,15 +79,17 @@ pub fn trace(
     let mut smooth = tr.motion_path == MotionPath::Curved;
     let axes = [&tr.position_x, &tr.position_y, &tr.position_z];
     let axes = &axes[..if source.is_3d() { 3 } else { 2 }];
+    if axes.iter().any(|axis| axis.animation.has_expression()) {
+        return Vec::new();
+    }
     for axis in axes {
         match &axis.animation {
             Animation::Keyframed(keys) => {
                 smooth &= !keys.iter().any(|k| k.is_hold());
                 times.extend(keys.iter().map(|k| k.time.to_f64()));
             }
-            Animation::Expression(_) => return Vec::new(),
             Animation::Layered(_) => axis.animation.visit_times(&mut |t| times.push(t.to_f64())),
-            Animation::Static(_) => {}
+            Animation::Static(_) | Animation::Expression(_) => {}
         }
     }
     times.sort_by(f64::total_cmp);
@@ -137,7 +139,7 @@ pub fn position(
     let straight = [read(&tr.position_x), read(&tr.position_y), z];
     let p = match tr.motion_path {
         MotionPath::Straight => straight,
-        MotionPath::Curved => curved(tr, lt, flat, straight).unwrap_or(straight),
+        MotionPath::Curved => curved(tr, lt, flat, read).unwrap_or(straight),
     };
     (p[0], p[1], p[2])
 }
@@ -145,7 +147,12 @@ pub fn position(
 /// The curved position, or `None` where the path is the straight one: an
 /// expression drives an axis, there are under three keys, a key holds, or
 /// `lt` is outside the keys.
-fn curved(tr: &TransformGroup, lt: f64, flat: bool, straight: Point) -> Option<Point> {
+fn curved(
+    tr: &TransformGroup,
+    lt: f64,
+    flat: bool,
+    read: &dyn Fn(&Property) -> f64,
+) -> Option<Point> {
     let axes: &[&Property] = if flat {
         &[&tr.position_x, &tr.position_y]
     } else {
@@ -153,7 +160,7 @@ fn curved(tr: &TransformGroup, lt: f64, flat: bool, straight: Point) -> Option<P
     };
     let mut times = Vec::new();
     for axis in axes {
-        match &axis.animation {
+        match axis.animation.base() {
             Animation::Layered(_) | Animation::Expression(_) => return None,
             Animation::Static(_) => {}
             Animation::Keyframed(keys) => {
@@ -171,28 +178,31 @@ fn curved(tr: &TransformGroup, lt: f64, flat: bool, straight: Point) -> Option<P
         return None;
     }
     let i = times.windows(2).position(|w| w[0] <= lt && lt < w[1])?;
-    let at = |j: usize| -> Point {
+    let under = |t: f64| -> Point {
         let mut p = [0.0; 3];
         for (out, axis) in p.iter_mut().zip(axes) {
-            *out = match &axis.animation {
-                Animation::Static(v) => *v,
-                Animation::Keyframed(keys) => evaluate(keys, times[j]).unwrap_or(0.0),
-                Animation::Layered(_) | Animation::Expression(_) => 0.0,
-            };
+            *out = axis.animation.base().sample(t, &|_| 0.0);
         }
         p
     };
+    let laned = |mut p: Point| -> Point {
+        for (out, axis) in p.iter_mut().zip(axes) {
+            *out = axis.under_lanes(*out, read);
+        }
+        p
+    };
+    let at = |j: usize| under(times[j]);
     let last = times.len() - 1;
     let (a, b) = (at(i), at(i + 1));
     let chord = sub(b, a);
     let length = dot(chord, chord);
     if length <= 1e-18 {
-        return Some(a);
+        return Some(laned(a));
     }
     // How far along the span the eases have it: the straight position laid on
     // the chord. Exact for keys that ease alike on every axis.
-    let share = dot(sub(straight, a), chord) / length;
-    Some(along(segment(&at, i, last), share))
+    let share = dot(sub(under(lt), a), chord) / length;
+    Some(laned(along(segment(&at, i, last), share)))
 }
 
 fn segment(at: &impl Fn(usize) -> Point, i: usize, last: usize) -> [Point; 4] {

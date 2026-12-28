@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use super::HolographicFoil;
-use crate::anim::Animation;
 use crate::expression::ExpressionContext;
 use crate::fx::params::{ParamId, Params, Value};
 use crate::fx::registry::ResolveCx;
@@ -278,7 +277,7 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         .map_or(24.0, |c| c.frame_rate.fps());
     let dt = share.clamp(0.0, 1.0) / fps.max(1.0);
     if let Some(EffectValue::Float(p)) = cx.inst.param("auto_tilt_speed") {
-        if matches!(p.animation, Animation::Keyframed(_)) {
+        if p.adds_up() {
             let rate = |to: f64| p.mean_rate(0.0, to, p.value_at(to)) as f32;
             push(
                 DERIVED_SWING,

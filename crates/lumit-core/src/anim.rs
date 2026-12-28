@@ -572,10 +572,11 @@ impl Property {
 
     #[must_use]
     pub fn underneath(&self, t: f64) -> Option<f64> {
-        match &self.animation {
+        match self.animation.base() {
             Animation::Expression(_) => keys_kept_in(&self.extra)
                 .and_then(|keys| evaluate(&keys, t))
                 .or_else(|| crate::expression::script::Slot::read(&self.extra).own()),
+            base if self.animation.has_expression() => Some(base.sample(t, &|_| 0.0)),
             _ => Some(self.value_at(t)),
         }
     }

@@ -54,11 +54,16 @@ impl Property {
     }
 
     #[must_use]
+    pub fn adds_up(&self) -> bool {
+        self.animation.is_keyed() && !self.animation.has_expression()
+    }
+
+    #[must_use]
     pub fn mean_rate(&self, from: f64, to: f64, now: f64) -> f64 {
-        match self.animation {
-            Animation::Keyframed(_) if to != from => (self.run(to) - self.run(from)) / (to - from),
-            _ => now,
+        if to == from || !self.adds_up() {
+            return now;
         }
+        (self.run(to) - self.run(from)) / (to - from)
     }
 }
 

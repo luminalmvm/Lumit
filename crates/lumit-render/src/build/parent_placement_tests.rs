@@ -456,6 +456,48 @@ fn taking_and_losing_a_parent_leaves_the_layer_where_it_was() {
 }
 
 #[test]
+fn a_lane_leaves_a_layer_that_takes_a_parent_where_it_was() {
+    use lumit_core::anim::{lanes::Stack, Animation, Keyframe, SideInterp};
+    let key = |(time, value)| Keyframe {
+        time: Rational::new(time, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    for turn in [0.0, 30.0] {
+        let placed = |laned: bool| {
+            let mut parent = layer(100.0, 40.0, None);
+            parent.transform.rotation = Property::fixed(turn);
+            let mut child = layer(0.0, 0.0, None);
+            let tr = &mut child.transform;
+            tr.position_x.animation = Animation::Expression("time * 100.0".into());
+            tr.position_y.animation = Animation::Keyframed([(0, 5.0), (2, 65.0)].map(key).into());
+            for p in [&mut tr.position_x, &mut tr.position_y] {
+                if laned {
+                    p.animation = Animation::Layered(Box::new(Stack {
+                        base: p.animation.clone(),
+                        lanes: Vec::new(),
+                    }));
+                }
+            }
+            let c = comp(vec![parent.clone(), child.clone()]);
+            let context = Arc::new(ExpressionContext::detached());
+            for (prop, animation) in reparented(&c, &child, Some(parent.id), 1.0, context) {
+                child.transform.get_mut(prop).unwrap().animation = animation;
+            }
+            let tr = &child.transform;
+            let rows = [&tr.position_x, &tr.position_y, &tr.rotation];
+            [0.0, 0.5, 1.0, 2.0].map(|t| rows.map(|p| p.value_at(t)))
+        };
+        let (with, without) = (placed(true), placed(false));
+        assert!(without[0] != without[3]);
+        for (a, b) in with.iter().flatten().zip(without.iter().flatten()) {
+            assert!((a - b).abs() < 1e-6, "{turn}: {without:?} became {with:?}");
+        }
+    }
+}
+
+#[test]
 #[allow(clippy::panic)]
 fn to_comp_lands_where_the_compositor_draws_and_from_comp_takes_it_back() {
     use lumit_core::expression::{evaluate_value_in, script::Language, ExprValue};

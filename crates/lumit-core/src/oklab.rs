@@ -111,8 +111,16 @@ pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) ->
         return false;
     }
     let (mut from, mut to, mut span) = ([0.0; 3], [0.0; 3], None);
+    if channels.iter().any(|p| p.animation.has_expression()) {
+        return false;
+    }
+    let mut now = [0.0; 3];
     for (c, p) in channels.iter().take(3).enumerate() {
-        match &p.animation {
+        now[c] = match &p.animation {
+            Animation::Layered(stack) => stack.base.sample(t, &|_| 0.0),
+            _ => values[c],
+        };
+        match p.animation.base() {
             Animation::Static(v) => (from[c], to[c]) = (*v, *v),
             Animation::Keyframed(keys) => {
                 let next = keys.partition_point(|k| k.time.to_f64() <= t);
@@ -133,7 +141,7 @@ pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) ->
     let (mut along, mut length) = (0.0, 0.0);
     for c in 0..3 {
         let d = to[c] - from[c];
-        along += (values[c] - from[c]) * d;
+        along += (now[c] - from[c]) * d;
         length += d * d;
     }
     let k = along / length;
@@ -141,8 +149,8 @@ pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) ->
         return false;
     }
     let mixed = mix(from.map(|v| v as f32), to.map(|v| v as f32), k as f32, mode);
-    for (value, v) in values.iter_mut().zip(mixed) {
-        *value = f64::from(v);
+    for ((value, v), p) in values.iter_mut().zip(mixed).zip(channels) {
+        *value = p.under_lanes(f64::from(v), &|lane| lane.value_at(t));
     }
     true
 }

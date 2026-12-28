@@ -407,7 +407,7 @@ fn carrier<'c>(
     use crate::model::EffectValue;
 
     let carries = |property: &Property| {
-        matches!(&property.animation, Animation::Expression(e) if e == expression)
+        matches!(property.animation.base(), Animation::Expression(e) if e == expression)
             && property.extra.contains_key(SLOT_KEY)
     };
     let layer = context.comp.zip(context.layer).and_then(|(comp, layer)| {
@@ -478,7 +478,7 @@ pub enum Row<'a> {
 /// what it holds at nought.
 #[must_use]
 pub fn underlying_value(property: &crate::anim::Property) -> f64 {
-    match &property.animation {
+    match property.animation.base() {
         crate::anim::Animation::Expression(_) => Slot::read(&property.extra).own().unwrap_or(0.0),
         _ => property.value_at(0.0),
     }
@@ -489,8 +489,10 @@ pub fn underlying_value(property: &crate::anim::Property) -> f64 {
 /// a list the expression answers with gives this row its own number. A row
 /// shown on its own passes only its own number, and `value` is that.
 fn note_point(property: &mut crate::anim::Property, point: &[f64], axis: usize, place: &str) {
-    if !matches!(property.animation, crate::anim::Animation::Expression(_))
-        || axis == 0 && point.len() < 2
+    if !matches!(
+        property.animation.base(),
+        crate::anim::Animation::Expression(_)
+    ) || axis == 0 && point.len() < 2
     {
         return;
     }

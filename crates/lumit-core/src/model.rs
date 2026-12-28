@@ -875,6 +875,20 @@ impl TransformGroup {
     pub fn orientation_at(&self, lt: f64, read: &dyn Fn(&Property) -> f64) -> (f64, f64, f64) {
         use crate::anim::{evaluate, Animation};
         let o = &self.orientation;
+        let laned = |p: &Property| matches!(&p.animation, Animation::Layered(s) if !matches!(s.base, Animation::Expression(_)));
+        if o.iter().any(laned) {
+            let mut under = Self::default();
+            under.orientation = o.clone();
+            for p in under.orientation.iter_mut().filter(|p| laned(p)) {
+                p.animation = p.animation.base().clone();
+            }
+            let (x, y, z) = under.orientation_at(lt, read);
+            let over = |i: usize, v: f64| match laned(&o[i]) {
+                true => o[i].under_lanes(v, read),
+                false => v,
+            };
+            return (over(0, x), over(1, y), over(2, z));
+        }
         let each = || (read(&o[0]), read(&o[1]), read(&o[2]));
         let keys = o.each_ref().map(|p| match &p.animation {
             Animation::Keyframed(keys) if !keys.is_empty() => Some(keys.as_slice()),
@@ -1622,9 +1636,7 @@ impl EffectInstance {
         (now, context): (f64, &Arc<ExpressionContext>),
     ) -> Option<f64> {
         match self.param(id)? {
-            EffectValue::Float(p)
-                if matches!(p.animation, crate::anim::Animation::Expression(_)) =>
-            {
+            EffectValue::Float(p) if p.animation.has_expression() => {
                 Some(p.value_in(lt, &context.moved(lt - now)))
             }
             EffectValue::Float(p) => Some(p.value_at(lt)),
@@ -2092,7 +2104,7 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         // Flow makes its frame from two nested pictures.
         || matches!(layer.interpolation, crate::retime::Interpolation::Flow(_))
         || layer.blend != BlendMode::Normal
-        || matches!(layer.transform.opacity.animation, crate::anim::Animation::Expression(_))
+        || layer.transform.opacity.animation.has_expression()
         || layer.transform.opacity.value_at(lt) < 99.999
         || inner_forces
         || comp
@@ -3273,7 +3285,7 @@ pub fn context_reader(
     let held: std::cell::RefCell<Option<Arc<ExpressionContext>>> = std::cell::RefCell::new(None);
     move |layer, property| {
         let lt = crate::time::layer_time(t, layer.start_offset.0);
-        if !matches!(property.animation, crate::anim::Animation::Expression(_)) {
+        if !property.animation.has_expression() {
             return property.value_at(lt);
         }
         let own = {

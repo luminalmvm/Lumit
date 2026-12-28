@@ -24,7 +24,7 @@ pub(super) fn carried_position(
             .collect();
         let alone = from == [i];
         let unmoved = alone && (gain(i) - 1.0).abs() < 1e-6 && offset.abs() < 5e-4;
-        if unmoved || matches!(lanes[i].animation, Animation::Expression(_)) {
+        if unmoved || lanes[i].animation.has_expression() {
             continue;
         }
         let moved = |t: f64| {
@@ -32,21 +32,15 @@ pub(super) fn carried_position(
             let was = at(i, t);
             was + ((to - was) * 1e3).round() / 1e3
         };
-        let mut times: Vec<Rational> = from
-            .iter()
-            .filter_map(|&j| match &lanes[j].animation {
-                Animation::Keyframed(keys) => Some(keys),
-                _ => None,
-            })
-            .flatten()
-            .map(|k| k.time)
-            .collect();
+        let mut times: Vec<Rational> = Vec::new();
+        for &j in &from {
+            lanes[j].animation.visit_times(&mut |time| times.push(time));
+        }
         times.sort();
         times.dedup();
-        let animation = if times.is_empty() {
-            let Animation::Static(v) = lanes[i].animation else {
-                continue;
-            };
+        let layered = matches!(lanes[i].animation, Animation::Layered(_));
+        let animation = if times.is_empty() && !(alone && layered) {
+            let v = at(i, lt);
             (moved(lt) != v).then(|| Animation::Static(moved(lt)))
         } else if alone {
             let was = at(i, lt);

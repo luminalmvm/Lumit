@@ -308,10 +308,10 @@ pub fn settled<'a>(
             _ => None,
         })
         .collect();
-    let written = inst.params.iter().any(|p| {
-        matches!(&p.value, EffectValue::Float(v)
-            if matches!(v.animation, crate::anim::Animation::Expression(_)))
-    });
+    let written = inst
+        .params
+        .iter()
+        .any(|p| matches!(&p.value, EffectValue::Float(v) if v.animation.has_expression()));
     if wired.is_empty() && !written {
         return Cow::Borrowed(inst);
     }
@@ -331,9 +331,7 @@ pub fn settled<'a>(
             }
             (EffectValue::Choice(v), Some(Value::Choice(to))) => *v = to,
             (EffectValue::Bool(v), Some(Value::Bool(to))) => *v = to,
-            (EffectValue::Float(v), None)
-                if matches!(v.animation, crate::anim::Animation::Expression(_)) =>
-            {
+            (EffectValue::Float(v), None) if v.animation.has_expression() => {
                 *v = crate::anim::Property::fixed(v.value_in(t, &context));
             }
             _ => {}

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use crate::anim::Animation;
 use crate::camera::Place;
 use crate::expression::{space, ExpressionContext};
 use crate::fx::phys::carry::Rows;
@@ -78,7 +77,7 @@ pub fn expressed(comp: &Composition, layer: &Layer) -> bool {
             .chain(more)
             .chain(rest)
             .chain(&t.orientation)
-            .any(|p| matches!(p.animation, Animation::Expression(_)))
+            .any(|p| p.animation.has_expression())
     };
     let parents = crate::model::layer_parent_chain(comp, layer.id);
     moved(layer) || (comp.layers.iter()).any(|l| parents.contains(&l.id) && moved(l))

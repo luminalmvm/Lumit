@@ -79,6 +79,13 @@ fn an_effect_whose_speed_slows_to_nothing_comes_to_rest() {
         ),
     ] {
         let e = with(name, slows, held);
+        let mut laned = e.clone();
+        for p in &mut laned.params {
+            if let (true, EffectValue::Float(p)) = (slows.contains(&p.id.as_str()), &mut p.value) {
+                *p = p.with_still_lane();
+            }
+        }
+        assert_eq!(params(&at(&laned, 3.0)), params(&at(&e, 3.0)), "{name}");
         let [moving, five, eight] = [3.0, 5.0, 8.0].map(|t| at(&e, t));
         let read = |ops: &ResolvedStack| -> Vec<(ParamId, Value)> {
             let keyed = |id| slows.iter().any(|s| ParamId::new(s) == id);

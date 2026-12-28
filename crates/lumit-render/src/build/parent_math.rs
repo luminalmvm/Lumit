@@ -131,7 +131,7 @@ pub(super) fn reparented_eye(
         .transform
         .orientation
         .iter()
-        .any(|p| matches!(p.animation, Animation::Expression(_)));
+        .any(|p| p.animation.has_expression());
     let mut props = vec![P::PositionX, P::PositionY, P::PositionZ];
     if reorient {
         props.extend([P::OrientationX, P::OrientationY, P::OrientationZ]);
@@ -270,7 +270,7 @@ pub(super) fn reparented_eye(
     };
     let values: Vec<_> = times.iter().map(|time| carried(time.to_f64())).collect();
     for ((prop, property), lane) in channels.iter().zip(&lanes) {
-        if matches!(property.animation, Animation::Expression(_)) {
+        if property.animation.has_expression() {
             continue;
         }
         let i = slot(*prop);

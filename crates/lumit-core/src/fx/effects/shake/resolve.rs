@@ -1,5 +1,4 @@
 use super::Shake;
-use crate::anim::Animation;
 use crate::fx::{
     maths::shake_jump_noise, maths::shake_mb_offsets, maths::shake_noise, maths::shake_twitch_gate,
     maths::SHAKE_MB_DEFAULT_SAMPLES, maths::SHAKE_MB_SAMPLES, params::ParamId, params::Value,
@@ -100,18 +99,19 @@ pub(super) fn derived(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
     let amplitude = fl("amplitude").unwrap_or(30.0).max(0.0);
     let (twist, settle) = match (e.effect.version < 3, e.param("amplitude")) {
         (false, _) => (amplitude / 30.0, (amplitude / SETTLE_PX).min(1.0)),
-        (true, Some(EffectValue::Float(p))) => match &p.animation {
-            Animation::Keyframed(keys) => {
-                let low = (keys.iter().map(|k| k.value))
-                    .filter(|v| *v > 0.0)
-                    .fold(f64::INFINITY, f64::min);
-                (
-                    (amplitude / low).min(1.0),
-                    (amplitude / low.min(SETTLE_PX)).min(1.0),
-                )
-            }
-            _ => (1.0, 1.0),
-        },
+        (true, Some(EffectValue::Float(p))) if p.adds_up() => {
+            let mut low = f64::INFINITY;
+            (p.animation).visit_times(&mut |time| {
+                let v = p.value_at(time.to_f64());
+                if v > 0.0 {
+                    low = low.min(v);
+                }
+            });
+            (
+                (amplitude / low).min(1.0),
+                (amplitude / low.min(SETTLE_PX)).min(1.0),
+            )
+        }
         (true, _) => (1.0, 1.0),
     };
     if settle < 1.0 {

@@ -315,10 +315,7 @@ pub fn reparented(
     // After Effects does it, unless an expression drives the Orientation.
     let reorient = layer.switches.three_d
         && tr.orient.is_off()
-        && !tr
-            .orientation
-            .iter()
-            .any(|p| matches!(p.animation, lumit_core::anim::Animation::Expression(_)));
+        && !tr.orientation.iter().any(|p| p.animation.has_expression());
     let mut edits = Vec::new();
     if layer.switches.three_d {
         let orientation = tr.orientation_at(lt, &at);

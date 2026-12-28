@@ -107,6 +107,28 @@ impl Animation {
     }
 }
 
+#[cfg(test)]
+impl Property {
+    pub(crate) fn with_still_lane(&self) -> Self {
+        let lane = Lane {
+            id: Uuid::now_v7(),
+            name: String::new(),
+            enabled: true,
+            linked: false,
+            blend: Blend::Additive,
+            value: Property::fixed(0.0),
+            weight: Property::fixed(100.0),
+        };
+        Property {
+            animation: Animation::Layered(Box::new(Stack {
+                base: self.animation.clone(),
+                lanes: vec![lane],
+            })),
+            extra: self.extra.clone(),
+        }
+    }
+}
+
 impl Property {
     fn map_clock(
         &mut self,
@@ -148,14 +170,47 @@ impl Property {
                 t,
             )
         });
+        self.under_lanes(base, &|lane| lane.value_in(t, context))
+    }
+
+    pub(crate) fn under_lanes(&self, base: f64, read: &dyn Fn(&Property) -> f64) -> f64 {
         match &self.animation {
-            Animation::Layered(stack) => stack.apply(base, &|p| p.value_in(t, context)),
+            Animation::Layered(stack) => stack.apply(base, read),
             _ => base,
         }
+    }
+
+    pub(crate) fn value_apart(&self, t: f64, expression: &dyn Fn(&Property) -> f64) -> f64 {
+        if !self.animation.has_expression() {
+            return self.value_at(t);
+        }
+        let Animation::Layered(stack) = &self.animation else {
+            return expression(self);
+        };
+        let base = Property {
+            animation: stack.base.clone(),
+            extra: self.extra.clone(),
+        };
+        self.under_lanes(base.value_apart(t, expression), &|lane| {
+            lane.value_apart(t, expression)
+        })
     }
 }
 
 impl Animation {
+    pub fn is_keyed(&self) -> bool {
+        match self {
+            Self::Keyframed(keys) => !keys.is_empty(),
+            Self::Layered(s) => {
+                s.base.is_keyed()
+                    || s.lanes.iter().any(|l| {
+                        l.enabled && (l.value.animation.is_keyed() || l.weight.animation.is_keyed())
+                    })
+            }
+            _ => false,
+        }
+    }
+
     pub fn has_expression(&self) -> bool {
         match self {
             Self::Expression(_) => true,

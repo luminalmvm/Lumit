@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use crate::anim::{Animation, Property};
+use crate::anim::Property;
 use crate::camera::{self, Place};
 use crate::expression::ExpressionContext;
 use crate::group::retime::GroupClocks;
@@ -126,18 +126,18 @@ pub(crate) fn reader<'a>(
     move |layer, property| {
         let t = at(layer);
         let lt = crate::time::layer_time(t, layer.start_offset.0);
-        match &property.animation {
-            Animation::Expression(_) => property.value_at_with_context(
-                lt,
-                Arc::new(ExpressionContext {
-                    comp: Some(comp),
-                    layer: Some(layer.id),
-                    comp_time: t,
-                    ..context.increase_depth()
-                }),
-            ),
-            _ => property.value_at(lt),
+        if !property.animation.has_expression() {
+            return property.value_at(lt);
         }
+        property.value_at_with_context(
+            lt,
+            Arc::new(ExpressionContext {
+                comp: Some(comp),
+                layer: Some(layer.id),
+                comp_time: t,
+                ..context.increase_depth()
+            }),
+        )
     }
 }
 

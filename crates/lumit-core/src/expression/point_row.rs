@@ -92,7 +92,10 @@ fn rows_of<'l>(
 ) -> Option<Vec<&'l crate::anim::Property>> {
     use crate::model::{EffectValue, TransformProp as P};
     let mine = |property: &crate::anim::Property| {
-        matches!(property.animation, crate::anim::Animation::Expression(_)) && {
+        matches!(
+            property.animation.base(),
+            crate::anim::Animation::Expression(_)
+        ) && {
             let kept = super::Slot::read(&property.extra);
             (kept.seed, kept.axis) == (slot.seed, slot.axis)
                 && crate::anim::keys_kept_in(&property.extra).as_deref() == keys
