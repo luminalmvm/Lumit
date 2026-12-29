@@ -341,6 +341,40 @@ void main() {
           ('_2', 640, 360));
     });
 
+    check('Fill takes the black bars out of one file', (tester) async {
+      await add(tester, 'preset-Master');
+      final [wide, tall] = list().files;
+      Finder key(String id) => find.byKey(ValueKey(id));
+      await tap(tester, 'export-file-0');
+      expect(key('export-check-bars'), findsNothing);
+      final draft = tall.draft!;
+      list().take(tall, (
+        spec: exportSpecElsewhere(spec: draft.spec, width: 360, height: 640),
+        path: draft.path,
+        over: draft.over,
+        span: draft.span,
+        range: draft.range,
+        divisor: 1,
+        on: draft.on,
+        stays: draft.stays,
+      ));
+      await tap(tester, 'export-file-1');
+      expect(key('export-check-bars'), findsOneWidget);
+      await tap(tester, 'export-check-fix-bars');
+      expect(key('export-check-bars'), findsNothing);
+      expect((wide.draft!.spec.fill, tall.draft!.spec.fill), (false, true));
+
+      await tap(tester, 'export-group-picture');
+      await tester.ensureVisible(key('export-shape-fit'));
+      await tap(tester, 'export-shape-fit');
+      expect(key('export-check-bars'), findsOneWidget);
+      expect(tall.draft!.spec.fill, isFalse);
+      await tester.ensureVisible(key('export-resize'));
+      await tap(tester, 'export-resize');
+      expect(key('export-shape-fit'), findsNothing);
+      expect(key('export-check-bars'), findsNothing);
+    });
+
     check('a composition brings its own files and comes back with undo',
         (tester) async {
       final other = state.project!.newComposition(name: 'Teaser');

@@ -69,7 +69,8 @@ import '../main.dart';
 import '../panels/loudness_commands.dart'
     show loudnessPresets, loudnessTargetLabel, presetTruePeakDb;
 import '../panels/project_row_frb.dart' show relinkFootage;
-import '../panels/timeline_extras_frb.dart' show showMenuAt;
+import '../panels/timeline_extras_frb.dart'
+    show Segment, SegmentOption, showMenuAt;
 import '../state/file_dialogs.dart';
 import '../state/comp_time.dart' as clock;
 import '../state/group_clock.dart' show FloorNear, clockOf;
@@ -541,6 +542,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   int _retimeBlend = 0;
 
   String _resample = 'high';
+  bool _fill = false;
 
   /// The colour space the file is written and tagged in, as the engine's own
   /// stored name. Empty is sRGB / Rec. 709, which is a pass-through.
@@ -1311,6 +1313,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
       straightAlpha: _straightAlpha,
       colourSpace: _colourSpace,
       resample: _resample,
+      fill: _resize && _fill,
       renderGuides: _renderGuides,
       captions: asPreset ? _captions : _captionsOut,
       motionBlur: _motionBlur,
@@ -2465,6 +2468,30 @@ class _ExportDialogState extends State<ExportSettingsBody>
           ]),
           dimmed: dim,
         ),
+        if (_reshaped)
+          _row(
+            t,
+            l10n.exportShape,
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Segment(tall: dialogControlHeight, children: [
+                for (final (fill, name) in [
+                  (false, l10n.exportShapeFit),
+                  (true, l10n.exportShapeFill),
+                ])
+                  SegmentOption(
+                    key: ValueKey('export-shape-${fill ? 'fill' : 'fit'}'),
+                    active: _fill == fill,
+                    focusable: true,
+                    onTap: () => _edit(() => _fill = fill),
+                    child: Text(name,
+                        style: t.small.copyWith(
+                            color: _fill == fill ? t.textPrimary : null)),
+                  ),
+              ]),
+            ),
+            dimmed: dim,
+          ),
         if (_resize)
           _row(
             t,
@@ -3511,6 +3538,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
         ..addAll([for (final a in stored.also) _Also(a.codec, a.suffix, a.spec)]);
       _colourSpace = stored.colourSpace;
       _resample = stored.resample;
+      _fill = stored.fill;
       _renderGuides = stored.renderGuides;
       _captions = stored.captions;
       _motionBlur = stored.motionBlur;

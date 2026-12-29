@@ -19424,6 +19424,18 @@
   "@exportResize": {
     "description": "Export dialog: row label: write the picture at a size of one’s own."
   },
+  "exportShape": "Shape",
+  "@exportShape": {
+    "description": "Export panel, Picture: the row that says how a picture goes into a size of another shape, with Fit and Fill beside it."
+  },
+  "exportShapeFit": "Fit",
+  "@exportShapeFit": {
+    "description": "Export panel, Picture, Shape: the whole picture is kept, with bars where it does not reach. The other choice is Fill."
+  },
+  "exportShapeFill": "Fill",
+  "@exportShapeFill": {
+    "description": "Export panel, Picture, Shape: the picture covers the whole size and what falls outside is cut off. Also the button beside the line that says the file has black bars."
+  },
   "exportResizeQuality": "Resize quality",
   "@exportResizeQuality": {
     "description": "Export settings, Picture section, under Resize while it is ticked: row label for how carefully the picture is resized. Its choices are exportResampleHigh and exportResampleFast."

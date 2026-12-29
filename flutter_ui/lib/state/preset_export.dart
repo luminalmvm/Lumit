@@ -34,6 +34,7 @@ BridgeExportSpec presetExportSpec({
     straightAlpha: stored.straightAlpha,
     colourSpace: stored.colourSpace,
     resample: stored.resample,
+    fill: stored.fill,
     cropTop: stored.cropTop,
     cropLeft: stored.cropLeft,
     cropBottom: stored.cropBottom,

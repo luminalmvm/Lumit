@@ -197,7 +197,7 @@ export anyway. With three or more, the first shows and **2 more** opens the rest
 | **Every sound layer is muted** | **Unmute** |
 | **Transparency turns black** | **Keep alpha**, or **Use ProRes 4444** when the format has none, and **Use HAP Alpha** from HAP or HAP Q. **Alpha** is set to *Straight*, or *Premultiplied* for OpenEXR |
 | **film.mp4 is already there** | **Overwrite** |
-| **Black bars** | None. The size is another shape than the composition. |
+| **Black bars** | **Fill**. The size is another shape than the composition. |
 
 Transparency is looked for a quarter, half and three quarters of the way through, when the
 composition's background is black.
@@ -382,8 +382,9 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 | **Bit rate** | **Auto** works one out from the size and the rate. Unticked, it takes a number up to 400 Mb/s. At 0 the encoder chooses. |
 | **Bitrate encoding** | **VBR** spends more where the picture is busy, up to **Maximum**. **CBR** holds the bit rate throughout. |
 | **Maximum** | The most a VBR file may spend, up to 800 Mb/s, with a bit rate typed. Left empty, and under **Auto**, it is 1.5 × the bit rate. |
-| **Resize** | A size in pixels, from 16 to 16384 each way. The picture is fitted whole inside it and centred on black. |
+| **Resize** | A size in pixels, from 16 to 16384 each way. The picture is centred in it. |
 | **Lock aspect** | Changes the other side with the one typed. |
+| **Shape** | Shown when the size is another shape than the composition. *Fit* keeps the whole picture, with bars where it doesn't reach. *Fill* covers the whole size and cuts off what falls outside. |
 | **Resize quality** | Shown with **Resize** ticked. *High* keeps fine detail clean. *Fast* takes less time. |
 | **Crop** | Pixels taken off the top, left, bottom and right, at the composition's size. *Cropped to* under the row reads the size that is left, and *Final* the size of the file. |
 | **Use region of interest** | Crops to the Viewer's region of interest. |
