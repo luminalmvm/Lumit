@@ -1025,6 +1025,16 @@ void main() {
       row.addClipEffect(clip: clip, name: 'particulate');
       BridgeEffectInstanceInfo worn() => row.getClips().single.effects.last;
       final fx = worn().id;
+      final stack = row.getClipEffects(clip: clip, onCompClock: true);
+      final size = p.comp.getSize();
+      for (final (id, v) in [
+        ('emitter_position_x', size.width * 0.25),
+        ('emitter_position_y', size.height * 0.25),
+      ]) {
+        stack.firstWhere((e) => e.id() == fx).setValue(
+            id: id, value: BridgeEffectValue.float(BridgeScalar.static_(v)));
+      }
+      row.setEffects(effects: stack);
       double x() => switch (worn()
               .values
               .firstWhere((v) => v.id == 'emitter_position_x')
@@ -1043,7 +1053,13 @@ void main() {
       final before = x();
       final handle = find.byKey(ValueKey<String>(
           'viewer-particle-handle-${row.internallayerId}/$fx/0'));
-      await tester.drag(handle, const Offset(48, 0));
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      await tester.pump();
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(6, 0));
+        await tester.pump();
+      }
+      await gesture.up();
       await tester.pumpAndSettle();
       expect(x(), greaterThan(before + 1));
       expect(row.getEffects(), isEmpty);

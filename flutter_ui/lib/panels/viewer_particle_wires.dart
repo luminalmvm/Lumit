@@ -553,7 +553,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
     } else {
       for (final e in values.entries) {
         _editor.live(
-            widget.comp, d.system.layer, _homeOf(d, e.key), e.key, e.value,
+            widget.comp, d.system.layer.forGraph(null), _homeOf(d, e.key), e.key, e.value,
             frame: frame, scale: _ui.viewerScale,
             clip: d.system.layer.graphClip);
       }
@@ -585,7 +585,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
         asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
             () {
           for (final home in {for (final row in d.values.keys) _homeOf(d, row)}) {
-            _editor.writeAll(d.system.layer, home, {
+            _editor.writeAll(d.system.layer.forGraph(null), home, {
               for (final e in d.values.entries)
                 if (_homeOf(d, e.key) == home) e.key: e.value,
             }, clip: d.system.layer.graphClip);
