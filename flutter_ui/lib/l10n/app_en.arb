@@ -3074,6 +3074,18 @@
   "@formatQtAnimation": {
     "description": "Export format: lossless QuickTime with transparency. QuickTime, Animation and .mov are technical names and stay as they are."
   },
+  "formatHap": "HAP (.mov)",
+  "@formatHap": {
+    "description": "Export format: a QuickTime file that media servers and video walls play. HAP and .mov are technical names and stay as they are."
+  },
+  "formatHapAlpha": "HAP Alpha (.mov)",
+  "@formatHapAlpha": {
+    "description": "Export format: HAP with transparency. HAP Alpha and .mov are technical names and stay as they are."
+  },
+  "formatHapQ": "HAP Q (.mov)",
+  "@formatHapQ": {
+    "description": "Export format: HAP at a higher quality and about twice the size, without transparency. HAP Q and .mov are technical names and stay as they are."
+  },
   "formatWebmPicker": "WebM video",
   "@formatWebmPicker": {
     "description": "The file type shown in the system Save dialogue for a .webm file. WebM stays as it is."

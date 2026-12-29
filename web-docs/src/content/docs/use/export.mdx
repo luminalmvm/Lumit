@@ -120,7 +120,7 @@ export anyway. With three or more, the first shows and **2 more** opens the rest
 | **One frame long** | **Whole composition** |
 | **Nothing shows before** or **after** a time | **Start there** or **End there** |
 | **Every sound layer is muted** | **Unmute** |
-| **Transparency turns black** | **Keep alpha**, or **Use ProRes 4444** when the format has none. **Alpha** is set to *Straight*, or *Premultiplied* for OpenEXR |
+| **Transparency turns black** | **Keep alpha**, or **Use ProRes 4444** when the format has none, and **Use HAP Alpha** from HAP or HAP Q. **Alpha** is set to *Straight*, or *Premultiplied* for OpenEXR |
 | **film.mp4 is already there** | **Overwrite** |
 | **Black bars** | None. The size is another shape than the composition. |
 
@@ -192,6 +192,8 @@ limit*, *Needs alpha*, *Audio off*, *No picture*, *No sound* or *No metadata*.
 | **ProRes 422 Proxy, LT, 422, HQ (.mov)** | Yes | Yes | No | 8 or 16 bit | No | Stated in the file | Yes |
 | **ProRes 4444, 4444 XQ (.mov)** | Yes | Yes | Yes | 8 or 16 bit | No | Stated in the file | Yes |
 | **QuickTime Animation (.mov)** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
+| **HAP, HAP Q (.mov)** | Yes | Yes | No | 8 bit | No | Stated in the file | Yes |
+| **HAP Alpha (.mov)** | Yes | Yes | Yes | 8 bit | No | Stated in the file | Yes |
 | **VP9 video (.webm)** | Yes | Yes | Yes | 8 bit | Yes | Stated in the file | Yes |
 | **GIF (.gif)** | Yes | No | Yes | 8 bit | No | None stated | No |
 | **WebP, WebP lossless (.webp)** | Yes | No | Yes | 8 bit | No | None stated | No |
@@ -209,6 +211,15 @@ Their sound is uncompressed PCM, at 16 or 24 bit.
 
 QuickTime Animation is lossless, with uncompressed PCM sound at 16 or 24 bit. A VP9 file's
 sound is Opus at 48 kHz.
+
+HAP is made for media servers and video walls. **HAP** has the smallest files, **HAP Q** has
+better colour at about twice the size, and **HAP Alpha** keeps transparency. Choosing **HAP
+Alpha** sets **Channels** to *RGB + alpha*. The sound is uncompressed PCM at 16 or 24 bit, and
+**Audio** turned off leaves it out. A frame larger than 1920×1088 is stored in up to four parts,
+which a player can read at once.
+
+A HAP file is written at the exact width and height, odd sizes included. Some players only take
+a HAP file whose width and height both divide by four.
 
 A GIF holds 256 colours. Three rows in **Picture** apply to a GIF and nothing else:
 
@@ -233,7 +244,7 @@ frame.
 
 An OpenEXR sequence is written scene-linear, with no colour transform and nothing clipped.
 
-A video other than a GIF or a WebP is written at an even width and height, one pixel
+A video other than HAP, a GIF or a WebP is written at an even width and height, one pixel
 smaller where a side is odd.
 
 H.264 and HEVC are encoded by the graphics card where it has an encoder: NVENC, AMD AMF,
@@ -370,8 +381,8 @@ queued export names its own Loudness, **Off** included.
 **Stems**, shown when the composition has a bus, writes **A file for each bus** beside the
 export, named `<file name> - <bus name>`. A stem is the bus after its own fader, without the
 master's fader, limiter or loudness, over the export's span. Beside an audio-only export it
-takes the same format, beside a ProRes or QuickTime Animation file it is a WAV, and beside
-any other video an M4A.
+takes the same format, beside a ProRes, HAP or QuickTime Animation file it is a WAV, and
+beside any other video an M4A.
 A character a file name cannot hold becomes `_`. Stopping the export removes the stems it
 wrote.
 

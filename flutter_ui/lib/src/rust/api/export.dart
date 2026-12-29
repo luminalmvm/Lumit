@@ -989,6 +989,7 @@ class BridgeFormatCaps {
 
   /// Can carry captions inside the file as subtitles.
   final bool subtitles;
+  final bool anySize;
 
   const BridgeFormatCaps({
     required this.video,
@@ -1006,6 +1007,7 @@ class BridgeFormatCaps {
     this.colourSpaces = const [],
     this.maxFps = 0,
     this.subtitles = false,
+    this.anySize = false,
   });
 
   static Future<BridgeFormatCaps> default_() =>
@@ -1027,7 +1029,8 @@ class BridgeFormatCaps {
       metadata.hashCode ^
       colourSpaces.hashCode ^
       maxFps.hashCode ^
-      subtitles.hashCode;
+      subtitles.hashCode ^
+      anySize.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1048,7 +1051,8 @@ class BridgeFormatCaps {
           metadata == other.metadata &&
           colourSpaces == other.colourSpaces &&
           maxFps == other.maxFps &&
-          subtitles == other.subtitles;
+          subtitles == other.subtitles &&
+          anySize == other.anySize;
 }
 
 /// One key/value pair written into the container.
