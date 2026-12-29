@@ -22,9 +22,9 @@ pub(super) fn run(
     // remove if what comes after fails.
     beside: &mut Vec<PathBuf>,
     #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut resume::Pass<'_>>,
-) -> Result<(), String> {
+) -> Result<Vec<f64>, String> {
     if let ExportFormat::Stems(_) | ExportFormat::Captions(_) = spec.format {
-        return Ok(());
+        return Ok(Vec::new());
     }
     // The render settings that change the document do it on this export's own
     // throwaway snapshot, never on the project (docs/06 §7.2).
@@ -49,6 +49,21 @@ pub(super) fn run(
     let comp = doc.comp(comp_id).ok_or("composition missing")?;
     let span = frame::Span::of(comp, spec);
     let (out_fps, total) = (span.out_fps, span.total);
+    let limits: Vec<_> = specs
+        .iter()
+        .map(|file| match file.bitrate {
+            Bitrate::MaxSize { bytes, .. } => Some(bytes),
+            _ => None,
+        })
+        .collect();
+    let specs = specs
+        .iter()
+        .map(|file| {
+            let mut file = file.clone();
+            file.include_audio &= !audio_jobs.is_empty();
+            file.fitted(frame::delivered(&file, comp), out_fps, total)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     #[cfg(not(target_arch = "wasm32"))]
     let skip = match pass.as_deref_mut() {
         Some(p) => p.prepare(doc, comp, &span, spec, cancel)?,
@@ -92,7 +107,7 @@ pub(super) fn run(
         }
     })?;
     if cancel.load(Ordering::Relaxed) {
-        return Ok(());
+        return Ok(Vec::new());
     }
 
     if let ExportFormat::Audio(format) = spec.format {
@@ -105,7 +120,8 @@ pub(super) fn run(
             (mixed, total),
             tx,
             cancel,
-        );
+        )
+        .map(|()| Vec::new());
     }
 
     // Made again if its device is lost partway.
@@ -117,8 +133,10 @@ pub(super) fn run(
     let (quiet, _) = channel();
     let begun: Vec<AtomicBool> = spec.also.iter().map(|_| AtomicBool::new(false)).collect();
     let mut outs = Vec::with_capacity(specs.len());
-    let mut result = Ok(());
-    for (n, (out_spec, subtitles)) in specs.into_iter().zip(subtitles).enumerate() {
+    let mut result = Ok(Vec::new());
+    for (n, ((out_spec, subtitles), limit)) in
+        specs.into_iter().zip(subtitles).zip(limits).enumerate()
+    {
         let (path, events, flag) = match n.checked_sub(1) {
             None => (out_path.to_path_buf(), tx, opened),
             Some(i) => (
@@ -143,7 +161,11 @@ pub(super) fn run(
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             (spec.also.is_empty()).then_some(&renderer),
         ) {
-            Ok(sink) => outs.push(write::Out::new(out_spec, path, subtitles, sink, comp)),
+            Ok(sink) => {
+                let mut out = write::Out::new(out_spec, path, subtitles, sink, comp);
+                out.limit = limit;
+                outs.push(out);
+            }
             Err(e) => {
                 result = Err(e);
                 break;

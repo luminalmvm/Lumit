@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/caption_styles.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show SegmentOption;
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/shell/export_presets.dart';
 import 'export_harness.dart';
@@ -131,7 +132,7 @@ void main() {
         await press(find.byKey(const ValueKey('export-preset')));
         await press(find.text(preset).last);
         if (changed) {
-          await press(find.byKey(const ValueKey('export-bitrate-auto')));
+          await press(find.byKey(const ValueKey('export-bitrate-custom')));
         }
         await press(find.byKey(const ValueKey('export-add-to-queue')));
         final kept = changed ? '' : preset;
@@ -152,10 +153,10 @@ void main() {
       expect(face(tester, 'export-preset'), l10n.custom);
       expect(
           tester
-              .widget<HouseCheckbox>(
-                  find.byKey(const ValueKey('export-bitrate-auto')))
-              .value,
-          isFalse);
+              .widget<SegmentOption>(
+                  find.byKey(const ValueKey('export-bitrate-custom')))
+              .active,
+          isTrue);
     });
 
     test('Sound only is greyed for a composition with no sound', () {
@@ -216,7 +217,7 @@ void main() {
       expect(await isDefault(), isTrue);
       await tester.tapAt(const Offset(1, 1));
       await tester.pumpAndSettle();
-      await press('export-bitrate-auto');
+      await press('export-bitrate-custom');
       expect(await isDefault(), isFalse);
     });
 
@@ -256,7 +257,10 @@ void main() {
       }
 
       num well(String key) => tester
-          .widget<DragValueField>(find.byKey(ValueKey<String>(key)))
+          .widget<DragValueField>(find.descendant(
+              of: find.byKey(ValueKey<String>(key)),
+              matching: find.byType(DragValueField),
+              matchRoot: true))
           .value;
       await shape(1920, 1080, 24);
       p.uiState.setSelectedComp(comp);

@@ -197,6 +197,44 @@ void main() {
       expect(find.byKey(const ValueKey('export-path')), findsNothing);
     });
 
+    check('two videos are compared, and nothing else is', (tester) async {
+      await add(tester, 'preset-Master');
+      ui.scrubTo(10);
+      await add(tester, 'still');
+      final [first, second, _] = list().files;
+      final session = ui.exportSession;
+      Future<void> join(int at) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tap(tester, 'export-file-$at');
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      }
+
+      await tap(tester, 'export-file-0');
+      expect(session.shownBeside, isNull);
+      await join(1);
+      expect((list().open, session.pair?.$2), (first, second));
+      final sampled = session.shownBeside!.sample(10, false)!;
+      expect(sampled.codec, second.format);
+      expect(sampled.rangeEndFrame, 11);
+      await join(1);
+      expect(session.pair, isNull);
+      await join(2);
+      expect((list().open, session.pair), (list().files[2], null));
+
+      await tap(tester, 'export-file-1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await shown(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect((list().open, session.pair?.$2), (first, second));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(session.pair, isNull);
+      await join(1);
+      await tap(tester, 'export-file-1');
+      expect((list().open, session.pair), (second, null));
+    });
+
     check('each region is a file of its own', (tester) async {
       BridgeMarker region(String label, int from, int frames) => BridgeMarker(
           id: UuidValue.fromString(const Uuid().v4()),
@@ -439,6 +477,47 @@ void main() {
           maxRounds: 1500, until: () => list().seconds != null);
       final known = comp.exportForecastKnown(spec: jobs.single.spec);
       expect(list().seconds, known?.seconds);
+    });
+
+    check('a file is held to a size and a low bit rate offers a smaller one',
+        (tester) async {
+      await add(tester, 'preset-Master');
+      final file = list().files.first;
+      Finder key(String id) => find.byKey(ValueKey(id));
+      await tap(tester, 'export-file-0');
+      await tap(tester, 'export-group-picture');
+      BridgeExportSpec spec() => file.draft!.spec;
+      Future<void> type(String id, num to) async {
+        tester.widget<DragValueField>(key(id)).onChanged(to);
+        await tester.pumpAndSettle();
+        await shown(tester);
+      }
+
+      await tester.ensureVisible(key('export-bitrate-max'));
+      await tap(tester, 'export-bitrate-max');
+      expect((spec().maxBytes, spec().bitrateAuto), (10000000, true));
+      expect(key('export-bitrate-encoding'), findsNothing);
+      await type('export-max-size', 500);
+      expect(key('export-check-low'), findsNothing);
+      await type('export-max-size', 0.5);
+      expect(spec().maxBytes, 500000);
+      expect(key('export-check-low'), findsOneWidget);
+      await tap(tester, 'export-check-fix-low');
+      expect((spec().width, spec().height, spec().maxBytes), (640, 360, 500000));
+
+      await tester.ensureVisible(key('export-bitrate-custom'));
+      await tap(tester, 'export-bitrate-custom');
+      await type('export-bitrate', 0.4);
+      expect((spec().bitrateMbps, spec().maxBytes, spec().bitrateAuto),
+          (0.4, 0, false));
+      await type('export-bitrate', 8);
+      await settleFrb(tester,
+          maxRounds: 1500, until: () => file.bytes != null);
+      expect(file.under, isTrue);
+      expect(find.text('Under ${fileSize(file.bytes!)}'), findsOneWidget);
+      await tap(tester, 'export-bitrate-auto');
+      expect(key('export-check-low'), findsNothing);
+      expect(key('export-bitrate-encoding'), findsOneWidget);
     });
 
     check('a composition brings its own files and comes back with undo',

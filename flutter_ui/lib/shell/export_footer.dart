@@ -174,7 +174,7 @@ extension _ListFooter on _ExportDialogState {
       final seconds = list.seconds ?? 0;
       final room = _remoteStays ? null : _found?.room;
       return line(
-          bytes <= 0
+          bytes <= 0 || count > 1 && todo.any((f) => f.under)
               ? files
               : count > 1
                   ? l10n.exportFilesAbout(files, size)

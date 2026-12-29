@@ -15,6 +15,8 @@ mod colour;
 mod deliver;
 mod earlier;
 #[cfg(not(target_arch = "wasm32"))]
+mod fit;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod forecast;
 pub mod format;
 mod frame;
@@ -228,6 +230,10 @@ pub enum Bitrate {
     Manual {
         target_bps: i64,
         peak_bps: Option<i64>,
+    },
+    MaxSize {
+        bytes: u64,
+        aim: u64,
     },
 }
 
@@ -842,6 +848,7 @@ pub fn start_from(
                         #[cfg(not(target_arch = "wasm32"))]
                         None,
                     )
+                    .map(|_| ())
                 })
         }))
         .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));

@@ -462,23 +462,32 @@ pub(super) fn run(
             old = None;
             continue;
         }
-        if let Err(mut why) = delivered {
-            if !stop() {
-                let lost = pass.lost.zip(pass.current.as_ref());
-                let blamed = lost
-                    .and_then(|(at, now)| blame::find(&now.document, comp_id, &now.span, at, spec));
-                let blame = blamed.map(|(blame, words)| {
-                    let said = format!("frame {} could not be drawn", blame.frame);
-                    why = match why.strip_prefix(&said) {
-                        Some(rest) => format!("{words} could not draw frame {}{rest}", blame.frame),
-                        None => format!("{words}: {why}"),
-                    };
-                    blame
-                });
-                let kept = pass.old.take().or(pass.current.take());
-                control.leave(kept.and_then(Completed::left), blame);
+        let shares = match delivered {
+            Ok(shares) => shares,
+            Err(mut why) => {
+                if !stop() {
+                    let lost = pass.lost.zip(pass.current.as_ref());
+                    let blamed = lost.and_then(|(at, now)| {
+                        blame::find(&now.document, comp_id, &now.span, at, spec)
+                    });
+                    let blame = blamed.map(|(blame, words)| {
+                        let said = format!("frame {} could not be drawn", blame.frame);
+                        why = match why.strip_prefix(&said) {
+                            Some(rest) => {
+                                format!("{words} could not draw frame {}{rest}", blame.frame)
+                            }
+                            None => format!("{words}: {why}"),
+                        };
+                        blame
+                    });
+                    let kept = pass.old.take().or(pass.current.take());
+                    control.leave(kept.and_then(Completed::left), blame);
+                }
+                return Err(why);
             }
-            return Err(why);
+        };
+        if !pass.changing() {
+            fit::run(&doc, comp_id, &audio, &staged, spec, shares, tx, cancel)?;
         }
         if stop() {
             return Err("cancelled".into());

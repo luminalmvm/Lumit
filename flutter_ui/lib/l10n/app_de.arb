@@ -544,7 +544,6 @@
   "exportQueueWaiting": "Wartet",
   "exportQuit": "Beenden",
   "exportQuitAsk": "Export abbrechen und beenden?",
-  "exportRateComposition": "Komposition · {rate}",
   "exportRemoteDone": "{file} auf einem anderen Rechner exportiert",
   "exportRemoteFetching": "Datei wird geholt, {percent}%",
   "exportRemoteLacking": "{name} fehlt ebenfalls Footage",

@@ -125,6 +125,8 @@ overrides in **Time** and **When done** are shared by all the files of a composi
 - The three dots, or a right-click, hold **Rename**, **Duplicate**, **Move up** and **Remove**.
   `Delete` removes a file too. The last one stays.
 - The up and down arrows move between files.
+- Hold `Ctrl`, `Cmd` or `Shift` and click a second video to compare the two in the Viewer,
+  the second on the left. `Shift` with an arrow does the same, and `Esc` goes back to one.
 
 A name can hold these words in braces. Type `{` for the list.
 
@@ -197,6 +199,8 @@ export anyway. With three or more, the first shows and **2 more** opens the rest
 | **Every sound layer is muted** | **Unmute** |
 | **Transparency turns black** | **Keep alpha**, or **Use ProRes 4444** when the format has none, and **Use HAP Alpha** from HAP or HAP Q. **Alpha** is set to *Straight*, or *Premultiplied* for OpenEXR |
 | **film.mp4 is already there** | **Overwrite** |
+| **0.8 Mb/s is low for 1920 × 1080** | A size that looks better at that bit rate, down to 360p. |
+| **Too long for 2 MB** | None. Even the lowest bit rate would make a larger file than **Max size** allows. |
 | **Black bars** | **Fill**. The size is another shape than the composition. |
 
 Transparency is looked for a quarter, half and three quarters of the way through, when the
@@ -388,7 +392,7 @@ hide, is left out. A caption layer inside a precomp stays in the picture.
 - **Span**: shown for a waiting row of the queue. The work area, the whole composition, or
   *Custom*, which shows **Frames** for the first and last frame.
 - **Frame**: shown for a still.
-- **Frame rate**: the composition's, or *Custom*, from 1 to 240. At another rate the
+- **Frame rate**: *Composition*, or a rate typed or picked, from 1 to 240. At another rate the
   composition is drawn at each written frame's own time, over the same length of time, and
   its motion blur follows that rate. Footage keeps its own frames, and anything counted in
   frames counts the composition's. Smoke and particle simulations still step once a composition
@@ -410,8 +414,8 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 | **Channels** | *RGB*, or *RGB + alpha*, which leaves the composition's background out. |
 | **Alpha** | *Straight* or *Premultiplied*, where alpha is written. It starts on *Straight*, or *Premultiplied* for OpenEXR. |
 | **Depth** | The bits in each channel. |
-| **Bit rate** | **Auto** works one out from the size and the rate. Unticked, it takes a number up to 400 Mb/s. At 0 the encoder chooses. |
-| **Bitrate encoding** | **VBR** spends more where the picture is busy, up to **Maximum**. **CBR** holds the bit rate throughout. |
+| **Bit rate** | **Auto** works one out from the size and the rate. **Custom** takes a number up to 400 Mb/s, and at 0 the encoder chooses. **Max size** takes a file size, from 0.5 to 4000 MB. |
+| **Bitrate encoding** | Not shown with **Max size**. **VBR** spends more where the picture is busy, up to **Maximum**. **CBR** holds the bit rate throughout. |
 | **Maximum** | The most a VBR file may spend, up to 800 Mb/s, with a bit rate typed. Left empty, and under **Auto**, it is 1.5 × the bit rate. |
 | **Resize** | A size in pixels, from 16 to 16384 each way. The picture is centred in it. |
 | **Lock aspect** | Changes the other side with the one typed. |
@@ -419,6 +423,12 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 | **Resize quality** | Shown with **Resize** ticked. *High* keeps fine detail clean. *Fast* takes less time. |
 | **Crop** | Pixels taken off the top, left, bottom and right, at the composition's size. *Cropped to* under the row reads the size that is left, and *Final* the size of the file. |
 | **Use region of interest** | Crops to the Viewer's region of interest. |
+
+With **Max size** the file is never larger than the size typed, with 1 MB as a million bytes.
+Sound keeps the bit rate chosen for it unless it would take more than half the file. A short or
+very busy video can come out too large the first time, and is then rendered again at a lower bit
+rate. If it still does not fit after three more tries, the export stops. The web version has no
+**Max size**.
 
 <Shot file="export-picture-section.webp" caption="Picture open, on an HEVC export with the bit rate on Auto."/>
 

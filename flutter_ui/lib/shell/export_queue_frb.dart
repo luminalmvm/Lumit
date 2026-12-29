@@ -2276,6 +2276,7 @@ class ExportKeyRow extends StatefulWidget {
       this.other,
       this.press,
       this.step,
+      this.stretch,
       this.back,
       this.wanted = false,
       required this.child});
@@ -2283,6 +2284,7 @@ class ExportKeyRow extends StatefulWidget {
   final void Function(Offset at) open;
   final VoidCallback? press;
   final void Function(int by)? step;
+  final void Function(int by)? stretch;
   final bool Function()? back;
   final bool Function(LogicalKeyboardKey key)? other;
   final bool wanted;
@@ -2336,17 +2338,19 @@ class _ExportKeyRowState extends State<ExportKeyRow> {
             event is! KeyUpEvent &&
             !keys.isMetaPressed &&
             !keys.isControlPressed &&
-            !keys.isAltPressed &&
-            !keys.isShiftPressed) {
-          if (by != 0 && widget.step != null) {
-            widget.step!(by);
+            !keys.isAltPressed) {
+          final move = keys.isShiftPressed ? widget.stretch : widget.step;
+          if (by != 0 && move != null) {
+            move(by);
             return KeyEventResult.handled;
           }
-          if (event.logicalKey == LogicalKeyboardKey.escape &&
+          if (!keys.isShiftPressed &&
+              event.logicalKey == LogicalKeyboardKey.escape &&
               widget.back?.call() == true) {
             return KeyEventResult.handled;
           }
-          if (event is KeyDownEvent &&
+          if (!keys.isShiftPressed &&
+              event is KeyDownEvent &&
               widget.other?.call(event.logicalKey) == true) {
             return KeyEventResult.handled;
           }

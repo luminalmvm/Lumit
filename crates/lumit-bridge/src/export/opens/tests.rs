@@ -108,13 +108,13 @@ fn changed_settings_open_as_custom_and_leave_the_last_composition_behind() {
     let (wide, tall) = (comp(1920, 1080, 120), comp(1080, 1920, 24));
     let mut changed = sent("YouTube 4K", &wide);
     changed.spec.bitrate_auto = false;
-    changed.spec.bitrate_mbps = 40;
+    changed.spec.bitrate_mbps = 40.0;
     changed.spec.crop_top = 100;
     let stored = after(&changed, &wide);
     assert_eq!(stored.last.changed.len(), 1);
     let opening = opens(&stored, &tall, false);
     assert_eq!((&*opening.spec.preset, &*opening.base), ("", "YouTube 4K"));
-    assert_eq!(opening.spec.bitrate_mbps, 40);
+    assert_eq!(opening.spec.bitrate_mbps, 40.0);
     assert_eq!((opening.spec.width, opening.spec.height), (2160, 3840));
     assert_eq!((opening.spec.fps, opening.spec.crop_top), (0.0, 0));
     assert_eq!(opening.spec.range_end_frame, -1);

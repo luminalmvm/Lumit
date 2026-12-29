@@ -149,7 +149,7 @@ pub(super) fn run_now(
             lumit_gpu::no_adapter();
             None
         }
-        other => Some(other),
+        other => Some(other.map(|_| ())),
     }
 }
 
@@ -646,6 +646,7 @@ fn the_colour_space_reaches_the_containers_colr_box() {
 mod default_tags;
 mod device_loss;
 mod lone_files;
+mod max_size;
 mod overrides;
 mod own_settings;
 mod rate;

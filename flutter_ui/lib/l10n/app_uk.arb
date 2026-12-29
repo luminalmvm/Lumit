@@ -532,7 +532,6 @@
   "exportQueueWaiting": "Очікує",
   "exportQuit": "Вийти",
   "exportQuitAsk": "Зупинити експорт і вийти?",
-  "exportRateComposition": "Композиція · {rate}",
   "exportRemoteDone": "{file} експортовано на іншому комп'ютері",
   "exportRemoteFetching": "Отримання файлу, {percent}%",
   "exportRemoteLacking": "У {name} теж бракує футажу",

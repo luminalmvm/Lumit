@@ -55,6 +55,7 @@ import 'package:lumit_flutter/src/rust/api/export/files.dart';
 import 'package:lumit_flutter/src/rust/api/export/forecast.dart';
 import 'package:lumit_flutter/src/rust/api/export/opens.dart';
 import 'package:lumit_flutter/src/rust/api/export/session.dart';
+import 'package:lumit_flutter/src/rust/api/export/strip.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart'
     show BridgeLayerKind, BridgeLayerSwitch;
 import 'package:lumit_flutter/src/rust/api/mixer.dart' show BridgeLoudnessTarget;
@@ -82,6 +83,7 @@ import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/middle_ellipsis.dart';
+import 'comp_settings_frb.dart' show RateField;
 import 'dialog_frame.dart';
 import 'export_presets.dart';
 import '../state/dock.dart' show Panel, WorkspacePreset;
@@ -409,8 +411,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
   BridgeExportSpec? _base;
 
   _Format _format = _formats.first;
-  int _bitrate = 0;
-  int _peak = 0;
+  double _bitrate = 0;
+  double _peak = 0;
+  double _maxSize = 10;
+  bool _hasMaxSize = false;
   bool _autoBitrate = true;
 
   bool _constantBitrate = false;
@@ -1111,6 +1115,17 @@ class _ExportDialogState extends State<ExportSettingsBody>
     return most > 0 && rate > most ? most.toDouble() : rate;
   }
 
+  bool get _limits => _hasMaxSize && _caps.bitRate && _caps.video;
+
+  int get _writtenFrames {
+    final list = widget.list;
+    final spans = list == null || widget.file == null
+        ? [('', _range.$1, _range.$2)]
+        : list.groupOf(widget.file!).spansOf(widget.file!);
+    final most = spans.fold(0, (most, s) => max(most, s.$3 - s.$2));
+    return _compFps <= 0 ? most : (most * _rate / _compFps).round();
+  }
+
   double? get _fileBytes {
     if (_forecast?.bytes case final bytes?) return bytes.toDouble();
     if (_caps.video && _bitrateBps <= 0 || _compFps <= 0) return null;
@@ -1275,6 +1290,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
       height: own ? 0 : height,
       bitrateMbps: _bitrate,
       peakMbps: _peak,
+      maxBytes: _limits ? (_maxSize * 1e6).round() : 0,
       bitrateAuto: _autoBitrate,
       constantBitrate: _constantBitrate,
       fps: _ownRate ? _fps : 0,
@@ -1356,7 +1372,11 @@ class _ExportDialogState extends State<ExportSettingsBody>
     );
     final (width, height) = _outputSize;
     _bitrateBps = exportResolvedBitrate(
-            spec: spec, width: width, height: height, fps: _rate)
+            spec: spec,
+            width: width,
+            height: height,
+            fps: _rate,
+            frames: _writtenFrames)
         .toInt();
     // Asked of the composition, not free-standing: whether a colour space can
     // be delivered is a question about this project's colour config.
@@ -1392,10 +1412,17 @@ class _ExportDialogState extends State<ExportSettingsBody>
       final (width, height) = _outputSize;
       final capacity = (96 * 1024 * 1024 ~/ (width * height * 4).clamp(1, 1 << 32)).clamp(1, 16);
       final frames = (capacity * _compFps / _rate).floor().clamp(1, capacity);
-      return _settings(
-          sample: playback
-              ? (at, (at + frames).clamp(at + 1, last))
-              : (_rate == _compFps ? (at - 2).clamp(first, at) : at, at + 1));
+      final (from, to) = playback
+          ? (at, (at + frames).clamp(at + 1, last))
+          : (_rate == _compFps ? (at - 2).clamp(first, at) : at, at + 1);
+      return exportSpecSample(
+          spec: _settings(sample: (from, to)),
+          first: from,
+          end: to,
+          width: width,
+          height: height,
+          fps: _rate,
+          frames: _writtenFrames);
     }, range: _spanRange, mark: _setRange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && identical(_preview, source)) {
@@ -1579,7 +1606,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
           _alphaChannel ? l10n.exportChannelsRgbAlpha : l10n.exportChannelsRgb,
           _depthLabel(_depth),
           if (_caps.video && _bitrateBps > 0)
-            l10n.exportReadingVideoRate('${(_bitrateBps / 1e6).round()}'),
+            l10n.exportReadingVideoRate(_megabits(_bitrateBps / 1e6)),
         ],
       ExportSection.colour => [_colourSpaceLabel(_colourSpace)],
       ExportSection.audio => _sounds
@@ -2107,50 +2134,36 @@ class _ExportDialogState extends State<ExportSettingsBody>
               onChanged: turnTo,
             ),
           ),
-          // The value well is a fixed 56 and the list beside it takes whatever
-          // the row has left, so the rate is always readable and the column's
-          // controls keep one left edge and one right.
           _row(
             t,
             l10n.frameRate,
             Row(children: [
               Expanded(
-                child: dialogDropdown<bool>(
-                  t,
-                  id: 'export-rate-source',
-                  value: _ownRate,
-                  options: const [false, true],
-                  label: (own) => own
-                      ? l10n.custom
-                      : l10n.exportRateComposition(exportRate(_compFps)),
-                  onChanged: (own) => _edit(() {
-                    _ownRate = own;
-                    if (!own) _fps = _compFps;
-                  }),
+                child: SizedBox(
+                  height: dialogControlHeight,
+                  child: RateField(
+                    key: const ValueKey('export-fps'),
+                    rate: fractionOf(_rate),
+                    min: 1,
+                    max: _caps.maxFps > 0 ? _caps.maxFps.toDouble() : 240,
+                    word: ValueChoice.word(
+                      l10n.sourceTextRateComp,
+                      value: _compFps,
+                      chosen: !_ownRate,
+                      onPicked: () => _edit(() {
+                        _ownRate = false;
+                        _fps = _compFps;
+                      }),
+                    ),
+                    onChanged: (rate) => _edit(() {
+                      _ownRate = true;
+                      _fps = rate.$1 / rate.$2;
+                    }),
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
-              SizedBox(
-                width: exportNumberWell,
-                height: dialogControlHeight,
-                // The comp's own rate is a *reading* until a rate of one's own
-                // is chosen: a well that could be dragged while the list beside
-                // it says "Composition" would be two answers to one question.
-                child: _ownRate
-                    ? DragValueField(
-                        key: const ValueKey('export-fps'),
-                        value: _rate,
-                        min: 1,
-                        max: _caps.maxFps > 0 ? _caps.maxFps.toDouble() : 240,
-                        decimals: 2,
-                        resetTo: _compFps,
-                        fill: t.surface0,
-                        onChanged: (v) => _edit(() => _fps = v.toDouble()),
-                      )
-                    : _well(t, exportRate(_rate),
-                        key: const ValueKey('export-fps'),
-                        tone: t.textDisabled),
-              ),
+              Text(l10n.unitFps, style: dialogMono(t)),
             ]),
             labelColumn: exportLabelColumnPaired,
           ),
@@ -2310,52 +2323,13 @@ class _ExportDialogState extends State<ExportSettingsBody>
           _row(
             t,
             l10n.exportBitRate,
-            Row(children: [
-              _why(
-                _caps.bitRate ? null : l10n.tipExportFormatLimit,
-                _tick(
-                  t,
-                  'export-bitrate-auto',
-                  l10n.exportBitRateAuto,
-                  _autoBitrate,
-                  _caps.bitRate ? (on) => _edit(() => _autoBitrate = on) : null,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: SizedBox(
-                  height: dialogControlHeight,
-                  child: _autoBitrate || !_caps.bitRate
-                      ? _well(
-                          t,
-                          _bitrateBps > 0
-                              ? l10n.exportReadingVideoRate(
-                                  '${(_bitrateBps / 1e6).round()}')
-                              : '—',
-                          key: const ValueKey('export-bitrate'),
-                          tone: t.textDisabled,
-                        )
-                      : DragValueField(
-                          key: const ValueKey('export-bitrate'),
-                          value: _bitrate,
-                          min: 0,
-                          max: 400,
-                          suffix: _bitrate == 0
-                              ? null
-                              : l10n.exportReadingVideoRate(''),
-                          fill: t.surface0,
-                          onChanged: (v) => _edit(() {
-                            _bitrate = v.toInt();
-                            _peak = 0;
-                          }),
-                        ),
-                ),
-              ),
-            ]),
+            _why(_caps.bitRate ? null : l10n.tipExportFormatLimit,
+                _bitRate(t)),
             labelColumn: exportLabelColumnPaired,
             dimmed: dim,
           ),
         ),
+        if (!_limits)
         _columns(
           _row(
             t,
@@ -2394,7 +2368,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
                           ? null
                           : l10n.exportReadingVideoRate(''),
                       fill: t.surface0,
-                      onChanged: (v) => _edit(() => _peak = v.toInt()),
+                      decimals: 1,
+                      reading: _megabits,
+                      onChanged: (v) => _edit(() => _peak = v.toDouble()),
                     )
                   : _well(
                       t,
@@ -3046,6 +3022,104 @@ class _ExportDialogState extends State<ExportSettingsBody>
         ],
       );
 
+  static const double _numberWidth = 92;
+
+  static String _megabits(num rate) => rate >= 10
+      ? '${rate.round()}'
+      : rate
+          .toStringAsFixed(rate >= 0.1 ? 1 : 2)
+          .replaceFirst(RegExp(r'\.0+$'), '');
+
+  Widget _bitRate(LumitTheme t) {
+    Widget option(String id, String name, bool on, VoidCallback pick) =>
+        SegmentOption(
+          key: ValueKey('export-bitrate-$id'),
+          active: on && _caps.bitRate,
+          focusable: true,
+          onTap: () => _caps.bitRate ? _edit(pick) : null,
+          child: Text(name,
+              style: t.small
+                  .copyWith(color: on && _caps.bitRate ? t.textPrimary : null)),
+        );
+    final own = !_autoBitrate && !_limits;
+    return Wrap(
+      spacing: 8,
+      runSpacing: exportRowGap,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Segment(tall: dialogControlHeight, children: [
+            option('auto', l10n.exportBitRateAuto, _autoBitrate && !_limits, () {
+              _autoBitrate = true;
+              _hasMaxSize = false;
+            }),
+            option('custom', l10n.custom, own, () {
+              if (_bitrate == 0) _bitrate = _bitrateBps / 1e6;
+              _autoBitrate = _hasMaxSize = false;
+            }),
+            if (_caps.video && !kIsWeb)
+              option('max', l10n.exportMaxSize, _limits, () {
+                _autoBitrate = _hasMaxSize = true;
+              }),
+          ]),
+        ),
+        if (!own || !_caps.bitRate)
+          if (_limits)
+            SizedBox(
+              width: _numberWidth,
+              height: dialogControlHeight,
+              child: Semantics(
+                label: l10n.exportFileSize,
+                child: DragValueField(
+                  key: const ValueKey('export-max-size'),
+                  value: _maxSize,
+                  min: 0.5,
+                  max: 4000,
+                  speed: 0.5,
+                  decimals: 1,
+                  reading: (v) => v
+                      .toStringAsFixed(1)
+                      .replaceFirst(RegExp(r'\.0$'), ''),
+                  suffix: l10n.unitMb,
+                  fill: t.surface0,
+                  onChanged: (v) => _edit(() => _maxSize = v.toDouble()),
+                ),
+              ),
+            )
+          else
+            Text(
+              _bitrateBps > 0
+                  ? l10n.exportReadingVideoRate(_megabits(_bitrateBps / 1e6))
+                  : '—',
+              key: const ValueKey('export-bitrate'),
+              style: dialogMono(t).copyWith(color: t.textMuted),
+            )
+        else
+          SizedBox(
+            width: _numberWidth,
+            height: dialogControlHeight,
+            child: DragValueField(
+              key: const ValueKey('export-bitrate'),
+              value: _bitrate,
+              min: 0,
+              max: 400,
+              speed: 0.5,
+              decimals: 1,
+              reading: _megabits,
+              suffix:
+                  _bitrate == 0 ? null : l10n.exportReadingVideoRate(''),
+              fill: t.surface0,
+              onChanged: (v) => _edit(() {
+                _bitrate = v.toDouble();
+                _peak = 0;
+              }),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _tick(LumitTheme t, String id, String label, bool value,
           ValueChanged<bool>? onChanged) =>
       HouseCheckbox(
@@ -3543,6 +3617,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
       _peak = stored.peakMbps;
       _autoBitrate = stored.bitrateAuto;
       _constantBitrate = stored.constantBitrate;
+      _hasMaxSize = stored.maxBytes > 0;
+      if (_hasMaxSize) _maxSize = stored.maxBytes / 1e6;
       _takeRate(stored);
       _audio = stored.includeAudio;
       _audioRate = stored.audioBitRate.toInt();
