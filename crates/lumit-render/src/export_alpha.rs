@@ -3,9 +3,7 @@ use lumit_media::encode::{image_alpha::ImageAlpha, Metadata, VideoCodec};
 use std::path::Path;
 
 pub(crate) fn written(spec: &ExportSpec) -> Option<ImageAlpha> {
-    let says = spec.channels == Channels::RgbAlpha
-        && spec.format.caps().alpha_mode
-        && spec.format != ExportFormat::Video(VideoCodec::HapAlpha);
+    let says = spec.channels == Channels::RgbAlpha && spec.format.caps().alpha_mode;
     says.then_some(match spec.alpha {
         AlphaMode::Premultiplied => ImageAlpha::Premultiplied,
         AlphaMode::Straight => ImageAlpha::Straight,
