@@ -231,6 +231,7 @@ class _PaletteBoardState extends State<PaletteBoard> {
             onEnter: (_) => _light((row: row, column: column, seam: seam)),
             onExit: (_) => _light(null),
             child: GestureDetector(
+              supportedDevices: dragDevices,
               behavior: HitTestBehavior.opaque,
               onPanDown: (_) {
                 _light((row: row, column: column, seam: seam));
