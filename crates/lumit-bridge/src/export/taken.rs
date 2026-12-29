@@ -1,6 +1,9 @@
-use super::{captions_out, first_file, queue_list, with_format_extension, QueueRowState};
+use super::{
+    captions_out, export_format, first_file, queue_list, with_format_extension, QueueRowState,
+};
 use crate::api::export::{BridgeCaptionsOut, BridgeExportAlso};
 use lumit_render::export::captions::{sidecar_taken, CaptionsOut};
+use lumit_render::export::format::ExportFormat;
 use std::path::{Path, PathBuf};
 
 /// `out_path` with its format's ending, or the first free numbered name
@@ -48,14 +51,20 @@ pub(crate) fn in_the_way(
     except: Option<u32>,
 ) -> Option<PathBuf> {
     let path = with_format_extension(out_path, codec);
-    let files: Vec<_> = std::iter::once((path.clone(), codec.to_owned()))
+    let format = export_format(codec);
+    let files: Vec<_> = (!matches!(format, Ok(ExportFormat::Stems(_))))
+        .then(|| (path.clone(), codec.to_owned()))
+        .into_iter()
         .chain(super::also::paths(&path, also))
         .collect();
     let there = files
         .iter()
         .map(|(p, c)| first_file(p, c))
         .find(|p| p.exists());
-    let captions = captions_out(captions);
+    let captions = match format {
+        Ok(ExportFormat::Captions(file)) => CaptionsOut::File(file),
+        _ => captions_out(captions),
+    };
     let beside = || match captions {
         CaptionsOut::File(format) if sidecar_taken(Path::new(&path), captions) => {
             Some(Path::new(&path).with_extension(format.extension()))
@@ -80,6 +89,23 @@ pub(crate) fn in_the_way(
         taken.map(|(p, _)| PathBuf::from(p))
     };
     there.or_else(beside).or_else(queued)
+}
+
+#[cfg(feature = "media")]
+pub(super) fn beside(path: &Path, before: &str) -> Option<PathBuf> {
+    let name = format!("{}{before}", path.file_stem()?.to_str()?);
+    let ending = path.extension()?.to_str()?;
+    let mut found: Vec<_> = std::fs::read_dir(path.parent()?)
+        .ok()?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == ending))
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with(&name))
+        })
+        .collect();
+    found.sort();
+    found.into_iter().next()
 }
 
 fn same_file(a: &str, b: &str) -> bool {

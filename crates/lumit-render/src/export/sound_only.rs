@@ -171,7 +171,7 @@ fn next_stem(out_path: &Path, bus: &str, format: AudioFormat, had: &[PathBuf]) -
 /// beside a picture whose sound is PCM, AAC in an `.m4a` beside the rest.
 fn stem_format(format: ExportFormat) -> AudioFormat {
     match format {
-        ExportFormat::Audio(f) => f,
+        ExportFormat::Audio(f) | ExportFormat::Stems(f) => f,
         ExportFormat::Video(c) if c.intra() => AudioFormat::Wav,
         _ => AudioFormat::M4a,
     }

@@ -42,10 +42,10 @@ impl Asked<'_> {
             return found;
         };
         let caps = spec.format.caps();
-        let pictures = !matches!(spec.format, ExportFormat::Audio(_));
+        let pictures = caps.video;
         let mut sound = AudioJobsBuilder::new();
         self.missing(&mut found);
-        if self.spec.honour_solo || !pictures {
+        if (self.spec.honour_solo || !pictures) && (pictures || caps.audio) {
             found.solo = self.left_out(pictures, &mut sound);
         }
         if let Some((from, to)) = pictures.then(|| shown(comp)).flatten() {
@@ -138,7 +138,10 @@ impl Asked<'_> {
         };
         found.room = crate::framecache::disk::free_bytes(Path::new(&path)).map(|n| n as f64);
         if let Some(there) = in_the_way(&path, except) {
-            let outs = std::iter::once(PathBuf::from(&path))
+            let whole = !matches!(spec.format, ExportFormat::Stems(_));
+            let outs = whole
+                .then(|| PathBuf::from(&path))
+                .into_iter()
                 .chain((also::paths(&path, &asked.also).into_iter()).map(|(p, _)| p.into()))
                 .chain(sound_only::stem_files(comp, Path::new(&path), spec))
                 .chain([there.clone()]);
