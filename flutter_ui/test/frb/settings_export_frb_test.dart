@@ -17,6 +17,7 @@ import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/shell/export_presets.dart';
 import 'export_harness.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/opens.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeSpan;
@@ -52,7 +53,7 @@ void main() {
       .data!;
 
   group('Export dialog seeding (frb)', () {
-    Future<void> open(WidgetTester tester,
+    Future<CompositionReference> open(WidgetTester tester,
         {Future<String?> Function()? picker}) async {
       tester.view.physicalSize = const Size(1200, 1000);
       tester.view.devicePixelRatio = 1.0;
@@ -76,6 +77,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('open-export')));
       await tester.pumpAndSettle();
+      return comp;
     }
 
     testWidgets('the dialog opens on the preset the store names',
@@ -119,13 +121,17 @@ void main() {
       }
 
       Future<void> queueWith(String preset, {bool changed = false}) async {
-        await open(tester, picker: () async => '${folder.path}/film');
+        final comp =
+            await open(tester, picker: () async => '${folder.path}/film');
         await press(find.byKey(const ValueKey('export-preset')));
         await press(find.text(preset).last);
         if (changed) {
           await press(find.byKey(const ValueKey('export-bitrate-auto')));
         }
         await press(find.byKey(const ValueKey('export-add-to-queue')));
+        final kept = changed ? '' : preset;
+        await settleFrb(tester,
+            until: () => comp.exportOpening()!.spec.preset == kept);
         await open(tester);
       }
 

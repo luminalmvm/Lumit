@@ -339,10 +339,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
 
   /// The preset the settings came from, kept once they are Custom.
   String _base = '';
-
-  /// The preset the defaults store names, empty for settings of one's own and
-  /// null when nothing was chosen.
-  String? _defaultPreset;
+  BridgeExportSpec? _fitted;
 
   _Format _format = _formats.first;
   int _bitrate = 0;
@@ -387,11 +384,6 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   /// The comp's loudness target and whether it has a bus, read once.
   BridgeLoudnessTarget? _compTarget;
   bool _hasBus = false;
-
-  /// The settings came from a preset of one's own or a queued export, so
-  /// their loudness, Off included, stands over the comp's target. A built-in
-  /// names no loudness, and the target stands.
-  bool _ownLoudness = false;
 
   String? _path;
 
@@ -587,12 +579,8 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     // Read once here: this is the one moment the store is consulted, and
     // `build` crosses no bridge.
     final defaults = exportDefaultsGet();
-    if (defaults.changed || defaults.preset.isNotEmpty) {
-      _defaultPreset = defaults.preset;
-    }
     if (widget.comp.exportOpening() case final opening?) {
-      _takeSpec(opening.spec, exact: true);
-      _base = opening.base;
+      _takeSpec(opening.spec, exact: true, base: opening.base);
       _divisor = opening.resolution;
     }
     _seedDestination(defaults);
@@ -683,9 +671,12 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   void _refreshSource() {
     final ui = widget.host;
     if (ui == null || ui.selectedComp != widget.comp) return;
-    final size = (_compWidth, _compHeight);
+    final shape = (_compWidth, _compHeight, _compFps);
     _readTiming();
-    if (size != (_compWidth, _compHeight)) _readPresets();
+    if (shape != (_compWidth, _compHeight, _compFps)) {
+      _readPresets();
+      _refit();
+    }
     if (_limit > 0) {
       _rangeStart = _rangeStart.clamp(0, _limit - 1);
       _rangeEnd = _rangeEnd.clamp(_rangeStart + 1, _limit);
@@ -1522,7 +1513,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
           _setAsDefault();
         },
         child: MenuLabel(l10n.exportPresetSetDefault,
-            ticked: _preset == _defaultPreset),
+            ticked: widget.comp.exportIsDefault(opening: _opening)),
       ),
       const MenuDivider(),
       MenuRow(
@@ -3061,7 +3052,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       _edit(() => _preset = '');
       return;
     }
-    final stored = exportPresetGet(name: name, comp: widget.comp);
+    final stored = _presetSpec(name);
     if (stored == null) {
       _edit(() => _preset = name);
       return;
@@ -3071,25 +3062,22 @@ class _ExportDialogState extends State<ExportSettingsBody> {
 
   /// Fill every field a preset carries from [stored], its name included.
   /// [exact] for settings already used, which name their loudness.
-  void _takeSpec(BridgeExportSpec stored, {bool exact = false}) {
+  void _takeSpec(BridgeExportSpec stored, {bool exact = false, String? base}) {
     _edit(() {
-      _preset = _base = stored.preset;
+      _preset = stored.preset;
+      _base = base ?? stored.preset;
+      _fitted = _presetSpec(_base);
       _format = _formats.firstWhere(
         (f) => f.key == stored.codec,
         orElse: () => _formats.first,
       );
       if (!exact) _retypePath();
-      _divisor = 1;
-      _resize = stored.width > 0 && stored.height > 0;
-      _resizeWidth = _resize ? stored.width : _compWidth;
-      _resizeHeight = _resize ? stored.height : _compHeight;
-      _aspect = _resizeWidth / _resizeHeight;
+      _takeSize(stored);
       _bitrate = stored.bitrateMbps;
       _peak = stored.peakMbps;
       _autoBitrate = stored.bitrateAuto;
       _constantBitrate = stored.constantBitrate;
-      _ownRate = stored.fps > 0;
-      _fps = _ownRate ? stored.fps : _compFps;
+      _takeRate(stored);
       _audio = stored.includeAudio;
       _audioRate = stored.audioBitRate.toInt();
       // A preset written before these fields existed carries the defaults the
@@ -3102,10 +3090,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
               : 16;
       _audioChannels = stored.audioChannels == 1 ? 1 : 2;
       final loudness = stored.loudness;
-      _ownLoudness = exact || _presets.owns(stored.preset);
-      final target = _compTarget;
       _loudnessPick = switch (loudness?.lufs) {
-        null when target != null && !_ownLoudness => _targetPick,
         null => null,
         final lufs when lufs == _compTarget?.lufs => _targetPick,
         final lufs when loudnessPresets.contains(lufs) => lufs,
@@ -3114,8 +3099,6 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       if (loudness != null) {
         _truePeakDb = loudness.truePeakDb;
         if (_loudnessPick == _customPick) _customLufs = loudness.lufs;
-      } else if (target != null && _loudnessPick == _targetPick) {
-        _truePeakDb = target.truePeakDb;
       }
       _stems = stored.stems;
       for (final also in _also) {
@@ -3174,33 +3157,23 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     }
   }
 
-  void _remember({required bool asDefault}) => widget.comp.exportRemember(
-        opening: BridgeExportOpening(
-          spec: _settings(asPreset: true),
-          base: _base,
-          resolution: _resize ? 1 : _divisor,
-        ),
-        asDefault: asDefault,
+  BridgeExportOpening get _opening => BridgeExportOpening(
+        spec: _settings(asPreset: true),
+        base: _base,
+        resolution: _resize ? 1 : _divisor,
       );
 
-  void _used() {
-    try {
-      _remember(asDefault: false);
-    } catch (_) {
-    }
-  }
+  void _used() =>
+      widget.comp.exportRemember(opening: _opening, asDefault: false).ignore();
 
-  void _setAsDefault() {
+  Future<void> _setAsDefault() async {
+    String? refused;
     try {
-      _remember(asDefault: true);
+      await widget.comp.exportRemember(opening: _opening, asDefault: true);
     } catch (error) {
-      setState(() => _refused = '$error');
-      return;
+      refused = '$error';
     }
-    setState(() {
-      _refused = null;
-      _defaultPreset = _preset;
-    });
+    if (mounted) setState(() => _refused = refused);
   }
 
   void _nameAPreset(String name) => setState(() {
@@ -3222,9 +3195,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     setState(() {
       _naming = false;
       _refused = null;
-      _preset = _base = name;
-      _readPresets();
+      _readPresets(name);
     });
+    _applyPreset(name);
   }
 
   void _deletePreset() {
@@ -3238,6 +3211,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       _naming = false;
       _refused = null;
       _preset = _base = '';
+      _fitted = null;
       _readPresets();
     });
   }
