@@ -150,6 +150,9 @@ extension _Checks on _ExportDialogState {
             l10n.exportCheckRoom(byteSize(wants.round()), byteSize(room.toInt())),
             l10n.exportCheckFolder,
             widget.list == null ? _choose : _pickFolder),
+      if (_limits && _bitrateBps <= 0)
+        line(_Tone.error, 'fit',
+            l10n.exportCheckFit('${_ExportDialogState._typed(_maxSize)} ${l10n.unitMb}')),
       if (live && found != null) ...[
         if (found.missing.isNotEmpty && _lacking.isEmpty)
           line(
@@ -235,10 +238,7 @@ extension _Checks on _ExportDialogState {
             l10n.exportCheckThere(there.there!),
             there.own ? null : l10n.exportOverwrite,
             () => _setOver(true)),
-      if (_limits && _bitrateBps <= 0)
-        line(_Tone.error, 'fit',
-            l10n.exportCheckFit('${_ExportDialogState._typed(_maxSize)} ${l10n.unitMb}'))
-      else if (_low case (final width, final height)?)
+      if (_low case (final width, final height)?)
         line(
             _Tone.warning,
             'low',
