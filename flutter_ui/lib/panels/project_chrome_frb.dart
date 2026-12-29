@@ -426,6 +426,7 @@ Widget projectFooter(
   required int missing,
   required String summary,
   required ValueListenable<Set<String>> picks,
+  required bool Function(String id) counts,
   required bool useProxies,
   required bool missingOnly,
   required VoidCallback onToggleMissing,
@@ -561,14 +562,17 @@ Widget projectFooter(
             message: summary,
             child: ValueListenableBuilder<Set<String>>(
               valueListenable: picks,
-              builder: (context, picked, _) => Text(
-                  picked.length > 1
-                      ? l10n.projectPickedCount(picked.length, items)
-                      : l10n.projectItemCount(items),
-                  key: const ValueKey('project-count'),
-                  style: count,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
+              builder: (context, ids, _) {
+                final picked = ids.where(counts).length;
+                return Text(
+                    picked > 1
+                        ? l10n.projectPickedCount(picked, items)
+                        : l10n.projectItemCount(items),
+                    key: const ValueKey('project-count'),
+                    style: count,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis);
+              },
             ),
           ),
         ),

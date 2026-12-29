@@ -1422,14 +1422,12 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final strips = _browse.view == _View.strips;
     // Only the list folds folders shut, and only while nothing is looked for.
     final folds = list && !_filtering && !_browse.smart && !_browse.flat;
-    final deep = !folds || _browse.tree;
 
     final rows = <_TreeRow>[];
     _parents.clear();
     _depths.clear();
     _rowById.clear();
     _visibleIds.clear();
-    var itemCount = 0;
     final kinds = [0, 0, 0, 0];
 
     // A row shows when its own name matches, or an ancestor folder's did —
@@ -1448,7 +1446,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       _itemById[id] = item;
       _parents[id]=parent;
       _depths[id] = depth;
-      itemCount++;
       kinds[switch (item) {
         ItemReference_Composition() => 0,
         ItemReference_Footage() => 1,
@@ -1509,11 +1506,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       // colour are the ones inside it, so a shut folder would hide exactly
       // what was asked for.
       final shut = folds && _browse.folder != id && _closedFolders.contains(id);
-      if (deep || !shut) {
-        for (final child in children) {
-          walk(child, depth + 1, selfMatched, label != 0 ? label : inherited,
-              id, shownDepth + (show ? 1 : 0), hidden || shut);
-        }
+      for (final child in children) {
+        walk(child, depth + 1, selfMatched, label != 0 ? label : inherited,
+            id, shownDepth + (show ? 1 : 0), hidden || shut);
       }
     }
 
@@ -1523,7 +1518,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       walk(item, 0, false, 0);
     }
     _summary = l10n.projectSummary(kinds[0], kinds[1], kinds[2], kinds[3]);
-    _filterRows(rows);
+    final itemCount = _filterRows(rows);
     // Sorted after the walk, off what the walk cached, so the project's own
     // order costs nothing extra and a sorted one asks the engine no more.
     if (_browse.sort != _Sort.manual) {
@@ -1717,9 +1712,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             ),
           ),
         _footer(t,
-            items: list && _browse.folder.isEmpty && !_filtering && !_browse.flat
-                ? itemCount
-                : rows.length, missing: missingCount, project: state.project),
+            items: itemCount, missing: missingCount, project: state.project),
       ],
     );
     });
@@ -1848,6 +1841,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         missing: missing,
         summary: _summary,
         picks: _rowPicks,
+        counts: _counts,
         useProxies: project != null && (_useProxies ??= project.useProxies()),
         missingOnly: _missingOnly,
         size: _sizeSlider(t, _browse, _resize),

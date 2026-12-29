@@ -159,10 +159,18 @@ void main() {
     expect(list, findsOneWidget);
     expect(find.text('Day'), findsOneWidget);
     expect(_key('asset-place-${p.inner.internalid}'), findsNothing);
+    void three() =>
+        expect(find.text(l10n.projectItemCount(3)), findsOneWidget);
+    three();
+    await press(tester, 'project-twirl-${p.day.internalid}');
+    expect(find.text('Inner'), findsNothing);
+    three();
+    await press(tester, 'project-twirl-${p.day.internalid}');
     await press(tester, 'project-row-${p.clip.internalid}');
     await tester.drag(_key('asset-size'), const Offset(60, 0));
     await settleFrb(tester);
     expect(list, findsNothing);
+    three();
 
     await open(WorkspacePreset.audio);
     expect(list, findsOneWidget);
@@ -576,13 +584,13 @@ void main() {
     expect(find.text('Hum'), findsOneWidget);
     await press(tester, 'library-twirl-loops');
     expect(find.text('Rain'), findsOneWidget);
-    expect(find.text(l10n.projectItemCount(4)), findsOneWidget);
+    expect(find.text(l10n.projectItemCount(2)), findsOneWidget);
     await tester.tap(find.text('Loops'));
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await settleFrb(tester);
     expect(find.text('Night'), findsNothing);
-    expect(find.text(l10n.projectItemCount(4)), findsOneWidget);
+    expect(find.text(l10n.projectItemCount(2)), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await settleFrb(tester);
     Future<void> slip(String name, Offset by) async {
@@ -609,6 +617,7 @@ void main() {
     await settleFrb(tester);
     expect(find.text('Loops'), findsOneWidget);
     expect(find.text('Rain'), findsNothing);
+    expect(find.text(l10n.projectItemCount(2)), findsOneWidget);
   });
 
   testWidgets('Library sorts, and a marked part goes with the clip',

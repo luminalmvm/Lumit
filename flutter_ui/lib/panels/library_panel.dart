@@ -452,7 +452,12 @@ class _LibraryContentsState extends State<_LibraryContents> {
       ...items.where((e) => e.folder),
       ...items.where((e) => !e.folder),
     ];
-    total = sorted.length;
+    final beneath = !deep && !connected && b.kind == null;
+    total = (beneath
+            ? lib.entries.values.where((e) => _under(e, b.folder))
+            : sorted)
+        .where((e) => !e.folder)
+        .length;
     return _folds ? _nested(sorted) : sorted;
   }
 
@@ -858,10 +863,11 @@ class _LibraryContentsState extends State<_LibraryContents> {
     final use = canUse && item != null && boundState.project != null;
     final small = width < 320;
     final sized = width >= (use ? 520 : 210);
+    final picked = _picked.where((e) => !e.folder).length;
     final count = Flexible(
         child: Text(
-            selected.length > 1
-                ? l10n.projectPickedCount(selected.length, total)
+            picked > 1
+                ? l10n.projectPickedCount(picked, total)
                 : l10n.projectItemCount(total),
             style: t.kicker,
             maxLines: 1,
