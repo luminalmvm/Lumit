@@ -1982,10 +1982,7 @@ fn comp_walk(
                 src,
                 match upto {
                     None => Default::default(),
-                    Some(id) if film_strip::prints(src, id) => {
-                        lumit_core::model::LayerInputSource::Masks
-                    }
-                    Some(_) => lumit_core::model::LayerInputSource::None,
+                    Some(_) => lumit_core::model::LayerInputSource::Masks,
                 },
             ),
         ) {
@@ -2247,21 +2244,18 @@ fn comp_walk(
                         let seat = |d: &mut DofInputDraw, at: room::Seat| {
                             at.put(d, wrapped, current_raster.get());
                         };
-                        if strip {
-                            let by = moments::For {
-                                strips: with.strips + 1,
-                                ..by
-                            };
-                            let which = (owner, e, wrapped, &seat as moments::Seating<'_>);
-                            return cells::pictures(
-                                doc,
-                                unsettled,
-                                times,
-                                frame_pixels,
-                                from,
-                                by,
-                                which,
-                            );
+                        let strips = with.strips + u8::from(strip);
+                        let cells = cells::pictures(
+                            doc,
+                            unsettled,
+                            times,
+                            frame_pixels,
+                            from,
+                            moments::For { strips, ..by },
+                            (owner, e, wrapped, &seat),
+                        );
+                        if strip || !matches!(cells, LayerInputDraw::Absent) {
+                            return cells;
                         }
                         return moments::own_moments_pictures(
                             doc,
