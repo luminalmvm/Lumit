@@ -43,6 +43,7 @@ fn stretch(
 /// inside a paragraph is not dialogue.
 #[frb(ignore)]
 fn final_draft_dialogue(xml: &str) -> Result<String, BridgeError> {
+    lumit_ingress::check_xml_depth(xml).map_err(|_| BridgeError::ReadFailed)?;
     let doc = roxmltree::Document::parse(xml).map_err(|_| BridgeError::ReadFailed)?;
     let mut out = Vec::new();
     for paragraph in doc.descendants().filter(|n| {

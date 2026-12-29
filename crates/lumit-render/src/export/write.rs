@@ -165,6 +165,14 @@ pub(super) fn frames(
 
     #[cfg(not(target_arch = "wasm32"))]
     let reused = std::sync::Mutex::new(None);
+    let mut looks: Vec<(bool, BitDepth)> = Vec::new();
+    for pack in &packs {
+        if !looks.contains(&pack.look()) {
+            looks.push(pack.look());
+        }
+    }
+    looks.sort_by_key(|(_, depth)| *depth == BitDepth::Eight);
+    let eight = looks.iter().all(|(_, depth)| *depth == BitDepth::Eight);
     // The files are written on a thread of their own, so one frame is encoded
     // while the next is rendered. Only one finished frame waits between the
     // two, so this holds a frame or two more than a loop that took turns.
@@ -267,7 +275,8 @@ pub(super) fn frames(
         // export reads the composite back at sixteen bits and stays there, so
         // the extra width is the pipeline's own rather than a stretched byte.
         let draw = |renderer: &mut crate::headless::HeadlessRenderer,
-                    src: usize|
+                    src: usize,
+                    depth: BitDepth|
          -> Result<Rendered, String> {
             Ok(match depth {
                 // Only started here: the bytes are collected by `finish`
@@ -313,14 +322,14 @@ pub(super) fn frames(
                 }
                 BitDepth::Sixteen => renderer
                     .start_preview_wide(doc, comp_id, src as u64, quality, Present::Rgba16)
-                    .map(|(pending, _, _)| Rendered::Wide(pending))?,
+                    .map(|(pending, _, _)| Rendered::Wide(pending, depth))?,
                 // The float depths read the composite back as it stands: no
                 // display transform, no curve, no clamp (docs/06 §7.4a). The
                 // channel and alpha choices still apply, as they are about what
                 // the file carries, not about how bright it is.
                 BitDepth::Half | BitDepth::Float => renderer
                     .start_preview_wide(doc, comp_id, src as u64, quality, Present::LinearF32)
-                    .map(|(pending, _, _)| Rendered::Wide(pending))?,
+                    .map(|(pending, _, _)| Rendered::Wide(pending, depth))?,
             })
         };
         let collect = |renderer: &mut crate::headless::HeadlessRenderer,
@@ -344,7 +353,7 @@ pub(super) fn frames(
                         });
                         return Ok(vec![Picture::Vulkan(image, preview)]);
                     }
-                    Rendered::Wide(pending) => {
+                    Rendered::Wide(pending, depth) => {
                         let transfer = Transfer::start();
                         let (reason, bytes, packed) = if depth == BitDepth::Sixteen {
                             let px = renderer.finish_preview16(pending)?;
@@ -377,30 +386,39 @@ pub(super) fn frames(
             }
             Ok(pack_all(packs, pixels, |p, px| p.frame(px)))
         };
-        let (clear, solid): (Vec<_>, Vec<_>) = packs
-            .iter()
-            .copied()
-            .partition(|p: &&frame::Pack| p.carries_alpha());
         let render = |renderer: &mut crate::headless::HeadlessRenderer,
                       src: usize|
-         -> Result<Rendered, String> {
-            if clear.is_empty() || solid.is_empty() {
-                return draw(renderer, src);
+         -> Result<Vec<Rendered>, String> {
+            if looks.len() < 2 {
+                return draw(renderer, src, depth).map(|drawn| vec![drawn]);
             }
-            let mut looks = Vec::with_capacity(2);
-            for (transparent, packs) in [(false, &solid), (true, &clear)] {
-                renderer.set_transparent_background(transparent);
-                let drawn = draw(renderer, src)?;
-                looks.push(collect(renderer, drawn, src, packs)?.into_iter());
+            let mut drawn = Vec::with_capacity(looks.len());
+            for (n, (clear, depth)) in looks.iter().enumerate() {
+                renderer.set_transparent_background(*clear);
+                renderer.drawn_again(n + 1 < looks.len());
+                drawn.push(draw(renderer, src, *depth)?);
             }
-            let mut look = |p: &&frame::Pack| looks[usize::from(p.carries_alpha())].next();
-            Ok(Rendered::Bytes(
-                packs.iter().filter_map(&mut look).collect(),
-            ))
+            Ok(drawn)
         };
         let finish = |renderer: &mut crate::headless::HeadlessRenderer,
-                      frame: Rendered,
-                      src: usize| { collect(renderer, frame, src, &packs) };
+                      drawn: Vec<Rendered>,
+                      src: usize|
+         -> Result<Vec<Picture>, String> {
+            let mut packed: Vec<_> = packs.iter().map(|_| None).collect();
+            let whole = drawn.len() < looks.len();
+            for (look, drawn) in looks.iter().zip(drawn) {
+                let (at, mine): (Vec<_>, Vec<_>) = packs
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    .filter(|(_, pack)| whole || pack.look() == *look)
+                    .unzip();
+                for (at, picture) in at.into_iter().zip(collect(renderer, drawn, src, &mine)?) {
+                    packed[at] = Some(picture);
+                }
+            }
+            Ok(packed.into_iter().flatten().collect())
+        };
         // A frame the card could not draw comes back black or half drawn, so
         // each is watched, and one it had no room for is drawn again once the
         // card has finished with everything before it, on a new device if it
@@ -409,7 +427,7 @@ pub(super) fn frames(
         let broken = std::cell::Cell::new(false);
         let guarded = |renderer: &mut crate::headless::HeadlessRenderer,
                        src: usize|
-         -> Result<Result<Rendered, String>, String> {
+         -> Result<Result<Vec<Rendered>, String>, String> {
             renderer.watch_faults();
             let over_before = renderer.frames_over_budget();
             let _ = crate::gpufx::ofx::take_missed();
@@ -478,7 +496,7 @@ pub(super) fn frames(
         };
         // A frame read back from a device lost meanwhile is drawn again.
         let deliver = |renderer: &mut crate::headless::HeadlessRenderer,
-                       (src, frame): (usize, Rendered)|
+                       (src, frame): (usize, Vec<Rendered>)|
          -> Result<Vec<Picture>, String> {
             match finish(renderer, frame, src) {
                 Ok(_) | Err(_) if renderer.device_lost() => {
@@ -504,7 +522,7 @@ pub(super) fn frames(
         let mut asked = std::collections::VecDeque::new();
         let mut asked_to = skip;
         let mut rendered = Ok(());
-        let mut waiting: Option<(usize, Rendered)> = None;
+        let mut waiting: Option<(usize, Vec<Rendered>)> = None;
         // Once a frame has faulted, the card is let finish each frame before
         // the next is drawn. Slower, and the same pictures.
         let mut careful = false;
@@ -550,7 +568,7 @@ pub(super) fn frames(
                         .into_iter()
                         .filter(|w| !lumit_media::reads_own(&w.source))
                         .map(|w| crate::headless::PrefetchWant {
-                            planes: w.planes.filter(|_| depth == BitDepth::Eight),
+                            planes: w.planes.filter(|_| eight),
                             ..w
                         })
                         .collect();
@@ -635,7 +653,7 @@ pub(super) fn frames(
                         }
                     }
                     match redo(&mut *renderer, src, why) {
-                        Ok(packed) => Rendered::Bytes(packed),
+                        Ok(packed) => vec![Rendered::Bytes(packed)],
                         Err(e) => {
                             rendered = Err(e);
                             break;
@@ -653,13 +671,10 @@ pub(super) fn frames(
             // A frame waits a turn, so its read-back runs while the next one
             // renders. One drawn again goes at once, after the one still
             // waiting.
-            let ready: Vec<(usize, Rendered)> = match frame {
-                #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-                Rendered::Monitored(..) => waiting.replace((src, frame)).into_iter().collect(),
-                Rendered::Coming(..) | Rendered::Wide(_) => {
-                    waiting.replace((src, frame)).into_iter().collect()
-                }
-                Rendered::Bytes(_) => waiting.take().into_iter().chain([(src, frame)]).collect(),
+            let ready: Vec<_> = if matches!(frame[..], [Rendered::Bytes(_)]) {
+                waiting.take().into_iter().chain([(src, frame)]).collect()
+            } else {
+                waiting.replace((src, frame)).into_iter().collect()
             };
             for before in ready {
                 let packed = match deliver(&mut *renderer, before) {
@@ -680,7 +695,7 @@ pub(super) fn frames(
                 match redo(&mut *renderer, wsrc, "the graphics device was lost".into()) {
                     Ok(packed) => {
                         reopened.set(false);
-                        waiting = Some((wsrc, Rendered::Bytes(packed)));
+                        waiting = Some((wsrc, vec![Rendered::Bytes(packed)]));
                     }
                     Err(e) => {
                         rendered = Err(e);
@@ -772,7 +787,7 @@ enum Rendered {
     ),
     Bytes(Vec<Picture>),
     Coming(lumit_gpu::PendingReadback, &'static str, bool),
-    Wide(lumit_gpu::PendingWide),
+    Wide(lumit_gpu::PendingWide, BitDepth),
 }
 
 /// Where the rendered frames go: the mp4 muxer, a GIF, or the numbered stills. One

@@ -2124,6 +2124,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             await readScriptFile(path: path)
           );
         } catch (_) {
+          _app.postNotice(l10n.couldNotOpen(path), error: true);
           return null;
         }
       },
