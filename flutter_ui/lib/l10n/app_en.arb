@@ -15082,7 +15082,7 @@
   },
   "retimeRamp": "Ramp…",
   "@retimeRamp": {
-    "description": "Retime panel button and Retime row menu: opens a small box that ramps the speed from the playhead."
+    "description": "Retime row and Layer menus: opens a small box that ramps the speed from the playhead."
   },
   "retimeRampTo": "To",
   "@retimeRampTo": {
@@ -15106,7 +15106,7 @@
   },
   "retimeFreeze": "Freeze frame",
   "@retimeFreeze": {
-    "description": "Retime panel button and the Retime and layer menus: holds the frame under the playhead for the length last set, then carries on."
+    "description": "Layer and graph menus, and the button of the box that asks how long: holds the frame under the playhead for the length last set, then carries on."
   },
   "stretchTitle": "Stretch",
   "@stretchTitle": {

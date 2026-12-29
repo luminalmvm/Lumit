@@ -120,6 +120,7 @@ import '../panels/retime_commands.dart'
         retimeTargets,
         reverseRow,
         speedGraphRow,
+        speedRow,
         toggleClipRetime;
 import '../panels/viewer_menus.dart' show ViewerMenuHost, saveViewerFrame;
 import '../state/drag_payloads.dart' show EffectDragData;
@@ -1994,6 +1995,7 @@ List<MenuSection> lumitMenus(
                       : timingLayer != null && canRetime(timingLayer) && !timingLayer.info.switches.locked
                           ? onLayer((l) => app.toggleRetime(l)) : null,
                   action: 'layer.retime.enable'),
+              MenuEntry(l10n.menuClipSpeed, speedRow(context, ui)),
               MenuEntry(l10n.easingReverse, reverseRow(context, ui)),
               // The frame at the playhead held, on the picked clips or else the
               // selected layers: the chord's own command.
@@ -2610,9 +2612,8 @@ VoidCallback? freezeRow(BuildContext context, LumitUiState ui) {
   return can ? () => holdHere(context, ui) : null;
 }
 
-/// The Retime panel's Ramp… on the picked clips or else the selected layers,
-/// greyed where its button is: with nothing picked under the playhead. With
-/// no button to hang from, it opens a third of the way down the window.
+/// Ramp… on the picked clips or else the selected layers, greyed with nothing
+/// picked under the playhead. It opens a third of the way down the window.
 VoidCallback? rampRow(BuildContext context, LumitUiState ui) {
   final clips = retimeClips(ui);
   final targets = retimeTargets(ui);

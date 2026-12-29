@@ -2432,9 +2432,7 @@ class Workspace extends ChangeNotifier {
         _nearestPreset(was) != WorkspacePreset.edit) {
       return null;
     }
-    return has.contains(Panel.stagger) || has.contains(Panel.retime)
-        ? 'retiming'
-        : 'effects';
+    return has.contains(Panel.stagger) ? 'retiming' : 'effects';
   }
 
   (DockSplit, Object?, Object?) _sinceMerged(DockSplit was,

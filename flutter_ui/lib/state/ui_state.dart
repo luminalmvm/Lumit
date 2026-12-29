@@ -1130,12 +1130,10 @@ class LumitUiState extends ChangeNotifier {
       } else {
         setSelection([target.entry.layer]);
       }
-      if (speed) revealPanel(Panel.retime);
       revealPanel(Panel.cutTimeline);
       cutCurveRequest.value = path;
       return;
     }
-    if (speed) revealPanel(Panel.retime);
     revealPanel(Panel.timeline);
     selectPropertyShowsGraph = true;
     requestSelectProperty(path);
@@ -5549,8 +5547,7 @@ class LumitUiState extends ChangeNotifier {
 
   ValueListenable<UuidValue?> get gradeNode => grade.node;
 
-  /// Every picture clip picked in the Cut timeline, the pressed one first: what
-  /// the Retime panel works on.
+  /// Every picture clip picked in the Cut timeline, the pressed one first.
   ValueListenable<List<ClipSelection>> get cutClips => _timelineSelection.pictures;
 
   /// The overlap Effect controls is showing the rows of, by its incoming clip.

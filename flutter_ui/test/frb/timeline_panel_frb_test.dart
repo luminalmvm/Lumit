@@ -1290,6 +1290,20 @@ void main() {
       await tester.tap(find.text('Remove expression'));
       await tester.pumpAndSettle();
       expect(keys(), held, reason: 'an expression just begun takes nothing');
+
+      p.uiState.playheadFrame.value = 10;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tl-retime-speed')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.descendant(
+              of: find.byKey(const ValueKey('tl-retime-speed')),
+              matching: find.byType(EditableText)),
+          '50');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('50%'), findsOneWidget);
+      expect(keys(), hasLength(3), reason: 'a point at the playhead');
     });
 
     testWidgets('editing an animated value edits the key under the playhead',
