@@ -202,6 +202,7 @@ void main() {
           .whereType<ItemDropOutline>()
           .single;
       expect(outline.boxes.on(outline.space), isEmpty);
+      await tester.pump(const Duration(seconds: 2));
     });
 
     testWidgets('a file dropped on what covers the Viewer stays off it',
@@ -214,12 +215,13 @@ void main() {
       p.uiState.model.refresh();
       await tester.pumpWidget(hostPanel(
         child: const Stack(children: [
-          ViewerPanelFrb(),
-          Align(
-              alignment: Alignment.centerLeft,
-              child: SizedBox(
-                  width: 200,
-                  child: ColoredBox(color: Color(0xff000000)))),
+          Positioned.fill(child: ViewerPanelFrb()),
+          Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 200,
+              child: ColoredBox(color: Color(0xff000000))),
         ]),
         state: p.state,
         uiState: p.uiState,
