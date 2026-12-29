@@ -304,6 +304,7 @@ extension _ListFooter on _ExportDialogState {
       return;
     }
     list.keepLast(which);
+    _going = which;
     for (final of in list.groups) {
       of.over ? session.over.add(of.comp) : session.over.remove(of.comp);
     }
@@ -349,6 +350,7 @@ extension _ListFooter on _ExportDialogState {
         });
       }
     }
+    if (_refused == null) list.remember(_going);
     list
       ..busy = false
       ..changed();

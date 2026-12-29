@@ -113,6 +113,7 @@ fn asked(
 
 fn clean() -> BridgeExportFaults {
     BridgeExportFaults {
+        silent: true,
         shows_to: 120,
         ..Default::default()
     }
@@ -268,6 +269,7 @@ fn sound_that_is_all_muted_is_said() {
     assert!(muted(&comp).is_empty());
     comp.layers[2].switches.audible = false;
     assert_eq!(muted(&comp), [comp.layers[1].id, comp.layers[2].id]);
+    assert!(!faults(std::slice::from_ref(&music), &[&comp], "").silent);
 }
 
 #[test]

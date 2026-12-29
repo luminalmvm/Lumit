@@ -12,24 +12,32 @@ import 'package:lumit_flutter/shell/export_queue_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/files.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/export_plan.dart';
 import 'package:lumit_flutter/state/export_session.dart';
+import 'package:lumit_flutter/state/preset_export.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
 import 'export_harness.dart';
 import 'frb_test_support.dart';
+import 'test_signal.dart';
 
 void main() {
-  setUpAll(initEngineForTests);
+  setUpAll(() async {
+    initTestSignals();
+    await initEngineForTests();
+  });
+  tearDownAll(removeTestSignals);
 
   late LumitState state;
   late LumitUiState ui;
   late CompositionReference comp;
+  late FootageReference tone;
   late Directory folder;
 
   late BridgeExportDefaults borrowed;
@@ -84,7 +92,7 @@ void main() {
     exportDefaultsSet(
       defaults: BridgeExportDefaults(
         preset: 'Master',
-        codec: '',
+        changed: false,
         filenameTemplate: '',
         destination: exportDestinationFolder,
         folder: folder.path,
@@ -95,6 +103,8 @@ void main() {
     ui = p.uiState;
     comp = state.project!.newComposition(name: 'Titles');
     comp.addSolidLayer();
+    tone = state.project!.importFootage(path: toneWavFile());
+    comp.addFootageLayer(footage: tone);
     ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
     ui.setSelectedComp(comp);
     tester.view
@@ -150,7 +160,7 @@ void main() {
       expect(names().first, 'Titles.webm');
       expect(list().files.first.format, 'vp9');
 
-      await add(tester, 'wav');
+      await add(tester, 'preset-Sound only');
       expect(names().last, 'Titles.wav');
       await tap(tester, 'export-file-more-2');
       await tap(tester, 'export-file-duplicate');
@@ -169,7 +179,7 @@ void main() {
     });
 
     check('each file has its own format and shares the rest', (tester) async {
-      await add(tester, 'wav');
+      await add(tester, 'preset-Sound only');
       expect(list().open.format, 'wav');
       await tap(tester, 'export-make-a-noise');
       expect(list().files.map((f) => f.draft!.spec.makeANoise), [true, true]);
@@ -227,7 +237,7 @@ void main() {
     });
 
     check('a sent file is only sent again once it has changed', (tester) async {
-      await add(tester, 'wav');
+      await add(tester, 'preset-Sound only');
       await tap(tester, 'export-add-to-queue');
       expect(rows().fold(0, (sum, r) => sum + 1 + r.also.length), 2);
       ExportStanding? standing(ExportFile file) =>
@@ -257,6 +267,43 @@ void main() {
       expect(names().first, 'Titles.mp4');
       await tap(tester, 'export-add-to-queue');
       expect(rows().map((r) => r.codec), ['hevc', 'png_still']);
+    });
+
+    check('the next composition opens on what the list last exported',
+        (tester) async {
+      exportDefaultsSet(
+        defaults: BridgeExportDefaults(
+          preset: '',
+          changed: false,
+          filenameTemplate: '',
+          destination: exportDestinationFolder,
+          folder: folder.path,
+        ),
+      );
+      final next = state.project!.newComposition(name: 'Next');
+      next.addFootageLayer(footage: tone);
+      Future<void> opensOn(String preset) async {
+        await settleFrb(tester,
+            until: () => next.exportOpening()?.spec.preset == preset);
+        expect(next.exportOpening()?.spec.preset, preset);
+      }
+
+      await add(tester, 'preset-GIF');
+      await add(tester, 'preset-Sound only');
+      await tester.tap(find.byKey(const ValueKey('export-file-1')));
+      await shown(tester);
+      await tap(tester, 'export-add-to-queue');
+      await opensOn('GIF');
+
+      await tester.runAsync(
+          () => rememberPreset(next, presetFor(next, 'YouTube')!));
+      await add(tester, 'still');
+      await tap(tester, 'export-add-to-queue');
+      await opensOn('YouTube');
+
+      final context = tester.element(find.byType(ExportFiles));
+      await tester.runAsync(() => exportAgain(context, comp));
+      await opensOn('Master');
     });
 
     check('a file taken out of the queue can be sent again', (tester) async {
@@ -296,6 +343,7 @@ void main() {
       ExportFile file(String codec) => ExportFile(draft: (
             spec: plainSpec(
                 codec: codec, end: 10, captions: BridgeCaptionsOut.srt),
+            base: null,
             path: null,
             over: null,
             span: ExportSpan.custom,
@@ -318,6 +366,7 @@ void main() {
     check('files of different sizes share a render', (tester) async {
       ExportFile file(BridgeExportSpec spec) => ExportFile(draft: (
             spec: spec,
+            base: null,
             path: null,
             over: null,
             span: ExportSpan.custom,
@@ -350,6 +399,7 @@ void main() {
       final draft = tall.draft!;
       list().take(tall, (
         spec: exportSpecElsewhere(spec: draft.spec, width: 360, height: 640),
+        base: draft.base,
         path: draft.path,
         over: draft.over,
         span: draft.span,
@@ -439,7 +489,7 @@ void main() {
     });
 
     check('the keys move, name and take away files', (tester) async {
-      await add(tester, 'wav');
+      await add(tester, 'preset-Sound only');
       void focus() => Focus.of(tester.element(find
               .descendant(
                   of: find.byKey(const ValueKey('export-file-1')),
@@ -468,7 +518,7 @@ void main() {
     });
 
     check('a narrow panel holds four files', (tester) async {
-      for (final kind in ['still', 'wav', 'wav']) {
+      for (final kind in ['still', 'preset-Sound only', 'preset-Sound only']) {
         await add(tester, kind);
       }
       expect(find.byType(ExportFiles), findsOneWidget);
@@ -482,7 +532,7 @@ void main() {
 
     check('Command and Return export, and Export again repeats it all',
         (tester) async {
-      await add(tester, 'wav');
+      await add(tester, 'preset-Sound only');
       final context = tester.element(find.byType(ExportFiles));
       for (final down in [true, false]) {
         await (down ? tester.sendKeyDownEvent : tester.sendKeyUpEvent)(

@@ -34,7 +34,6 @@
 //! dialogue disables rather than offering choices no file would honour.
 
 use crate::err_json;
-use serde_json::{json, Value};
 
 mod also;
 pub(crate) mod caps;
@@ -42,6 +41,7 @@ pub(crate) mod check;
 mod keys;
 pub(crate) mod list;
 pub(crate) mod names;
+pub(crate) mod opens;
 #[cfg(target_os = "windows")]
 mod reveal;
 pub(crate) mod taken;
@@ -53,71 +53,17 @@ mod web;
 /// build to know the default.
 pub(crate) const PRESET_AUDIO_BPS: i64 = 320_000;
 
-/// The parameter row a delivery preset stamps — the bridge's pure mirror of
-/// `lumit_render::export::PresetParams` (kept here so the resolver and its tests
-/// build with or without the `render` feature). `codec` is the codec name
-/// (`h264`/`hevc`); the bitrates are bits/second.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct PresetParams {
-    size: (u32, u32),
-    codec: &'static str,
-    target_bps: i64,
-    peak_bps: i64,
-}
-
-/// The parameters a preset stamps (`None` for Custom / an unknown name — the
-/// dialogue's own fields apply). A faithful copy of `ExportPreset::params`
-/// (docs/06 §7.5), keyed by the names the list shows.
-fn preset_params(name: &str) -> Option<PresetParams> {
-    match name {
-        "YouTube 1080p60" => Some(PresetParams {
-            size: (1920, 1080),
-            codec: "h264",
-            target_bps: 16_000_000,
-            peak_bps: 24_000_000,
-        }),
-        "YouTube 1440p60" => Some(PresetParams {
-            size: (2560, 1440),
-            codec: "hevc",
-            target_bps: 25_000_000,
-            peak_bps: 35_000_000,
-        }),
-        "YouTube 4K60" => Some(PresetParams {
-            size: (3840, 2160),
-            codec: "hevc",
-            target_bps: 45_000_000,
-            peak_bps: 60_000_000,
-        }),
-        "Vertical 1080×1920p60" => Some(PresetParams {
-            size: (1080, 1920),
-            codec: "h264",
-            target_bps: 16_000_000,
-            peak_bps: 24_000_000,
-        }),
-        _ => None,
-    }
-}
-
-fn preset_default_file_name(name: &str) -> &'static str {
-    match name {
-        "YouTube 1080p60" => "youtube-1080p60.mp4",
-        "YouTube 1440p60" => "youtube-1440p60.mp4",
-        "YouTube 4K60" => "youtube-4k60.mp4",
-        "Vertical 1080×1920p60" => "vertical-1080x1920.mp4",
-        _ => "export.mp4",
-    }
-}
-
 use crate::api::export::{
     BridgeCaptionsOut, BridgeCrop, BridgeExportDefaults, BridgeExportPresetEntry, BridgeExportSpec,
+    BridgePresetGroup,
 };
-use keys::export_format;
-#[cfg(feature = "media")]
-use keys::format_key;
+use keys::{export_format, format_key};
+use lumit_core::model::Composition;
 use lumit_render::colour::ColourState;
 use lumit_render::export::captions::{CaptionsOut, SubtitleFormat};
-#[cfg(feature = "media")]
 use lumit_render::export::format::ExportFormat;
+use lumit_render::export_defaults::Start;
+use lumit_render::export_presets::{Group, Listed, PresetLibrary};
 // Only the conversion names a metadata field, and only a build with an encoder
 // converts anything.
 #[cfg(feature = "media")]
@@ -188,17 +134,46 @@ pub(crate) fn resolved_bitrate(spec: &BridgeExportSpec, width: u32, height: u32,
         .map_or(0, |(target, _)| target)
 }
 
-/// Every preset the list shows, built-ins first.
-pub(crate) fn preset_list() -> Vec<BridgeExportPresetEntry> {
-    lumit_render::export_presets::PresetLibrary::load_default()
-        .list()
-        .into_iter()
-        .map(|(name, read_only)| BridgeExportPresetEntry { name, read_only })
-        .collect()
+/// Every preset the list shows that this build can write. `used` is one in
+/// force already, which is listed whether or not Lumit still offers it.
+pub(crate) fn preset_list(
+    comp: Option<&Composition>,
+    used: &str,
+    silent: &dyn Fn() -> bool,
+) -> Vec<BridgeExportPresetEntry> {
+    let library = PresetLibrary::load_default();
+    let stored = opens::stored(&library);
+    let shown = |p: Listed| {
+        let format = library.get(&p.name, None)?.format;
+        let caps = caps::format_caps(format_key(format));
+        if p.group != Group::Own && !caps.video && !caps.audio {
+            return None;
+        }
+        let (width, height) = p.size.unwrap_or((0, 0));
+        let sound_only = matches!(format, ExportFormat::Audio(_));
+        Some(BridgeExportPresetEntry {
+            name: p.name,
+            group: match p.group {
+                Group::Own => BridgePresetGroup::Own,
+                Group::Older => BridgePresetGroup::Older,
+                Group::Edit => BridgePresetGroup::Edit,
+                Group::Post => BridgePresetGroup::Post,
+                Group::Live => BridgePresetGroup::Live,
+            },
+            note: p.note.to_owned(),
+            width,
+            height,
+            sound_only,
+            silent: sound_only && silent(),
+        })
+    };
+    let listed = library.list(comp, &[used, stored.chosen.name(), stored.last.name()]);
+    listed.into_iter().filter_map(shown).collect()
 }
 
-pub(crate) fn preset_get(name: &str) -> Option<BridgeExportSpec> {
-    let spec = lumit_render::export_presets::PresetLibrary::load_default().get(name)?;
+/// The settings behind `name`, worked out for `comp` when there is one.
+pub(crate) fn preset_get(name: &str, comp: Option<&Composition>) -> Option<BridgeExportSpec> {
+    let spec = PresetLibrary::load_default().get(name, comp)?;
     let mut bridged = from_export_spec(&spec)?;
     // The row's own name comes back with it, so applying a preset also sets the
     // dropdown that applied it.
@@ -207,24 +182,18 @@ pub(crate) fn preset_get(name: &str) -> Option<BridgeExportSpec> {
 }
 
 /// Save these settings under `name` (replacing a preset of that name in its own
-/// row). The library is read and written whole each time: it is a handful of
-/// rows in one small file, and a store held in memory would be a second copy to
-/// keep in step with the one on disk for no gain.
+/// row).
 pub(crate) fn preset_save(name: &str, spec: &BridgeExportSpec) -> Result<(), String> {
     let resolved = to_export_spec(spec, 0, 0)?;
-    let mut library = lumit_render::export_presets::PresetLibrary::load_default();
-    library.put(name, resolved)?;
-    library.save_default()
+    PresetLibrary::change_default(|library| library.put(name, resolved))
 }
 
-/// What the export dialogue opens on. Read whole each time, for the
-/// reason [`preset_save`] gives: five short strings in one small file, and a
-/// copy held in memory would be a second thing to keep in step.
+/// What the export dialogue opens on.
 pub(crate) fn defaults_get() -> BridgeExportDefaults {
-    let stored = lumit_render::export_defaults::ExportDefaults::load_default();
+    let stored = opens::stored(&PresetLibrary::load_default());
     BridgeExportDefaults {
-        preset: stored.preset.clone(),
-        codec: stored.codec.clone(),
+        preset: stored.chosen.name().to_owned(),
+        changed: !stored.chosen.changed.is_empty(),
         // Normalised on the way over, so Dart never has to guess what an answer
         // it does not recognise means.
         destination: stored.policy().to_owned(),
@@ -234,20 +203,19 @@ pub(crate) fn defaults_get() -> BridgeExportDefaults {
 }
 
 pub(crate) fn defaults_set(defaults: &BridgeExportDefaults) -> Result<(), String> {
-    lumit_render::export_defaults::ExportDefaults {
-        preset: defaults.preset.clone(),
-        codec: defaults.codec.clone(),
-        filename_template: defaults.filename_template.clone(),
-        destination: defaults.destination.clone(),
-        folder: defaults.folder.clone(),
-    }
-    .save_default()
+    opens::change_stored(|_, stored| {
+        if !defaults.changed {
+            stored.chosen = Start::preset(&defaults.preset);
+        }
+        stored.filename_template = defaults.filename_template.clone();
+        stored.destination = defaults.destination.clone();
+        stored.folder = defaults.folder.clone();
+        Ok(())
+    })
 }
 
 pub(crate) fn preset_delete(name: &str) -> Result<(), String> {
-    let mut library = lumit_render::export_presets::PresetLibrary::load_default();
-    library.delete(name)?;
-    library.save_default()
+    PresetLibrary::change_default(|library| library.delete(name))
 }
 
 /// The chosen path, ending in its format's extension. FFmpeg picks the
@@ -577,39 +545,6 @@ pub(crate) fn from_export_spec(
     })
 }
 
-/// The `export_preset` reply: the dialogue fields a preset stamps plus its
-/// suggested file name — everything Dart needs to fill the export dialogue for
-/// `preset_name`, reproducing `ExportDialogState::apply` exactly. `comp_name`
-/// and `template` feed the `{comp}`/`{preset}`/`{date}` filename substitution;
-/// a blank template yields the preset's own default file name.
-pub(crate) fn export_preset(preset_name: &str, comp_name: &str, template: &str) -> String {
-    let stamped = preset_params(preset_name);
-    let (codec, size, bitrate_mbps) = match stamped {
-        Some(p) => (
-            p.codec.to_string(),
-            Some(p.size),
-            (p.target_bps / 1_000_000).to_string(),
-        ),
-        None => ("h264".to_string(), None, String::new()),
-    };
-    let template = if template.trim().is_empty() {
-        None
-    } else {
-        Some(template)
-    };
-    let default_name = names::export_default_file_name(preset_name, comp_name, template);
-    json!({
-        "ok": true,
-        "preset": preset_name,
-        "codec": codec,
-        "size": size.map(|(w, h)| json!([w, h])).unwrap_or(Value::Null),
-        "bitrate_mbps": bitrate_mbps,
-        "include_audio": true,
-        "default_name": default_name,
-    })
-    .to_string()
-}
-
 /// Start an export of `comp` in `doc` — the frb entry, which brings its own
 /// document rather than reading the process-wide v0 bridge.
 pub(crate) fn start_export_with_document(
@@ -707,27 +642,6 @@ pub(crate) fn queue_add(
 
 pub(crate) fn queue_group(name: String, by_script: bool) -> u32 {
     driving::queue_group(name, by_script)
-}
-
-pub(crate) fn to_target(
-    doc: &lumit_core::model::Document,
-    comp: uuid::Uuid,
-    spec: &BridgeExportSpec,
-) -> BridgeExportSpec {
-    let mut spec = spec.clone();
-    if spec.loudness.is_none()
-        && preset_list()
-            .iter()
-            .any(|p| p.read_only && p.name == spec.preset)
-    {
-        spec.loudness = doc.comp(comp).and_then(|c| c.loudness_target).map(|t| {
-            crate::api::export::BridgeExportLoudness {
-                lufs: t.lufs,
-                true_peak_db: t.true_peak_db,
-            }
-        });
-    }
-    spec
 }
 
 /// Queue one row's version of a template: `version` is applied to the
