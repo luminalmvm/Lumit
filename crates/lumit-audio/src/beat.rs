@@ -22,6 +22,7 @@ pub struct Onset {
 pub struct BeatAnalysis {
     /// Detected onsets in time order.
     pub onsets: Vec<Onset>,
+    pub weights: Vec<f32>,
     /// Estimated tempo in beats per minute (0.0 if indeterminate).
     pub bpm: f64,
     /// Onset-envelope frame rate (frames per second), for callers that want
@@ -425,18 +426,47 @@ fn estimate_bpm(env: &[f32], env_fps: f64) -> f64 {
     } else {
         l as f64
     };
-    env_fps * 60.0 / refined
+    env_fps * 60.0 / steady_lag(&x, refined)
+}
+
+fn steady_lag(x: &[f32], lag: f64) -> f64 {
+    let n = x.len();
+    let likeness = |lag: usize| -> f64 {
+        let pairs = x[lag..].iter().zip(x);
+        pairs.map(|(a, b)| f64::from(a * b)).sum::<f64>() / (n - lag) as f64
+    };
+    let (mut beat, mut beats, mut at_one) = (lag, 1.0_f64, 0.0);
+    loop {
+        let near = (beat * beats).round() as usize;
+        if near < 3 || near + 2 >= n / 2 {
+            return beat;
+        }
+        let v: [f64; 5] = std::array::from_fn(|k| likeness(near + k - 2));
+        let k = (1..4).fold(2, |best, k| if v[k] > v[best] { k } else { best });
+        if beats == 1.0 {
+            at_one = v[k];
+        }
+        if v[k] < 0.8 * at_one || v[k] < v[k - 1] || v[k] < v[k + 1] {
+            return beat;
+        }
+        let bend = v[k - 1] - 2.0 * v[k] + v[k + 1];
+        let nudge = if bend < 0.0 {
+            0.5 * (v[k - 1] - v[k + 1]) / bend
+        } else {
+            0.0
+        };
+        beat = ((near + k - 2) as f64 + nudge) / beats;
+        beats *= 2.0;
+    }
 }
 
 /// Grid assist (docs/impl/beat-detection.md §3): snap onset times to the tempo
 /// grid implied by `bpm`. Each onset within `tolerance` seconds of a grid line
-/// moves onto it; the rest stay. The grid's phase is the circular mean of the
-/// onsets modulo the beat period, so the grid aligns to the actual beats and
-/// the small analysis latency in the raw onsets is removed. Returns the onsets
-/// unchanged if `bpm <= 0` or there are fewer than two.
+/// moves onto it; the rest stay. `phase` is where the grid's lines fall, from
+/// [`grid_phase`] or typed by hand. Returns the onsets unchanged if `bpm <= 0`
+/// or there is no phase.
 pub fn snap_to_grid(onsets: &[f64], bpm: f64, tolerance: f64, phase: Option<f64>) -> Vec<f64> {
-    let held = phase.filter(|_| bpm > 0.0);
-    let Some(phi) = held.or_else(|| grid_phase(onsets, bpm)) else {
+    let Some(phi) = phase.filter(|_| bpm > 0.0) else {
         return onsets.to_vec();
     };
     let period = 60.0 / bpm;
@@ -454,20 +484,31 @@ pub fn snap_to_grid(onsets: &[f64], bpm: f64, tolerance: f64, phase: Option<f64>
         .collect()
 }
 
-pub fn grid_phase(onsets: &[f64], bpm: f64) -> Option<f64> {
+pub fn grid_phase(onsets: &[f64], weights: &[f32], bpm: f64) -> Option<f64> {
+    const NEAR: f64 = 0.045;
+    const PLACES: usize = 128;
     if bpm <= 0.0 || onsets.len() < 2 {
         return None;
     }
     let period = 60.0 / bpm;
-    // Circular mean of the phases (onset mod period), so wrap-around near a
-    // beat boundary averages correctly.
-    let (mut sx, mut sy) = (0.0f64, 0.0f64);
-    for &t in onsets {
-        let angle = (t / period).rem_euclid(1.0) * std::f64::consts::TAU;
-        sx += angle.cos();
-        sy += angle.sin();
-    }
-    Some(sy.atan2(sx).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * period)
+    // The place in the beat with the most onsets near it, then their mean, so
+    // hits between the beats don't pull the grid off them.
+    let near = |place: f64| {
+        let all = onsets.iter().zip(weights);
+        all.filter_map(move |(t, w)| {
+            let off = (t - place + period / 2.0).rem_euclid(period) - period / 2.0;
+            (off.abs() < NEAR).then_some((off, f64::from(*w)))
+        })
+    };
+    let (_, place) = (0..PLACES)
+        .map(|k| {
+            let place = k as f64 / PLACES as f64 * period;
+            let score: f64 = near(place).map(|(off, w)| w * (NEAR - off.abs())).sum();
+            (score, place)
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))?;
+    let (sum, weight) = near(place).fold((0.0, 0.0), |(s, all), (off, w)| (s + off * w, all + w));
+    (weight > 0.0).then(|| (place + sum / weight).rem_euclid(period))
 }
 
 /// Map a user-facing sensitivity percentage (0–100, higher = more beats) to
@@ -505,7 +546,7 @@ impl BeatFinder {
         Self {
             rate,
             left: None,
-            pass: SpectralPass::new(window, hop, 0),
+            pass: SpectralPass::new(window, hop, rate),
         }
     }
 
@@ -528,9 +569,16 @@ impl BeatFinder {
     pub fn finish(self, sensitivity: f32) -> BeatAnalysis {
         let (window, hop) = (self.pass.window, self.pass.hop);
         let env_fps = f64::from(self.rate) / hop as f64;
-        let [env, ..] = self.pass.flux;
+        let ([env, ..], [_, low, _]) = (self.pass.flux, self.pass.level);
+        let onsets = pick_onsets(&env, env_fps, window, hop, sensitivity);
+        let step = |o: &Onset| (o.time * env_fps - 0.5 * window as f64 / hop as f64).round();
+        let weight = |o: &Onset| {
+            let lows = low.iter().skip(step(o) as usize).take(3);
+            o.confidence * (lows.copied().fold(0.0, f32::max) + 1e-6)
+        };
         BeatAnalysis {
-            onsets: pick_onsets(&env, env_fps, window, hop, sensitivity),
+            weights: onsets.iter().map(weight).collect(),
+            onsets,
             bpm: estimate_bpm(&env, env_fps),
             env_fps,
         }
@@ -607,7 +655,7 @@ mod tests {
             );
             assert_eq!(a.bpm, 0.0, "silence claimed {} BPM", a.bpm);
             let times: Vec<f64> = a.onsets.iter().map(|o| o.time).collect();
-            assert!(snap_to_grid(&times, 120.0, 0.045, None).is_empty());
+            assert_eq!(grid_phase(&times, &a.weights, 120.0), None);
         }
     }
 
@@ -634,10 +682,14 @@ mod tests {
 
     #[test]
     fn grid_snap_aligns_jittered_onsets() {
-        let late = grid_phase(&[0.2, 0.7, 1.2, 1.7], 120.0).expect("a phase");
+        let snap = |onsets: &[f64], bpm| {
+            let phase = grid_phase(onsets, &[1.0; 5], bpm);
+            snap_to_grid(onsets, bpm, 0.045, phase)
+        };
+        let late = grid_phase(&[0.2, 0.7, 1.2, 1.7], &[1.0; 4], 120.0).expect("a phase");
         assert!((late - 0.2).abs() < 1e-9, "{late}");
         let onsets = [0.008, 0.494, 1.006, 1.997, 2.489];
-        let snapped = snap_to_grid(&onsets, 120.0, 0.045, None);
+        let snapped = snap(&onsets, 120.0);
         for w in snapped.windows(2) {
             let gap = w[1] - w[0];
             let beats = (gap / 0.5).round();
@@ -649,9 +701,55 @@ mod tests {
         for (o, s) in onsets.iter().zip(&snapped) {
             assert!((o - s).abs() <= 0.045 + 1e-9);
         }
-        let out = snap_to_grid(&[0.0, 0.5, 0.73], 120.0, 0.045, None);
+        let out = snap(&[0.0, 0.5, 0.73], 120.0);
         assert!((out[2] - 0.73).abs() < 1e-9);
-        assert_eq!(snap_to_grid(&[1.0], 120.0, 0.045, None), vec![1.0]);
-        assert_eq!(snap_to_grid(&[1.0, 2.0], 0.0, 0.045, None), vec![1.0, 2.0]);
+        assert_eq!(snap(&[1.0], 120.0), vec![1.0]);
+        assert_eq!(snap(&[1.0, 2.0], 0.0), vec![1.0, 2.0]);
+    }
+
+    fn off_the_beat(a: &BeatAnalysis, bpm: f64, first: f64) -> f64 {
+        let times: Vec<f64> = a.onsets.iter().map(|o| o.time).collect();
+        let phase = grid_phase(&times, &a.weights, bpm).unwrap();
+        let period = 60.0 / bpm;
+        (phase - first + period / 2.0).rem_euclid(period) - period / 2.0
+    }
+
+    #[test]
+    fn a_steady_song_reads_to_a_tenth_of_a_beat_a_minute() {
+        for bpm in [97.3, 111.11, 128.0, 150.0, 174.0] {
+            let beats: Vec<f64> = (0..75).map(|i| 0.4 + f64::from(i) * 60.0 / bpm).collect();
+            let a = analyse_mono(&clicks(48_000, &beats, 30.0), 48_000, 1.5);
+            assert!((a.bpm - bpm).abs() < 0.1, "{bpm} read as {}", a.bpm);
+            let off = off_the_beat(&a, a.bpm, 0.4);
+            assert!(off.abs() < 0.025, "{bpm}: the grid is {off} s off the beat");
+        }
+    }
+
+    #[test]
+    fn a_song_that_speeds_up_reads_as_its_average() {
+        let mut beats = vec![0.4];
+        while let Some(last) = beats.last().copied().filter(|t| *t < 59.0) {
+            beats.push(last + 60.0 / (120.0 + last * 0.3));
+        }
+        let a = analyse_mono(&clicks(48_000, &beats, 60.0), 48_000, 1.5);
+        let average = 60.0 * (beats.len() - 1) as f64 / (beats[beats.len() - 1] - beats[0]);
+        assert!((a.bpm - average).abs() < 1.0, "{average} read as {}", a.bpm);
+    }
+
+    #[test]
+    fn hits_between_the_beats_leave_the_grid_on_them() {
+        let rate = 48_000;
+        let hits: Vec<f64> = (0..120).map(|i| 0.4 + f64::from(i) * 0.2).collect();
+        let mut song = clicks(rate, &hits, 25.0);
+        for beat in 0..60 {
+            let start = ((0.4 + f64::from(beat) * 0.4) * f64::from(rate)) as usize;
+            for (i, s) in song[start..].iter_mut().take(rate as usize / 6).enumerate() {
+                let t = i as f32 / rate as f32;
+                *s += 0.6 * (-t * 18.0).exp() * (std::f32::consts::TAU * 60.0 * t).sin();
+            }
+        }
+        let a = analyse_mono(&song, rate, 1.5);
+        let off = off_the_beat(&a, 150.0, 0.4);
+        assert!(off.abs() < 0.03, "the grid is {off} s off the beat");
     }
 }

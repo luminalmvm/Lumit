@@ -1232,3 +1232,45 @@ fn a_clip_can_be_trimmed_to_before_or_after_where_it_was() {
         (&clip["at"], &clip["duration"])
     );
 }
+
+#[test]
+fn an_added_clip_is_sized_to_the_comp_as_a_dragged_one_is() {
+    use lumit_core::model::{LayerKind, ProjectItem};
+    use lumit_core::sequence::geometry::{PicturePlacement, Sizing};
+    let host = Bare(DocumentStore::new(Document::new()));
+    let comp = |name: &str, width: u32, height: u32| {
+        let args = json!({ "name": name, "width": width, "height": height });
+        call(&host, "comp.new", args)
+    };
+    comp("Inner", 640, 360);
+    let main = comp("Main", 1920, 1080);
+    let footage = serde_json::from_value(json!({
+        "id": Uuid::now_v7(),
+        "name": "still",
+        "media": { "relative_path": "still.png" },
+    }));
+    let item = Box::new(ProjectItem::Footage(footage.unwrap()));
+    let op = lumit_core::ops::Op::AddItem { index: 0, item };
+    host.store().commit(op).unwrap();
+    let row = json!({ "comp": "Main", "kind": "sequence", "name": "Row" });
+    let row = call(&host, "layer.add", row);
+    for (item, at) in [("still", 0), ("Inner", 50), ("Main 2", 100)] {
+        if item == "Main 2" {
+            comp(item, 1920, 1080);
+        }
+        let args = json!({ "comp": "Main", "layer": row["id"], "item": item, "at": at,
+            "duration": 50 });
+        call(&host, "clip.add", args);
+    }
+    let doc = host.store().snapshot();
+    let main = Uuid::try_parse(main["id"].as_str().unwrap()).unwrap();
+    let main = doc.comp(main).unwrap();
+    let LayerKind::Sequence { clips } = &main.layers[0].kind else {
+        panic!("not a row of clips")
+    };
+    let placed: Vec<_> = clips.iter().map(|c| c.placement.as_deref()).collect();
+    let canvas = (1920.0, 1080.0);
+    let still = PicturePlacement::new((2544.0, 1373.0), canvas, Sizing::Fit);
+    let inner = PicturePlacement::new((640.0, 360.0), canvas, Sizing::Original);
+    assert_eq!(placed, [Some(&still), Some(&inner), None]);
+}
