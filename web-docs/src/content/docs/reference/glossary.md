@@ -196,7 +196,6 @@ areas and components of Lumit.
 | **[Gallery](/panels/gallery/)** | Stills in albums, kept in the library, and the project's memories. |
 | **[Look](/use/grading/#looks-and-luts)** | A grade kept as a preset in the library's **Looks** group, picked on the Grade panel's Look page. It takes the place of the grade on every picked shot. |
 | **Easing panel** | One curve shape applied to selected keyframe spans. |
-| **Retime panel** | The selected layer's speed, length, freeze, reverse and in-between frames. |
 | **Text panel**, **Paragraph panel** | A text layer's font, size, spacing and outline, and how its lines are aligned and spaced. |
 | **Expressions panel** | Keeps saved expressions and puts one on the selected properties. |
 | **Flowchart** | A composition drawn between the compositions that place it and the ones it places. |
@@ -207,7 +206,7 @@ areas and components of Lumit.
 | --- | --- |
 | **[Plugin](/use/plugins/)** | An effect from somebody else. Lumit hosts **OFX** effects, and **CLAP** and **VST3** audio plugins. |
 | **[LFX](/make/lfx-effects/)** | An effect an extension carries. |
-| **Addon** | An optional download from Settings: the model runtime and the model packs. |
+| **Addon** | An optional download from Settings: the model runtime, the model packs and Blender import. |
 | **Model pack** | One addon holding one model. |
 | **[Extension](/use/extensions/)** | A folder somebody else made that adds panels or effects. Its panel is shown in the dock. |
 | **[Preset](/use/presets/)** | Saved effects, properties or animation. |

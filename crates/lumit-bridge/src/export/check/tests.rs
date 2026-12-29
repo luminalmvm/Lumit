@@ -268,3 +268,36 @@ fn a_stem_in_the_way_is_named() {
     assert_eq!(found.there.as_deref(), Some("shot - Music.m4a"));
     assert_eq!(found.free, Some(at("shot_2.mp4")));
 }
+
+#[test]
+fn only_a_model_the_export_draws_is_asked_about() {
+    let item = Uuid::now_v7();
+    let settings = Default::default();
+    let model = layer(LayerKind::Model { item, settings });
+    let mut inner = scene(vec![model]);
+    let nested = layer(LayerKind::Precomp { comp: inner.id });
+    let mut outer = scene(vec![nested, solid()]);
+    let asked = |outer: &Composition, inner: &Composition, range| {
+        let mut doc = Document::new();
+        for comp in [outer, inner] {
+            let comp = Arc::new(comp.clone());
+            doc.items.push(ProjectItem::Composition(comp));
+        }
+        let spec = ExportSpec {
+            range: Some(range),
+            ..Default::default()
+        };
+        !models(&doc, outer.id, &spec).is_empty()
+    };
+    assert!(asked(&outer, &inner, (0, 120)));
+
+    outer.layers[0].in_point = CompTime(seconds(2));
+    assert!(!asked(&outer, &inner, (0, 60)));
+    assert!(asked(&outer, &inner, (0, 61)));
+
+    inner.layers[0].switches.visible = false;
+    assert!(!asked(&outer, &inner, (0, 120)));
+    inner.layers[0].switches.visible = true;
+    outer.layers[1].switches.solo = true;
+    assert!(!asked(&outer, &inner, (0, 120)));
+}

@@ -229,6 +229,8 @@ fn a_wired_time_shows_the_frames_a_typed_one_does() {
         ("posterize_time", "rate", 1.0),
         ("accumulation_mb", "shutter_angle", 700.0),
         ("time_loop", "duration", 0.2),
+        ("film_strip", "speed", 3.0),
+        ("film_strip", "position", 2.0),
     ] {
         for moves in [false, true] {
             let (mut plain, comp, _) = stage();
