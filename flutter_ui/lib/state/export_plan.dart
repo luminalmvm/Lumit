@@ -194,10 +194,12 @@ class ExportGroup {
     if (spec.width > 0 && spec.height > 0) {
       return (written(spec.width), written(spec.height));
     }
-    final crop =
-        exportCropFor(spec: spec, compWidth: width, compHeight: height);
+    final crop = keptBy(spec);
     return (written(crop.width), written(crop.height));
   }
+
+  BridgeCrop keptBy(BridgeExportSpec spec) =>
+      exportCropFor(spec: spec, compWidth: width, compHeight: height);
 
   double rateOf(BridgeExportSpec spec) {
     final rate = spec.fps > 0 ? spec.fps : fps;

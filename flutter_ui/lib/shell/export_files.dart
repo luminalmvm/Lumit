@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math';
+import 'dart:ui' as pixels show Image;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -408,20 +410,45 @@ class _ExportFilesState extends State<ExportFiles> {
                 listenable: _strip,
                 builder: (context, _) {
                   final image = _strip.near(at, double.infinity);
-                  final ratio = of.width / (of.height == 0 ? 1 : of.height);
+                  final spec = file.draft?.spec;
+                  final (width, height) =
+                      spec == null ? (of.width, of.height) : of.sizeOf(spec);
                   return ClipRRect(
                     borderRadius: BorderRadius.circular(t.m.rSm / 2),
                     child: AspectRatio(
-                      aspectRatio: ratio,
+                      aspectRatio: max(1, width) / max(1, height),
                       child: image == null
                           ? ColoredBox(color: t.surface2)
-                          : RawImage(image: image, fit: BoxFit.cover),
+                          : _shaped(of, spec, image),
                     ),
                   );
                 },
               ),
       ),
     );
+  }
+
+  Widget _shaped(ExportGroup of, BridgeExportSpec? spec, pixels.Image image) {
+    if (spec == null) return RawImage(image: image, fit: BoxFit.cover);
+    final kept = of.keptBy(spec);
+    double along(int before, int after) =>
+        before + after == 0 ? 0 : before * 2 / (before + after) - 1;
+    final picture = FittedBox(
+      fit: spec.fill ? BoxFit.cover : BoxFit.contain,
+      clipBehavior: Clip.hardEdge,
+      child: ClipRect(
+        child: Align(
+          alignment: Alignment(
+              along(kept.left, kept.right), along(kept.top, kept.bottom)),
+          widthFactor: kept.width / max(1, of.width),
+          heightFactor: kept.height / max(1, of.height),
+          child: RawImage(image: image),
+        ),
+      ),
+    );
+    return spec.alphaChannel
+        ? picture
+        : ColoredBox(color: const Color(0xFF000000), child: picture);
   }
 
   String _second(ExportGroup of, ExportFile file, bool edited) {

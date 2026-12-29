@@ -360,6 +360,12 @@ void main() {
       ));
       await tap(tester, 'export-file-1');
       expect(key('export-check-bars'), findsOneWidget);
+      double shape(int row) => tester
+          .widget<AspectRatio>(find.descendant(
+              of: key('export-file-$row'), matching: find.byType(AspectRatio)))
+          .aspectRatio;
+      expect(shape(0), closeTo(16 / 9, 0.01));
+      expect(shape(1), closeTo(9 / 16, 0.01));
       await tap(tester, 'export-check-fix-bars');
       expect(key('export-check-bars'), findsNothing);
       expect((wide.draft!.spec.fill, tall.draft!.spec.fill), (false, true));
