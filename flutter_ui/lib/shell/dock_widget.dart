@@ -1046,7 +1046,6 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
             drag: _drag,
             onClose: _closePanel,
             onChanged: _groupChanged,
-            onResized: () => setState(() {}),
           ),
         DockTabs() => _TabGroup(
             tabs: node,
@@ -1068,30 +1067,68 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   Widget _buildSplit(BuildContext context, DockSplit split, {_Edge? edge}) {
     final t = ThemeScope.of(context).theme;
     final horizontal = split.axis == DockAxis.horizontal;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final seams =
-            (split.children.length - 1) * _Divider.extentFor(t.tokens.tileGap);
-        final weights = _givenWay(
-            split, (horizontal ? box.maxWidth : box.maxHeight) - seams);
-        final children = _splitChildren(context, t, split, weights, edge);
-        // Every child fills its slot across the split too. A stack with
-        // every panel shut is no taller than its headers, and stood in the
-        // middle of its slot.
-        if (!horizontal) {
-          return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children);
+    // The buttons are in the corner the line ends at: the left one in a
+    // right to left language.
+    final last =
+        edge?.direction == TextDirection.rtl ? 0 : split.children.length - 1;
+    final children = <Widget>[];
+    for (var i = 0; i < split.children.length; i++) {
+      // Side by side, every child runs along the top edge. One above
+      // another, only the first does.
+      final _Edge? along = edge == null
+          ? null
+          : horizontal
+              ? (
+                  host: edge.host,
+                  corner: edge.corner && i == last,
+                  direction: edge.direction,
+                  onMenu: edge.onMenu,
+                )
+              : i == 0
+                  ? edge
+                  : null;
+      children.add(_buildNode(context, split.children[i], edge: along));
+    }
+    final seams = (children.length - 1) * _Divider.extentFor(t.tokens.tileGap);
+    return _resizable((box, resize) {
+      final weights = _givenWay(
+          split, (horizontal ? box.maxWidth : box.maxHeight) - seams);
+      final slots = <Widget>[];
+      for (var i = 0; i < children.length; i++) {
+        slots.add(SizedBox(
+          width: horizontal ? weights[i] : null,
+          height: horizontal ? null : weights[i],
+          child: children[i],
+        ));
+        if (i < children.length - 1) {
+          slots.add(_Divider(
+            horizontal: horizontal,
+            gap: t.tokens.tileGap,
+            onDrag: (delta, extent) {
+              final px = horizontal ? delta.dx : delta.dy;
+              if (_resize(split, i, i + 1, px, extent)) resize();
+            },
+            onDragEnd: widget.onLayoutChanged,
+            onReset: (extent) => _equalise(split, i, i + 1, extent),
+          ));
         }
-        return Row(
-          // The arrangement is the one the user built, in every language:
-          // the seam drags and the drop sides below are in screen terms.
-          textDirection: TextDirection.ltr,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
-        );
-      },
-    );
+      }
+      // Every child fills its slot across the split too. A stack with
+      // every panel shut is no taller than its headers, and stood in the
+      // middle of its slot.
+      if (!horizontal) {
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: slots);
+      }
+      return Row(
+        // The arrangement is the one the user built, in every language:
+        // the seam drags and the drop sides below are in screen terms.
+        textDirection: TextDirection.ltr,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: slots,
+      );
+    });
   }
 
   double _least(DockSplit split, DockNode child) =>
@@ -1106,7 +1143,8 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   /// and a bigger window puts them back.
   List<double> _givenWay(DockSplit split, double room) {
     final total = split.shares.fold<double>(0, (sum, share) => sum + share);
-    if (total <= 0 || !room.isFinite || room <= 0) return split.shares;
+    if (!room.isFinite || room <= 0) return List.filled(split.children.length, 0);
+    if (total <= 0) return List.filled(split.children.length, room / split.children.length);
     final width = [for (final share in split.shares) share / total * room];
     final least = [for (final child in split.children) _least(split, child)];
     for (var k = 0; k < width.length; k++) {
@@ -1130,62 +1168,15 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     return width;
   }
 
-  List<Widget> _splitChildren(BuildContext context, LumitTheme t,
-      DockSplit split, List<double> weights,
-      [_Edge? edge]) {
-    final horizontal = split.axis == DockAxis.horizontal;
-    // The buttons are in the corner the line ends at: the left one in a
-    // right to left language.
-    final last =
-        edge?.direction == TextDirection.rtl ? 0 : split.children.length - 1;
-    final children = <Widget>[];
-    for (var i = 0; i < split.children.length; i++) {
-      // Side by side, every child runs along the top edge. One above
-      // another, only the first does.
-      final _Edge? along = edge == null
-          ? null
-          : horizontal
-              ? (
-                  host: edge.host,
-                  corner: edge.corner && i == last,
-                  direction: edge.direction,
-                  onMenu: edge.onMenu,
-                )
-              : i == 0
-                  ? edge
-                  : null;
-      children.add(Expanded(
-        // Flex is integer; scale the weight up to keep precision.
-        flex: (weights[i] * 10000).round().clamp(1, 1 << 30),
-        child: _buildNode(context, split.children[i], edge: along),
-      ));
-      if (i < split.children.length - 1) {
-        children.add(_Divider(
-          horizontal: horizontal,
-          gap: t.tokens.tileGap,
-          onDrag: (delta, totalExtent) {
-            setState(() {
-              _resize(split, i, i + 1, horizontal ? delta.dx : delta.dy,
-                  totalExtent);
-            });
-          },
-          onDragEnd: widget.onLayoutChanged,
-          onReset: (extent) => _equalise(split, i, i + 1, extent),
-        ));
-      }
-    }
-    return children;
-  }
-
-  void _resize(
+  bool _resize(
       DockSplit split, int i, int j, double deltaPx, double totalExtent) {
-    if (totalExtent <= 0) return;
+    if (totalExtent <= 0 || deltaPx == 0) return false;
     final total = split.shares.reduce((a, b) => a + b);
     final deltaShare = deltaPx / totalExtent * total;
     const minShare = 0.05;
     final a = split.shares[i] + deltaShare;
-    final b = split.shares[j] - deltaShare;
-    if (a < minShare || b < minShare) return;
+    final b = (split.shares[i] + split.shares[j]) - a;
+    if (a < minShare || b < minShare) return false;
     // **The seam stops at the panels' own minimums.** Every panel declares a
     // minimum, and the dock will not shrink it past that, so the drag is
     // refused rather than clamped: a seam that slid on while the panel
@@ -1193,11 +1184,19 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     // anything it could draw. Growing one already under its least is fine.
     final shrunk = deltaShare > 0 ? j : i;
     final shrunkPx = (deltaShare > 0 ? b : a) / total * totalExtent;
-    if (shrunkPx < _least(split, split.children[shrunk])) return;
+    if (shrunkPx < _least(split, split.children[shrunk])) return false;
     split.shares[i] = a;
     split.shares[j] = b;
+    return true;
   }
 }
+
+Widget _resizable(Widget Function(BoxConstraints, VoidCallback) build) =>
+    StatefulBuilder(
+      builder: (_, resize) => LayoutBuilder(
+        builder: (_, box) => build(box, () => resize(() {})),
+      ),
+    );
 
 /// The live state of a re-dock drag, shared between the dragged source (a tab
 /// pill), the ghost pill and every pane's drop preview, in every window.
@@ -2893,7 +2892,6 @@ class _StackGroup extends StatelessWidget {
   final PanelBuilder buildPanel;
   final VoidCallback onChanged;
 
-  final VoidCallback onResized;
   final ValueNotifier<PaneId?> activePanel;
   final _DragController drag;
   final void Function(PaneId) onClose;
@@ -2902,7 +2900,6 @@ class _StackGroup extends StatelessWidget {
     required this.tabs,
     required this.buildPanel,
     required this.onChanged,
-    required this.onResized,
     required this.activePanel,
     required this.drag,
     required this.onClose,
@@ -2915,6 +2912,19 @@ class _StackGroup extends StatelessWidget {
     final open = [for (final p in panes) if (tabs.isOpen(p)) p];
     final hit = t.tokens.tileGap < 7.0 ? 7.0 : t.tokens.tileGap;
     final total = open.fold<double>(0, (sum, p) => sum + tabs.shareOf(p));
+    final bodies = {
+      for (final pane in panes)
+        pane: _KeepAlivePane(
+          visible: tabs.isOpen(pane),
+          builder: (context) => _PaneChrome(
+            pane: pane,
+            activePanel: activePanel,
+            drag: drag,
+            inCard: true,
+            child: buildPanel(context, pane),
+          ),
+        ),
+    };
 
     return _card(
       context,
@@ -2922,108 +2932,97 @@ class _StackGroup extends StatelessWidget {
       null,
       Container(
         color: t.m.panel,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final shared = (constraints.maxHeight -
-                    panes.length * t.density.headerStrip -
-                    (open.isEmpty ? 0 : open.length - 1) * hit)
-                .clamp(0.0, double.infinity);
-            final children = <Widget>[];
-            for (final (i, pane) in panes.indexed) {
-              final isOpen = tabs.isOpen(pane);
-              final above = i == 0 ? null : panes[i - 1];
-              final lineAbove = above != null &&
-                  tabs.isOpen(above) &&
-                  open.indexOf(above) == open.length - 1;
-              children.add(_StackHeader(
-                key: ValueKey<(String, PaneId)>(('stack-header', pane)),
+        child: _resizable((constraints, resize) {
+          final shared = (constraints.maxHeight -
+                  panes.length * t.density.headerStrip -
+                  (open.isEmpty ? 0 : open.length - 1) * hit)
+              .clamp(0.0, double.infinity);
+          final children = <Widget>[];
+          for (final (i, pane) in panes.indexed) {
+            final isOpen = tabs.isOpen(pane);
+            final above = i == 0 ? null : panes[i - 1];
+            final lineAbove = above != null &&
+                tabs.isOpen(above) &&
+                open.indexOf(above) == open.length - 1;
+            children.add(_StackHeader(
+              key: ValueKey<(String, PaneId)>(('stack-header', pane)),
+              pane: pane,
+              open: isOpen,
+              lineAbove: lineAbove,
+              drag: drag,
+              onToggle: () {
+                tabs.setOpen(pane, !isOpen);
+                if (!isOpen) {
+                  tabs.active = tabs.children.indexWhere((c) => c.id == pane);
+                  activePanel.value = pane;
+                }
+                onChanged();
+              },
+              onMenu: (context, at) => _showPaneMenu(
+                context,
+                at,
                 pane: pane,
-                open: isOpen,
-                lineAbove: lineAbove,
-                drag: drag,
-                onToggle: () {
-                  tabs.setOpen(pane, !isOpen);
-                  if (!isOpen) {
-                    tabs.active = tabs.children.indexWhere((c) => c.id == pane);
-                    activePanel.value = pane;
-                  }
+                group: tabs,
+                onClose: onClose,
+                onGroupChanged: onChanged,
+              ),
+            ));
+            // Always the same widget in the same slot, open or shut, so the
+            // panel's State is never thrown away by a twirl. Shut, it is no
+            // height at all and its body is offstage. Clipped to its share,
+            // so a list's last row stops at the header below rather than
+            // running under it.
+            final height =
+                isOpen ? shared * tabs.shareOf(pane) / total : 0.0;
+            children.add(SizedBox(
+              key: ValueKey<PaneId>(pane),
+              height: height,
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  maxHeight: isOpen ? max(height, _stackMinBody) : 0,
+                  child: bodies[pane],
+                ),
+              ),
+            ));
+            final next = open.indexOf(pane) + 1;
+            if (isOpen && next < open.length) {
+              final below = open[next];
+              children.add(_Divider(
+                key: ValueKey<(String, PaneId)>(('stack-seam', pane)),
+                horizontal: false,
+                gap: t.tokens.tileGap,
+                onDrag: (delta, _) {
+                  if (shared <= 0) return;
+                  final move = delta.dy / shared * total;
+                  final a = tabs.shareOf(pane) + move;
+                  final b = tabs.shareOf(below) - move;
+                  final least = _stackMinBody / shared * total;
+                  if (a < least || b < least) return;
+                  tabs.shares[pane] = a;
+                  tabs.shares[below] = b;
+                  resize();
+                },
+                onDragEnd: onChanged,
+                onReset: (_) {
+                  final each =
+                      (tabs.shareOf(pane) + tabs.shareOf(below)) / 2;
+                  tabs.shares[pane] = each;
+                  tabs.shares[below] = each;
                   onChanged();
                 },
-                onMenu: (context, at) => _showPaneMenu(
-                  context,
-                  at,
-                  pane: pane,
-                  group: tabs,
-                  onClose: onClose,
-                  onGroupChanged: onChanged,
-                ),
               ));
-              // Always the same widget in the same slot, open or shut, so the
-              // panel's State is never thrown away by a twirl. Shut, it is no
-              // height at all and its body is offstage. Clipped to its share,
-              // so a list's last row stops at the header below rather than
-              // running under it.
-              final height =
-                  isOpen ? shared * tabs.shareOf(pane) / total : 0.0;
-              children.add(SizedBox(
-                key: ValueKey<PaneId>(pane),
-                height: height,
-                child: ClipRect(
-                  child: OverflowBox(
-                    alignment: Alignment.topCenter,
-                    maxHeight: isOpen ? max(height, _stackMinBody) : 0,
-                    child: _KeepAlivePane(
-                      visible: isOpen,
-                      builder: (context) => _PaneChrome(
-                        pane: pane,
-                        activePanel: activePanel,
-                        drag: drag,
-                        inCard: true,
-                        child: buildPanel(context, pane),
-                      ),
-                    ),
-                  ),
-                ),
-              ));
-              final next = open.indexOf(pane) + 1;
-              if (isOpen && next < open.length) {
-                final below = open[next];
-                children.add(_Divider(
-                  key: ValueKey<(String, PaneId)>(('stack-seam', pane)),
-                  horizontal: false,
-                  gap: t.tokens.tileGap,
-                  onDrag: (delta, _) {
-                    if (shared <= 0) return;
-                    final move = delta.dy / shared * total;
-                    final a = tabs.shareOf(pane) + move;
-                    final b = tabs.shareOf(below) - move;
-                    final least = _stackMinBody / shared * total;
-                    if (a < least || b < least) return;
-                    tabs.shares[pane] = a;
-                    tabs.shares[below] = b;
-                    onResized();
-                  },
-                  onDragEnd: onChanged,
-                  onReset: (_) {
-                    final each =
-                        (tabs.shareOf(pane) + tabs.shareOf(below)) / 2;
-                    tabs.shares[pane] = each;
-                    tabs.shares[below] = each;
-                    onChanged();
-                  },
-                ));
-              }
             }
-            // A stack shorter than its own headers clips the last of them
-            // rather than overflowing.
-            return ClipRect(
-              child: SingleChildScrollView(
-                physics: const NeverScrollableScrollPhysics(),
-                child: Column(children: children),
-              ),
-            );
-          },
-        ),
+          }
+          // A stack shorter than its own headers clips the last of them
+          // rather than overflowing.
+          return ClipRect(
+            child: SingleChildScrollView(
+              physics: const NeverScrollableScrollPhysics(),
+              child: Column(children: children),
+            ),
+          );
+        }),
       ),
     );
   }
