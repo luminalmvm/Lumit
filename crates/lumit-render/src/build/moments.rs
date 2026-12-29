@@ -19,7 +19,7 @@ pub(super) fn below_picture(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    (clone, on, magnified, sampled): ((u32, u32), Option<On>, f32, bool),
+    (clone, sampled): (super::walk::Copied, bool),
 ) -> DofInputDraw {
     let below = comp.layers.get(idx + 1..).unwrap_or(&[]);
     let (draws, camera) = below_draws_cloned(
@@ -31,7 +31,7 @@ pub(super) fn below_picture(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        (clone, on, magnified),
+        clone,
         None,
         sampled,
     );
@@ -75,6 +75,8 @@ pub(super) fn picture_of(
         place: None,
         points_schedules: Vec::new(),
         mask_paths: Vec::new(),
+        dof_inputs: Vec::new(),
+        mattes: Vec::new(),
         moment: false,
     }
 }
@@ -87,6 +89,7 @@ pub(super) struct For {
     pub(super) on: Option<On>,
     pub(super) magnified: f32,
     pub(super) host: Option<super::room::Host>,
+    pub(super) strips: u8,
 }
 
 impl For {
@@ -98,6 +101,7 @@ impl For {
             on: walk.on,
             magnified: walk.magnified,
             host: None,
+            strips: walk.strips,
         }
     }
 
@@ -111,6 +115,7 @@ impl For {
             magnified: self.magnified,
             apart: true,
             host: self.host,
+            strips: self.strips,
             ..Walk::PLAIN
         }
     }
@@ -221,6 +226,8 @@ pub(super) fn plain_input(
         place: None,
         points_schedules: Vec::new(),
         mask_paths: Vec::new(),
+        dof_inputs: Vec::new(),
+        mattes: Vec::new(),
         moment: false,
     }
 }
@@ -251,7 +258,7 @@ pub(super) fn model_pass(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        (by.clone, by.on, 1.0),
+        (by.clone, by.on, 1.0, by.strips),
         None,
         by.sampled,
     );
@@ -291,7 +298,7 @@ pub(super) fn index_of(id: Uuid, seen: &Layer, stored: &Layer) -> usize {
         .unwrap_or(seen.effects.len())
 }
 
-type Seating<'a> = &'a dyn Fn(&mut DofInputDraw, super::room::Seat);
+pub(super) type Seating<'a> = &'a dyn Fn(&mut DofInputDraw, super::room::Seat);
 
 pub(super) fn own_picture_at(
     doc: &Arc<Document>,

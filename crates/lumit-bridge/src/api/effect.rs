@@ -494,6 +494,7 @@ pub enum BridgeUnit {
     Degrees,
     Seconds,
     Frames,
+    PerSecond,
 }
 
 #[frb(ignore)]
@@ -505,6 +506,7 @@ pub(crate) fn bridge_unit(unit: lumit_core::fx::params::Unit) -> BridgeUnit {
         U::Degrees => BridgeUnit::Degrees,
         U::Seconds => BridgeUnit::Seconds,
         U::Frames => BridgeUnit::Frames,
+        U::PerSecond => BridgeUnit::PerSecond,
         U::Raw | U::Unset | U::PctDiag | U::FrameWidth | U::FrameHeight => BridgeUnit::Raw,
     }
 }
@@ -519,6 +521,7 @@ pub(crate) fn core_unit(unit: BridgeUnit) -> lumit_core::fx::params::Unit {
         BridgeUnit::Degrees => U::Degrees,
         BridgeUnit::Seconds => U::Seconds,
         BridgeUnit::Frames => U::Frames,
+        BridgeUnit::PerSecond => U::PerSecond,
     }
 }
 
