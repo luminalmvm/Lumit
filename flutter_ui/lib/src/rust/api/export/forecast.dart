@@ -16,12 +16,12 @@ void cancelExportForecast() =>
 class BridgeExportForecast {
   final int? bytes;
   final bool under;
-  final double seconds;
+  final double? seconds;
 
   const BridgeExportForecast({
     this.bytes,
     required this.under,
-    required this.seconds,
+    this.seconds,
   });
 
   @override

@@ -32,6 +32,7 @@ import 'effect.dart';
 import 'effect/dynamic_side.dart';
 import 'export.dart';
 import 'export/check.dart';
+import 'export/files.dart';
 import 'export/forecast.dart';
 import 'folder.dart';
 import 'footage.dart';
@@ -2242,6 +2243,13 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceExportForecastKnown(
               that: this, spec: spec);
 
+  List<bool> exportFromOneRender(
+          {required BridgeExportSpec lead,
+          required List<BridgeExportSpec> others}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportFromOneRender(
+              that: this, lead: lead, others: others);
+
   /// Write one shot's grade to `path` as a `.cube` of `size` points a side
   /// (17, 33 or 65), read at comp `frame`, which is moved inside the shot.
   ///
@@ -2271,6 +2279,11 @@ class CompositionReference {
   bool exportHasEdits({required int id}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceExportHasEdits(
           that: this, id: id);
+
+  BridgeExportList? exportLast() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportLast(
+        that: this,
+      );
 
   Future<bool> exportSeeThrough(
           {required BridgeExportSpec spec, required int frame}) =>
@@ -2691,6 +2704,11 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceIsNodeGraph(
         that: this,
       );
+
+  Future<void> keepExportList({required BridgeExportList list}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceKeepExportList(
+              that: this, list: list);
 
   List<BridgeLayerEntry> layerOverview() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceLayerOverview(
