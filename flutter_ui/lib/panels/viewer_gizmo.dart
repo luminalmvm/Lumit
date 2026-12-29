@@ -2151,9 +2151,9 @@ BridgeScalar? scalarOf(BridgeTransform tf, BridgeTransformProp prop) =>
 
 /// [box]'s own axes in its parent's space: the columns of its whole turn,
 /// its Orientation and any aim outside its rotations included.
-List<Vec3> localAxesOfBox(LayerBox box) {
+List<Vec3> localAxesOfBox(LayerBox box, [Vec3? turn]) {
   final depth = box.map.depth;
-  final m = rowsTurn(turnOfBox(box), ae: depth?.aeOrder ?? false);
+  final m = rowsTurn(turn ?? turnOfBox(box), ae: depth?.aeOrder ?? false);
   final o = depth?.outside;
   final whole = o == null ? m : mul3(o, m);
   return [
@@ -4910,13 +4910,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (box == null || tf == null || !box.map.projected) return null;
     final key = box.motionPath!.keys[index];
     final at = (key.x, key.y, key.z);
+    final turn = turnAt(tf, key, turnOfBox(box));
     final gizmo = Gizmo3d.of(box.map,
         at: at,
-        local: localAxesOfBox(box),
+        local: localAxesOfBox(box, turn),
         mode: widget.uiState.tools.axes);
     if (gizmo == null) return null;
-    final turns = rotationAxes(turnOfBox(box),
-        ae: box.map.depth?.aeOrder ?? false);
+    final turns = rotationAxes(turn, ae: box.map.depth?.aeOrder ?? false);
     final outside = box.map.depth?.outside;
     final about = [
       for (final a in turns) outside == null ? a : turned3(outside, a),

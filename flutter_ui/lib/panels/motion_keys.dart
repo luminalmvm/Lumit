@@ -76,6 +76,17 @@ BridgeScalar keyedAt(
 double rollAt(BridgeTransform tf, BridgeMotionKey key) =>
     evaluateScalar(tf.rotationX, _seconds(key));
 
+Vec3 turnAt(BridgeTransform tf, BridgeMotionKey key, Vec3 now) {
+  double at(BridgeScalar row, double shown) => row is BridgeScalar_Keyframed
+      ? evaluateScalar(row, _seconds(key))
+      : shown;
+  return (
+    at(tf.rotationX, now.$1),
+    at(tf.rotationY, now.$2),
+    at(tf.rotation, now.$3),
+  );
+}
+
 BridgeTransform transformWithRoll(BridgeTransform tf, PathKeys across,
     BridgeMotionKey key, double degrees) {
   final end = otherEnd(across, across.indexWhere((k) => k.time == key.time));

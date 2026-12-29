@@ -207,6 +207,36 @@ void main() {
     expect(r.xs(), hasLength(4));
   });
 
+  testWidgets('a picked key\'s arrows lean as the layer does at that key',
+      (tester) async {
+    final r = await _Rig.open(tester);
+    r.layer.setTransforms(props: const [
+      BridgeTransformProp.rotation
+    ], values: [
+      BridgeScalar.keyframed([
+        for (final (frame, value) in [(0, 0.0), (90, 90.0)])
+          BridgeKeyframe(
+              time: r.comp.timeOfFrame(frame: frame),
+              value: value,
+              interpIn: _linear,
+              interpOut: _linear),
+      ])
+    ]);
+    r.p.uiState.model.refresh();
+    await tester.pumpAndSettle();
+    Future<List<Offset?>> arrowsAt(int frame) async {
+      r.p.uiState.playheadFrame.value = frame;
+      await tester.pumpAndSettle();
+      return r.handles().gizmo.tips;
+    }
+
+    await r.tap(r.keyAt(3));
+    final there = await arrowsAt(90);
+    expect(await arrowsAt(0), there);
+    await r.tap(r.keyAt(0));
+    expect(r.handles().gizmo.tips, isNot(there));
+  });
+
   testWidgets('in a slowed group, frames are the layer\'s own', (tester) async {
     final r = await _Rig.open(tester, deep: false, slow: true);
     await r.tap(r.lineAt(40));
