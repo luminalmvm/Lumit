@@ -130,6 +130,12 @@ fn changed_settings_open_as_custom_and_leave_the_last_composition_behind() {
     let stored = after(&typed, &wide);
     assert_eq!(opens(&stored, &wide, false).spec.width, 1280);
     assert_eq!(opens(&stored, &tall, false).spec.width, 0);
+
+    let mut boxed = sent("ProRes 422 HQ", &wide);
+    boxed.spec.codec = "prores_hq.mkv.pcm".into();
+    let opening = opens(&after(&boxed, &wide), &tall, false);
+    assert_eq!(opening.base, "ProRes 422 HQ");
+    assert_eq!(opening.spec.codec, "prores_hq.mkv.pcm");
 }
 
 #[test]

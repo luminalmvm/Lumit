@@ -210,6 +210,39 @@ fn the_caps_row_says_what_the_engine_says() {
 
 #[test]
 #[cfg(feature = "media")]
+fn a_container_and_codec_keep_their_key_and_their_file_ending() {
+    use lumit_render::export::container::Container;
+    let mut pairs = 0;
+    for codec in ["h264", "hevc", "prores_hq", "hap", "qtrle", "vp9"] {
+        for container in Container::ALL.map(Container::extension) {
+            for sound in ["aac", "pcm", "opus"] {
+                let Ok(format) = export_format(&format!("{codec}.{container}.{sound}")) else {
+                    continue;
+                };
+                let key = format_key(format);
+                assert_eq!(export_format(&key), Ok(format));
+                assert!(key.starts_with(codec) && format_caps(&key).video);
+                let named = with_format_extension("film", &key);
+                assert_eq!(named, format!("film.{container}"));
+                pairs += 1;
+            }
+        }
+    }
+    assert_eq!(pairs, 25);
+    assert_eq!(pairs::in_file("h264", "film.mov".as_ref()), "h264.mov.aac");
+    assert_eq!(pairs::in_file("h264.mov.pcm", "film.mp4".as_ref()), "h264");
+    for bad in [
+        "prores_hq.mp4.aac",
+        "h264.mov",
+        "png.mov.aac",
+        "h264.mov.aac.",
+    ] {
+        assert!(export_format(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+#[cfg(feature = "media")]
 fn keep_both_finds_a_name_that_writes_over_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();

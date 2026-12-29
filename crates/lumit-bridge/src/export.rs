@@ -42,6 +42,7 @@ mod keys;
 pub(crate) mod list;
 pub(crate) mod names;
 pub(crate) mod opens;
+pub(crate) mod pairs;
 #[cfg(target_os = "windows")]
 mod reveal;
 pub(crate) mod taken;
@@ -145,7 +146,7 @@ pub(crate) fn preset_list(
     let stored = opens::stored(&library);
     let shown = |p: Listed| {
         let format = library.get(&p.name, None)?.format;
-        let caps = caps::format_caps(format_key(format));
+        let caps = caps::format_caps(&format_key(format));
         if p.group != Group::Own && !caps.video && !caps.audio {
             return None;
         }
@@ -460,7 +461,7 @@ pub(crate) fn from_export_spec(
         spec.range.map_or((-1, -1), |(s, e)| (s as i64, e as i64));
     Some(BridgeExportSpec {
         preset: String::new(),
-        codec: format_key(spec.format).to_owned(),
+        codec: format_key(spec.format),
         width,
         height,
         bitrate_mbps,

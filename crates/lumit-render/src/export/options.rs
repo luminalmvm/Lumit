@@ -351,12 +351,7 @@ impl ExportSpec {
         if !self.format.caps().bit_rate {
             return None;
         }
-        let codec = match self.format {
-            ExportFormat::Video(c) => c,
-            // Audio-only: the AAC bitrate is its own field; there is no video
-            // rate to work out.
-            _ => return None,
-        };
+        let codec = self.format.video_codec()?;
         Some(match self.bitrate {
             Bitrate::EncoderDefault => return None,
             Bitrate::Auto => {

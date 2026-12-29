@@ -83,6 +83,7 @@ pub struct ExportLoudness {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ExportFormat {
     Video(lumit_media::encode::VideoCodec),
+    VideoIn(super::container::Pair),
     /// A numbered image per frame — `shot.00001.png` beside the chosen path.
     Images(lumit_media::encode::ImageFormat),
     Still(lumit_media::encode::ImageFormat),
@@ -158,11 +159,12 @@ const STILL_COLOUR_SPACES: &[ColourSpace] = UNTAGGED_COLOUR_SPACE;
 impl ExportFormat {
     #[must_use]
     pub fn resumable(self) -> bool {
-        matches!(self, Self::Video(_) | Self::Images(_))
+        matches!(self, Self::Video(_) | Self::VideoIn(_) | Self::Images(_))
     }
 
     pub fn caps(self) -> FormatCaps {
         match self {
+            ExportFormat::VideoIn(pair) => pair.caps(),
             ExportFormat::Video(lumit_media::encode::VideoCodec::Vp9) => FormatCaps {
                 video: true,
                 audio: true,
@@ -297,6 +299,7 @@ impl ExportFormat {
         #[cfg(not(target_arch = "wasm32"))]
         match self {
             ExportFormat::Video(codec) => codec.in_this_build(),
+            ExportFormat::VideoIn(pair) => pair.parts().0.in_this_build(),
             ExportFormat::Webp { .. } => lumit_media::encode::webp::in_this_build(),
             _ => true,
         }
@@ -314,6 +317,7 @@ impl ExportFormat {
     pub fn extension(self) -> &'static str {
         match self {
             ExportFormat::Video(c) => c.extension(),
+            ExportFormat::VideoIn(pair) => pair.extension(),
             ExportFormat::Images(f) | ExportFormat::Still(f) => f.extension(),
             ExportFormat::Audio(f) | ExportFormat::Stems(f) => f.extension(),
             ExportFormat::Captions(f) => f.extension(),
@@ -326,6 +330,7 @@ impl ExportFormat {
     /// an editor expects of a master, and AAC beside H.264 and HEVC.
     pub fn audio_codec(self, depth: AudioDepth) -> lumit_media::encode::audio_codec::AudioCodec {
         match self {
+            ExportFormat::VideoIn(pair) => pair.audio_codec(depth),
             ExportFormat::Video(lumit_media::encode::VideoCodec::Vp9) => {
                 lumit_media::encode::audio_codec::AudioCodec::Opus
             }

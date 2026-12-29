@@ -663,7 +663,7 @@ impl Host for Headless {
         let found = doc
             .comp(comp)
             .ok_or_else(|| ScriptError::NotFound("There is no such comp.".into()))?;
-        let spec = crate::script_export::settings(options, Some(found))?;
+        let spec = crate::script_export::settings(options, Some(found), out)?;
         let name = found.name.clone();
         let mut path = match out {
             Some(out) => std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf()),
