@@ -698,6 +698,23 @@ fn fitted(up: UpAxis, bounds: &Bounds, comp: (f32, f32)) -> Option<f32> {
     (size.x > 0.0 && size.y > 0.0).then(|| fit(comp.0, size.x).min(fit(comp.1, size.y)) * 0.9)
 }
 
+pub fn size_in_comp(
+    doc: &Document,
+    item: Uuid,
+    settings: &ModelSettings,
+    comp: (f32, f32),
+) -> Option<(f32, f32)> {
+    let bounds = scene(doc, item)?.bounds;
+    let to_comp = glam::Mat4::from_cols_array_2d(&model_to_comp(settings, &bounds, comp));
+    let size = to_comp
+        .transform_vector3(glam::Vec3::from(bounds.max) - glam::Vec3::from(bounds.min))
+        .abs();
+    let z = lumit_core::camera::default_zoom(f64::from(comp.0)) as f32;
+    let nearer = z / (z - size.z / 2.0).max(1.0);
+    let size = size.truncate() * nearer;
+    (size.is_finite() && size.min_element() > 0.0).then_some((size.x, size.y))
+}
+
 pub fn fitted_units(doc: &Document, item: Uuid, up: UpAxis, comp: (f32, f32)) -> Option<f32> {
     fitted(up, &read_so_far(doc, item)??.bounds, comp)
 }

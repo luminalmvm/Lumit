@@ -174,8 +174,10 @@ class TimelineDropTarget extends StatefulWidget {
       required this.onMove,
       required this.onAcceptWithDetails,
       required this.onLeave,
-      required this.builder});
+      required this.builder,
+      this.files = true});
 
+  final bool files;
   final bool Function(DragTargetDetails<Object>) onWillAcceptWithDetails;
   final ValueChanged<DragTargetDetails<Object>> onMove;
   final ValueChanged<DragTargetDetails<Object>> onAcceptWithDetails;
@@ -237,6 +239,7 @@ class _TimelineDropTargetState extends State<TimelineDropTarget> {
 
   @override
   Widget build(BuildContext context) => DropTarget(
+        enable: widget.files,
         onDragEntered: _enter,
         onDragUpdated: (d) {
           _position = d.globalPosition;

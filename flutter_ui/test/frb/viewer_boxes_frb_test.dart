@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -12,7 +13,9 @@ import 'package:lumit_flutter/panels/text_animator_rows_frb.dart'
     show freshTextAnimator;
 import 'package:lumit_flutter/panels/text_animator_tools.dart'
     show writeTextAnimatorList;
+import 'package:lumit_flutter/panels/timeline_drop.dart';
 import 'package:lumit_flutter/panels/viewer_anchor.dart';
+import 'package:lumit_flutter/panels/viewer_item_drop.dart';
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_puppet.dart';
@@ -25,6 +28,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/text_keys.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/drag_payloads.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
@@ -111,6 +115,59 @@ void main() {
       expect(a.dx, closeTo(b.dx, 0.05));
       expect(a.dy, closeTo(b.dy, 0.05));
     }
+
+    Future<void> until(WidgetTester tester, bool Function() done) async {
+      for (var round = 0; round < 100 && !done(); round++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      expect(done(), isTrue);
+    }
+
+    testWidgets('what is dropped lands in the box shown under the pointer',
+        (tester) async {
+      final p = withComp();
+      final dir = Directory.systemTemp.createTempSync('lumit_drop');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final model = File('${dir.path}/wall.obj')
+        ..writeAsStringSync('v 0 0 0\nv 2 0 0\nv 2 1 0\nv 0 1 0\nf 1 2 3 4\n');
+      final inner = p.state.project!.newComposition(name: 'Inner');
+      await mount(tester, p);
+      final target =
+          tester.widget<TimelineDropTarget>(find.byType(TimelineDropTarget));
+      final at = tester.getCenter(find.byType(TimelineDropTarget)) +
+          const Offset(30, 20);
+      final drags = <Object>[
+        CompDragData(inner, 'Inner'),
+        TimelineFiles([model.path]),
+      ];
+      for (final data in drags) {
+        target.onMove(DragTargetDetails(data: data, offset: at));
+        List<Rect> shown() {
+          final outline = tester
+              .widgetList<CustomPaint>(find.byType(CustomPaint))
+              .map((w) => w.foregroundPainter)
+              .whereType<ItemDropOutline>()
+              .single;
+          return outline.boxes.on(outline.space);
+        }
+
+        await until(tester, () => shown().isNotEmpty);
+        final box = shown().single;
+        final before = p.comp.getLayers().length;
+        target.onAcceptWithDetails(DragTargetDetails(data: data, offset: at));
+        expect(shown(), isEmpty);
+        await until(tester, () => p.comp.getLayers().length > before);
+        p.uiState.model.refresh();
+        await tester.pump();
+        final layer = p.comp.getLayers().firstWhere((l) =>
+            l.getInfo().name == (data is CompDragData ? 'Inner' : 'wall.obj'));
+        final outline = boxOf(tester, layer).outline;
+        near(outline[0], box.topLeft);
+        near(outline[2], box.bottomRight);
+      }
+    });
 
     testWidgets('a keyed shape takes its box and its children with it',
         (tester) async {
