@@ -209,9 +209,10 @@ void main() {
       expect(stackOf(root).open, {Panel.text.pane()});
     });
 
-    testWidgets('a stack too short for its panels scrolls', (tester) async {
+    testWidgets('a stack too short for its panels scrolls to the one opened',
+        (tester) async {
       tester.view
-        ..physicalSize = const Size(800, 200)
+        ..physicalSize = const Size(800, 220)
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final root = layout(solo: true);
@@ -220,16 +221,31 @@ void main() {
           greaterThanOrEqualTo(150));
       expect(tester.getTopLeft(header(Panel.paragraph)).dy, greaterThan(170));
 
-      await tester.drag(header(Panel.text), const Offset(0, -80),
-          kind: PointerDeviceKind.trackpad);
+      void whole(Panel panel) {
+        final shown = tester.getRect(body(panel));
+        expect(shown.top, greaterThanOrEqualTo(0));
+        expect(shown.bottom, lessThanOrEqualTo(220));
+        expect(shown.height, greaterThanOrEqualTo(130));
+      }
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      for (final panel in [Panel.paragraph, Panel.text]) {
+        await tester.ensureVisible(header(panel));
+        await tester.pump();
+        await tester.tap(header(panel));
+        await tester.pump();
+        await tester.pump();
+        whole(panel);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(stackOf(root).open, hasLength(3));
+
+      stackOf(root).front(0);
+      stackOf(root).toShow = Panel.effectsAndPresets.pane();
+      await tester.pumpWidget(harness(root));
       await tester.pump();
-      await tester.tap(header(Panel.paragraph));
-      await tester.pump();
-      await tester.pump();
-      expect(stackOf(root).open, {Panel.paragraph.pane()});
-      final shown = tester.getRect(body(Panel.paragraph));
-      expect(shown.bottom, lessThanOrEqualTo(200));
-      expect(shown.height, greaterThanOrEqualTo(130));
+      expect(stackOf(root).open, hasLength(3));
+      whole(Panel.effectsAndPresets);
     });
 
     testWidgets('a panel keeps its state through being shut', (tester) async {

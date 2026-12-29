@@ -2931,7 +2931,6 @@ class _StackGroup extends StatefulWidget {
 class _StackGroupState extends State<_StackGroup> {
   final ScrollController _scroll = ScrollController();
   final Map<PaneId, (double, double)> _spans = {};
-  Set<PaneId>? _wasOpen;
 
   @override
   void dispose() {
@@ -2967,13 +2966,11 @@ class _StackGroupState extends State<_StackGroup> {
     final t = ThemeScope.of(context).theme;
     final panes = [for (final c in tabs.children) c.id];
     final open = [for (final p in panes) if (tabs.isOpen(p)) p];
-    if (_wasOpen case final was?) {
-      if (open.where((p) => !was.contains(p)).lastOrNull case final opened?) {
-        WidgetsBinding.instance
-            .addPostFrameCallback((_) => _bringIntoSight(opened));
-      }
+    if (tabs.toShow case final pane?) {
+      tabs.toShow = null;
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _bringIntoSight(pane));
     }
-    _wasOpen = open.toSet();
     final hit = t.tokens.tileGap < 7.0 ? 7.0 : t.tokens.tileGap;
     final total = open.fold<double>(0, (sum, p) => sum + tabs.shareOf(p));
 

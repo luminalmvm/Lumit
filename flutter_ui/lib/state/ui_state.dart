@@ -782,6 +782,10 @@ class LumitUiState extends ChangeNotifier {
       workspace.touch();
     }
     frontPanel(panel);
+    if (groupOf(split, panel.pane()) case final group? when group.stacked) {
+      group.toShow = panel.pane();
+      notifyListeners();
+    }
   }
 
   /// Bumped when `Ctrl+F` asks the focused panel to put the cursor in its
@@ -1119,7 +1123,6 @@ class LumitUiState extends ChangeNotifier {
 
   void requestRevealInGraph(String path, {bool speed = false}) {
     selectPropertyShowsSpeed = speed;
-    if (speed) revealPanel(Panel.retime);
     if (_cutCurveTarget(path) case final target?) {
       final clip = target.clip;
       if (clip != null) {
@@ -1127,10 +1130,12 @@ class LumitUiState extends ChangeNotifier {
       } else {
         setSelection([target.entry.layer]);
       }
+      if (speed) revealPanel(Panel.retime);
       revealPanel(Panel.cutTimeline);
       cutCurveRequest.value = path;
       return;
     }
+    if (speed) revealPanel(Panel.retime);
     revealPanel(Panel.timeline);
     selectPropertyShowsGraph = true;
     requestSelectProperty(path);
@@ -2371,12 +2376,15 @@ class LumitUiState extends ChangeNotifier {
             _floats(workspace.ownDock) ||
             _floats(mine))) {
       _applyDock(mine,
-          (d) => workspace.showOwnDock(d, user: mine?[setupWorkspace]));
+          (d) => workspace.showOwnDock(d,
+              user: mine?[setupWorkspace], saved: mine?[setupPreset]));
     }
     if (remembered != null &&
         (workspace.dock.windows.isNotEmpty || _floats(remembered))) {
       _applyDock(remembered,
-          (d) => workspace.showDock(d, user: remembered[setupWorkspace]));
+          (d) => workspace.showDock(d,
+              user: remembered[setupWorkspace],
+              saved: remembered[setupPreset]));
     } else {
       // The one on screen stays, so it is the one for these displays now.
       // Not with nothing remembered for them: a window's place on a display
@@ -7046,7 +7054,7 @@ class LumitUiState extends ChangeNotifier {
         viewerLayout: views.toWorkspaceJson(),
         selectedLayer: selectedLayer.value?.internallayerId.toString(),
         dock: workspace.dock.toJson(),
-        preset: workspace.activePreset?.name ?? '',
+        preset: _presetOnFile,
         userWorkspace: workspace.activeUserWorkspace,
         borrowed: workspace.borrowed,
         setupDocks: _sessionSetupDocks(),
@@ -7074,6 +7082,10 @@ class LumitUiState extends ChangeNotifier {
         folds: folds.toJson());
   }
 
+  String get _presetOnFile => workspace.borrowed
+      ? workspace.activePreset?.name ?? ''
+      : workspace.presetOnFile;
+
   Map<String, Map<String, dynamic>> _projectSetupDocks() {
     final path = _app.project?.path();
     final session = path == null ? null : workspace.sessionFor(path);
@@ -7090,6 +7102,7 @@ class LumitUiState extends ChangeNotifier {
         : rememberSetupDock(before, setup, {
             ...workspace.dock.toJson(),
             setupWorkspace: workspace.activeUserWorkspace ?? '',
+            setupPreset: _presetOnFile,
           });
   }
 
@@ -7250,7 +7263,7 @@ class LumitUiState extends ChangeNotifier {
               ? forSetup
               : session.dock;
       final same = jsonEncode(bareSetupDock(dock)) == jsonEncode(session.dock);
-      final preset = same ? session.preset : null;
+      final preset = same ? session.preset : dock?[setupPreset];
       _applyDock(
           dock,
           here == null || here.borrowed

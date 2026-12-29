@@ -662,12 +662,13 @@ Map<String, dynamic> _upgradedDock(Map<String, dynamic> dock) {
 }
 
 const setupWorkspace = 'workspace';
+const setupPreset = 'preset';
 
 final RegExp autosavePath =
     RegExp(r'^(.*)[/\\]autosaves[/\\]([^/\\]+)\.autosave-\d+\.lum$');
 
 Map<String, dynamic> bareSetupDock(Map<String, dynamic>? dock) =>
-    {...?dock}..remove(setupWorkspace);
+    {...?dock}..remove(setupWorkspace)..remove(setupPreset);
 
 /// [docks] with [setup]'s arrangement now [dock], moved to the end as the most
 /// recent, and the oldest dropped past [maxRememberedSetups].
@@ -2279,7 +2280,11 @@ class Workspace extends ChangeNotifier {
   Map<String, dynamic> get ownSetupDock => {
         ...ownDock,
         setupWorkspace: (borrowed ? _own!.user : activeUserWorkspace) ?? '',
+        setupPreset: presetOnFile,
       };
+
+  String get presetOnFile =>
+      (borrowed ? _own!.preset : activePreset)?.name ?? _unnamed ?? '';
 
   bool get _asGiven {
     if (_given == null) return false;
@@ -2291,6 +2296,7 @@ class Workspace extends ChangeNotifier {
   void _chosen() {
     _own = null;
     _given = null;
+    _unnamed = null;
   }
 
   void borrowDock(DockSplit theirs, {Object? saved}) {
@@ -2325,17 +2331,21 @@ class Workspace extends ChangeNotifier {
 
   void openDock(DockSplit saved, {Object? preset, Object? user}) {
     keepPresetDock();
+    _own = null;
+    _unnamed = null;
     (saved, preset, user) = _sinceMerged(saved,
         preset: preset, user: user, keep: _keepMerged);
-    _own = null;
     dock = saved;
     tickMatchingPreset(saved: preset, user: user);
     _given = placedPanels(dock.toJson());
   }
 
-  void showDock(DockSplit remembered, {Object? user}) {
+  void showDock(DockSplit remembered, {Object? user, Object? saved}) {
     keepPresetDock();
-    (remembered, _, user) = _sinceMerged(remembered, user: user);
+    if (user == null && activeUserWorkspace != null) saved ??= '';
+    if (!borrowed) _unnamed = null;
+    (remembered, saved, user) = _sinceMerged(remembered,
+        preset: saved, user: user, keep: borrowed ? null : _keepMerged);
     final (preset, was) = (activePreset, placedPanels(dock.toJson()));
     dock = remembered;
     if (borrowed) return;
@@ -2344,7 +2354,7 @@ class Workspace extends ChangeNotifier {
           userWorkspaces.where((w) => w.name == user).firstOrNull?.name;
       if (activeUserWorkspace != null) activePreset = null;
     }
-    if (activeUserWorkspace == null) tickMatchingPreset();
+    if (activeUserWorkspace == null) tickMatchingPreset(saved: saved);
     final now = dock.toJson();
     _given = placedPanels(now);
     if (preset == null ||
@@ -2361,11 +2371,11 @@ class Workspace extends ChangeNotifier {
     }
   }
 
-  void showOwnDock(DockSplit remembered, {Object? user}) {
+  void showOwnDock(DockSplit remembered, {Object? user, Object? saved}) {
     final (theirs, preset, theirUser) =
         (dock, activePreset, activeUserWorkspace);
     _takeBack();
-    showDock(remembered, user: user);
+    showDock(remembered, user: user, saved: saved);
     _own = (
       dock: dock.toJson(),
       preset: activePreset,
@@ -2379,7 +2389,7 @@ class Workspace extends ChangeNotifier {
   VoidCallback holdDock() {
     final held = dock.toJson();
     final (preset, user) = (activePreset, activeUserWorkspace);
-    final (own, given) = (_own, _given);
+    final (own, given, unnamed) = (_own, _given, _unnamed);
     final kept = {...presetDocks};
     return () {
       final found = DockNode.fromJson(held);
@@ -2389,6 +2399,7 @@ class Workspace extends ChangeNotifier {
       activeUserWorkspace = user;
       _own = own;
       _given = given;
+      _unnamed = unnamed;
       presetDocks = {...kept};
     };
   }
@@ -2423,55 +2434,78 @@ class Workspace extends ChangeNotifier {
 
   static const _mergedPresets = ['effects', 'retiming'];
 
+  String? _unnamed;
+
+  static String? _mergedPresetOf(DockSplit was) {
+    final has = panelsIn(was).toSet();
+    if (!has.contains(Panel.easing) ||
+        has.contains(Panel.align) ||
+        _nearestPreset(was) != WorkspacePreset.edit) {
+      return null;
+    }
+    return has.contains(Panel.stagger) || has.contains(Panel.retime)
+        ? 'retiming'
+        : 'effects';
+  }
+
   (DockSplit, Object?, Object?) _sinceMerged(DockSplit was,
       {Object? preset,
       Object? user,
       String? Function(String preset, DockSplit was)? keep}) {
     if (userWorkspaces.any((w) => w.name == user)) return (was, preset, user);
     if (isFormerLayout(was)) {
-      return (defaultLayout(), WorkspacePreset.edit.name, null);
+      return (defaultLayout(), WorkspacePreset.edit.name, '');
     }
     if (isFormerExport(was)) {
       return (
         presetLayout(WorkspacePreset.export),
         WorkspacePreset.export.name,
-        null
+        ''
       );
     }
-    if (!_mergedPresets.contains(preset)) return (was, preset, user);
+    final merged = preset is String ? preset : _mergedPresetOf(was);
+    if (!_mergedPresets.contains(merged)) return (was, preset, user);
     return keep == null
-        ? (was, WorkspacePreset.edit.name, null)
-        : (was, '', keep(preset as String, was));
+        ? (was, WorkspacePreset.edit.name, '')
+        : (was, '', keep(merged!, was) ?? '');
   }
 
   String? _keepMerged(String preset, DockSplit was, {bool numbered = false}) {
+    _readUserWorkspaces();
     final now = was.toJson();
-    final same = userWorkspaces
-        .where((w) => placedPanels(w.dock) == placedPanels(now))
-        .firstOrNull;
-    if (same != null) return same.name;
-    final language = interface.language;
-    useLocale(language == null ? systemLocale() : localeFromTag(language));
-    final title =
-        preset == 'effects' ? l10n.workspaceEffects : l10n.workspaceRetiming;
-    final kept = UserWorkspace(availableWorkspaceName(title), now);
-    if (kept.name != title && !numbered || !_writeUserWorkspace(kept)) {
-      return null;
+    var name = userWorkspaces
+        .where((w) => _arranged(w.dock) == _arranged(now))
+        .firstOrNull
+        ?.name;
+    if (name == null) {
+      final language = interface.language;
+      useLocale(language == null ? systemLocale() : localeFromTag(language));
+      final title =
+          preset == 'effects' ? l10n.workspaceEffects : l10n.workspaceRetiming;
+      final kept = UserWorkspace(availableWorkspaceName(title), now);
+      if (kept.name != title && !numbered || !_writeUserWorkspace(kept)) {
+        _unnamed = preset;
+        return null;
+      }
+      name = kept.name;
+      userWorkspaces.add(kept);
+      _sortUserWorkspaces();
     }
+    _unnamed = null;
+    final id = WorkspaceTab.user(name).id;
     if (_workspaceOrder.isEmpty) {
-      _workspaceOrder.addAll([
-        ...'edit effects nodes colour audio retiming cut export'.split(' '),
-        for (final w in userWorkspaces) WorkspaceTab.user(w.name).id,
-      ]);
+      _workspaceOrder.addAll(
+          'edit effects nodes colour audio retiming cut export'.split(' '));
     }
     final slot = _workspaceOrder.indexOf(preset);
-    if (slot >= 0) _workspaceOrder[slot] = WorkspaceTab.user(kept.name).id;
-    userWorkspaces.add(kept);
-    _sortUserWorkspaces();
-    return kept.name;
+    if (slot >= 0) {
+      _workspaceOrder.removeAt(slot);
+      if (!_workspaceOrder.contains(id)) _workspaceOrder.insert(slot, id);
+    }
+    return name;
   }
 
-  WorkspacePreset _nearestPreset() {
+  static WorkspacePreset _nearestPreset(DockSplit dock) {
     final here = panelsIn(dock).toSet();
     int shared(WorkspacePreset p) =>
         here.intersection(panelsIn(presetLayout(p)).toSet()).length;
@@ -2482,6 +2516,9 @@ class Workspace extends ChangeNotifier {
   static String placedPanels(Object? dock) =>
       jsonEncode(dock).replaceAll(RegExp(r'"active":\d+,'), '');
 
+  static String _arranged(Object? dock) =>
+      placedPanels(dock).replaceAll(RegExp(r'"open":\[[\d,]*\],'), '');
+
   /// Tick the preset whose panels the arrangement has in the same places and
   /// at the same sizes, else [saved], else, in a file from before the name was
   /// kept, the nearest. For an arrangement read from a file
@@ -2490,16 +2527,18 @@ class Workspace extends ChangeNotifier {
   /// Project whatever was stored. One of the user's own is ticked instead
   /// while it still matches: the strip never shows two.
   void tickMatchingPreset({Object? saved, Object? user}) {
-    final now = placedPanels(dock.toJson());
+    final here = dock.toJson();
+    final now = placedPanels(here);
     final shipped = WorkspacePreset.values
         .where((p) => placedPanels(presetLayout(p).toJson()) == now)
         .firstOrNull;
     activeUserWorkspace = userWorkspaces
         .where((w) =>
-            (user is String
-                ? w.name == user
-                : saved is! String && shipped == null) &&
-            placedPanels(w.dock) == now)
+            user is String
+                ? w.name == user && _arranged(w.dock) == _arranged(here)
+                : saved is! String &&
+                    shipped == null &&
+                    placedPanels(w.dock) == now)
         .firstOrNull
         ?.name;
     activePreset = activeUserWorkspace != null
@@ -2507,7 +2546,7 @@ class Workspace extends ChangeNotifier {
         : shipped ??
             (saved is String
                 ? WorkspacePreset.values.asNameMap()[saved]
-                : _nearestPreset());
+                : _nearestPreset(dock));
   }
 
   static const compWorkspacesKept = 200;
@@ -2560,6 +2599,10 @@ class Workspace extends ChangeNotifier {
   /// workspace, never the launch.
   void loadUserWorkspaces() {
     userWorkspaces.clear();
+    _readUserWorkspaces();
+  }
+
+  void _readUserWorkspaces() {
     try {
       final dir = userWorkspaceDir();
       if (!dir.existsSync()) return;
@@ -2602,7 +2645,19 @@ class Workspace extends ChangeNotifier {
     var tried = base;
     bool taken(UserWorkspace w) =>
         w.name != besides && w.name.toLowerCase() == tried.toLowerCase();
-    for (var n = 2; userWorkspaces.any(taken); n++) {
+    bool onDisk() {
+      try {
+        final file = userWorkspaceFile(tried);
+        return file.existsSync() &&
+            (besides == null ||
+                !FileSystemEntity.identicalSync(
+                    file.path, userWorkspaceFile(besides).path));
+      } catch (_) {
+        return false;
+      }
+    }
+
+    for (var n = 2; userWorkspaces.any(taken) || onDisk(); n++) {
       tried = '$base $n';
     }
     return tried;
@@ -2772,7 +2827,12 @@ class Workspace extends ChangeNotifier {
       return;
     }
     final active = activeUserWorkspace;
-    if (active == null || borrowed || _asGiven) return;
+    if (borrowed || _asGiven) return;
+    if (_unnamed case final merged? when active == null) {
+      activeUserWorkspace = _keepMerged(merged, dock, numbered: true);
+      return;
+    }
+    if (active == null) return;
     final at = userWorkspaces.indexWhere((w) => w.name == active);
     if (at < 0) return;
     final updated = UserWorkspace(active, dock.toJson());
@@ -2935,7 +2995,7 @@ class Workspace extends ChangeNotifier {
         'version': 2,
         if (_workspaceOrder.isNotEmpty) 'workspace_order': _workspaceOrder.toList(),
         'dock': ownDock,
-        'preset': (borrowed ? _own!.preset : activePreset)?.name ?? '',
+        'preset': presetOnFile,
         'user_workspace': (borrowed ? _own!.user : activeUserWorkspace) ?? '',
         'preset_docks': presetDocks,
         'color_scheme': colorScheme.name,
@@ -3063,7 +3123,7 @@ class Workspace extends ChangeNotifier {
         if (videoMonitors.isNotEmpty) 'video_monitors': videoMonitors,
       };
 
-  void applyJson(Map<String, dynamic> j) {
+  void applyJson(Map<String, dynamic> j, {bool launch = false}) {
     if (j['interface'] case final Map saved) {
       final language = saved['language'];
       interface.language = language is String ? language : null;
@@ -3079,19 +3139,9 @@ class Workspace extends ChangeNotifier {
     }
     presetDocks = {...setupDocksFromJson(j['preset_docks'] ?? j['page_layouts'])};
     _own = null;
-    final (was, ticked, theirs) =
-        (dock, j['preset'] ?? j['active_page'], j['user_workspace']);
     String? keep(String preset, DockSplit was) =>
-        _keepMerged(preset, was, numbered: true);
-    final (now, preset, user) =
-        _sinceMerged(was, preset: ticked, user: theirs, keep: keep);
-    dock = now;
-    _merged = preset != ticked || user != theirs || !identical(now, was);
-    if (_storedDock(WorkspacePreset.export.name) case final kept?
-        when isFormerExport(kept)) {
-      presetDocks.remove(WorkspacePreset.export.name);
-      _merged = true;
-    }
+        _keepMerged(preset, was, numbered: launch);
+    _merged = false;
     for (final name in ['edit', ..._mergedPresets]) {
       final kept = _storedDock(name);
       if (kept == null) continue;
@@ -3100,6 +3150,19 @@ class Workspace extends ChangeNotifier {
         _merged = true;
       }
     }
+    if (_storedDock(WorkspacePreset.export.name) case final kept?
+        when isFormerExport(kept)) {
+      presetDocks.remove(WorkspacePreset.export.name);
+      _merged = true;
+    }
+    _unnamed = null;
+    final (was, ticked, theirs) =
+        (dock, j['preset'] ?? j['active_page'], j['user_workspace']);
+    final (now, preset, user) = d is Map
+        ? _sinceMerged(was, preset: ticked, user: theirs, keep: keep)
+        : (was, ticked, theirs);
+    dock = now;
+    if (preset != ticked || user != theirs) _merged = true;
     tickMatchingPreset(saved: preset, user: user);
     _given = placedPanels(dock.toJson());
     colorScheme = LumitColorScheme.values.asNameMap()[j['color_scheme']] ??
@@ -3487,7 +3550,7 @@ class Workspace extends ChangeNotifier {
             if (under is Map<String, dynamic>) ...under.keys,
         };
         final moved = _writeOutThemes(j['custom_themes']);
-        applyJson(j);
+        applyJson(j, launch: true);
         // The settings stop holding them, so this happens once.
         if (moved || _merged) save();
       }

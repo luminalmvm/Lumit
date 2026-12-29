@@ -373,8 +373,12 @@ class DockTabs extends DockNode {
   /// somebody asked for is one they want to see.
   void front(int i) {
     active = i.clamp(0, children.length - 1);
-    if (stacked) setOpen(children[active].id, true);
+    if (stacked && !isOpen(children[active].id)) {
+      setOpen(children[active].id, true);
+    }
   }
+
+  PaneId? toShow;
 
   /// Twirl [pane] open or shut. With [solo] on, opening one shuts the rest,
   /// unless [keepOthers].
@@ -385,6 +389,7 @@ class DockTabs extends DockNode {
     }
     if (solo && !keepOthers) open.clear();
     open.add(pane);
+    toShow = pane;
   }
 
   @override
@@ -669,7 +674,7 @@ DockSplit defaultLayout() => DockSplit(
       [0.64, 0.36],
     );
 
-/// Edit, Effects and Retiming as versions 0.9.0 to 0.12.1 shipped them, as
+/// Edit, Effects and Retiming as versions 0.6.0 to 0.12.1 shipped them, as
 /// [_placesIn] writes them. Compositing took their place.
 const _formerLayouts = {
   'down(across(tabs(project, effectControls) 0.22, viewer 0.58, '

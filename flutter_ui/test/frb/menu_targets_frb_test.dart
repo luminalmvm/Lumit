@@ -21,6 +21,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
+import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/source_asks.dart';
 import 'package:uuid/uuid.dart';
@@ -147,6 +148,33 @@ void main() {
     expect(plain.getRetimeProperty(), isNotNull);
     expect(ui.selectPropertyRequest.value,
         retimePath('${plain.internallayerId}'));
+    expect(ui.selectPropertyShowsSpeed, isTrue);
+    expect(panelVisible(ui.split, Panel.retime), isTrue);
+    expect(groupOf(ui.split, Panel.retime.pane())!.isOpen(Panel.retime.pane()),
+        isTrue);
+
+    ui.model.refresh();
+    BridgeLayerEntry entry(LayerReference l) => ui.model.heldLayers
+        .singleWhere((e) => e.layer.internallayerId == l.internallayerId);
+    ui.setSelection([plain, row]);
+    speedGraphRow(context, ui, on: entry(row))!();
+    expect(ui.selectPropertyRequest.value,
+        retimePath(clipFoldPrefix(right.id)));
+
+    project.newComposition(name: 'Ink').addSolidLayer();
+    Iterable<ItemReference> under(List<ItemReference> items) => items.expand(
+        (i) => i is ItemReference_Folder ? under(i.field0.getChildren()) : [i]);
+    comp.cutPlaceSolid(
+        target: row,
+        solid: under(project.getItems())
+            .whereType<ItemReference_Solid>()
+            .first
+            .field0,
+        atFrame: 400);
+    ui.model.refresh();
+    final solid = row.getClips().singleWhere((c) => c.solid != null);
+    ui.selectTimelineClips({'${solid.id}'}, primary: '${solid.id}');
+    expect(speedGraphRow(context, ui, on: entry(row)), isNull);
   });
 
   testWidgets('a layer that takes no new speed keeps no other from it',

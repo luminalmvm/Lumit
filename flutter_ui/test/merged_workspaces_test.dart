@@ -48,6 +48,27 @@ void _open(Workspace w, _Json session) => w.openDock(
     preset: session['preset'],
     user: session['user_workspace']);
 
+DockSplit _dock(Object? json) =>
+    DockNode.fromJson(jsonDecode(jsonEncode(json)) as _Json) as DockSplit;
+
+_Json _effects([double wider = 0, void Function(DockSplit)? also]) {
+  final dock = _dock(_old['0.12.1']['arranged']['settings']['preset_docks']
+      ['effects']);
+  _drag(dock, wider);
+  also?.call(dock);
+  return dock.toJson();
+}
+
+void _drag(DockSplit dock, double by) {
+  dock.shares[0] += by;
+  dock.shares[1] -= by;
+}
+
+String _onDisk(String name) => _places(
+    jsonDecode(Workspace.userWorkspaceFile(name).readAsStringSync())['dock']);
+
+List<String> _names(Workspace w) => [for (final u in w.userWorkspaces) u.name];
+
 void main() {
   const shipped = ['Compositing', 'Nodes', 'Colour', 'Audio', 'NLE', 'Export'];
 
@@ -270,6 +291,122 @@ void main() {
     expect(load().activeUserWorkspace, 'Effekte');
   });
 
+  test('one only on screen that can\'t be written is tried again', () {
+    final theirs = _effects(0.05);
+    final (load, _) = _from('0.12.1', 'arranged', also: (settings) {
+      settings['dock'] = theirs;
+      (settings['preset_docks'] as _Json).remove('effects');
+    });
+    final blocked = Directory('${Workspace.userWorkspaceFile('Effects').path}.next')
+      ..createSync();
+    final w = load();
+    expect(_places(w.dock), _places(theirs));
+    expect(w.activeUserWorkspace, isNull);
+    w.save();
+    blocked.deleteSync();
+    expect(load().activeUserWorkspace, 'Effects');
+    expect(_onDisk('Effects'), _places(theirs));
+  });
+
+  test('one with no name recorded, from 0.11.4 and before, is kept too', () {
+    final (load, _) = _from('0.12.1', 'arranged', also: (settings) {
+      settings
+        ..['dock'] = _effects()
+        ..remove('preset')
+        ..remove('user_workspace')
+        ..remove('preset_docks');
+    });
+    expect(load().activeUserWorkspace, 'Effects');
+    expect(_onDisk('Effects'), _places(_effects()));
+  });
+
+  test('a project\'s own doesn\'t replace the person\'s Compositing', () {
+    final (load, settings) = _from('0.12.1', 'arranged');
+    final docks = settings['preset_docks'] as _Json;
+    final w = load()..applyWorkspacePreset(WorkspacePreset.edit);
+    for (final (name, theirs) in [
+      ('Effects 2', docks['effects']),
+      ('Retiming 2', docks['retiming']),
+    ]) {
+      final dock = _dock(theirs);
+      _drag(dock, 0.02);
+      w.openDock(dock);
+      _drag(w.dock, 0.02);
+      w.touch();
+      expect(w.activeUserWorkspace, name);
+      expect(_onDisk(name), _places(w.dock));
+    }
+    w.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(_places(w.dock), _places(docks['edit']));
+    expect(_onDisk('Effects'), _places(docks['effects']));
+  });
+
+  test('a second project\'s own is kept once it\'s changed', () {
+    final (load, _) = _from('0.12.1', 'untouched');
+    final w = load()
+      ..openDock(_dock(_effects(0.01)), preset: 'effects')
+      ..touch();
+    expect(w.activeUserWorkspace, 'Effects');
+    w
+      ..openDock(_dock(_effects(0.02)), preset: 'effects')
+      ..touch();
+    expect((w.activeUserWorkspace, w.presetOnFile), (null, 'effects'));
+    expect(_names(w), ['Effects']);
+    _drag(w.dock, 0.03);
+    w.touch();
+    expect(w.activeUserWorkspace, 'Effects 2');
+    final changed = _places(w.dock);
+    w.applyWorkspacePreset(WorkspacePreset.nodes);
+    expect(_onDisk('Effects 2'), changed);
+    expect(_onDisk('Effects'), _places(_effects(0.01)));
+  });
+
+  test('two windows don\'t write over each other\'s', () {
+    final (load, _) = _from('0.12.1', 'untouched');
+    final (a, b) = (load(), load());
+    a.openDock(_dock(_effects(0.01)), preset: 'effects');
+    b.openDock(_dock(_effects(0.02)), preset: 'effects');
+    _drag(b.dock, 0.01);
+    b.touch();
+    expect(_onDisk('Effects'), _places(_effects(0.01)));
+    expect(_onDisk('Effects 2'), _places(b.dock));
+  });
+
+  test('a panel twirled open doesn\'t make a second one', () {
+    final (load, settings) = _from('0.12.1', 'arranged', also: (settings) {
+      settings['dock'] = _effects(0, (dock) {
+        final stack = groupOf(dock, Panel.expressions.pane())!;
+        stack.setOpen(Panel.expressions.pane(),
+            !stack.isOpen(Panel.expressions.pane()));
+      });
+    });
+    final w = load();
+    expect(_names(w), ['Effects', 'Mine', 'Retiming']);
+    expect(w.activeUserWorkspace, 'Effects');
+    expect(_onDisk('Effects'),
+        _places((settings['preset_docks'] as _Json)['effects']));
+  });
+
+  test('settings an older version wrote back change nothing', () {
+    final (load, settings) = _from('0.12.1', 'arranged');
+    final strip = _strip(load());
+    Workspace.storeFile().writeAsStringSync(jsonEncode(settings));
+    final w = load();
+    expect(_strip(w), strip);
+    for (final wider in [0.01, 0.02]) {
+      w.applyJson(jsonDecode(jsonEncode({
+        ...w.toJson(),
+        'dock': _effects(wider),
+        'preset': 'effects',
+        'user_workspace': '',
+        'preset_docks': {'effects': _effects(wider)},
+      })) as _Json);
+      expect(_strip(w), strip);
+      expect(_places(w.dock), _places(_effects(wider)));
+      expect(_places(w.presetDocks['effects']), _places(_effects(wider)));
+    }
+  });
+
   test('one that can\'t be written is tried again', () {
     final (load, settings) = _from('0.12.1', 'arranged');
     final blocked = Directory('${Workspace.userWorkspaceFile('Effects').path}.next')
@@ -291,6 +428,33 @@ void main() {
     expect(_places(w.dock), _compositing);
     expect(w.activePreset, WorkspacePreset.edit);
   });
+
+  for (final recorded in ['', null]) {
+    test('another set of displays leaves the person\'s own alone ($recorded)',
+        () {
+      final (load, settings) = _from('0.12.1', 'arranged');
+      final shipped = _old['0.12.1']['untouched']['settings']['dock'];
+      final w = load()..applyUserWorkspace('Mine');
+      floatGroup(w.dock, Panel.viewer.pane());
+      w.touch();
+      final mine = _onDisk('Mine');
+      w.showDock(_dock(shipped), user: recorded);
+      expect(_places(w.dock), _compositing);
+      _drag(w.dock, 0.1);
+      w.touch();
+      expect(w.activePreset, WorkspacePreset.edit);
+      expect(_onDisk('Mine'), mine);
+
+      w.applyWorkspacePreset(WorkspacePreset.edit);
+      final edit = _places(w.dock);
+      w.showDock(_dock(_effects(0.04)), user: '');
+      _drag(w.dock, 0.01);
+      w.touch();
+      expect(w.activeUserWorkspace, 'Effects 2');
+      w.applyWorkspacePreset(WorkspacePreset.edit);
+      expect(_places(w.dock), edit);
+    });
+  }
 
   test('a profile put away by an older version is brought up to date', () async {
     final (load, settings) = _from('0.12.1', 'arranged');
