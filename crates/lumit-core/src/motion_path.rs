@@ -52,7 +52,7 @@ pub(crate) fn set(
     })
 }
 
-type Point = [f64; 3];
+pub(crate) type Point = [f64; 3];
 
 #[must_use]
 pub fn trace(
@@ -149,8 +149,16 @@ impl Trail {
             };
             let by_time = !bent && eased.iter().any(|p| off(at(i), at(i + 1), *p) > 1e-3);
             if bent || by_time {
+                let whole = eased.iter().scan((at(i), 0.0), |(last, far), p| {
+                    *far += dist(*last, *p);
+                    *last = *p;
+                    Some(*far)
+                });
+                let far: Vec<f64> = whole.collect();
+                let whole = far.last().copied().filter(|far| bent && *far > 1e-9);
+                let along = |j: usize| whole.map_or(share(j), |whole| far[j - 1] / whole);
+                trail.along.extend((1..=STEPS).map(|j| i as f64 + along(j)));
                 trail.points.extend(eased);
-                trail.along.extend((1..=STEPS).map(|j| i as f64 + share(j)));
             } else {
                 trail.points.push(at(i + 1));
                 trail.along.push(i as f64 + 1.0);
@@ -162,11 +170,8 @@ impl Trail {
     }
 
     #[must_use]
-    pub fn time(&self, along: f64) -> f64 {
-        let last = self.by_time.len().saturating_sub(1);
-        let i = (along.max(0.0).floor() as usize).min(last);
-        let at = |i: usize| self.keys.get(i).map_or(0.0, |k| k.0);
-        at(i) + (at(i + 1) - at(i)) * (along - i as f64)
+    pub fn times(&self) -> Vec<f64> {
+        self.keys.iter().map(|k| k.0).collect()
     }
 
     #[must_use]
@@ -391,28 +396,28 @@ fn bezier(c: [Point; 4], u: f64) -> Point {
     p
 }
 
-fn add(a: Point, b: Point) -> Point {
+pub(crate) fn add(a: Point, b: Point) -> Point {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-fn sub(a: Point, b: Point) -> Point {
+pub(crate) fn sub(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn scale(a: Point, s: f64) -> Point {
+pub(crate) fn scale(a: Point, s: f64) -> Point {
     [a[0] * s, a[1] * s, a[2] * s]
 }
 
-fn dot(a: Point, b: Point) -> f64 {
+pub(crate) fn dot(a: Point, b: Point) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn dist(a: Point, b: Point) -> f64 {
+pub(crate) fn dist(a: Point, b: Point) -> f64 {
     let d = sub(b, a);
     dot(d, d).sqrt()
 }
 
-fn lerp(a: Point, b: Point, u: f64) -> Point {
+pub(crate) fn lerp(a: Point, b: Point, u: f64) -> Point {
     add(a, scale(sub(b, a), u))
 }
 

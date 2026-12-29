@@ -23,6 +23,7 @@ const HAIRPIN: &[Point] = &[
     [640.0, 0.0, 60.0],
     [-900.0, 0.0, 80.0],
 ];
+const RUN: &[Point] = &[[-900.0, 0.0, 0.0], [900.0, 0.0, 0.0]];
 const RING: &[Point] = &[
     [600.0, 0.0, 0.0],
     [0.0, 0.0, 600.0],
@@ -143,6 +144,14 @@ fn a_ribbon_holds_together_on_awkward_paths() {
         [1300.0, 0.0, 0.0],
         [3000.0, 0.0, 0.0],
     ];
+    let twice: &[Point] = &[RUN[0], RUN[1], RUN[0], RUN[1], RUN[0]];
+    let steep: &[Point] = &[
+        [-400.0, -300.0, 50.0],
+        [400.0, 320.0, -200.0],
+        [-400.0, -300.0, 50.0],
+        [400.0, 320.0, -200.0],
+        [-400.0, -300.0, 50.0],
+    ];
     let short: &[Point] = &[[0.0, 0.0, 0.0], [20.0, 10.0, 0.0], [40.0, 0.0, 0.0]];
     let same: &[Point] = &[[0.0; 3], [0.0; 3], [1.0, 0.0, 0.0]];
     let twist = |twist: f64| Lay { twist, ..plain() };
@@ -154,6 +163,8 @@ fn a_ribbon_holds_together_on_awkward_paths() {
         ("wave", way(wave, true), plain(), 0.0),
         ("sharp corner", way(CORNER, false), plain(), 0.0),
         ("back on itself", way(back, false), plain(), 0.0),
+        ("back at its join", way(twice, true), plain(), 0.0),
+        ("back on a slope", way(steep, false), plain(), 0.0),
         ("hooked ends", way(hook, false), plain(), 0.0),
         ("a step back", way(step, false), plain(), 0.0),
         ("hairpin", way(HAIRPIN, true), plain(), 0.0),
@@ -221,6 +232,18 @@ fn a_level_ribbon_stands_upright_with_its_pictures_to_the_front() {
 }
 
 #[test]
+fn twisting_a_ribbon_keeps_its_front() {
+    for path in [RUN, LOOP_THE_LOOP, HAIRPIN, CORNER] {
+        let front = |k: i32| {
+            let twist = f64::from(k) / 8.0;
+            let lay = Lay { twist, ..plain() };
+            Ribbon::of(&way(path, true), &lay, &|_| 0.0).unwrap().front
+        };
+        assert!((-24..=24).all(|k| front(k) == front(0)));
+    }
+}
+
+#[test]
 fn a_place_on_the_path_is_found_on_the_ribbon() {
     let tr = keyed(LOOP_THE_LOOP, true);
     let trail = Trail::of(&tr, false).unwrap();
@@ -236,7 +259,7 @@ fn a_place_on_the_path_is_found_on_the_ribbon() {
         last = far;
         let (x, y, z) = crate::motion_path::position(&tr, lt, false, &|p| p.value_at(lt));
         let off = dist(ribbon.row(far).at, [x, y, z]);
-        assert!(off < WIDTH * 0.5, "{off} px off the path at {lt}");
+        assert!(off < WIDTH * 0.35, "{off} px off the path at {lt}");
     }
 }
 
@@ -256,7 +279,7 @@ fn a_straight_path_follows_its_keyframe_handles() {
     let trail = Trail::of(&tr, true).unwrap();
     assert!(trail.points.len() > 10);
     for (p, along) in trail.points.iter().zip(&trail.along) {
-        let lt = trail.time(*along);
+        let lt = *along;
         let (x, y, _) = crate::motion_path::position(&tr, lt, true, &|p| p.value_at(lt));
         assert!(dist(*p, [x, y, 0.0]) < 1e-9);
         assert!((trail.reached(&tr, true, lt) - along).abs() < 1e-9);

@@ -6,7 +6,7 @@ use crate::fx::effects::grade_group::is_reference;
 use crate::grade::groups;
 use crate::model::{Composition, Document, EffectInstance, EffectNamespace, EffectValue, Layer};
 use crate::motion_path::Trail;
-use crate::ribbon::{Lay, Ribbon, Row, Way};
+use crate::ribbon::{between, Lay, Ribbon, Row, Way};
 use uuid::Uuid;
 
 const KEPT: usize = 24;
@@ -90,12 +90,18 @@ impl Bed {
             spare: if flies && !trail.closed { long } else { 0.0 },
             turned: strip.turned,
         };
-        let last = trail.along.last().map_or(0, |along| *along as usize) * ROLLS;
-        let rolls: Vec<f64> = (0..=last)
-            .map(|k| trail.time(k as f64 / ROLLS as f64))
-            .map(|lt| tr.rotation_x.value_at(lt).to_radians())
-            .collect();
         let far = |lt: f64| trail.reached(tr, false, lt);
+        let times = trail.times();
+        let share = |j: usize| j as f64 / ROLLS as f64;
+        let spans = times.windows(2);
+        let spans = spans.flat_map(|w| (0..ROLLS).map(move |j| w[0] + (w[1] - w[0]) * share(j)));
+        let mut held = 0.0_f64;
+        let rolls: Vec<[f64; 2]> = (spans.chain(times.last().copied()))
+            .map(|lt| {
+                held = held.max(far(lt));
+                [held, tr.rotation_x.value_at(lt).to_radians()]
+            })
+            .collect();
         let [reached, opens, shuts] = {
             let drawn = comp.frame_seconds();
             let [open, close] = reel::ends(reel::shutter(comp, layer));
@@ -108,7 +114,7 @@ impl Bed {
         };
         let name = name(&way, &lay, &rolls);
         let ribbon = kept(name, || {
-            Ribbon::of(&way, &lay, &|along| rolled(&rolls, along))
+            Ribbon::of(&way, &lay, &|along| between(&rolls, along))
         })?;
         let length = ribbon.length;
         let mut laps = -1;
@@ -207,22 +213,13 @@ impl Bed {
     }
 }
 
-fn rolled(rolls: &[f64], along: f64) -> f64 {
-    let at = along * ROLLS as f64;
-    let last = rolls.len().saturating_sub(1);
-    let k = (at.max(0.0) as usize).min(last);
-    let (Some(a), Some(b)) = (rolls.get(k), rolls.get((k + 1).min(last))) else {
-        return 0.0;
-    };
-    a + (b - a) * (at - k as f64).clamp(0.0, 1.0)
-}
-
-fn name(way: &Way, lay: &Lay, rolls: &[f64]) -> u128 {
+fn name(way: &Way, lay: &Lay, rolls: &[[f64; 2]]) -> u128 {
     let mut h = blake3::Hasher::new();
     let flags = [way.closed, lay.turned].map(u8::from);
     h.update(&flags);
     let sizes = [way.points.len() as f64, rolls.len() as f64];
-    let spots = way.points.iter().flatten().chain(&way.along).chain(rolls);
+    let spots = way.points.iter().flatten().chain(&way.along);
+    let spots = spots.chain(rolls.iter().flatten());
     let laid = [lay.width, lay.twist, lay.curl, lay.spare];
     for v in sizes.iter().chain(&laid).chain(spots) {
         h.update(&v.to_bits().to_le_bytes());

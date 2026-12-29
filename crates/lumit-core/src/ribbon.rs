@@ -1,7 +1,9 @@
-type Point = [f64; 3];
+use crate::motion_path::{add, dist, dot, lerp, scale, sub, Point};
 
 const FACE: f64 = 0.17;
 const TURN: f64 = 0.22;
+const HOLD: f64 = 8.0;
+const UP: Point = [0.03, -1.0, 0.0];
 const EDGE: f64 = 0.66;
 const ROWS_ACROSS: f64 = 13.0;
 const FEWEST: usize = 24;
@@ -47,6 +49,7 @@ pub struct Ribbon {
 struct Even {
     points: Vec<Point>,
     along: Vec<f64>,
+    held: Vec<Point>,
     length: f64,
 }
 
@@ -64,18 +67,12 @@ impl Ribbon {
         }
         let closed = way.closed;
         let twist = if closed { lay.twist.round() } else { lay.twist };
-        let rolled = |along: f64, share: f64| roll(along) + twist * FULL * share;
-        let laid = settled(way, width, &rolled)?;
+        let laid = settled(way, width, twist, roll)?;
         let last = laid.points.len() - 1;
         let step = laid.length / last as f64;
-        let ahead = tangents(&laid.points, closed);
-        let up = upright(&laid.points, &ahead, closed, width);
-        let across: Vec<Point> = (0..=last)
-            .map(|i| {
-                let turn = rolled(laid.along[i], i as f64 / last as f64);
-                spin(up[i], ahead[i], turn)
-            })
-            .collect();
+        let (ahead, up) = stood(&laid, (closed, width, 0.0), roll);
+        let front = faces(&laid.points, &ahead, &up) * if lay.turned { -1.0 } else { 1.0 };
+        let (ahead, across) = stood(&laid, (closed, width, twist), roll);
         let marks = (0..=last)
             .map(|i| [laid.along[i], i as f64 * step])
             .collect();
@@ -96,7 +93,6 @@ impl Ribbon {
             row.ahead = ahead;
             row.across = norm(sub(row.across, scale(ahead, dot(row.across, ahead))));
         }
-        let front = faces(&rows, &laid.points) * if lay.turned { -1.0 } else { 1.0 };
         Some(Self {
             rows,
             length: laid.length,
@@ -108,15 +104,7 @@ impl Ribbon {
 
     #[must_use]
     pub fn reached(&self, along: f64) -> f64 {
-        let k = self.marks.partition_point(|m| m[0] < along);
-        let (Some(b), Some(a)) = (self.marks.get(k), self.marks.get(k.saturating_sub(1))) else {
-            return if k == 0 { 0.0 } else { self.length };
-        };
-        let span = b[0] - a[0];
-        if span <= 0.0 {
-            return b[1];
-        }
-        a[1] + (b[1] - a[1]) * ((along - a[0]) / span).clamp(0.0, 1.0)
+        between(&self.marks, along)
     }
 
     #[must_use]
@@ -145,7 +133,22 @@ impl Ribbon {
     }
 }
 
-fn even(points: &[Point], along: &[f64], pieces: usize) -> Even {
+#[must_use]
+pub(crate) fn between(marks: &[[f64; 2]], at: f64) -> f64 {
+    let k = marks.partition_point(|m| m[0] < at);
+    let (a, b) = (marks.get(k.saturating_sub(1)), marks.get(k));
+    let (Some(a), Some(b)) = (a, b) else {
+        return marks.last().map_or(0.0, |m| m[1]);
+    };
+    let span = b[0] - a[0];
+    if span <= 0.0 {
+        return b[1];
+    }
+    a[1] + (b[1] - a[1]) * ((at - a[0]) / span).clamp(0.0, 1.0)
+}
+
+fn even(from: &Even, pieces: usize) -> Even {
+    let Even { points, along, .. } = from;
     let mut lengths = Vec::with_capacity(points.len());
     let mut length = 0.0;
     for (i, p) in points.iter().enumerate() {
@@ -172,6 +175,7 @@ fn even(points: &[Point], along: &[f64], pieces: usize) -> Even {
         };
         out.points.push(lerp(points[k], points[k + 1], u));
         out.along.push(along[k] + (along[k + 1] - along[k]) * u);
+        out.held.push(lerp(from.held[k], from.held[k + 1], u));
     }
     out
 }
@@ -185,7 +189,12 @@ fn tangents(points: &[Point], closed: bool) -> Vec<Point> {
             } else {
                 (i.saturating_sub(1), (i + 1).min(last))
             };
-            norm(sub(points[after], points[before]))
+            let (span, on) = (
+                sub(points[after], points[before]),
+                sub(points[after], points[i]),
+            );
+            let straight_back = dot(span, span) < 1e-6 * dot(on, on);
+            norm(if straight_back { on } else { span })
         })
         .collect()
 }
@@ -230,7 +239,27 @@ fn softened(values: &[f64], closed: bool, reach: usize) -> Vec<f64> {
         .collect()
 }
 
-fn upright(points: &[Point], ahead: &[Point], closed: bool, width: f64) -> Vec<Point> {
+fn longest_free(held: &[Point]) -> (f64, f64) {
+    let last = held.len() - 1;
+    let mut spans = vec![];
+    let mut from = None;
+    for i in 0..2 * last {
+        if dot(held[i % last], held[i % last]) > 0.0 {
+            spans.extend(from.map(|from| (i - from, from)));
+            from = Some(i);
+        }
+    }
+    let (long, from) = spans.into_iter().max().unwrap_or((last, 0));
+    let from = if from >= last { from - last } else { from };
+    (from as f64, (from + long) as f64)
+}
+
+fn upright(
+    points: &[Point],
+    (ahead, held): (&[Point], &[Point]),
+    closed: bool,
+    width: f64,
+) -> Vec<Point> {
     let last = points.len() - 1;
     let step = dist(points[1], points[0]);
     let step = if step > 0.0 { step } else { 1.0 };
@@ -242,10 +271,14 @@ fn upright(points: &[Point], ahead: &[Point], closed: bool, width: f64) -> Vec<P
             *a = spin(*a, *t, -gap * i as f64 / last as f64);
         }
     }
-    let ways = [([0.0, -1.0, 0.0], 1.0), ([1.0, 0.0, 0.0], 0.03)];
-    let (mut re, mut im): (Vec<f64>, Vec<f64>) = (frame.iter().zip(ahead))
-        .map(|(a, t)| {
+    let (mut re, mut im): (Vec<f64>, Vec<f64>) = (frame.iter().zip(ahead).zip(held))
+        .map(|((a, t), held)| {
             let side = cross(*t, *a);
+            let ways = [
+                ([0.0, -1.0, 0.0], 1.0),
+                ([1.0, 0.0, 0.0], 0.03),
+                (*held, HOLD),
+            ];
             ways.iter().fold((0.0, 0.0), |(x, y), (up, k)| {
                 let (p, q) = (dot(*up, *a), dot(*up, side));
                 (x + k * (p * p - q * q), y + k * 2.0 * p * q)
@@ -257,20 +290,25 @@ fn upright(points: &[Point], ahead: &[Point], closed: bool, width: f64) -> Vec<P
         re = softened(&re, closed, reach);
         im = softened(&im, closed, reach);
     }
-    let mut held = im[0].atan2(re[0]);
+    let mut was = im[0].atan2(re[0]);
     let mut turns: Vec<f64> = (re.iter().zip(&im))
         .map(|(x, y)| {
             let f = y.atan2(*x);
-            held = f + ((held - f) / FULL).round() * FULL;
-            held / 2.0
+            was = f + ((was - f) / FULL).round() * FULL;
+            was / 2.0
         })
         .collect();
-    if closed {
-        let over = turns[last] - turns[0];
-        let odd = over - FULL * (over / FULL).round();
-        for (i, turn) in turns.iter_mut().enumerate() {
-            *turn -= odd * i as f64 / last as f64;
-        }
+    let over = if closed { turns[last] - turns[0] } else { 0.0 };
+    let (from, to) = longest_free(held);
+    let far = |i: usize| ((i as f64 - from) / (to - from)).clamp(0.0, 1.0);
+    let share = |i: usize| far(i) + far(i + last) - 1.0;
+    for (i, turn) in turns.iter_mut().enumerate() {
+        *turn -= over * share(i);
+    }
+    turns = softened(&turns, closed, reach);
+    let whole = FULL * (over / FULL).round();
+    for (i, turn) in turns.iter_mut().enumerate() {
+        *turn += whole * share(i);
     }
     let mut out: Vec<Point> = (frame.iter().zip(ahead).zip(&turns))
         .map(|((a, t), turn)| spin(*a, *t, *turn))
@@ -281,71 +319,162 @@ fn upright(points: &[Point], ahead: &[Point], closed: bool, width: f64) -> Vec<P
     out
 }
 
-fn settled(way: &Way, width: f64, roll: &dyn Fn(f64, f64) -> f64) -> Option<Even> {
+fn stood(
+    laid: &Even,
+    (closed, width, twist): (bool, f64, f64),
+    roll: &dyn Fn(f64) -> f64,
+) -> (Vec<Point>, Vec<Point>) {
+    let last = laid.points.len() - 1;
+    let ahead = tangents(&laid.points, closed);
+    let rolls: Vec<f64> = laid.along.iter().map(|along| roll(*along)).collect();
+    let held: Vec<Point> = (0..=last)
+        .map(|i| spin(laid.held[i], ahead[i], -rolls[i]))
+        .collect();
+    let up = upright(&laid.points, (&ahead, &held), closed, width);
+    let turn = |i: usize| rolls[i] + twist * FULL * i as f64 / last as f64;
+    let across = (0..=last).map(|i| spin(up[i], ahead[i], turn(i))).collect();
+    (ahead, across)
+}
+
+fn settled(way: &Way, width: f64, twist: f64, roll: &dyn Fn(f64) -> f64) -> Option<Even> {
     let closed = way.closed;
-    let length = even(&way.points, &way.along, 1).length;
+    let drawn = Even {
+        points: way.points.clone(),
+        along: way.along.clone(),
+        held: vec![[0.0; 3]; way.points.len()],
+        length: 0.0,
+    };
+    let length = even(&drawn, 1).length;
     if !(length.is_finite() && length > 1e-6) {
         return None;
     }
     let pieces = ((length / (width / ROWS_ACROSS)).round() as usize).clamp(FEWEST, MOST);
-    let mut laid = even(&way.points, &way.along, pieces);
-    make_room(&mut laid, closed, width);
+    let mut laid = even(&drawn, pieces);
+    make_room(&mut laid, closed, width, roll);
     for _ in 0..ROUNDS {
-        if !rounded(&mut laid, closed, width, roll) {
+        if !rounded(&mut laid, (closed, width, twist), roll) {
             break;
         }
-        laid = even(&laid.points, &laid.along, pieces);
+        let next = even(&laid, pieces);
+        if next.length < length.min(width) * 0.5 {
+            break;
+        }
+        laid = next;
     }
     Some(laid)
 }
 
-fn make_room(laid: &mut Even, closed: bool, width: f64) {
+struct Turn {
+    at: usize,
+    stands: Point,
+    aside: Point,
+}
+
+fn make_room(laid: &mut Even, closed: bool, width: f64, roll: &dyn Fn(f64) -> f64) {
     let last = laid.points.len() - 1;
-    let ways: Vec<Point> = (0..=last)
-        .map(|i| norm(sub(laid.points[(i + 1).min(last)], laid.points[i])))
-        .collect();
-    let up = upright(&laid.points, &tangents(&laid.points, closed), closed, width);
-    let step = laid.length / last as f64;
-    let quarter = width * TURN * FULL / 4.0;
-    let reach = quarter + width * 0.9;
-    let mut turns = vec![0];
-    for i in 1..last {
-        let after = if i + 1 < last { i + 1 } else { i };
-        let fresh = turns.len() == 1 || i > turns[turns.len() - 1] + 1;
-        if fresh && dot(ways[i - 1], ways[after]) < -0.5 {
-            turns.push(i);
+    let way = |i: usize| norm(sub(laid.points[i + 1], laid.points[i]));
+    let near = (width * TURN * last as f64 / laid.length).round().max(1.0) as usize;
+    let near = near.min(last / 4);
+    let legs = |i: usize| match closed {
+        true => (way((i + last - near) % last), way((i + near) % last)),
+        false => (way(i.saturating_sub(near)), way((i + near).min(last - 1))),
+    };
+    let back = |i: usize| {
+        let (before, after) = legs(i);
+        (closed || i > 0) && dot(before, after) < -0.5
+    };
+    let from = (0..last).find(|i| !back(*i)).unwrap_or(0);
+    let mut turns: Vec<Turn> = Vec::new();
+    let mut run = 0;
+    for i in from..=from + last {
+        if i < from + last && back(i % last) {
+            run += 1;
+            continue;
         }
+        if run > 0 {
+            let at = (i - run + (run - 1) / 2) % last;
+            let (before, after) = legs(at);
+            let up = sub(UP, scale(before, dot(UP, before)));
+            let stands = spin(norm(up), before, roll(laid.along[at]));
+            let aside = norm(cross(before, stands));
+            let aside = scale(aside, dot(aside, after).signum());
+            turns.push(Turn { at, stands, aside });
+        }
+        run = 0;
     }
-    if turns.len() == 1 {
+    if turns.is_empty() {
         return;
     }
-    turns.push(last);
+    turns.sort_unstable_by_key(|turn| turn.at);
+    let mut points = laid.points.clone();
+    let mut shift = 0;
+    if closed {
+        let next = turns.iter().skip(1).map(|turn| turn.at);
+        let gaps = turns.iter().zip(next.chain([turns[0].at + last]));
+        let gaps = gaps.map(|(a, b)| (b - a.at, a.at));
+        let (gap, from) = gaps.max().unwrap_or_default();
+        shift = (from + gap / 2) % last;
+        for turn in &mut turns {
+            turn.at = (turn.at + last - shift) % last;
+        }
+        turns.sort_unstable_by_key(|turn| turn.at);
+        points.truncate(last);
+        points.rotate_left(shift);
+        points.push(points[0]);
+    }
+    let mut held = turn_round(&mut points, &turns, (closed, width, laid.length));
+    if closed {
+        for ring in [&mut points, &mut held] {
+            ring.truncate(last);
+            ring.rotate_right(shift);
+            ring.push(ring[0]);
+        }
+    }
+    (laid.points, laid.held) = (points, held);
+    *laid = even(laid, last);
+}
+
+fn turn_round(
+    points: &mut [Point],
+    turns: &[Turn],
+    (closed, width, length): (bool, f64, f64),
+) -> Vec<Point> {
+    let last = points.len() - 1;
+    let ways: Vec<Point> = (points.windows(2))
+        .map(|pair| norm(sub(pair[1], pair[0])))
+        .collect();
+    let step = length / last as f64;
+    let quarter = width * TURN * FULL / 4.0;
+    let reach = quarter + width * 0.9;
     let short = (width / step) as usize;
+    let turn = |k: usize| turns.get(k).map_or(last, |turn| turn.at);
     let mut next = 0;
-    for k in 1..turns.len() - 1 {
-        let (from, i, to) = (turns[k - 1], turns[k], turns[k + 1]);
+    let mut held = vec![[0.0; 3]; last + 1];
+    for (k, bend) in turns.iter().enumerate() {
+        let (i, to) = (bend.at, turn(k + 1));
+        let from = if k > 0 { turn(k - 1) } else { 0 };
         if k < next {
             continue;
         }
-        if from == 0 && i < short {
-            let (after, way) = (laid.points[i + 1], ways[(i + 1).min(last - 1)]);
-            for (j, p) in laid.points[..=i].iter_mut().enumerate() {
+        if !closed && from == 0 && i < short {
+            let (after, way) = (points[i + 1], ways[(i + 1).min(last - 1)]);
+            for (j, p) in points[..=i].iter_mut().enumerate() {
                 *p = sub(after, scale(way, (i + 1 - j) as f64 * step));
             }
             continue;
         }
-        if to == last && last - i < short {
-            let tip = laid.points[i];
-            for (j, p) in laid.points[i..].iter_mut().enumerate() {
+        if !closed && to == last && last - i < short {
+            let tip = points[i];
+            for (j, p) in points[i..].iter_mut().enumerate() {
                 *p = add(tip, scale(ways[i - 1], j as f64 * step));
             }
             continue;
         }
         if to < last && to - i < short * 2 {
-            let room = (to - i).min(i - from).min(turns[k + 2] - to);
+            let room = (to - i).min(i - from).min(turn(k + 2) - to);
             let (a, b) = (i - room, to + room);
-            let ends = (laid.points[a], laid.points[b]);
-            for (j, p) in laid.points[a..=b].iter_mut().enumerate() {
+            let ends = (points[a], points[b]);
+            for (j, p) in points[a..=b].iter_mut().enumerate() {
                 *p = lerp(ends.0, ends.1, j as f64 / (b - a) as f64);
             }
             next = k + 2;
@@ -355,13 +484,9 @@ fn make_room(laid: &mut Even, closed: bool, width: f64) {
         let leg = half(i - from, from == 0).min(half(to - i, to == last));
         let small = (leg as f64 * step / reach).min(1.0);
         let many = ((reach * small / step) as usize).max(1);
-        let aside = norm(cross(ways[i - 1], up[i.saturating_sub(2)]));
-        let aside = scale(
-            aside,
-            small * dot(aside, ways[(i + 1).min(last - 1)]).signum(),
-        );
-        let old = laid.points[i - many..=i + many].to_vec();
-        for (j, p) in laid.points[i - many..=i + many].iter_mut().enumerate() {
+        let aside = scale(bend.aside, small);
+        let old = points[i - many..=i + many].to_vec();
+        for (j, p) in points[i - many..=i + many].iter_mut().enumerate() {
             let far = j.abs_diff(many) as f64 * step / small;
             let (along, off) = turned(far, width * TURN, (quarter, reach));
             let along = (along * small / step).min(many as f64);
@@ -369,9 +494,15 @@ fn make_room(laid: &mut Even, closed: bool, width: f64) {
             let leg = |k: usize| old[if j < many { many - k } else { many + k }];
             let at = lerp(leg(k), leg(k + 1), along - k as f64);
             *p = add(at, scale(aside, if j < many { -off } else { off }));
+            let hold = if far < quarter {
+                1.0
+            } else {
+                off / (width * TURN)
+            };
+            held[i - many + j] = scale(bend.stands, hold);
         }
     }
-    *laid = even(&laid.points, &laid.along, last);
+    held
 }
 
 fn turned(far: f64, bend: f64, (quarter, reach): (f64, f64)) -> (f64, f64) {
@@ -384,14 +515,14 @@ fn turned(far: f64, bend: f64, (quarter, reach): (f64, f64)) -> (f64, f64) {
     (far - (quarter - bend) * left, bend * left)
 }
 
-fn rounded(laid: &mut Even, closed: bool, width: f64, roll: &dyn Fn(f64, f64) -> f64) -> bool {
+fn rounded(
+    laid: &mut Even,
+    (closed, width, twist): (bool, f64, f64),
+    roll: &dyn Fn(f64) -> f64,
+) -> bool {
     let last = laid.points.len() - 1;
     let step = laid.length / last as f64;
-    let ahead = tangents(&laid.points, closed);
-    let up = upright(&laid.points, &ahead, closed, width);
-    let across: Vec<Point> = (0..=last)
-        .map(|i| spin(up[i], ahead[i], roll(laid.along[i], i as f64 / last as f64)))
-        .collect();
+    let (ahead, across) = stood(laid, (closed, width, twist), roll);
     let mut any = false;
     for _ in 0..PASSES {
         let mut worst: f64 = 0.0;
@@ -468,13 +599,14 @@ fn carry_on(rows: &mut Vec<Row>, spare: f64, step: f64) {
     *rows = all;
 }
 
-fn faces(rows: &[Row], laid: &[Point]) -> f64 {
-    let sum = laid.iter().fold([0.0; 3], |sum, p| add(sum, *p));
-    let middle = scale(sum, 1.0 / laid.len() as f64);
-    let seen: f64 = (rows.iter().step_by(2))
-        .map(|r| {
-            let facing = cross(r.ahead, r.across);
-            0.6 * dot(facing, norm(sub(r.at, middle))) - facing[2]
+fn faces(points: &[Point], ahead: &[Point], across: &[Point]) -> f64 {
+    let sum = points.iter().fold([0.0; 3], |sum, p| add(sum, *p));
+    let middle = scale(sum, 1.0 / points.len() as f64);
+    let seen: f64 = (points.iter().zip(ahead).zip(across))
+        .step_by(2)
+        .map(|((at, ahead), across)| {
+            let facing = cross(*ahead, *across);
+            0.6 * dot(facing, norm(sub(*at, middle))) - facing[2]
         })
         .sum();
     if seen < 0.0 {
@@ -482,22 +614,6 @@ fn faces(rows: &[Row], laid: &[Point]) -> f64 {
     } else {
         1.0
     }
-}
-
-fn add(a: Point, b: Point) -> Point {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn sub(a: Point, b: Point) -> Point {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn scale(a: Point, s: f64) -> Point {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-
-fn dot(a: Point, b: Point) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 #[must_use]
@@ -516,15 +632,6 @@ fn norm(a: Point) -> Point {
     } else {
         a
     }
-}
-
-fn dist(a: Point, b: Point) -> f64 {
-    let d = sub(b, a);
-    dot(d, d).sqrt()
-}
-
-fn lerp(a: Point, b: Point, u: f64) -> Point {
-    add(a, scale(sub(b, a), u))
 }
 
 fn spin(w: Point, about: Point, turn: f64) -> Point {
