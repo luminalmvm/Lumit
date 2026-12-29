@@ -15,7 +15,7 @@ import 'dart:math' show max;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart'
-    show ValueListenable, kIsWeb, listEquals, mapEquals;
+    show ValueListenable, kIsWeb, listEquals, mapEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
@@ -5465,6 +5465,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   void clearTimelineClips() {
+    if (timelineClipIds.value.isNotEmpty) _app.sendHeldTyping();
     clipGraph.value = null;
     cutOverlap.value = null;
     _timelineSelection.replace(const [], null);
@@ -5472,6 +5473,11 @@ class LumitUiState extends ChangeNotifier {
 
   void selectTimelineClips(Set<String> ids, {String? primary,
       bool selectLayer = true, ClipSelectionScope? scope}) {
+    final previous = timelineClipIds.value;
+    if (previous.isNotEmpty &&
+        (cutClip.value?.clip.toString() != primary || !setEquals(previous, ids))) {
+      _app.sendHeldTyping();
+    }
     final origin = scope ?? (_timelineSelection.ids.value.contains(primary)
         ? _timelineSelection.scope
         : null) ?? ClipSelectionScope.allTracks;

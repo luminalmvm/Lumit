@@ -443,7 +443,7 @@ class _DragValueFieldState extends State<DragValueField>
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         _editing) {
-      setState(() => _editing = false);
+      _endEdit();
       return KeyEventResult.handled;
     }
     if (event is! KeyUpEvent &&
@@ -503,7 +503,6 @@ class _DragValueFieldState extends State<DragValueField>
       if (!_focus.hasFocus && _editing) _commitText();
     });
     _held = Provider.of<LumitState?>(context, listen: false)?.heldTyping;
-    _held?.add(_flushOpen);
   }
 
   Set<VoidCallback>? _held;
@@ -540,6 +539,7 @@ class _DragValueFieldState extends State<DragValueField>
   /// retyped far more often than it is amended, and a selected value means
   /// the first keystroke replaces it.
   void _beginEdit() {
+    _held?.add(_flushOpen);
     setState(() {
       _editing = true;
       _typed = false;
@@ -548,6 +548,11 @@ class _DragValueFieldState extends State<DragValueField>
       _seed();
     });
     _focus.requestFocus();
+  }
+
+  void _endEdit() {
+    _held?.remove(_flushOpen);
+    setState(() => _editing = false);
   }
 
   void _seed() {
@@ -597,7 +602,7 @@ class _DragValueFieldState extends State<DragValueField>
 
   void _commitText({bool submitted = false}) {
     if (!submitted && !_typed) {
-      setState(() => _editing = false);
+      _endEdit();
       return;
     }
     final raw = _controller.text.replaceAll((widget.suffix ?? '').trim(), '').trim();
@@ -605,8 +610,10 @@ class _DragValueFieldState extends State<DragValueField>
         ? parseNumberField(raw)?.clamp(widget.min, widget.max)
         : widget.value;
     if (parsed != null) {
+      _endEdit();
       _edit(true, () => widget.onChanged(parsed));
       if (submitted) widget.onSubmitted?.call();
+      return;
     } else if (raw.isNotEmpty) {
       // Neither a number nor a sum. The edge says so, and on Enter the
       // editor stays open with what was typed, so it can be put right.
@@ -618,7 +625,7 @@ class _DragValueFieldState extends State<DragValueField>
         return;
       }
     }
-    setState(() => _editing = false);
+    _endEdit();
   }
 
   void _leave() {
@@ -750,7 +757,7 @@ class _DragValueFieldState extends State<DragValueField>
     } else if (!_typed && first != null &&
         event.timeStamp - first.$1 <= kDoubleTapTimeout &&
         (event.position - first.$2).distance <= kDoubleTapTouchSlop) {
-      setState(() => _editing = false);
+      _endEdit();
       _focus.unfocus();
       if (!_atDefault) _reset();
     }
