@@ -6,7 +6,7 @@ use crate::fx::markers::MarkerContext;
 use crate::fx::phys::panel::PanelForce;
 use crate::fx::schema::{EnabledCond, EnabledWhen};
 use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
-use crate::model::{Composition, Document, EffectInstance, Layer};
+use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
 use lumit_fx_macros::Effect;
 
 const VORTEX: u32 = 2;
@@ -262,7 +262,7 @@ pub fn placed(doc: &Arc<Document>, comp: &Composition, owner: &Layer, t: f64) ->
     };
     let at = crate::expression::space::clock(comp, Some(owner.id), t);
     let read = crate::expression::space::reader(&context, comp.id, &at);
-    let world = |l: &Layer| crate::expression::space::space(doc, comp, l, &at, &read).world;
+    let world = |l: &Layer| crate::expression::space::space(&context, comp, l, &at, &read).world;
     let Some(back) = world(owner).invert() else {
         return Vec::new();
     };
@@ -329,6 +329,10 @@ pub fn feed(
         crate::feed_json::feed_json(h, &(&l.in_point, &l.out_point));
         expressed |= crate::fx::points::stepped::sim::feed_place(comp, owner, l, h);
         expressed |= crate::expression::content::expressed(&forces);
+        if matches!(l.kind, LayerKind::Shape { .. }) && crate::expression::content::moves(&l.kind) {
+            crate::feed_json::feed_json(h, &l.kind);
+            expressed |= crate::expression::content::expressed(&l.kind);
+        }
     }
     expressed
 }

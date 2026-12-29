@@ -2,7 +2,7 @@ use bytemuck::Zeroable;
 use uuid::Uuid;
 
 use super::*;
-use crate::anim::{Keyframe, Property, SideInterp};
+use crate::anim::{Animation, Keyframe, Property, SideInterp};
 use crate::edits::{new_comp_ops, CompSettings};
 use crate::fx::effects::particulate::systems::set_bool;
 use crate::fx::phys::emit_plan::Pose;

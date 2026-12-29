@@ -1,6 +1,7 @@
 use super::{captions_out, first_file, queue_list, with_format_extension, QueueRowState};
 use crate::api::export::{BridgeCaptionsOut, BridgeExportAlso};
-use lumit_render::export::captions::sidecar_taken;
+use lumit_render::export::captions::{sidecar_taken, CaptionsOut};
+use std::path::{Path, PathBuf};
 
 /// `out_path` with its format's ending, or the first free numbered name
 /// beside it when that is taken already, by a file or by the queue.
@@ -36,22 +37,49 @@ pub(crate) fn taken_by_another(
     also: &[BridgeExportAlso],
     except: Option<u32>,
 ) -> bool {
+    in_the_way(out_path, codec, captions, also, except).is_some()
+}
+
+pub(crate) fn in_the_way(
+    out_path: &str,
+    codec: &str,
+    captions: BridgeCaptionsOut,
+    also: &[BridgeExportAlso],
+    except: Option<u32>,
+) -> Option<PathBuf> {
     let path = with_format_extension(out_path, codec);
     let files: Vec<_> = std::iter::once((path.clone(), codec.to_owned()))
         .chain(super::also::paths(&path, also))
         .collect();
-    files.iter().any(|(p, c)| first_file(p, c).exists())
-        || sidecar_taken(std::path::Path::new(&path), captions_out(captions))
-        || queue_list().iter().any(|row| {
+    let there = files
+        .iter()
+        .map(|(p, c)| first_file(p, c))
+        .find(|p| p.exists());
+    let captions = captions_out(captions);
+    let beside = || match captions {
+        CaptionsOut::File(format) if sidecar_taken(Path::new(&path), captions) => {
+            Some(Path::new(&path).with_extension(format.extension()))
+        }
+        _ => None,
+    };
+    let queued = || {
+        let rows = queue_list();
+        let waiting = rows.iter().filter(|row| {
             Some(row.id) != except
-                && files.iter().any(|(p, _)| {
-                    same_file(&row.out_path, p) || row.also.iter().any(|a| same_file(a, p))
-                })
                 && matches!(
                     row.state,
                     QueueRowState::Waiting | QueueRowState::Running { .. }
                 )
-        })
+        });
+        let theirs: Vec<_> = waiting
+            .flat_map(|row| std::iter::once(&row.out_path).chain(&row.also))
+            .collect();
+        let taken = files
+            .iter()
+            .find(|(p, _)| theirs.iter().any(|t| same_file(t, p)));
+        taken.map(|(p, _)| PathBuf::from(p))
+    };
+    there.or_else(beside).or_else(queued)
 }
 
 fn same_file(a: &str, b: &str) -> bool {
@@ -75,7 +103,11 @@ pub(crate) fn free_path(
     also: &[BridgeExportAlso],
 ) -> String {
     let path = with_format_extension(out_path, codec);
-    let file = std::path::Path::new(&path);
+    numbered(&path, |p| path_taken(p, codec, captions, also)).unwrap_or(path)
+}
+
+pub(crate) fn numbered(path: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
+    let file = Path::new(path);
     let stem = file
         .file_stem()
         .and_then(|s| s.to_str())
@@ -85,9 +117,14 @@ pub(crate) fn free_path(
         .and_then(|e| e.to_str())
         .map(|e| format!(".{e}"))
         .unwrap_or_default();
-    (2..10_000)
+    let numbered = stem.rsplit_once('_').and_then(|(name, n)| {
+        let n = n.parse::<u32>().ok().filter(|n| *n > 1)?;
+        let plain = file.with_file_name(format!("{name}{ext}"));
+        taken(&plain.to_string_lossy()).then_some((name, n))
+    });
+    let (stem, after) = numbered.unwrap_or((stem, 1));
+    (after + 1..after + 10_000)
         .map(|n| file.with_file_name(format!("{stem}_{n}{ext}")))
         .map(|p| p.to_string_lossy().into_owned())
-        .find(|p| !path_taken(p, codec, captions, also))
-        .unwrap_or(path)
+        .find(|p| !taken(p))
 }

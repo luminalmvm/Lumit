@@ -13,6 +13,8 @@
 //! then, docs/06 §7.1), `export_queue_list` reads the whole list and turns it
 //! over, and `export_queue_cancel`/`export_queue_remove` take one out.
 
+pub mod check;
+pub mod finished;
 pub mod preview;
 pub mod session;
 use flutter_rust_bridge::frb;
@@ -681,6 +683,7 @@ pub struct BridgeExportQueueItem {
     pub job: String,
     /// The files written beside `path`, in full.
     pub also: Vec<String>,
+    pub facts: finished::BridgeExportFacts,
 }
 
 /// Where one queued item has got to.
@@ -810,6 +813,7 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
     crate::export::queue_list()
         .into_iter()
         .map(|row| BridgeExportQueueItem {
+            facts: finished::facts(&row),
             held: row.held,
             armed: row.armed,
             activity: row.activity,
