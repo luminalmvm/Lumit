@@ -747,6 +747,8 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       ..viewId = widget.view.engineId
       ..zoom = _zoom
       ..onZoom = goToNamedZoom
+      ..onZoomLive = ((z) =>
+          _goToZoom(z, Offset.zero, from: _shownScale, fly: false))
       ..channel = _channel
       ..onChannel = ((c) {
         setState(() => _channel = c);

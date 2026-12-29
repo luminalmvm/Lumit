@@ -28,6 +28,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_menus.dart';
+import 'viewer_zoom.dart' show maxViewerZoom, minViewerZoom;
 
 /// The magnifications the picker offers. `null` means fit-to-panel, which is
 /// the default and the only one that changes as the panel is resized.
@@ -339,24 +340,27 @@ List<Widget> viewerPickers({
       _rightClick(
         host,
         (ui, host, close) => viewerZoomRows(ui, host, close),
-        BareDropdown<int>(
+        DragValueField(
           key: const ValueKey('viewer-zoom'),
+          name: l10n.viewerMenuZoom,
           dense: true,
-          // -1: a wheel zoom between the listed steps; the face then reads the
-          // true percentage and the menu still offers the steps.
-          value: viewerZoomSteps.indexOf(zoom),
-          options: [for (var i = 0; i < viewerZoomSteps.length; i++) i],
-          label: (i) => i == -1
-              ? '${(shownScale * 100).round()}%'
-              : viewerZoomSteps[i] == null
-                  ? l10n.menuFit
-                  : '${(viewerZoomSteps[i]! * 100).round()}%',
-          // Fit is a rule, so the face also says what it comes to. This is the
-          // one place the picture's magnification is read.
-          face: zoom == null
-              ? _ZoomFace(percent: '${(shownScale * 100).round()}%')
-              : null,
-          onChanged: (i) => onZoom(viewerZoomSteps[i]),
+          value: zoom == null ? shownScale * 100 : zoom * 100,
+          min: minViewerZoom * 100,
+          max: maxViewerZoom * 100,
+          detent: 1,
+          suffix: '%',
+          stageLive: false,
+          choices: [
+            for (final step in viewerZoomSteps)
+              step == null
+                  ? ValueChoice.word(l10n.menuFit,
+                      value: shownScale * 100,
+                      chosen: zoom == null,
+                      onPicked: () => onZoom(null))
+                  : ValueChoice(step * 100),
+          ],
+          onChanged: (v) => onZoom(v / 100),
+          onChangeLive: (v) => (host?.onZoomLive ?? onZoom)(v / 100),
         ),
       ),
       const SizedBox(width: viewerHeaderGap),
@@ -388,6 +392,7 @@ Widget _rightClick(
         ? picker
         : Builder(
             builder: (context) => ViewerRightClick(
+              overValues: true,
               rows: (close) => rows(
                   Provider.of<LumitUiState>(context, listen: false),
                   host,
@@ -395,28 +400,6 @@ Widget _rightClick(
               child: picker,
             ),
           );
-
-class _ZoomFace extends StatelessWidget {
-  final String percent;
-  const _ZoomFace({required this.percent});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    return Flexible(
-      child: Text.rich(
-        TextSpan(children: [
-          TextSpan(
-              text: '${l10n.menuFit} ', style: TextStyle(color: t.textMuted)),
-          TextSpan(text: percent),
-        ]),
-        key: const ValueKey('viewer-zoom-percent'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
-  }
-}
 
 /// The Viewer's playback speeds, as how many times slower than the comp.
 const playbackSlows = [1, 2, 4];

@@ -602,7 +602,16 @@ void main() {
       final p = withLayer();
       await mount(tester, p);
 
-      await pressBar(tester, 'viewer-zoom');
+      final zoom = find.byKey(const ValueKey('viewer-zoom'));
+      await tester.tap(zoom, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('viewer-menu-actual')));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: zoom, matching: find.text('100%')),
+          findsOneWidget);
+
+      await tester.tap(
+          find.descendant(of: zoom, matching: find.byType(Caret)));
       await tester.pumpAndSettle();
       await tester.tap(find.text('400%').last);
       await tester.pumpAndSettle();
@@ -1327,22 +1336,15 @@ void main() {
       );
     }
 
-    /// The magnification the Viewer's own picker is showing, as a fraction, or
-    /// null while it says "Fit".
+    /// The magnification the Viewer's own box is showing, as a fraction.
     ///
     /// The observable for a zoom *out*, now that the scale reported to the
     /// engine deliberately does not follow one down.
-    double? shownZoom(WidgetTester tester) {
-      for (final text in tester.widgetList<Text>(find.descendant(
-        of: find.byKey(const ValueKey('viewer-zoom')),
-        matching: find.byType(Text),
-      ))) {
-        final label = text.data;
-        if (label == null || !label.endsWith('%')) continue;
-        return double.parse(label.substring(0, label.length - 1)) / 100;
-      }
-      return null;
-    }
+    double shownZoom(WidgetTester tester) =>
+        tester
+            .widget<DragValueField>(find.byKey(const ValueKey('viewer-zoom')))
+            .value /
+        100;
 
     /// **A keyed position draws its motion path, and its keys drag there**
     /// (docs/07 §2.4). The body of such a layer still does not drag — a curve
@@ -2976,8 +2978,7 @@ void main() {
         await tester.sendEventToBinding(pointer.scroll(const Offset(0, 120)));
         await tester.pump();
       }
-      expect(shownZoom(tester), isNotNull);
-      expect(shownZoom(tester)!, lessThan(before));
+      expect(shownZoom(tester), lessThan(before));
       expect(p.uiState.viewerScale, closeTo(before, 1e-9));
     });
 

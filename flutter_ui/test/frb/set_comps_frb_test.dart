@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show Caret, MenuRow;
 import 'package:lumit_flutter/shell/set_comps_frb.dart';
 
 import 'frb_test_support.dart';
@@ -34,8 +35,12 @@ void main() {
     ));
     await tester.tap(find.byKey(const ValueKey('open')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('set-comps-fps')), '24');
-    await tester.pump();
+    final rate = find.byKey(const ValueKey('set-comps-fps'));
+    await tester.tap(find.descendant(of: rate, matching: find.byType(Caret)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+        of: find.byType(MenuRow), matching: find.text('23.976')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('set-comps-nested')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('set-comps-apply')));
@@ -43,7 +48,7 @@ void main() {
 
     for (final comp in [inner, outer]) {
       final now = comp.getSettings();
-      expect((now.fpsNum, now.fpsDen), (24, 1));
+      expect((now.fpsNum, now.fpsDen), (24000, 1001));
       expect((now.width, now.height, now.duration),
           (was.width, was.height, was.duration));
     }

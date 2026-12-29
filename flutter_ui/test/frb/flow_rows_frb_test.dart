@@ -15,6 +15,7 @@ import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show Caret;
 
 import 'frb_test_support.dart';
 
@@ -128,14 +129,19 @@ void main() {
 
       // "On 2s" is 12 fps on 24 fps footage — the arithmetic an editor should
       // not have to do at the point of use.
-      await tester.tap(find.byKey(const ValueKey('flow-input-rate-preset')));
+      await tester.tap(find.descendant(
+          of: find.byKey(const ValueKey('flow-input-rate')),
+          matching: find.byType(Caret)));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('On 2s (12)').last);
+      await tester.tap(find.text('On 2s'));
       await tester.pumpAndSettle();
 
       final rate = layer.getFlowInputRate();
       expect(rate, isA<BridgeScalar_Static>());
       expect((rate as BridgeScalar_Static).field0, 12.0);
+
+      p.state.project!.undo();
+      expect((layer.getFlowInputRate() as BridgeScalar_Static).field0, 0.0);
     });
 
   }, skip: !engineAvailable);
