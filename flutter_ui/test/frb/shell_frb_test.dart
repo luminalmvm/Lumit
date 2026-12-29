@@ -1205,7 +1205,13 @@ void main() {
       await pick('export-guide-layers', 'Current settings');
       await pick('export-motion-blur', 'Off for all layers');
       await pick('export-retime-blend', 'Off for all layers');
-      await pick('export-resample', 'High');
+      expect(find.byKey(const ValueKey('export-resample')), findsNothing);
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('export-resize')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('export-resize')));
+      await tester.pumpAndSettle();
+      await pick('export-resample', 'Fast');
       await pick('export-colour-space', 'Rec. 2020');
       await pick('export-audio-sample-rate', '44.100 kHz');
       await pick('export-audio-layout', 'Mono');
@@ -1224,7 +1230,7 @@ void main() {
       expect(stored.renderGuides, isTrue);
       expect(stored.motionBlur, 2, reason: 'off for all layers is the third');
       expect(stored.retimeBlend, 1, reason: 'and the second of two');
-      expect(stored.resample, 'high');
+      expect(stored.resample, isEmpty);
       expect(stored.colourSpace, 'rec2020',
           reason: 'the space crosses as its stored name, not its label');
       expect(stored.audioRate, 44100);

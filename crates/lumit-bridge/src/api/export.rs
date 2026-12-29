@@ -99,10 +99,8 @@ pub struct BridgeExportSpec {
     /// container cannot *state* is refused too, rather than written unlabelled.
     pub colour_space: String,
     /// The filter a resized frame is resampled with: `high` for
-    /// Lanczos-3, anything else — blank included — for the bilinear default
-    /// every Lumit export has always used. Blank rather than `fast` as the
-    /// unset value, so a caller that never sets it cannot change a byte.
-    #[frb(default = "")]
+    /// Lanczos-3, anything else, blank included, for bilinear.
+    #[frb(default = "high")]
     pub resample: String,
     /// Pixels taken off each edge, at composition size.
     pub crop_top: u32,
@@ -244,7 +242,7 @@ impl Default for BridgeExportSpec {
             alpha_channel: false,
             straight_alpha: true,
             colour_space: String::new(),
-            resample: String::new(),
+            resample: "high".to_owned(),
             crop_top: 0,
             crop_left: 0,
             crop_bottom: 0,

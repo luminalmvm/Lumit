@@ -19363,6 +19363,10 @@
   "@exportResize": {
     "description": "Export dialog: row label: write the picture at a size of one’s own."
   },
+  "exportResizeQuality": "Resize quality",
+  "@exportResizeQuality": {
+    "description": "Export settings, Picture section, under Resize while it is ticked: row label for how carefully the picture is resized. Its choices are exportResampleHigh and exportResampleFast."
+  },
   "exportLockAspect": "Lock aspect",
   "@exportLockAspect": {
     "description": "Export dialog: tick beside Resize: keep the shape when one side is changed."
@@ -20158,7 +20162,7 @@
   },
   "exportResampleHigh": "High",
   "@exportResampleHigh": {
-    "description": "Export dialog, Resize row: the quality a resized frame is resampled at. Disabled — the export path has one resampler."
+    "description": "Export settings, Resize quality: the sharper of the two choices, and the default. Its opposite is exportResampleFast."
   },
   "exportCrop": "Crop",
   "@exportCrop": {
@@ -20710,7 +20714,7 @@
   },
   "exportResampleFast": "Fast",
   "@exportResampleFast": {
-    "description": "Export dialog, Picture section, at the end of the Resize row: the quicker of the two resampling filters, and the default. Its opposite is exportResampleHigh."
+    "description": "Export settings, Resize quality: the quicker of the two choices. Its opposite is exportResampleHigh."
   },
   "exportColourSpaceLinear": "Linear",
   "@exportColourSpaceLinear": {

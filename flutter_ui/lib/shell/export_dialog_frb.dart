@@ -174,8 +174,6 @@ const double exportAudioDepthWidth = 100;
 const double exportAudioLayoutWidth = 80;
 const double exportAudioBitRateWidth = 90;
 
-const double exportResampleWidth = 80;
-
 /// A field-of-one's-own's **name** well in the Metadata section, standing in
 /// the room the classic rows give their label: the key is FFmpeg's own word,
 /// typed, and it sits where the eye already looks for the name of a row.
@@ -475,11 +473,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   int _motionBlur = 0;
   int _retimeBlend = 0;
 
-  /// The filter a resized frame is resampled with. The empty string is
-  /// *Fast* — bilinear, what every Lumit export has always used — and it
-  /// stays the default, because changing it would silently alter what every
-  /// stored preset writes.
-  String _resample = '';
+  String _resample = 'high';
 
   /// The colour space the file is written and tagged in, as the engine's own
   /// stored name. Empty is sRGB / Rec. 709, which is a pass-through.
@@ -2243,25 +2237,28 @@ class _ExportDialogState extends State<ExportSettingsBody>
                     _picture ? (on) => _edit(() => _lockAspect = on) : null,
               ),
             ),
-            const Spacer(),
-            // *High* is Lanczos-3 widened by the shrink factor.
+          ]),
+          dimmed: dim,
+        ),
+        if (_resize)
+          _row(
+            t,
+            l10n.exportResizeQuality,
             SizedBox(
-              width: exportResampleWidth,
               height: dialogControlHeight,
               child: BareDropdown<String>(
                 key: const ValueKey('export-resample'),
                 value: _resample,
-                options: const ['', 'high'],
+                options: const ['high', ''],
                 label: (v) => v == 'high'
                     ? l10n.exportResampleHigh
                     : l10n.exportResampleFast,
                 onChanged:
-                    _caps.video ? (v) => _edit(() => _resample = v) : null,
+                    _picture ? (v) => _edit(() => _resample = v) : null,
               ),
             ),
-          ]),
-          dimmed: dim,
-        ),
+            dimmed: dim,
+          ),
         _row(
           t,
           l10n.exportCrop,

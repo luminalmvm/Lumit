@@ -118,7 +118,7 @@ until you close Lumit.
 | --- | --- |
 | **Composition** | Quality, resolution, whether effects and solo switches are honoured, proxies, guide layers and colour depth. |
 | **Time** | The span, the frame rate, and overrides for motion blur and Retime blend. |
-| **Picture** | Channels and alpha, depth, bit rate, resize, crop, and the resampler. |
+| **Picture** | Channels and alpha, depth, bit rate, resize and its quality, and crop. |
 | **Colour** | The space the file is written and tagged in. |
 | **Audio** | Whether sound is written, its sample rate, sample width, channel layout and bit rate, and its [loudness and stems](#loudness-and-stems). |
 | **Metadata** | Title, author, copyright, comment and created, plus any field of your own. |
@@ -343,7 +343,7 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 | **Maximum** | The most a VBR file may spend, up to 800 Mb/s, with a bit rate typed. Left empty, and under **Auto**, it is 1.5 × the bit rate. |
 | **Resize** | A size in pixels, from 16 to 16384 each way. The picture is fitted whole inside it and centred on black. |
 | **Lock aspect** | Changes the other side with the one typed. |
-| *Fast*, *High* | The resampler a resized picture goes through. |
+| **Resize quality** | Shown with **Resize** ticked. *High* keeps fine detail clean. *Fast* takes less time. |
 | **Crop** | Pixels taken off the top, left, bottom and right, at the composition's size. *Cropped to* under the row reads the size that is left, and *Final* the size of the file. |
 | **Use region of interest** | Crops to the Viewer's region of interest. |
 

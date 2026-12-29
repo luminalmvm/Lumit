@@ -188,7 +188,7 @@ section below, and when the release note is written the lines move into it.
 - An OpenColorIO config that shares values between entries keeps the ones an entry sets for itself, so colours in a project using one can change.
 - An effect on a layer group now reads a hidden layer it points at, such as a displacement map or a matte, where it read it as empty.
 - Keyframes on an audio effect that sits after one that delays the sound now land with the sound, where they came early. A layer with both sounds different.
-- An EXR export at another size uses the resize filter you chose, where it always used the same one.
+- An export at another size starts on **High** resize quality, EXR included, where it started on **Fast**, so fine detail is cleaner. A preset you saved keeps the one it was saved with.
 - An Energy line whose points move keeps its place below a blur or a shadow when the layer has motion blur, where it jumped away from them.
 - TV signal's warp moves when its **Speed** is an expression that starts at 0, where it stood still.
 - Expressions are read at each moment an effect looks at, where the current frame's value was used throughout. Smooth, a Trail of points, Particulate's **Emit rate** and bursts, and the motion blur of Energy line and Sprite flare can look different.
