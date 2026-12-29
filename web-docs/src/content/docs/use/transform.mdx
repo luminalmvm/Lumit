@@ -182,7 +182,20 @@ on the layer sets a keyframe at the playhead.
 - Drag a handle to bend the path. The keyframe stays where it is, and the handle sets the
   eases of both Position axes, speed included. With the Selection tool, `Alt` breaks a
   smooth keyframe's handles apart. A linear keyframe has no handles.
-- Right-click a keyframe's box for **Go to keyframe** and **Delete keyframe**.
+
+Click a keyframe on the path to pick it. On a 3D layer three arrows and a ring take the place
+of the layer's own handles: an arrow moves that keyframe along one axis, and the ring turns
+**Rotation x** at it. Hold `Shift` to move in steps of 10 or turn in steps of 45°. Dragging the
+keyframe itself moves it across the view. The arrow keys nudge it by a pixel, or by 10 with
+`Shift`, and `Delete` removes it.
+
+Click the line between two keyframes, outside the layer's box, to add one at the nearest frame.
+Keep the button down to drag it at once.
+
+Right-click a keyframe for **Go to keyframe**, **Reset rotation**, which puts **Rotation x**
+back to 0 there, **Curved motion path**, **Join the ends** and **Delete keyframe**. **Join the
+ends** adds a last keyframe on top of the first and speeds the others up to make room for the
+way back. The two then move together. Untick it to take that keyframe away.
 
 **Guides ▸ Motion paths** in the Viewer hides the path in that view.
 
