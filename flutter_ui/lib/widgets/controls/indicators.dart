@@ -4,7 +4,9 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../../theme/brand.dart';
 import '../../theme/materials.dart';
+import '../../theme/style_sheet.dart';
 import '../../theme/theme.dart';
 import 'base.dart';
 import 'motion.dart';
@@ -187,9 +189,9 @@ class HouseProgressBar extends StatelessWidget {
   /// indeterminate sweep, which would only be smeared by a second easing.
   final bool eased;
 
-  /// What the fill is drawn in when it is not the accent: the sweep, for a
-  /// job that is Lumit Pro's.
-  final Gradient? fill;
+  /// Whether the job is Lumit Pro's, whose fill is the brand's light and ends
+  /// in a bright tip.
+  final bool pro;
 
   final bool sheen;
 
@@ -198,7 +200,7 @@ class HouseProgressBar extends StatelessWidget {
     required this.fraction,
     this.height = 4,
     this.eased = true,
-    this.fill,
+    this.pro = false,
     this.sheen = true,
   });
 
@@ -220,7 +222,14 @@ class HouseProgressBar extends StatelessWidget {
         tween: Tween<double>(end: fraction.clamp(0.0, 1.0)),
         duration: eased ? scope.motion.mark.duration : Duration.zero,
         curve: Curves.easeOut,
-        builder: (context, shown, child) => FractionallySizedBox(
+        builder: (context, shown, child) => pro
+            ? CustomPaint(
+                painter: _ProFill(shown.clamp(0.0, 1.0),
+                    dark: t.mode == ThemeMode2.dark,
+                    flip: Directionality.of(context) == TextDirection.rtl),
+                child: const SizedBox.expand(),
+              )
+            : FractionallySizedBox(
           alignment: AlignmentDirectional.centerStart,
           widthFactor: shown.clamp(0.0, 1.0),
           child: child,
@@ -228,9 +237,7 @@ class HouseProgressBar extends StatelessWidget {
         child: Container(
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-              color: fill == null ? t.m.inkAt(0.55) : null,
-              gradient: fill,
-              borderRadius: radius),
+              color: t.m.inkAt(0.55), borderRadius: radius),
           child: sheen && eased && fraction > 0 && fraction < 1
               ? _Sheen(colour: t.m.inkAt(0.3))
               : null,
@@ -238,6 +245,54 @@ class HouseProgressBar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ProFill extends CustomPainter {
+  final double fraction;
+  final bool dark, flip;
+  const _ProFill(this.fraction, {required this.dark, required this.flip});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (fraction <= 0) return;
+    if (flip) {
+      canvas
+        ..translate(size.width, 0)
+        ..scale(-1, 1);
+    }
+    final box = Rect.fromLTWH(
+        0, 0, math.max(size.height, size.width * fraction), size.height);
+    final shape = RRect.fromRectAndRadius(box, Radius.circular(size.height / 2));
+    final inks = dark
+        ? const [brandKeyBlue, brandKeyJade, brandKeyBlueLight]
+        : const [brandKeyJade, brandKeyBlueLight, brandKeyBlue];
+    if (dark && fraction < 1 && !StyleSheet.solid) {
+      canvas.drawCircle(
+          box.centerRight,
+          size.height / 2 + 2,
+          Paint()
+            ..color = brandKeyBlueLight.withValues(alpha: 0.7)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+    }
+    canvas.drawRRect(
+        shape,
+        Paint()
+          ..shader = LinearGradient(colors: inks, stops: const [0, 0.45, 1])
+              .createShader(box));
+    if (fraction >= 1) return;
+    final tip = dark ? brandWordmarkPaper : brandKeyBlue;
+    final head = Rect.fromLTRB(
+        math.max(0, box.right - 26), box.top, box.right, box.bottom);
+    canvas.drawRRect(
+        shape,
+        Paint()
+          ..shader = LinearGradient(colors: [tip.withValues(alpha: 0), tip])
+              .createShader(head));
+  }
+
+  @override
+  bool shouldRepaint(_ProFill old) =>
+      old.fraction != fraction || old.dark != dark || old.flip != flip;
 }
 
 class _Sheen extends StatefulWidget {

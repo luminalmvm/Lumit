@@ -112,7 +112,7 @@ The list at the top of the Settings panel holds every file the export writes. Cl
 set its own preset, format, picture and sound under the list. The range, **Quality**, the
 overrides in **Time** and **When done** are shared by all the files of a composition.
 
-- **Add a file** adds one from a preset, or **Still at the playhead**, **Sound only**,
+- **Add a file** adds one from a preset, or **Still at the playhead**,
   **Stems, a file for each bus** or **Captions**. Stems need a bus, and captions a caption layer
   of the composition's own.
 - **Add a composition** exports another composition in the same press. Each keeps its own files
@@ -197,7 +197,7 @@ export anyway. With three or more, the first shows and **2 more** opens the rest
 | **Every sound layer is muted** | **Unmute** |
 | **Transparency turns black** | **Keep alpha**, or **Use ProRes 4444** when the format has none, and **Use HAP Alpha** from HAP or HAP Q. **Alpha** is set to *Straight*, or *Premultiplied* for OpenEXR |
 | **film.mp4 is already there** | **Overwrite** |
-| **Black bars** | None. The size is another shape than the composition. |
+| **Black bars** | **Fill**. The size is another shape than the composition. |
 
 Transparency is looked for a quarter, half and three quarters of the way through, when the
 composition's background is black.
@@ -213,32 +213,63 @@ The Composition section names any 3D model in the composition that cannot be rea
 
 A **preset** fills in every section at once.
 
-| Preset | What it is |
-| --- | --- |
-| **Master** | The composition's own frame and rate, HEVC at a worked-out bit rate, everything on. |
-| **ProRes 422 HQ** | The composition's own frame and rate, ProRes 422 HQ in a MOV with 24-bit sound. |
-| **YouTube 1080p60** | 1920×1080, H.264, 16 Mb/s target. |
-| **YouTube 1440p60** | 2560×1440, HEVC, 25 Mb/s target. |
-| **YouTube 4K60** | 3840×2160, HEVC, 45 Mb/s target. |
-| **Vertical 1080×1920p60** | H.264 for shorts and reels. |
+The page opens on what you last exported or added to the queue with, in any project. That is
+the preset, or **Custom** with the same settings if you had changed any. A preset is worked
+out again for each composition. Custom settings keep a size you typed for a composition of the
+same shape, and leave out the crop. The first time, the page opens on the first preset in the
+list. It does too when what you last used cannot be exported, such as **Sound only** for a
+composition with no sound.
 
-These ship with Lumit and cannot be changed. **Save as…** stores the settings in
-force under a name of your own. The three dots beside it hold **Edit…**, **Set as default**
-and **Delete**. **Edit…** opens the preset's name with **Save**, **Delete** and **Cancel**:
-**Save** stores the settings in force under the name typed, over a preset of that name.
-Edit and Delete grey for a shipped preset, and a shipped preset's name is refused. A
-right-click on the preset has the same rows and **Save as…**. Your presets live with the
-application rather than with the project.
+A composition you have exported before opens on its own files instead. A default you set
+yourself comes before what you last used. Stills, stems and captions are never opened on.
+Scripts and the command line neither follow this nor change it.
 
-<Shot file="export-preset-menu.webp" caption="The three dots on the shipped Master preset, with Edit and Delete greyed."/>
+| Group | Preset | What it makes |
+| --- | --- | --- |
+| Edit | **ProRes 422 HQ** | A MOV at the composition's own size and rate, with 24-bit sound. |
+| | **Transparent** | The same in ProRes 4444, with transparency kept. |
+| | **PNG images** | A PNG for each frame, with transparency kept. |
+| | **OpenEXR images** | A half float OpenEXR for each frame, with transparency kept. |
+| | **Sound only** | A 24-bit WAV. |
+| Post | **YouTube** | An H.264 .mp4 at the composition's own size. |
+| | **YouTube 4K** | An H.264 .mp4 fitted to 3840×2160, or 2160×3840 for a tall composition, and enlarged if it is smaller. |
+| | **Vertical** | An H.264 .mp4 at 1080×1920 for TikTok, Reels and Shorts. A composition of another shape has black bars. |
+| | **GIF** | A looping GIF up to 480 pixels on its longer side, with transparency kept. |
+| Live | **Stream overlay** | A VP9 .webm at the composition's own size, with transparency kept. |
+| | **LED wall** | A HAP Q .mov at the composition's own size, for LED walls, projection and media servers. |
+
+These ship with Lumit and cannot be changed. The list shows the size or format beside a name
+that does not say it, and your own presets under **Yours**.
+
+Type in the list to find one by its name, a service, a format or a file ending: *tiktok* finds
+**Vertical** and *mov* the ones that write a MOV. Enter picks the first.
+
+A preset never raises the frame rate. **Stream overlay** and the ones under **Post** stop at
+60 fps, and **GIF** at 25. All of them resize at **High** and write 48 kHz stereo, brought to the
+composition's [loudness target](/use/mixing/#loudness) when it has one. **Sound only** greys
+when the composition has no sound.
+
+A preset from an earlier Lumit, such as **Master**, still works by name in a script or on the
+command line. It is listed under **Older** while you are using it, when it is what you last
+exported with, and while it is your default.
+
+**Save as…** stores the settings in force under a name of your own. The three dots beside it
+hold **Edit…**, **Set as default** and **Delete**. **Edit…** opens the preset's name with
+**Save**, **Delete** and **Cancel**: **Save** stores the settings in force under the name
+typed, over a preset of that name. Edit and Delete grey for a shipped preset, and a new
+preset cannot take the name of one in the list. A right-click on the preset has the same
+rows and **Save as…**. Your presets live with the application rather than with the project.
+
+<Shot file="export-preset-menu.webp" caption="The three dots on a shipped preset, with Edit and Delete greyed."/>
 
 A preset does not hold the span, **Use region of interest**, where to write, the metadata
 or **When done**.
 
-**Set as default** remembers the preset and format showing as what the page opens on
-next time. Where exports are written lives in **Edit ▸ Settings ▸ Export**: ask each time,
-beside the project, or always the same folder, with a filename template. The template
-takes the words listed under [Files](#files), and names every file you have not named yourself.
+**Set as default** makes the settings showing what the page opens on from then on. **Last
+used** in **Edit ▸ Settings ▸ Export** takes it off again. Where exports are written is set
+there too: ask each time, beside the project, or always the same folder, with a filename
+template. The template takes the words listed under [Files](#files), and names every file you
+have not named yourself.
 Beside the project asks each time until the project has been saved.
 
 ## What each format can hold
@@ -382,13 +413,20 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 | **Bit rate** | **Auto** works one out from the size and the rate. Unticked, it takes a number up to 400 Mb/s. At 0 the encoder chooses. |
 | **Bitrate encoding** | **VBR** spends more where the picture is busy, up to **Maximum**. **CBR** holds the bit rate throughout. |
 | **Maximum** | The most a VBR file may spend, up to 800 Mb/s, with a bit rate typed. Left empty, and under **Auto**, it is 1.5 × the bit rate. |
-| **Resize** | A size in pixels, from 16 to 16384 each way. The picture is fitted whole inside it and centred on black. |
+| **Resize** | A size in pixels, from 16 to 16384 each way. The picture is centred in it. |
 | **Lock aspect** | Changes the other side with the one typed. |
+| **Shape** | Shown when the size is another shape than the composition. *Fit* keeps the whole picture, with bars where it doesn't reach. *Fill* covers the whole size and cuts off what falls outside. |
 | **Resize quality** | Shown with **Resize** ticked. *High* keeps fine detail clean. *Fast* takes less time. |
 | **Crop** | Pixels taken off the top, left, bottom and right, at the composition's size. *Cropped to* under the row reads the size that is left, and *Final* the size of the file. |
 | **Use region of interest** | Crops to the Viewer's region of interest. |
 
 <Shot file="export-picture-section.webp" caption="Picture open, on an HEVC export with the bit rate on Auto."/>
+
+With *RGB + alpha*, the file says whether its alpha is *Straight* or *Premultiplied*, and importing
+it reads that back. ProRes 4444, ProRes 4444 XQ, Animation, HAP Alpha and VP9 files do, and so does
+each frame of a PNG, TIFF or OpenEXR sequence, so frames can be renamed or moved. Footage already in
+a project keeps its [**Interpret footage**](/use/importing/#interpretation) settings. PNG is meant to
+hold straight alpha, so other programs may read a *Premultiplied* one wrongly.
 
 ### Audio
 

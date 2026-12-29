@@ -15,12 +15,14 @@ import '../shell/export_dialog_frb.dart'
     show exportEnding, exportFormatName, exportRate;
 import 'app_state.dart';
 import 'comp_time.dart' show regionsOf;
+import 'preset_export.dart' show presetFor, rememberPreset;
 import 'timecode.dart';
 
 enum ExportSpan { workArea, wholeComp, edit, region, custom, regions }
 
 typedef ExportDraft = ({
   BridgeExportSpec spec,
+  BridgeExportSpec? base,
   String? path,
   Object? over,
   ExportSpan span,
@@ -131,12 +133,35 @@ class ExportGroup {
 
   void read() {
     final settings = comp.getSettings();
+    final was = (width, height, fps);
     name = settings.name;
     width = settings.width;
     height = settings.height;
     fps = settings.fpsNum / settings.fpsDen;
     timing = ExportTiming.of(comp);
+    if (was.$1 > 0 && was != (width, height, fps)) {
+      for (final file in files) {
+        if (file.draft case final draft?) file.draft = fittedTo(comp, draft);
+      }
+    }
     if (files.any((f) => exportIsStems(f.format))) buses = busesOf(comp);
+  }
+
+  static ExportDraft fittedTo(CompositionReference comp, ExportDraft draft) {
+    final was = draft.base;
+    final now = presetFor(comp, was?.preset ?? '');
+    if (was == null || now == null) return draft;
+    return (
+      spec: exportSpecFitted(spec: draft.spec, was: was, now: now),
+      base: now,
+      path: draft.path,
+      over: draft.over,
+      span: draft.span,
+      range: draft.range,
+      divisor: draft.divisor,
+      on: draft.on,
+      stays: draft.stays,
+    );
   }
 
   static List<String> busesOf(CompositionReference comp) => [
@@ -196,10 +221,12 @@ class ExportGroup {
     if (spec.width > 0 && spec.height > 0) {
       return (written(spec.width), written(spec.height));
     }
-    final crop =
-        exportCropFor(spec: spec, compWidth: width, compHeight: height);
+    final crop = keptBy(spec);
     return (written(crop.width), written(crop.height));
   }
+
+  BridgeCrop keptBy(BridgeExportSpec spec) =>
+      exportCropFor(spec: spec, compWidth: width, compHeight: height);
 
   double rateOf(BridgeExportSpec spec) {
     final rate = spec.fps > 0 ? spec.fps : fps;
@@ -224,23 +251,28 @@ class ExportList extends ChangeNotifier {
       [
         last == null
             ? ExportGroup(comp, [ExportFile()])
-            : ExportGroup(comp, _filesOf(last), over: last.over),
+            : ExportGroup(comp, _filesOf(comp, last), over: last.over),
       ],
       app: app,
       folder: last?.folder ?? folder,
     );
   }
 
-  static List<ExportFile> _filesOf(BridgeExportList last) {
+  static List<ExportFile> _filesOf(
+      CompositionReference comp, BridgeExportList last) {
     final span = ExportSpan.values.asNameMap()[last.span];
     final ranged = last.files.firstWhere((f) => !exportIsStill(f.spec.codec),
         orElse: () => last.files.first);
     return [
       for (final file in last.files)
+        if (presetFor(comp, file.spec.preset) case final base)
         ExportFile(
           name: file.name,
           draft: (
-            spec: file.spec,
+            spec: base == null
+                ? file.spec
+                : exportSpecFitted(spec: file.spec, was: file.spec, now: base),
+            base: base,
             path: null,
             over: null,
             span: span ?? ExportSpan.wholeComp,
@@ -311,6 +343,7 @@ class ExportList extends ChangeNotifier {
       other.jobs = const [];
       other.draft = (
         spec: mine ? _withShared(draft, had.spec) : had.spec,
+        base: had.base,
         path: null,
         over: null,
         span: mine ? draft.span : had.span,
@@ -338,6 +371,7 @@ class ExportList extends ChangeNotifier {
     if (lead == null) return fresh;
     return (
       spec: _withShared(lead, fresh.spec),
+      base: fresh.base,
       path: null,
       over: null,
       span: lead.span,
@@ -438,7 +472,7 @@ class ExportList extends ChangeNotifier {
       own != null
           ? [for (final file in own.files) _joined(file)]
           : last != null
-          ? _filesOf(last)
+          ? _filesOf(comp, last)
           : [
               for (final file in group.files)
                 if (!exportIsLone(file.format) && file.draft != null)
@@ -461,6 +495,7 @@ class ExportList extends ChangeNotifier {
     if (had != null && here != null) {
       copy.draft = (
         spec: had.spec,
+        base: had.base,
         path: null,
         over: null,
         span: had.span,
@@ -478,13 +513,15 @@ class ExportList extends ChangeNotifier {
     final settings = comp.getSettings();
     final part = draft.divisor;
     final aim = _aimOf(from);
+    final fitted = ExportGroup.fittedTo(comp, draft);
     return (
       spec: exportSpecElsewhere(
-          spec: draft.spec,
+          spec: fitted.spec,
           width: part == 1 ? null : (settings.width / part).round(),
           height: part == 1 ? null : (settings.height / part).round(),
           loudness:
               draft.spec.loudness == aim ? _aimOf(comp) : draft.spec.loudness),
+      base: fitted.base,
       path: null,
       over: null,
       span: ExportSpan.wholeComp,
@@ -728,6 +765,7 @@ class ExportList extends ChangeNotifier {
     cancelExportForecast();
     BridgeExportSpec? next;
     CompositionReference? of;
+    (BridgeExportSpec, CompositionReference)? rough;
     var found = false;
     final few = count <= _mostSampled;
     for (final group in groups) {
@@ -763,6 +801,9 @@ class ExportList extends ChangeNotifier {
               if (file == open) break;
               continue;
             }
+            if (known.rough && (rough == null || file == open)) {
+              rough = (spec, group.comp);
+            }
             file.under |= known.under;
             known.bytes == null ? sized = false : size += known.bytes!.toInt();
             known.seconds == null ? timed = false : time += known.seconds!;
@@ -786,6 +827,7 @@ class ExportList extends ChangeNotifier {
     }
     found |= !mapEquals(together, _together);
     if (found) notifyListeners();
+    if (next == null && rough != null) (next, of) = rough;
     if (next case final spec? when _watchers > 0) {
       final comp = of!;
       _reckoning = Timer(after, () async {
@@ -1082,6 +1124,15 @@ class ExportList extends ChangeNotifier {
         ),
       ));
     }
+  }
+
+  void remember(Iterable<ExportFile> which) {
+    final went = which.where((f) => f.draft != null && !exportIsLone(f.format));
+    if (went.isEmpty) return;
+    final file = went.contains(open) ? open : went.last;
+    final draft = file.draft!;
+    unawaited(rememberPreset(groupOf(file).comp, draft.spec,
+        base: draft.base?.preset, resolution: draft.divisor));
   }
 
   @override

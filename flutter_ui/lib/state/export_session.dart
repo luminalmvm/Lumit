@@ -16,6 +16,7 @@ import '../shell/status_line_frb.dart' show statusLineExportStarted;
 import 'app_state.dart';
 import 'export_delivery.dart';
 import 'export_plan.dart';
+import 'preset_export.dart' show rememberPreset;
 import 'dock.dart';
 import 'ui_state.dart';
 
@@ -94,6 +95,7 @@ Future<void> exportAgain(
         spec = job.spec;
         comp.queueExport(spec: spec, path: job.path, start: true);
       }
+      list.remember(list.files);
     } catch (error) {
       app.postNotice(
           spec != null && comp.addonNeeded(spec: spec) != null
@@ -140,6 +142,7 @@ bool exportItemAgain(
         error: true);
     return true;
   }
+  unawaited(rememberPreset(comp, spec));
   if (item.state is BridgeExportQueueState_Failed) {
     exportQueueRemove(id: item.id);
   }

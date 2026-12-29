@@ -97,8 +97,8 @@ extension _Checks on _ExportDialogState {
         _showRange();
       });
 
-  bool get _barred {
-    if (!_resize || !_picture || _alphaChannel) return false;
+  bool get _reshaped {
+    if (!_resize || !_picture) return false;
     final (width, height) = _outputSize;
     final wide = _crop?.width ?? _compWidth;
     final high = _crop?.height ?? _compHeight;
@@ -217,7 +217,9 @@ extension _Checks on _ExportDialogState {
             l10n.exportCheckThere(there.there!),
             there.own ? null : l10n.exportOverwrite,
             () => _setOver(true)),
-      if (_barred) line(_Tone.note, 'bars', l10n.exportCheckBars(name)),
+      if (_reshaped && !_fill && !_alphaChannel)
+        line(_Tone.note, 'bars', l10n.exportCheckBars(name),
+            l10n.exportShapeFill, () => _edit(() => _fill = true)),
     ];
   }
 

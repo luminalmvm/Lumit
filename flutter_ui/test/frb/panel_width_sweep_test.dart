@@ -27,6 +27,7 @@ import 'package:lumit_flutter/panels/captions_panel_frb.dart';
 import 'package:lumit_flutter/panels/audio_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/gallery_panel_frb.dart';
+import 'package:lumit_flutter/panels/palettes_panel_frb.dart';
 import 'package:lumit_flutter/panels/grade_nodes_frb.dart';
 import 'package:lumit_flutter/panels/grade_panel_frb.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
@@ -140,6 +141,7 @@ void main() {
       ('Expressions', Panel.expressions, const ExpressionsPanelFrb()),
       ('Transcript', Panel.transcript, const TranscriptPanelFrb()),
       ('Gallery', Panel.gallery, const GalleryPanelFrb()),
+      ('Palettes', Panel.palettes, const PalettesPanelFrb()),
       ('Audio timeline', Panel.audioTimeline, const CutTimelinePanelFrb(audio: true)),
       ('NLE timeline', Panel.cutTimeline, const CutTimelinePanelFrb(audio: false)),
       for (final mode in TranscriptFindMode.values)

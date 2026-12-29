@@ -58,6 +58,8 @@ pub mod diskio;
 pub mod draw;
 mod environment;
 pub mod export;
+#[cfg(not(target_arch = "wasm32"))]
+mod export_alpha;
 pub mod export_defaults;
 pub mod export_presets;
 pub mod extrude;
@@ -99,6 +101,7 @@ pub mod graph_draw;
 mod grid_lines;
 mod haze;
 pub mod headless;
+mod held_file;
 mod library_luts;
 mod made_ahead;
 pub mod media_index;

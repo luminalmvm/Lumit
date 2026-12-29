@@ -2141,6 +2141,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           twoNode: entry.info.camera?.twoNode ?? false,
           light: entry.info.light,
           material: entry.info.material,
+          ownColour: entry.info.transform.ownColour != null,
         ))
           if (group.axes.first.prop.name.startsWith(axis))
             transformGroupPath(id, group),

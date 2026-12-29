@@ -110,6 +110,7 @@ var<workgroup> line: array<vec4<f32>, 768>; // LINES · CHUNK
 // The offsets one chunk can hand the tile's pixels: CHUNK + TILE − 1.
 var<workgroup> weight: array<f32, 319>;
 var<workgroup> widest: atomic<i32>;
+var<workgroup> widest_all: i32;
 
 // One pixel's blur, blended against the unprocessed input. A radius under
 // zero is a pixel past the frame's edge.
@@ -186,7 +187,10 @@ fn blur_pass(
         workgroupBarrier();
         atomicMax(&widest, r_most);
         workgroupBarrier();
-        reach = atomicLoad(&widest);
+        if (t == 0) {
+            widest_all = atomicLoad(&widest);
+        }
+        reach = workgroupUniformLoad(&widest_all);
     }
     let span = TILE + 2 * reach;
     var acc0 = vec4<f32>(0.0);

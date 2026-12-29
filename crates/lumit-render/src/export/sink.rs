@@ -101,6 +101,10 @@ pub(super) fn open(
             });
             opened.store(true, Ordering::Relaxed);
             let languages = subtitles.languages();
+            #[cfg(target_arch = "wasm32")]
+            let metadata = spec.metadata.clone();
+            #[cfg(not(target_arch = "wasm32"))]
+            let metadata = crate::export_alpha::metadata(spec);
             let ordinary = || {
                 lumit_media::encode::Encoder::open_picked(
                     out_path,
@@ -108,7 +112,7 @@ pub(super) fn open(
                     picked,
                     audio_settings.as_ref(),
                     &languages,
-                    &spec.metadata,
+                    &metadata,
                 )
             };
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
@@ -121,7 +125,7 @@ pub(super) fn open(
                     &settings,
                     audio_settings.as_ref(),
                     &languages,
-                    &spec.metadata,
+                    &metadata,
                     &device,
                 ),
                 None => ordinary(),
@@ -161,6 +165,11 @@ pub(super) fn open(
                 skip,
             )
             .map_err(|e| e.to_string())?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let encoder = match crate::export_alpha::written(spec) {
+                Some(mode) => encoder.with_alpha(format, mode),
+                None => encoder,
+            };
             let _ = tx.send(ExportEvent::Encoder(format.label()));
             Sink::Images {
                 path,

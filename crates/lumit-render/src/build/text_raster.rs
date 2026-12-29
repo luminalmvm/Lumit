@@ -255,6 +255,12 @@ pub(super) fn text(
         words.push(under);
         (fade, miss) = (weight, (apart.round() - apart) as f32 * weight);
     }
+    let fill = layer.shaded(document.fill, &|p| {
+        p.value_at_with_context(lt, context.clone())
+    });
+    for one in &mut words {
+        one.fill = fill;
+    }
     if layer.effects.iter().any(from_the_middle) {
         let [left, top, right, bottom] = words[0].grow;
         let more = [(left, right), (top, bottom), (right, left), (bottom, top)];
