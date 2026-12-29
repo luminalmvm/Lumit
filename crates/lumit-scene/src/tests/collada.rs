@@ -91,7 +91,7 @@ fn a_picture_that_cannot_be_read_is_left_out() {
     let beside = dir.path().join("wood grain.bmp");
     std::fs::write(&path, ARM).unwrap();
     std::fs::write(&beside, picture()).unwrap();
-    std::fs::set_permissions(&beside, std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(&beside, std::fs::Permissions::from_mode(0o000)).unwrap();
     let scene = crate::read_native(&path, Limits::MODEL, &AtomicBool::new(false)).unwrap();
     assert_eq!(scene.missing.len(), 1, "{:?}", scene.missing);
 }
