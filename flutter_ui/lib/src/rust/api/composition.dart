@@ -1179,6 +1179,10 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceCopyAttributes(
               that: this, targets: targets, frame: frame);
 
+  String copyLayers({required List<UuidValue> layers}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCopyLayers(
+          that: this, layers: layers);
+
   BridgeArtworkPlacement createArtwork(
           {required BridgeArtwork artwork, BridgeArtworkSpan? span}) =>
       BridgeLib.instance.api
