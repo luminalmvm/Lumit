@@ -85,7 +85,9 @@ const double projectHeightForPreview = 260;
 /// own it is a handle.
 class _ColumnSeam extends StatelessWidget {
   final ValueChanged<double>? onResize;
-  const _ColumnSeam({super.key, required this.onResize});
+  final VoidCallback onResized;
+  const _ColumnSeam(
+      {super.key, required this.onResize, required this.onResized});
 
   @override
   Widget build(BuildContext context) {
@@ -110,6 +112,7 @@ class _ColumnSeam extends StatelessWidget {
             Directionality.of(context) == TextDirection.rtl
                 ? -d.delta.dx
                 : d.delta.dx),
+        onHorizontalDragEnd: (_) => onResized(),
         child: SizedBox(
           width: projectRowGap,
           child: Center(
@@ -136,6 +139,7 @@ Widget projectColumnHeader(
   LumitTheme t,
   ProjectColumns cols, {
   required void Function(ProjectColumn column, double delta) onResize,
+  required VoidCallback onResized,
   required ProjectColumn? sort,
   required bool ascending,
   required ValueChanged<ProjectColumn> onSort,
@@ -170,6 +174,7 @@ Widget projectColumnHeader(
               onResize: projectColumnIsFixedWidth(_leftOf(cols, before))
                   ? null
                   : (delta) => onResize(_leftOf(cols, before), delta),
+              onResized: onResized,
             ),
             items: t.kickerCase(l10n.projectColumnItems),
             size: t.kickerCase(l10n.projectColumnSize),
@@ -421,6 +426,7 @@ Widget projectFooter(
   required int missing,
   required String summary,
   required ValueListenable<Set<String>> picks,
+  required bool Function(String id) counts,
   required bool useProxies,
   required bool missingOnly,
   required VoidCallback onToggleMissing,
@@ -556,14 +562,17 @@ Widget projectFooter(
             message: summary,
             child: ValueListenableBuilder<Set<String>>(
               valueListenable: picks,
-              builder: (context, picked, _) => Text(
-                  picked.length > 1
-                      ? l10n.projectPickedCount(picked.length, items)
-                      : l10n.projectItemCount(items),
-                  key: const ValueKey('project-count'),
-                  style: count,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
+              builder: (context, ids, _) {
+                final picked = ids.where(counts).length;
+                return Text(
+                    picked > 1
+                        ? l10n.projectPickedCount(picked, items)
+                        : l10n.projectItemCount(items),
+                    key: const ValueKey('project-count'),
+                    style: count,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis);
+              },
             ),
           ),
         ),

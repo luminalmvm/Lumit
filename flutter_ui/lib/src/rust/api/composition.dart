@@ -34,6 +34,7 @@ import 'export.dart';
 import 'export/check.dart';
 import 'export/files.dart';
 import 'export/forecast.dart';
+import 'export/opens.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_lut.dart';
@@ -1192,6 +1193,10 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceCopyAttributes(
               that: this, targets: targets, frame: frame);
 
+  String copyLayers({required List<UuidValue> layers}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCopyLayers(
+          that: this, layers: layers);
+
   BridgeArtworkPlacement createArtwork(
           {required BridgeArtwork artwork, BridgeArtworkSpan? span}) =>
       BridgeLib.instance.api
@@ -2292,10 +2297,26 @@ class CompositionReference {
       .crateApiCompositionCompositionReferenceExportHasEdits(
           that: this, id: id);
 
+  bool exportIsDefault({required BridgeExportOpening opening}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportIsDefault(
+              that: this, opening: opening);
+
   BridgeExportList? exportLast() =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportLast(
         that: this,
       );
+
+  BridgeExportOpening? exportOpening() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportOpening(
+        that: this,
+      );
+
+  Future<void> exportRemember(
+          {required BridgeExportOpening opening, required bool asDefault}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportRemember(
+              that: this, opening: opening, asDefault: asDefault);
 
   Future<bool> exportSeeThrough(
           {required BridgeExportSpec spec, required int frame}) =>

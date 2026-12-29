@@ -29,6 +29,7 @@ impl<'a> Edit<'a> {
             of,
             base: None,
             revision: 0,
+            brought: None,
             divisions: Default::default(),
             comp,
             rows,

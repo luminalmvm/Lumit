@@ -2,6 +2,7 @@
 //! rows they came from or beside a chosen one.
 
 use super::*;
+use lumit_core::store::commit::PendingEdit;
 
 impl Edit<'_> {
     pub(super) fn insert_clipboard(
@@ -37,23 +38,59 @@ impl Edit<'_> {
     }
 
     pub(super) fn paste(
-        self,
+        mut self,
         at_frame: i64,
         target: Option<LayerReference>,
         end_frame: &mut i64,
     ) -> Cut {
         let at = self.time(at_frame.max(0))?;
-        let held = self.copied()?;
+        let (held, _) = self.copied()?;
         self.paste_held(held, at, target, None, end_frame)
     }
 
-    /// The clips last copied in this project. `Nothing` when there are none.
-    pub(super) fn copied(&self) -> Cut<Vec<Held>> {
-        let copied = COPIED.lock().map_err(|_| BridgeError::ReadFailed)?;
-        match copied.as_ref() {
-            Some((project, held, _)) if *project == self.of.project_id() => Ok(held.clone()),
-            _ => Err(BridgeCutResult::Nothing.into()),
+    pub(super) fn clipboard(&self, held: Vec<Held>, length: Option<Rational>) -> Cut<Clipboard> {
+        let project = self.of.project()?;
+        let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+        Ok(Clipboard {
+            from: self.base.clone().ok_or(BridgeError::InvalidComp)?,
+            name: crate::arrivals::name(&state),
+            held,
+            length,
+        })
+    }
+
+    /// The clips last copied, naming items of this project.
+    pub(super) fn copied(&mut self) -> Cut<(Vec<Held>, Option<Rational>)> {
+        let copied = COPIED.lock().map_err(|_| BridgeError::ReadFailed)?.clone();
+        let mut copied = copied.ok_or(BridgeCutResult::Nothing)?;
+        let doc = self.base.clone().ok_or(BridgeError::InvalidComp)?;
+        let on_a_layer = |h: &Held| {
+            let clips = std::iter::once(h.clip.clone()).collect();
+            let place = lumit_core::model::TransformGroup::default();
+            crate::edits::base_layer(
+                String::new(),
+                LayerKind::Sequence { clips },
+                self.comp.duration.0,
+                place,
+            )
+        };
+        let layers = copied.held.iter().map(on_a_layer).collect();
+        let (layers, ops) =
+            crate::arrivals::layers(&doc, &copied.from, self.comp.clone(), layers, &copied.name)
+                .ok_or(BridgeCutResult::Nothing)?;
+        for (held, layer) in copied.held.iter_mut().zip(layers) {
+            if let LayerKind::Sequence { clips } = &layer.kind {
+                held.clip = clips.first().ok_or(BridgeCutResult::Nothing)?.clone();
+            }
         }
+        if !ops.is_empty() {
+            let pending = PendingEdit::over(doc, self.revision)
+                .stage(Op::Batch { ops })
+                .map_err(BridgeError::OpError)?;
+            self.base = Some(pending.snapshot());
+            self.brought = Some(pending);
+        }
+        Ok((copied.held, copied.length))
     }
 
     /// Put `held` down with the earliest of them at `at`, as a paste does.

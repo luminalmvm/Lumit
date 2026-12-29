@@ -2514,14 +2514,10 @@ fn a_built_in_preset_is_queued_at_the_compositions_loudness() {
         export_queue_remove(id);
         loudness.map(|l| (l.lufs, l.true_peak_db))
     };
-    let mut spec = export_preset_get("Master".into()).expect("built in");
+    let mut spec = export_preset_get("YouTube".into(), comp.clone()).expect("built in");
     assert_eq!(queued(spec.clone()), Some((-14.0, -1.0)));
-    spec.preset = String::new();
-    assert_eq!(
-        queued(spec),
-        None,
-        "settings of its own keep the sound as it is"
-    );
+    spec.loudness = None;
+    assert_eq!(queued(spec), None, "sound set to Off is left as it is");
 }
 
 // --- Journalling ----------------------------------------------------------
@@ -4420,6 +4416,11 @@ fn row_frames(row: &LayerReference) -> Vec<(i64, i64)> {
 }
 
 fn clipboard() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn correction() -> std::sync::MutexGuard<'static, ()> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     ONE.lock().unwrap_or_else(|p| p.into_inner())
 }

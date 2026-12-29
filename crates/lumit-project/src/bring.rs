@@ -13,12 +13,14 @@
 //! batch of them is one undo step. Any thread.
 
 use crate::ProjectError;
-use lumit_core::model::{Document, FootageItem, ProjectItem};
+use lumit_core::model::{packed_id, Composition, Document, FootageItem, Layer, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::transcript::TranscriptEdit;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -53,7 +55,108 @@ pub fn bring(
     comps: &[Uuid],
     source: &str,
 ) -> Result<Brought, ProjectError> {
+    gather(doc, from, comps, source, false)
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Excerpt {
+    name: String,
+    document: Document,
+    files: BTreeMap<Uuid, String>,
+}
+
+impl Excerpt {
+    pub fn of(from: &Document, name: String, layers: &[&Layer]) -> Result<Self, ProjectError> {
+        let named = named(from, &serde_json::to_value(layers)?);
+        let ids: BTreeSet<Uuid> = reached(from, named)?
+            .keys()
+            .filter_map(|id| Uuid::parse_str(id).ok())
+            .collect();
+        fn kept<T: Clone>(all: &BTreeMap<Uuid, T>, ids: &BTreeSet<Uuid>) -> BTreeMap<Uuid, T> {
+            let kept = all.iter().filter(|(id, _)| ids.contains(id));
+            kept.map(|(id, value)| (*id, value.clone())).collect()
+        }
+        let items = from.items.iter().filter(|item| ids.contains(&item.id()));
+        let groups = from.grade_groups.iter().filter(|g| ids.contains(&g.id));
+        let document = Document {
+            id: from.id,
+            items: items.cloned().collect(),
+            grade_groups: groups.cloned().collect(),
+            item_labels: kept(&from.item_labels, &ids),
+            item_comments: kept(&from.item_comments, &ids),
+            footage_trims: kept(&from.footage_trims, &ids),
+            footage_markers: kept(&from.footage_markers, &ids),
+            transcripts: kept(&from.transcripts, &ids),
+            proxies: kept(&from.proxies, &ids),
+            ..Document::new()
+        };
+        let files = (ids.iter().flat_map(|id| [*id, packed_id(*id)]))
+            .filter_map(|id| Some((id, document.packed_path(id)?.to_owned())))
+            .collect();
+        Ok(Self {
+            name,
+            document,
+            files,
+        })
+    }
+
+    pub fn opened(mut self) -> (Document, String) {
+        for (id, file) in self.files {
+            if let Some(path) = self.document.packed_path_mut(id) {
+                *path = file;
+            }
+        }
+        (self.document, self.name)
+    }
+}
+
+pub fn bring_layers(
+    doc: &Document,
+    from: &Document,
+    mut carrier: Composition,
+    source: &str,
+) -> Result<(Vec<Layer>, Vec<Op>), ProjectError> {
+    let used = named(from, &serde_json::to_value(&carrier.layers)?);
+    let here = |id: &String| {
+        let mut ids = (doc.items.iter().map(ProjectItem::id))
+            .chain(doc.grade_groups.iter().map(|group| group.id));
+        Uuid::parse_str(id).is_ok_and(|id| ids.any(|have| have == id))
+    };
+    if from.id == doc.id && used.iter().all(here) {
+        return Ok((carrier.layers, Vec::new()));
+    }
+    let id = Uuid::now_v7();
+    (carrier.id, carrier.graph) = (id, None);
+    carrier.extra.clear();
+    let mut from = from.clone();
+    from.items.push(ProjectItem::Composition(Arc::new(carrier)));
+    crate::keep_original_paths(&mut from);
+    let Brought { comps, mut ops } = gather(doc, &from, &[id], source, true)?;
+    let carried = |op: &Op| matches!(op, Op::AddItem { item, .. } if comps.contains(&item.id()));
+    let at = ops.iter().position(carried);
+    match at.map(|at| ops.remove(at)) {
+        Some(Op::AddItem { item, .. }) => match *item {
+            ProjectItem::Composition(comp) => Ok((comp.layers.clone(), ops)),
+            _ => Err(ProjectError::UnknownComposition),
+        },
+        _ => Err(ProjectError::UnknownComposition),
+    }
+}
+
+fn gather(
+    doc: &Document,
+    from: &Document,
+    comps: &[Uuid],
+    source: &str,
+    again: bool,
+) -> Result<Brought, ProjectError> {
     let mut wanted = needed(from, comps)?;
+    let mut prints = BTreeMap::new();
+    if again {
+        for id in wanted.keys() {
+            print_of(id, &wanted, &mut prints);
+        }
+    }
 
     // Old id to new, as each is written. Footage the project has keeps the id
     // it has there, and is not added again.
@@ -63,6 +166,13 @@ pub fn bring(
         let Some(value) = wanted.remove(&item.id().to_string()) else {
             continue;
         };
+        let id = item.id();
+        let again = again && !comps.contains(&id);
+        let same = |had: &ProjectItem| had.id() == id && (from.id == doc.id || had == item);
+        if again && doc.items.iter().any(same) {
+            ids.insert(id.to_string(), id.to_string());
+            continue;
+        }
         if let ProjectItem::Footage(footage) = item {
             let had = doc.items.iter().find_map(|have| match have {
                 ProjectItem::Footage(have) if same_file(have, footage) => Some(have.id),
@@ -70,6 +180,12 @@ pub fn bring(
             });
             if let Some(had) = had {
                 ids.insert(footage.id.to_string(), had.to_string());
+                continue;
+            }
+        }
+        if let Some(new) = prints.get(&id.to_string()).filter(|_| again).map(settled) {
+            ids.insert(id.to_string(), new.to_string());
+            if doc.item(new).is_some() {
                 continue;
             }
         }
@@ -176,6 +292,61 @@ pub(crate) fn needed(
     if comps.iter().any(|id| from.comp(*id).is_none()) {
         return Err(ProjectError::UnknownComposition);
     }
+    reached(from, comps.iter().map(Uuid::to_string).collect())
+}
+
+fn named(from: &Document, value: &Value) -> Vec<String> {
+    let theirs: BTreeSet<String> = (from.items.iter().map(ProjectItem::id))
+        .chain(from.grade_groups.iter().map(|group| group.id))
+        .map(|id| id.to_string())
+        .collect();
+    let mut found = Vec::new();
+    strings(value, &mut |text| {
+        if theirs.contains(text) {
+            found.push(text.to_owned());
+        }
+    });
+    found
+}
+
+fn print_of(
+    id: &str,
+    wanted: &BTreeMap<String, Value>,
+    prints: &mut BTreeMap<String, blake3::Hash>,
+) -> blake3::Hash {
+    if let Some(print) = prints.get(id) {
+        return *print;
+    }
+    let mut print = blake3::hash(id.as_bytes());
+    prints.insert(id.to_owned(), print);
+    if let Some(value) = wanted.get(id) {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(value.to_string().as_bytes());
+        let mut needs = BTreeSet::new();
+        strings(value, &mut |text| {
+            if wanted.contains_key(text) {
+                needs.insert(text.to_owned());
+            }
+        });
+        for need in needs {
+            hasher.update(print_of(&need, wanted, prints).as_bytes());
+        }
+        print = hasher.finalize();
+        prints.insert(id.to_owned(), print);
+    }
+    print
+}
+
+fn settled(print: &blake3::Hash) -> Uuid {
+    let mut id = [0; 16];
+    id.copy_from_slice(&print.as_bytes()[..16]);
+    uuid::Builder::from_custom_bytes(id).into_uuid()
+}
+
+fn reached(
+    from: &Document,
+    mut queue: Vec<String>,
+) -> Result<BTreeMap<String, Value>, ProjectError> {
     // A folder is where an item is filed, never something a composition needs.
     let theirs: BTreeMap<String, &ProjectItem> = from
         .items
@@ -191,7 +362,6 @@ pub(crate) fn needed(
 
     // Each is looked at once, so a loop ends.
     let mut wanted: BTreeMap<String, Value> = BTreeMap::new();
-    let mut queue: Vec<String> = comps.iter().map(Uuid::to_string).collect();
     while let Some(id) = queue.pop() {
         if wanted.contains_key(&id) {
             continue;

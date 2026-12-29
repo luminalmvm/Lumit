@@ -39,6 +39,7 @@ class _ExportRowPictureState extends State<ExportRowPicture>
   pixels.Image? _image;
   int _asked = 0;
   bool _follows = false;
+  Object? _shape;
 
   @override
   bool get wantKeepAlive => _image != null;
@@ -60,12 +61,24 @@ class _ExportRowPictureState extends State<ExportRowPicture>
     super.didUpdateWidget(old);
     if (_runs(widget)) return _follow();
     _leave();
-    final updated = old.item.facts.edited && !widget.item.facts.edited;
+    final updated = old.item.facts.edited && !widget.item.facts.edited ||
+        _shapeOf(widget.item) != _shape;
     if (_finished(old) != _finished(widget) ||
         old.item.path != widget.item.path ||
         updated && !_finished(widget)) {
       unawaited(_load());
     }
+  }
+
+  Object? _shapeOf(BridgeExportQueueItem item) {
+    if (item.state is! BridgeExportQueueState_Waiting) return _shape;
+    final spec = exportQueueSpec(id: item.id);
+    if (spec == null) return _shape;
+    return (
+      (spec.width, spec.height, spec.fill, spec.alphaChannel),
+      (spec.cropTop, spec.cropLeft, spec.cropBottom, spec.cropRight),
+      spec.useRegionOfInterest,
+    );
   }
 
   void _follow() {
@@ -93,6 +106,7 @@ class _ExportRowPictureState extends State<ExportRowPicture>
 
   Future<void> _load() async {
     final item = widget.item;
+    _shape = _shapeOf(item);
     final gone =
         item.state is BridgeExportQueueState_Done && item.facts.missing;
     if (exportIsSound(item.codec) || item.job.isNotEmpty || gone) return;
