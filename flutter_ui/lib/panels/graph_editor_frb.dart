@@ -202,12 +202,6 @@ class GraphEditorFrb extends StatefulWidget {
   final VoidCallback? onPasteKeys;
   final ValueChanged<Offset>? onOpenEase;
 
-  /// Set when there are no curves and the layer in hand could have a Retime:
-  /// the empty plot offers it rather than saying what to do.
-  final VoidCallback? onEnableRetime;
-
-  final String? emptyHint;
-
   const GraphEditorFrb({
     super.key,
     required this.comp,
@@ -249,8 +243,6 @@ class GraphEditorFrb extends StatefulWidget {
     this.onCopyKeys,
     this.onPasteKeys,
     this.onOpenEase,
-    this.onEnableRetime,
-    this.emptyHint,
   });
 
   @override
@@ -1063,7 +1055,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
   /// Whether the Timeline's scroll view has measured itself yet. The graph can
   /// come up in the same frame as the view it sits in, as it does when the
-  /// Retiming workspace opens, and then there is nothing to read until layout.
+  /// Speed graph command opens it, and then there is nothing to read until
+  /// layout.
   bool get _scrollLaidOut {
     final c = widget.hScroll;
     return c != null &&
@@ -3355,32 +3348,19 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// Laid out at the viewport's size, from its left edge ([_PinToViewport]).
   List<Widget> _pinned(LumitTheme t, double height) {
     if (widget.channels.isEmpty) {
-      final enable = widget.onEnableRetime;
       return [
         Positioned(
           left: 0,
           right: 0,
           top: 0,
           bottom: 0,
-          child: enable == null
-              ? IgnorePointer(
-                  child: Center(
-                    child: Text(widget.emptyHint ?? l10n.graphEditorEmpty,
-                        key: const ValueKey('graph-empty'),
-                        style: t.small.copyWith(color: t.textMuted)),
-                  ),
-                )
-              : Center(
-                  child: LumitTooltip(
-                    message: l10n.menuEnableRetime,
-                    action: 'layer.retime.enable',
-                    child: HouseButton(
-                      key: const ValueKey('graph-enable-retime'),
-                      onPressed: enable,
-                      child: Text(l10n.menuEnableRetime),
-                    ),
-                  ),
-                ),
+          child: IgnorePointer(
+            child: Center(
+              child: Text(l10n.graphEditorEmpty,
+                  key: const ValueKey('graph-empty'),
+                  style: t.small.copyWith(color: t.textMuted)),
+            ),
+          ),
         ),
       ];
     }

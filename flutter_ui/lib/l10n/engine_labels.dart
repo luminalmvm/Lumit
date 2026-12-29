@@ -3646,6 +3646,7 @@ Map<String, String> get _built => {
       "Give the layer a Retime": l10n.keyGiveTheLayerARetime,
       "Hold the frame at the playhead": l10n.keyHoldTheFrameAtThePlayhead,
       "Ramp the speed from the playhead": l10n.keyRampTheSpeedFromThePlayhead,
+      "Show the speed graph": l10n.keyShowTheSpeedGraph,
       "Apply the last effect again": l10n.keyApplyTheLastEffectAgain,
       "Remove every effect from the selected layers":
           l10n.keyRemoveEveryEffectFromTheSelectedLayers,
@@ -4514,6 +4515,8 @@ String addonTask(String task) {
       return l10n.transcriptStageSpeakers;
     case 'voice':
       return l10n.addonTaskVoice;
+    case 'files':
+      return l10n.addonTaskFiles;
     default:
       return task;
   }

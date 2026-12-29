@@ -28,7 +28,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/panels/shape_entries.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show shapeItemWith;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show retimePath, shapeItemWith;
 import 'package:lumit_flutter/widgets/time_readout.dart';
 
 import 'frb_test_support.dart';
@@ -188,6 +189,22 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('tl-view-lanes')));
       await tester.pumpAndSettle();
       expect(find.byType(GraphEditorFrb), findsNothing);
+    });
+
+    testWidgets('Speed graph opens the graph on the speed curve',
+        (tester) async {
+      final p = withComp();
+      final inner = p.state.project!.newComposition(name: 'Inner');
+      final layer = p.comp.addPrecompLayer(comp: inner)
+        ..toggleRetimeProperty();
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      p.uiState.requestRevealInGraph(retimePath('${layer.internallayerId}'),
+          speed: true);
+      await tester.pumpAndSettle();
+      final graph = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb));
+      expect(graph.lens, GraphLens.speed);
+      expect(graph.channels.single.retime, isTrue);
     });
 
     /// **Cutting a retimed layer gives each half an end of its own.**
@@ -1336,6 +1353,20 @@ void main() {
       await tester.tap(find.text('Remove expression'));
       await tester.pumpAndSettle();
       expect(keys(), held, reason: 'an expression just begun takes nothing');
+
+      p.uiState.playheadFrame.value = 10;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tl-retime-speed')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.descendant(
+              of: find.byKey(const ValueKey('tl-retime-speed')),
+              matching: find.byType(EditableText)),
+          '50');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('50%'), findsOneWidget);
+      expect(keys(), hasLength(3), reason: 'a point at the playhead');
     });
 
     testWidgets('editing an animated value edits the key under the playhead',

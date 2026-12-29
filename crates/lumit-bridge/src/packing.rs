@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -204,12 +204,16 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
         };
         let first = file(f.id, &f.media)?;
         // A 3D model travels with its .bin, pictures and .mtl.
-        let files = if lumit_scene::is_model(&first) {
-            let rest = lumit_scene::dependants(&first);
-            std::iter::once(first).chain(rest).collect()
+        let mut files: Vec<PathBuf> = if lumit_scene::is_model(&first) {
+            let mut rest = lumit_scene::dependants(&first);
+            if let Some(dir) = first.parent().filter(|dir| read_out(doc, dir)) {
+                rest.retain(|file| lumit_scene::below(dir, file));
+            }
+            std::iter::once(first.clone()).chain(rest).collect()
         } else {
-            run_files(first, f.sequence.is_some())
+            run_files(first.clone(), f.sequence.is_some())
         };
+        files.retain(|file| *file == first || lumit_scene::leads_to_its_kind(file));
         Some(PackSource { item: f.id, files })
     });
     let proxies = doc.proxies.iter().filter_map(|(item, proxy)| {
@@ -228,13 +232,7 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
         let dir = path.parent()?.to_path_buf();
         let tables = lumit_render::colour::config_files(&path)
             .into_iter()
-            .filter(|table| {
-                table.strip_prefix(&dir).is_ok_and(|below| {
-                    below
-                        .components()
-                        .all(|part| matches!(part, Component::Normal(_)))
-                })
-            });
+            .filter(|table| lumit_scene::below(&dir, table));
         Some(PackSource {
             item: id,
             files: std::iter::once(path).chain(tables).collect(),
@@ -289,6 +287,11 @@ pub(crate) fn read_out_dir(doc_id: Uuid) -> PathBuf {
             .join("lumit-packed")
             .join(doc_id.to_string())
     })
+}
+
+fn read_out(doc: &Document, dir: &Path) -> bool {
+    let templates = lumit_project::templates_dir();
+    dir.starts_with(read_out_dir(doc.id)) || templates.is_some_and(|all| dir.starts_with(all))
 }
 
 pub(crate) fn read_here<'a>(

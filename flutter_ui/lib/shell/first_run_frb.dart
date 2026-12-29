@@ -1,10 +1,9 @@
 // The first-run screen: a few questions, asked once.
 //
 // On the very first launch, a machine with no settings file, Lumit asks which
-// workspace to start in. That is the one real question, so nothing is picked
-// for it and Continue waits for an answer. Under it sit Lumit's own defaults,
-// each marked as the one to keep unless you know you want another: the
-// shortcuts, the style, the colour scheme and the language.
+// workspace to start in, with Compositing picked. Under it sit Lumit's own
+// defaults, each marked as the one to keep unless you know you want another:
+// the shortcuts, the style, the colour scheme and the language.
 //
 // Every setting it writes is an ordinary row in Settings afterwards, so
 // nothing here is a decision anybody is stuck with. The look is applied as it
@@ -112,8 +111,7 @@ class _FirstRun extends StatefulWidget {
 }
 
 class _FirstRunState extends State<_FirstRun> {
-  /// Nothing to begin with: this is the one question to answer yourself.
-  WorkspacePreset? _workspace;
+  WorkspacePreset _workspace = WorkspacePreset.edit;
 
   BridgeKeymapPreset _keys = BridgeKeymapPreset.lumit;
 
@@ -334,8 +332,7 @@ class _FirstRunState extends State<_FirstRun> {
                     HouseButton(
                       key: const ValueKey('first-run-continue'),
                       primary: true,
-                      onPressed:
-                          _workspace == null ? null : () => _answer(_workspace),
+                      onPressed: () => _answer(_workspace),
                       child: Text(l10n.firstRunContinue),
                     ),
                   ],
@@ -385,7 +382,7 @@ class _WorkspaceChoice extends StatelessWidget {
           WorkspacePreset.export => l10n.exportAction,
           WorkspacePreset.cut => l10n.firstRunWorkspaceCut,
           WorkspacePreset.nodes => l10n.firstRunWorkspaceNodes,
-          _ => l10n.firstRunWorkspaceEdit,
+          _ => l10n.firstRunWorkspaceCompositing,
         },
         maxWidth: 320,
         child: Column(

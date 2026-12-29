@@ -272,6 +272,7 @@ impl ActionId {
             "layer.retime.enable" => "Give the layer a Retime",
             "layer.retime.hold" => "Hold the frame at the playhead",
             "layer.retime.ramp" => "Ramp the speed from the playhead",
+            "layer.retime.speed" => "Show the speed graph",
             "layer.new.solid" => "New Solid layer",
             "layer.new.text" => "New Text layer",
             "layer.new.camera" => "New Camera layer",

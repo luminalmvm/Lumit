@@ -906,7 +906,7 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceAddTextLayerAt(
               that: this, document: document, x: x, y: y);
 
-  /// Whether this composition names an addon this machine has not got, which
+  /// The addon this export needs and this machine has not got, by its id, which
   /// is the one refusal the export pre-flight makes that a person can act on.
   ///
   /// The dialogue asks after a refusal, to tell that one from the encoder's:
@@ -914,10 +914,9 @@ class CompositionReference {
   /// Asked of the document, not of the machine, because the machine's answer
   /// is a different question: a machine with no addons at all is the usual
   /// one, and it refuses nothing until a layer asks for a model (§6.3).
-  bool addonNeeded() =>
+  String? addonNeeded({required BridgeExportSpec spec}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceAddonNeeded(
-        that: this,
-      );
+          that: this, spec: spec);
 
   /// The **shape every animated mask is actually showing** at `frame`, so the
   /// Viewer can draw a keyed mask's wireframe where the picture has it rather

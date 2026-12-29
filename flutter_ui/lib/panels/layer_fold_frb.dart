@@ -3412,6 +3412,7 @@ List<LayerFoldRow> clipFoldRows({
   required BridgeClip clip,
   required Set<String> open,
   BridgeLayerEntry? programmeLayer,
+  Map<String, DrivenParam> driven = const {},
 }) {
   final cid = clipFoldPrefix(clip.id);
   final nativeArtwork = clipHasAuthoredLayer(clip);
@@ -3466,7 +3467,8 @@ List<LayerFoldRow> clipFoldRows({
           open: open,
           row: (param, depth) => FoldEffectParamRow(
               fx, param, values[param.id],
-              depth: depth, clip: clip.id, onCompClock: placement != null)));
+              depth: depth, clip: clip.id, onCompClock: placement != null,
+              driven: driven['${fx.id}/${param.id}'])));
     }
   }
 
@@ -3520,9 +3522,10 @@ List<LayerFoldRow> revealedClipRows(
     BridgeLayerEntry entry, BridgeClip clip, RevealFilter filter,
     {required Map<String, bool> folds, required double width, required double height,
     Set<String> picked = const {},
+    Map<String, DrivenParam> driven = const {},
     bool keepHeader = false}) {
   final rows = clipFoldRows(
-      clip: clip, open: everyFoldPath, programmeLayer: entry);
+      clip: clip, open: everyFoldPath, programmeLayer: entry, driven: driven);
   final revealed = revealFoldRows(
       rows,
       filter,
