@@ -569,7 +569,12 @@ impl Attr<'_> {
         samples.map(|s| self.clock.at(s.0))
     }
 
-    pub fn at(&self, r: &mut Reader, time: f64) -> Result<Option<Value>, SceneError> {
+    pub fn at(
+        &self,
+        r: &mut Reader,
+        time: f64,
+        turning: bool,
+    ) -> Result<Option<Value>, SceneError> {
         let samples = &self.prop.samples;
         let read = |r: &mut Reader, held: &Held| {
             let value = self.layer.value(r, held)?;
@@ -593,7 +598,7 @@ impl Attr<'_> {
             return Ok(first);
         }
         Ok(match read(r, &next.1)? {
-            Some(next) => Some(value.blend(&next, share)),
+            Some(next) => Some(value.blend(&next, share, turning)),
             None => first,
         })
     }

@@ -217,7 +217,11 @@ impl Build<'_, '_> {
 
     fn value(&mut self, prim: &Prim, name: &str, time: f64) -> Result<Option<Value>, SceneError> {
         match prim.attr(name) {
-            Some(attr) => attr.at(self.r, time),
+            Some(attr) => {
+                let turning = name.starts_with("xformOp:orient")
+                    || matches!(name, "rotations" | "orientations");
+                attr.at(self.r, time, turning)
+            }
             None => Ok(None),
         }
     }

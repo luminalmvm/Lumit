@@ -190,6 +190,25 @@ fn a_usd_skeleton_and_its_blend_shapes_move_the_mesh() {
     close(at(&scene, 0.5, body, 1), [3.0, 0.0, 0.0]);
 }
 
+#[test]
+fn a_usd_part_turns_evenly_and_the_short_way_between_far_keys() {
+    let hand = r##"#usda 1.0
+( metersPerUnit = 1 timeCodesPerSecond = 1 )
+def Mesh "Hand"
+{
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    quatf xformOp:orient.timeSamples = { 0: (1, 0, 0, 0), 3: (-0.5, 0, 0, -0.8660254) }
+    uniform token[] xformOpOrder = ["xformOp:orient"]
+}
+"##;
+    let scene = read("hand.usda", hand.as_bytes());
+    let turn = 40f32.to_radians();
+    let hand = named(&scene, "Hand");
+    close(at(&scene, 1.0, hand, 1), [turn.cos(), turn.sin(), 0.0]);
+}
+
 const FLAG: &str = r##"#usda 1.0
 ( metersPerUnit = 1 upAxis = "Y" startTimeCode = 0 timeCodesPerSecond = 1 )
 def Mesh "Flag"

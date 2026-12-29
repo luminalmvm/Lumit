@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use glam::{DQuat, DVec4};
+
 use super::binary::Packed;
 use crate::files::Reader;
 use crate::SceneError;
@@ -49,9 +51,10 @@ impl Value {
         }
     }
 
-    pub fn blend(&self, after: &Self, share: f64) -> Self {
+    pub fn blend(&self, after: &Self, share: f64, turning: bool) -> Self {
         let mix = |a: f64, b: f64| a + (b - a) * share;
         match (self, after) {
+            _ if turning => Self::Numbers(Rc::new(arc(&self.numbers(), &after.numbers(), share))),
             (Self::Numbers(a), Self::Numbers(b)) if a.len() == b.len() => {
                 let mixed = a.iter().zip(b.iter()).map(|(&a, &b)| mix(a, b));
                 Self::Numbers(Rc::new(mixed.collect()))
@@ -64,6 +67,18 @@ impl Value {
             _ => self.clone(),
         }
     }
+}
+
+fn arc(from: &[f64], to: &[f64], share: f64) -> Vec<f64> {
+    if from.len() != to.len() {
+        return from.to_vec();
+    }
+    let pairs = from.as_chunks::<4>().0.iter().zip(to.as_chunks::<4>().0);
+    let turned = pairs.flat_map(|(&a, &b)| {
+        let [a, b] = [a, b].map(|q| DQuat::from_vec4(DVec4::from(q).normalize_or(DVec4::X)));
+        a.slerp(b, share).to_array()
+    });
+    turned.collect()
 }
 
 #[derive(Clone, Debug)]
