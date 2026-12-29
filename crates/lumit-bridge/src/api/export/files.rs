@@ -1,0 +1,86 @@
+use super::{BridgeCaptionsOut, BridgeExportAlso, BridgeExportSpec};
+use crate::api::{composition::CompositionReference, BridgeError};
+use crate::export::list;
+use flutter_rust_bridge::frb;
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BridgeExportFile {
+    pub name: String,
+    pub spec: BridgeExportSpec,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BridgeExportList {
+    pub files: Vec<BridgeExportFile>,
+    pub folder: String,
+    pub span: String,
+    pub over: bool,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeExportName {
+    pub folder: String,
+    pub name: String,
+    pub words: Vec<(String, String)>,
+    pub after: String,
+    pub codec: String,
+    pub captions: BridgeCaptionsOut,
+    pub also: Vec<BridgeExportAlso>,
+    pub over: bool,
+}
+
+#[frb(sync)]
+pub fn export_name_filled(name: String, words: Vec<(String, String)>) -> String {
+    crate::export::names::filled(&name, &words)
+}
+
+pub fn export_names(files: Vec<BridgeExportName>) -> Vec<String> {
+    list::names(&files)
+}
+
+#[frb(sync)]
+pub fn export_spec_shared(from: BridgeExportSpec, onto: BridgeExportSpec) -> BridgeExportSpec {
+    list::shared(&from, onto)
+}
+
+#[frb(sync)]
+pub fn export_spec_job(
+    spec: BridgeExportSpec,
+    also: Vec<BridgeExportAlso>,
+    last: bool,
+) -> BridgeExportSpec {
+    BridgeExportSpec {
+        also,
+        make_a_noise: spec.make_a_noise && last,
+        open_folder: spec.open_folder && last,
+        ..spec
+    }
+}
+
+impl CompositionReference {
+    #[frb(sync)]
+    pub fn export_from_one_render(
+        &self,
+        lead: BridgeExportSpec,
+        others: Vec<BridgeExportSpec>,
+    ) -> Result<Vec<bool>, BridgeError> {
+        let settings = self.get_settings()?;
+        let size = (settings.width, settings.height);
+        Ok(others
+            .iter()
+            .map(|other| list::from_one_render(&lead, other, size))
+            .collect())
+    }
+
+    #[frb(sync)]
+    pub fn export_last(&self) -> Option<BridgeExportList> {
+        list::last(self.id)
+    }
+
+    pub fn keep_export_list(&self, list: BridgeExportList) {
+        list::keep(self.id, list);
+    }
+}

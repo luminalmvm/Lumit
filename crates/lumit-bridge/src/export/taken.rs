@@ -108,7 +108,7 @@ pub(super) fn beside(path: &Path, before: &str) -> Option<PathBuf> {
     found.into_iter().next()
 }
 
-fn same_file(a: &str, b: &str) -> bool {
+pub(super) fn same_file(a: &str, b: &str) -> bool {
     let plain = |path: &str| {
         let path = path.to_lowercase();
         if cfg!(windows) {
@@ -128,8 +128,13 @@ pub(crate) fn free_path(
     captions: BridgeCaptionsOut,
     also: &[BridgeExportAlso],
 ) -> String {
-    let path = with_format_extension(out_path, codec);
-    numbered(&path, |p| path_taken(p, codec, captions, also)).unwrap_or(path)
+    free_beside(with_format_extension(out_path, codec), |p| {
+        path_taken(p, codec, captions, also)
+    })
+}
+
+pub(super) fn free_beside(path: String, taken: impl Fn(&str) -> bool) -> String {
+    numbered(&path, taken).unwrap_or(path)
 }
 
 pub(crate) fn numbered(path: &str, taken: impl Fn(&str) -> bool) -> Option<String> {

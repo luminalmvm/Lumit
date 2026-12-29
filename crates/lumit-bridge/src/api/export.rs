@@ -14,6 +14,7 @@
 //! over, and `export_queue_cancel`/`export_queue_remove` take one out.
 
 pub mod check;
+pub mod files;
 pub mod finished;
 pub mod forecast;
 pub mod preview;

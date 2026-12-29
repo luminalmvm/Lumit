@@ -40,7 +40,8 @@ mod also;
 pub(crate) mod caps;
 pub(crate) mod check;
 mod keys;
-mod names;
+pub(crate) mod list;
+pub(crate) mod names;
 #[cfg(target_os = "windows")]
 mod reveal;
 pub(crate) mod taken;
