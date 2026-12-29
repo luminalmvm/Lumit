@@ -1802,14 +1802,14 @@ class _DividerState extends State<_Divider> {
 
   ValueChanged<Offset>? _drag;
 
-  void _hold(Offset origin) {
+  void _hold(DragDownDetails down) {
     _held = true;
-    _setCorner(_meeting(origin));
+    _setCorner(_meeting(down.globalPosition));
     final seams = [
       for (final seam in [this, ..._corner]) (seam, seam.widget),
     ];
     _drag = (position) {
-      final delta = position - origin;
+      final delta = position - down.localPosition;
       for (final (seam, start) in seams) {
         if (seam.mounted) start.onDrag(start.horizontal ? delta.dx : delta.dy);
       }
@@ -1888,7 +1888,7 @@ class _DividerState extends State<_Divider> {
             ),
           ),
         ),
-        onPanDown: (d) => _hold(d.globalPosition),
+        onPanDown: _hold,
         onPanStart: (_) {
           setState(() => _dragging = true);
           for (final seam in _corner) {
@@ -1907,7 +1907,7 @@ class _DividerState extends State<_Divider> {
           }
         },
         onPanCancel: _letGo,
-        onPanUpdate: (d) => _drag?.call(d.globalPosition),
+        onPanUpdate: (d) => _drag?.call(d.localPosition),
         child: Container(
           width: widget.horizontal ? hit : null,
           height: widget.horizontal ? null : hit,

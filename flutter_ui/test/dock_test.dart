@@ -209,13 +209,16 @@ void main() {
           showTooltips: false,
           child: Overlay(initialEntries: [
             OverlayEntry(
-              builder: (context) => DockWidget(
-                root: root,
-                buildPanel: (context, pane) => SizedBox.expand(
-                    key: ValueKey<String>('pane-${pane.panel.name}')),
-                onLayoutChanged: () {},
-                activePanel: ValueNotifier<PaneId?>(null),
-                maximised: ValueNotifier<PaneId?>(null),
+              builder: (context) => Transform.scale(
+                scale: 1.25,
+                child: DockWidget(
+                  root: root,
+                  buildPanel: (context, pane) => SizedBox.expand(
+                      key: ValueKey<String>('pane-${pane.panel.name}')),
+                  onLayoutChanged: () {},
+                  activePanel: ValueNotifier<PaneId?>(null),
+                  maximised: ValueNotifier<PaneId?>(null),
+                ),
               ),
             ),
           ]),
@@ -234,8 +237,11 @@ void main() {
       }
 
       expect(tester.getRect(pane).width,
-          greaterThanOrEqualTo(panelMinWidth(Panel.project)),
+          greaterThanOrEqualTo(panelMinWidth(Panel.project) * 1.25 - .001),
           reason: 'the seam will not shrink a panel past its own minimum');
+      await gesture.moveTo(seam - const Offset(80, 0));
+      await tester.pump();
+      expect(tester.getRect(pane).width, closeTo(width - 80, 1));
       await gesture.moveTo(seam);
       await gesture.up();
       await tester.pump();
