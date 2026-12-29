@@ -874,7 +874,7 @@ void main() {
   }, skip: !engineAvailable);
 
   group('Export dialog (frb)', () {
-    Future<void> open(
+    Future<CompositionReference> open(
       WidgetTester tester, {
       Future<String?> Function()? picker,
       void Function(LumitState state, CompositionReference comp)? before,
@@ -882,6 +882,15 @@ void main() {
       tester.view.physicalSize = const Size(1200, 1000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
+      exportDefaultsSet(
+        defaults: const BridgeExportDefaults(
+          preset: 'YouTube',
+          changed: false,
+          filenameTemplate: '',
+          destination: exportDestinationAsk,
+          folder: '',
+        ),
+      );
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       comp.addAdjustmentLayer();
@@ -903,6 +912,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('open-export')));
       await tester.pumpAndSettle();
+      return comp;
     }
 
     /// The dialog's fields default to the composition's own facts: the
@@ -1068,7 +1078,7 @@ void main() {
 
       await press(find.byKey(const ValueKey('export-preset-save-as')));
       await tester.enterText(
-          find.byKey(const ValueKey('export-preset-name')), 'Master');
+          find.byKey(const ValueKey('export-preset-name')), 'YouTube');
       await press(find.byKey(const ValueKey('export-preset-save')));
       expect(find.textContaining('built-in preset'), findsOneWidget,
           reason: 'the engine says why the name is refused');
@@ -1139,7 +1149,7 @@ void main() {
 
     testWidgets('a preset with no size or rate of its own takes the comp\'s',
         (tester) async {
-      await open(tester);
+      final comp = await open(tester);
       Future<void> tap(Finder at) async {
         await tester.ensureVisible(at);
         await tester.pumpAndSettle();
@@ -1153,10 +1163,10 @@ void main() {
             find.byKey(const ValueKey('export-preset-name')), name);
         await tap(find.byKey(const ValueKey('export-preset-save')));
         addTearDown(() => exportPresetDelete(name: name));
-        return exportPresetGet(name: name)!;
+        return exportPresetGet(name: name, comp: comp)!;
       }
 
-      for (final preset in ['YouTube 1440p60', 'Master']) {
+      for (final preset in ['Vertical', 'YouTube']) {
         await tap(find.byKey(const ValueKey('export-preset')));
         await tap(find.text(preset).last);
       }
@@ -1187,7 +1197,7 @@ void main() {
     /// dialog put into the spec.
     testWidgets('the rows that were drawn dead now reach the spec',
         (tester) async {
-      await open(tester);
+      final comp = await open(tester);
 
       /// Pick an option out of a list by the words on it. The menu is drawn
       /// over the page, so the last match is the one in the menu rather than
@@ -1228,7 +1238,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-preset-save')));
       await tester.pumpAndSettle();
 
-      final stored = exportPresetGet(name: 'Live rows')!;
+      final stored = exportPresetGet(name: 'Live rows', comp: comp)!;
       expect(stored.useProxies, isTrue);
       expect(stored.renderGuides, isTrue);
       expect(stored.motionBlur, 2, reason: 'off for all layers is the third');

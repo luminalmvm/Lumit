@@ -19373,10 +19373,6 @@
   "@exportStillAtPlayhead": {
     "description": "Export settings, Add a file menu: one image of the frame the playhead is on."
   },
-  "exportSoundOnly": "Sound only",
-  "@exportSoundOnly": {
-    "description": "Export settings, Add a file menu: a sound file with no picture."
-  },
   "exportStemsFile": "Stems, a file for each bus",
   "@exportStemsFile": {
     "description": "Export settings, Add a file menu: a sound file for each mixer bus."
@@ -19392,15 +19388,6 @@
   "exportSpanFrames": "Frames",
   "@exportSpanFrames": {
     "description": "Export dialog: row label for the two frame numbers of a span of one’s own."
-  },
-  "exportRateComposition": "Composition · {rate}",
-  "@exportRateComposition": {
-    "description": "Export dialog: frame rate: the composition’s own rate.",
-    "placeholders": {
-      "rate": {
-        "type": "String"
-      }
-    }
   },
   "exportTimeReading": "Start {start} · End {end} · Duration {duration}",
   "@exportTimeReading": {
@@ -20092,6 +20079,30 @@
   "formatWavPicker": "WAV audio",
   "@formatWavPicker": {
     "description": "Export dialog: the file type shown in the system save dialog when writing sound to a .wav."
+  },
+  "exportPresetsOwn": "Yours",
+  "@exportPresetsOwn": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets the person saved themselves."
+  },
+  "exportPresetsOlder": "Older",
+  "@exportPresetsOlder": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over a built-in preset from an earlier Lumit that is still in use."
+  },
+  "exportPresetsEdit": "Edit",
+  "@exportPresetsEdit": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets for files that will be edited further, such as ProRes 422 HQ. A kind of work, not a command."
+  },
+  "exportPresetsPost": "Post",
+  "@exportPresetsPost": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets for posting online, such as YouTube. A kind of work, as in posting a video, not a command."
+  },
+  "exportPresetsLive": "Live",
+  "@exportPresetsLive": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets for live streams and shows, such as Stream overlay. As in a live broadcast."
+  },
+  "exportPresetNoSound": "No sound",
+  "@exportPresetNoSound": {
+    "description": "Export window, the preset list: beside the greyed Sound only preset and as its tooltip, when the composition makes no sound."
   },
   "exportPresetMore": "More",
   "@exportPresetMore": {
@@ -21933,7 +21944,7 @@
   },
   "exportPresetSetDefault": "Set as default",
   "@exportPresetSetDefault": {
-    "description": "Button in the Export dialog's preset strip, beside Edit and Save as. Remembers the preset and format currently chosen as the ones the Export dialog opens on in future sessions."
+    "description": "Button in the Export dialog's preset strip, beside Edit and Save as. Remembers the settings currently chosen as the ones the Export dialog opens on from now on."
   },
   "settingsPageExport": "Export",
   "@settingsPageExport": {
@@ -21947,9 +21958,9 @@
   "@settingsExportPreset": {
     "description": "Row label on Settings > Export. Chooses which saved export preset the Export dialog starts from."
   },
-  "settingsExportPresetNone": "None",
-  "@settingsExportPresetNone": {
-    "description": "Option in the default-preset dropdown on Settings > Export, meaning no preset has been chosen and the Export dialog opens on the first built-in one."
+  "settingsExportPresetLast": "Last used",
+  "@settingsExportPresetLast": {
+    "description": "First option in the default-preset dropdown on Settings > Export, meaning no preset has been chosen and Export opens on whatever settings were last exported with."
   },
   "settingsExportFilename": "Filename template",
   "@settingsExportFilename": {
@@ -34236,7 +34247,7 @@
   },
   "templateRowsStill": "Still (PNG)",
   "@templateRowsStill": {
-    "description": "Export rows dialogue: the last choice in the Preset list, one PNG picture for each row at the template's poster frame."
+    "description": "Export rows dialogue: the first choice in the Preset list, one PNG picture for each row at the template's poster frame."
   },
   "templateRowsFaults": "Faults",
   "@templateRowsFaults": {

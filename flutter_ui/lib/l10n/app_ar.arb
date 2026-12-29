@@ -481,7 +481,6 @@
   "exportQueueWaiting": "في الانتظار",
   "exportQuit": "خروج",
   "exportQuitAsk": "هل تريد إيقاف التصدير والخروج؟",
-  "exportRateComposition": "التكوين · {rate}",
   "exportRemoteDone": "تم تصدير {file} على كمبيوتر آخر",
   "exportRemoteFetching": "جارٍ جلب الملف، {percent}%",
   "exportRemoteLacking": "لدى {name} لقطات مفقودة أيضًا",

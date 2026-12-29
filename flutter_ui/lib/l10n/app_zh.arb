@@ -585,7 +585,6 @@
   "exportQueueWaiting": "等待中",
   "exportQuit": "退出",
   "exportQuitAsk": "停止导出并退出？",
-  "exportRateComposition": "合成 · {rate}",
   "exportRemoteDone": "已在另一台电脑上导出 {file}",
   "exportRemoteFetching": "正在获取文件，{percent}%",
   "exportRemoteLacking": "{name} 也缺少素材",

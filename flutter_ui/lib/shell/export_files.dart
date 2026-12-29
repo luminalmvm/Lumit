@@ -25,6 +25,7 @@ import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
 import 'export_dialog_frb.dart'
     show exportEnding, exportEndings, exportFormatName, exportRate;
+import 'export_presets.dart';
 import 'export_queue_frb.dart' show ExportKeyRow, fileSize;
 import 'export_queue_rows.dart';
 
@@ -845,7 +846,7 @@ class _ExportFilesState extends State<ExportFiles> {
             close();
             final next = file();
             if (next.name.isEmpty && next.preset != null) {
-              final made = exportPresetGet(name: next.preset!);
+              final made = exportPresetGet(name: next.preset!, comp: front.comp);
               if (made != null) {
                 next.name = _list.nameFor(exportEnding(made.codec));
               }
@@ -856,17 +857,27 @@ class _ExportFilesState extends State<ExportFiles> {
         );
     final comp = front.comp;
     final buses = ExportGroup.busesOf(comp);
+    final presets = exportPresetList(comp: comp);
     return [
-      for (final preset in exportPresetList())
-        row('preset-${preset.name}', preset.name,
-            () => ExportFile(preset: preset.name)),
+      for (final (i, preset) in presets.indexed) ...[
+        if (i == 0 || presets[i - 1].group != preset.group)
+          MenuHeading(presets.heading(preset.name)!, top: i == 0 ? 6 : 10),
+        if (presets.reason(preset.name) case final why?)
+          LumitTooltip(
+            message: why,
+            child: row('preset-${preset.name}', preset.name,
+                () => ExportFile(preset: preset.name), on: false),
+          )
+        else
+          row('preset-${preset.name}', preset.name,
+              () => ExportFile(preset: preset.name)),
+      ],
       const MenuDivider(),
       row(
           'still',
           l10n.exportStillAtPlayhead,
           () => ExportFile(
               codec: 'png_still', at: widget.ui.playheadFrame.value)),
-      row('wav', l10n.exportSoundOnly, () => ExportFile(codec: 'wav')),
       row('stems', l10n.exportStemsFile, () => ExportFile(codec: 'wav_stems'),
           on: buses.isNotEmpty),
       row('captions', l10n.exportCaptions, () => ExportFile(codec: 'srt'),

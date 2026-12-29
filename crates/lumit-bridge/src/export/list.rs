@@ -149,6 +149,29 @@ pub(crate) fn shared(from: &BridgeExportSpec, onto: BridgeExportSpec) -> BridgeE
         ..onto
     }
 }
+
+pub(crate) fn fitted(
+    spec: BridgeExportSpec,
+    was: &BridgeExportSpec,
+    now: &BridgeExportSpec,
+) -> BridgeExportSpec {
+    let size = |of: &BridgeExportSpec| (of.width, of.height);
+    let (width, height) = match size(&spec) == size(was) {
+        true => size(now),
+        false => size(&spec),
+    };
+    BridgeExportSpec {
+        width,
+        height,
+        fps: if spec.fps == was.fps {
+            now.fps
+        } else {
+            spec.fps
+        },
+        ..spec
+    }
+}
+
 #[cfg(feature = "media")]
 pub(crate) fn from_one_render(
     lead: &BridgeExportSpec,
@@ -368,6 +391,22 @@ mod tests {
     }
 
     #[test]
+    fn a_file_keeps_what_was_changed_when_its_preset_is_fitted_again() {
+        let sized = |width, height, fps| BridgeExportSpec {
+            width,
+            height,
+            fps,
+            ..BridgeExportSpec::default()
+        };
+        let read = |spec: BridgeExportSpec| (spec.width, spec.height, spec.fps);
+        let (was, now) = (sized(3840, 2160, 60.0), sized(2160, 3840, 0.0));
+        let fit = |spec| read(fitted(spec, &was, &now));
+        assert_eq!(fit(was.clone()), (2160, 3840, 0.0));
+        assert_eq!(fit(sized(1280, 720, 60.0)), (1280, 720, 0.0));
+        assert_eq!(fit(sized(3840, 2160, 24.0)), (2160, 3840, 24.0));
+    }
+
+    #[test]
     #[cfg(feature = "media")]
     fn files_written_beside_another_become_rows_of_their_own() {
         let also = |codec: &str, suffix: &str| BridgeExportAlso {
@@ -488,7 +527,7 @@ mod tests {
         let back = crate::export::from_export_spec(&read).unwrap();
         let own = back.also[0].spec.as_ref().unwrap();
         assert_eq!((own.width, own.height), (small.width, small.height));
-        assert_eq!((own.fill, own.bitrate_mbps), (true, 8));
+        assert_eq!((own.fill, own.bitrate_mbps), (true, 8.0));
     }
 
     #[test]
