@@ -1,4 +1,4 @@
-
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import 'controls/base.dart';
@@ -22,7 +22,6 @@ class EdgeFade extends StatefulWidget {
 }
 
 class _EdgeFadeState extends State<EdgeFade> {
-  final _strip = GlobalKey();
   bool _before = false;
   bool _after = false;
 
@@ -51,23 +50,66 @@ class _EdgeFadeState extends State<EdgeFade> {
     final clear = ink.withValues(alpha: 0);
     final sideways = widget.axis == Axis.horizontal;
     final strip = NotificationListener<Notification>(
-        key: _strip, onNotification: _read, child: widget.child);
+        onNotification: _read, child: widget.child);
     // Masked only while an end fades, so glass inside still frosts what is
     // behind it. The key keeps the scroll view and its place across the swap.
-    if (!_before && !_after) return strip;
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (bounds) {
-        final length = sideways ? bounds.width : bounds.height;
-        final edge = (widget.reach / length).clamp(0.0, 0.5);
-        return LinearGradient(
-          begin: sideways ? Alignment.centerLeft : Alignment.topCenter,
-          end: sideways ? Alignment.centerRight : Alignment.bottomCenter,
-          colors: [_before ? clear : ink, ink, ink, _after ? clear : ink],
-          stops: [0, edge, 1 - edge, 1],
-        ).createShader(bounds);
-      },
+    return _EdgeMask(
+      shader: !_before && !_after
+          ? null
+          : (bounds) {
+              final length = sideways ? bounds.width : bounds.height;
+              final edge = (widget.reach / length).clamp(0.0, 0.5);
+              return LinearGradient(
+                begin: sideways ? Alignment.centerLeft : Alignment.topCenter,
+                end: sideways ? Alignment.centerRight : Alignment.bottomCenter,
+                colors: [_before ? clear : ink, ink, ink, _after ? clear : ink],
+                stops: [0, edge, 1 - edge, 1],
+              ).createShader(bounds);
+            },
       child: strip,
     );
+  }
+}
+
+class _EdgeMask extends SingleChildRenderObjectWidget {
+  const _EdgeMask({required this.shader, required super.child});
+  final ShaderCallback? shader;
+
+  @override
+  _RenderEdgeMask createRenderObject(BuildContext context) =>
+      _RenderEdgeMask()..shader = shader;
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderEdgeMask renderObject) {
+    renderObject.shader = shader;
+  }
+}
+
+class _RenderEdgeMask extends RenderProxyBox {
+  ShaderCallback? _shader;
+  set shader(ShaderCallback? value) {
+    if (_shader == value) return;
+    if ((_shader == null) != (value == null)) markNeedsCompositingBitsUpdate();
+    _shader = value;
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => _shader != null;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final shader = _shader;
+    if (shader == null) {
+      layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    final mask = (layer ??= ShaderMaskLayer()) as ShaderMaskLayer;
+    mask
+      ..shader = shader(Offset.zero & size)
+      ..maskRect = offset & size
+      ..blendMode = BlendMode.dstIn;
+    context.pushLayer(mask, super.paint, offset);
   }
 }
