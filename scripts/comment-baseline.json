@@ -1799,7 +1799,7 @@
   "crates/lumit-share/src/online/session.rs": 89,
   "crates/lumit-share/src/online/tests.rs": 80,
   "crates/lumit-share/src/online/tests/concurrent.rs": 40,
-  "crates/lumit-share/src/online/tests/notes.rs": 32,
+  "crates/lumit-share/src/online/tests/notes.rs": 31,
   "crates/lumit-share/src/online/tests/versions.rs": 15,
   "crates/lumit-share/src/reach.rs": 57,
   "crates/lumit-share/src/remote.rs": 101,
