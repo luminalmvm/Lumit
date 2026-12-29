@@ -321,17 +321,56 @@ class BareDropdown<T> extends StatelessWidget {
       note == null ? row : LumitTooltip(message: note, child: row);
 }
 
-Widget _searchBox(
-        TextEditingController query, String hint, VoidCallback onSubmitted) =>
-    Padding(
-      padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
-      child: HouseTextField(
-        controller: query,
-        autofocus: true,
-        hint: hint,
-        onSubmitted: (_) => onSubmitted(),
-      ),
-    );
+class _SearchBox extends StatefulWidget {
+  final TextEditingController query;
+  final String hint;
+  final VoidCallback onSubmitted;
+
+  const _SearchBox(this.query, this.hint, this.onSubmitted);
+
+  @override
+  State<_SearchBox> createState() => _SearchBoxState();
+}
+
+class _SearchBoxState extends State<_SearchBox> {
+  final FocusNode _focus = FocusNode();
+  final FocusNode? _before = FocusManager.instance.primaryFocus;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void deactivate() {
+    final held = FocusManager.instance.primaryFocus;
+    if (held == _focus || held == _focus.enclosingScope) {
+      if (_before?.parent != null) _before!.requestFocus();
+    }
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
+        child: HouseTextField(
+          controller: widget.query,
+          focusNode: _focus,
+          hint: widget.hint,
+          onSubmitted: (_) => widget.onSubmitted(),
+          onCancelled: () {},
+        ),
+      );
+}
 
 class _Found<T> extends StatefulWidget {
   final List<T> options;
@@ -396,7 +435,7 @@ class _FoundState<T> extends State<_Found<T>> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _searchBox(_query, l10n.search, () {
+        _SearchBox(_query, l10n.search, () {
           final lit = FloatSurface.litRow(context)?.value;
           if (lit is (T,)) widget.onPick(lit.$1);
         }),
@@ -406,10 +445,11 @@ class _FoundState<T> extends State<_Found<T>> {
           widget.rows(_shown),
       ],
     );
-    final size = _size;
-    return size == null
-        ? IntrinsicWidth(child: list)
-        : SizedBox.fromSize(size: size, child: list);
+    return SizedBox(
+      width: _size?.width,
+      height: _size?.height,
+      child: IntrinsicWidth(child: list),
+    );
   }
 }
 
@@ -556,7 +596,7 @@ class _SearchPickerBodyState extends State<_SearchPickerBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _searchBox(_query, widget.hint, () {
+          _SearchBox(_query, widget.hint, () {
             final lit = FloatSurface.litRow(context)?.value;
             if (lit is int) widget.onPick(lit);
           }),
