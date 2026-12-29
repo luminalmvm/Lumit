@@ -668,15 +668,14 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-              SizedBox(
+              Container(
                 height: _boardName,
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(palette.palette.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.small.copyWith(color: t.textMuted)),
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(palette.palette.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.small.copyWith(color: t.textMuted)),
               ),
               Expanded(child: PaletteBoard(
                 key: ValueKey('palette-board-${palette.key}'),
