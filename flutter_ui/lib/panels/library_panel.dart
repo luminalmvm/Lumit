@@ -694,8 +694,12 @@ class _LibraryContentsState extends State<_LibraryContents> {
 
   final folderCounts = <String, int>{};
 
-  void _resize(double size) => layout.resize(
-      b, size, scroll, current.indexWhere((e) => e.id == cursor), (i) => current[i].id);
+  void _resize(double size) {
+    final view = b.view;
+    layout.resize(b, size, scroll, current.indexWhere((e) => e.id == cursor),
+        (i) => current[i].id);
+    if (b.view != view) _redraw();
+  }
 
   Widget _tree() => widget.owner._tree(this);
   Widget _tools(LumitTheme t, double width) => _browserHeader(context, b, width,
@@ -903,6 +907,25 @@ class _LibraryContentsState extends State<_LibraryContents> {
     context
         .select<LumitUiState, CompositionReference?>((ui) => ui.selectedComp);
     context.select<LumitState, ProjectReference?>((app) => app.project);
+    final listing = (b.folder, b.tree, b.sort, b.down, query, b.kind);
+    if (listing != _listing) {
+      _listing = listing;
+      _listingEpoch++;
+      current = _results();
+      _measure();
+      folderCounts.clear();
+      for (final e in lib.entries.values) {
+        folderCounts.update(e.parent, (n) => n + 1, ifAbsent: () => 1);
+      }
+      if (selected.isNotEmpty) {
+        selected.retainAll(current.map((e) => e.id).toSet());
+      }
+    }
+    _groupPayload =
+        selected.length > 1 ? _payload(_picked.toList()) : null;
+    Widget tile(BuildContext context, int index) =>
+        NoRowMarquee(child: _item(context, index));
+    late final places = _tree();
     return _browserPane(
         b,
         _enter,
@@ -918,22 +941,6 @@ class _LibraryContentsState extends State<_LibraryContents> {
           final width = box.maxWidth;
           final height = box.maxHeight;
           final room = height >= 146;
-          final listing = (b.folder, b.tree, b.sort, b.down, query, b.kind);
-          if (listing != _listing) {
-            _listing = listing;
-            _listingEpoch++;
-            current = _results();
-            _measure();
-            folderCounts.clear();
-            for (final e in lib.entries.values) {
-              folderCounts.update(e.parent, (n) => n + 1, ifAbsent: () => 1);
-            }
-            if (selected.isNotEmpty) {
-              selected.retainAll(current.map((e) => e.id).toSet());
-            }
-          }
-          _groupPayload =
-              selected.length > 1 ? _payload(_picked.toList()) : null;
           return ValueListenableBuilder<double>(
               valueListenable: b.zoom,
               builder: (context, _, __) {
@@ -983,11 +990,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
                               _redraw();
                             },
                             onSelect: _boxSelect,
-                            child: layout.content(
-                                scroll,
-                                current.length,
-                                (context, i) =>
-                                    NoRowMarquee(child: _item(context, i)))));
+                            child: layout.content(scroll, current.length, tile)));
                 return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -999,7 +1002,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
                               b,
                               width,
                               _redraw,
-                              _tree,
+                              () => places,
                               Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,

@@ -222,13 +222,13 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
       EdgeFade(
           axis: Axis.vertical,
           reach: 14,
-          child: GridView.builder(
+          child: GridView.custom(
             controller: scroll,
             padding: const EdgeInsets.only(bottom: 26),
             hitTestBehavior: HitTestBehavior.deferToChild,
             scrollCacheExtent: const ScrollCacheExtent.pixels(120),
             gridDelegate: this,
-            itemCount: length,
-            itemBuilder: item,
+            childrenDelegate: ViewportItems(item, length),
+            semanticChildCount: length,
           ));
 }
