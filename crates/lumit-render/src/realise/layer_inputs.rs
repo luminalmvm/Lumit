@@ -18,6 +18,12 @@ impl Drop for MatteTextures<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Behind<'a> {
+    pub(crate) depth: Option<&'a wgpu::Texture>,
+    pub(crate) ground: Option<[f64; 4]>,
+}
+
 fn reusable_matte(matte: &MatteDraw) -> Option<u128> {
     auxiliary_cache::key(
         &matte.fx,
@@ -121,7 +127,7 @@ impl Realiser<'_> {
         inputs: &[LayerInputDraw],
         (w, h): (u32, u32),
         of: (f32, f32),
-        below: Option<&wgpu::Texture>,
+        below: Option<Behind<'_>>,
     ) -> Vec<crate::fxops::LayerInput> {
         let takes = |def| lumit_core::fx::moments::takes_layer_pictures(def);
         let reads = ops.iter().filter(|op| takes(op.def));
@@ -145,7 +151,7 @@ impl Realiser<'_> {
         w: u32,
         h: u32,
         of: (f32, f32),
-        below: Option<&wgpu::Texture>,
+        below: Option<Behind<'_>>,
     ) -> Vec<crate::fxops::LayerInput> {
         self.render_each(inputs.iter(), w, h, of, below)
     }
@@ -156,12 +162,13 @@ impl Realiser<'_> {
         w: u32,
         h: u32,
         of: (f32, f32),
-        below: Option<&wgpu::Texture>,
+        below: Option<Behind<'_>>,
     ) -> Vec<crate::fxops::LayerInput> {
         let _trace = (inputs.len() != 0).then(|| self.ctx.trace_span("effect inputs"));
         let mut blank = None;
         let mut plain = std::collections::HashMap::<u128, (&DofInputDraw, LayerInput)>::new();
         let mut rendered: Vec<LayerInput> = Vec::with_capacity(inputs.len());
+        let ground = |d: &DofInputDraw| below.filter(|_| d.moment)?.ground;
         for slot in inputs {
             let input = match slot {
                 LayerInputDraw::Absent => LayerInput::Absent,
@@ -169,14 +176,19 @@ impl Realiser<'_> {
                     rendered.get(*index).cloned().unwrap_or(LayerInput::Absent)
                 }
                 LayerInputDraw::ThisLayer => LayerInput::ThisLayer,
-                LayerInputDraw::Below(..) => below.map_or(LayerInput::Absent, |d| {
-                    LayerInput::Depth(lumit_gpu::fx::fit_centred(&self.ctx, d.clone(), w, h), None)
-                }),
+                LayerInputDraw::Below(..) => {
+                    below.and_then(|b| b.depth).map_or(LayerInput::Absent, |d| {
+                        LayerInput::Depth(
+                            lumit_gpu::fx::fit_centred(&self.ctx, d.clone(), w, h),
+                            None,
+                        )
+                    })
+                }
                 LayerInputDraw::EffectOutput(id) => LayerInput::EffectOutput(*id),
                 LayerInputDraw::EffectKey(id) => LayerInput::EffectKey(*id),
                 LayerInputDraw::Late(_) => LayerInput::Late,
                 LayerInputDraw::Several(list) => self.several(list, w, h, of, below),
-                LayerInputDraw::Layer(d) if shows_nothing(d) => {
+                LayerInputDraw::Layer(d) if ground(d).is_none() && shows_nothing(d) => {
                     LayerInput::Texture(blank.get_or_insert_with(|| self.transparent(w, h)).clone())
                 }
                 LayerInputDraw::Layer(d) => {
@@ -187,7 +199,7 @@ impl Realiser<'_> {
                     match same {
                         Some((_, made)) => made.clone(),
                         None => {
-                            let made = self.render_layer_input(d, w, h, of);
+                            let made = self.render_layer_input(d, (w, h), of, ground(d));
                             if let Some(name) = name {
                                 plain.insert(name, (d, made.clone()));
                             }
@@ -201,7 +213,13 @@ impl Realiser<'_> {
         rendered
     }
 
-    fn render_layer_input(&self, d: &DofInputDraw, w: u32, h: u32, of: (f32, f32)) -> LayerInput {
+    fn render_layer_input(
+        &self,
+        d: &DofInputDraw,
+        (w, h): (u32, u32),
+        of: (f32, f32),
+        ground: Option<[f64; 4]>,
+    ) -> LayerInput {
         let premultiplied = d.nested.is_some()
             || d.resident
                 .as_ref()
@@ -254,7 +272,7 @@ impl Realiser<'_> {
                 None => LayerInput::Absent,
             };
         } else if let Some(n) = &d.nested {
-            self.painted_input(n)
+            self.painted_input(n, ground)
         } else if let Some(input) = &d.resident {
             let stacked = !d.fx.is_empty();
             let coverage = input.coverage.as_deref();
@@ -415,7 +433,7 @@ impl Realiser<'_> {
                 .as_ref()
                 .is_some_and(crate::draw::ResidentInput::premultiplied);
         let linear = if let Some(n) = &m.nested {
-            self.painted_input(n)
+            self.painted_input(n, None)
         } else if let Some(input) = &m.resident {
             let stacked = !m.fx.is_empty();
             let coverage = input.coverage.as_deref();

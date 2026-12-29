@@ -329,6 +329,48 @@ fn a_film_strip_has_its_frames_at_every_moment_a_time_effect_shows() {
 }
 
 #[test]
+fn a_film_strip_on_an_adjustment_layer_has_one_ground_in_every_cell() {
+    let Some(mut s) = Scene::new() else {
+        return;
+    };
+    let half = WIDE as f64 / 2.0;
+    let right = lumit_core::mask::Mask::rectangle(half, 0.0, half, HIGH as f64);
+    let over = adjustment(strip(&[], PLAYS));
+    let mut wrong = Vec::new();
+    for (kind, layer) in s.sources() {
+        let mut part = layer.clone();
+        part.masks.push(right.clone());
+        let mut beyond = layer.clone();
+        beyond.id = Uuid::now_v7();
+        for (grouped, colour) in [(false, 0.2), (true, 0.0)] {
+            let comp = s.doc.comp_mut(s.comp).unwrap();
+            comp.background = LinearColour([colour, colour, colour, 1.0]);
+            let group = lumit_core::group::LayerGroup {
+                id: Uuid::now_v7(),
+                name: "Unit".into(),
+                label: 0,
+                position: None,
+                pass_through: false,
+                retime: None,
+                members: vec![over.id, part.id],
+                effects: vec![effect("invert", &[], &[])],
+            };
+            comp.groups = grouped.then_some(group).into_iter().collect();
+            let mut layers = vec![&over, &part];
+            layers.extend(grouped.then_some(&beyond));
+            let rgba = s.draw(&layers, 4);
+            let ([a, b, c], [x, y, z]) = (cells(&rgba, 1), cells(&rgba, -1));
+            let even = (x - y).abs() < 3.0 && (y - z).abs() < 3.0;
+            if !even || !rises(if grouped { [c, b, a] } else { [a, b, c] }) {
+                wrong.push((kind, grouped, [a, b, c], [x, y, z]));
+            }
+        }
+        s.doc.comp_mut(s.comp).unwrap().groups.clear();
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
 fn a_film_strip_shows_a_masked_and_painted_layer_as_it_is() {
     let Some(mut s) = Scene::new() else {
         return;

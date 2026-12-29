@@ -4,6 +4,8 @@ use crate::fxops::LayerInput;
 
 pub(super) const CLEARED: u128 = 0;
 
+type Lie = ((f32, f32), Option<[f64; 4]>);
+
 fn done(h: blake3::Hasher) -> u128 {
     let mut k = [0u8; 16];
     k.copy_from_slice(&h.finalize().as_bytes()[..16]);
@@ -251,7 +253,7 @@ impl Realiser<'_> {
         .flatten()
     }
 
-    fn moment_name(&self, d: &DofInputDraw, (w, h): (u32, u32), of: (f32, f32)) -> Option<u128> {
+    fn moment_name(&self, d: &DofInputDraw, (w, h): (u32, u32), (of, ground): Lie) -> Option<u128> {
         let plain = d.resident.is_none()
             && d.graph_fx.is_empty()
             && d.roto_mattes.iter().all(Option::is_none)
@@ -265,7 +267,8 @@ impl Realiser<'_> {
                 return None;
             }
             let size = (n.width, n.height);
-            let below = || self.composite_name(n.camera, size, n.background, &n.draws);
+            let ground = ground.unwrap_or(n.background);
+            let below = || self.composite_name(n.camera, size, ground, &n.draws);
             let named =
                 |key| crate::fxops::nested_texture_key(key, self.render_scale, self.samples);
             n.key.map(named).or_else(below)?
@@ -311,10 +314,10 @@ impl Realiser<'_> {
         &self,
         d: &DofInputDraw,
         size: (u32, u32),
-        of: (f32, f32),
+        lie: Lie,
         make: impl FnOnce() -> LayerInput,
     ) -> LayerInput {
-        let named = (!self.timing()).then(|| self.moment_name(d, size, of));
+        let named = (!self.timing()).then(|| self.moment_name(d, size, lie));
         let Some(name) = named.flatten() else {
             return make();
         };

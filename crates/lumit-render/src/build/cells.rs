@@ -71,7 +71,7 @@ pub(super) fn pictures(
             let draws = walk(&seen, None);
             let (view, then) = clocks.seen_then(comp, &Moment { time: at, on }, frame_t);
             let camera = Some(crate::track::camera_pose(doc, &view, then));
-            return (!draws.is_empty()).then(|| DofInputDraw {
+            return (cell.adjusts || !draws.is_empty()).then(|| DofInputDraw {
                 moment: true,
                 ..picture_of(&view, draws, camera, then)
             });

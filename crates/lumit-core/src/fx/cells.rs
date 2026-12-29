@@ -10,6 +10,7 @@ use crate::fx::markers::MarkerContext;
 use crate::fx::moments::stack_own_moments;
 use crate::fx::registry::EffectDef;
 use crate::grade::groups;
+use crate::group::order::GroupOrder;
 use crate::group::retime::{GroupClocks, Moment};
 use crate::model::{
     BlendMode, Composition, Document, EffectInstance, EffectNamespace, Layer, LayerKind,
@@ -174,6 +175,15 @@ impl Cell {
             group.effects.clear();
             group.pass_through = true;
         }
+        let mut end = comp.layers.len();
+        for (span, group) in GroupOrder::live_spans(comp) {
+            let around = own.is_some_and(|own| (span.start..span.end).contains(&own));
+            if self.adjusts && around && !group.pass_through {
+                end = end.min(span.end);
+                let apart = seen.groups.iter_mut().filter(|group| group.id == span.id);
+                apart.for_each(|group| group.effects.clear());
+            }
+        }
         for (i, l) in seen.layers.iter_mut().enumerate() {
             if own == Some(i) {
                 *l = self.cut(doc, l);
@@ -182,7 +192,7 @@ impl Cell {
             l.switches.visible &= match l.kind {
                 LayerKind::Camera { .. } | LayerKind::Light { .. } => true,
                 LayerKind::Null => self.adjusts,
-                _ => self.adjusts && own.is_none_or(|own| i > own),
+                _ => self.adjusts && own.is_some_and(|own| own < i && i < end),
             };
             l.switches.solo &= self.adjusts;
         }
