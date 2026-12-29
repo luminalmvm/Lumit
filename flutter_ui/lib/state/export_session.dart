@@ -57,7 +57,7 @@ Future<void> openExportPage({
       ui.workspace.activePreset == WorkspacePreset.audio ||
       nle && (!panels.contains(Panel.timeline) || ui.isCutEditing);
   if (ui.playing.value) ui.stopPlayback(restorePlayhead: false);
-  if (cut && ui.workspace.activePreset != WorkspacePreset.export) {
+  if (ui.workspace.activePreset != WorkspacePreset.export) {
     ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
   }
   if (comp != null) {
@@ -81,9 +81,7 @@ Future<void> openExportPage({
       session.opened.value = queued;
     }
   }
-  if (comp == null || ui.workspace.activePreset == WorkspacePreset.export) {
-    revealExportPanel(ui, Panel.exportQueue);
-  }
+  revealExportPanel(ui, Panel.exportQueue);
   if (comp != null) revealExportPanel(ui, Panel.exportSettings);
 }
 
@@ -137,23 +135,12 @@ bool exportItemAgain(
   return true;
 }
 
-/// Bring an export panel to the front. Outside the Export workspace one that
-/// isn't open yet joins the Timeline's tabs, so exporting from a compositing
-/// workspace leaves the rest of it where it was.
 void revealExportPanel(LumitUiState ui, Panel panel) {
-  final dock = ui.split;
-  final panes = panesIn(dock);
-  final timeline = panes.where((p) => p.panel == Panel.timeline).firstOrNull;
-  final existing = panes.where((p) => p.panel == panel).firstOrNull;
-  final pane = existing ?? panel.pane();
-  if (timeline != null &&
-      ui.workspace.activePreset != WorkspacePreset.export &&
-      groupOf(dock, timeline)?.children.any((p) => p.id == pane) != true) {
-    movePanel(dock, pane, timeline, DropPosition.stack, added: existing == null);
-    ui.workspace.touch();
-  }
   ui.revealPanel(panel);
-  if (!shownMaximised(dock, ui.maximisedPane.value, pane)) {
+  final pane =
+      panesIn(ui.split).where((p) => p.panel == panel).firstOrNull ??
+          panel.pane();
+  if (!shownMaximised(ui.split, ui.maximisedPane.value, pane)) {
     ui.maximisedPane.value = null;
   }
 }

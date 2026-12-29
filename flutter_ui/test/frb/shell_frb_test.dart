@@ -1423,7 +1423,7 @@ void main() {
       expect(ui.selectedComp, b);
     });
 
-    testWidgets('exporting opens beside the Timeline, or on the Export page from Cut',
+    testWidgets('exporting opens the Export workspace from every other',
         (tester) async {
       final p = freshProject();
       final ui = p.uiState;
@@ -1438,52 +1438,24 @@ void main() {
           return const SizedBox();
         }),
       ));
-      List<Panel> beside() => [
-            for (final pane in groupOf(
-                    ui.split, (panel: Panel.timeline, instance: 0))!
-                .children)
-              pane.panel,
-          ];
-      Panel front() =>
-          groupOf(ui.split, (panel: Panel.timeline, instance: 0))!
-              .activePane
-              .panel;
-
-      ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
-      await openExportPage(context: context, comp: comp);
-      expect(ui.workspace.activePreset, WorkspacePreset.edit);
-      expect(beside(), [Panel.timeline, Panel.exportSettings]);
-      expect(front(), Panel.exportSettings);
-
-      await openExportPage(context: context);
-      expect(beside(),
-          [Panel.timeline, Panel.exportSettings, Panel.exportQueue]);
-      expect(front(), Panel.exportQueue);
-      await openExportPage(context: context, comp: comp);
-      expect(front(), Panel.exportSettings);
-      expect(beside(), hasLength(3));
-
-      movePanel(ui.split, Panel.exportSettings.pane(), Panel.viewer.pane(),
-          DropPosition.stack);
-      ui.maximisedPane.value = Panel.viewer.pane();
-      await openExportPage(context: context, comp: comp);
-      expect(front(), Panel.exportSettings);
-      expect(beside(), hasLength(3));
-      expect(ui.maximisedPane.value, isNull);
-
-      for (final preset in [WorkspacePreset.cut, WorkspacePreset.audio]) {
-        ui.workspace.applyWorkspacePreset(preset);
-        ui.workspace.activePreset = null;
-        ui.activePane.value = Panel.viewer.pane();
-        await openExportPage(context: context, comp: comp);
+      for (final preset in [
+        for (final preset in WorkspacePreset.values)
+          if (preset != WorkspacePreset.export) preset,
+        null,
+      ]) {
+        ui.workspace.applyWorkspacePreset(preset ?? WorkspacePreset.edit);
+        if (preset == null) ui.workspace.activePreset = null;
+        final before = panelsIn(ui.split);
+        ui.maximisedPane.value = Panel.viewer.pane();
+        await openExportPage(
+            context: context, comp: preset == null ? null : comp);
         expect(ui.workspace.activePreset, WorkspacePreset.export);
+        expect(ui.maximisedPane.value, isNull);
+        expect(panelsIn(ui.split),
+            containsAll([Panel.exportSettings, Panel.exportQueue]));
+        ui.workspace.applyWorkspacePreset(preset ?? WorkspacePreset.edit);
+        expect(panelsIn(ui.split), before, reason: '$preset as it was');
       }
-      for (final preset in [WorkspacePreset.cut, WorkspacePreset.audio]) {
-        ui.workspace.applyWorkspacePreset(preset);
-        await openExportPage(context: context, comp: comp);
-        expect(ui.workspace.activePreset, WorkspacePreset.export);
-      }
-      ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
       await tester.pumpAndSettle();
     });
 
