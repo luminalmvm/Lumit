@@ -89,10 +89,10 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
     final t = ThemeScope.of(context).theme;
     final pick = selectedViewerClip(ui);
     if (pick != null) {
-      final owner = ui.model.byId(pick.layer.internallayerId, placement: true);
-      final clip = owner?.info.clips.where((clip) => clip.id == pick.clip).firstOrNull;
-      if (owner != null && clip != null && (clip.placementTransform != null || clip.artworkLabel != null)) {
-        final placement = clip;
+      final target = ui.model.placement(pick.clip.toString());
+      if (target != null && target.entry.layer == pick.layer &&
+          (target.clip.placementTransform != null || target.clip.artworkLabel != null)) {
+        final placement = target.clip;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -102,17 +102,15 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
                 panel: Panel.properties,
                 spanStart: placement.startFrame,
                 spanFrames: placement.endFrame - placement.startFrame,
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  children: [
-                    ClipArtworkControls(
-                      key: ValueKey(pick),
-                      comp: comp,
-                      row: owner,
-                      clip: placement,
-                      onChanged: ui.model.refresh,
-                    ),
-                  ],
+                on: comp,
+                of: pick,
+                child: ClipPropertyList(
+                  properties: ClipArtworkControls(
+                    comp: comp,
+                    row: target.entry,
+                    clip: placement,
+                    onChanged: ui.model.refresh,
+                  ),
                 ),
               ),
             ),
@@ -214,6 +212,21 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
           for (final name in names)
             if (fold[name] case final card?) card,
         ];
+    final text = filter == null || filter.isEmpty
+        ? textPropertySections(
+            layer: layer,
+            comp: comp,
+            playheadFrame: playhead,
+            onSeek: seek,
+            onChanged: widget.onChanged,
+            isOpen: _isOpen,
+            toggle: _toggle,
+            showFormatting: info.textSource != null && (showProperties || info.captionRow),
+            solid: meshKindOf(info) == BridgeLayerKind.model,
+            scope: id.toString(),
+            artwork: artwork,
+          )
+        : null;
     final sections = <Widget>[
       if (showTransform) TransformCard(
         key: ValueKey<String>('tf-card-$id'),
@@ -288,19 +301,9 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         ),
       ),
       ],
-      if (filter == null || filter.isEmpty) ...textPropertySections(
-        layer: layer,
-        comp: comp,
-        playheadFrame: playhead,
-        onSeek: seek,
-        onChanged: widget.onChanged,
-        isOpen: _isOpen,
-        toggle: _toggle,
-        showFormatting: info.textSource != null && (showProperties || info.captionRow),
-        solid: meshKindOf(info) == BridgeLayerKind.model,
-        scope: id.toString(),
-        artwork: artwork,
-      ),
+      ...?text?.formatting,
+    ];
+    final following = <Widget>[
       if (showProperties) ...cards(const [
         'animation',
         'parts',
@@ -311,7 +314,16 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         'audio',
       ]),
     ];
-    if (artwork == null && filter == null) {
+    if (artwork != null) {
+      return SliverMainAxisGroup(slivers: [
+        if (sections.isNotEmpty) SliverList.list(children: sections),
+        if (text != null) text.animators,
+        if (following.isNotEmpty) SliverList.list(children: following),
+      ]);
+    }
+    if (text != null) sections.add(text.animators);
+    sections.addAll(following);
+    if (filter == null) {
       return ListView(padding: const EdgeInsets.symmetric(vertical: 4), children: sections);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sections);
