@@ -17,15 +17,18 @@ class BridgeExportForecast {
   final int? bytes;
   final bool under;
   final double? seconds;
+  final bool rough;
 
   const BridgeExportForecast({
     this.bytes,
     required this.under,
     this.seconds,
+    required this.rough,
   });
 
   @override
-  int get hashCode => bytes.hashCode ^ under.hashCode ^ seconds.hashCode;
+  int get hashCode =>
+      bytes.hashCode ^ under.hashCode ^ seconds.hashCode ^ rough.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -34,5 +37,6 @@ class BridgeExportForecast {
           runtimeType == other.runtimeType &&
           bytes == other.bytes &&
           under == other.under &&
-          seconds == other.seconds;
+          seconds == other.seconds &&
+          rough == other.rough;
 }

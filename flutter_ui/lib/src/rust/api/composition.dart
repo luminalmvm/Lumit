@@ -34,6 +34,7 @@ import 'export.dart';
 import 'export/check.dart';
 import 'export/files.dart';
 import 'export/forecast.dart';
+import 'export/opens.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_lut.dart';
@@ -55,10 +56,12 @@ import 'multicam.dart';
 import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
+import 'palettes.dart';
 import 'particle_design.dart';
 import 'place.dart';
 import 'planes.dart';
 import 'precomp_camera.dart';
+import 'project.dart';
 import 'project_item.dart';
 import 'remote.dart';
 import 'retime.dart';
@@ -1167,6 +1170,17 @@ class CompositionReference {
   void clearLook({required String id, required int option}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceClearLook(
           that: this, id: id, option: option);
+
+  Future<List<BridgeSwatch>> coloursInUse({required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceColoursInUse(
+              that: this, frame: frame);
+
+  Future<List<BridgeSwatch>> coloursOfFrame(
+          {required int frame, required int count, List<String>? colourView}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceColoursOfFrame(
+              that: this, frame: frame, count: count, colourView: colourView);
 
   int compositionUseCount() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCompositionUseCount(
@@ -2283,10 +2297,26 @@ class CompositionReference {
       .crateApiCompositionCompositionReferenceExportHasEdits(
           that: this, id: id);
 
+  bool exportIsDefault({required BridgeExportOpening opening}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportIsDefault(
+              that: this, opening: opening);
+
   BridgeExportList? exportLast() =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportLast(
         that: this,
       );
+
+  BridgeExportOpening? exportOpening() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportOpening(
+        that: this,
+      );
+
+  Future<void> exportRemember(
+          {required BridgeExportOpening opening, required bool asDefault}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportRemember(
+              that: this, opening: opening, asDefault: asDefault);
 
   Future<bool> exportSeeThrough(
           {required BridgeExportSpec spec, required int frame}) =>

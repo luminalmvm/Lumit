@@ -25,6 +25,7 @@ enum PresetKind {
   nodes,
   transitions,
   colour,
+  palettes,
   audio;
 
   String get title => switch (this) {
@@ -35,6 +36,7 @@ enum PresetKind {
         nodes => l10n.workspaceNodes,
         transitions => l10n.presetBrowserTransitions,
         colour => l10n.fxColour,
+        palettes => l10n.panelPalettes,
         audio => l10n.fxAudio,
         generators => l10n.presetGenerators,
       };
@@ -47,6 +49,7 @@ enum PresetKind {
         nodes => LumitIcons.nodes,
         transitions => LumitIcons.play,
         colour => LumitIcons.colourSpace,
+        palettes => LumitIcons.colourSpace,
         audio => LumitIcons.audio,
         generators => LumitIcons.composition,
       };
@@ -205,7 +208,8 @@ class PresetLibrary {
                     PresetKind.animation,
                     PresetKind.expressions,
                     PresetKind.text,
-                    PresetKind.transitions
+                    PresetKind.transitions,
+                    PresetKind.palettes
                   }.contains(kind)) {
                 continue;
               }
@@ -220,6 +224,9 @@ class PresetLibrary {
               }
               if (kind == PresetKind.animation &&
                   (map['rows'] is! List || map['values'] is! String)) {
+                continue;
+              }
+              if (kind == PresetKind.palettes && map['colours'] is! List) {
                 continue;
               }
               if (kind == PresetKind.transitions && map['match'] is! String) {

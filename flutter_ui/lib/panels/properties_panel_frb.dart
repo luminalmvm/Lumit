@@ -235,6 +235,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         onChanged: widget.onChanged,
         open: _isOpen('transform'),
         onToggle: () => _toggle('transform'),
+        ownColour: info.textSource == null || (filter ?? '').isNotEmpty,
         filter: filter ?? '',
       ),
       if (showProperties) ...[
@@ -269,7 +270,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         comp: comp,
         open: _isOpen('source'),
         onToggle: () => _toggle('source'),
-        sizeAndFill: false,
+        size: false,
         artwork: artwork,
       ),
       ...cards(const ['contents']),

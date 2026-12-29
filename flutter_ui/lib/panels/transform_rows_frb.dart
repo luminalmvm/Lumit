@@ -36,6 +36,7 @@ import '../state/file_dialogs.dart' show pickPresetToOpen;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/template.dart' show BridgeRowKind;
 import 'package:provider/provider.dart';
 
 import '../l10n/engine_labels.dart';
@@ -71,6 +72,7 @@ import '../state/expression_language.dart' show PropertyRef;
 import 'expression_editor.dart'
     show axisAsKeys, expressionAsKeys, expressionTakenOff, showExpressionEditor;
 import 'property_link.dart';
+import '../state/colour_links.dart';
 
 class TransformAxis {
   final BridgeTransformProp prop;
@@ -113,6 +115,8 @@ class TransformGroup {
 
   final bool colour;
 
+  final BridgeRowKind? control;
+
   const TransformGroup(
     this.label,
     this.axes, {
@@ -120,6 +124,7 @@ class TransformGroup {
     this.mode = BridgeAxisMode.combined,
     this.section = TransformSection.transform,
     this.colour = false,
+    this.control = BridgeRowKind.transform,
   });
 
   bool get isLinked => mode == BridgeAxisMode.linked && axes.length > 1;
@@ -174,6 +179,7 @@ List<TransformGroup> transformGroups({
   bool twoNode = false,
   BridgeLightSettings? light,
   BridgeMaterialSettings? material,
+  bool ownColour = false,
 }) {
   List<TransformGroup> pairRows(
     BridgeTransformPair pair,
@@ -437,6 +443,7 @@ List<TransformGroup> transformGroups({
       TransformAxis(BridgeTransformProp.opacity,
           suffix: '%', min: 0, max: 100, decimals: 0, speed: 0.5),
     ]),
+    if (ownColour) ownColourGroup(kind),
     // How a 3D layer takes the comp's lights, as After Effects has it. A null
     // has no picture to light, and a model's or a 3D shape's materials have
     // their own rows.
@@ -470,6 +477,19 @@ List<TransformGroup> transformGroups({
           colour: true),
     ],
   ];
+}
+
+TransformGroup ownColourGroup(BridgeLayerKind kind) {
+  final text = kind == BridgeLayerKind.text || kind == BridgeLayerKind.model;
+  return TransformGroup(
+      text ? l10n.toolFill : l10n.transformColour,
+      const [
+        TransformAxis(BridgeTransformProp.ownColourR, min: 0),
+        TransformAxis(BridgeTransformProp.ownColourG, min: 0),
+        TransformAxis(BridgeTransformProp.ownColourB, min: 0),
+      ],
+      colour: true,
+      control: text ? BridgeRowKind.textFill : null);
 }
 
 /// A layer's transform rows, all of them.
@@ -512,6 +532,8 @@ class TransformRowsFrb extends StatelessWidget {
 
   final bool twoColumn;
 
+  final bool ownColour;
+
   const TransformRowsFrb({
     super.key,
     required this.comp,
@@ -533,6 +555,7 @@ class TransformRowsFrb extends StatelessWidget {
     this.rowHeight,
     this.rowPadding = const EdgeInsets.symmetric(vertical: 2),
     this.twoColumn = false,
+    this.ownColour = true,
     this.filter = '',
   });
 
@@ -589,7 +612,8 @@ class TransformRowsFrb extends StatelessWidget {
         kind: kind,
         twoNode: twoNode,
         light: light,
-        material: material)) {
+        material: material,
+        ownColour: ownColour && transform.ownColour != null)) {
       if (filter.isNotEmpty &&
           !engineLabel(group.label).toLowerCase().contains(filter)) {
         continue;
@@ -689,6 +713,8 @@ class TransformRowFrb extends StatefulWidget {
   /// row sits inside its own group.
   final String? nameGroup;
 
+  final Widget Function(Widget swatch)? control;
+
   const TransformRowFrb({
     super.key,
     required this.comp,
@@ -708,6 +734,7 @@ class TransformRowFrb extends StatefulWidget {
     this.graphColours,
     this.twoColumn = false,
     this.nameGroup,
+    this.control,
   });
 
   @override
@@ -965,7 +992,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     return effectAnimationRows(context,child,_graphPath(widget.group),widget.comp,[
       for(final axis in widget.group.axes)
         widget.artwork?.placement.onProgrammeClock(read(widget.transform,axis.prop)) ?? read(widget.transform,axis.prop)
-    ],widget.onSeek,widget.onChanged);
+    ],widget.onSeek,widget.onChanged,colour:widget.group.colour);
   }
 
   Widget _row(BridgeTransform transform, TransformGroup group, int frame) {
@@ -1180,7 +1207,10 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   Widget _cell(BridgeTransform transform, TransformAxis axis, int frame,
       {bool fixed = true, required TransformGroup group}) {
-    if (group.colour) return _swatch(transform, group, frame);
+    if (group.colour) {
+      final swatch = _swatch(transform, group, frame);
+      return widget.control?.call(swatch) ?? swatch;
+    }
     final scalar = read(transform, axis.prop).baseCurve;
     final partners = [
       if (group.isLinked)
@@ -1313,9 +1343,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           BridgeTransform transform, TransformGroup group, BridgeRational time) =>
       sampledColour(
               BridgeColour(
-                  r: read(transform, group.axes[0].prop),
-                  g: read(transform, group.axes[1].prop),
-                  b: read(transform, group.axes[2].prop),
+                  r: read(transform, group.axes[0].prop).baseCurve,
+                  g: read(transform, group.axes[1].prop).baseCurve,
+                  b: read(transform, group.axes[2].prop).baseCurve,
                   a: const BridgeScalar.static_(1)),
               time,
               widget.layer)
@@ -1335,11 +1365,24 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       child: ColourSwatchButton(
         key: ValueKey<String>(
             '${widget.keyPrefix}-${group.axes.first.prop.name}'),
+        linked: widget.artwork == null &&
+            colourLinked(
+                context,
+                widget.layer,
+                widget.layer.internallayerId,
+                switch (group.axes.first.prop) {
+                  BridgeTransformProp.lightColourR => 'light',
+                  BridgeTransformProp.hazeColourR => 'haze',
+                  _ => 'fill',
+                }),
         colour: exact.clipped,
         // The exact numbers, so an over-white light or an imported value is
         // not rounded to what a screen shows.
         initial: exact,
         linear: true,
+        resetTo: group.control == BridgeRowKind.textFill
+            ? const PickedColour(1, 1, 1)
+            : null,
         scale: ColourScale.unit,
         max: 64,
         onPreview: (p) {
@@ -1688,7 +1731,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     final canDefault = defaults.every((d) => d != null);
     // Position and the Anchor go back where the Layer menu's Reset puts them,
     // worked out on the press. A camera or a light was placed, so has none.
-    final placed = canDefault
+    final placed = canDefault || group.control != BridgeRowKind.transform
         ? null
         : widget.artwork?.placement.entry ?? _ui.model.heldLayers
             .where((e) =>
@@ -1721,8 +1764,10 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     }
 
     return ParamMenu(
-      control: widget.placement == null ? ControlRow(widget.comp,
-          transformControlRow(widget.layer.internallayerId, group)) : null,
+      control: switch (transformControlRow(widget.layer.internallayerId, group)) {
+        final row? when widget.placement == null => ControlRow(widget.comp, row),
+        _ => null,
+      },
       linkTo: (link) => _linkRef(link, group, cells),
       linkFrom: _link(group, transform),
       own: group.pair != null || _turnsIn3d(group)
@@ -2113,6 +2158,7 @@ void showTransformMenu(BuildContext context, Offset at, LayerReference layer,
           twoNode: e.info.camera?.twoNode ?? false,
           light: e.info.light,
           material: e.info.material,
+          ownColour: e.info.transform.ownColour != null,
         ))
           if (group.section == TransformSection.transform) group,
       ];
@@ -2280,6 +2326,9 @@ BridgeScalar read(BridgeTransform tf, BridgeTransformProp prop) =>
         tf.material?.grazingColourG ?? _noChannel,
       BridgeTransformProp.grazingColourB =>
         tf.material?.grazingColourB ?? _noChannel,
+      BridgeTransformProp.ownColourR => tf.ownColour?.r ?? _noChannel,
+      BridgeTransformProp.ownColourG => tf.ownColour?.g ?? _noChannel,
+      BridgeTransformProp.ownColourB => tf.ownColour?.b ?? _noChannel,
     };
 
 /// [values] written to [props] of [layer], unless its transform [tf] holds them
@@ -2316,6 +2365,7 @@ BridgeTransform writeScalar(
   final light = tf.light;
   final material = tf.material;
   final depth = tf.depth;
+  final own = tf.ownColour;
   return BridgeTransform(
     orient: tf.orient,
     curvedPath: tf.curvedPath,
@@ -2386,6 +2436,13 @@ BridgeTransform writeScalar(
                 pick(BridgeTransformProp.hazeNoiseSpeed, light.hazeNoiseSpeed),
             backgroundBlur:
                 pick(BridgeTransformProp.backgroundBlur, light.backgroundBlur),
+          ),
+    ownColour: own == null
+        ? null
+        : BridgeOwnColour(
+            r: pick(BridgeTransformProp.ownColourR, own.r),
+            g: pick(BridgeTransformProp.ownColourG, own.g),
+            b: pick(BridgeTransformProp.ownColourB, own.b),
           ),
     material: material == null
         ? null

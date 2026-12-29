@@ -3091,7 +3091,8 @@ class _AddEffectMenuState extends State<_AddEffectMenu> {
           ..._addEffectRows(widget.close, widget.onAdd, _groups)
         else if (_found.isEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+            padding: const EdgeInsets.fromLTRB(
+                menuRowInset, 2, menuRowInset, 6),
             child: Text(l10n.noMatches,
                 style: t.small.copyWith(color: t.textMuted)),
           )
@@ -4580,9 +4581,11 @@ class TransformCard extends StatelessWidget {
     required this.onChanged,
     required this.open,
     required this.onToggle,
+    this.ownColour = true,
     this.filter = '',
   });
 
+  final bool ownColour;
   final String filter;
 
   @override
@@ -4613,6 +4616,7 @@ class TransformCard extends StatelessWidget {
       onSeek: onSeek,
       onChanged: onChanged,
       twoColumn: true,
+      ownColour: ownColour,
       filter: needle,
     ).rows(context);
     final crop = artwork == null && const {

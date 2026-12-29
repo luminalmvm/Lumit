@@ -15,6 +15,7 @@ class BridgeExportFaults {
   final String missingName;
   final int solo;
   final List<UuidValue> muted;
+  final bool silent;
   final int showsFrom;
   final int showsTo;
   final String? there;
@@ -27,6 +28,7 @@ class BridgeExportFaults {
     required this.missingName,
     required this.solo,
     required this.muted,
+    required this.silent,
     required this.showsFrom,
     required this.showsTo,
     this.there,
@@ -44,6 +46,7 @@ class BridgeExportFaults {
       missingName.hashCode ^
       solo.hashCode ^
       muted.hashCode ^
+      silent.hashCode ^
       showsFrom.hashCode ^
       showsTo.hashCode ^
       there.hashCode ^
@@ -60,6 +63,7 @@ class BridgeExportFaults {
           missingName == other.missingName &&
           solo == other.solo &&
           muted == other.muted &&
+          silent == other.silent &&
           showsFrom == other.showsFrom &&
           showsTo == other.showsTo &&
           there == other.there &&

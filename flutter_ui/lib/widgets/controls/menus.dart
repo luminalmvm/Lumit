@@ -75,6 +75,24 @@ bool? sharesTickColumn(Widget menu) {
 
 const double menuChordWidth = 150;
 
+const double menuRowInset = 8;
+
+class MenuHeading extends StatelessWidget {
+  const MenuHeading(this.text, {this.top = 6, super.key});
+
+  final String text;
+  final double top;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(menuRowInset, top, menuRowInset, 2),
+      child: Text(text, style: t.small.copyWith(color: t.textMuted)),
+    );
+  }
+}
+
 class MenuDivider extends StatelessWidget {
   const MenuDivider({super.key});
 
@@ -271,7 +289,8 @@ class _MenuRowState extends State<MenuRow> {
           builder: (context, lit, _) {
             final on = enabled && lit == _id;
             return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(
+                  horizontal: menuRowInset, vertical: 4),
               decoration: t.m.rowBox(
                 context,
                 {

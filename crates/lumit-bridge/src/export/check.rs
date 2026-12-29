@@ -54,6 +54,7 @@ impl Asked<'_> {
             found.shows_from = from;
             found.shows_to = to;
         }
+        found.silent = !(comp.layers.iter()).any(|l| sound.layer_has_audio(&doc, l));
         if caps.audio && self.spec.include_audio {
             found.muted = muted(&doc, comp, &mut sound);
         }

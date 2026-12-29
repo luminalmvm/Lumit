@@ -1461,6 +1461,7 @@ BridgeTransform _withPosition(
       rotationX: tf.rotationX,
       rotationY: tf.rotationY,
       opacity: tf.opacity,
+      ownColour: tf.ownColour,
     );
 
 /// [tf] with the motion-path key [key] moved to [to] (comp pixels): the
@@ -5509,6 +5510,7 @@ BridgeTransform transformWith(
     opacity: tf.opacity,
     light: tf.light,
     material: tf.material,
+    ownColour: tf.ownColour,
     camera: camera == null
         ? null
         : BridgeCameraChannels(

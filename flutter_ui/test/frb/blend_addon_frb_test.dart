@@ -112,7 +112,7 @@ void main() {
       addTearDown(() => exportDefaultsSet(defaults: before));
       exportDefaultsSet(
           defaults: BridgeExportDefaults(
-              preset: '', codec: '', filenameTemplate: '{comp}',
+              preset: '', changed: false, filenameTemplate: '{comp}',
               destination: 'folder', folder: made.path));
 
       final p = freshProject();

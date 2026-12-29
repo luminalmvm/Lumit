@@ -15,6 +15,11 @@ static LAST: LazyLock<Mutex<HashMap<Uuid, (PathBuf, Channels)>>> =
 static SEEDED: LazyLock<Mutex<HashMap<Uuid, PathBuf>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+fn last_read(item: Uuid, path: &Path) -> Option<Channels> {
+    let last = LAST.lock().ok()?;
+    last.get(&item).filter(|l| l.0 == path).map(|l| l.1)
+}
+
 fn channels(item: Uuid, path: &Path) -> Option<Channels> {
     #[cfg(test)]
     if SEEDED
@@ -29,8 +34,7 @@ fn channels(item: Uuid, path: &Path) -> Option<Channels> {
     let mut source = lumit_media::sequence::MediaSource::from(path).stamped();
     source.stamp = source.stamp.or_else(|| source.refresh_stamp());
     if source.stamp.is_none() {
-        let last = LAST.lock().ok()?;
-        return last.get(&item).filter(|l| l.0 == path).map(|l| l.1);
+        return last_read(item, path);
     }
     let probe = crate::media_index::native_header(&source).ok()?;
     let found = Channels {
@@ -138,6 +142,9 @@ impl AudioJobsBuilder {
     }
 
     pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {
+        if self.from_memory {
+            return last_read(item, path).map_or(1, |c| c.audio);
+        }
         let now = SoundSource::file(path);
         if !now.is_there() {
             self.asked = None;

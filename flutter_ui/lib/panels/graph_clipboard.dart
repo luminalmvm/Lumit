@@ -374,6 +374,10 @@ LumitClipGroup _transformClipGroup(
     BridgeTransformProp.grazingColourG ||
     BridgeTransformProp.grazingColourB =>
       (l10n.materialGrazingColour, ''),
+    BridgeTransformProp.ownColourR ||
+    BridgeTransformProp.ownColourG ||
+    BridgeTransformProp.ownColourB =>
+      (l10n.transformColour, ''),
     BridgeTransformProp.lightTransmission => (
         l10n.materialLightTransmission,
         l10n.unitPercent

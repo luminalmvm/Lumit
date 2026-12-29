@@ -50,6 +50,7 @@ pub mod oklab;
 pub mod ops;
 pub mod orient;
 pub mod paint;
+pub mod palette;
 pub mod pixels;
 pub mod planes;
 pub mod precomp_camera;
