@@ -474,6 +474,14 @@ fn material(
     let factor = real(&p.base_factor, 1.0);
     let opacity = real(&p.opacity, 1.0);
     let emit = p.emission_color.value_vec4;
+    let through = &p.transmission_color;
+    let let_through = match through.has_value && through.texture.is_none() {
+        true => {
+            let c = through.value_vec4;
+            c.x.max(c.y).max(c.z).clamp(0.0, 1.0) as f32
+        }
+        false => 1.0,
+    };
     let defaults = Material::default();
     Material {
         name: m.element.name.to_string(),
@@ -503,7 +511,7 @@ fn material(
         double_sided: m.features.double_sided.enabled,
         soft_turns: false,
         unlit: m.features.unlit.enabled,
-        transmission: real(&p.transmission_factor, 0.0),
+        transmission: real(&p.transmission_factor, 0.0) * let_through,
         ior: real(&p.specular_ior, defaults.ior),
         clearcoat: real(&p.coat_factor, 0.0),
         clearcoat_roughness: real(&p.coat_roughness, 0.0),

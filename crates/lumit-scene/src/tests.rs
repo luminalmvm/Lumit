@@ -286,3 +286,51 @@ fn a_model_in_an_old_project_keeps_its_converted_copy() {
         assert_eq!(scene.nodes[0].name, "copy", "a converter that can't");
     }
 }
+
+#[test]
+fn an_fbx_that_lets_no_light_through_isnt_glass() {
+    let material = |colour: &str| {
+        let text = format!(
+            r#"; FBX 7.4.0 project file
+FBXHeaderExtension:  {{
+	FBXVersion: 7400
+}}
+Objects:  {{
+	Geometry: 10, "Geometry::Sheet", "Mesh" {{
+		Vertices: *9 {{
+			a: 0,0,0,1,0,0,0,1,0
+		}}
+		PolygonVertexIndex: *3 {{
+			a: 0,1,-3
+		}}
+		LayerElementMaterial: 0 {{
+			MappingInformationType: "AllSame"
+			ReferenceInformationType: "IndexToDirect"
+			Materials: *1 {{
+				a: 0
+			}}
+		}}
+	}}
+	Model: 20, "Model::Sheet", "Mesh" {{
+	}}
+	Material: 30, "Material::Shell", "" {{
+		ShadingModel: "lambert"
+		Properties70:  {{
+			P: "DiffuseColor", "Color", "", "A",0.5,0.5,0.5
+			P: "TransparentColor", "Color", "", "A",{colour}
+			P: "TransparencyFactor", "Number", "", "A",1
+		}}
+	}}
+}}
+Connections:  {{
+	C: "OO",20,0
+	C: "OO",10,20
+	C: "OO",30,20
+}}
+"#
+        );
+        read("shell.fbx", text.as_bytes()).materials[0].transmission
+    };
+    assert_eq!(material("0,0,0"), 0.0);
+    assert_eq!(material("1,1,1"), 1.0);
+}
