@@ -77,6 +77,7 @@ void main() {
       ('exr', 'OpenEXR images'),
       ('mp4', 'YouTube'),
       ('x', 'YouTube'),
+      ('linkedin', 'YouTube'),
       ('client', 'Client review'),
       ('cust', ''),
       ('wav', null),

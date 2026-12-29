@@ -9,7 +9,7 @@ const Map<String, String> _alsoFound = {
   'OpenEXR images': 'exr sequence vfx compositing alpha transparent',
   'Sound only': 'audio music mp3 m4a',
   'YouTube': 'mp4 h.264 h264 1080p 1440p shorts x twitter discord email gmail '
-      'whatsapp facebook reddit bluesky vimeo website client video',
+      'whatsapp facebook linkedin reddit bluesky vimeo website client video',
   'YouTube 4K': 'mp4 h.264 h264 2160p uhd',
   'Vertical': 'mp4 h.264 h264 tiktok reels shorts instagram youtube 9:16 '
       '1080x1920 snapchat stories phone',
