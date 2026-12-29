@@ -225,11 +225,11 @@ mod tests {
         fast.set_speed(r(2), r(2)).unwrap();
         let mut ramp = Clip::new(source, r(0), r(8), r(0), r(8));
         ramp.set_speed(r(1), r(3)).unwrap();
-        for (whole, same) in [(&fast, true), (&ramp, false)] {
+        for whole in [&fast, &ramp] {
             let at = whole.place_duration.checked_div(r(3)).unwrap();
             let (a, mut b) = whole.cut(at).unwrap();
             let again = joined(&a, &b).unwrap();
-            assert_eq!(again.ramp_view().is_some(), same);
+            assert!(again.ramp_view().is_some(), "no key is left at the cut");
             for step in 0..=24 {
                 let t = whole.place_duration.to_f64() * f64::from(step) / 24.0;
                 let (was, now) = (whole.source_time(t), again.source_time(t));
