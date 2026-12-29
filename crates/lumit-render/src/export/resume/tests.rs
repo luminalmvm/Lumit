@@ -62,8 +62,9 @@ fn a_resumed_export_redraws_what_was_drawn_before_its_analysis() {
         let span = frame::Span::of(comp, &setup);
         let drawn = Completed {
             folder: Folder::beside(dir.path()).unwrap(),
+            paths: Vec::new(),
             document: doc.clone(),
-            analyses: analyses.clone(),
+            analyses: Some(analyses.clone()),
             span: frame::Span::of(comp, &setup),
             written: 2,
             settings: vec![],

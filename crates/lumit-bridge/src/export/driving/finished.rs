@@ -197,6 +197,8 @@ pub(crate) fn again(id: u32) -> Option<u32> {
         group: was.group,
         relinks: was.relinks.clone(),
         facts: facts::Facts::default(),
+        left: None,
+        fault: None,
     };
     changed();
     guard.queue.insert(at + 1, again);

@@ -170,7 +170,11 @@ pub(super) fn open_using(
     let mut header_opts = None;
     let recoverable = global_header && video.is_some();
     if recoverable {
-        header_opts = dict_set(header_opts, "movflags", "+hybrid_fragmented+frag_keyframe");
+        header_opts = dict_set(
+            header_opts,
+            "movflags",
+            "+hybrid_fragmented+frag_keyframe+delay_moov",
+        );
         header_opts = dict_set(header_opts, "use_editlist", "1");
     } else if global_header {
         header_opts = dict_set(header_opts, "movflags", "+faststart");

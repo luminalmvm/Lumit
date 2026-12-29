@@ -429,6 +429,8 @@ class BridgeExportPresetEntry {
 class BridgeExportQueueItem {
   final bool armed;
   final BridgeExportActivity? activity;
+  final BridgeExportStopped? stopped;
+  final BridgeExportFault? fault;
   final bool held;
   final int id;
 
@@ -471,6 +473,8 @@ class BridgeExportQueueItem {
   const BridgeExportQueueItem({
     this.armed = false,
     this.activity,
+    this.stopped,
+    this.fault,
     this.held = false,
     required this.id,
     this.group,
@@ -495,6 +499,8 @@ class BridgeExportQueueItem {
   int get hashCode =>
       armed.hashCode ^
       activity.hashCode ^
+      stopped.hashCode ^
+      fault.hashCode ^
       held.hashCode ^
       id.hashCode ^
       group.hashCode ^
@@ -521,6 +527,8 @@ class BridgeExportQueueItem {
           runtimeType == other.runtimeType &&
           armed == other.armed &&
           activity == other.activity &&
+          stopped == other.stopped &&
+          fault == other.fault &&
           held == other.held &&
           id == other.id &&
           group == other.group &&

@@ -35,6 +35,8 @@ fn item(id: u32, doc: &Arc<Document>, comp: Uuid, state: ItemState) -> Item {
         version: Vec::new(),
         group: None,
         facts: Default::default(),
+        left: None,
+        fault: None,
     }
 }
 

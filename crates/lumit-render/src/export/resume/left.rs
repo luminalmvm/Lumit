@@ -136,6 +136,7 @@ mod tests {
         let stills = outputs::AlsoWrite {
             format: ExportFormat::Images(ImageFormat::Png),
             suffix: "_stills".into(),
+            own: None,
         };
         let beside = outputs::path_for(&path, &stills);
         let setup = ExportSpec {
