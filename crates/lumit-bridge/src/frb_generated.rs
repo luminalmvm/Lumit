@@ -8038,10 +8038,13 @@ fn wire__crate__api__composition__composition_reference_addon_needed_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that =
                 <crate::api::composition::CompositionReference>::sse_decode(&mut deserializer);
+            let api_spec = <crate::api::export::BridgeExportSpec>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Result::<_, ()>::Ok(
-                    crate::api::composition::CompositionReference::addon_needed(&api_that),
+                    crate::api::composition::CompositionReference::addon_needed(
+                        &api_that, api_spec,
+                    ),
                 )?;
                 Ok(output_ok)
             })())

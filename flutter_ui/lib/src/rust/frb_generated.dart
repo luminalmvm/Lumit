@@ -831,8 +831,8 @@ abstract class BridgeLibApi extends BaseApi {
       required double x,
       required double y});
 
-  bool crateApiCompositionCompositionReferenceAddonNeeded(
-      {required CompositionReference that});
+  String? crateApiCompositionCompositionReferenceAddonNeeded(
+      {required CompositionReference that, required BridgeExportSpec spec});
 
   List<BridgeAnimatedMaskPath>
       crateApiCompositionCompositionReferenceAnimatedMaskPathsAt(
@@ -10838,20 +10838,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           );
 
   @override
-  bool crateApiCompositionCompositionReferenceAddonNeeded(
-      {required CompositionReference that}) {
+  String? crateApiCompositionCompositionReferenceAddonNeeded(
+      {required CompositionReference that, required BridgeExportSpec spec}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_composition_reference(that, serializer);
+        sse_encode_box_autoadd_bridge_export_spec(spec, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 190)!;
       },
       codec: SseCodec(
-        decodeSuccessData: sse_decode_bool,
+        decodeSuccessData: sse_decode_opt_String,
         decodeErrorData: null,
       ),
       constMeta: kCrateApiCompositionCompositionReferenceAddonNeededConstMeta,
-      argValues: [that],
+      argValues: [that, spec],
       apiImpl: this,
     ));
   }
@@ -10860,7 +10861,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiCompositionCompositionReferenceAddonNeededConstMeta =>
           const TaskConstMeta(
             debugName: "composition_reference_addon_needed",
-            argNames: ["that"],
+            argNames: ["that", "spec"],
           );
 
   @override

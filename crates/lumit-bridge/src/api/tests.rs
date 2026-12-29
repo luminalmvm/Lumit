@@ -6421,8 +6421,9 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
         "an export that names a missing addon is refused: {refused:?}"
     );
     assert!(!target.exists(), "and nothing was written");
-    assert!(
-        comp.addon_needed(),
+    assert_eq!(
+        comp.addon_needed(BridgeExportSpec::default()).as_deref(),
+        Some(lumit_ml::runtime::RUNTIME_ID),
         "and the dialogue can tell this refusal from the encoder's"
     );
 
@@ -6444,8 +6445,9 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
             ..layer.get_flow_params().expect("read")
         })
         .expect("back to the built-in engine");
-    assert!(
-        !comp.addon_needed(),
+    assert_eq!(
+        comp.addon_needed(BridgeExportSpec::default()),
+        None,
         "a document that asks for no model needs no addon, on any machine"
     );
     lumit_ml::store::with_dir(None);
