@@ -62,6 +62,23 @@ fn with(e: EffectInstance, three_d: bool) -> (Arc<Document>, Uuid) {
     (Arc::new(doc), comp)
 }
 
+fn particles(in_scene: bool) -> EffectInstance {
+    let mut e = instantiate("particulate").unwrap();
+    for (id, v) in [
+        ("emitter_position_x", 80.0),
+        ("emitter_position_y", 85.0),
+        ("physical_rate", 400.0),
+        ("particle_life", 3.0),
+        ("particle_speed", 90.0),
+        ("particle_size", 8.0),
+        ("brightness", 0.0),
+    ] {
+        set(&mut e, id, EffectValue::Float(Property::fixed(v)));
+    }
+    set(&mut e, "in_scene", EffectValue::Bool(in_scene));
+    e
+}
+
 fn drew(rgba: &[u8]) -> bool {
     rgba.chunks_exact(4).any(|p| p[0] > 20)
 }
@@ -70,13 +87,9 @@ fn drew(rgba: &[u8]) -> bool {
 fn an_effect_with_a_life_of_its_own_is_the_same_on_a_clip() {
     let (smoke, comp, layer, effect) = project(ColourDepth::Sixteen, 2);
     let mut scenes = vec![("smoke", (smoke.clone(), comp))];
-    for (name, three_d) in [
-        ("cloud", true),
-        ("particulate", true),
-        ("particulate", false),
-    ] {
-        scenes.push((name, with(instantiate(name).unwrap(), three_d)));
-    }
+    scenes.push(("cloud", with(instantiate("cloud").unwrap(), true)));
+    scenes.push(("particles in the scene", with(particles(true), true)));
+    scenes.push(("particles on the layer", with(particles(false), false)));
     for (name, (doc, comp)) in scenes {
         let Some(own) = walked_alone(&doc, comp, 40) else {
             lumit_gpu::no_adapter();
@@ -98,13 +111,7 @@ fn an_effect_with_a_life_of_its_own_is_the_same_on_a_clip() {
 
 #[test]
 fn a_force_on_a_clip_pushes_what_it_pushes_from_a_layer() {
-    let mut e = instantiate("particulate").unwrap();
-    set(
-        &mut e,
-        "physical_rate",
-        EffectValue::Float(Property::fixed(2000.0)),
-    );
-    let (alone, comp) = with(e, true);
+    let (alone, comp) = with(particles(true), true);
     let mut doc = Document::clone(&alone);
     let c = doc.comp_mut(comp).unwrap();
     let mut pusher = c.layers[0].clone();
@@ -122,7 +129,7 @@ fn a_force_on_a_clip_pushes_what_it_pushes_from_a_layer() {
 
 #[test]
 fn particles_on_a_clip_have_their_handles() {
-    let (doc, comp) = with(instantiate("particulate").unwrap(), true);
+    let (doc, comp) = with(particles(true), true);
     let l = &doc.comp(comp).unwrap().layers[0];
     let (layer, effect) = (l.id, l.effects[0].id);
     let worn = on_a_clip(&doc, comp);

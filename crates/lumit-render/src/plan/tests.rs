@@ -574,11 +574,10 @@ fn each_clip_of_a_dissolve_reads_the_channels_its_own_effects_name() {
         let mut e = lumit_core::fx::builtins::instantiate("extract_channels").unwrap();
         let names = ec::channels_extra(&[name.to_owned()]);
         e.extra.insert(ec::EXTRA_KEY.to_owned(), names);
-        e.params
-            .iter_mut()
-            .find(|p| p.id == ec::SLOT_IDS[0])
-            .unwrap()
-            .value = lumit_core::model::EffectValue::Choice(1);
+        e.params.push(lumit_core::model::EffectParam::new(
+            ec::SLOT_IDS[0],
+            lumit_core::model::EffectValue::Choice(1),
+        ));
         e
     };
     let at = |n: i64| Rational::new(n, 1).unwrap();
