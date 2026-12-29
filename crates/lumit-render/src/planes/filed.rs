@@ -71,6 +71,7 @@ pub(super) fn lent(dir: &Path, job: &PlaneJob) -> Option<PlaneKey> {
         media: key.media,
         ..from
     };
-    super::write_sidecar(dir, own, &super::shared::read(dir, from)?);
+    let run = super::shared::read(dir, from)?;
+    super::write_sidecar(dir, own, &run);
     Some(own)
 }
