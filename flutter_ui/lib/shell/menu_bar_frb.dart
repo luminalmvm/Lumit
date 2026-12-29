@@ -35,6 +35,7 @@ import 'package:provider/provider.dart';
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/composition/layer_edit.dart';
+import '../state/addons.dart' show blendAddonId;
 import '../state/layer_edits.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
@@ -2061,7 +2062,7 @@ List<MenuSection> lumitMenus(
               modelSettingsRow(context, ui),
               MenuEntry.divider(),
               projectFromCameraRow(app, ui),
-              editInBlenderRow(ui),
+              editInBlenderRow(context, ui),
               modelLayersRow(app, ui),
             ]),
             MenuEntry.divider(),
@@ -3115,7 +3116,11 @@ Future<void> importBlenderFrb(BuildContext context, LumitState app) async {
   try {
     final comp = await project.importBlender(path: path);
     if (comp == null) {
-      app.postNotice(l10n.blenderNotFound, error: true);
+      app.postNotice(l10n.importAddonMissing, error: true);
+      if (context.mounted) {
+        await showSettingsWindowFrb(context,
+            initialPage: SettingsPage.addons, row: blendAddonId);
+      }
       return;
     }
     if (context.mounted) context.read<LumitUiState>().setSelectedComp(comp);

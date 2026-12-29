@@ -426,7 +426,8 @@ impl super::CompositeFlow {
     }
 
     pub fn take_refusal(&mut self) -> Option<String> {
-        self.refused.take()
+        let unopened = crate::model::take_unopened().filter(|_| self.refuse);
+        self.refused.take().or(unopened)
     }
 
     pub fn let_go_of_flow(&mut self) {

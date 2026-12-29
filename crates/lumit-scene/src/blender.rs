@@ -13,7 +13,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::SceneError;
@@ -37,6 +37,7 @@ pub struct Blender {
     pub exe: PathBuf,
     /// As it names itself, "5.2.3".
     pub version: String,
+    pub addon: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,12 +52,20 @@ pub enum State {
 
 /// The program picked in Settings, tried before anything on the machine.
 static CHOSEN: Mutex<Option<PathBuf>> = Mutex::new(None);
+type Program = fn() -> Option<(PathBuf, String)>;
+static ADDON: OnceLock<Program> = OnceLock::new();
 /// The last Blender found, so each conversion doesn't go looking again.
 static FOUND: Mutex<Option<Blender>> = Mutex::new(None);
 static STATES: Mutex<Option<HashMap<PathBuf, State>>> = Mutex::new(None);
 
 /// Moves each time [`choose`] or [`convert_again`] is called.
 static CHOICES: AtomicU64 = AtomicU64::new(0);
+
+const RUNS: bool = cfg!(not(any(
+    target_os = "android",
+    target_os = "ios",
+    target_arch = "wasm32"
+)));
 
 /// The most Blenders run at once: each is a whole program, so ten files
 /// dropped together wait their turn.
@@ -68,10 +77,69 @@ pub fn choose(exe: Option<PathBuf>) {
     if let Ok(mut chosen) = CHOSEN.lock() {
         *chosen = exe;
     }
+    look_again();
+}
+
+pub fn look_again() {
     if let Ok(mut found) = FOUND.lock() {
         *found = None;
     }
+    if let Some(states) = STATES.lock().ok().as_deref_mut().and_then(Option::as_mut) {
+        states.retain(|_, state| *state != State::NoBlender);
+    }
     CHOICES.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn use_addon(program: Program) {
+    let _ = ADDON.set(program);
+}
+
+pub fn leave_addon() {
+    let left = FOUND.lock().ok().and_then(|mut found| {
+        let ours = found.as_ref().is_some_and(|held| held.addon);
+        ours.then(|| found.take()).flatten()
+    });
+    if left.is_some() {
+        stop_where(&|_| true);
+        wait_for_stopped();
+    }
+}
+
+pub fn needs_addon(source: &Path, cache_dir: &Path) -> bool {
+    let blend = source
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("blend"));
+    let told = state(source) == Some(State::NoBlender);
+    let unread = || RUNS && blend && source.is_file() && !converted(source, cache_dir);
+    if !told && !unread() {
+        return false;
+    }
+    let here = may_be_here();
+    if told && here {
+        look_again();
+    }
+    !here
+}
+
+fn may_be_here() -> bool {
+    own().any(|exe| exe.is_file()) || from_addon().is_some()
+}
+
+fn own() -> impl Iterator<Item = PathBuf> {
+    let chosen = CHOSEN.lock().ok().and_then(|chosen| chosen.clone());
+    chosen
+        .into_iter()
+        .chain(std::iter::once_with(candidates).flatten())
+        .map(program_in)
+}
+
+fn from_addon() -> Option<Blender> {
+    let (exe, version) = ADDON.get()?()?;
+    Some(Blender {
+        exe,
+        version,
+        addon: true,
+    })
 }
 
 /// A number that moves when a Blender is chosen, so a file that failed for
@@ -88,15 +156,15 @@ pub fn find() -> Option<Blender> {
     if let Some(held) = held.filter(|held| held.exe.is_file()) {
         return Some(held);
     }
-    let chosen = CHOSEN.lock().ok().and_then(|chosen| chosen.clone());
-    let found = chosen
-        .into_iter()
-        .chain(std::iter::once_with(candidates).flatten())
-        .map(program_in)
-        .find_map(|exe| {
-            let version = version(&exe)?;
-            Some(Blender { exe, version })
-        })?;
+    let asked = |exe: PathBuf| {
+        let version = version(&exe)?;
+        Some(Blender {
+            exe,
+            version,
+            addon: false,
+        })
+    };
+    let found = own().find_map(asked).or_else(from_addon)?;
     if let Ok(mut held) = FOUND.lock() {
         *held = Some(found.clone());
     }
@@ -224,10 +292,15 @@ pub fn to_glb(source: &Path, cache_dir: &Path, cancel: &AtomicBool) -> Result<Pa
             set_state(source, None);
             return Ok(glb);
         }
-        set_state(source, Some(State::NoBlender));
-        return Err(SceneError::NoBlender {
-            path: source.to_path_buf(),
-        });
+        let path = source.to_path_buf();
+        if !RUNS {
+            set_state(source, Some(State::NoImporter));
+            return Err(SceneError::Unsupported { path });
+        }
+        if !crate::opens_either_way(source) {
+            set_state(source, Some(State::NoBlender));
+        }
+        return Err(SceneError::NoBlender { path });
     };
 
     (meta.len(), meta.modified().ok(), &blender.version, SCRIPT).hash(&mut hash);
@@ -351,8 +424,11 @@ fn convert(
 
 pub fn to_jsx(source: &Path, cancel: &AtomicBool) -> Result<String, SceneError> {
     let Some(blender) = find() else {
-        return Err(SceneError::NoBlender {
-            path: source.to_path_buf(),
+        let path = source.to_path_buf();
+        return Err(if RUNS {
+            SceneError::NoBlender { path }
+        } else {
+            SceneError::Unsupported { path }
         });
     };
     let stopped = || cancel.load(Ordering::Relaxed);
@@ -393,7 +469,7 @@ pub fn to_jsx(source: &Path, cancel: &AtomicBool) -> Result<String, SceneError> 
 /// Open `source` in Blender's own window, as the user would. False when no
 /// Blender was found or it wouldn't start.
 pub fn edit(source: &Path) -> bool {
-    let Some(blender) = find() else {
+    let Some(blender) = find().filter(|found| !found.addon) else {
         return false;
     };
     let mut command = Command::new(&blender.exe);

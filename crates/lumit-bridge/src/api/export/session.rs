@@ -1,4 +1,5 @@
 use crate::api::{composition::CompositionReference, BridgeError};
+use crate::export::check::addon_missing;
 use flutter_rust_bridge::frb;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,7 +48,8 @@ impl CompositionReference {
             .map_err(|_| BridgeError::ReadFailed)?
             .store
             .snapshot();
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        let spec = super::export_queue_spec(id);
+        if (spec.and_then(|spec| addon_missing(&document, self.id, &spec))).is_some() {
             return Err(BridgeError::AddonMissing);
         }
         Ok(crate::export::driving::snapshots::update_snapshot(
