@@ -44,29 +44,52 @@ class _EdgeFadeState extends State<EdgeFade> {
   }
 
   @override
+  Widget build(BuildContext context) => EdgeFadeMask(
+        axis: widget.axis,
+        reach: widget.reach,
+        before: _before,
+        after: _after,
+        child: NotificationListener<Notification>(
+            onNotification: _read, child: widget.child),
+      );
+}
+
+class EdgeFadeMask extends StatelessWidget {
+  final Widget child;
+  final Axis axis;
+  final double reach;
+  final bool before;
+  final bool after;
+
+  const EdgeFadeMask({
+    super.key,
+    required this.axis,
+    required this.reach,
+    required this.before,
+    required this.after,
+    required this.child,
+  });
+
+  @override
   Widget build(BuildContext context) {
     // Only the alpha of the mask counts, so any opaque theme colour will do.
     final ink = ThemeScope.of(context).theme.textPrimary;
     final clear = ink.withValues(alpha: 0);
-    final sideways = widget.axis == Axis.horizontal;
-    final strip = NotificationListener<Notification>(
-        onNotification: _read, child: widget.child);
-    // Masked only while an end fades, so glass inside still frosts what is
-    // behind it. The key keeps the scroll view and its place across the swap.
+    final sideways = axis == Axis.horizontal;
     return _EdgeMask(
-      shader: !_before && !_after
+      shader: !before && !after
           ? null
           : (bounds) {
               final length = sideways ? bounds.width : bounds.height;
-              final edge = (widget.reach / length).clamp(0.0, 0.5);
+              final edge = (reach / length).clamp(0.0, 0.5);
               return LinearGradient(
                 begin: sideways ? Alignment.centerLeft : Alignment.topCenter,
                 end: sideways ? Alignment.centerRight : Alignment.bottomCenter,
-                colors: [_before ? clear : ink, ink, ink, _after ? clear : ink],
+                colors: [before ? clear : ink, ink, ink, after ? clear : ink],
                 stops: [0, edge, 1 - edge, 1],
               ).createShader(bounds);
             },
-      child: strip,
+      child: child,
     );
   }
 }
