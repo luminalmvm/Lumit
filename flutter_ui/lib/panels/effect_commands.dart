@@ -320,7 +320,7 @@ class EffectCommands {
     onStackChanged();
   }
 
-  Future<void> _editTexture(BuildContext context) async {
+  Future<void> editTexture(BuildContext context) async {
     final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final material =
@@ -551,7 +551,7 @@ class EffectCommands {
                     ui.model.byId(layer.internallayerId)?.info.kind ==
                         BridgeLayerKind.model)
                   row('edit-texture', l10n.editTexture,
-                      () => _editTexture(context), enabled: !locked),
+                      () => editTexture(context), enabled: !locked),
                 if (!material)
                   row('reset', l10n.reset, () => reset(context),
                       enabled: !resting && !locked),

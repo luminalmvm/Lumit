@@ -33260,6 +33260,10 @@
   "@editTexture": {
     "description": "A 3D model material's menu in Effect controls and the Timeline: opens the material's picture as a composition, made the first time."
   },
+  "editTextureShort": "Edit",
+  "@editTextureShort": {
+    "description": "Small button beside a 3D model material's Base colour layer in Effect controls. Opens the material's picture as a composition; its tooltip reads Edit texture."
+  },
   "editTextureName": "{material} texture",
   "@editTextureName": {
     "description": "Name of the composition Edit texture makes for a 3D model's material.",
