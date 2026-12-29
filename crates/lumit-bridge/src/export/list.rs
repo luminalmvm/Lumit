@@ -92,7 +92,14 @@ pub(crate) fn rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
     let mut rows: Vec<_> = spec
         .also
         .iter()
-        .map(|also| (also.suffix.clone(), own(also.codec.clone())))
+        .map(|also| {
+            let codec = also.codec.clone();
+            let spec = match also.spec.clone() {
+                Some(spec) => BridgeExportSpec { codec, ..spec },
+                None => own(codec),
+            };
+            (also.suffix.clone(), spec)
+        })
         .collect();
     if spec.stems {
         let pcm = spec.codec == "wav" || spec.codec.starts_with("prores");
@@ -147,20 +154,11 @@ pub(crate) fn from_one_render(
     other: &BridgeExportSpec,
     (width, height): (u32, u32),
 ) -> bool {
-    use lumit_render::export::outputs::{spec_for, AlsoWrite};
     let read = |spec| super::to_export_spec(spec, width, height);
     let (Ok(lead), Ok(other)) = (read(lead), read(other)) else {
         return false;
     };
-    let also = AlsoWrite {
-        format: other.format,
-        suffix: String::new(),
-    };
-    lead.format.resumable()
-        && other.format.resumable()
-        && lead.captions == other.captions
-        && !lead.stems
-        && spec_for(&lead, &also) == other
+    !lead.stems && lumit_render::export::outputs::from_one_render(&lead, &other)
 }
 
 #[cfg(not(feature = "media"))]
@@ -374,6 +372,7 @@ mod tests {
         let also = |codec: &str, suffix: &str| BridgeExportAlso {
             codec: codec.into(),
             suffix: suffix.into(),
+            spec: None,
         };
         let found = rows(BridgeExportSpec {
             codec: "prores_4444".into(),
@@ -443,19 +442,49 @@ mod tests {
         assert!(captions_beside(of("hevc")).is_none());
         assert!(!alike(&of("h264"), &of("gif")));
         assert!(!alike(&of("h264"), &of("wav")));
-        let own = BridgeExportSpec {
+        let small = BridgeExportSpec {
             bitrate_auto: false,
             bitrate_mbps: 8,
+            width: 180,
+            height: 320,
+            fill: true,
             ..of("hevc")
         };
-        assert!(!alike(&of("h264"), &own));
-        assert!(alike(&own, &of("h264")));
-        let small = BridgeExportSpec {
-            width: 320,
-            height: 180,
-            ..of("hevc")
+        let clear = BridgeExportSpec {
+            alpha_channel: true,
+            depth: 16,
+            include_audio: false,
+            ..of("prores_4444")
         };
-        assert!(!alike(&of("h264"), &small));
+        assert!(alike(&of("h264"), &small) && alike(&small, &clear));
+        for apart in [
+            BridgeExportSpec {
+                fps: 12.0,
+                ..of("hevc")
+            },
+            BridgeExportSpec {
+                effects: false,
+                ..of("hevc")
+            },
+            BridgeExportSpec {
+                audio_channels: 1,
+                ..of("hevc")
+            },
+        ] {
+            assert!(!alike(&of("h264"), &apart));
+        }
+        let both = BridgeExportSpec {
+            also: vec![BridgeExportAlso {
+                codec: "hevc".into(),
+                suffix: "_small".into(),
+                spec: Some(small.clone()),
+            }],
+            ..of("h264")
+        };
+        let read = crate::export::to_export_spec(&both, 640, 360).unwrap();
+        assert!(read.check().is_ok());
+        assert_eq!(read.also[0].own.as_ref().unwrap().target, Some((180, 320)));
+        assert_eq!(crate::export::from_export_spec(&read), Some(both));
     }
 
     #[test]

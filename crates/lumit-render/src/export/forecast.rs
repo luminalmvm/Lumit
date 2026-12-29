@@ -44,20 +44,20 @@ pub fn forecast(
         return Ok(None);
     }
     outputs::check(spec)?;
-    let size = frame::delivered(spec, doc.comp(id).ok_or("missing composition")?);
+    let comp = doc.comp(id).ok_or("missing composition")?;
     let path = folder
         .join("forecast")
         .with_extension(spec.format.extension());
-    let quiet = &ExportSpec {
-        include_audio: false,
-        ..spec.clone()
-    };
-    let mut files = vec![(path.clone(), quiet.clone())];
+    let mut files = vec![(path.clone(), spec.clone())];
     for also in &spec.also {
         files.push((
             outputs::path_for(&path, also),
-            outputs::spec_for(quiet, also),
+            outputs::spec_for(spec, also),
         ));
+    }
+    let sounds: Vec<_> = files.iter().map(|(_, file)| sound(file)).collect();
+    for (_, file) in &mut files {
+        file.include_audio = false;
     }
     let whole = files.iter().any(|(_, file)| {
         let format = file.format;
@@ -92,7 +92,7 @@ pub fn forecast(
         let long = runs.total as f64 / runs.fps;
         let sizes = files.iter().enumerate().map(|(n, (_, file))| {
             let sampled = runs.bytes[n] * runs.total as f64 / runs.drawn as f64;
-            let rate = file.resolved_bitrate(size, runs.fps);
+            let rate = file.resolved_bitrate(frame::delivered(file, comp), runs.fps);
             let (picture, under) = match rate {
                 _ if runs.drawn >= runs.total => (sampled, false),
                 Some((_, _)) if dear => return None,
@@ -100,7 +100,7 @@ pub fn forecast(
                 None if file.format.caps().bit_rate => return None,
                 None => (sampled, false),
             };
-            Some((picture + sound(spec, file.format) / 8.0 * long, under))
+            Some((picture + sounds[n] / 8.0 * long, under))
         });
         let sizes: Option<Vec<_>> = sizes.collect();
         Ok(Some(Forecast {
@@ -114,8 +114,8 @@ pub fn forecast(
     found
 }
 
-fn sound(spec: &ExportSpec, format: ExportFormat) -> f64 {
-    let depths = format.caps().audio_depths;
+fn sound(spec: &ExportSpec) -> f64 {
+    let depths = spec.format.caps().audio_depths;
     match depths.len() {
         _ if !spec.include_audio => 0.0,
         0 => 0.0,

@@ -100,8 +100,7 @@ pub struct BridgeExportSpec {
     /// that asks for one before OCIO exists is refused). A space the chosen
     /// container cannot *state* is refused too, rather than written unlabelled.
     pub colour_space: String,
-    /// The filter a resized frame is resampled with: `high` for
-    /// Lanczos-3, anything else, blank included, for bilinear.
+    /// `high` for Lanczos-3, anything else for bilinear.
     #[frb(default = "high")]
     pub resample: String,
     /// Pixels taken off each edge, at composition size.
@@ -109,6 +108,8 @@ pub struct BridgeExportSpec {
     pub crop_left: u32,
     pub crop_bottom: u32,
     pub crop_right: u32,
+    #[frb(default = false)]
+    pub fill: bool,
     /// Take the crop from the Viewer's region of interest instead.
     pub use_region_of_interest: bool,
     /// That region as comp fractions `[x0, y0, x1, y1]`, or empty for
@@ -169,19 +170,18 @@ pub struct BridgeExportSpec {
     /// Each top-level bus also written to a file of its own beside this one.
     #[frb(default = false)]
     pub stems: bool,
-    /// Other files written beside this one from the same frames, at most
-    /// three: each a video or still format and a suffix for its name.
+    /// Other files written beside this one from the same frames.
     #[frb(default = [])]
     pub also: Vec<BridgeExportAlso>,
 }
 
-/// One more file an export writes beside its own: its format key, and what
-/// is added to the chosen file's name before its extension.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BridgeExportAlso {
     pub codec: String,
     pub suffix: String,
+    #[serde(default)]
+    pub spec: Option<BridgeExportSpec>,
 }
 
 /// The loudness an export is made to: the mix is measured, the master moved
@@ -249,6 +249,7 @@ impl Default for BridgeExportSpec {
             crop_left: 0,
             crop_bottom: 0,
             crop_right: 0,
+            fill: false,
             use_region_of_interest: false,
             region: Vec::new(),
             metadata: Vec::new(),

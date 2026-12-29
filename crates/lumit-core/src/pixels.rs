@@ -290,8 +290,18 @@ pub fn letterbox_resize<C: Channel>(
     dst_h: u32,
     how: Resample,
 ) -> Vec<C> {
+    let at = fit_contain(src_w, src_h, dst_w, dst_h);
+    resize_into(src, (src_w, src_h), (dst_w, dst_h), at, how)
+}
+
+pub fn resize_into<C: Channel>(
+    src: &[C],
+    (src_w, src_h): (u32, u32),
+    (dst_w, dst_h): (u32, u32),
+    (w, h, ox, oy): (u32, u32, u32, u32),
+    how: Resample,
+) -> Vec<C> {
     let mut out = vec![C::from_f64(0.0); (dst_w as usize) * (dst_h as usize) * 4];
-    let (w, h, ox, oy) = fit_contain(src_w, src_h, dst_w, dst_h);
     if w == 0 || h == 0 || src.len() < (src_w as usize) * (src_h as usize) * 4 {
         return out;
     }

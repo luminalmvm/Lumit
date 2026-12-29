@@ -956,7 +956,8 @@ class ExportList extends ChangeNotifier {
           for (final other in along)
             BridgeExportAlso(
                 codec: other.spec.codec,
-                suffix: _suffix(lead.path, other.path)!),
+                suffix: _suffix(lead.path, other.path)!,
+                spec: other.spec),
         ],
       ));
     }
