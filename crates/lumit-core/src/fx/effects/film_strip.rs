@@ -261,7 +261,7 @@ pub fn on(layer: &Layer) -> bool {
 
 #[must_use]
 pub fn prints(layer: &Layer, upto: uuid::Uuid) -> bool {
-    let ends = |e: &EffectInstance| e.id == upto && e.effect.match_name == MATCH_NAME;
+    let ends = |e: &EffectInstance| e.id == upto && !e.enabled;
     on(layer) || layer.effects.iter().any(ends)
 }
 

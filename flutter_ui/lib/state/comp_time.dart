@@ -115,6 +115,13 @@ void rememberRuler(CompositionReference comp,
 List<BridgeMarker> markersOf(CompositionReference comp) =>
     _markers[flatComp(comp)] ??= comp.getMarkers();
 
+List<(String, int, int)> regionsOf(CompositionReference comp) => [
+      for (final marker in markersOf(comp))
+        if (marker.durationFrames case final length? when length > 0)
+          if (frameAtTime(comp, marker.time) case final start)
+            (marker.label, start, start + length),
+    ];
+
 /// The one way markers are written. A caller that reached for `setMarkers`
 /// directly would leave [markersOf] answering the old list until something
 /// else happened to clear it, which is the sort of bug that shows up as a

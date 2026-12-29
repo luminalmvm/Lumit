@@ -7,7 +7,7 @@ use crate::fx::effects::film_strip::{self, FilmStripDef};
 use crate::fx::effects::grade_group::{group_of, part_of};
 use crate::fx::follow::{self, Follow};
 use crate::fx::markers::MarkerContext;
-use crate::fx::moments::stack_own_moments;
+use crate::fx::moments::{shown_by, stack_own_moments};
 use crate::fx::registry::EffectDef;
 use crate::grade::groups;
 use crate::group::order::GroupOrder;
@@ -15,29 +15,36 @@ use crate::group::retime::{GroupClocks, Moment};
 use crate::model::{
     BlendMode, Composition, Document, EffectInstance, EffectNamespace, Layer, LayerKind,
 };
-use crate::sequence::{transition, Clip, ClipSource, Shown};
+use crate::sequence::{shown_at, transition, Clip, ClipSource, Shown};
 use crate::time::{on_grid, Rational};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     pub at: f64,
     pub adjusts: bool,
-    strip: Uuid,
+    pub film: bool,
+    effect: Uuid,
     layer: Uuid,
     clip: Option<Uuid>,
 }
 
 #[must_use]
 pub fn wears(doc: &Document, layer: &Layer) -> bool {
-    let shared = |e: &EffectInstance| {
-        let group = group_of(e).and_then(|id| groups::group(doc, id));
-        group.is_some_and(|g| g.part(part_of(e)).iter().any(film_strip::live))
+    let any = |fx: &[EffectInstance], apart: bool| {
+        let live = |e: &EffectInstance| match apart {
+            true => shown_by(e, layer.id).is_some(),
+            false => film_strip::live(e),
+        };
+        let shared = |e: &EffectInstance| {
+            let group = group_of(e).and_then(|id| groups::group(doc, id));
+            group.is_some_and(|g| g.part(part_of(e)).iter().any(live))
+        };
+        fx.iter().any(|e| live(e) || shared(e))
     };
-    let any = |fx: &[EffectInstance]| fx.iter().any(|e| film_strip::live(e) || shared(e));
     layer.switches.fx
-        && (any(&layer.effects)
+        && (any(&layer.effects, layer.is_adjustment())
             || matches!(&layer.kind, LayerKind::Sequence { clips }
-                if clips.iter().any(|c| any(&c.effects))))
+                if clips.iter().any(|c| any(&c.effects, true))))
 }
 
 #[must_use]
@@ -78,7 +85,8 @@ struct Reach<'a> {
 impl Reach<'_> {
     fn from(&mut self, layer: &Layer, t: f64) {
         let known = (layer.effects.len(), t.to_bits());
-        if !film_strip::on(layer) || self.seen.contains(&known) {
+        let shows = |e: &&EffectInstance| shown_by(e, layer.id).is_some();
+        if !layer.effects.iter().any(|e| shows(&e)) || self.seen.contains(&known) {
             return;
         }
         self.seen.push(known);
@@ -88,7 +96,7 @@ impl Reach<'_> {
         let split = follow::split(doc, layer);
         let held = matches!(split, Some((_, Follow::Hold)));
         if !held {
-            for e in layer.effects.iter().filter(|e| film_strip::live(e)) {
+            for e in layer.effects.iter().filter(shows) {
                 if !self.out.contains(&(e.id, t)) {
                     self.out.push((e.id, t));
                 }
@@ -103,7 +111,7 @@ impl Reach<'_> {
         let markers = MarkerContext::for_layer(comp, layer);
         let own = stack_own_moments(layer.id, &layer.effects, layer.switches.fx, lt, &markers);
         let start = layer.start_offset.0.to_f64();
-        if let Some((i, own)) = own.filter(|_| !held) {
+        if let Some((i, own)) = own.filter(|_| !held && !layer.is_adjustment()) {
             let above = follow::inner(layer, i, Follow::Moments);
             for at in own.times() {
                 self.from(&above, at + start);
@@ -112,42 +120,66 @@ impl Reach<'_> {
     }
 }
 
-fn holding<'a>(doc: &Document, layer: &'a Layer, strip: Uuid, lt: f64) -> Option<&'a Clip> {
+fn dissolves(doc: &Document, layer: &Layer, clip: &Clip, lt: f64) -> bool {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return false;
+    };
+    matches!(shown_at(clips, lt), Shown::Two { outgoing, incoming, .. }
+        if (outgoing.id == clip.id || incoming.id == clip.id)
+            && transition::drawn_apart(doc, layer, outgoing, incoming))
+}
+
+fn holding<'a>(doc: &Document, layer: &'a Layer, effect: Uuid, lt: f64) -> Option<&'a Clip> {
     let LayerKind::Sequence { clips } = &layer.kind else {
         return None;
     };
     let holds = |c: &&Clip| {
-        c.effects.iter().any(|e| e.id == strip) || groups::holder(doc, &c.effects, strip).is_some()
+        c.effects.iter().any(|e| e.id == effect)
+            || groups::holder(doc, &c.effects, effect).is_some()
     };
     let shown = clips.playing(lt).find(holds);
     shown.or_else(|| clips.iter().find(holds))
 }
 
 #[must_use]
-pub fn of(doc: &Document, comp: &Composition, layer: &Layer, strip: Uuid, t: f64) -> Vec<Cell> {
+pub fn of(doc: &Document, comp: &Composition, layer: &Layer, effect: Uuid, t: f64) -> Vec<Cell> {
     let lt = GroupClocks::new(comp).local_time(layer, t);
     let start = layer.start_offset.0;
-    let clip = holding(doc, layer, strip, lt);
-    let worn = layer.effects.iter().any(|e| e.id == strip);
+    let clip = holding(doc, layer, effect, lt);
+    let worn = layer.effects.iter().any(|e| e.id == effect);
     let stack = match clip.filter(|_| !worn) {
         Some(clip) => transition::stack_of(doc, layer, clip),
         None => Cow::Owned(groups::expanded(doc, &layer.effects, start)),
     };
-    let e = stack.iter().find(|e| e.id == strip && film_strip::live(e));
-    let Some(e) = e.filter(|_| layer.switches.fx) else {
+    let Some(e) = stack.iter().find(|e| e.id == effect && layer.switches.fx) else {
         return Vec::new();
     };
     let _on = OnLayer::of(layer, lt);
-    let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
     let markers = MarkerContext::for_layer(comp, layer);
-    let own = FilmStripDef.own_moments(e, lt, &markers);
+    let film = film_strip::live(e);
+    let own = if film {
+        let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
+        FilmStripDef.own_moments(e, lt, &markers)
+    } else {
+        let own = stack_own_moments(layer.id, &stack, true, lt, &markers);
+        let own = own.filter(|(i, _)| stack.get(*i).is_some_and(|e| e.id == effect));
+        own.map(|(_, own)| own).filter(|own| match clip {
+            _ if groups::seen_at(doc, layer, lt).is_adjustment() => true,
+            Some(clip) if !worn => {
+                let mut times = own.times().into_iter().chain([lt]);
+                times.any(|at| dissolves(doc, layer, clip, at))
+            }
+            _ => false,
+        })
+    };
     let cell = |at: f64| Cell {
         at: on_grid(at + start.to_f64()),
         adjusts: match clip {
             Some(clip) if !layer.is_adjustment() => clip.source == ClipSource::Adjustment,
             _ => groups::seen_at(doc, layer, at).is_adjustment(),
         },
-        strip,
+        film,
+        effect,
         layer: layer.id,
         clip: clip.map(|c| c.id),
     };
@@ -158,7 +190,7 @@ impl Cell {
     #[must_use]
     pub fn name(&self) -> u128 {
         let mut h = blake3::Hasher::new();
-        for id in [self.strip, self.layer, self.clip.unwrap_or_default()] {
+        for id in [self.effect, self.layer, self.clip.unwrap_or_default()] {
             h.update(id.as_bytes());
         }
         h.update(&self.at.to_bits().to_le_bytes());
@@ -217,7 +249,7 @@ impl Cell {
         let start = layer.start_offset.0;
         let mut cut = layer.clone();
         cut.effects = groups::expanded(doc, &layer.effects, start);
-        let worn = cut.effects.iter().any(|e| e.id == self.strip);
+        let worn = cut.effects.iter().any(|e| e.id == self.effect);
         if let LayerKind::Sequence { clips } = &mut cut.kind {
             if let Some(clip) = clips.iter().find(|c| Some(c.id) == self.clip) {
                 let others = clips.iter().filter(|c| c.id != clip.id);
@@ -264,7 +296,7 @@ impl Cell {
     fn keep_above(&self, effects: &mut Vec<EffectInstance>, holds: bool) {
         let mut past = !holds;
         effects.retain_mut(|e| {
-            if e.id == self.strip {
+            if e.id == self.effect {
                 (past, e.enabled) = (true, false);
                 return true;
             }

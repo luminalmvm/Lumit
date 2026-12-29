@@ -182,16 +182,7 @@ class _HouseButtonState extends State<HouseButton> {
             : ghost && !widget.active && !widget.current && !lit
                 ? t.textSecondary
                 : t.textPrimary);
-    final capitals = t.kicker.copyWith(
-        fontSize: t.body.fontSize,
-        color: label,
-        letterSpacing:
-            t.kicker.letterSpacing! * t.body.fontSize! / t.kicker.fontSize!);
-    final pad = (widget.padding ??
-            (widget.small
-                ? const EdgeInsets.symmetric(horizontal: 5, vertical: 2)
-                : const EdgeInsets.symmetric(horizontal: 8, vertical: 3))) +
-        const EdgeInsets.all(1);
+    final pad = _paddingOf(widget);
     final radius = BorderRadius.circular(m.rAction);
     final step = widget.snaps
         ? MotionSpec.still
@@ -222,10 +213,7 @@ class _HouseButtonState extends State<HouseButton> {
               primary: widget.primary,
               style: dressed),
           child: DefaultTextStyle(
-            style: widget.primary
-                ? capitals
-                : (widget.dropdown ? t.body : t.bodyStrong)
-                    .copyWith(color: label),
+            style: _labelOf(t, widget).copyWith(color: label),
             child: widget.dropdown
                 ? _face(widget.child)
                 : _centred(_capitalised(t, widget.child, widget.primary)),
@@ -318,6 +306,41 @@ Widget _face(Widget face) => LayoutBuilder(
 /// once, and [LumitTheme.kickerCase] sets it on the way to the screen. A child
 /// that is anything but a bare [Text] (an icon, a row) is handed back
 /// untouched.
+EdgeInsets _paddingOf(HouseButton button) =>
+    (button.padding ??
+        (button.small
+            ? const EdgeInsets.symmetric(horizontal: 5, vertical: 2)
+            : const EdgeInsets.symmetric(horizontal: 8, vertical: 3))) +
+    const EdgeInsets.all(1);
+
+TextStyle _labelOf(LumitTheme t, HouseButton button) => button.primary
+    ? t.kicker.copyWith(
+        fontSize: t.body.fontSize,
+        letterSpacing:
+            t.kicker.letterSpacing! * t.body.fontSize! / t.kicker.fontSize!)
+    : button.dropdown
+        ? t.body
+        : t.bodyStrong;
+
+Size lineSize(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final size = Size(painter.width.ceilToDouble(), painter.height);
+  painter.dispose();
+  return size;
+}
+
+double houseButtonWidth(BuildContext context, HouseButton button) {
+  final t = ThemeScope.of(context).theme;
+  final label = _capitalised(t, button.child, button.primary) as Text;
+  return lineSize(context, label.data!, _labelOf(t, button)).width +
+      _paddingOf(button).horizontal;
+}
+
 Widget _capitalised(LumitTheme t, Widget child, bool on) =>
     on && child is Text && child.data != null
         ? Text(t.kickerCase(child.data!), style: child.style)

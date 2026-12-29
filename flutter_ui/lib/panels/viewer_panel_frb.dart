@@ -1755,6 +1755,7 @@ class _SourceBarState extends State<SourceBar>
     final ui = _ui;
     final listen = view.library?.source.previewAudioFrom ?? ui?.footageOf(view)?.previewAudioFrom;
     if (ui == null || facts.fpsNum <= 0) return;
+    ui.stopAudioPreview?.call();
     if (ui.playing.value) ui.stopPlayback();
     final frames = LumitUiState.framesOf(facts);
     if (view.sourceFrame >= frames - 1) ui.seekFootageView(view, 0);

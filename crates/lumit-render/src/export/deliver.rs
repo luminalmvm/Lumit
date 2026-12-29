@@ -17,6 +17,9 @@ pub(super) fn run(
     beside: &mut Vec<PathBuf>,
     #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut resume::Pass<'_>>,
 ) -> Result<(), String> {
+    if let ExportFormat::Stems(_) | ExportFormat::Captions(_) = spec.format {
+        return Ok(());
+    }
     // The render settings that change the document do it on this export's own
     // throwaway snapshot, never on the project (docs/06 §7.2).
     // Files beside this one are refused before anything is drawn.
@@ -166,7 +169,7 @@ pub(super) fn run(
     // file and its caption files are the caller's to remove.
     if result.is_err() || cancel.load(Ordering::Relaxed) {
         for out in &outs {
-            out.sink.remove_written(&out.path);
+            out.sink.remove_written();
         }
         drop(outs);
         for (also, begun) in spec.also.iter().zip(&begun) {
