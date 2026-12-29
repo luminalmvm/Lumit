@@ -8,7 +8,8 @@ import '../../frb_generated.dart';
 import '../state.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `brightness`, `clear`, `draw`, `lift_lone`, `opens_here`, `parent_of`, `walk`
+// These functions are ignored because they are not marked as `pub`: `brightness`, `clear`, `draw`, `frame_of`, `lift_lone`, `open`, `opens_here`, `parent_of`, `picture`, `poster`, `step`, `turn_at`, `walk`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Pose`, `Stage`
 
 Future<List<BridgeLibraryModel>> libraryModels({required String folder}) =>
     BridgeLib.instance.api.crateApiPresetsModelsLibraryModels(folder: folder);
@@ -17,6 +18,18 @@ Future<BridgeRenderedFrame?> modelPreview(
         {required String path, required bool turn}) =>
     BridgeLib.instance.api
         .crateApiPresetsModelsModelPreview(path: path, turn: turn);
+
+Future<ModelStand?> openModelStand({required String path}) =>
+    BridgeLib.instance.api.crateApiPresetsModelsOpenModelStand(path: path);
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ModelStand>>
+abstract class ModelStand implements RustOpaqueInterface {
+  Future<BridgeRenderedFrame?> picture(
+      {required double turn,
+      required double tip,
+      required double zoom,
+      required int edge});
+}
 
 class BridgeLibraryModel {
   final String path;

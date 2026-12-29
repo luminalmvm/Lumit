@@ -83,6 +83,8 @@ static LAST: Mutex<Option<HashMap<PathBuf, std::sync::Weak<ModelScene>>>> = Mute
 
 static HELD: Mutex<Option<HashMap<Key, Arc<ModelScene>>>> = Mutex::new(None);
 
+static LENT: Mutex<Option<HashMap<Key, usize>>> = Mutex::new(None);
+
 static READING: Mutex<Option<HashSet<Key>>> = Mutex::new(None);
 static READS: AtomicU64 = AtomicU64::new(0);
 static LEFT_OUT: AtomicU64 = AtomicU64::new(0);
@@ -412,7 +414,17 @@ pub struct Borrowed {
 
 impl Drop for Borrowed {
     fn drop(&mut self) {
-        if let (Some(key), Ok(mut held)) = (&self.key, HELD.lock()) {
+        let (Some(key), Ok(mut lent)) = (&self.key, LENT.lock()) else {
+            return;
+        };
+        let lent = lent.get_or_insert_with(HashMap::new);
+        let left = lent.get(key).map_or(0, |n| n.saturating_sub(1));
+        if left > 0 {
+            lent.insert(key.clone(), left);
+            return;
+        }
+        lent.remove(key);
+        if let Ok(mut held) = HELD.lock() {
             held.get_or_insert_with(HashMap::new).remove(key);
         }
     }
@@ -425,14 +437,24 @@ const PREVIEW_LIMITS: lumit_ingress::Limits = lumit_ingress::Limits {
 
 pub fn borrow(doc: &Document, item: Uuid) -> Option<Borrowed> {
     let key = key_of(doc, item)?;
-    if let Some(scene) = kept(&key) {
-        return Some(Borrowed {
-            key: None,
-            scene: scene?,
-        });
+    {
+        let mut lent = LENT.lock().ok()?;
+        let lent = lent.get_or_insert_with(HashMap::new);
+        if let Some(scene) = kept(&key) {
+            let count = lent.get_mut(&key);
+            let key = count.is_some().then(|| key.clone());
+            if let Some(count) = count {
+                *count += 1;
+            }
+            return scene.map(|scene| Borrowed { key, scene });
+        }
     }
     let stop = AtomicBool::new(false);
     let scene = Arc::new(lumit_scene::read_here(&key.0, PREVIEW_LIMITS, &stop).ok()?);
+    let mut lent = LENT.lock().ok()?;
+    *(lent.get_or_insert_with(HashMap::new))
+        .entry(key.clone())
+        .or_default() += 1;
     HELD.lock()
         .ok()?
         .get_or_insert_with(HashMap::new)

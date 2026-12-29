@@ -19,13 +19,15 @@ void _inspect(BuildContext context, PresetPreviews panel, LibraryPreset item,
               keyPrefix: 'preset-preview'),
           Padding(
               padding: dialogBodyPadding,
-              child: _PresetPreview(
-                  item: item,
-                  panel: panel,
-                  animate: animate,
-                  compare: false,
-                  seed: seed,
-                  large: true))
+              child: item.kind == PresetKind.models
+                  ? _ModelStandView(path: item.path!, seed: seed)
+                  : _PresetPreview(
+                      item: item,
+                      panel: panel,
+                      animate: animate,
+                      compare: false,
+                      seed: seed,
+                      large: true))
         ]);
       }).whenComplete(() => seed?.dispose());
 }
@@ -76,7 +78,7 @@ class _ListPreviewState extends State<_ListPreview> {
         onExit: (_) => widget.panel.forget(this),
         child: Row(children: [
           Expanded(child: widget.child),
-          if (widget.item.kind != PresetKind.models) _previewButton(
+          _previewButton(
               l10n.presetInspect,
               LumitIcons.expand,
               () =>
@@ -571,7 +573,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
                               child: SizedBox(
                                   height: 2,
                                   child: ColoredBox(color: t.textPrimary)))),
-                    if (_over && !widget.large && !_model)
+                    if (_over && !widget.large)
                       PositionedDirectional(
                           start: 3,
                           top: 3,

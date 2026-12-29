@@ -8,7 +8,8 @@ import 'dart:async';
 import '../shell/dialog_frame.dart';
 import 'preset_preview_engine.dart';
 import 'viewer_stage.dart' show TransparencyGridPainter;
-import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, PointerDeviceKind, PointerScrollEvent, kPrimaryButton;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -56,6 +57,7 @@ import 'timeline_extras_frb.dart' show DoubleTap, Segment, SegmentOption, showMe
 part 'effects_presets_templates.dart';
 part 'presets_browser.dart';
 part 'preset_selection.dart';
+part 'model_stand_view.dart';
 part 'preset_previews.dart';
 
 class EffectsPresetsPanelFrb extends StatefulWidget {
