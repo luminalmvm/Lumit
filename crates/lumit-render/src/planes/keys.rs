@@ -42,13 +42,13 @@ impl PlaneKey {
         let older = Self::named(&h, settings).media;
         h.update(doc.as_bytes());
         PlaneKey {
-            rendered: Some(older),
+            rendered: Some((older, comp)),
             ..Self::named(&h, settings)
         }
     }
 
     pub(super) fn older(self) -> Option<Self> {
-        self.rendered.map(|media| PlaneKey { media, ..self })
+        self.rendered.map(|(media, _)| PlaneKey { media, ..self })
     }
 
     fn named(media_hash: &blake3::Hasher, settings: PlaneSettings) -> Self {

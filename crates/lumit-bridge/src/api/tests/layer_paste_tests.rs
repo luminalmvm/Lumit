@@ -166,3 +166,65 @@ fn a_look_saved_on_one_picture_size_fits_another() {
     small.remove_effect(&fx).expect("removed");
     assert_eq!(at(&small, "correction", window), fresh);
 }
+
+#[test]
+fn layers_pasted_in_another_project_bring_what_they_show() {
+    use crate::api::composition::layer_edit::BridgeLayerEdit;
+    use lumit_core::model::{LayerKind, ProjectItem};
+    let (from, inner, _, _) = cut_row(1);
+    inner.add_solid_layer(None).expect("a solid");
+    let outer = from.new_composition("Outer".into(), None).expect("comp");
+    outer.cut_place_comp(None, &inner, 0).expect("placed");
+    outer.add_solid_layer(None).expect("a solid");
+    let ids: Vec<Uuid> = (outer.get_layers().expect("layers").iter())
+        .map(|l| l.id())
+        .collect();
+    let text = outer.copy_layers(ids).expect("copied");
+    from.close().expect("closed");
+
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let paste = || {
+        let documents = vec![text.clone()];
+        let at_frame = None;
+        comp.edit_layers(
+            vec![],
+            BridgeLayerEdit::Paste {
+                documents,
+                at_frame,
+            },
+            None,
+        )
+        .expect("pasted")
+    };
+    let items = || {
+        let doc = comp.document().expect("read");
+        let seen = |item: &&ProjectItem| !matches!(item, ProjectItem::Folder(_));
+        doc.items.iter().filter(seen).count()
+    };
+    assert_eq!(paste().len(), 2);
+    let brought = items();
+    paste();
+    assert_eq!(items(), brought, "nothing comes across twice");
+
+    let doc = comp.document().expect("read");
+    let mut footage = 0;
+    for composition in doc.project_compositions() {
+        for layer in &composition.layers {
+            match &layer.kind {
+                LayerKind::Solid { def } => assert!(doc.item(*def).is_some()),
+                LayerKind::Sequence { clips } => {
+                    for clip in clips.iter() {
+                        let item = doc.item(clip.source.id()).expect("it is here");
+                        footage += usize::from(matches!(item, ProjectItem::Footage(_)));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(footage, 1);
+    project.undo().expect("undone");
+    project.undo().expect("undone");
+    assert_eq!(items(), 1, "one step each");
+}
