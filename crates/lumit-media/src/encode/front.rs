@@ -161,4 +161,35 @@ mod tests {
             }
         }
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_drive_stops_the_file_and_not_the_export() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["full.mp4", "full.mkv"] {
+            let path = dir.path().join(name);
+            std::os::unix::fs::symlink("/dev/full", &path).unwrap();
+            let video = VideoSettings {
+                codec: VideoCodec::H264,
+                width: 64,
+                height: 64,
+                fps_num: 30,
+                fps_den: 1,
+                bit_rate: None,
+                max_rate: None,
+                cbr: false,
+                colour: ColourTags::Srgb,
+                depth: BitDepth::Eight,
+            };
+            let ended = Encoder::open(&path, Some(&video), None, &Metadata::new()).and_then(
+                |mut encoder| {
+                    let frame = [128; 64 * 64 * 4];
+                    let written = (0..90).try_for_each(|_| encoder.write_rgba(&frame));
+                    encoder.leave();
+                    written
+                },
+            );
+            assert!(ended.is_err(), "{name}");
+        }
+    }
 }
