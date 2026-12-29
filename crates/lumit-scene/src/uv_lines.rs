@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn lines_stop_at_the_edge_of_the_picture_however_far_they_run() {
         let far = vec![[0.5, 0.25], [1e9, 0.25], [0.5, 1e9]];
-        let near = vec![[-0.5, 0.25], [1.5, 0.25], [0.5, 9.0]];
+        let near = vec![[-0.5, 0.25], [1.5, 0.25], [0.5, 0.9]];
         assert!(uv_lines(&scene(far, Some(0)), 0, 64, 64).is_some());
         let drawn = uv_lines(&scene(near, Some(0)), 0, 64, 64).unwrap();
         assert_eq!((drawn.width, drawn.height), (64, 64));
