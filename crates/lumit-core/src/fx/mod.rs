@@ -3,6 +3,7 @@ mod blend_over;
 pub mod bolt;
 pub mod builtins;
 pub mod catalogue;
+pub mod cells;
 pub mod cie;
 pub mod colour_name;
 pub mod colour_pairs;

@@ -165,6 +165,10 @@ impl LayerReference {
             list.insert(at, crop);
         }
         crate::plugin_answers::settle(before, &mut list);
+        lumit_core::fx::settle::fit(before, &mut list, &|| {
+            let (w, h) = lumit_text::seed::seed_size(doc, comp, layer);
+            (f64::from(w), f64::from(h))
+        });
         if graph.is_none() && list == before {
             return Ok(None);
         }
