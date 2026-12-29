@@ -29,7 +29,10 @@ type Asked = (
 );
 
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-static LAST: Mutex<Option<(Asked, BridgeExportForecast)>> = Mutex::new(None);
+static FOUND: Mutex<Vec<(Asked, BridgeExportForecast)>> = Mutex::new(Vec::new());
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+const MOST_FOUND: usize = 64;
 
 fn stop(only_drawing: bool) {
     let mut now = NOW.lock().unwrap_or_else(PoisonError::into_inner);
@@ -64,7 +67,11 @@ impl CompositionReference {
         let Some(comp) = doc.comp(self.id()) else {
             return Ok(None);
         };
-        let spec = crate::export::to_export_spec(spec, comp.width, comp.height)
+        let drawn = BridgeExportSpec {
+            codec: spec.codec.trim_end_matches("_still").to_owned(),
+            ..spec.clone()
+        };
+        let spec = crate::export::to_export_spec(&drawn, comp.width, comp.height)
             .map_err(BridgeError::ExportFailed)?;
         let asked = (Arc::downgrade(&doc), self.id(), spec);
         Ok(Some((doc, asked)))
@@ -80,10 +87,10 @@ impl CompositionReference {
             let Some((_, asked)) = self.asked(&spec)? else {
                 return Ok(None);
             };
-            let last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
-            Ok(last
-                .as_ref()
-                .filter(|(had, _)| had.0.ptr_eq(&asked.0) && (had.1, &had.2) == (asked.1, &asked.2))
+            let found = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+            Ok(found
+                .iter()
+                .find(|(had, _)| had.0.ptr_eq(&asked.0) && (had.1, &had.2) == (asked.1, &asked.2))
                 .map(|(_, found)| *found))
         }
         #[cfg(any(not(feature = "media"), target_arch = "wasm32"))]
@@ -139,7 +146,12 @@ impl CompositionReference {
                     seconds: f.seconds,
                 });
             if let Some(found) = found {
-                *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some((asked, found));
+                let mut kept = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+                kept.retain(|(had, _)| {
+                    had.0.ptr_eq(&asked.0) && (had.1, &had.2) != (asked.1, &asked.2)
+                });
+                kept.insert(0, (asked, found));
+                kept.truncate(MOST_FOUND);
             }
             Ok(found)
         }

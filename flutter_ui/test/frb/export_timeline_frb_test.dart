@@ -14,6 +14,7 @@ import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/strip.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
+import 'package:lumit_flutter/widgets/middle_ellipsis.dart';
 import 'package:uuid/uuid.dart';
 
 import 'export_harness.dart';
@@ -254,6 +255,7 @@ void main() {
     check('a waiting row keeps what is changed in its settings', (tester) async {
       final other = state.project!.newComposition(name: 'Teaser');
       state.notifyDocumentChanged();
+      await settleFrb(tester);
       final first = queue('first', from: 10, to: 60);
       final second = queue('second', from: 0, to: 40);
       final third = queue('third', from: 0, to: 40, of: other);
@@ -346,6 +348,23 @@ void main() {
       }
     });
 
+    check('the bar of a running row leaves its name the whole line',
+        (tester) async {
+      final first = queue('first', from: 0, to: 40);
+      now(first, [first]);
+      await shown(tester);
+      Rect at(Finder of) => tester.getRect(find.descendant(
+          of: find.byKey(ValueKey('export-queue-item-$first')), matching: of));
+      final bar = at(find.byType(HouseProgressBar));
+      final name = at(find.byType(MiddleEllipsis));
+      final percent = at(find.text(l10n.exportQueuePercent(25)));
+      expect((bar.left, bar.right), (name.left, percent.right));
+      expect(bar.top, greaterThanOrEqualTo(name.bottom));
+      expect(percent.left - name.right, 8);
+      expect(at(find.byKey(ValueKey('export-queue-line-$first'))).top,
+          greaterThanOrEqualTo(bar.bottom));
+    });
+
     check('the arrows pick rows and stay in the queue', (tester) async {
       final first = queue('first', from: 0, to: 40);
       final second = queue('second', from: 0, to: 40);
@@ -374,6 +393,7 @@ void main() {
       final session = ui.exportSession;
       final other = state.project!.newComposition(name: 'Teaser');
       state.notifyDocumentChanged();
+      await settleFrb(tester);
       final first = queue('first', from: 0, to: 40);
       final second = queue('second', from: 0, to: 40, of: other);
       session.refresh();

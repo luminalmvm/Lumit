@@ -11,9 +11,11 @@ import '../src/rust/api/export/preview.dart';
 import '../src/rust/api/export/strip.dart';
 import '../src/rust/api/state.dart';
 import '../l10n/strings.dart';
+import '../shell/export_dialog_frb.dart' show exportDefaultFolder;
 import '../shell/status_line_frb.dart' show statusLineExportStarted;
 import 'app_state.dart';
 import 'export_delivery.dart';
+import 'export_plan.dart';
 import 'dock.dart';
 import 'ui_state.dart';
 
@@ -24,19 +26,15 @@ typedef ExportTarget = ({
   ({int start, int end})? timeRange,
 });
 
-typedef ExportDraft = ({
-  BridgeExportSpec spec,
-  String? path,
-  Object? over,
-  Object span,
-  int divisor,
-  String on,
-  bool stays,
-});
-
 abstract interface class ExportPage {
   int? get row;
   (int, int) get range;
+  ExportSpan get span;
+  List<ExportSpan> get spans;
+  (int, int)? get clips;
+  void turnTo(ExportSpan span);
+  void mark(int start, int end);
+  void ending(String extension);
   void take(int start, int end);
   bool keep();
   bool drop();
@@ -85,7 +83,29 @@ Future<void> openExportPage({
   if (comp != null) revealExportPanel(ui, Panel.exportSettings);
 }
 
-void exportAgain(BuildContext context, CompositionReference comp) {
+Future<void> exportAgain(
+    BuildContext context, CompositionReference comp) async {
+  final app = context.read<LumitState>();
+  if (!kIsWeb && (ExportList.lastOf(comp)?.folder.isNotEmpty ?? false)) {
+    final list = ExportList.of(comp, app, folder: '');
+    BridgeExportSpec? spec;
+    try {
+      for (final job in await list.jobsFor(list.files)) {
+        spec = job.spec;
+        comp.queueExport(spec: spec, path: job.path, start: true);
+      }
+    } catch (error) {
+      app.postNotice(
+          spec != null && comp.addonNeeded(spec: spec) != null
+              ? l10n.exportAddonMissing
+              : '$error',
+          error: true);
+    } finally {
+      list.dispose();
+    }
+    statusLineExportStarted.value++;
+    return;
+  }
   BridgeExportQueueItem? last;
   for (final item in kIsWeb ? const [] : exportQueueList()) {
     if (item.comp == comp.internalid &&
@@ -107,21 +127,11 @@ bool exportItemAgain(
     {required bool over}) {
   final spec = exportQueueSpec(id: item.id);
   if (spec == null) return false;
-  final taken = !over &&
-      exportPathTaken(
-          path: item.path,
-          codec: item.codec,
-          captions: spec.captions,
-          also: spec.also);
-  final path = taken
-      ? exportFreePath(
-          path: item.path,
-          codec: item.codec,
-          captions: spec.captions,
-          also: spec.also)
-      : item.path;
   try {
-    comp.queueExport(spec: spec, path: path, start: true);
+    comp.queueExport(
+        spec: spec,
+        path: over ? item.path : comp.exportUntaken(spec: spec, path: item.path),
+        start: true);
   } catch (error) {
     context.read<LumitState>().postNotice(
         comp.addonNeeded(spec: spec) != null
@@ -194,6 +204,9 @@ class ExportSession extends ChangeNotifier {
     final items = exportQueueList();
     observeQueue(items);
     rows.value = items;
+    for (final list in _lists) {
+      list.saw(items);
+    }
     _open();
     _scheduleQueue();
   }
@@ -227,6 +240,41 @@ class ExportSession extends ChangeNotifier {
   final opened = ValueNotifier<int?>(null);
   final drafts = <Object, ExportDraft>{};
   ExportPage? page;
+
+  final _lists = <ExportList>[];
+
+  @visibleForTesting
+  bool get settled => _lists.every((list) => list.settled);
+
+  ExportList listOf(CompositionReference comp) {
+    final list = _lists.where((l) => l.front(comp)).firstOrNull ??
+        ExportList.of(comp, _app,
+            folder: exportDefaultFolder(exportDefaultsGet(),
+                projectPath: _app.project?.path()));
+    if (_lists.firstOrNull != list) {
+      _lists
+        ..remove(list)
+        ..insert(0, list);
+    }
+    return list;
+  }
+
+  void addComp(ExportList list, CompositionReference comp) {
+    final own = _lists.where((l) => l != list && l.holds(comp)).firstOrNull;
+    list.addComp(comp,
+        own: own?.groups.firstWhere((g) => g.comp == comp));
+    show(comp);
+  }
+
+  void pickFile(ExportList list, ExportFile file) {
+    list.pick(file);
+    if (list.open == file) show(list.groupOf(file).comp);
+  }
+
+  void show(CompositionReference comp) {
+    pickSettings();
+    _front(comp);
+  }
 
   bool keep() => page?.keep() ?? true;
 
@@ -561,6 +609,9 @@ class ExportSession extends ChangeNotifier {
     _clear();
     target.dispose();
     opened.dispose();
+    for (final list in _lists) {
+      list.dispose();
+    }
     super.dispose();
   }
 }

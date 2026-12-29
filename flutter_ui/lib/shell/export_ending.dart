@@ -13,6 +13,8 @@ class ExportEnding extends StatelessWidget {
     this.said,
     this.firsts = const [],
     this.seconds = const [],
+    this.above,
+    this.tip,
     required this.actions,
   });
 
@@ -21,6 +23,8 @@ class ExportEnding extends StatelessWidget {
   final Widget? said;
   final List<String> firsts;
   final List<String> seconds;
+  final Widget? above;
+  final String? tip;
   final List<HouseButton> actions;
 
   @override
@@ -63,49 +67,63 @@ class ExportEnding extends StatelessWidget {
             ),
       ),
     );
-    final widths = [for (final action in actions) houseButtonWidth(context, action)];
-    final taken =
-        widths.fold(0.0, (sum, w) => sum + w) + dialogFooterGap * (widths.length - 1);
-    Widget button(HouseButton action) =>
-        SizedBox(height: dialogFooterButton, child: action);
+    final widths = [
+      for (final action in actions) houseButtonWidth(context, action)
+    ];
+    final taken = widths.fold(0.0, (sum, w) => sum + w) +
+        dialogFooterGap * (widths.length - 1);
+    Widget button(HouseButton action) => SizedBox(
+        height: dialogFooterButton,
+        child: switch (tip) {
+          final tip? when action.primary =>
+            LumitTooltip(message: tip, child: action),
+          _ => action,
+        });
     return Container(
       key: const ValueKey('export-footer'),
       decoration:
           BoxDecoration(border: Border(top: BorderSide(color: t.hairline))),
       padding: const EdgeInsets.fromLTRB(
           dialogPadding, dialogFooterPad, dialogPadding, dialogFooterPad),
-      child: LayoutBuilder(builder: (context, box) {
-        final wide = max(one.width, two.width);
-        if (wide + dialogFooterGap + taken <= box.maxWidth) {
-          return Row(children: [
-            Expanded(child: words),
-            for (final action in actions) ...[
-              const SizedBox(width: dialogFooterGap),
-              button(action),
-            ],
-          ]);
-        }
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            words,
-            const SizedBox(height: dialogFooterStackGap),
-            if (taken <= box.maxWidth)
-              Row(children: [
-                for (final (i, action) in actions.indexed) ...[
-                  if (i > 0) const SizedBox(width: dialogFooterGap),
-                  Expanded(flex: widths[i].ceil(), child: button(action)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (above case final above?) ...[above, const SizedBox(height: 10)],
+          LayoutBuilder(builder: (context, box) {
+            final wide = max(one.width, two.width);
+            if (wide + dialogFooterGap + taken <= box.maxWidth) {
+              return Row(children: [
+                Expanded(child: words),
+                for (final action in actions) ...[
+                  const SizedBox(width: dialogFooterGap),
+                  button(action),
                 ],
-              ])
-            else
-              for (final (i, action) in actions.indexed) ...[
-                if (i > 0) const SizedBox(height: dialogFooterStackGap),
-                button(action),
+              ]);
+            }
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                words,
+                const SizedBox(height: dialogFooterStackGap),
+                if (taken <= box.maxWidth)
+                  Row(children: [
+                    for (final (i, action) in actions.indexed) ...[
+                      if (i > 0) const SizedBox(width: dialogFooterGap),
+                      Expanded(flex: widths[i].ceil(), child: button(action)),
+                    ],
+                  ])
+                else
+                  for (final (i, action) in actions.indexed) ...[
+                    if (i > 0) const SizedBox(height: dialogFooterStackGap),
+                    button(action),
+                  ],
               ],
-          ],
-        );
-      }),
+            );
+          }),
+        ],
+      ),
     );
   }
 }

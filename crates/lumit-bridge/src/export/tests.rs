@@ -38,6 +38,32 @@ fn the_untouched_fields_mean_the_composition_s_own() {
 }
 
 #[test]
+#[cfg(feature = "media")]
+fn a_still_stems_and_captions_are_exports_of_their_own() {
+    let asked = |codec: &str| {
+        let spec = BridgeExportSpec {
+            codec: codec.into(),
+            fps: 60.0,
+            range_start_frame: 12,
+            range_end_frame: 40,
+            ..BridgeExportSpec::default()
+        };
+        to_export_spec(&spec, 640, 360).unwrap()
+    };
+    let still = asked("png_still");
+    assert_eq!((still.range, still.fps), (Some((12, 13)), None));
+    let stems = asked("wav_stems");
+    assert!(stems.stems && stems.range == Some((12, 40)));
+    assert_eq!(
+        asked("vtt").captions,
+        CaptionsOut::File(SubtitleFormat::Vtt)
+    );
+    for codec in ["png_still", "wav_stems", "vtt"] {
+        assert!(asked(codec).check().is_ok(), "{codec}");
+    }
+}
+
+#[test]
 fn the_crop_answers_the_typed_insets_or_the_region() {
     let typed = BridgeExportSpec {
         crop_top: 10,

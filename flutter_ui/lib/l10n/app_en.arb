@@ -19328,6 +19328,67 @@
   "@exportSpanWholeComp": {
     "description": "Export dialog: span: every frame of the composition."
   },
+  "exportFiles": "Files",
+  "@exportFiles": {
+    "description": "Export settings: read out for the list of files that will be exported."
+  },
+  "exportFilesAbout": "{files}, about {size}",
+  "@exportFilesAbout": {
+    "description": "Export settings, bottom line: how many files Export will write and how big they will be together. {files} is already a phrase such as 4 files.",
+    "placeholders": {
+      "files": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportFilesTotal": "{files}, {size}",
+  "@exportFilesTotal": {
+    "description": "Export settings, bottom line once every file is written: how many there are and their real size together. {files} is already a phrase such as 4 files.",
+    "placeholders": {
+      "files": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportedIn": "Exported in {time}",
+  "@exportedIn": {
+    "description": "Export settings, bottom line once every file is written: how long the exports took. {time} is a phrase such as 16 s.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "exportSpanRegions": "A file for each region",
+  "@exportSpanRegions": {
+    "description": "Export settings, the menu of how much to export: every marked region is written as a file of its own."
+  },
+  "exportStillAtPlayhead": "Still at the playhead",
+  "@exportStillAtPlayhead": {
+    "description": "Export settings, Add a file menu: one image of the frame the playhead is on."
+  },
+  "exportSoundOnly": "Sound only",
+  "@exportSoundOnly": {
+    "description": "Export settings, Add a file menu: a sound file with no picture."
+  },
+  "exportStemsFile": "Stems, a file for each bus",
+  "@exportStemsFile": {
+    "description": "Export settings, Add a file menu: a sound file for each mixer bus."
+  },
+  "exportTypeStill": "Still",
+  "@exportTypeStill": {
+    "description": "Export settings: the kind of file that is one image."
+  },
+  "exportUsePlayhead": "Use playhead",
+  "@exportUsePlayhead": {
+    "description": "Export settings, beside the frame number of a still: take the frame the playhead is on."
+  },
   "exportSpanFrames": "Frames",
   "@exportSpanFrames": {
     "description": "Export dialog: row label for the two frame numbers of a span of one’s own."

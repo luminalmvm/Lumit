@@ -786,6 +786,7 @@ pub(super) enum Sink {
         encoder: lumit_media::encode::ImageSequenceEncoder,
         size: (u32, u32),
         path: PathBuf,
+        still: Option<PathBuf>,
         /// Frames written so far — exactly the files a cancel removes.
         written: usize,
     },
@@ -837,7 +838,20 @@ impl Sink {
     fn finish(&mut self) -> Result<(), String> {
         match self {
             Sink::Video { encoder, .. } => encoder.finish().map_err(|e| e.to_string()),
-            Sink::Images { encoder, .. } => encoder.finish().map_err(|e| e.to_string()),
+            Sink::Images {
+                encoder,
+                path,
+                still,
+                ..
+            } => {
+                encoder.finish().map_err(|e| e.to_string())?;
+                let Some(to) = still else {
+                    return Ok(());
+                };
+                let drawn = lumit_media::encode::sequence_frame_path(path, 1);
+                lumit_ingress::files::rename(&drawn, to)
+                    .map_err(|e| format!("{}: {e}", to.display()))
+            }
             Sink::Gif { encoder, .. } => encoder.finish().map_err(|e| e.to_string()),
             Sink::Webp { encoder, .. } => encoder.finish().map_err(|e| e.to_string()),
         }
@@ -845,7 +859,11 @@ impl Sink {
 
     pub(super) fn files(&self, chosen_path: &std::path::Path) -> Vec<PathBuf> {
         match self {
-            Sink::Images { written, .. } => (1..=*written)
+            Sink::Images {
+                written,
+                still: None,
+                ..
+            } => (1..=*written)
                 .map(|n| lumit_media::encode::sequence_frame_path(chosen_path, n))
                 .collect(),
             _ => vec![chosen_path.to_path_buf()],
@@ -855,11 +873,10 @@ impl Sink {
     /// Remove what a cancelled or failed image export left behind. The mp4
     /// path needs nothing here — its half file is removed by the caller, which
     /// cannot know a sequence's file names; this does.
-    pub(super) fn remove_written(&self, chosen_path: &std::path::Path) {
-        if let Sink::Images { written, .. } = self {
+    pub(super) fn remove_written(&self) {
+        if let Sink::Images { path, written, .. } = self {
             for n in 1..=*written {
-                let _ =
-                    std::fs::remove_file(lumit_media::encode::sequence_frame_path(chosen_path, n));
+                let _ = std::fs::remove_file(lumit_media::encode::sequence_frame_path(path, n));
             }
         }
     }

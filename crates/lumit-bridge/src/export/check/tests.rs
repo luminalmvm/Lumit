@@ -307,6 +307,17 @@ fn a_stem_in_the_way_is_named() {
     let found = asked(&[], &[&comp], &at("shot.mp4"), &spec);
     assert_eq!(found.there.as_deref(), Some("shot - Music.m4a"));
     assert_eq!(found.free, Some(at("shot_2.mp4")));
+
+    std::fs::write(at("shot.wav"), b"the whole mix").unwrap();
+    let alone = BridgeExportSpec {
+        codec: "wav_stems".into(),
+        ..Default::default()
+    };
+    let found = asked(&[], &[&comp], &at("shot.wav"), &alone);
+    assert_eq!((found.there, found.free), (None, None));
+    std::fs::write(at("shot - Music.wav"), b"finished").unwrap();
+    let found = asked(&[], &[&comp], &at("shot.wav"), &alone);
+    assert_eq!(found.there.as_deref(), Some("shot - Music.wav"));
 }
 
 #[test]

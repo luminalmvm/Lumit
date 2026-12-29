@@ -61,9 +61,11 @@ BridgeExportSpec plainSpec({
   int audioRate = 0,
   int audioDepth = 0,
   int audioChannels = 0,
+  BridgeCaptionsOut captions = BridgeCaptionsOut.burn,
 }) =>
     BridgeExportSpec(
       preset: '',
+      captions: captions,
       codec: codec,
       width: 0,
       height: 0,

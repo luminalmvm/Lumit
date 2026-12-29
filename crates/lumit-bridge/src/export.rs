@@ -39,7 +39,9 @@ use serde_json::{json, Value};
 mod also;
 pub(crate) mod caps;
 pub(crate) mod check;
-mod names;
+mod keys;
+pub(crate) mod list;
+pub(crate) mod names;
 #[cfg(target_os = "windows")]
 mod reveal;
 pub(crate) mod taken;
@@ -109,8 +111,13 @@ fn preset_default_file_name(name: &str) -> &'static str {
 use crate::api::export::{
     BridgeCaptionsOut, BridgeCrop, BridgeExportDefaults, BridgeExportPresetEntry, BridgeExportSpec,
 };
+use keys::export_format;
+#[cfg(feature = "media")]
+use keys::format_key;
 use lumit_render::colour::ColourState;
 use lumit_render::export::captions::{CaptionsOut, SubtitleFormat};
+#[cfg(feature = "media")]
+use lumit_render::export::format::ExportFormat;
 // Only the conversion names a metadata field, and only a build with an encoder
 // converts anything.
 #[cfg(feature = "media")]
@@ -243,42 +250,6 @@ pub(crate) fn preset_delete(name: &str) -> Result<(), String> {
     library.save_default()
 }
 
-fn export_format(codec: &str) -> Result<lumit_render::export::format::ExportFormat, String> {
-    use lumit_media::encode::{ImageFormat, VideoCodec};
-    use lumit_render::export::format::{AudioFormat, ExportFormat};
-    Ok(match codec {
-        "h264" => ExportFormat::Video(VideoCodec::H264),
-        #[cfg(target_arch = "wasm32")]
-        "vp9" | "av1" => ExportFormat::Video(VideoCodec::H264),
-        #[cfg(not(target_arch = "wasm32"))]
-        "vp9" => ExportFormat::Video(VideoCodec::Vp9),
-        #[cfg(not(target_arch = "wasm32"))]
-        "qtrle" => ExportFormat::Video(VideoCodec::QtAnimation),
-        #[cfg(not(target_arch = "wasm32"))]
-        "hap" => ExportFormat::Video(VideoCodec::Hap),
-        #[cfg(not(target_arch = "wasm32"))]
-        "hap_alpha" => ExportFormat::Video(VideoCodec::HapAlpha),
-        #[cfg(not(target_arch = "wasm32"))]
-        "hap_q" => ExportFormat::Video(VideoCodec::HapQ),
-        "hevc" => ExportFormat::Video(VideoCodec::Hevc),
-        "prores_proxy" => ExportFormat::Video(VideoCodec::ProRes422Proxy),
-        "prores_lt" => ExportFormat::Video(VideoCodec::ProRes422Lt),
-        "prores_422" => ExportFormat::Video(VideoCodec::ProRes422),
-        "prores_hq" => ExportFormat::Video(VideoCodec::ProRes422Hq),
-        "prores_4444" => ExportFormat::Video(VideoCodec::ProRes4444),
-        "prores_4444xq" => ExportFormat::Video(VideoCodec::ProRes4444Xq),
-        "png" => ExportFormat::Images(ImageFormat::Png),
-        "tiff" => ExportFormat::Images(ImageFormat::Tiff),
-        "exr" => ExportFormat::Images(ImageFormat::Exr),
-        "m4a" => ExportFormat::Audio(AudioFormat::M4a),
-        "wav" => ExportFormat::Audio(AudioFormat::Wav),
-        "gif" => ExportFormat::Gif,
-        "webp" => ExportFormat::Webp { lossless: false },
-        "webp_lossless" => ExportFormat::Webp { lossless: true },
-        other => return Err(format!("export: unknown format '{other}'")),
-    })
-}
-
 /// The chosen path, ending in its format's extension. FFmpeg picks the
 /// container from the file name and the Windows save dialogue hands back a
 /// typed name as it is, so a name without the extension would fail to open.
@@ -305,35 +276,6 @@ pub(crate) fn with_format_extension(out_path: &str, codec: &str) -> String {
 #[cfg(not(feature = "media"))]
 pub(crate) fn with_format_extension(out_path: &str, _codec: &str) -> String {
     out_path.to_owned()
-}
-
-#[cfg(feature = "media")]
-fn format_key(format: lumit_render::export::format::ExportFormat) -> &'static str {
-    use lumit_media::encode::{ImageFormat, VideoCodec};
-    use lumit_render::export::format::{AudioFormat, ExportFormat};
-    match format {
-        ExportFormat::Video(VideoCodec::H264) => "h264",
-        ExportFormat::Video(VideoCodec::Hevc) => "hevc",
-        ExportFormat::Video(VideoCodec::ProRes422Proxy) => "prores_proxy",
-        ExportFormat::Video(VideoCodec::ProRes422Lt) => "prores_lt",
-        ExportFormat::Video(VideoCodec::ProRes422) => "prores_422",
-        ExportFormat::Video(VideoCodec::ProRes422Hq) => "prores_hq",
-        ExportFormat::Video(VideoCodec::ProRes4444) => "prores_4444",
-        ExportFormat::Video(VideoCodec::ProRes4444Xq) => "prores_4444xq",
-        ExportFormat::Video(VideoCodec::Vp9) => "vp9",
-        ExportFormat::Video(VideoCodec::QtAnimation) => "qtrle",
-        ExportFormat::Video(VideoCodec::Hap) => "hap",
-        ExportFormat::Video(VideoCodec::HapAlpha) => "hap_alpha",
-        ExportFormat::Video(VideoCodec::HapQ) => "hap_q",
-        ExportFormat::Images(ImageFormat::Png) => "png",
-        ExportFormat::Images(ImageFormat::Tiff) => "tiff",
-        ExportFormat::Images(ImageFormat::Exr) => "exr",
-        ExportFormat::Audio(AudioFormat::M4a) => "m4a",
-        ExportFormat::Audio(AudioFormat::Wav) => "wav",
-        ExportFormat::Gif => "gif",
-        ExportFormat::Webp { lossless: false } => "webp",
-        ExportFormat::Webp { lossless: true } => "webp_lossless",
-    }
 }
 
 /// Every sample rate an export can write sound at — the engine's own list, so
@@ -368,19 +310,21 @@ pub(crate) fn to_export_spec(
     comp_w: u32,
     comp_h: u32,
 ) -> Result<lumit_render::export::ExportSpec, String> {
-    use lumit_media::encode::{BitDepth, Metadata};
+    use lumit_media::encode::{BitDepth, ImageFormat, Metadata};
     use lumit_render::export::format::AudioDepth;
     use lumit_render::export::{
         AlphaMode, AudioLayout, Bitrate, Channels, ColourSpace, ExportSpec, MotionBlurOverride,
         RenderOptions, RetimeBlendOverride, WhenDone,
     };
     let default_spec = ExportSpec::default();
+    let format = export_format(&spec.codec)?;
+    let still = matches!(format, ExportFormat::Still(_));
     let mut metadata = Metadata::new();
     for field in &spec.metadata {
         metadata.set(&field.key, &field.value);
     }
     Ok(ExportSpec {
-        format: export_format(&spec.codec)?,
+        format,
         target: (spec.width > 0 && spec.height > 0).then_some((spec.width, spec.height)),
         bitrate: match (spec.bitrate_auto, spec.bitrate_mbps) {
             (true, _) => Bitrate::Auto,
@@ -397,12 +341,15 @@ pub(crate) fn to_export_spec(
         } else {
             lumit_render::export::RateControl::Vbr
         },
-        fps: (spec.fps > 0.0).then_some(spec.fps),
-        range: (spec.range_start_frame >= 0 && spec.range_end_frame > spec.range_start_frame)
-            .then_some((
-                spec.range_start_frame as usize,
-                spec.range_end_frame as usize,
-            )),
+        fps: (spec.fps > 0.0 && !still).then_some(spec.fps),
+        range: match (spec.range_start_frame, spec.range_end_frame) {
+            (start, _) if still => {
+                let start = start.max(0) as usize;
+                Some((start, start + 1))
+            }
+            (start, end) if start >= 0 && end > start => Some((start as usize, end as usize)),
+            _ => None,
+        },
         include_audio: spec.include_audio,
         audio_bit_rate: if spec.audio_bit_rate > 0 {
             spec.audio_bit_rate
@@ -431,13 +378,8 @@ pub(crate) fn to_export_spec(
         // 16 means half in one and sixteen-bit codes in the other. A depth a
         // format cannot write is answered with the one it can rather than
         // refused, which is what the caps row already told the dialogue.
-        depth: match (export_format(&spec.codec)?, spec.depth) {
-            (
-                lumit_render::export::format::ExportFormat::Images(
-                    lumit_media::encode::ImageFormat::Exr,
-                ),
-                d,
-            ) => {
+        depth: match (format, spec.depth) {
+            (ExportFormat::Images(ImageFormat::Exr) | ExportFormat::Still(ImageFormat::Exr), d) => {
                 if d >= 32 {
                     BitDepth::Float
                 } else {
@@ -505,7 +447,10 @@ pub(crate) fn to_export_spec(
             palette_per_frame: spec.gif_palette_per_frame,
             plays: (spec.gif_plays > 0).then_some(spec.gif_plays),
         },
-        captions: captions_out(spec.captions),
+        captions: match format {
+            ExportFormat::Captions(file) => CaptionsOut::File(file),
+            _ => captions_out(spec.captions),
+        },
         loudness: spec
             .loudness
             .filter(|l| l.lufs.is_finite() && l.true_peak_db.is_finite())
@@ -513,7 +458,7 @@ pub(crate) fn to_export_spec(
                 lufs: l.lufs,
                 true_peak_db: l.true_peak_db,
             }),
-        stems: spec.stems,
+        stems: spec.stems || matches!(format, ExportFormat::Stems(_)),
         also: also::to_engine(&spec.also)?,
     })
 }
@@ -956,8 +901,23 @@ pub(crate) fn first_file(path: &str, codec: &str) -> std::path::PathBuf {
 
 pub(crate) fn frame_file(path: &str, codec: &str, n: usize) -> std::path::PathBuf {
     #[cfg(feature = "media")]
-    if let Ok(lumit_render::export::format::ExportFormat::Images(_)) = export_format(codec) {
-        return lumit_media::encode::sequence_frame_path(std::path::Path::new(path), n);
+    match export_format(codec) {
+        Ok(ExportFormat::Images(_)) => {
+            return lumit_media::encode::sequence_frame_path(std::path::Path::new(path), n);
+        }
+        Ok(ExportFormat::Stems(_)) => {
+            let stems = taken::beside(std::path::Path::new(path), " - ");
+            if let Some(stem) = stems.into_iter().next() {
+                return stem;
+            }
+        }
+        Ok(ExportFormat::Captions(_)) if !std::path::Path::new(path).exists() => {
+            let files = taken::beside(std::path::Path::new(path), ".");
+            if let Some(file) = files.into_iter().next() {
+                return file;
+            }
+        }
+        _ => {}
     }
     let _ = (codec, n);
     std::path::PathBuf::from(path)

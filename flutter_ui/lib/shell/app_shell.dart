@@ -1349,7 +1349,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         if (comp == null) {
           handled = false;
         } else {
-          exportAgain(context, comp);
+          unawaited(exportAgain(context, comp));
         }
       case 'file.export.vector':
         if (comp == null) {

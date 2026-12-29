@@ -1,3 +1,4 @@
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import '../shell/export_controls.dart';
@@ -120,6 +121,8 @@ class LookHeld extends StatelessWidget {
   }
 }
 
+const double _viewerControls = 226;
+
 Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.project => const ProjectPanelFrb(),
       // The one panel that can be in the arrangement more than once, so the
@@ -128,7 +131,9 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
         builder: (context, size) => Column(children: [
           Expanded(child: ViewerPanelFrb(pane: pane)),
           ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: size.maxHeight * 0.55),
+            constraints: BoxConstraints(
+                maxHeight: min(size.maxHeight * 0.55,
+                    max(0, size.maxHeight - _viewerControls))),
             child: const ExportControls(),
           ),
         ]),
