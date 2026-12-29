@@ -74,9 +74,10 @@ impl Asked<'_> {
             return false;
         };
         let (first, end) = frame_span(comp, &spec);
-        let ends = [first as u64, end as u64 - 1];
+        let quarter = (end - first) / 4;
+        let around = [first + quarter, end - 1 - quarter];
         std::iter::once(u64::from(middle))
-            .chain(ends.into_iter().filter(|_| quiet()))
+            .chain(around.map(|at| at as u64).into_iter().filter(|_| quiet()))
             .any(|frame| {
                 preset_picture(&doc, self.comp, frame, 128, PreviewAlpha::Straight)
                     .is_some_and(|(rgba, ..)| rgba.chunks_exact(4).any(|px| px[3] < 250))

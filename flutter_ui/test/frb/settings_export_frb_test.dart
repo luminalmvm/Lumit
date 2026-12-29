@@ -284,7 +284,7 @@ void main() {
             outPoint: comp.timeOfFrame(frame: last),
             startOffset: comp.timeOfFrame(frame: 0),
           );
-      comp.addSolidLayer().setSpan(span: span(0, frames * 3 ~/ 4));
+      comp.addSolidLayer().setSpan(span: span(0, frames * 5 ~/ 8));
       comp.setWorkArea(span: span(0, frames ~/ 2));
       p.uiState.setSelectedComp(comp);
       const size = Size(500, 1000);
