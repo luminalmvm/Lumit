@@ -2383,7 +2383,7 @@
   "flutter_ui/test/frb/effect_controls_frb_test.dart": 151,
   "flutter_ui/test/frb/effect_displays_frb_test.dart": 18,
   "flutter_ui/test/frb/export_metrics_test.dart": 14,
-  "flutter_ui/test/frb/export_seam_frb_test.dart": 14,
+  "flutter_ui/test/frb/export_seam_frb_test.dart": 11,
   "flutter_ui/test/frb/expression_keys_frb_test.dart": 1,
   "flutter_ui/test/frb/flow_rows_frb_test.dart": 18,
   "flutter_ui/test/frb/frb_test_support.dart": 212,

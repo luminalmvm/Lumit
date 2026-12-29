@@ -19526,6 +19526,27 @@
   "@exportQueueSettings": {
     "description": "Export queue window: tooltip on the mark that opens a waiting item's export settings."
   },
+  "panelExportTimeline": "Export timeline",
+  "@panelExportTimeline": {
+    "description": "Panel name: the composition's finished frames and sound over time, with the ends of what is exported."
+  },
+  "exportEditIn": "Edit in {workspace}",
+  "@exportEditIn": {
+    "description": "Export timeline: button that goes back to the workspace the composition was last edited in.",
+    "placeholders": {
+      "workspace": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTimelineStart": "Start",
+  "@exportTimelineStart": {
+    "description": "Export timeline: the handle on the first frame that is exported."
+  },
+  "exportTimelineEnd": "End",
+  "@exportTimelineEnd": {
+    "description": "Export timeline: the handle on the last frame that is exported."
+  },
   "panelExportSettings": "Export settings",
   "@panelExportSettings": {
     "description": "Panel name: the settings a composition is exported with."
@@ -19533,6 +19554,15 @@
   "exportQueueNotWaiting": "No longer waiting",
   "@exportQueueNotWaiting": {
     "description": "Export dialog, opened from a queue item: shown in the footer when the item started or was removed before its changes were saved."
+  },
+  "exportStartedUnchanged": "{file} has started, so nothing was changed",
+  "@exportStartedUnchanged": {
+    "description": "Notice when a waiting row started exporting while its settings were open with changes not yet saved. {file} is a file name.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
   },
   "exportPickTitle": "Add compositions",
   "@exportPickTitle": {

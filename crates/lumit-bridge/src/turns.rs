@@ -241,6 +241,10 @@ pub(crate) fn window_in_front(front: bool) {
     follow_power();
 }
 
+pub(crate) fn is_playing() -> bool {
+    PLAYING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) fn playing(on: bool) {
     PLAYING.store(on, std::sync::atomic::Ordering::Relaxed);
     follow_power();
