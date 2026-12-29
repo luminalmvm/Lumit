@@ -197,7 +197,7 @@ fn linked_colours_follow_their_palette_and_let_go_when_edited_by_hand() {
         (doc.comp(comp).unwrap().layers.iter())
             .map(|layer| {
                 let LayerKind::Shape { contents } = &layer.kind else {
-                    panic!("a shape")
+                    unreachable!()
                 };
                 colour::at(modifier::items(contents)[0].fill.as_ref().unwrap(), 0.0).0
             })

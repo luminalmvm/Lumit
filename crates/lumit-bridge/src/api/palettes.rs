@@ -486,7 +486,7 @@ mod tests {
         let held = || {
             let layer = text.item().unwrap();
             let lumit_core::model::LayerKind::Text { document } = &layer.kind else {
-                panic!("a text layer")
+                unreachable!()
             };
             (document.fill.0, layer.effects[0].params.clone())
         };

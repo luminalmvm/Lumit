@@ -313,7 +313,7 @@ mod tests {
         let comp = project.new_composition("Scene".into(), None).unwrap();
         let shaded = comp.add_solid_layer(None).unwrap();
         let LayerKind::Solid { def } = shaded.item().unwrap().kind else {
-            panic!("a solid layer")
+            unreachable!()
         };
         let other = comp.add_solid_layer(None).unwrap();
         other
