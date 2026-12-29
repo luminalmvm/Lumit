@@ -1,4 +1,4 @@
-use crate::export::{AlphaMode, Channels, ExportFormat, ExportSpec};
+use crate::export::{format::ExportFormat, AlphaMode, Channels, ExportSpec};
 use lumit_media::encode::{image_alpha::ImageAlpha, Metadata, VideoCodec};
 use std::path::Path;
 
