@@ -35,8 +35,7 @@ pub fn pieces(path: &MaskPolyline) -> Vec<&[[f32; 2]]> {
     let mut out = Vec::new();
     let mut start = 0;
     for i in 1..path.points.len() {
-        let jumps = path.arc.get(i) == path.arc.get(i - 1) && path.points[i] != path.points[i - 1];
-        if jumps {
+        if path.starts_path(i) {
             out.push(&path.points[start..i]);
             start = i;
         }
@@ -44,7 +43,6 @@ pub fn pieces(path: &MaskPolyline) -> Vec<&[[f32; 2]]> {
     if start < path.points.len() {
         out.push(&path.points[start..]);
     }
-    out.retain(|piece| !piece.is_empty());
     out
 }
 

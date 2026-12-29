@@ -23,9 +23,24 @@ pub const LUMA_FADE_ENABLED_WHEN: &[EnabledWhen] = &[
         cond: EnabledCond::LayerSet,
     },
     EnabledWhen {
+        param: "pattern",
+        on: "matte",
+        cond: EnabledCond::LayerUnset,
+    },
+    EnabledWhen {
+        param: "pattern_scale",
+        on: "matte",
+        cond: EnabledCond::LayerUnset,
+    },
+    EnabledWhen {
         param: "pattern_scale",
         on: "pattern",
         cond: EnabledCond::ChoiceIsNot(0),
+    },
+    EnabledWhen {
+        param: "pattern_scale",
+        on: "pattern",
+        cond: EnabledCond::ChoiceIsNot(5),
     },
 ];
 
@@ -143,6 +158,14 @@ impl LumaFade {
             reach: 2.0 / w.hypot(h),
         }
     }
+
+    #[must_use]
+    pub fn packed_in(p: Params<'_>, w: u32, h: u32) -> LumaFadeParams {
+        let [left, top, w, h] = super::vignette::frame_in(p, w, h);
+        let mut packed = Self::read(p).packed(p.bool(MATTE_INVERT_ID, false), w as u32, h as u32);
+        packed.centre = [packed.centre[0] + left, packed.centre[1] + top];
+        packed
+    }
 }
 
 /// How bright a premultiplied pixel reads to the fade, 0..1: its Rec. 709
@@ -225,6 +248,7 @@ impl EffectDef for LumaFadeDef {
         &[
             EffectPreset {
                 name: "Luma reveal",
+                scope: None,
                 values: &[
                     (
                         "completion",
@@ -235,6 +259,7 @@ impl EffectDef for LumaFadeDef {
             },
             EffectPreset {
                 name: "Luma hide",
+                scope: None,
                 values: &[
                     (
                         "completion",
@@ -245,6 +270,7 @@ impl EffectDef for LumaFadeDef {
             },
             EffectPreset {
                 name: "Hard hide",
+                scope: None,
                 values: &[
                     (
                         "completion",
@@ -257,7 +283,6 @@ impl EffectDef for LumaFadeDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        let invert = p.bool(MATTE_INVERT_ID, false);
-        luma_fade(rgba, w, &LumaFade::read(p).packed(invert, w, h), &[]);
+        luma_fade(rgba, w, &LumaFade::packed_in(p, w, h), &[]);
     }
 }

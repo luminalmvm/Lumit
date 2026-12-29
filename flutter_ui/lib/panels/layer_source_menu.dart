@@ -1,60 +1,50 @@
-
+import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/composition/layer_edit.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
 import '../l10n/strings.dart';
+import '../shell/lottie_import_frb.dart' show asOneImport, importLottieFrb;
 import '../shell/menu_bar_frb.dart' show MenuEntry, PickListEntry;
 import '../shell/menu_layer_frb.dart' show selectedEntries;
 import '../state/file_dialogs.dart';
-import 'layer_fold_frb.dart' show asOneUndoStep;
+import '../state/layer_edits.dart';
+import 'insert_footage.dart' show runInProject;
 
-/// Whether a layer has a source to replace. Asks the engine, so it's for a menu
-/// opening or a drop, not for a rebuild.
-bool canReplaceSource(BridgeLayerEntry entry) {
-  if (entry.info.switches.locked) return false;
-  try {
-    return entry.layer.canReplaceSource();
-  } catch (_) {
-    return false;
-  }
-}
+bool canReplaceSource(BridgeLayerEntry entry) =>
+    !entry.info.switches.locked && entry.info.source != null;
 
 /// The row, its list read as it opens: the menu bar rebuilds on every edit, and
 /// walking the project is no part of that.
 class ReplaceSourceEntry extends PickListEntry {
   final List<MenuEntry> Function() _rows;
+  List<MenuEntry>? _read;
 
   ReplaceSourceEntry(List<MenuEntry> Function() rows)
       : _rows = rows,
         super(l10n.menuReplaceSource, const []);
 
   @override
-  List<MenuEntry> get children => _rows();
+  List<MenuEntry> get children => _read ??= _rows();
 }
 
-void replaceLayerSources(LumitState app, List<BridgeLayerEntry> targets,
-    ItemReference item) {
-  var refused = false;
-  var unretimed = false;
-  asOneUndoStep(app.project, () {
-    for (final entry in targets) {
-      try {
-        if (entry.layer.getSourceItem()?.equals(item: item) ?? false) continue;
-        // A solid has no time to remap, so a swap to one takes the Retime.
-        if (entry.layer.setSourceItem(item: item) &&
-            item is ItemReference_Solid &&
-            entry.info.retime != null) {
-          unretimed = true;
-        }
-      } catch (_) {
-        refused = true;
-      }
-    }
-  });
-  if (refused) app.postNotice(l10n.replaceSourceRefused);
-  if (unretimed) app.postNotice(l10n.replaceSourceRetimeRemoved);
+bool replaceLayerSources(LumitState app, CompositionReference? comp,
+    List<BridgeLayerEntry> targets, ItemReference item, int? revision) {
+  if (comp == null || targets.isEmpty) return false;
+  if (targets.every((entry) => entry.info.source == item)) return false;
+  final edited = editLayers(app, comp, targets.map((e) => e.layer),
+      BridgeLayerEdit.replaceSource(item: item), revision);
+  if (edited == null) return false;
+  if (item is ItemReference_Solid &&
+      targets.any((entry) =>
+          entry.info.retime != null ||
+          entry.info.clips.any((clip) => clip.retimed))) {
+    app.postNotice(l10n.replaceSourceRetimeRemoved);
+  }
   app.notifyDocumentChanged();
+  return true;
 }
 
 Iterable<ItemReference> _sources(List<ItemReference> roots) sync* {
@@ -67,64 +57,66 @@ Iterable<ItemReference> _sources(List<ItemReference> roots) sync* {
   }
 }
 
-List<MenuEntry> replaceSourceRows(LumitState app, LumitUiState ui) {
+List<MenuEntry> replaceSourceRows(
+    BuildContext context, LumitState app, LumitUiState ui) {
   final project = app.project;
-  if (project == null) return const [];
+  final comp = ui.selectedComp;
+  if (project == null || comp == null) return const [];
   final targets = selectedEntries(ui).where(canReplaceSource).toList();
-  final current = targets.firstOrNull?.layer.getSourceItem();
-  bool takes(ItemReference item) => targets.every((e) {
-        try {
-          return e.layer.canTakeSource(item: item);
-        } catch (_) {
-          return false;
-        }
-      });
-
-  List<MenuEntry> rows(List<ItemReference> items) {
-    final out = <MenuEntry>[];
-    for (final item in items) {
-      if (item case ItemReference_Folder(:final field0)) {
-        final inside = rows(field0.getChildren());
-        if (inside.isNotEmpty) out.add(MenuEntry.submenu(item.name(), inside));
-      } else if (takes(item)) {
-        out.add(MenuEntry(
-          item.name(),
-          targets.isEmpty
-              ? null
-              : () => replaceLayerSources(app, targets, item),
-          checked: current != null && current.equals(item: item),
-        ));
+  if (targets.isEmpty) return const [];
+  final revision = ui.model.revision;
+  try {
+    final choices = project.sourceChoices(layers: [for (final e in targets) e.layer]);
+    var at=0;
+    List<MenuEntry> rows(int depth) {
+      final out = <MenuEntry>[];
+      while (at < choices.length && choices[at].depth==depth) {
+        final choice=choices[at++];
+        out.add(choice.item is ItemReference_Folder
+            ? MenuEntry.submenu(choice.name,rows(depth+1))
+            : MenuEntry(choice.name,()=>replaceLayerSources(app,comp,targets,choice.item,revision),checked:choice.current));
       }
+      return out;
     }
-    return out;
+    return [
+      ...rows(0),
+      MenuEntry.divider(),
+      MenuEntry(l10n.replaceSourceChoose,()=>_choose(context,app,comp,targets,revision)),
+    ];
+  } on BridgeError catch (error) {
+    reportEditFailure(app,error);
+    return const [];
   }
-
-  return [
-    ...rows(project.getItems()),
-    MenuEntry.divider(),
-    MenuEntry(
-      l10n.replaceSourceChoose,
-      targets.isEmpty ? null : () => _choose(app, targets),
-    ),
-  ];
 }
 
-Future<void> _choose(LumitState app, List<BridgeLayerEntry> targets) async {
+Future<void> _choose(BuildContext context, LumitState app,
+    CompositionReference comp, List<BridgeLayerEntry> targets,
+    int? revision) async {
   final project = app.project;
   if (project == null) return;
   final picked = await pickFootage();
-  if (picked.isEmpty) return;
-  final before = _sources(project.getItems()).toList();
-  project.beginUndoGroup();
-  try {
-    if (!await app.importFootagePaths([picked.first])) return;
-    final fresh = _sources(project.getItems())
-        .where((i) =>
-            i is ItemReference_Footage && !before.any((b) => b.equals(item: i)))
-        .firstOrNull;
-    if (fresh != null) replaceLayerSources(app, targets, fresh);
-  } finally {
-    project.endUndoGroup();
+  if (picked.isEmpty || app.project != project || !context.mounted) return;
+  if (revision != null && comp.documentRevision() != revision) {
+    app.postNotice(l10n.cutRefusedStale);
+    return;
   }
-  app.notifyDocumentChanged();
+  final path = picked.first;
+  final before = _sources(project.getItems()).toSet();
+  await asOneImport(app, () async {
+    final rest = await importLottieFrb(context, app, [path], front: false);
+    if (rest.isNotEmpty && !await app.importFootagePaths(rest) ||
+        app.project != project) {
+      return false;
+    }
+    final fresh = _sources(project.getItems())
+        .where((i) => !before.contains(i) && !i.isUsed())
+        .firstOrNull;
+    final source = fresh ??
+        switch (runInProject(project, path)) {
+          final run? => ItemReference.footage(run),
+          null => null,
+        };
+    if (source != null) replaceLayerSources(app, comp, targets, source, null);
+    return source != null;
+  });
 }

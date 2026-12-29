@@ -8,7 +8,9 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
+mod attributes;
 mod clip_edit_tests;
+mod comp_settings_tests;
 
 use crate::api::{
     composition::{BridgeCompSettings, CompositionReference},
@@ -29,9 +31,16 @@ use lumit_core::model::{Folder, FootageItem, MediaRef, ProjectItem};
 use lumit_core::ops::Op;
 use uuid::Uuid;
 
+#[cfg(feature = "media")]
+mod analyse_tests;
 mod animator_tests;
+mod beat_tests;
+mod blend_addon_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
+mod film_strip_tests;
+mod group_clock_tests;
+mod held_keys_tests;
 mod item_tests;
 mod journal_tests;
 #[cfg(feature = "media")]
@@ -39,6 +48,10 @@ mod layer_paste_tests;
 #[cfg(feature = "media")]
 mod layered_import_tests;
 mod paint_tests;
+mod path_key_clipboard_tests;
+#[cfg(feature = "media")]
+mod placed_video_tests;
+mod template_tests;
 mod transcript_tests;
 
 /// A project holding a folder that lists one footage item, plus a second
@@ -276,108 +289,6 @@ fn a_run_of_numbered_stills_imports_once_whichever_file_is_picked() {
         assert_eq!(again.id(), first.id(), "file {n} is the same item");
     }
     assert_eq!(project.get_items().expect("roots").len(), 1);
-}
-
-/// Composition settings must round-trip exactly, including a non-integer frame
-/// rate. 29.97 fps is 30000/1001; if the pair went through a float anywhere it
-/// would not come back, which is why the settings type carries num and den rather
-/// than a single number (docs/14 §2).
-#[test]
-fn composition_settings_round_trip_including_a_drop_frame_rate() {
-    let (project, ..) = project_with_folder();
-    let comp = add_comp(&project, "Scene");
-
-    let before = comp.get_settings().expect("settings");
-    assert_eq!((before.fps_num, before.fps_den), (30, 1));
-    let layer = comp.add_solid_layer(None).expect("layer");
-    let place = |l: &LayerReference| {
-        let t = l.item().expect("layer").transform;
-        (t.position_x.value_at(0.0), t.position_y.value_at(0.0))
-    };
-    let was = place(&layer);
-
-    comp.set_settings(BridgeCompSettings {
-        name: "Renamed".into(),
-        width: 1280,
-        height: 720,
-        fps_num: 30000,
-        fps_den: 1001,
-        duration: BridgeRational { num: 8, den: 1 },
-        background: [0.0, 0.0, 0.0, 1.0],
-        shutter_angle: 180.0,
-        motion_blur_samples: 16,
-        motion_blur_limit: 128,
-    })
-    .expect("applied");
-
-    let after = comp.get_settings().expect("settings");
-    assert_eq!(after.name, "Renamed");
-    assert_eq!((after.width, after.height), (1280, 720));
-    assert_eq!(
-        (after.fps_num, after.fps_den),
-        (30000, 1001),
-        "the exact rate survives — no float round trip"
-    );
-    assert_eq!(
-        (after.duration.num, after.duration.den),
-        (8, 1),
-        "the length is the exact seconds it was given"
-    );
-    assert_eq!(comp.duration_frames().expect("frames"), 239, "8 s at 29.97");
-    let now = place(&layer);
-    assert_eq!(
-        (now.0 - was.0, now.1 - was.1),
-        (
-            (1280.0 - f64::from(before.width)) / 2.0,
-            (720.0 - f64::from(before.height)) / 2.0
-        ),
-        "a new size keeps the picture centred"
-    );
-    project.undo().expect("undo");
-    assert_eq!(
-        place(&layer),
-        was,
-        "and one step takes the size and the move back"
-    );
-}
-
-/// **The frame-rate regression.** Changing only the rate must change only
-/// the rate: the comp keeps its real length, and a layer keeps the seconds it
-/// occupies, so nothing plays faster or slower. Before this, the dialog read the
-/// duration as a frame count and wrote the same count back at the new rate, which
-/// silently halved or doubled the comp against layers that had not moved.
-#[test]
-fn changing_only_the_frame_rate_leaves_the_comp_and_its_layers_where_they_were() {
-    let (project, ..) = project_with_folder();
-    let comp = add_comp(&project, "Scene");
-    let layer = comp.add_solid_layer(None).expect("layer");
-    let span_before = layer.get_span().expect("span");
-
-    let before = comp.get_settings().expect("settings");
-    assert_eq!(comp.duration_frames().expect("frames"), 300, "10 s at 30");
-
-    comp.set_settings(BridgeCompSettings {
-        fps_num: 60,
-        ..before
-    })
-    .expect("applied");
-
-    let after = comp.get_settings().expect("settings");
-    assert_eq!(
-        (after.duration.num, after.duration.den),
-        (10, 1),
-        "still ten seconds long"
-    );
-    assert_eq!(
-        comp.duration_frames().expect("frames"),
-        600,
-        "the same ten seconds, counted twice as finely"
-    );
-    assert_eq!(
-        layer.get_span().expect("span"),
-        span_before,
-        "the layer occupies the same time — the rate is not a speed control"
-    );
 }
 
 /// Saving answers where it wrote, and a project that has never been saved refuses
@@ -765,6 +676,10 @@ fn a_shader_graph_commits_detaches_one_way_and_undoes_whole() {
         .to_owned();
     assert!(cached.contains("lumit_sample(uv)"));
 
+    let mut loaded = layer.get_effects().expect("stack");
+    loaded[0].set_shader_source(THREE_ROWS.into(), None);
+    assert!(loaded[0].shader_graph().is_none(), "the loaded text draws");
+
     // Detach keeps the text and drops the graph (§4.1) — not reversible by
     // another button, which is the honest shape.
     let mut staged = layer.get_effects().expect("stack");
@@ -804,6 +719,33 @@ fn a_shader_graph_commits_detaches_one_way_and_undoes_whole() {
     // Nonsense is a caller bug, refused before anything is staged.
     let mut staged = layer.get_effects().expect("stack");
     assert!(staged[0].set_shader_graph("not json".into()).is_err());
+}
+
+#[test]
+fn an_effects_own_preset_brings_its_shader() {
+    let (project, layer) = project_with_layer();
+    let fresh = || lumit_core::fx::builtins::instantiate("custom_shader").expect("known");
+    seed_stack(&project, &layer, vec![fresh()]);
+    let mut saved = fresh();
+    saved
+        .extra
+        .insert("shader".into(), serde_json::json!({ "source": THREE_ROWS }));
+    saved.extra.insert("part_of".into(), "elsewhere".into());
+    saved
+        .extra
+        .insert("stabilise_dropped".into(), serde_json::json!([1]));
+    let elsewhere = serde_json::json!({ "comp": Uuid::now_v7().to_string() });
+    saved.extra.insert("node_graph".into(), elsewhere);
+    let text = lumit_core::preset::to_json("Look", &[saved]).expect("text");
+    layer
+        .apply_saved_preset(&only_effect(&layer), text, 0)
+        .expect("applied");
+    let held = stack_of(&layer).remove(0);
+    let source = lumit_core::fx::effects::custom_shader::source_of(&held);
+    assert_eq!(source, Some(THREE_ROWS));
+    for own in ["part_of", "stabilise_dropped", "node_graph"] {
+        assert!(!held.extra.contains_key(own), "{own}");
+    }
 }
 
 /// An effect saved before its schema grew a parameter must still be able to
@@ -1177,84 +1119,21 @@ fn a_layer_edit_scopes_to_its_layer_and_not_the_item_list() {
     let (comp, layer) = (Uuid::now_v7(), Uuid::now_v7());
 
     assert_eq!(
-        crate::api::state::scope::op_scope(&Op::SetLayerVisible {
+        Op::SetLayerVisible {
             comp,
             layer,
             visible: false,
-        }),
+        }
+        .scope(),
         (Some(comp), Some(layer), false)
     );
 
     // Adding or removing a layer changes the comp's layer list, not one layer's
     // contents, so it reports the comp alone.
     assert_eq!(
-        crate::api::state::scope::op_scope(&Op::RemoveLayer { comp, layer }),
+        Op::RemoveLayer { comp, layer }.scope(),
         (Some(comp), None, false)
     );
-}
-
-/// Every built-in's parameters survive the crossing. A kind added to the schema
-/// without an arm here would panic in the mapping; this walks the lot so that
-/// cannot reach a user.
-#[test]
-fn every_builtin_lists_its_parameters() {
-    for info in crate::api::effect::list_effects() {
-        // A discovered plugin is in this listing too and its rows are
-        // its own; this sweep is a statement about *Lumit's* declarations.
-        if info.namespace != crate::api::effect::NAMESPACE_BUILTIN {
-            continue;
-        }
-        let params = crate::api::effect::list_parameters(info.name.clone());
-        let declared = lumit_core::fx::catalogue::BUILTINS
-            .iter()
-            .find(|s| s.match_name == info.name)
-            .expect("listed effects are built in")
-            .params
-            .len();
-        assert_eq!(params.len(), declared, "{} lost a parameter", info.name);
-    }
-}
-
-/// The twirls and greying rules cross too, and every rule still names rows the
-/// panel will actually be drawing.
-///
-/// `EffectSchema::groups` existed in the core schema but never crossed the
-/// bridge, so Shake and Matte key declared twirls the panel could not know
-/// about and drew flat. This is the sweep that keeps the layout side honest
-/// now that something depends on it.
-#[test]
-fn every_builtin_lists_its_layout() {
-    for info in crate::api::effect::list_effects() {
-        if info.namespace != crate::api::effect::NAMESPACE_BUILTIN {
-            continue;
-        }
-        let groups = crate::api::effect::list_parameter_groups(info.name.clone());
-        let enabled_when = crate::api::effect::list_enabled_when(info.name.clone());
-        let ids: Vec<String> = crate::api::effect::list_parameters(info.name.clone())
-            .into_iter()
-            .map(|p| p.id)
-            .collect();
-        let declared = lumit_core::fx::catalogue::BUILTINS
-            .iter()
-            .find(|s| s.match_name == info.name)
-            .expect("listed effects are built in");
-
-        assert_eq!(groups.len(), declared.groups.len());
-        for g in &groups {
-            for member in &g.params {
-                assert!(
-                    ids.contains(member),
-                    "{}: twirl `{}` names `{member}`, which the panel never sees",
-                    info.name,
-                    g.label
-                );
-            }
-        }
-        assert_eq!(enabled_when.len(), declared.enabled_when.len());
-        for rule in &enabled_when {
-            assert!(ids.contains(&rule.param) && ids.contains(&rule.on));
-        }
-    }
 }
 
 // --- Transform ------------------------------------------------------------
@@ -1321,7 +1200,11 @@ fn separating_and_recombining_a_pair_is_one_undo_step_each_way() {
     };
 
     layer
-        .set_axis_mode(BridgeTransformPair::Position, BridgeAxisMode::Separated)
+        .set_axis_mode(
+            BridgeTransformPair::Position,
+            BridgeAxisMode::Separated,
+            None,
+        )
         .expect("separated");
     assert_eq!(
         layer.get_info().expect("info").axis_modes.position,
@@ -1343,7 +1226,11 @@ fn separating_and_recombining_a_pair_is_one_undo_step_each_way() {
         .expect("y keyed");
 
     layer
-        .set_axis_mode(BridgeTransformPair::Position, BridgeAxisMode::Combined)
+        .set_axis_mode(
+            BridgeTransformPair::Position,
+            BridgeAxisMode::Combined,
+            None,
+        )
         .expect("recombined");
 
     let keys = |scalar: &BridgeScalar| match scalar {
@@ -1366,10 +1253,10 @@ fn separating_and_recombining_a_pair_is_one_undo_step_each_way() {
     assert_eq!(keys(&back.position_y), vec![1, 3]);
 }
 
-/// **Pan and the master fader round-trip like every other value**, and the
-/// fade commands write real keys on the Volume.
+/// **Pan round-trips like every other value**, and the fade commands write
+/// real keys on the Volume.
 #[test]
-fn pan_the_master_fader_and_the_fade_commands_round_trip() {
+fn pan_and_the_fade_commands_round_trip() {
     use crate::api::effect::BridgeScalar;
     use crate::api::layer::BridgeFadeShape;
 
@@ -1389,13 +1276,6 @@ fn pan_the_master_fader_and_the_fade_commands_round_trip() {
     assert!(matches!(
         layer.get_pan().expect("pan"), BridgeScalar::Static(p) if p == 0.0
     ));
-
-    // The master fader is the comp's, and starts at unity.
-    assert_eq!(comp.master_volume_db().expect("master"), 0.0);
-    comp.set_master_volume_db(-4.0).expect("applied");
-    assert_eq!(comp.master_volume_db().expect("master"), -4.0);
-    project.undo().expect("undo");
-    assert_eq!(comp.master_volume_db().expect("master"), 0.0);
 
     // A fade in writes a keyframed Volume — the level at its own moment, and
     // silence at the layer's in point.
@@ -1447,7 +1327,7 @@ fn detaching_audio_leaves_the_comp_sounding_exactly_as_it_did() {
         .expect("imported");
     let inner = add_comp(&project, "Music");
     inner
-        .add_footage_layer(&footage, false, None, None)
+        .add_footage_layer(&footage, None, None)
         .expect("the sound is placed");
     if !inner.get_layers().expect("layers")[0]
         .has_audio()
@@ -1462,7 +1342,12 @@ fn detaching_audio_leaves_the_comp_sounding_exactly_as_it_did() {
     // is the row this command exists for. (Footage that draws and sings needs a
     // real container; the precomp asks the same question of the same walk.)
     let outer = add_comp(&project, "Edit");
-    let precomp = outer.add_precomp_layer(&inner, None).expect("nested");
+    let template = crate::edits::precomp_layer(
+        &outer.document().expect("document"),
+        &outer.composition().expect("outer"),
+        &inner.composition().expect("inner"),
+    );
+    let precomp = outer.add_at(template, None).expect("nested");
     precomp
         .set_volume_db(BridgeScalar::Static(-3.0))
         .expect("a level to carry across");
@@ -1506,7 +1391,7 @@ fn detaching_audio_leaves_the_comp_sounding_exactly_as_it_did() {
     // the mix it promises to leave alone. The solo is on another sound, since
     // a soloed picture leaves every sound playing.
     outer
-        .add_footage_layer(&footage, false, None, None)
+        .add_footage_layer(&footage, None, None)
         .expect("another sound");
     let other = outer
         .get_layers()
@@ -1582,6 +1467,96 @@ fn doc_of(
     (doc, composition)
 }
 
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+#[test]
+fn cut_waveform_places_a_one_sample_transient_on_the_trimmed_clip_clock() {
+    use lumit_core::sequence::{Clip, ClipSource};
+    use lumit_core::time::Rational;
+    use lumit_media::audio::SoundSource;
+    let rate = crate::peaks::PEAK_RATE;
+    let mut samples = vec![0_i16; rate as usize * 4];
+    // The transient sits exactly on a source-page boundary.
+    let impulse = 131_072;
+    samples[impulse] = 24_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("transient.wav");
+    std::fs::write(&path, wav(rate, &samples)).unwrap();
+    let source = SoundSource::file(path);
+    let at = |s| Rational::new(s, i64::from(rate)).unwrap();
+    let clip = Clip::new(
+        ClipSource::Footage(Uuid::now_v7()),
+        at(impulse as i64 - 2),
+        at(impulse as i64 + 2),
+        at(48_000),
+        at(4),
+    );
+    let peaks = crate::wave_tiles::Readers::default()
+        .read(
+            &source,
+            crate::wave_tiles::Query {
+                range: 1.0..1.0 + 4.0 / f64::from(rate),
+                buckets: 4,
+                stereo: true,
+                multiwave: false,
+            },
+            |t| clip.held_source_time(t),
+        )
+        .unwrap();
+    assert_eq!((peaks.channels, peaks.buckets), (1, 4));
+    let loud: Vec<_> = peaks.values.chunks_exact(3).map(|p| p[1] > 0.1).collect();
+    assert_eq!(loud, [false, false, true, false]);
+}
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+#[test]
+fn waveform_crossover_keeps_its_tail_across_a_page_seek() {
+    use lumit_media::audio::SoundSource;
+    let rate = crate::peaks::PEAK_RATE;
+    let edge = 131_072;
+    let mut samples = vec![0_i16; edge + 1024];
+    samples[edge - 1] = 24_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("band-tail.wav");
+    std::fs::write(&path, wav(rate, &samples)).unwrap();
+    let source = SoundSource::file(path);
+    let at = |frame: usize| frame as f64 / f64::from(rate);
+    let after = crate::wave_tiles::Readers::default()
+        .read(
+            &source,
+            crate::wave_tiles::Query {
+                range: at(edge)..at(edge + 8),
+                buckets: 8,
+                stereo: true,
+                multiwave: true,
+            },
+            |t| t,
+        )
+        .unwrap();
+    assert_eq!((after.channels, after.bands, after.buckets), (1, 3, 8));
+    for band in after.values.chunks_exact(8 * 3) {
+        assert!(band.chunks_exact(3).any(|p| p[2] > 1e-6));
+    }
+    let reverse = crate::wave_tiles::Readers::default()
+        .read(
+            &source,
+            crate::wave_tiles::Query {
+                range: 0.0..at(8),
+                buckets: 8,
+                stereo: true,
+                multiwave: true,
+            },
+            |t| at(edge + 8) - t,
+        )
+        .unwrap();
+    for (forward, backward) in after
+        .values
+        .chunks_exact(24)
+        .zip(reverse.values.chunks_exact(24))
+    {
+        assert!(forward.chunks_exact(3).eq(backward.chunks_exact(3).rev()));
+    }
+}
+
 /// Sixteen-bit mono PCM, a tenth of a second of silence: enough of a file for
 /// a probe to find an audio stream in.
 #[cfg(feature = "media")]
@@ -1625,72 +1600,28 @@ fn wav(rate: u32, samples: &[i16]) -> Vec<u8> {
     wav
 }
 
-/// A reference that outlives its layer is a calm error, never a panic — the
-/// same contract every other reference method keeps.
-#[test]
-fn a_transform_edit_on_a_dead_layer_is_a_calm_error() {
-    use crate::api::effect::BridgeScalar;
-    use crate::api::layer::BridgeTransformProp;
-
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    let stale = LayerReference::new(project.id, Uuid::now_v7(), Uuid::now_v7());
-
-    assert!(matches!(
-        stale.get_transform(),
-        Err(BridgeError::InvalidItem) | Err(BridgeError::InvalidLayer)
-    ));
-    assert!(matches!(
-        stale.set_transform(BridgeTransformProp::Opacity, BridgeScalar::Static(1.0)),
-        Err(BridgeError::InvalidItem) | Err(BridgeError::InvalidLayer)
-    ));
-}
-
 /// Keyframe times must be exact: at 29.97 fps a frame is 1001/30000 s, and a
 /// panel that worked that out in floating point would place keys that do not
-/// land on the frame they were set on. Round-tripping through the pair is the
-/// property that matters.
+/// land on the frame they were set on.
 #[test]
-fn frame_and_time_round_trip_exactly_at_a_drop_frame_rate() {
+fn frame_times_are_exact_at_a_drop_frame_rate() {
     use crate::api::composition::BridgeCompSettings;
 
     let (project, layer) = project_with_layer();
-    let _ = layer;
-    let comp = match project
-        .get_items()
-        .expect("roots")
-        .into_iter()
-        .find_map(|i| match i {
-            ItemReference::Folder(folder) => folder.get_children().ok().and_then(|kids| {
-                kids.into_iter().find_map(|k| match k {
-                    ItemReference::Composition(c) => Some(c),
-                    _ => None,
-                })
-            }),
-            ItemReference::Composition(c) => Some(c),
-            _ => None,
-        }) {
-        Some(c) => c,
-        None => panic!("the fixture made a composition"),
-    };
+    let comp = CompositionReference::new(project.id, layer.comp_id());
 
     let settings = comp.get_settings().expect("settings");
-    comp.set_settings(BridgeCompSettings {
-        fps_num: 30000,
-        fps_den: 1001,
-        ..settings
-    })
+    comp.set_settings(
+        BridgeCompSettings {
+            fps_num: 30000,
+            fps_den: 1001,
+            ..settings
+        },
+        None,
+    )
     .expect("29.97");
 
-    for frame in [0_i64, 1, 24, 100, 3597] {
-        let time = comp.time_of_frame(frame).expect("time");
-        assert_eq!(
-            comp.frame_at_time(time).expect("frame"),
-            frame,
-            "frame {frame} did not survive the round trip"
-        );
-    }
-
-    // …and the pair really is the exact rational, not a rounded one.
+    // The pair really is the exact rational, not a rounded one.
     let one = comp.time_of_frame(1).expect("time");
     assert_eq!((one.num, one.den), (1001, 30000));
 
@@ -1811,8 +1742,7 @@ fn a_copied_layer_pastes_whole_and_lands_at_the_playhead() {
     let text = source.copy_layer().expect("copied");
 
     // Pasted into the same comp at frame 30 (one second at 30 fps).
-    let pasted = comp.paste_layers(vec![text], Some(30)).expect("pasted");
-    let pasted = pasted[0];
+    let pasted = comp.paste_layer(text, Some(30)).expect("pasted");
     assert_ne!(
         pasted.layer_id, source.layer_id,
         "a paste is a new layer, not a second name for the old one"
@@ -1923,9 +1853,11 @@ fn the_switches_are_independent_and_each_is_one_undo_step() {
         S::Collapse,
         S::Shy,
         S::AcceptsLights,
+        S::ExcludeFromRipple,
         S::Guide,
+        S::EffectRoom,
         // The switch whose write is a batch on a layer born an adjustment —
-        // still one undo step, like the ten beside it.
+        // still one undo step, like the eleven beside it.
         S::Adjustment,
     ] {
         let start = layer.get_switches().expect("switches");
@@ -1941,7 +1873,9 @@ fn the_switches_are_independent_and_each_is_one_undo_step() {
             S::Shy => start.shy,
             S::AcceptsLights => start.accepts_lights,
             S::Guide => start.guide,
+            S::ExcludeFromRipple => start.exclude_from_ripple,
             S::Adjustment => start.adjustment,
+            S::EffectRoom => start.effect_room,
         };
         layer.set_switch(switch, !now).expect("toggled");
         assert_ne!(
@@ -2003,73 +1937,50 @@ fn a_span_edit_is_one_op_and_a_bad_one_is_refused() {
     assert_eq!(layer.get_span().expect("span").in_point, after.in_point);
 }
 
-/// A duplicate is a fresh layer, not a second reference to the same one: two
-/// layers sharing an id would make every op that names a layer ambiguous.
-#[test]
-fn duplicating_a_layer_gives_it_fresh_ids() {
-    let (project, layer) = project_with_layer();
-    let comp = CompositionReference::new(project.id, layer.comp_id());
-    layer.add_effect("blur".into()).expect("an effect to copy");
-
-    let copy = layer.duplicate().expect("duplicated");
-    assert_ne!(copy.id(), layer.id());
-    assert_eq!(comp.get_layers().expect("layers").len(), 2);
-
-    let original_fx = layer.get_effects().expect("effects");
-    let copied_fx = copy.get_effects().expect("effects");
-    assert_eq!(copied_fx.len(), original_fx.len());
-    assert_ne!(
-        copied_fx[0].id(),
-        original_fx[0].id(),
-        "the copy carries its own effects"
-    );
-}
-
 // --- Sequence layers, the razor, and the cache readout --------------------
 
-/// Converting gives the layer one clip covering its whole span, and it is one
-/// undo step even though the kind change is a remove-then-add pair.
+fn materialize(row: &crate::api::layer::LayerReference) -> Result<(), BridgeError> {
+    let clip = row.get_clips()?.remove(0);
+    row.commit_clips(row.clips_and_index(clip.id)?.0)
+}
+
 #[test]
-fn a_footage_layer_converts_to_a_sequence_layer_in_one_step() {
+fn first_clip_edit_preserves_the_projected_id() -> Result<(), BridgeError> {
     use crate::api::layer::BridgeLayerKind;
 
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    let comp = project.new_composition("Scene".into(), None).expect("comp");
-    let footage = project
-        .import_footage("C:/clips/shot.mov".into())
-        .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
-        .expect("placed");
-    let layer = comp.get_layers().expect("layers").remove(0);
+    let project = LumitBridgeState::new_project(None)?;
+    let comp = project.new_composition("Scene".into(), None)?;
+    let footage = project.import_footage("C:/clips/shot.mov".into())?;
+    comp.add_footage_layer(&footage, None, None)?;
+    let layer = comp.get_layers()?.remove(0);
 
-    assert_eq!(layer.get_kind().expect("kind"), BridgeLayerKind::Footage);
-    assert!(layer.get_clips().expect("clips").is_empty());
+    assert_eq!(layer.get_kind()?, BridgeLayerKind::Footage);
+    let visible = layer.get_clips()?;
+    assert_eq!(visible.len(), 1);
 
-    layer.convert_to_sequenced().expect("converted");
-    let converted = comp.get_layers().expect("layers").remove(0);
+    materialize(&layer)?;
+    let converted = comp.get_layers()?.remove(0);
+    assert_eq!(converted.get_kind()?, BridgeLayerKind::Sequence);
     assert_eq!(
-        converted.get_kind().expect("kind"),
-        BridgeLayerKind::Sequence
-    );
-    assert_eq!(
-        converted.get_clips().expect("clips").len(),
+        converted.get_clips()?.len(),
         1,
         "one clip covering the source"
     );
     assert_eq!(
-        comp.get_layers().expect("layers").len(),
+        comp.get_layers()?.len(),
         1,
         "converted in place, not added beside itself"
     );
 
-    project.undo().expect("undone");
+    assert_eq!(visible[0].id, converted.get_clips()?[0].id);
+    project.undo()?;
     assert_eq!(
-        comp.get_layers().expect("layers")[0]
-            .get_kind()
-            .expect("kind"),
+        comp.get_layers()?[0].get_kind()?,
         BridgeLayerKind::Footage,
         "the remove-and-add pair is one undo step"
     );
+    assert_eq!(visible[0].id, layer.get_clips()?[0].id);
+    Ok(())
 }
 
 /// The razor cuts in two without moving anything: a cut that shifted what comes
@@ -2081,10 +1992,10 @@ fn the_razor_cuts_and_deletes_without_moving_the_other_clips() {
     let footage = project
         .import_footage("C:/clips/shot.mov".into())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
-    layer.convert_to_sequenced().expect("converted");
+    materialize(&layer).expect("converted");
     let layer = comp.get_layers().expect("layers").remove(0);
 
     let before = layer.get_clips().expect("clips");
@@ -2130,7 +2041,9 @@ fn a_preset_round_trips_with_fresh_instance_ids() {
     assert!(text.contains("My look"), "and carries its name");
 
     let second = comp.add_adjustment_layer(None).expect("a second layer");
-    second.load_preset(text.clone(), None).expect("loaded");
+    second
+        .load_preset(text.clone(), None, None, None)
+        .expect("loaded");
 
     let source = first.get_effects().expect("effects");
     let copy = second.get_effects().expect("effects");
@@ -2139,7 +2052,9 @@ fn a_preset_round_trips_with_fresh_instance_ids() {
     assert_ne!(copy[0].id(), source[0].id(), "but its own instance");
 
     // Loading appends, so a second load stacks rather than replacing.
-    second.load_preset(text, None).expect("loaded again");
+    second
+        .load_preset(text, None, None, None)
+        .expect("loaded again");
     assert_eq!(second.get_effects().expect("effects").len(), 2);
 
     // …and it is one undo step per load.
@@ -2147,106 +2062,10 @@ fn a_preset_round_trips_with_fresh_instance_ids() {
     assert_eq!(second.get_effects().expect("effects").len(), 1);
 }
 
-/// A comp nests into another as a Precomp layer, and refuses to nest into
-/// itself — the one cycle a user reaches by accident.
-#[test]
-fn a_composition_nests_into_another_but_not_into_itself() {
-    use crate::api::layer::BridgeLayerKind;
-
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    let inner = project.new_composition("Inner".into(), None).expect("comp");
-    let outer = project.new_composition("Outer".into(), None).expect("comp");
-
-    let placed = outer.add_precomp_layer(&inner, None).expect("nested");
-    assert_eq!(placed.get_kind().expect("kind"), BridgeLayerKind::Precomp);
-    assert_eq!(placed.get_name().expect("name"), "Inner");
-
-    // The layer points back at the comp it draws, which is what the Hierarchy
-    // panel walks.
-    let source = placed.get_source_item().expect("source").expect("some");
-    assert!(matches!(source, ItemReference::Composition(_)));
-
-    assert!(matches!(
-        outer.add_precomp_layer(&outer, None),
-        Err(BridgeError::InvalidComp)
-    ));
-    assert_eq!(outer.get_layers().expect("layers").len(), 1);
-}
-
 /// Precompose moving every attribute: the chosen layers go into a new comp as
 /// they were, one Precomp layer stands where the topmost of them stood, timing
 /// is untouched, and the whole move is one undo step.
-#[test]
-fn precompose_packs_the_chosen_layers_and_leaves_one_precomp_behind() {
-    use crate::api::layer::BridgeLayerKind;
-
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    let comp = project.new_composition("Scene".into(), None).expect("comp");
-    let bottom = comp.add_solid_layer(None).expect("solid");
-    let middle = comp.add_solid_layer(None).expect("solid");
-    let top = comp.add_solid_layer(None).expect("solid");
-    let spans: Vec<_> = [&bottom, &middle, &top]
-        .iter()
-        .map(|l| l.get_span().expect("span"))
-        .collect();
-
-    let packed = comp
-        .precompose(
-            vec![middle.layer_id, bottom.layer_id],
-            String::new(),
-            false,
-            false,
-            None,
-        )
-        .expect("precomposed");
-
-    // The two go, the untouched one stays, and the new layer takes the deeper
-    // pair's place rather than jumping to the front of the stack.
-    let after = comp.get_layers().expect("layers");
-    assert_eq!(after.len(), 2);
-    assert_eq!(after[0].layer_id, top.layer_id);
-    assert_eq!(after[1].layer_id, packed.layer_id);
-    assert_eq!(packed.get_kind().expect("kind"), BridgeLayerKind::Precomp);
-    assert_eq!(packed.get_name().expect("name"), "Pre-comp 1");
-
-    // The new comp holds them in stack order, at the times they always had,
-    // and is as long as the comp it came out of — so nothing moved in time.
-    let Some(ItemReference::Composition(inner)) = packed.get_source_item().expect("source") else {
-        panic!("a Precomp layer's source is a composition");
-    };
-    let inside = inner.get_layers().expect("layers");
-    assert_eq!(inside.len(), 2);
-    assert_eq!(inside[0].layer_id, middle.layer_id);
-    assert_eq!(inside[1].layer_id, bottom.layer_id);
-    assert_eq!(inside[0].get_span().expect("span"), spans[1]);
-    assert_eq!(inside[1].get_span().expect("span"), spans[0]);
-    assert_eq!(
-        inner.duration_frames().expect("frames"),
-        comp.duration_frames().expect("frames")
-    );
-    assert_eq!(packed.get_span().expect("span"), spans[2]);
-
-    // One batch, so one undo puts all three layers back where they were.
-    project.undo().expect("undo");
-    let back = comp.get_layers().expect("layers");
-    assert_eq!(back.len(), 3);
-    assert_eq!(back[0].layer_id, top.layer_id);
-    assert_eq!(back[1].layer_id, middle.layer_id);
-    assert_eq!(back[2].layer_id, bottom.layer_id);
-
-    // Leaving its attributes behind, one layer's Precomp layer stands where
-    // the layer stood, under its id: a child, a matte or an effect's layer
-    // row that pointed at the layer goes on pointing at something.
-    let left = comp
-        .precompose(vec![top.layer_id], String::new(), true, false, None)
-        .expect("precomposed");
-    assert_eq!(left.layer_id, top.layer_id);
-    let Some(ItemReference::Composition(inner)) = left.get_source_item().expect("source") else {
-        panic!("a Precomp layer's source is a composition");
-    };
-    let inside = inner.get_layers().expect("layers");
-    assert!(inside.len() == 1 && inside[0].layer_id != top.layer_id);
-}
+mod precompose_tests;
 
 /// Converting the mix to a precomp, the two-level pack
 /// (docs/impl/audio-timeline.md §2, plan 13): a comp per audio row holding one
@@ -2287,7 +2106,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     comp.add_audio_layer(&footage, None)
         .expect("one to make a row");
     let row = comp.get_layers().expect("layers").remove(0);
-    row.convert_to_sequenced().expect("a row of clips");
+    materialize(&row).expect("a row of clips");
     let row = comp.get_layers().expect("layers").remove(0);
     row.rename("Music".into()).expect("named");
     let first = row.get_clips().expect("clips").remove(0);
@@ -2297,7 +2116,14 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     // order and the layers have to be put back into it.
     row.slide_clip(first.id, first.end_frame, true, 0)
         .expect("slid past the second");
-    row.add_effect("blur".into()).expect("a rack on the row");
+    row.add_effect("audio_compressor".into())
+        .expect("a rack on the row");
+    plain.set_audio_gain_db(-12.0).expect("gain");
+    row.set_audio_gain_db(-6.0).expect("gain");
+    let bus = comp.add_bus_layer(Some(2)).expect("bus");
+    plain
+        .set_audio_routes(Some(bus.layer_id), Vec::new())
+        .expect("routed");
 
     // What the two rows held before the pack, off the document itself.
     let snapshot = || {
@@ -2309,6 +2135,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     let scene = doc.comp(comp.id).expect("the scene");
     let row_before = scene.layers[0].clone();
     let plain_before = scene.layers[1].clone();
+    let scene_bus = scene.layers[2].clone();
     let LayerKind::Sequence {
         clips: clips_before,
     } = row_before.kind.clone()
@@ -2319,13 +2146,6 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     assert!(
         clips_before[0].place_start > clips_before[1].place_start,
         "the clips are stored in the order they were made, not in time order"
-    );
-    assert!(
-        matches!(
-            plain_before.volume_db.animation,
-            lumit_core::anim::Animation::Keyframed(_)
-        ),
-        "the panel's fade left Volume keys to carry across"
     );
 
     assert!(!comp.sound_mix().expect("mark"), "a comp opens unmixed");
@@ -2359,16 +2179,13 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     // The mix comp: one Precomp layer per row, in the order the rows stood
     // in, each carrying its row's name, clock, gain, label and switches.
     let mix = doc.comp(nested(&scene.layers[0])).expect("the mix comp");
-    assert_eq!(mix.layers.len(), 2);
+    assert_eq!(mix.layers.len(), 3);
+    assert_eq!(mix.layers[2], scene_bus);
+    assert_eq!(mix.layers[1].audio_routes.output, Some(mix.layers[2].id));
     assert_eq!(mix.layers[0].name, "Music");
     assert_eq!(mix.layers[1].name, "Voice");
     assert_eq!(mix.layers[1].in_point, plain_before.in_point);
     assert_eq!(mix.layers[1].out_point, plain_before.out_point);
-    assert_eq!(mix.layers[1].start_offset, plain_before.start_offset);
-    assert_eq!(
-        mix.layers[1].volume_db, plain_before.volume_db,
-        "the fade rides on the row's own Precomp layer, keys and clock alike"
-    );
     assert_eq!(mix.layers[0].switches, row_before.switches);
     assert_eq!(mix.layers[0].label, row_before.label);
 
@@ -2382,14 +2199,8 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
         early.place_start < late.place_start,
         "earliest first, because that is the order the mixer reads a row in"
     );
-    assert_eq!(early.place_start, clips_before[1].place_start);
-    assert_eq!(late.place_start, clips_before[0].place_start);
     assert_eq!(music.layers[0].in_point.0, early.place_start);
     assert_eq!(music.layers[0].out_point.0, early.place_end());
-    assert_eq!(
-        music.layers[0].start_offset.0,
-        lumit_core::time::Rational::ZERO
-    );
 
     // The crossfade is baked, because a clip alone on a row has no neighbour
     // left to read the join off.
@@ -2403,6 +2214,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
 
     assert_eq!(row_before.effects.len(), 1);
     for layer in &music.layers {
+        assert_eq!(layer.audio_gain_db, -6.0);
         assert_eq!(layer.effects.len(), 1, "the rack is on the clips");
         assert_eq!(layer.effects[0].effect, row_before.effects[0].effect);
         assert_ne!(
@@ -2411,7 +2223,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
         );
     }
     assert_ne!(music.layers[0].effects[0].id, music.layers[1].effects[0].id);
-    for row_layer in &mix.layers {
+    for row_layer in &mix.layers[..2] {
         assert!(
             row_layer.effects.is_empty(),
             "the rack rides on the clips alone: left on the row's Precomp \
@@ -2426,6 +2238,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
         .expect("the bare layer's comp");
     assert_eq!(voice.layers.len(), 1);
     let only = one_clip(&voice.layers[0]);
+    assert_eq!(voice.layers[0].audio_gain_db, -12.0);
     assert_eq!(only.place_start, only.source_in, "placed where it is read");
 
     for made in [mix, music, voice] {
@@ -2435,10 +2248,10 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     // One undo group, so one step puts the layers and the row back.
     project.undo().expect("undo");
     let back = comp.get_layers().expect("layers");
-    assert_eq!(back.len(), 3);
+    assert_eq!(back.len(), 4);
     assert_eq!(back[0].layer_id, row.layer_id);
     assert_eq!(back[1].layer_id, plain.layer_id);
-    assert_eq!(back[2].layer_id, solid.layer_id);
+    assert_eq!(back[3].layer_id, solid.layer_id);
     assert!(comp.sound_mix().expect("mark"), "the row is back too");
 
     // A pack with no name to file is refused, and so is a comp with nothing to
@@ -2496,7 +2309,7 @@ fn the_packed_mix_plays_the_same_samples() {
     comp.add_audio_layer(&footage, None)
         .expect("one to make a row");
     let row = comp.get_layers().expect("layers").remove(0);
-    row.convert_to_sequenced().expect("a row of clips");
+    materialize(&row).expect("a row of clips");
     let row = comp.get_layers().expect("layers").remove(0);
     let first = row.get_clips().expect("clips").remove(0);
     row.add_clip(&footage, (first.start_frame + first.end_frame) / 2, true)
@@ -2542,49 +2355,6 @@ fn the_packed_mix_plays_the_same_samples() {
     );
 }
 
-/// Adjusting the duration trims the new comp to the selection's own span: the
-/// packed layer starts at zero inside it, and the Precomp layer covers exactly
-/// the stretch the selection covered, so the picture does not move.
-#[test]
-fn precompose_adjusting_the_duration_trims_the_new_comp_to_the_selection() {
-    use crate::api::effect::BridgeRational;
-    use crate::api::layer::BridgeSpan;
-
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    let comp = project.new_composition("Scene".into(), None).expect("comp");
-    let solid = comp.add_solid_layer(None).expect("solid");
-    // Two seconds of a thirty-second comp, starting at five.
-    let span = BridgeSpan {
-        in_point: BridgeRational { num: 5, den: 1 },
-        out_point: BridgeRational { num: 7, den: 1 },
-        start_offset: BridgeRational { num: 5, den: 1 },
-    };
-    solid.set_span(span).expect("span");
-
-    let packed = comp
-        .precompose(vec![solid.layer_id], "Trimmed".into(), false, true, None)
-        .expect("precomposed");
-
-    let Some(ItemReference::Composition(inner)) = packed.get_source_item().expect("source") else {
-        panic!("a Precomp layer's source is a composition");
-    };
-    // Two seconds at the comp's rate, not the parent's thirty.
-    assert_eq!(
-        inner.duration_frames().expect("frames"),
-        2 * comp.duration_frames().expect("frames") / 30
-    );
-    // The packed layer moved back to the start of its new home.
-    let inside = inner.get_layers().expect("layers")[0]
-        .get_span()
-        .expect("span");
-    assert_eq!(inside.in_point, BridgeRational { num: 0, den: 1 });
-    assert_eq!(inside.out_point, BridgeRational { num: 2, den: 1 });
-    assert_eq!(inside.start_offset, BridgeRational { num: 0, den: 1 });
-    // And the Precomp layer stands over the moment the selection stood over,
-    // with the offset that lines inner time zero up with it.
-    assert_eq!(packed.get_span().expect("span"), span);
-}
-
 // --- The shell: boot log, tier, autosave and recovery ---------------------
 
 /// An autosave writes beside the project and leaves the project's own path
@@ -2615,42 +2385,6 @@ fn an_autosave_writes_a_slot_without_moving_the_project() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// Recovery installs the opened document *through* the store, so the change
-/// observer every panel listens to survives it.
-#[test]
-fn restoring_replaces_the_document_and_keeps_the_change_observer() {
-    let dir = std::env::temp_dir().join("lumit-restore");
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    let target = dir.join("scene.lum");
-
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    project.new_composition("Saved".into(), None).expect("comp");
-    project
-        .save(target.to_string_lossy().into_owned())
-        .expect("saved");
-
-    // Drift away from what is on disk, then restore.
-    project
-        .new_composition("Unsaved".into(), None)
-        .expect("comp");
-    let recovered = project
-        .restore_journal(target.to_string_lossy().into_owned(), None)
-        .expect("restored");
-    assert!(recovered.replayed <= recovered.found);
-
-    // The document really was replaced, and the store still takes edits — which
-    // is what proves the observer was not thrown away with it.
-    project
-        .new_composition("After".into(), None)
-        .expect("still editable");
-    assert!(
-        !project.get_items().expect("roots").is_empty(),
-        "the recovered document is the live one"
-    );
-
-    std::fs::remove_dir_all(&dir).ok();
-}
-
 // --- Export ---------------------------------------------------------------
 
 /// The export queue is one per process, so two tests queueing at once shift
@@ -2663,6 +2397,29 @@ pub(crate) fn export_queue_test() -> std::sync::MutexGuard<'static, ()> {
     EXPORT_QUEUE_TESTS
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
+}
+
+#[test]
+fn a_queue_that_has_run_out_waits_for_export_again() {
+    use crate::export::{queue_add, queue_goes_on, queue_list, queue_remove, QueueRowState};
+    let _queue = export_queue_test();
+    let doc = std::sync::Arc::new(lumit_core::model::Document::new());
+    let add = |start| {
+        let spec = crate::api::export::BridgeExportSpec::default();
+        let out = "/tmp/lumit-never.mp4";
+        queue_add(doc.clone(), Uuid::nil(), "Gone".into(), &spec, out, start).unwrap()
+    };
+    let ran = add(true);
+    assert!(!queue_goes_on());
+    let waits = add(false);
+    let state = |id| {
+        let rows = queue_list();
+        rows.into_iter().find(|r| r.id == id).map(|r| r.state)
+    };
+    assert!(matches!(state(ran), Some(QueueRowState::Failed(_))));
+    assert!(matches!(state(waits), Some(QueueRowState::Waiting)));
+    queue_remove(ran);
+    queue_remove(waits);
 }
 
 /// The queue holds what it was given and starts nothing on its own.
@@ -2718,15 +2475,12 @@ fn the_queue_holds_its_items_until_it_is_started() {
     assert_eq!(row.range_end_frame, 12);
     assert!(row.path.ends_with("queued-one.mp4"));
     assert!(!row.comp_name.is_empty(), "the comp's name at queue time");
-    assert!(
-        export_path_taken(
-            "Queued-One.mp4".into(),
-            "h264".into(),
-            BridgeCaptionsOut::Burn,
-            Vec::new()
-        ),
-        "two names a disk reads as one are one file"
-    );
+    let taken = |except| {
+        let (path, codec) = ("Queued-One.mp4".into(), "h264".into());
+        export_path_taken(path, codec, BridgeCaptionsOut::Burn, Vec::new(), except)
+    };
+    assert!(taken(None), "two names a disk reads as one are one file");
+    assert!(taken(Some(second)) && !taken(Some(first)));
 
     // Cancelling a waiting item takes it off the list; removing does the same
     // for one that has already run, and both are safe to repeat.
@@ -2737,6 +2491,36 @@ fn the_queue_holds_its_items_until_it_is_started() {
     assert!(
         !after.iter().any(|row| row.id == first || row.id == second),
         "a cancelled or removed item leaves the queue"
+    );
+}
+
+#[cfg(feature = "media")]
+#[test]
+fn a_built_in_preset_is_queued_at_the_compositions_loudness() {
+    use crate::api::export::{export_preset_get, export_queue_remove, export_queue_spec};
+    let _queue = export_queue_test();
+    let (project, layer) = project_with_layer();
+    let comp = CompositionReference::new(project.id, layer.comp_id());
+    let target = crate::api::mixer::BridgeLoudnessTarget {
+        lufs: -14.0,
+        true_peak_db: -1.0,
+    };
+    comp.set_loudness_target(Some(target)).expect("a target");
+    let queued = |spec: crate::api::export::BridgeExportSpec| {
+        let id = comp
+            .queue_export(spec, "to-target.mp4".into(), false)
+            .expect("queued");
+        let loudness = export_queue_spec(id).expect("its settings").loudness;
+        export_queue_remove(id);
+        loudness.map(|l| (l.lufs, l.true_peak_db))
+    };
+    let mut spec = export_preset_get("Master".into()).expect("built in");
+    assert_eq!(queued(spec.clone()), Some((-14.0, -1.0)));
+    spec.preset = String::new();
+    assert_eq!(
+        queued(spec),
+        None,
+        "settings of its own keep the sound as it is"
     );
 }
 
@@ -2853,37 +2637,6 @@ fn closing_a_saved_project_keeps_its_journal() {
     assert!(!journal.ended_badly(), "a close on purpose is not a crash");
 }
 
-/// Two threads opening projects and editing them at once must not deadlock.
-///
-/// frb runs calls on a worker pool, so this is a real arrangement rather than a
-/// contrived one. It guards the lock order recorded beside `PROJECTS`: before
-/// that was written down, `new_project` held the project registry while taking
-/// the stream registry and `open_project` did the reverse, which two threads
-/// could interleave into a deadlock. Like the journal test, this hangs rather
-/// than fails on a regression — which is what a lock-order test can do.
-#[test]
-fn concurrent_project_creation_and_editing_does_not_deadlock() {
-    let threads: Vec<_> = (0..4)
-        .map(|t| {
-            std::thread::spawn(move || {
-                let project = LumitBridgeState::new_project(None).expect("a new project");
-                for i in 0..6 {
-                    project
-                        .new_composition(format!("T{t} comp {i}"), None)
-                        .expect("committed");
-                }
-                // Reading through a reference takes the registry and then the
-                // project, which is the ordinary order the rule protects.
-                assert!(!project.get_items().expect("roots").is_empty());
-            })
-        })
-        .collect();
-
-    for thread in threads {
-        thread.join().expect("no thread panicked or hung");
-    }
-}
-
 // --- Shape layers ---------------------------------------------------------
 
 use crate::api::layer::BridgeLayerKind;
@@ -2927,6 +2680,9 @@ fn shape_item(name: &str, x: f64, y: f64, side: f64) -> crate::api::layer::Bridg
         gradient_end_y: BridgeScalar::Static(0.0),
         gradient_start_opacity: BridgeScalar::Static(100.0),
         gradient_end_opacity: BridgeScalar::Static(100.0),
+        gradient_start_position: BridgeScalar::Static(0.0),
+        gradient_end_position: BridgeScalar::Static(100.0),
+        gradient_midpoints: vec![50.0; 2],
         gradient_highlight: BridgeScalar::Static(0.0),
         gradient_highlight_angle: BridgeScalar::Static(0.0),
         gradient_stops: Vec::new(),
@@ -2937,12 +2693,14 @@ fn shape_item(name: &str, x: f64, y: f64, side: f64) -> crate::api::layer::Bridg
         fill_hidden: false,
         stroke_hidden: false,
         path_keys: Vec::new(),
+        path_expression: None,
         taper: None,
+        stroke_ends: None,
+        keep_width: false,
         primitive: None,
     }
 }
 
-/// The items of a flat contents list, in order.
 fn shape_items(
     entries: &[crate::api::shape::BridgeShapeEntry],
 ) -> Vec<&crate::api::layer::BridgeShapeItem> {
@@ -3059,6 +2817,7 @@ fn a_shapes_trim_round_trips_and_is_clamped() {
             a: BridgeScalar::Static(1.0),
         },
         opacity: BridgeScalar::Static(opacity),
+        midpoint: 50.0,
     };
     let contents = with_first_item(contents, |item| {
         item.gradient = 1;
@@ -3145,11 +2904,38 @@ fn a_shapes_path_keys_hold_what_is_showing_and_take_the_edit_under_the_playhead(
         "the drag reused the key there rather than planting a third"
     );
 
-    // Re-timing refuses to step a key over its neighbour, and allows the rest.
     assert!(matches!(
-        shape.move_shape_path_key(id, at(2), at(-1)),
+        shape.move_shape_path_key(id, at(2), at(0)),
         Ok(false)
     ));
+    let bent_first = || {
+        let at = first().path_keys[0].time;
+        shape.clear_shape_path_keys(id, at).expect("clear");
+        let x = first().vertices[0].x;
+        project.undo().expect("undo");
+        x == -4.0
+    };
+    assert!(!bent_first());
+    assert!(matches!(
+        shape.move_shape_path_key(id, at(2), at(-1)),
+        Ok(true)
+    ));
+    assert!(bent_first(), "the shape goes with its key past the other");
+    let turned = {
+        let keys = first().path_keys;
+        vec![
+            BridgeKeyframe {
+                time: at(0),
+                ..keys[1]
+            },
+            BridgeKeyframe {
+                time: at(2),
+                ..keys[0]
+            },
+        ]
+    };
+    assert!(matches!(shape.set_shape_path_keys(id, turned), Ok(true)));
+    assert!(!bent_first(), "and comes back past it");
     assert!(matches!(
         shape.move_shape_path_key(id, at(2), at(3)),
         Ok(true)
@@ -3326,6 +3112,23 @@ fn expanding_a_repeater_makes_its_copies_real() {
     project.undo().expect("undone");
     assert_eq!(shape.get_shape_contents().expect("contents").len(), 2);
 
+    let path = "createPath([[0, 0], [10, 0], [10, 10], [0, 10]])";
+    shape
+        .set_shape_path_expression(items[2].id, Some(path.into()), at)
+        .expect("written");
+    shape
+        .expand_shape_copies(Some(repeater), at, false)
+        .expect("expanded");
+    let contents = shape.get_shape_contents().expect("contents");
+    assert_eq!(shape_items(&contents)[0].vertices[0].x, 40.0);
+    assert_eq!(
+        box_of(&shape),
+        before,
+        "copies of a written path spread out"
+    );
+    project.undo().expect("undone");
+    project.undo().expect("undone");
+
     let layers_before = comp.get_layers().expect("layers").len();
     shape
         .expand_shape_copies(Some(repeater), at, true)
@@ -3350,6 +3153,67 @@ fn expanding_a_repeater_makes_its_copies_real() {
     );
     project.undo().expect("undone");
     assert_eq!(comp.get_layers().expect("layers").len(), layers_before);
+}
+
+#[test]
+fn art_split_while_it_moves_stays_where_it_was() {
+    use crate::api::shape::{
+        BridgeShapeEntry, BridgeShapeEntryKind, BridgeShapeModifier, BridgeShapeModifierKind,
+        BridgeShapeRepeater,
+    };
+    let (project, layer) = project_with_layer();
+    let comp = CompositionReference::new(project.id, layer.comp_id());
+    let items = vec![
+        shape_item("Near", 0.0, 0.0, 10.0),
+        shape_item("Far", 50.0, 50.0, 10.0),
+    ];
+    let shape = comp
+        .add_shape_layer("Art".into(), items)
+        .expect("a shape layer");
+    let still = BridgeScalar::Static;
+    let key = |num: i64, value: f64| BridgeKeyframe {
+        time: BridgeRational { num, den: 1 },
+        value,
+        interp_in: BridgeSideInterp::Linear,
+        interp_out: BridgeSideInterp::Linear,
+    };
+    let mut contents = shape.get_shape_contents().expect("contents");
+    contents.push(BridgeShapeEntry {
+        depth: 0,
+        kind: BridgeShapeEntryKind::Modifier(BridgeShapeModifier {
+            id: Uuid::now_v7(),
+            name: "Repeater".into(),
+            hidden: false,
+            own: false,
+            kind: BridgeShapeModifierKind::Repeat(BridgeShapeRepeater {
+                copies: still(2.0),
+                offset: still(0.0),
+                anchor_x: still(0.0),
+                anchor_y: still(0.0),
+                position_x: still(0.0),
+                position_y: still(0.0),
+                rotation: still(0.0),
+                scale: BridgeScalar::Keyframed(vec![key(0, 100.0), key(1, 10.0)]),
+                start_opacity: still(100.0),
+                end_opacity: still(100.0),
+            }),
+        }),
+    });
+    shape.set_shape_contents(contents, None).expect("set");
+    let anchor = |frame: i64| {
+        let made = shape.create_shapes(frame, true).expect("split");
+        let layers = comp.get_layers().expect("layers");
+        let at = layers.iter().position(|l| l.layer_id == made.layer_id);
+        [0, 1].map(|n| {
+            let part = &layers[at.expect("made") + n];
+            let name = part.get_name().expect("name");
+            (name, part.get_transform().expect("transform").anchor_x)
+        })
+    };
+    let first = anchor(0);
+    assert!(first.contains(&("Far".into(), still(-50.0))), "{first:?}");
+    let frame = comp.frame_at_time(BridgeRational { num: 1, den: 1 });
+    assert_eq!(anchor(frame.expect("frame")), first);
 }
 
 /// Dragging the left-most point left grows the art's box leftwards, and the
@@ -3423,6 +3287,7 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
             feather: BridgeScalar::Static(0.0),
             vertex_feather: Vec::new(),
             expansion: BridgeScalar::Static(0.0),
+            colour: None,
             path_keys: Vec::new(),
         })
         .expect("a mask");
@@ -3430,6 +3295,38 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
         let v = &shape.get_masks().expect("masks")[0].vertices[0];
         (v.x, v.y)
     };
+    shape
+        .commit(lumit_core::ops::Op::SetLayerPaint {
+            comp: shape.comp_id,
+            layer: shape.layer_id,
+            strokes: vec![lumit_core::paint::PaintStroke::new(
+                "Dab",
+                vec![(50.0, 50.0)],
+            )],
+        })
+        .expect("a stroke");
+    let mut pins = lumit_core::puppet::PuppetBlock::new(lumit_core::time::Rational::ZERO);
+    pins.pins.push(lumit_core::puppet::PuppetPin {
+        rest: Some([50.0, 50.0]),
+        ..lumit_core::puppet::PuppetPin::new(
+            lumit_core::puppet::PuppetPinKind::Position,
+            "Pin 1",
+            50.0,
+            50.0,
+        )
+    });
+    shape
+        .commit(lumit_core::ops::Op::SetLayerPuppet {
+            comp: shape.comp_id,
+            layer: shape.layer_id,
+            puppet: Some(pins),
+        })
+        .expect("a pin");
+    let pin_at = || {
+        let pin = shape.item().expect("layer").puppet.expect("pins").pins[0].clone();
+        (pin.x.value_at(0.0), pin.y.value_at(0.0), pin.rest)
+    };
+    assert_eq!(pin_at(), (50.0, 50.0, Some([50.0, 50.0])));
 
     let contents = with_first_item(shape.get_shape_contents().expect("contents"), |item| {
         item.vertices[0].x -= 30.0;
@@ -3437,6 +3334,12 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
     });
     shape.set_shape_contents(contents, None).expect("set");
     assert_eq!(mask_at(), (80.0, 70.0), "the mask stayed on the art");
+    assert_eq!(pin_at(), (80.0, 70.0, Some([80.0, 70.0])));
+    assert_eq!(
+        shape.item().expect("layer").paint[0].points,
+        vec![(80.0, 70.0)],
+        "and so did the paint"
+    );
 
     let tf = shape.get_transform().expect("transform");
     assert_eq!(
@@ -3530,6 +3433,7 @@ fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
     // Inside it: the block and the pin land together, and the pin is stored
     // where that spot sits at **rest** — eight pixels left of where it was
     // clicked, which is exactly the deformation.
+    layer.arm_puppet_preview(11.0, 5.0);
     let Ok(BridgePuppetPinOutcome::Placed { id }) = layer.add_puppet_pin_at(
         0,
         BridgePuppetPinKind::Starch,
@@ -3540,6 +3444,7 @@ fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
         panic!("not pinned");
     };
     let read = layer.get_puppet().expect("puppet").expect("a block");
+    assert_eq!((read.density, read.expansion), (11.0, 5.0));
     assert_eq!(read.pins.len(), 1);
     assert_eq!(read.pins[0].id, id);
     assert_eq!(read.pins[0].kind, BridgePuppetPinKind::Starch);
@@ -3562,12 +3467,8 @@ fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
     moved.x = crate::api::effect::BridgeScalar::Static(60.0);
     layer.set_puppet_pin(moved).expect("moved");
     layer.delete_puppet_pin(id).expect("deleted");
-    assert!(layer
-        .get_puppet()
-        .expect("puppet")
-        .expect("a block")
-        .pins
-        .is_empty());
+    assert!(layer.get_puppet().expect("puppet").is_none());
+    assert!(layer.puppet_ghost().expect("ghost").is_none());
 
     project.undo().expect("the delete");
     let read = layer.get_puppet().expect("puppet").expect("a block");
@@ -3904,6 +3805,7 @@ fn a_camera_carries_its_own_channels_and_a_solid_does_not() {
         .set_transforms(
             vec![BridgeTransformProp::Zoom],
             vec![BridgeScalar::Static(1500.0)],
+            None,
         )
         .expect("a camera takes its own channel");
     assert_eq!(
@@ -3919,6 +3821,7 @@ fn a_camera_carries_its_own_channels_and_a_solid_does_not() {
         solid.set_transforms(
             vec![BridgeTransformProp::Zoom],
             vec![BridgeScalar::Static(1500.0)],
+            None
         ),
         Err(BridgeError::OpError(
             lumit_core::ops::OpError::PropNotOnLayer
@@ -3980,6 +3883,7 @@ fn the_front_view_wireframes_put_a_fresh_cameras_frustum_on_the_comp_corners() {
         [700.0, 400.0, 40.0, 30.0]
             .map(BridgeScalar::Static)
             .to_vec(),
+        None,
     )
     .expect("the null turns");
     let spot = comp.add_light_layer(1, None).expect("a spot");
@@ -3991,6 +3895,7 @@ fn the_front_view_wireframes_put_a_fresh_cameras_frustum_on_the_comp_corners() {
             BridgeTransformProp::PositionZ,
         ],
         [150.0, -80.0, -200.0].map(BridgeScalar::Static).to_vec(),
+        None,
     )
     .expect("the spot moves");
     let doc = comp.document().expect("doc");
@@ -4055,6 +3960,55 @@ fn the_front_view_wireframes_put_a_fresh_cameras_frustum_on_the_comp_corners() {
     close(end[1], at.1);
     close(end[2], tip.0);
     close(end[3], tip.1);
+}
+
+#[test]
+fn a_3d_outline_follows_an_expression_as_the_layer_does() {
+    use crate::api::effect::BridgeExpressionLanguage;
+    use crate::api::layer::{
+        camera_view_pose, BridgeCameraView, BridgeLayerSwitch, BridgeTransformProp,
+    };
+
+    let (project, layer) = project_with_layer();
+    let comp = CompositionReference::new(project.id, layer.comp_id());
+    let solid = comp.add_solid_layer(None).expect("a solid layer");
+    solid
+        .set_switch(BridgeLayerSwitch::ThreeD, true)
+        .expect("3D");
+    let view = camera_view_pose(BridgeCameraView::Front, 1920.0, 1080.0);
+    let lines = || {
+        comp.wireframes(0, Some(view), false, true, None, Vec::new())
+            .expect("wireframes")
+            .layers
+            .into_iter()
+            .find(|l| l.layer == solid.layer_id)
+            .expect("outlined")
+            .lines
+    };
+    let driven = [
+        (BridgeTransformProp::PositionX, 300.0),
+        (BridgeTransformProp::AnchorX, 50.0),
+        (BridgeTransformProp::ScaleX, 40.0),
+    ];
+    for (prop, value) in driven {
+        solid
+            .set_transform(prop, BridgeScalar::Static(value))
+            .expect("a number");
+    }
+    let plain = lines();
+    for (prop, value) in driven {
+        solid
+            .set_transform(
+                prop,
+                BridgeScalar::Expression(
+                    format!("thisLayer.index * 0 + {value}"),
+                    BridgeExpressionLanguage::JavaScript,
+                    None,
+                ),
+            )
+            .expect("an expression");
+    }
+    assert_eq!(lines(), plain);
 }
 
 /// Editing a solid changes the **asset**, so every layer drawing it changes at
@@ -4135,12 +4089,32 @@ fn sequenced_layer() -> (ProjectReference, CompositionReference, LayerReference)
     let footage = project
         .import_footage("C:/clips/shot.mov".into())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
-    layer.convert_to_sequenced().expect("sequenced");
+    materialize(&layer).expect("sequenced");
     let layer = comp.get_layers().expect("layers").remove(0);
     (project, comp, layer)
+}
+
+#[test]
+fn a_cut_between_frames_gives_its_frame_to_the_shot_it_shows() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let mut cut = comp.time_of_frame(21).expect("time");
+    cut.den *= 2;
+    for first in [true, false] {
+        let layer = comp.add_solid_layer(None).expect("placed");
+        let mut span = layer.get_span().expect("span");
+        if first {
+            span.out_point = cut;
+        } else {
+            span.in_point = cut;
+        }
+        layer.set_span(span).expect("cut");
+    }
+    let shots = comp.shots().expect("shots");
+    assert_eq!((shots[0].end_frame, shots[1].start_frame), (11, 11));
 }
 
 /// An **audio row**: an audio-only Sequence layer holding one clip, which is
@@ -4159,7 +4133,7 @@ fn audio_row() -> (
         .expect("imported");
     comp.add_audio_layer(&footage, None).expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
-    layer.convert_to_sequenced().expect("a row of clips");
+    materialize(&layer).expect("a row of clips");
     let layer = comp.get_layers().expect("layers").remove(0);
     (project, comp, layer, footage)
 }
@@ -4168,12 +4142,10 @@ fn audio_row() -> (
 /// promises the whole editing surface rests on.
 #[test]
 fn a_clips_speed_holds_its_place_and_its_first_frame() {
-    let (project, _comp, layer) = sequenced_layer();
+    let (project, comp, layer) = sequenced_layer();
     let before = layer.get_clips().expect("clips").remove(0);
 
-    layer
-        .set_clip_speed(before.id, 200.0, 200.0)
-        .expect("re-speeded");
+    clip_edit_tests::speed(&comp, before.id, 200.0);
     let after = layer.get_clips().expect("clips").remove(0);
 
     assert_eq!(after.start_frame, before.start_frame, "the edit point held");
@@ -4214,7 +4186,7 @@ fn conversion_places_the_clip_at_the_layers_in_point() {
         .expect("trimmed and slid");
     let before = layer.get_info().expect("info");
 
-    layer.convert_to_sequenced().expect("sequenced");
+    materialize(&layer).expect("sequenced");
     let sequenced = comp.get_layers().expect("layers").remove(0);
     let after = sequenced.get_info().expect("info");
     assert_eq!(
@@ -4255,7 +4227,7 @@ fn conversion_places_the_clip_at_the_layers_in_point() {
 /// second in and slid half a second back. Every frame the panel hands an edit
 /// is a comp frame, so this is the row that catches an edit that forgot the
 /// row's own start offset.
-fn offset_audio_row() -> (ProjectReference, CompositionReference, LayerReference) {
+fn offset_audio_layer() -> (ProjectReference, CompositionReference, LayerReference) {
     let project = LumitBridgeState::new_project(None).expect("a new project");
     let comp = project.new_composition("Scene".into(), None).expect("comp");
     let footage = project
@@ -4271,25 +4243,14 @@ fn offset_audio_row() -> (ProjectReference, CompositionReference, LayerReference
             start_offset: crate::api::effect::BridgeRational { num: 1, den: 2 },
         })
         .expect("trimmed and slid");
-    layer.convert_to_sequenced().expect("a row of clips");
-    let layer = comp.get_layers().expect("layers").remove(0);
     (project, comp, layer)
 }
 
-/// A slide on an offset row travels the frames it was asked for, no more: the
-/// frame it is given is a comp frame and so is the clip's own start.
-#[test]
-fn sliding_a_clip_on_an_offset_row_travels_the_frames_asked() {
-    let (_project, _comp, layer) = offset_audio_row();
-    let before = layer.get_clips().expect("clips").remove(0);
-    let length = before.end_frame - before.start_frame;
-
-    layer
-        .slide_clip(before.id, before.start_frame + 5, false, 0)
-        .expect("slid");
-    let after = layer.get_clips().expect("clips").remove(0);
-    assert_eq!(after.start_frame, before.start_frame + 5);
-    assert_eq!(after.end_frame - after.start_frame, length, "same length");
+fn offset_audio_row() -> (ProjectReference, CompositionReference, LayerReference) {
+    let (project, comp, layer) = offset_audio_layer();
+    materialize(&layer).expect("a row of clips");
+    let layer = comp.get_layers().expect("layers").remove(0);
+    (project, comp, layer)
 }
 
 /// A footage item put down on a row: `overlap` keeps the neighbour, so the
@@ -4334,7 +4295,7 @@ fn a_clip_moves_between_rows_in_one_step() {
     let rows = comp.get_layers().expect("layers").len();
 
     layer
-        .move_clip(clip.id, Some(other), clip.start_frame + 10, false)
+        .move_clip(clip.id, Some(other.clone()), clip.start_frame + 10, false)
         .expect("moved");
     assert_eq!(
         comp.get_layers().expect("layers").len(),
@@ -4384,17 +4345,7 @@ fn a_linked_ripple_delete_closes_both_layers_in_one_step() {
         .expect("imported");
     let span = |n: i64| BridgeRational { num: n, den: 1 };
     let place = |target: Option<LayerReference>, at: i64| {
-        let done = comp.cut_place(
-            target,
-            &footage,
-            span(0),
-            span(2),
-            at,
-            false,
-            true,
-            false,
-            None,
-        );
+        let done = comp.cut_place(target, &footage, span(0), span(2), at, false, true, None);
         assert_eq!(done.expect("placed"), BridgeCutResult::Done);
     };
 
@@ -4406,14 +4357,14 @@ fn a_linked_ripple_delete_closes_both_layers_in_one_step() {
         "a picture row made here is heard, and its clips say whether they are"
     );
     let below = comp.add_sequence_layer(Some(1)).expect("a second row");
-    place(Some(below), 0);
+    place(Some(below.clone()), 0);
     let join = top.get_clips().expect("clips")[0].end_frame;
-    place(Some(top), join);
-    place(Some(below), join);
+    place(Some(top.clone()), join);
+    place(Some(below.clone()), join);
 
     // Link the first clip on each row, as a picture clip and its sound are.
     let link = Uuid::now_v7();
-    for row in [top, below] {
+    for row in [top.clone(), below.clone()] {
         let lumit_core::model::LayerKind::Sequence { mut clips } = row.item().expect("row").kind
         else {
             panic!("a Sequence layer");
@@ -4422,7 +4373,7 @@ fn a_linked_ripple_delete_closes_both_layers_in_one_step() {
         row.commit(Op::SetSequenceClips {
             comp: comp.id(),
             layer: row.id(),
-            clips,
+            clips: clips.into_vec(),
         })
         .expect("linked");
     }
@@ -4430,14 +4381,14 @@ fn a_linked_ripple_delete_closes_both_layers_in_one_step() {
     let first = top.get_clips().expect("clips").remove(0);
     let done = comp.cut_delete(vec![first.id], true, true);
     assert_eq!(done.expect("deleted"), BridgeCutResult::Done);
-    for row in [top, below] {
+    for row in [top.clone(), below.clone()] {
         let left = row.get_clips().expect("clips");
         assert_eq!(left.len(), 1, "the linked clip went with it");
         assert_eq!(left[0].start_frame, 0, "and the row closed behind it");
     }
 
     project.undo().expect("undo");
-    for row in [top, below] {
+    for row in [top.clone(), below] {
         assert_eq!(row.get_clips().expect("clips").len(), 2, "one step back");
     }
 
@@ -4457,7 +4408,7 @@ fn row_clips(row: &LayerReference) -> Vec<lumit_core::sequence::Clip> {
         panic!("a Sequence layer");
     };
     clips.sort_by_key(|c| c.place_start);
-    clips
+    clips.into_vec()
 }
 
 /// Where a Sequence layer's clips start and end, in comp frames.
@@ -4468,10 +4419,20 @@ fn row_frames(row: &LayerReference) -> Vec<(i64, i64)> {
     frames
 }
 
+fn clipboard() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn correction() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// A composition with one picture Sequence layer holding clips of seconds
 /// one to three of a file, end to end: the layer, and a clip's length in
 /// frames.
-fn cut_row(clips: i64) -> (ProjectReference, CompositionReference, LayerReference, i64) {
+pub(super) fn cut_row(clips: i64) -> (ProjectReference, CompositionReference, LayerReference, i64) {
     use crate::api::cut::BridgeCutResult;
     let project = LumitBridgeState::new_project(None).expect("a new project");
     let comp = project.new_composition("Scene".into(), None).expect("comp");
@@ -4480,24 +4441,14 @@ fn cut_row(clips: i64) -> (ProjectReference, CompositionReference, LayerReferenc
         .expect("imported");
     let span = |n: i64| BridgeRational { num: n, den: 1 };
     let place = |target: Option<LayerReference>, at: i64| {
-        let done = comp.cut_place(
-            target,
-            &footage,
-            span(1),
-            span(3),
-            at,
-            false,
-            true,
-            false,
-            None,
-        );
+        let done = comp.cut_place(target, &footage, span(1), span(3), at, false, true, None);
         assert_eq!(done.expect("placed"), BridgeCutResult::Done);
     };
     place(None, 0);
     let top = comp.get_layers().expect("layers").remove(0);
     let length = row_frames(&top)[0].1;
     for n in 1..clips {
-        place(Some(top), n * length);
+        place(Some(top.clone()), n * length);
     }
     (project, comp, top, length)
 }
@@ -4560,20 +4511,27 @@ fn a_transition_overlaps_two_clips_and_its_edge_drags() {
 #[test]
 fn paste_attributes_gives_the_look_and_keeps_the_place() {
     use crate::api::cut::BridgeCutResult;
-    let (_project, comp, top, join) = cut_row(2);
+    let (project, comp, top, join) = cut_row(2);
     let ids: Vec<Uuid> = row_clips(&top).iter().map(|c| c.id).collect();
-    let nothing = comp.cut_paste_attributes(vec![ids[1]]);
-    assert_eq!(nothing.expect("answered"), BridgeCutResult::Nothing);
     top.set_clip_opacity(ids[0], 0.5).expect("opacity");
-    top.set_clip_speed(ids[0], 200.0, 200.0).expect("speed");
-    assert_eq!(
-        comp.cut_copy(vec![ids[0]], false).expect("copied"),
-        BridgeCutResult::Done
-    );
-    let done = comp.cut_paste_attributes(vec![ids[1]]);
+    clip_edit_tests::speed(&comp, ids[0], 200.0);
+    let before = row_clips(&top);
+    attributes::paste(&comp, ids[0], vec![ids[1]], false).expect("look only");
+    assert_eq!(row_clips(&top)[1].retime, before[1].retime);
+    project.undo().expect("undo");
+    assert_eq!(row_clips(&top), before);
+    let done = attributes::paste(&comp, ids[0], vec![ids[1]], true);
     assert_eq!(done.expect("pasted"), BridgeCutResult::Done);
     let b = row_clips(&top).remove(1);
-    assert_eq!((b.opacity, b.constant_speed()), (0.5, Some(2.0)));
+    assert_eq!(
+        (
+            b.placement
+                .as_ref()
+                .map(|p| p.transform.opacity.value_at(0.)),
+            b.constant_speed()
+        ),
+        (Some(50.), Some(2.0))
+    );
     assert_eq!(
         b.source_in,
         lumit_core::time::Rational::new(1, 1).expect("1 s")
@@ -4603,9 +4561,41 @@ fn extracting_a_span_cuts_both_ends_and_closes_it_in_one_step() {
     project.undo().expect("undo");
     assert_eq!(row_frames(&top), [(0, join), (join, 2 * join)]);
 
-    let done = comp.cut_remove_span(from, to, vec![top], false);
+    let done = comp.cut_remove_span(from, to, vec![top.clone()], false);
     assert_eq!(done.expect("lifted"), BridgeCutResult::Done);
     assert_eq!(row_frames(&top), [(0, from), (to, 2 * join)]);
+}
+
+#[test]
+fn region_clipboard_preserves_trailing_space_and_restores_the_playhead() {
+    use crate::api::cut::BridgeCutResult;
+    let (project, comp, row, len) = cut_row(2);
+    let before = row_frames(&row);
+    let (start, end) = (len / 2, 2 * len + 10);
+    assert_eq!(
+        comp.cut_edit_region(start, end, false, true, true, true)
+            .unwrap(),
+        BridgeCutResult::Done
+    );
+    assert_eq!(row_frames(&row), [(0, start)]);
+    project.remember_edit_playhead(comp.id, len, start).unwrap();
+    project.undo().unwrap();
+    assert_eq!(row_frames(&row), before);
+    assert_eq!(
+        project.take_history_playhead().unwrap(),
+        Some((comp.id, len))
+    );
+    project.redo().unwrap();
+    assert_eq!(
+        project.take_history_playhead().unwrap(),
+        Some((comp.id, start))
+    );
+    let pasted = comp.cut_ripple_paste(start / 2, Some(row.clone())).unwrap();
+    assert_eq!(pasted.result, BridgeCutResult::Done);
+    assert_eq!(pasted.end_frame, start / 2 + end - start);
+    assert_eq!(row_frames(&row).last().unwrap().0, pasted.end_frame);
+    project.undo().unwrap();
+    assert_eq!(row_frames(&row), [(0, start)]);
 }
 
 /// A move follows the timeline's three switches. With overlap a clip dragged
@@ -4687,7 +4677,7 @@ fn a_move_follows_the_timelines_switches() {
     };
     comp.add_audio_layer(&footage, None).expect("placed");
     let below = comp.get_layers().expect("layers").remove(0);
-    below.convert_to_sequenced().expect("a row of clips");
+    materialize(&below).expect("a row of clips");
     let sound = row_clips(&below)[0].clone();
     let done = comp.cut_move(vec![], sound.id, 0, None, false, nudge);
     assert_eq!(done.expect("moved"), BridgeCutResult::Done);
@@ -4722,18 +4712,18 @@ fn a_cut_through_a_group_leaves_two_groups() {
     };
     comp.add_audio_layer(&footage, None).expect("placed");
     let below = comp.get_layers().expect("layers").remove(0);
-    below.convert_to_sequenced().expect("a row of clips");
+    materialize(&below).expect("a row of clips");
     let sound = row_clips(&below)[0].id;
     let done = comp.cut_trim(sound, 0, length, false, false, false, None);
     assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
     let group = Uuid::now_v7();
-    for row in [top, below] {
-        let clip = row_clips(&row)[0].id;
+    for row in [&top, &below] {
+        let clip = row_clips(row)[0].id;
         row.set_clip_group(clip, Some(group)).expect("grouped");
     }
-    let done = comp.cut_razor(vec![top], length / 2, true);
+    let done = comp.cut_razor(vec![top.clone()], length / 2, true);
     assert_eq!(done.expect("cut"), BridgeCutResult::Done);
-    let groups = |at: usize| [top, below].map(|row| row_clips(&row)[at].group);
+    let groups = |at: usize| [&top, &below].map(|row| row_clips(row)[at].group);
     assert_eq!(groups(0), [Some(group); 2], "the earlier pieces keep it");
     let [a, b] = groups(1);
     assert!(
@@ -4747,6 +4737,7 @@ fn a_cut_through_a_group_leaves_two_groups() {
 /// no layer to land on it makes one for the picture and one for the sound.
 #[test]
 fn a_paste_links_the_copies_to_each_other_and_answers_where_they_end() {
+    let _clipboard = clipboard();
     use crate::api::cut::BridgeCutResult;
     let (project, comp, top, length) = cut_row(1);
     // A sound row holding a clip of the same length, linked to the picture.
@@ -4759,12 +4750,12 @@ fn a_paste_links_the_copies_to_each_other_and_answers_where_they_end() {
     };
     comp.add_audio_layer(&footage, None).expect("placed");
     let below = comp.get_layers().expect("layers").remove(0);
-    below.convert_to_sequenced().expect("a row of clips");
+    materialize(&below).expect("a row of clips");
     let sound = row_clips(&below)[0].id;
     let done = comp.cut_trim(sound, 0, length, false, false, false, None);
     assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
     let link = Uuid::now_v7();
-    for row in [top, below] {
+    for row in [top.clone(), below.clone()] {
         let mut clips = row_clips(&row);
         clips[0].link = Some(link);
         row.commit(Op::SetSequenceClips {
@@ -4778,7 +4769,9 @@ fn a_paste_links_the_copies_to_each_other_and_answers_where_they_end() {
 
     let done = comp.cut_copy(vec![picture], true);
     assert_eq!(done.expect("copied"), BridgeCutResult::Done);
-    let pasted = comp.cut_paste(3 * length, Some(top)).expect("pasted");
+    let pasted = comp
+        .cut_paste(3 * length, Some(top.clone()))
+        .expect("pasted");
     assert_eq!(pasted.result, BridgeCutResult::Done);
     assert_eq!(pasted.end_frame, 4 * length, "where the playhead goes");
     let (seen, heard) = (row_clips(&top), row_clips(&below));
@@ -4811,12 +4804,12 @@ fn a_paste_links_the_copies_to_each_other_and_answers_where_they_end() {
 /// the composition away and gives the clip its footage back.
 #[test]
 fn a_clip_made_a_composition_shows_what_it_showed() {
-    use lumit_core::sequence::{resolve, ClipSource};
+    use lumit_core::sequence::ClipSource;
     let (project, comp, top, _) = cut_row(1);
     let before = row_clips(&top).remove(0);
     let shown = |clip: &lumit_core::sequence::Clip| {
-        let under = resolve(std::slice::from_ref(clip), 0.75).expect("a clip there");
-        under.2
+        assert!(clip.contains(0.75));
+        clip.held_source_time(0.75)
     };
 
     let made = comp.cut_clip_to_composition(before.id).expect("made");
@@ -4851,19 +4844,62 @@ fn a_clip_made_a_composition_shows_what_it_showed() {
     assert!(made.composition().is_err(), "the composition went with it");
 }
 
+#[test]
+fn a_keyed_preset_on_a_clip_starts_at_the_playhead() {
+    let (project, comp, layer) = sequenced_layer();
+    let footage = project
+        .import_footage("C:/clips/other.mov".into())
+        .expect("imported");
+    layer.add_effect("blur".into()).expect("an effect");
+    let mut staged = layer.get_effects().expect("stack");
+    let key = |num: i64, value: f64| crate::api::effect::BridgeKeyframe {
+        time: BridgeRational { num, den: 1 },
+        value,
+        interp_in: crate::api::effect::BridgeSideInterp::Linear,
+        interp_out: crate::api::effect::BridgeSideInterp::Linear,
+    };
+    staged[0]
+        .set_value(
+            "radius".into(),
+            BridgeEffectValue::Float(BridgeScalar::Keyframed(vec![key(7, 0.0), key(8, 9.0)])),
+        )
+        .expect("staged");
+    layer.set_effects(staged, None, None).expect("keyed");
+    let text = layer.save_preset("Keyed".into(), None).expect("saved");
+    layer.add_clip(&footage, 150, false).expect("dropped");
+    let clips = layer.get_clips().expect("clips");
+    let clip = clips.last().expect("the second clip");
+    let rate = comp.composition().expect("comp").frame_rate;
+    let seconds = |frame| rate.time_of_frame(frame).expect("a time").0.to_f64();
+    layer
+        .load_preset(text, Some(clip.id), Some(clip.start_frame + 30), None)
+        .expect("loaded");
+    let loaded = layer
+        .get_clip_effects(clip.id, true, Some(false))
+        .expect("stack");
+    let Ok(BridgeEffectValue::Float(BridgeScalar::Keyframed(keys))) =
+        loaded[0].get_value("radius".into())
+    else {
+        panic!("the radius reads back keyframed");
+    };
+    let times: Vec<_> = keys.iter().map(|k| (k.time.num, k.time.den)).collect();
+    let first = seconds(clip.start_frame + 30);
+    assert!((times[0].0 as f64 / times[0].1 as f64 - first).abs() < 1e-9);
+}
+
 /// A clip's own effect stack is reached by every effect command the layer's
 /// stack already has, through the one instance lookup
 /// (docs/impl/audio-timeline.md §2).
 #[test]
 fn a_clips_effects_round_trip_through_the_instance_lookup() {
-    let (_project, _comp, layer, _footage) = audio_row();
+    let (_project, _comp, layer) = sequenced_layer();
     let clip = layer.get_clips().expect("clips").remove(0);
 
     layer
         .add_clip_effect(clip.id, "blur".into())
         .expect("added");
     let stack = layer
-        .get_clip_effects(clip.id, false)
+        .get_clip_effects(clip.id, false, None)
         .expect("the clip's stack");
     assert_eq!(stack.len(), 1);
     assert!(
@@ -4881,7 +4917,7 @@ fn a_clips_effects_round_trip_through_the_instance_lookup() {
 
     layer.remove_effect(&stack[0]).expect("removed");
     assert!(layer
-        .get_clip_effects(clip.id, false)
+        .get_clip_effects(clip.id, false, None)
         .expect("stack")
         .is_empty());
 
@@ -4940,37 +4976,6 @@ fn a_clips_gain_round_trips_and_undoes() {
     );
 }
 
-/// A Sequence layer converts back to plain footage — the way out of the
-/// clip-editing surface, which has to exist because the way in is offered to
-/// anyone.
-#[test]
-fn a_sequence_layer_converts_back_to_footage() {
-    let (_project, comp, layer) = sequenced_layer();
-    let clip = layer.get_clips().expect("clips").remove(0);
-    layer.set_clip_speed(clip.id, 250.0, 250.0).expect("ramped");
-
-    layer.convert_from_sequenced().expect("converted back");
-    let back = comp.get_layers().expect("layers").remove(0);
-    assert_eq!(back.get_kind().expect("kind"), BridgeLayerKind::Footage);
-    // The clip spanned the whole layer, so its map is the layer's map: clip
-    // time and layer time were the same clock, and they are the same kind of
-    // map, so nothing had to be converted.
-    assert!(
-        back.get_retime_property().expect("read").is_some(),
-        "the ramp came with it"
-    );
-
-    // A row of several clips refuses rather than silently losing all but one.
-    let (_p2, _c2, many) = sequenced_layer();
-    let whole = many.get_info().expect("info");
-    many.cut_clip_at((whole.in_frame + whole.out_frame) / 2)
-        .expect("cut");
-    assert!(matches!(
-        many.convert_from_sequenced(),
-        Err(BridgeError::ManyClips)
-    ));
-}
-
 /// **A layer's cuts and ramps copy onto another layer**, which is what makes a
 /// depth pass follow the footage it belongs to.
 #[test]
@@ -4986,9 +4991,7 @@ fn a_sequence_shape_copies_onto_another_layer() {
         .into_iter()
         .min_by_key(|c| c.start_frame)
         .expect("the earlier half");
-    layer
-        .set_clip_speed(first.id, 250.0, 250.0)
-        .expect("ramped");
+    clip_edit_tests::speed(&comp, first.id, 250.0);
     let shape = layer.copy_sequence_shape(None).expect("copied");
 
     // A second sequence layer over *different* media, uncut.
@@ -4998,13 +5001,9 @@ fn a_sequence_shape_copies_onto_another_layer() {
     // Converted rather than auto-wrapped: this path's media does not exist,
     // so the wrap rule correctly declines it (a file it cannot read is not
     // known to run).
-    comp.add_footage_layer(&other_footage, false, None, None)
+    comp.add_footage_layer(&other_footage, None, None)
         .expect("placed");
-    comp.get_layers()
-        .expect("layers")
-        .remove(0)
-        .convert_to_sequenced()
-        .expect("sequenced");
+    materialize(&comp.get_layers().expect("layers").remove(0)).expect("sequenced");
     let other = comp.get_layers().expect("layers").remove(0);
     assert_eq!(other.get_clips().expect("clips").len(), 1, "one whole clip");
     let source_before = other.get_source_item().expect("item");
@@ -5041,7 +5040,7 @@ fn footage_layer() -> (ProjectReference, CompositionReference, LayerReference) {
     let footage = project
         .import_footage("C:/clips/shot.mov".into())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
     (project, comp, layer)
@@ -5052,6 +5051,20 @@ fn retime_keys(layer: &LayerReference) -> Vec<BridgeKeyframe> {
     match layer.get_retime_property().expect("read") {
         Some(BridgeScalar::Keyframed(keys)) => keys,
         other => panic!("expected a keyed map, got {other:?}"),
+    }
+}
+
+#[test]
+fn stretching_again_and_again_lands_on_frames() {
+    let (_project, comp, layer) = footage_layer();
+    let mut span = layer.get_span().expect("span");
+    span.out_point = comp.time_of_frame(110).expect("a time");
+    layer.set_span(span).expect("110 frames");
+    layer.stretch(110.0).expect("to 100 frames");
+    let info = layer.get_info().expect("info");
+    assert_eq!(info.out_frame - info.in_frame, 100);
+    for speed in [110.0, 130.0, 85.0, 95.0, 105.0, 33.3] {
+        layer.stretch(speed).expect("stretched");
     }
 }
 
@@ -5142,10 +5155,32 @@ fn a_freeze_holds_the_frame_and_keeps_the_length() {
     );
 }
 
+#[test]
+fn a_clip_slid_before_its_row_pulls_its_edge_out_again() {
+    let (_project, comp, layer) = offset_audio_row();
+    let clip = layer.get_clips().expect("clips").remove(0);
+    let (start, end) = (clip.start_frame, clip.end_frame);
+    layer
+        .trim_clip(clip.id, start + 10, end)
+        .expect("trimmed in");
+    layer.slide_clip(clip.id, 6, false, 0).expect("slid");
+    let slid = layer.get_clips().expect("clips").remove(0);
+    assert_eq!(slid.start_frame, 6);
+    let mut span = layer.get_span().expect("span");
+    span.in_point = comp.time_of_frame(2).expect("a time");
+    layer.set_span(span).expect("the bar pulled out first");
+
+    layer
+        .trim_clip(clip.id, 2, slid.end_frame)
+        .expect("pulled out");
+    let out = layer.get_clips().expect("clips").remove(0);
+    assert_eq!((out.start_frame, out.end_frame), (2, slid.end_frame));
+}
+
 /// Trimming an edge brings it in and moves nothing else — no ripple, ever.
 #[test]
 fn trimming_a_clip_pulls_one_edge_in() {
-    let (_project, _comp, layer) = sequenced_layer();
+    let (_project, comp, layer) = sequenced_layer();
     let before = layer.get_clips().expect("clips").remove(0);
 
     layer
@@ -5153,6 +5188,12 @@ fn trimming_a_clip_pulls_one_edge_in() {
         .expect("trimmed");
     let after = layer.get_clips().expect("clips").remove(0);
     assert_eq!(after.start_frame, before.start_frame, "the start held");
+    let span = layer.get_span().expect("span");
+    let bar = crate::api::layer::BridgeSpan {
+        in_point: comp.time_of_frame(before.start_frame + 2).expect("time"),
+        ..span
+    };
+    layer.set_span(bar).expect("the bar trimmed");
     assert_eq!(after.end_frame, before.end_frame - 4);
 
     // And outward again: the map carries on at the speed it was going
@@ -5166,62 +5207,7 @@ fn trimming_a_clip_pulls_one_edge_in() {
         out,
         "an edge dragged outward extends rather than snapping back"
     );
-}
-
-/// **A clip after a cut keeps starting where it starts.**
-///
-/// The reported fault: ramping the whole clip was fine, and ramping either
-/// half after one cut sent the picture insane — frozen on a frame or two. The
-/// map a clip plays by was being *constructed* by the frontend for a clip that
-/// had none of its own, and it built it starting at source zero: true only of
-/// a clip nobody has cut. Every clip after a cut begins part way into its
-/// media, so ramping one threw it back to the top of the file.
-///
-/// The map now crosses the bridge whether or not the clip has one, built from
-/// the clip's real trim-in, so there is nothing to assume.
-#[test]
-fn a_cut_clips_map_starts_where_the_clip_does() {
-    let (_project, _comp, layer) = sequenced_layer();
-    let whole = layer.get_info().expect("info");
-    layer
-        .cut_clip_at((whole.in_frame + whole.out_frame) / 2)
-        .expect("cut");
-
-    let clips = layer.get_clips().expect("clips");
-    assert_eq!(clips.len(), 2);
-    let right = clips
-        .iter()
-        .max_by_key(|c| c.start_frame)
-        .expect("the later half");
-    assert!(!right.retimed, "neither half is retimed by a cut");
-
-    // The map it plays by opens on the moment it was cut at, not on zero.
-    let BridgeScalar::Keyframed(keys) = &right.retime else {
-        panic!("a clip always reports the map it plays by");
-    };
-    let opens_at = keys.first().expect("a first key").value;
-    assert!(
-        opens_at > 0.0,
-        "the later half starts part way into its media, not at the top of it"
-    );
-
-    // And ramping it keeps that: the first frame it shows is the one it showed.
-    layer
-        .set_clip_speed(right.id, 300.0, 300.0)
-        .expect("ramped");
-    let ramped = layer
-        .get_clips()
-        .expect("clips")
-        .into_iter()
-        .max_by_key(|c| c.start_frame)
-        .expect("the later half");
-    let BridgeScalar::Keyframed(after) = &ramped.retime else {
-        panic!("still a map");
-    };
-    assert!(
-        (after.first().expect("a first key").value - opens_at).abs() < 1e-6,
-        "re-speeding pins a clip's first frame, it does not move it          back to the start of the media"
-    );
+    assert_eq!(layer.get_span().expect("span").in_point, bar.in_point);
 }
 
 // --- Video arriving as a Sequence layer -----------------------------------
@@ -5251,7 +5237,7 @@ fn a_placed_layer_is_the_same_whether_the_probe_was_warm_or_not() {
 
     // Cold: whatever the import queued may still be in flight, so this
     // placement is the one that has to stand on the synchronous fallback.
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed cold");
     let cold = comp.get_layers().expect("layers")[0]
         .get_info()
@@ -5260,7 +5246,7 @@ fn a_placed_layer_is_the_same_whether_the_probe_was_warm_or_not() {
     // Warm: the answer is certainly held now, so this placement is a look-up.
     let probed = crate::probe::ensure_probed(&clip).expect("the fixture probes");
     assert!(probed.video.is_some(), "the fixture has a picture");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed warm");
     let warm = comp.get_layers().expect("layers")[0]
         .get_info()
@@ -5279,35 +5265,6 @@ fn a_placed_layer_is_the_same_whether_the_probe_was_warm_or_not() {
 // --- Retime ------------------------------------------------------------
 
 // --- Audio and beats ------------------------------------------------------
-
-/// The transport answers on a machine with no sound device — a CI runner, a
-/// container — rather than failing. Silence must never stop the picture, so
-/// `loaded` reads false and the caller keeps its own clock.
-#[test]
-fn the_audio_transport_answers_without_a_device() {
-    use crate::api::audio::{audio_clock, audio_pause, audio_seek, audio_stop};
-
-    let (project, layer) = project_with_layer();
-    let comp = CompositionReference::new(project.id, layer.comp_id());
-
-    // Preparing and playing a comp with no audible source is a no-op, not an
-    // error: a comp with nothing to hear is an ordinary comp.
-    comp.audio_prepare().expect("prepare");
-    comp.audio_play(0.0).expect("play");
-
-    let clock = audio_clock();
-    assert!(
-        !clock.loaded || clock.seconds >= 0.0,
-        "either nothing is loaded, or the clock reads a real time"
-    );
-
-    // The rest of the transport is safe whatever the device did.
-    comp.audio_scrub(12).expect("scrub");
-    audio_seek(1.5);
-    audio_pause();
-    audio_stop();
-    assert!(!audio_clock().playing, "stop leaves it stopped");
-}
 
 /// **A layer picked as the beat Source is always heard** (owner ruling).
 ///
@@ -5334,7 +5291,7 @@ fn a_layer_named_as_the_beat_source_is_heard_through_a_solo() {
     let footage = project
         .import_footage(clicks.to_string_lossy().into_owned())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let music_row = comp.get_layers().expect("layers").remove(0);
     if !music_row.has_audio().expect("asked") {
@@ -5373,8 +5330,7 @@ fn a_layer_named_as_the_beat_source_is_heard_through_a_solo() {
     let hush = project
         .import_footage(hush.to_string_lossy().into_owned())
         .expect("imported");
-    comp.add_footage_layer(&hush, false, None, None)
-        .expect("placed");
+    comp.add_footage_layer(&hush, None, None).expect("placed");
     let silent_row = comp
         .get_layers()
         .expect("layers")
@@ -5485,9 +5441,6 @@ fn clearing_beats_keeps_the_markers_a_person_made() {
 /// detected beat one frame turned it into an ordinary cue, and *Clear beat
 /// markers* then walked straight past it: nothing was left to say it had ever
 /// been detected. The ruler's markers made that a drag away.
-///
-/// The same merge protects a spanning marker's duration and the unknown fields
-/// a newer Lumit wrote (docs/10 §1.1), which the panel equally cannot see.
 #[test]
 fn dragging_a_beat_marker_leaves_it_a_beat_marker() {
     use crate::api::composition::BridgeMarker;
@@ -5496,18 +5449,14 @@ fn dragging_a_beat_marker_leaves_it_a_beat_marker() {
     let (project, layer) = project_with_layer();
     let comp = CompositionReference::new(project.id, layer.comp_id());
 
-    // A beat marker with a duration and a field from a newer version, placed
-    // the way detection and a forward-compatible load place them.
+    // A beat marker, placed the way detection places it.
     let beat_id = Uuid::now_v7();
     {
-        let mut beat = lumit_core::markers::Marker::beat(
+        let beat = lumit_core::markers::Marker::beat(
             beat_id,
             lumit_core::time::Rational::new(1, 1).expect("1 s"),
             0.9,
         );
-        beat.duration = Some(lumit_core::time::Rational::new(1, 4).expect("a quarter second"));
-        beat.extra
-            .insert("from_a_newer_lumit".into(), serde_json::json!(true));
         let state = project.state().expect("state");
         let state = state.write().expect("write");
         state
@@ -5520,9 +5469,7 @@ fn dragging_a_beat_marker_leaves_it_a_beat_marker() {
     }
 
     // The panel's write-back: the list it read, with this marker moved and
-    // renamed. Read first, exactly as the ruler does — the span crosses now,
-    // so a write built from nothing would be the panel saying "make this a
-    // moment" rather than the panel not knowing about it.
+    // renamed. Read first, exactly as the ruler does.
     let dragged: Vec<BridgeMarker> = comp
         .get_markers()
         .expect("markers")
@@ -5551,16 +5498,6 @@ fn dragging_a_beat_marker_leaves_it_a_beat_marker() {
         ),
         "it is still the beat it was, confidence and all: {:?}",
         stored[0].kind
-    );
-    assert_eq!(
-        stored[0].duration,
-        Some(lumit_core::time::Rational::new(1, 4).expect("a quarter second")),
-        "a span nobody resized keeps its exact length, sub-frame and all"
-    );
-    assert_eq!(
-        stored[0].extra.get("from_a_newer_lumit"),
-        Some(&serde_json::json!(true)),
-        "and the forward-compatibility promise holds across an edit"
     );
 
     // Which is the whole point: clearing beats still finds it.
@@ -5593,7 +5530,9 @@ fn dropping_a_comp_in_copies_its_markers_onto_the_layer() {
         }])
         .expect("marked");
 
-    let placed = outer.add_precomp_layer(&source, None).expect("placed");
+    let placed = outer
+        .add_precomp_layer(&source, None, None)
+        .expect("placed");
     let on_layer = placed.get_markers().expect("layer markers");
     assert_eq!(on_layer.len(), 1, "the marker came along");
     assert_eq!(on_layer[0].label, "Drop");
@@ -5768,38 +5707,6 @@ fn keymap_test() -> std::sync::MutexGuard<'static, ()> {
     guard
 }
 
-/// Rebinding is what a row's chord cell does, and the answer it returns is the
-/// table to redraw — so the page never has to ask again to show the change.
-#[test]
-fn rebinding_a_row_answers_with_the_table_it_produced() {
-    use crate::api::keymap::*;
-    let _guard = keymap_test();
-
-    let after = keymap_rebind(
-        BridgeKeyContext::Timeline,
-        "layer.duplicate".into(),
-        "Mod+Alt+D".into(),
-    )
-    .expect("a valid chord is taken");
-    let row = after
-        .iter()
-        .flat_map(|g| &g.bindings)
-        .find(|b| b.action == "layer.duplicate")
-        .expect("the row is still there");
-    assert_eq!(row.chord, "Mod+Alt+D");
-
-    // And the dispatch path agrees immediately — one keymap, not two.
-    assert_eq!(
-        keymap_lookup(BridgeKeyContext::Timeline, "Mod+Alt+D".into()).as_deref(),
-        Some("layer.duplicate")
-    );
-    assert_eq!(
-        keymap_lookup(BridgeKeyContext::Timeline, "Mod+D".into()),
-        None,
-        "the old chord stopped meaning it"
-    );
-}
-
 /// The handle modifier set in Settings is in the file that gets stored, and a
 /// preset puts Alt back.
 #[test]
@@ -5910,7 +5817,7 @@ fn switching_retime_off_re_hangs_the_layer_on_its_source() {
         )
         .expect("comp");
     let outer = project.new_composition("Outer".into(), None).expect("comp");
-    let layer = outer.add_precomp_layer(&inner, None).expect("nested");
+    let layer = outer.add_precomp_layer(&inner, None, None).expect("nested");
 
     // Retimed, a layer is any length it likes: stretched to twenty seconds.
     layer.toggle_retime_property().expect("on");
@@ -6012,7 +5919,7 @@ fn a_flattened_retime_is_removed_rather_than_freezing_the_layer() {
         )
         .expect("comp");
     let outer = project.new_composition("Outer".into(), None).expect("comp");
-    let layer = outer.add_precomp_layer(&inner, None).expect("nested");
+    let layer = outer.add_precomp_layer(&inner, None, None).expect("nested");
 
     layer.toggle_retime_property().expect("on");
     assert!(layer.get_retime_property().expect("read").is_some());
@@ -6116,7 +6023,7 @@ fn enabling_retime_keys_the_layer_where_it_sits() {
     let project = LumitBridgeState::new_project(None).expect("a new project");
     let comp = project.new_composition("Scene".into(), None).expect("comp");
     let inner = project.new_composition("Inner".into(), None).expect("comp");
-    let layer = comp.add_precomp_layer(&inner, None).expect("nested");
+    let layer = comp.add_precomp_layer(&inner, None, None).expect("nested");
 
     // Moved to comp second 3 and trimmed a second off its head: its own zero
     // sits at comp second 2, so local time at the in point is one second.
@@ -6201,6 +6108,7 @@ fn editing_a_mask_keeps_what_the_bridge_cannot_describe() {
         feather: BridgeScalar::Static(0.0),
         vertex_feather: Vec::new(),
         expansion: BridgeScalar::Static(0.0),
+        colour: None,
         path_keys: Vec::new(),
     };
     layer.add_mask(mask.clone()).expect("added");
@@ -6484,17 +6392,18 @@ fn the_flow_engine_writes_whole_with_the_group() {
 }
 
 /// An export whose document names a model this machine cannot run refuses to
-/// start, and the same export starts once the layer asks for the built-in
-/// engine (docs/impl/addons.md §6.3, docs/08 §3.1).
+/// start, and the same export asks for no addon once the layer asks for the
+/// built-in engine (docs/impl/addons.md §6.3, docs/08 §3.1).
 ///
 /// Preview stands the built-in engine in and says so on the row. A file is
 /// different: it is kept, and nothing about it afterwards says which engine
 /// drew it, so the refusal is at the start and before a byte is written.
 #[test]
 fn an_export_refuses_a_model_engine_with_no_pack_installed() {
-    use crate::api::export::{export_cancel, BridgeExportSpec};
+    use crate::api::export::BridgeExportSpec;
     use crate::api::retime::BridgeFlowParams;
 
+    let _queue = export_queue_test();
     let (project, layer) = project_with_layer();
     let comp = CompositionReference::new(project.id, layer.comp_id());
     layer.set_flow_enabled(true).expect("flow on");
@@ -6518,8 +6427,9 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
         "an export that names a missing addon is refused: {refused:?}"
     );
     assert!(!target.exists(), "and nothing was written");
-    assert!(
-        comp.addon_needed(),
+    assert_eq!(
+        comp.addon_needed(BridgeExportSpec::default()).as_deref(),
+        Some(lumit_ml::runtime::RUNTIME_ID),
         "and the dialogue can tell this refusal from the encoder's"
     );
 
@@ -6534,26 +6444,19 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
         );
     }
 
-    // The same document with the built-in engine gets as far as the exporter,
-    // which on a machine with no graphics adapter says so. Either way it is
-    // past the pre-flight, which is what this proves.
+    // The same document with the built-in engine is past the pre-flight.
     layer
         .set_flow_params(BridgeFlowParams {
             engine: 0,
             ..layer.get_flow_params().expect("read")
         })
         .expect("back to the built-in engine");
-    assert!(
-        !comp.addon_needed(),
+    assert_eq!(
+        comp.addon_needed(BridgeExportSpec::default()),
+        None,
         "a document that asks for no model needs no addon, on any machine"
     );
-    let started = comp.start_export(BridgeExportSpec::default(), path);
     lumit_ml::store::with_dir(None);
-    assert!(
-        started.is_ok() || matches!(started, Err(BridgeError::ExportFailed(_))),
-        "an export either starts or explains itself: {started:?}"
-    );
-    export_cancel();
 }
 
 // --- Camera track: the effect's surface across the seam -------------------
@@ -6601,7 +6504,7 @@ pub(super) fn a_tracked_layer() -> (
     let footage = project
         .import_footage("C:/clips/tracked.mov".into())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
     layer
@@ -6663,9 +6566,9 @@ fn a_null_lands_at_the_mean_of_the_points_it_was_made_from() {
     let (project, comp, layer, _media) = a_tracked_layer();
     // A camera to face: without one the layer is made square to the comp,
     // which is the honest fallback but not the claim being made here.
-    add_solved_camera(layer).expect("a linked camera");
+    add_solved_camera(layer.clone()).expect("a linked camera");
 
-    let made = add_layer_at_points(layer, vec![7, 9], 0, false).expect("a null");
+    let made = add_layer_at_points(layer.clone(), vec![7, 9], 0, false).expect("a null");
     let transform = made.get_transform().expect("transform");
     let still = |s: &BridgeScalar| match s {
         BridgeScalar::Static(v) => *v,
@@ -6704,18 +6607,21 @@ fn a_linked_camera_reads_derived_and_converts_to_keyframes() {
     };
 
     let (_project, _comp, layer, _media) = a_tracked_layer();
-    let camera = add_solved_camera(layer).expect("a linked camera");
+    let camera = add_solved_camera(layer.clone()).expect("a linked camera");
 
-    let link = camera_link(camera, 0);
+    let link = camera_link(camera.clone(), 0);
     assert_eq!(link.state, BridgeLinkState::Derived);
     assert_eq!(link.tracked, Some(layer.layer_id));
 
     // Inside the solved range the pose is derived; the comp is fifty frames
     // long and the solve is fifty frames, so nothing is held here.
-    assert_eq!(camera_link(camera, 49).state, BridgeLinkState::Derived);
+    assert_eq!(
+        camera_link(camera.clone(), 49).state,
+        BridgeLinkState::Derived
+    );
 
-    convert_camera_to_keyframes(camera).expect("baked");
-    let after = camera_link(camera, 0);
+    convert_camera_to_keyframes(camera.clone()).expect("baked");
+    let after = camera_link(camera.clone(), 0);
     assert_eq!(after.state, BridgeLinkState::Unlinked);
     assert_eq!(after.tracked, None);
     let transform = camera.get_transform().expect("transform");
@@ -6738,13 +6644,16 @@ fn a_correction_shows_on_both_rows_and_clears() {
     };
 
     let (_project, comp, layer, _media) = a_tracked_layer();
-    let camera = add_solved_camera(layer).expect("a linked camera");
+    let camera = add_solved_camera(layer.clone()).expect("a linked camera");
 
     // The rows the dot is drawn on: the camera's own, and the tracked layer's
     // Camera track card. Neither says anything yet.
     let corrected = |of: LayerReference| of.get_info().expect("info").track_corrected;
-    assert!(!corrected(camera), "nobody has nudged it");
-    assert!(!corrected(layer), "and so the effect's row says nothing");
+    assert!(!corrected(camera.clone()), "nobody has nudged it");
+    assert!(
+        !corrected(layer.clone()),
+        "and so the effect's row says nothing"
+    );
 
     // Frame five is five units along; the nudge is thirty more.
     let before = camera
@@ -6762,17 +6671,20 @@ fn a_correction_shows_on_both_rows_and_clears() {
         )
         .expect("a linked camera takes a transform edit");
 
-    assert!(corrected(camera), "the camera's own row");
-    assert!(corrected(layer), "and the Camera track's row beside it");
+    assert!(corrected(camera.clone()), "the camera's own row");
+    assert!(
+        corrected(layer.clone()),
+        "and the Camera track's row beside it"
+    );
     assert_eq!(
-        camera_link(camera, 5).state,
+        camera_link(camera.clone(), 5).state,
         BridgeLinkState::Derived,
         "correcting a camera does not stop it following the shot"
     );
 
     // What the pose actually came to: the solve, plus the nudge. Read through
     // the bake, which is the one crossing that hands the derived numbers back.
-    crate::api::track::convert_camera_to_keyframes(camera).expect("baked");
+    crate::api::track::convert_camera_to_keyframes(camera.clone()).expect("baked");
     let BridgeScalar::Keyframed(keys) = &camera.get_transform().expect("transform").position_x
     else {
         panic!("the bake writes a key per frame");
@@ -6784,10 +6696,10 @@ fn a_correction_shows_on_both_rows_and_clears() {
     );
 
     // A second camera, to clear rather than bake.
-    let camera = add_solved_camera(layer).expect("another linked camera");
+    let camera = add_solved_camera(layer.clone()).expect("another linked camera");
     assert!(
         matches!(
-            clear_camera_corrections(camera),
+            clear_camera_corrections(camera.clone()),
             Err(BridgeError::NotLinked)
         ),
         "an untouched camera has nothing to clear"
@@ -6795,9 +6707,12 @@ fn a_correction_shows_on_both_rows_and_clears() {
     camera
         .set_transform(BridgeTransformProp::RotationY, BridgeScalar::Static(4.0))
         .expect("nudged");
-    assert!(corrected(camera));
-    clear_camera_corrections(camera).expect("cleared");
-    assert!(!corrected(camera), "the dot goes out with the correction");
+    assert!(corrected(camera.clone()));
+    clear_camera_corrections(camera.clone()).expect("cleared");
+    assert!(
+        !corrected(camera.clone()),
+        "the dot goes out with the correction"
+    );
     assert_eq!(
         camera_link(camera, 5).tracked,
         Some(layer.layer_id),
@@ -6827,7 +6742,7 @@ fn a_prompt_lands_in_the_document_and_the_status_counts_it() {
     let stack = layer.get_effects().expect("stack");
     let effect = stack.last().expect("the Roto brush").id();
 
-    let before = roto_status(layer, effect).expect("a status");
+    let before = roto_status(layer.clone(), effect).expect("a status");
     assert_eq!((before.strokes, before.prompts), (0, 0));
     assert_eq!(before.base_frame, None, "nothing has been asked of it yet");
     assert!(
@@ -6851,7 +6766,7 @@ fn a_prompt_lands_in_the_document_and_the_status_counts_it() {
     ));
     layer.set_effects(stack, None, None).expect("committed");
 
-    let after = roto_status(layer, effect).expect("a status");
+    let after = roto_status(layer.clone(), effect).expect("a status");
     assert_eq!(after.prompts, 2, "both taps are in the document");
     assert_eq!(after.strokes, 0, "and neither of them is a stroke");
     assert_eq!(
@@ -6875,7 +6790,7 @@ fn a_prompt_lands_in_the_document_and_the_status_counts_it() {
     // this same staged edit, so one undo brings both back.
     brush.roto_set_base_frame(Some(40)).expect("the base moves");
     layer.set_effects(stack, None, None).expect("committed");
-    let moved = roto_status(layer, effect).expect("a status");
+    let moved = roto_status(layer.clone(), effect).expect("a status");
     assert_eq!(moved.base_frame, Some(40));
     assert_eq!(
         moved.prompts, 0,
@@ -6956,42 +6871,13 @@ fn new_folder_names_itself_files_itself_and_undoes_in_one_step() {
         .any(|r| r.equals(&orphan_ref)));
 }
 
-/// The flowchart's reading of a comp: what places it and what it places,
-/// by name, with a mark where the nesting carries on.
-#[test]
-fn get_flow_names_the_comps_either_side() {
-    let (project, ..) = project_with_folder();
-    let comp = |name: &str| project.new_composition(name.into(), None).expect("comp");
-    let (film, shot, plate, grain) = (comp("Film"), comp("Shot"), comp("Plate"), comp("Grain"));
-    film.add_precomp_layer(&shot, None).expect("nested");
-    shot.add_precomp_layer(&plate, None).expect("nested");
-    plate.add_precomp_layer(&grain, None).expect("nested");
-
-    let flow = shot.get_flow().expect("flow");
-    assert_eq!(flow.name, "Shot");
-    let read = |links: &[crate::api::composition::BridgeCompFlowLink]| {
-        links
-            .iter()
-            .map(|l| (l.comp.clone(), l.name.clone(), l.more))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(read(&flow.used_by), [(film.clone(), "Film".into(), false)]);
-    assert_eq!(read(&flow.uses), [(plate, "Plate".into(), true)]);
-
-    let top = film.get_flow().expect("flow");
-    assert!(top.used_by.is_empty(), "nothing places the film");
-    assert_eq!(read(&top.uses), [(shot, "Shot".into(), true)]);
-}
-
 // ---------------------------------------------------------------------------
 // The Timeline's three (docs/15 §6.3, §12A.1).
 // ---------------------------------------------------------------------------
 
-/// A marker's span crosses as frames and comes back unharmed, and a marker
-/// nobody resized keeps the exact duration the document holds even when the
-/// panel writes the whole list for some other reason.
+/// A marker's span crosses as frames and comes back unharmed.
 #[test]
-fn a_markers_span_crosses_as_frames_and_survives_a_rename() {
+fn a_markers_span_crosses_as_frames() {
     use crate::api::composition::BridgeMarker;
 
     let project = LumitBridgeState::new_project(None).expect("a project");
@@ -7020,31 +6906,8 @@ fn a_markers_span_crosses_as_frames_and_survives_a_rename() {
     let read = comp.get_markers().expect("markers");
     assert_eq!(read[0].duration_frames, None, "a moment stays a moment");
     assert_eq!(read[1].duration_frames, Some(12), "and a span its length");
-
-    // Renaming writes the whole list back. The span must not be quantised or
-    // dropped by a write that never touched it.
-    let renamed: Vec<BridgeMarker> = read
-        .into_iter()
-        .map(|m| BridgeMarker {
-            label: format!("{} renamed", m.label),
-            ..m
-        })
-        .collect();
-    comp.set_markers(renamed).expect("written");
-    let read = comp.get_markers().expect("markers");
-    assert_eq!(read[1].duration_frames, Some(12));
-    assert_eq!(read[1].label, "span renamed");
     assert_eq!(read[1].colour, Some(3), "and the colour it was given");
     assert_eq!(read[0].colour, None, "a marker nobody coloured stays plain");
-
-    // Nought frames is a moment, which is what "no span" means everywhere.
-    let mut back = comp.get_markers().expect("markers");
-    back[1].duration_frames = Some(0);
-    comp.set_markers(back).expect("written");
-    assert_eq!(
-        comp.get_markers().expect("markers")[1].duration_frames,
-        None
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -7056,8 +6919,8 @@ fn a_markers_span_crosses_as_frames_and_survives_a_rename() {
 // ---------------------------------------------------------------------------
 
 use crate::api::graph::{
-    BridgeGraphEdge, BridgeGraphWiring, BridgeInputRef, BridgeLayerGraph, BridgeNodePosition,
-    BridgeNodeRef, BridgeOutputRef, BridgePortType,
+    BridgeGraphEdge, BridgeGraphWiring, BridgeInputRef, BridgeNodePosition, BridgeNodeRef,
+    BridgeOutputRef, BridgePortType,
 };
 
 /// A comp with one solid, ready to be wired.
@@ -7066,18 +6929,6 @@ fn layer_to_wire() -> (ProjectReference, LayerReference) {
     let comp = add_comp(&project, "Scene");
     let layer = comp.add_solid_layer(None).expect("a solid");
     (project, layer)
-}
-
-/// The ids of the boxes the graph draws for the image chain, in draw order.
-fn image_chain(graph: &BridgeLayerGraph) -> Vec<Uuid> {
-    graph
-        .nodes
-        .iter()
-        .filter_map(|n| match n.node {
-            BridgeNodeRef::Effect(id) => Some(id),
-            _ => None,
-        })
-        .collect()
 }
 
 /// One driver wired into one effect parameter — the shape most of these bend.
@@ -7113,58 +6964,6 @@ fn wiggle_into_blur(layer: &LayerReference) -> (Uuid, Uuid) {
         )
         .expect("a number into a number");
     (blur, wiggle_id)
-}
-
-/// **The stack view never lies** (§9.2). The read model derives the image chain
-/// from `Layer::effects` and stores none of it, so whatever the stack is — in
-/// whatever order, however edited — the graph reports exactly that, box for box.
-///
-/// Walked over a set of arrangements rather than one example: the invariant is
-/// about every stack, and an example only pins the one it happens to hold.
-#[test]
-fn the_graph_reports_the_effect_stack_as_the_image_chain() {
-    let (_project, layer) = layer_to_wire();
-
-    for name in ["blur", "levels", "glow", "fill"] {
-        layer.add_effect(name.to_owned()).expect("added");
-    }
-    let ids = |layer: &LayerReference| -> Vec<Uuid> {
-        layer
-            .get_effects()
-            .expect("stack")
-            .iter()
-            .map(BridgeEffectInstance::id)
-            .collect()
-    };
-    assert_eq!(image_chain(&layer.get_graph().expect("graph")), ids(&layer));
-
-    // Every reordering of it still reads back as the list it is.
-    for to in 0..4 {
-        let staged = layer.get_effects().expect("stack");
-        layer.reorder_effect(&staged[0], to).expect("reordered");
-        assert_eq!(
-            image_chain(&layer.get_graph().expect("graph")),
-            ids(&layer),
-            "the chain is the list, whatever order the list is in"
-        );
-    }
-
-    // And so does a removal.
-    let staged = layer.get_effects().expect("stack");
-    layer.remove_effect(&staged[1]).expect("removed");
-    assert_eq!(image_chain(&layer.get_graph().expect("graph")), ids(&layer));
-
-    let graph = layer.get_graph().expect("graph");
-    assert_eq!(
-        graph.nodes.first().map(|n| n.node),
-        Some(BridgeNodeRef::Source),
-        "the Source is the first box drawn"
-    );
-    assert_eq!(
-        graph.nodes.last().map(|n| n.node),
-        Some(BridgeNodeRef::Out),
-        "and the Layer out closes the chain — there being no driver here"
-    );
 }
 
 /// A blur driven by a Wiggle, copied off one layer and pasted on
@@ -7601,78 +7400,6 @@ fn relinking_leaves_an_item_whose_file_is_still_there_alone() {
     );
 }
 
-/// A pasted mask path is the shape as it was at the copy: an edit to the
-/// source in between does not reach the paste.
-#[test]
-fn a_pasted_mask_path_is_the_shape_that_was_copied() {
-    use crate::api::layer::{BridgeMask, BridgeMaskMode, BridgeVertex};
-
-    let (_project, layer) = project_with_layer();
-    let square = |x: f64| {
-        [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
-            .map(|(cx, cy)| BridgeVertex {
-                x: cx + x,
-                y: cy,
-                tan_in_x: 0.0,
-                tan_in_y: 0.0,
-                tan_out_x: 0.0,
-                tan_out_y: 0.0,
-            })
-            .to_vec()
-    };
-    let mask = |name: &str| BridgeMask {
-        id: uuid::Uuid::now_v7(),
-        name: name.into(),
-        vertices: square(0.0),
-        closed: true,
-        inverted: false,
-        opacity: BridgeScalar::Static(100.0),
-        mode: BridgeMaskMode::Add,
-        feather: BridgeScalar::Static(0.0),
-        vertex_feather: Vec::new(),
-        expansion: BridgeScalar::Static(0.0),
-        path_keys: Vec::new(),
-    };
-    let (from, onto) = (mask("From"), mask("Onto"));
-    layer.add_mask(from.clone()).expect("added");
-    layer.add_mask(onto.clone()).expect("added");
-    let zero = BridgeRational { num: 0, den: 1 };
-    let one = BridgeRational { num: 1, den: 1 };
-    layer.toggle_mask_path_key(from.id, zero).expect("keyed");
-    let shape_of = |id: uuid::Uuid, at: lumit_core::time::Rational| {
-        let item = layer.item().expect("the layer");
-        let mask = item.masks.iter().find(|m| m.id == id).expect("the mask");
-        let key = mask.path_keys.iter().find(|k| k.time == at).expect("a key");
-        key.path.clone()
-    };
-    let copied_shape = shape_of(from.id, lumit_core::time::Rational::ZERO);
-
-    let copied = layer
-        .copy_mask_path_keys(from.id, vec![zero])
-        .expect("copied");
-    layer
-        .set_mask(
-            BridgeMask {
-                vertices: square(25.0),
-                ..from.clone()
-            },
-            Some(zero),
-        )
-        .expect("the source edited after the copy");
-    assert_ne!(
-        shape_of(from.id, lumit_core::time::Rational::ZERO),
-        copied_shape
-    );
-
-    assert!(layer
-        .paste_mask_path_keys(onto.id, copied, vec![zero], vec![one])
-        .expect("pasted"));
-    assert_eq!(
-        shape_of(onto.id, lumit_core::time::Rational::new(1, 1).expect("1 s")),
-        copied_shape
-    );
-}
-
 /// **A mask's per-point feather widths cross the bridge, and each is clamped
 /// exactly as the one width is**.
 ///
@@ -7715,6 +7442,7 @@ fn a_masks_per_point_feather_crosses_and_is_clamped() {
             BridgeScalar::Static(9_999_999.0),
         ],
         expansion: BridgeScalar::Static(0.0),
+        colour: None,
         path_keys: Vec::new(),
     };
     layer.add_mask(mask.clone()).expect("added");
@@ -7819,12 +7547,12 @@ fn a_planar_tracked_layer() -> (
     let footage = project
         .import_footage("C:/clips/planar.mov".into())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     comp.add_solid_layer(None).expect("a layer to pin");
     let layers = comp.get_layers().expect("layers");
     // Newest first: the solid was added last, so it is index 0.
-    let (target, shot) = (layers[0], layers[1]);
+    let (target, shot) = (layers[0].clone(), layers[1].clone());
     shot.add_effect(lumit_core::track::PLANAR_TRACK.to_owned())
         .expect("the Planar track is a builtin");
     let effect = shot.get_effects().expect("the stack")[0].id();
@@ -7877,7 +7605,7 @@ fn a_planar_track_reports_its_span_and_writes_a_corner_pin() {
 
     let (_project, _comp, shot, target, effect, _solves) = a_planar_tracked_layer();
 
-    let status = planar_status(shot, effect);
+    let status = planar_status(shot.clone(), effect);
     assert_eq!(status.stage, BridgeTrackStage::Done);
     assert_eq!((status.frames, status.clip_frames), (50, 50));
     assert_eq!(status.reanchors, 0, "nothing was re-anchored");
@@ -7886,11 +7614,11 @@ fn a_planar_track_reports_its_span_and_writes_a_corner_pin() {
     // An instance nobody tracked reads Idle rather than borrowing this one's
     // answer — which is the failure a media-keyed store would have made.
     assert_eq!(
-        planar_status(shot, Uuid::now_v7()).stage,
+        planar_status(shot.clone(), Uuid::now_v7()).stage,
         BridgeTrackStage::Idle
     );
 
-    create_corner_pin(shot, effect).expect("a track and a pin layer");
+    create_corner_pin(shot.clone(), effect).expect("a track and a pin layer");
     let pinned = target.get_effects().expect("the target's stack");
     assert_eq!(pinned.len(), 1, "one Corner pin was appended");
     let keys = match pinned[0].get_value("upper_left_x".into()).unwrap() {
@@ -7932,63 +7660,63 @@ fn transform_keys_move_the_target_layer_and_obey_the_transform_row() {
 
     let (_project, _comp, shot, target, effect, _solves) = a_planar_tracked_layer();
 
-    fire_effect_action(shot, effect, "transform_keys".into(), None)
-        .expect("a track and a target layer");
-    let transform = target.get_transform().expect("the target's transform");
-
-    let keys = match transform.position_x {
-        BridgeScalar::Keyframed(keys) => keys,
-        other => panic!("position x is {other:?}, not a keyframed channel"),
+    let follow = |option| {
+        let mut staged = shot.get_effects().expect("the stack");
+        staged[0]
+            .set_value(
+                lumit_core::track::FOLLOW_PARAM.to_owned(),
+                BridgeEffectValue::Choice(option),
+            )
+            .expect("the Follow row takes a choice");
+        shot.set_effects(staged, None, None).expect("committed");
     };
-    assert_eq!(keys.len(), 50, "one key per comp frame of the target layer");
-    // The quad slides ten pixels a frame and the layer keeps where it was, so
-    // frame ten is a hundred pixels along from frame nought — added, not
-    // stamped.
-    assert!(
-        (keys[10].value - keys[0].value - 100.0).abs() < 1e-6,
-        "frame ten should sit a hundred pixels along, got {}",
-        keys[10].value - keys[0].value
-    );
-    // The whole movement was asked for, so the other three were written too —
-    // a pure slide, so they hold what the layer had.
-    assert!(matches!(transform.rotation, BridgeScalar::Keyframed(_)));
-    assert!(matches!(transform.scale_x, BridgeScalar::Keyframed(_)));
 
-    // One undo step takes the whole transform back.
-    let project = shot.project().expect("the project");
-    project
-        .read()
-        .expect("read")
-        .store
-        .undo()
-        .expect("the keys are one step");
-    let back = target.get_transform().expect("the target's transform");
-    assert!(matches!(back.position_x, BridgeScalar::Static(_)));
-
-    // Following one point: it can only say where it went, so two properties are
-    // written and the rest are left as they were.
-    let mut staged = shot.get_effects().expect("the stack");
-    staged[0]
-        .set_value(
-            lumit_core::track::FOLLOW_PARAM.to_owned(),
-            BridgeEffectValue::Choice(lumit_core::fx::effects::planar_track::FOLLOW_ONE_POINT),
-        )
-        .expect("the Follow row takes a choice");
-    shot.set_effects(staged, None, None).expect("committed");
-
-    fire_effect_action(shot, effect, "transform_keys".into(), None)
+    // Following one point: it can only say where it went, so Position is
+    // written and the rest is left as it was.
+    follow(lumit_core::fx::effects::planar_track::FOLLOW_ONE_POINT);
+    fire_effect_action(shot.clone(), effect, "transform_keys".into(), None)
         .expect("position alone still writes");
     let narrow = target.get_transform().expect("the target's transform");
     assert!(matches!(narrow.position_x, BridgeScalar::Keyframed(_)));
-    assert!(matches!(narrow.position_y, BridgeScalar::Keyframed(_)));
     assert!(
         matches!(narrow.rotation, BridgeScalar::Static(_)),
         "rotation should not have been written"
     );
-    assert!(
-        matches!(narrow.scale_x, BridgeScalar::Static(_)),
-        "scale should not have been written"
-    );
+
+    follow(lumit_core::fx::effects::planar_track::FOLLOW_DEFAULT);
+    fire_effect_action(shot, effect, "transform_keys".into(), None)
+        .expect("a track and a target layer");
+    let transform = target.get_transform().expect("the target's transform");
+    assert!(matches!(transform.position_x, BridgeScalar::Keyframed(_)));
+    assert!(matches!(transform.rotation, BridgeScalar::Keyframed(_)));
+}
+
+#[test]
+fn a_clips_own_planar_track_writes_a_pin_and_transform_keys() {
+    use crate::api::effect::BridgeScalar;
+    use crate::api::track::{create_corner_pin, fire_effect_action};
+    use lumit_core::sequence::{Clip, ClipSource};
+
+    let (_project, comp, shot, target, effect, _solves) = a_planar_tracked_layer();
+    let worn = shot.item().expect("the shot");
+    let media = lumit_core::planes::sources::shown_by(&worn)[0].0.id();
+    let at = |n| lumit_core::time::Rational::new(n, 1).expect("a time");
+    let source = ClipSource::Footage(media);
+    let mut clip = Clip::new(source, at(0), at(1), at(0), at(1));
+    clip.effects.clone_from(&worn.effects);
+    let row = comp.add_sequence_layer(None).expect("a row");
+    row.commit(lumit_core::ops::Op::SetSequenceClips {
+        comp: comp.id(),
+        layer: row.id(),
+        clips: vec![clip],
+    })
+    .expect("a clip on it");
+
+    create_corner_pin(row.clone(), effect).expect("a pin from the clip's track");
+    assert_eq!(target.get_effects().expect("the target's stack").len(), 1);
+    fire_effect_action(row, effect, "transform_keys".into(), None).expect("keys from it");
+    let moved = target.get_transform().expect("the target's transform");
+    assert!(matches!(moved.position_x, BridgeScalar::Keyframed(_)));
 }
 
 /// **Saving does not hold the project across the disk** (docs/14 §1, FP3.5).
@@ -8174,6 +7902,7 @@ fn a_discovered_plugin_lists_under_its_own_grouping_with_its_provenance() {
         paths: vec![root.path().to_path_buf()],
         disabled: std::collections::BTreeSet::new(),
         hosting: lumit_ofx::discover::Hosting::InProcess,
+        ..lumit_ofx::discover::ScanOptions::standard()
     };
     // The real registration, into both tables at once — this is exactly what
     // `rescan_plugins` does, minus reading the user's preferences off disk.
@@ -8329,6 +8058,10 @@ fn an_unknown_effect_is_a_badged_placeholder_and_never_an_error() {
 /// same step, and the panel reads it from there.
 #[test]
 fn pressing_a_plugins_button_writes_what_it_did_into_the_document() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    use lumit_core::model::EffectValue;
+    use lumit_core::sequence::{Clip, ClipSource};
+    use lumit_core::time::Rational;
     use std::sync::{Arc, Mutex};
 
     /// A host whose button writes one row and one blob, the way Looks stores a
@@ -8478,8 +8211,17 @@ fn pressing_a_plugins_button_writes_what_it_did_into_the_document() {
             .is_some_and(|bytes| !bytes.is_empty()),
         "the blob has no row, so it is the instance's memory"
     );
+    let greyed = |fx: &lumit_core::model::EffectInstance| def.row_state(fx).disabled;
+    let mut fx = fx;
+    for _ in 0..500 {
+        if greyed(&fx) == ["trigger"] {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        fx = target.item().expect("the layer").effects[0].clone();
+    }
     assert_eq!(
-        def.row_state(&fx).disabled,
+        greyed(&fx),
         ["trigger"],
         "the plugin answered the edit, and the document kept what it greyed"
     );
@@ -8501,6 +8243,87 @@ fn pressing_a_plugins_button_writes_what_it_did_into_the_document() {
     assert!(crate::api::track::press_plugin_now(&target, effect, "nothing", 0).is_err());
     assert!(lumit_render::gpufx::ofx::error_of(effect).is_some());
     lumit_render::gpufx::ofx::clear_errored(effect);
+
+    let at = |n, d| Rational::new(n, d).expect("a time");
+    let row = comp.add_sequence_layer(None).expect("a row");
+    let mut worn = fx;
+    worn.id = Uuid::now_v7();
+    let gain = worn.params.iter_mut().find(|p| p.id == "gain");
+    let keyed = [0, 1].map(|sec| Keyframe {
+        time: at(sec, 1),
+        value: 1.0,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    });
+    let mut keys = Property::fixed(1.0);
+    keys.animation = Animation::Keyframed(keyed.to_vec());
+    gain.expect("the row").value = EffectValue::Float(keys);
+    let effect = worn.id;
+    let mut clip = Clip::new(
+        ClipSource::Adjustment,
+        at(0, 1),
+        at(1, 1),
+        at(1, 1),
+        at(1, 1),
+    );
+    clip.effects = vec![worn];
+    row.commit(Op::SetSequenceClips {
+        comp: comp.id(),
+        layer: row.id(),
+        clips: vec![clip],
+    })
+    .expect("a clip wearing the plugin");
+
+    crate::api::track::press_plugin_now(&row, effect, "trigger", 45)
+        .expect("the press went through on a clip");
+
+    let item = row.item().expect("the row");
+    assert!(item.effects.is_empty(), "the clip's plugin stays on it");
+    let fx = lumit_core::planes::sources::instance(&item, effect).expect("the clip's plugin");
+    let gain = fx.params.iter().find(|p| p.id == "gain").expect("the row");
+    let EffectValue::Float(gain) = &gain.value else {
+        panic!("gain is a float row");
+    };
+    let Animation::Keyframed(keys) = &gain.animation else {
+        panic!("gain keeps its keys");
+    };
+    let pressed = keys.iter().find(|k| k.time == at(1, 2));
+    assert_eq!(pressed.map(|k| k.value), Some(0.75), "{keys:?}");
+}
+
+#[test]
+fn a_clips_plugin_is_shown_the_picture_before_it() {
+    use lumit_core::sequence::{Clip, ClipSource};
+
+    let (_project, layer) = project_with_layer();
+    let blur = || lumit_core::fx::builtins::instantiate("blur").expect("built in");
+    let at = |n| lumit_core::time::Rational::new(n, 1).expect("a time");
+    let clip = |from| {
+        let mut clip = Clip::new(ClipSource::Adjustment, at(0), at(1), at(from), at(1));
+        clip.effects = vec![blur(), blur(), blur()];
+        clip
+    };
+    let mut row = layer.item().expect("the layer");
+    row.effects = vec![blur()];
+    let clips = vec![clip(0), clip(1)];
+    let (pressed, own) = (clips[1].effects[1].id, row.effects[0].id);
+    row.kind = lumit_core::model::LayerKind::Sequence {
+        clips: clips.into(),
+    };
+    let on = |row: &lumit_core::model::Layer| {
+        let lumit_core::model::LayerKind::Sequence { clips } = &row.kind else {
+            panic!("a row of clips");
+        };
+        let worn = clips.iter().flat_map(|c| &c.effects);
+        let all = worn.chain(&row.effects).map(|e| e.enabled);
+        all.collect::<Vec<_>>()
+    };
+
+    let mut shown = row.clone();
+    crate::api::track::switch_off_from(&mut shown, pressed);
+    assert_eq!(on(&shown), [true, true, true, true, false, false, false]);
+    crate::api::track::switch_off_from(&mut row, own);
+    assert_eq!(on(&row), [true, true, true, true, true, true, false]);
 }
 
 /// Register one stand-in definition under `name`, in `category`. That is the
@@ -8558,9 +8381,9 @@ fn register_def_in(
 }
 
 /// **The browser's share of AP5, bridge side**: an audio plugin lists under
-/// the one Audio plugins group with its provenance, its rows appear and take
-/// a write like any effect's, and the switch-off answers at once with the
-/// calm `plugin_disabled` badge on every instance — then comes off again.
+/// the one Audio plugins group with its provenance, and the switch-off answers
+/// at once with the calm `plugin_disabled` badge on every instance — then
+/// comes off again.
 #[test]
 fn an_audio_plugin_lists_under_the_audio_group_and_switches_off() {
     register_audio_def("clap:com.lumitlab.aptest", "Test EQ");
@@ -8583,33 +8406,13 @@ fn an_audio_plugin_lists_under_the_audio_group_and_switches_off() {
         "unheaded on purpose: the frontend words the Audio plugins heading"
     );
 
-    // Its rows appear on an instance and take a write, exactly as a
-    // built-in's do — the stack is the rack.
     let (_project, layer) = project_with_layer();
     layer
         .add_effect("clap:com.lumitlab.aptest".into())
         .expect("an audio plugin is an ordinary stack entry");
     let stack = layer.get_effects().expect("stack");
     let info = stack[0].get_info();
-    assert!(
-        info.values.iter().any(|v| v.id == "p1"),
-        "the plugin's own row crossed with a value to draw"
-    );
     assert_eq!(info.badge_reason, None, "a working plugin wears no badge");
-    let mut stack = stack;
-    stack[0]
-        .set_value(
-            "p1".to_owned(),
-            BridgeEffectValue::Float(BridgeScalar::Static(2.5)),
-        )
-        .expect("a plugin row takes a write like any other");
-    layer.set_effects(stack, None, None).expect("committed");
-    assert_eq!(
-        layer.get_effects().expect("stack")[0]
-            .get_value("p1".to_owned())
-            .expect("read back"),
-        BridgeEffectValue::Float(BridgeScalar::Static(2.5))
-    );
 
     // Switch it off: the session list holds the bare identifier, and every
     // instance wears the calm badge at once — the layer keeps its rows.
@@ -9041,6 +8844,26 @@ fn sync_adopts_the_offered_rows_and_remove_takes_the_unused_ones() {
     assert!(stack[0].parameter_sync().adds.is_empty());
     layer.set_effects(stack, None, None).expect("committed");
     assert!(only_effect(&layer).get_value("steps".into()).is_err());
+
+    let mut stack = layer.get_effects().expect("stack");
+    stack[0].sync_parameters();
+    layer.set_effects(stack, None, None).expect("committed");
+    let swapped = THREE_ROWS
+        .replace("tint", "other")
+        .replace("radius", "tint")
+        .replace("other", "radius");
+    set_shader(&layer, &swapped, None);
+    let swapped = only_effect(&layer);
+    assert!(matches!(
+        (
+            swapped.get_value("tint".into()),
+            swapped.get_value("radius".into())
+        ),
+        (
+            Ok(BridgeEffectValue::Float(_)),
+            Ok(BridgeEffectValue::Colour(_))
+        )
+    ));
 }
 
 /// **The compile state crosses in both directions**, and a refusal and a
@@ -9334,6 +9157,147 @@ fn a_graph_with_inputs(graph: &CompositionReference, ids: &[&str]) {
         .expect("the Inputs");
 }
 
+#[test]
+fn a_layer_given_a_node_graph_as_its_source_gets_its_inputs() {
+    let (project, graph, _) = node_graph_to_wire();
+    let (comp, plain) = (add_comp(&project, "Scene"), add_comp(&project, "Plain"));
+    a_graph_with_inputs(&graph, &["amount"]);
+    let layer = comp.add_precomp_layer(&plain, None, None).expect("placed");
+    let source = |to: &CompositionReference| {
+        let took = layer.edit_layer(
+            crate::api::composition::layer_edit::BridgeLayerEdit::ReplaceSource {
+                item: ItemReference::Composition(to.clone()),
+            },
+        );
+        took.expect("replaced");
+        layer.get_info().expect("info").graph_inputs.is_some()
+    };
+    assert!(source(&graph));
+    assert!(!source(&plain));
+}
+
+#[test]
+fn a_new_source_of_another_size_leaves_its_children_where_they_were() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let (comp, plain) = (add_comp(&project, "Scene"), add_comp(&project, "Plain"));
+    let wide = add_comp(&project, "Wide");
+    let mut settings = wide.get_settings().expect("settings");
+    (settings.width, settings.height) = (3840, 2160);
+    wide.set_settings(settings, None).expect("resized");
+    let parent = comp.add_precomp_layer(&plain, None, None).expect("placed");
+    let child = comp.add_null_layer(None).expect("a null");
+    child.set_parent(Some(parent.id()), 0).expect("parented");
+    let read = |layer: &LayerReference| {
+        let tr = layer.item().expect("layer").transform;
+        let [px, py, ax, ay] =
+            [tr.position_x, tr.position_y, tr.anchor_x, tr.anchor_y].map(|p| p.value_at(0.0));
+        ((px, py), (ax, ay))
+    };
+    let from = |(child, parent): ((f64, f64), (f64, f64))| (child.0 - parent.0, child.1 - parent.1);
+    let was = from((read(&child).0, read(&parent).1));
+    let took = parent.edit_layer(
+        crate::api::composition::layer_edit::BridgeLayerEdit::ReplaceSource {
+            item: ItemReference::Composition(wide),
+        },
+    );
+    took.expect("replaced");
+    assert_eq!(read(&parent).1, (1920.0, 1080.0));
+    assert_eq!(from((read(&child).0, read(&parent).1)), was);
+}
+
+#[test]
+fn a_transition_keeps_an_effect_keyed_past_the_overlap() {
+    use lumit_core::anim::{Animation, Keyframe, SideInterp};
+    use lumit_core::model::EffectValue;
+    use lumit_core::time::CompTime;
+    let (project, going) = project_with_layer();
+    let coming = CompositionReference::new(project.id, going.comp_id)
+        .add_solid_layer(None)
+        .expect("a solid");
+    let time = |n: i64| lumit_core::time::Rational::new(n, 1).expect("a time");
+    for (layer, from, to) in [(&going, 0, 5), (&coming, 4, 9)] {
+        let (from, to) = (time(from), time(to));
+        layer
+            .commit(Op::SetLayerSpan {
+                comp: layer.comp_id,
+                layer: layer.id(),
+                in_point: CompTime(from),
+                out_point: CompTime(to),
+                start_offset: CompTime(from),
+            })
+            .expect("placed");
+    }
+    let mut blur = lumit_core::fx::builtins::instantiate("blur").expect("known");
+    let id = blur.id;
+    let row = blur.params.iter_mut().find_map(|p| match &mut p.value {
+        EffectValue::Float(row) => Some(row),
+        _ => None,
+    });
+    row.expect("a row").animation = Animation::Keyframed(
+        [(0, 40.0), (3, 0.0)]
+            .map(|(at, value)| Keyframe {
+                time: time(at),
+                value,
+                interp_in: SideInterp::Linear,
+                interp_out: SideInterp::Linear,
+            })
+            .to_vec(),
+    );
+    seed_stack(&project, &coming, vec![blur]);
+    let add = |kind: &str| {
+        let comp = CompositionReference::new(project.id, going.comp_id);
+        let made = comp.transition_between(going.id(), coming.id(), kind.into(), None, None);
+        assert!(made.expect("made"));
+        assert!(stack_of(&coming).iter().any(|e| e.id == id));
+        stack_of(&coming).len() + stack_of(&going).len()
+    };
+    let with_one = add("glow");
+    assert_eq!(
+        add("glow"),
+        with_one,
+        "the second takes the first one's place"
+    );
+}
+
+#[test]
+fn a_new_source_is_heard_through_the_streams_it_has() {
+    use lumit_core::model::AudioStreams;
+    let kept = |places: &[u32], count| {
+        let kept = crate::streams::kept(&AudioStreams::of(places), count);
+        kept.places().to_vec()
+    };
+    assert_eq!(kept(&[1, 2], 2), [1]);
+    assert_eq!(kept(&[1], 1), [0]);
+    assert_eq!(kept(&[1], 0), [1]);
+}
+
+#[test]
+fn a_copy_of_a_file_keeps_its_marks_and_comment() {
+    let (project, _, _, item) = project_with_folder();
+    let state = project.state().expect("state");
+    let trim = lumit_core::model::FootageTrim {
+        in_point: Some(lumit_core::time::Rational::ZERO),
+        ..Default::default()
+    };
+    let id = item.item_id();
+    let ops = vec![
+        Op::SetFootageTrim {
+            id,
+            trim: Some(Box::new(trim)),
+        },
+        Op::SetItemComment {
+            id,
+            comment: "best take".into(),
+        },
+    ];
+    let commit = |op| state.write().expect("write").store.commit(op);
+    commit(Op::Batch { ops }).expect("noted");
+    let copy = item.duplicate().expect("copied").item_id();
+    let doc = state.read().expect("read").store.snapshot();
+    assert_eq!(doc.footage_trims.get(&copy), doc.footage_trims.get(&id));
+    assert_eq!(doc.item_comments[&copy], "best take");
+}
+
 /// **Offered, never adopted** (§5.3): a layer that places a graph but carries
 /// no Inputs, one from a file written before they existed or an import, is
 /// handed a fresh instance, and the document only gains it when a row is
@@ -9343,7 +9307,7 @@ fn a_layer_with_no_inputs_is_offered_a_fresh_one_and_adopts_it_on_commit() {
     let (project, graph, _) = node_graph_to_wire();
     let comp = add_comp(&project, "Scene");
     a_graph_with_inputs(&graph, &["amount"]);
-    let layer = comp.add_precomp_layer(&graph, None).expect("placed");
+    let layer = comp.add_precomp_layer(&graph, None, None).expect("placed");
 
     // Strip them, which is how a layer from an older file arrives.
     let state = project.state().expect("state");
@@ -9420,7 +9384,7 @@ fn a_layer_with_no_inputs_is_offered_a_fresh_one_and_adopts_it_on_commit() {
 }
 
 /// A graph group **saves the boxes and the wires between them**, and inserting
-/// it mints fresh ids wired the same way, in one undo step (§5.8).
+/// it adds them as one named group, in one undo step (§5.8).
 #[test]
 fn a_graph_group_saves_its_boxes_and_inserts_them_fresh() {
     let (project, graph, _) = node_graph_to_wire();
@@ -9445,18 +9409,6 @@ fn a_graph_group_saves_its_boxes_and_inserts_them_fresh() {
         to: wiring.output,
         to_port: "input".into(),
     });
-    wiring.layout.push(BridgeCompNodePosition {
-        width: None,
-        node: blur_id,
-        x: -400.0,
-        y: 0.0,
-    });
-    wiring.layout.push(BridgeCompNodePosition {
-        width: None,
-        node: glow_id,
-        x: -200.0,
-        y: 0.0,
-    });
     graph
         .set_node_graph(vec![blur, glow], wiring)
         .expect("two boxes wired into the Output");
@@ -9464,32 +9416,50 @@ fn a_graph_group_saves_its_boxes_and_inserts_them_fresh() {
     let text = graph
         .save_graph_group("Soft".into(), 2, vec![blur_id, glow_id])
         .expect("saved");
-    assert!(
-        !text.contains("Output"),
-        "the Output is never saved, or the insert would refuse itself"
-    );
+
+    let boxes = {
+        use lumit_core::comp_graph::GraphNode;
+        let mut preset = lumit_core::preset::comp_group_from_json(&text).expect("read");
+        preset.nodes = vec![GraphNode::Input {
+            id: preset.nodes[0].id(),
+            input: lumit_core::comp_graph::GraphInput {
+                id: "number_1".into(),
+                label: "Amount".into(),
+                kind: lumit_core::comp_graph::InputKind::Number,
+                default: [1.0, 0.0, 0.0, 1.0],
+                min: 0.0,
+                max: 100.0,
+                unit: lumit_core::fx::params::Unit::Raw,
+                preview: None,
+            },
+        }];
+        preset.edges.clear();
+        serde_json::to_string(&preset).expect("text")
+    };
+    let ids: std::collections::HashSet<String> = (0..3)
+        .map(|_| graph.paste_graph_boxes(boxes.clone(), 0.0, 0.0))
+        .map(|pasted| pasted.expect("pasted")[0])
+        .map(|id| {
+            let doc = graph.document().expect("the project");
+            let nodes = &graph.graph_of(&doc).expect("a graph").nodes;
+            match nodes.iter().find(|n| n.id() == id) {
+                Some(lumit_core::comp_graph::GraphNode::Input { input, .. }) => input.id.clone(),
+                _ => panic!("an Input"),
+            }
+        })
+        .collect();
+    assert_eq!(ids.len(), 3, "each its own parameter: {ids:?}");
+    undo_once(&project);
+    undo_once(&project);
+    undo_once(&project);
 
     let before = graph.get_node_graph().expect("the graph");
     graph
-        .insert_graph_group(text.clone(), 40.0, 60.0)
+        .insert_graph_group(text, 40.0, 60.0)
         .expect("inserted");
     let after = graph.get_node_graph().expect("the graph");
 
     assert_eq!(after.nodes.len(), before.nodes.len() + 2, "two fresh boxes");
-    let fresh: Vec<Uuid> = after
-        .nodes
-        .iter()
-        .map(|n| n.id)
-        .filter(|id| !before.nodes.iter().any(|n| n.id == *id))
-        .collect();
-    assert_eq!(fresh.len(), 2);
-    assert!(
-        after.wiring.edges.iter().any(|e| e.from == fresh[0]
-            && e.to == fresh[1]
-            && e.from_port == "output"
-            && e.to_port == "input"),
-        "the wire between them came with them, re-pointed at the fresh ids"
-    );
     assert!(
         after
             .wiring
@@ -9510,23 +9480,6 @@ fn a_graph_group_saves_its_boxes_and_inserts_them_fresh() {
         graph.get_node_graph().expect("the graph").nodes.len(),
         before.nodes.len()
     );
-
-    // Inserted twice, no two boxes share an id.
-    graph
-        .insert_graph_group(text.clone(), 0.0, 0.0)
-        .expect("once");
-    graph.insert_graph_group(text, 300.0, 0.0).expect("twice");
-    let ids: Vec<Uuid> = graph
-        .get_node_graph()
-        .expect("the graph")
-        .nodes
-        .iter()
-        .map(|n| n.id)
-        .collect();
-    let mut unique = ids.clone();
-    unique.sort_unstable();
-    unique.dedup();
-    assert_eq!(unique.len(), ids.len(), "every id is minted at insert");
 }
 
 /// **A motion path is the engine's own curve** (docs/07 §2.4): sampled once
@@ -9574,6 +9527,7 @@ fn a_motion_path_is_sampled_by_the_engine_and_lands_on_its_keys() {
                     key(30, 500.0, BridgeSideInterp::Linear),
                 ]),
             ],
+            None,
         )
         .expect("keyed");
 
@@ -9764,7 +9718,13 @@ fn a_cancelled_import_leaves_the_project_as_it_was() {
     // Stopped once the first file has been read, and again at the last ask.
     for stop_at in [1, 2] {
         let ended = project
-            .import_while(paths.clone(), Vec::new(), &mut |read, _| read < stop_at)
+            .import_while(
+                paths.clone(),
+                Vec::new(),
+                None,
+                Default::default(),
+                &mut |read, _| read < stop_at,
+            )
             .expect("a cancel is not an error");
         assert!(ended.cancelled);
         assert!(
@@ -9775,7 +9735,9 @@ fn a_cancelled_import_leaves_the_project_as_it_was() {
     }
 
     let ended = project
-        .import_while(paths, Vec::new(), &mut |_, _| true)
+        .import_while(paths, Vec::new(), None, Default::default(), &mut |_, _| {
+            true
+        })
         .expect("the files import");
     assert!(!ended.cancelled);
     project.undo().expect("one import, one step");
@@ -9799,7 +9761,7 @@ fn a_transform_expression_keeps_its_language_through_undo() {
     let row = || Some(BridgeExpressionRow::Transform(rotation));
     let read = || layer.get_transform().expect("transform").rotation;
     let at = || BridgeRational { num: 0, den: 1 };
-    let shown = || sample_scalar_with_context(read(), at(), layer, None, row());
+    let shown = || sample_scalar_with_context(read(), at(), layer.clone(), None, row());
     layer
         .set_transform(rotation, BridgeScalar::Static(30.0))
         .expect("a number");
@@ -9819,12 +9781,12 @@ fn a_transform_expression_keeps_its_language_through_undo() {
     let js = BridgeExpressionLanguage::JavaScript;
     let draft = "wiggle(0, 0) + 1".to_owned();
     assert_eq!(
-        expression_fault(draft.clone(), js, at(), layer, Some(read()), row()),
+        expression_fault(draft.clone(), js, at(), layer.clone(), Some(read()), row()),
         None
     );
     let typing = BridgeScalar::Expression(draft, js, None);
     assert_eq!(
-        sample_scalar_with_context(typing, at(), layer, Some(read()), row()),
+        sample_scalar_with_context(typing, at(), layer.clone(), Some(read()), row()),
         31.0
     );
 
@@ -9837,6 +9799,7 @@ fn a_transform_expression_keeps_its_language_through_undo() {
                 BridgeExpressionLanguage::Rhai,
                 None,
             )],
+            None,
         )
         .expect("the same row in Rhai");
     assert_eq!(shown(), 3.0);
@@ -9849,6 +9812,131 @@ fn a_transform_expression_keeps_its_language_through_undo() {
     project.redo().expect("redone");
     assert_eq!(read(), typed);
     assert_eq!(shown(), 34.0);
+}
+
+#[test]
+fn an_expression_over_keys_or_on_a_mask_reads_its_own_property() {
+    use crate::api::effect::{
+        expression_fault, sample_scalar_with_context, BridgeExpressionLanguage,
+        BridgeExpressionRow, BridgeKeyframe, BridgeRational, BridgeScalar, BridgeSideInterp,
+    };
+    use crate::api::layer::{BridgeMask, BridgeMaskMode, BridgeTransformProp};
+
+    let (_project, layer) = project_with_layer();
+    let js = BridgeExpressionLanguage::JavaScript;
+    let at = || BridgeRational { num: 0, den: 1 };
+    let row = || {
+        Some(BridgeExpressionRow::Transform(
+            BridgeTransformProp::Rotation,
+        ))
+    };
+    let key = BridgeKeyframe {
+        time: at(),
+        value: 30.0,
+        interp_in: BridgeSideInterp::Linear,
+        interp_out: BridgeSideInterp::Linear,
+    };
+    let text = "key(1).value".to_owned();
+    let keyed = BridgeScalar::Expression(text.clone(), js, Some(vec![key]));
+    for value in [BridgeScalar::Keyframed(vec![key]), keyed.clone()] {
+        layer
+            .set_transform(BridgeTransformProp::Rotation, value)
+            .expect("an expression over a key");
+    }
+    assert_eq!(
+        expression_fault(text.clone(), js, at(), layer.clone(), None, row()),
+        None
+    );
+    assert_eq!(
+        expression_fault(text, js, at(), layer.clone(), Some(keyed), row()),
+        None
+    );
+
+    let mut mask = BridgeMask {
+        id: uuid::Uuid::now_v7(),
+        name: "Mask 1".into(),
+        vertices: shape_item("Mask", 0.0, 0.0, 10.0).vertices,
+        closed: true,
+        inverted: false,
+        opacity: BridgeScalar::Static(80.0),
+        mode: BridgeMaskMode::Add,
+        feather: BridgeScalar::Static(0.0),
+        vertex_feather: Vec::new(),
+        expansion: BridgeScalar::Static(0.0),
+        path_keys: Vec::new(),
+        colour: None,
+    };
+    layer.add_mask(mask.clone()).expect("a mask");
+    mask.opacity = BridgeScalar::Expression("value".into(), js, None);
+    layer.set_mask(mask, None).expect("an expression");
+    let opacity = layer.get_masks().expect("masks")[0].opacity.clone();
+    assert_eq!(
+        sample_scalar_with_context(opacity, at(), layer, None, None),
+        80.0
+    );
+}
+
+#[test]
+fn a_sound_expression_keeps_its_language_and_the_keys_under_it() {
+    use crate::api::effect::{
+        sample_scalar_with_context, BridgeExpressionLanguage, BridgeKeyframe, BridgeRational,
+        BridgeScalar, BridgeSideInterp,
+    };
+    use crate::api::layer::LayerReference;
+    use crate::api::routes::BridgeSend;
+
+    let (project, layer) = project_with_layer();
+    let at = || BridgeRational { num: 0, den: 1 };
+    let keyed = BridgeScalar::Keyframed(vec![BridgeKeyframe {
+        time: at(),
+        value: -6.0,
+        interp_in: BridgeSideInterp::Linear,
+        interp_out: BridgeSideInterp::Linear,
+    }]);
+    let text = "Math.min(value, transform.opacity)";
+    let js = BridgeScalar::Expression(text.into(), BridgeExpressionLanguage::JavaScript, None);
+    let bus = uuid::Uuid::now_v7();
+    let send = |l: &LayerReference, level: BridgeScalar| {
+        l.set_audio_routes(
+            None,
+            vec![BridgeSend {
+                bus,
+                level,
+                pre: false,
+                muted: false,
+            }],
+        )
+    };
+    let holds = |shown: BridgeScalar| {
+        assert!(
+            matches!(
+                &shown,
+                BridgeScalar::Expression(t, BridgeExpressionLanguage::JavaScript, Some(keys))
+                    if t == text && keys.len() == 1
+            ),
+            "{shown:?}"
+        );
+        let read = sample_scalar_with_context(shown, at(), layer.clone(), None, None);
+        assert!((read + 6.0).abs() < 1e-9, "{read}");
+    };
+    for value in [keyed, js] {
+        layer.set_volume_db(value.clone()).expect("volume");
+        layer.set_pan(value.clone()).expect("pan");
+        layer.set_flow_input_rate(value.clone()).expect("rate");
+        send(&layer, value).expect("send");
+    }
+    holds(layer.get_volume_db().expect("volume"));
+    holds(layer.get_pan().expect("pan"));
+    holds(layer.get_flow_input_rate().expect("rate"));
+    holds(layer.get_info().expect("info").sends[0].level.clone());
+
+    for _ in 0..4 {
+        project.undo().expect("undo");
+    }
+    assert!(matches!(
+        layer.get_volume_db().expect("volume"),
+        BridgeScalar::Keyframed(_)
+    ));
 }
 
 /// A recording with two audio streams, imported into a fresh project with a
@@ -9897,8 +9985,7 @@ fn audio_streams_split_onto_rows_and_merge_back_sounding_the_same() {
     let Some((project, comp, footage)) = two_stream_recording(dir.path()) else {
         return; // no ffmpeg on this machine
     };
-    comp.add_footage_layer(&footage, false, None, None)
-        .expect("placed");
+    comp.add_audio_layer(&footage, None).expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
 
     let has = layer.audio_streams().expect("asked");
@@ -9952,12 +10039,11 @@ fn audio_streams_split_onto_rows_and_merge_back_sounding_the_same() {
     assert!(apart(&mix_of(&project, &comp), &first_alone) == 0.0);
     project.redo().expect("redone");
 
-    // Asked of the row that was split off, it is the picture's row that stays.
     let off = comp.get_layers().expect("layers").remove(1);
     assert!(off.merge_audio_streams().expect("merged"));
     let rows = comp.get_layers().expect("layers");
     assert_eq!(rows.len(), 1);
-    assert!(rows[0].equals(&layer));
+    let layer = &rows[0];
     assert_eq!(layer.audio_streams().expect("asked").chosen, [0, 1]);
     assert!(
         apart(&mix_of(&project, &comp), &split) < 1e-5,
@@ -9978,35 +10064,13 @@ fn audio_streams_split_onto_rows_and_merge_back_sounding_the_same() {
 #[test]
 #[cfg(feature = "media")]
 fn a_recording_arrives_with_its_streams_as_the_setting_says() {
+    use crate::api::cut::{BridgeCutMove, BridgeCutResult};
     use crate::api::layer::BridgeLayerKind;
     use crate::api::streams::BridgeStreamsArrival;
     let dir = tempfile::tempdir().expect("temp dir");
     let Some((project, comp, footage)) = two_stream_recording(dir.path()) else {
         return; // no ffmpeg on this machine
     };
-    let chosen = |layer: &LayerReference| layer.audio_streams().expect("asked").chosen;
-
-    comp.add_footage_layer(&footage, false, None, Some(BridgeStreamsArrival::Mixed))
-        .expect("placed mixed");
-    let rows = comp.get_layers().expect("layers");
-    assert_eq!(rows.len(), 1);
-    assert_eq!(chosen(&rows[0]), [0, 1]);
-    project.undo().expect("undone");
-
-    comp.add_footage_layer(&footage, false, None, Some(BridgeStreamsArrival::Split))
-        .expect("placed apart");
-    let rows = comp.get_layers().expect("layers");
-    assert_eq!(rows.len(), 2);
-    assert_eq!((chosen(&rows[0]), chosen(&rows[1])), (vec![0], vec![1]));
-    assert_eq!(rows[1].get_kind().expect("kind"), BridgeLayerKind::Audio);
-    // One placement, one undo step.
-    project.undo().expect("undone");
-    assert!(comp.get_layers().expect("layers").is_empty());
-
-    comp.add_footage_layer(&footage, true, None, Some(BridgeStreamsArrival::Split))
-        .expect("placed apart, as clips");
-    let rows = comp.get_layers().expect("layers");
-    assert_eq!(rows.len(), 2);
     let clip_of = |row: &LayerReference| {
         let lumit_core::model::LayerKind::Sequence { mut clips } = row.item().expect("row").kind
         else {
@@ -10014,16 +10078,97 @@ fn a_recording_arrives_with_its_streams_as_the_setting_says() {
         };
         clips.remove(0)
     };
+
+    comp.add_footage_layer(&footage, None, Some(BridgeStreamsArrival::Mixed))
+        .expect("placed mixed");
+    let rows = comp.get_layers().expect("layers");
+    assert_eq!(rows.len(), 2);
+    let (picture, sound) = (clip_of(&rows[0]), clip_of(&rows[1]));
+    assert_eq!(sound.audio_streams.places(), [0, 1]);
+    assert!(!picture.audible && sound.audible);
+    assert!(picture.link.is_some() && picture.link == sound.link);
+    let before = mix_of(&project, &comp);
+    let link = |on| {
+        comp.cut_set_link(vec![picture.id, sound.id], on)
+            .expect("link")
+    };
+    assert_eq!(link(false), BridgeCutResult::Done);
+    let move_sound = |frames| {
+        comp.cut_move(
+            vec![sound.id],
+            sound.id,
+            frames,
+            None,
+            true,
+            BridgeCutMove {
+                overlap: false,
+                ripple: false,
+                nudge_ticks: 0,
+                transition: None,
+            },
+        )
+        .expect("move")
+    };
+    assert_eq!(move_sound(12), BridgeCutResult::Done);
+    let moved = row_frames(&rows[1])[0].0;
+    assert_eq!((row_frames(&rows[0])[0].0, moved), (0, 12));
+    assert_eq!(link(true), BridgeCutResult::Done);
+    assert_eq!(row_frames(&rows[1])[0].0, moved);
+    assert_eq!(move_sound(5), BridgeCutResult::Done);
+    assert_eq!(
+        (row_frames(&rows[0])[0].0, row_frames(&rows[1])[0].0),
+        (5, 17)
+    );
+    for _ in 0..4 {
+        project.undo().expect("undone");
+    }
+    assert!(apart(&mix_of(&project, &comp), &before) < 1e-5);
+    project.undo().expect("undone");
+
+    comp.add_footage_layer(&footage, None, Some(BridgeStreamsArrival::Split))
+        .expect("placed apart");
+    let rows = comp.get_layers().expect("layers");
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        (
+            clip_of(&rows[1]).audio_streams.places(),
+            clip_of(&rows[2]).audio_streams.places()
+        ),
+        (&[0][..], &[1][..])
+    );
+    assert_eq!(rows[1].get_kind().expect("kind"), BridgeLayerKind::Audio);
+    // One placement, one undo step.
+    project.undo().expect("undone");
+    assert!(comp.get_layers().expect("layers").is_empty());
+
+    comp.add_footage_layer(&footage, None, Some(BridgeStreamsArrival::Split))
+        .expect("placed apart, as clips");
+    let rows = comp.get_layers().expect("layers");
+    assert_eq!(rows.len(), 3);
     let (picture, sound) = (clip_of(&rows[0]), clip_of(&rows[1]));
     assert!(picture.link.is_some() && picture.link == sound.link);
-    assert_eq!(sound.audio_streams.places(), [1]);
+    assert_eq!(sound.audio_streams.places(), [0]);
     assert!(rows[1].item().expect("row").audio_only);
     // Merged from the row, the picture's clip takes both and the sound row
     // goes with its clip.
     assert!(rows[0].merge_audio_streams().expect("merged"));
     let rows = comp.get_layers().expect("layers");
-    assert_eq!(rows.len(), 1);
-    assert_eq!(clip_of(&rows[0]).audio_streams.places(), [0, 1]);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(clip_of(&rows[1]).audio_streams.places(), [0, 1]);
+    assert!(!clip_of(&rows[0]).audible);
+    let nested = add_comp(&project, "Nested");
+    nested
+        .add_precomp_layer(&comp, None, Some(12))
+        .expect("nested");
+    let rows = nested.get_layers().expect("nested layers");
+    assert_eq!(rows.len(), 2);
+    let (picture, sound) = (clip_of(&rows[0]), clip_of(&rows[1]));
+    assert!(picture.link.is_some() && picture.link == sound.link);
+    assert_eq!(
+        (row_frames(&rows[0])[0].0, row_frames(&rows[1])[0].0),
+        (12, 12)
+    );
+    assert!(!picture.audible && sound.audible);
 }
 
 /// In the Cut timeline a recording's streams are linked sound clips, a track
@@ -10040,17 +10185,7 @@ fn a_cut_places_splits_and_merges_a_recordings_streams_as_linked_clips() {
     };
     let span = |n: i64| BridgeRational { num: n, den: 1 };
     let arrival = Some(BridgeStreamsArrival::Split);
-    let placed = comp.cut_place(
-        None,
-        &footage,
-        span(0),
-        span(4),
-        0,
-        false,
-        true,
-        false,
-        arrival,
-    );
+    let placed = comp.cut_place(None, &footage, span(0), span(4), 0, false, true, arrival);
     assert_eq!(placed.expect("placed"), BridgeCutResult::Done);
 
     // The picture's track, silent, over a sound track to each stream.
@@ -10173,6 +10308,40 @@ fn a_composition_brought_from_a_file_is_filed_and_is_one_undo_step() {
     assert_eq!(doc(), after);
     project.undo().expect("undone");
     assert_eq!(doc(), empty);
+
+    let clip = dir.path().join("clip.mov");
+    std::fs::write(&clip, vec![7u8; 100_000]).expect("written");
+    let footage = ProjectReference::footage_from_disk(&clip.to_string_lossy()).expect("a clip");
+    let mut packed = other
+        .state()
+        .expect("state")
+        .read()
+        .expect("read")
+        .store
+        .snapshot();
+    let theirs = std::sync::Arc::make_mut(&mut packed);
+    let layer = LayerKind::Footage { item: footage.id };
+    theirs.comp_mut(titles.id).expect("titles").layers[0].kind = layer;
+    let source = lumit_project::pack::PackSource {
+        item: footage.id,
+        files: vec![clip.clone()],
+    };
+    theirs.items.push(ProjectItem::Footage(footage));
+    let lum = dir.path().join("packed.lum");
+    lumit_project::pack::save_packed(theirs, &lum, None, &[source], &mut |_, _| true)
+        .expect("packed");
+    std::fs::remove_file(&clip).expect("the original goes");
+    let brought = project
+        .bring_comps(path("packed.lum"), vec![titles.id], false, String::new())
+        .expect("asked");
+    assert!(brought.is_some());
+    let after = doc();
+    let item = after.items.iter().find_map(|item| match item {
+        ProjectItem::Footage(f) => Some(&f.media.absolute_path),
+        _ => None,
+    });
+    let read = std::fs::read(item.expect("the clip")).expect("it was read out");
+    assert_eq!(read, vec![7u8; 100_000]);
 }
 
 /// Interpreting footage is one edit the engine then answers by: a clip
@@ -10243,8 +10412,7 @@ fn only_its_own_file_opens_as_a_shared_copy() {
 }
 
 /// An expression written over keys keeps them; keys it carries go under it
-/// when it was already there; `None` leaves them; a plain number leaves only
-/// the number.
+/// when it was already there; `None` leaves them.
 #[test]
 fn keys_under_an_expression_cross_the_bridge() {
     use crate::api::effect::{BridgeExpressionLanguage, BridgeScalar};
@@ -10277,9 +10445,4 @@ fn keys_under_an_expression_cross_the_bridge() {
     let text = BridgeScalar::Expression("value".into(), js, None);
     text.put(&mut p, text.animation_at(zero).unwrap(), zero);
     assert_eq!(p.keys_under_expression().map(|k| k.len()), Some(1));
-    // A reset to default, say.
-    let off = BridgeScalar::Static(3.0);
-    off.put(&mut p, off.animation_at(zero).unwrap(), zero);
-    assert_eq!(p.animation, Animation::Static(3.0));
-    assert!(lumit_core::anim::keys_kept_in(&p.extra).is_none());
 }

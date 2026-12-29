@@ -5,6 +5,8 @@
 
 use super::particulate::{scan_len, ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK, SCAN_HEAD};
 use super::{work_texture, FxEngine};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 /// [`ParticulateOp::blend`]'s Add and Screen, which the card's own blending
@@ -64,22 +66,20 @@ const INV_W: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 impl ScenePipelines {
-    fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
-        let module = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-particulate-scene"),
-                source: wgpu::ShaderSource::Wgsl(
-                    [
-                        include_str!("../fx_noise_core.wgsl"),
-                        include_str!("../fx_blend_core.wgsl"),
-                        include_str!("../fx_particulate.wgsl"),
-                        include_str!("../fx_particulate_scene.wgsl"),
-                    ]
-                    .concat()
-                    .into(),
-                ),
-            });
+    pub(super) fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
+        let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-particulate-scene"),
+            source: wgpu::ShaderSource::Wgsl(
+                [
+                    include_str!("../fx_noise_core.wgsl"),
+                    include_str!("../fx_blend_core.wgsl"),
+                    include_str!("../fx_particulate.wgsl"),
+                    include_str!("../fx_particulate_scene.wgsl"),
+                ]
+                .concat()
+                .into(),
+            ),
+        });
         let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,
@@ -121,12 +121,12 @@ impl ScenePipelines {
                     ),
                 ],
             });
-        let (empty, draw) = (&fx.particulate_empty_layout, &fx.particulate_draw_layout);
+        let (empty, draw) = (&fx.particulate.empty_layout, &fx.particulate.draw_layout);
         let keys_pl = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("fx-particulate-scene-keys"),
-                bind_group_layouts: &[empty, draw, &fx.particulate_blend.tiles_layout],
+                bind_group_layouts: &[empty, draw, &fx.particulate.blend.tiles_layout],
                 push_constant_ranges: &[],
             });
         let draw_pl = ctx
@@ -138,7 +138,7 @@ impl ScenePipelines {
             });
         let render = |fs: &str, format, blend, depth: bool| {
             ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("fx-particulate-scene"),
                     layout: Some(&draw_pl),
                     vertex: wgpu::VertexState {
@@ -180,7 +180,7 @@ impl ScenePipelines {
         Self {
             keys: ctx
                 .device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("fx-particulate-scene-keys"),
                     layout: Some(&keys_pl),
                     module: &module,
@@ -340,7 +340,7 @@ impl FxEngine {
                 usage: U::TEXTURE_BINDING,
                 view_formats: &[],
             });
-            let blend = &self.particulate_blend;
+            let blend = &self.particulate.blend;
             let bind = |from: &wgpu::Buffer, to: &wgpu::Buffer| {
                 ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("fx-particulate-scene-sort"),

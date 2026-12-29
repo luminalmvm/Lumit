@@ -60,7 +60,7 @@ Future<void> main() async {
     ('Title card.mp4', 1, 'Footage'),
   ]) {
     final footage = project.importFootage(path: '$fixtures/$file');
-    comp.addFootageLayer(footage: footage, asSequence: false);
+    comp.addFootageLayer(footage: footage);
     final item = ItemReference.footage(footage);
     item.setLabel(label: label);
     item.moveToFolder(folder: folders[folder]!.internalid);
@@ -143,7 +143,7 @@ Future<void> main() async {
   await sizeWindow(1720, 1000);
   await pause(6);
 
-  await captureUi('workspace.png');
+  await captureUi('compositing-workspace.png');
 
   ui.setSelection([title]);
   await pause(3);

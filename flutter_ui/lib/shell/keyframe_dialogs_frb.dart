@@ -13,7 +13,6 @@
 // the menu applies it, so the rule about *which* keys are affected lives in one
 // place rather than in two dialogues that would drift.
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
@@ -56,29 +55,29 @@ String keyframeInterpLabel(KeyframeInterp interp) => switch (interp) {
       _ => l10n.keyInterpLinear,
     };
 
-/// Ask what the keys under the playhead should be approached and left by.
-/// Completes with null when dismissed.
-Future<({KeyframeInterp inSide, KeyframeInterp outSide})?>
-    showKeyframeInterpolationFrb({
+typedef KeyInterpSides = ({KeyframeInterp? inSide, KeyframeInterp? outSide});
+
+/// Null going in is a side the keys differ on, and coming back a side nobody
+/// picked. Completes with null when dismissed.
+Future<KeyInterpSides?> showKeyframeInterpolationFrb({
   required BuildContext context,
-  required KeyframeInterp inSide,
-  required KeyframeInterp outSide,
+  required KeyframeInterp? inSide,
+  required KeyframeInterp? outSide,
 }) =>
-        showLumitModal<({KeyframeInterp inSide, KeyframeInterp outSide})>(
-          context: context,
-          builder: (close) => _InterpBody(
-            inSide: inSide,
-            outSide: outSide,
-            onConfirm: close,
-            onCancel: () => close(null),
-          ),
-        );
+    showLumitModal<KeyInterpSides>(
+      context: context,
+      builder: (close) => _InterpBody(
+        inSide: inSide,
+        outSide: outSide,
+        onConfirm: close,
+        onCancel: () => close(null),
+      ),
+    );
 
 class _InterpBody extends StatefulWidget {
-  final KeyframeInterp inSide;
-  final KeyframeInterp outSide;
-  final ValueChanged<({KeyframeInterp inSide, KeyframeInterp outSide})>
-      onConfirm;
+  final KeyframeInterp? inSide;
+  final KeyframeInterp? outSide;
+  final ValueChanged<KeyInterpSides> onConfirm;
   final VoidCallback onCancel;
 
   const _InterpBody({
@@ -93,8 +92,11 @@ class _InterpBody extends StatefulWidget {
 }
 
 class _InterpBodyState extends State<_InterpBody> {
-  late KeyframeInterp _in = widget.inSide;
-  late KeyframeInterp _out = widget.outSide;
+  KeyframeInterp? _in;
+  KeyframeInterp? _out;
+
+  String _label(KeyframeInterp? interp) =>
+      interp == null ? l10n.keyInterpMixed : keyframeInterpLabel(interp);
 
   void _confirm() => widget.onConfirm((inSide: _in, outSide: _out));
 
@@ -108,14 +110,14 @@ class _InterpBodyState extends State<_InterpBody> {
           _labelled(
             context,
             l10n.keyInterpIn,
-            BareDropdown<KeyframeInterp>(
+            BareDropdown<KeyframeInterp?>(
               key: const ValueKey('key-interp-in'),
-              value: _in,
+              value: _in ?? widget.inSide,
               options: [
                 for (final v in KeyframeInterp.values)
                   if (v.kind == null) v,
               ],
-              label: keyframeInterpLabel,
+              label: _label,
               onChanged: (v) => setState(() => _in = v),
             ),
           ),
@@ -124,20 +126,23 @@ class _InterpBodyState extends State<_InterpBody> {
             l10n.keyInterpOut,
             menuPicker<KeyframeInterp>(
               key: const ValueKey('key-interp-out'),
-              label: keyframeInterpLabel(_out),
+              label: _label(_out ?? widget.outSide),
               onPicked: (v) => setState(() => _out = v),
               rows: (close) => [
                 for (final v in KeyframeInterp.values)
                   if (v.kind == null)
                     MenuRow(
                       key: ValueKey<String>('key-interp-out-${v.name}'),
-                      selected: v == _out,
+                      selected: v == (_out ?? widget.outSide),
                       onPressed: () => close(v),
                       child: Text(keyframeInterpLabel(v)),
                     ),
                 ...dynamicEaseMenuRows(
                   keyPrefix: 'key-interp-out',
-                  current: (_out.kind, _out.direction),
+                  current: (
+                    (_out ?? widget.outSide)?.kind,
+                    (_out ?? widget.outSide)?.direction
+                  ),
                   close: () => close(null),
                   onPick: (side) => close(KeyframeInterp.values.firstWhere(
                       (v) => v.kind == side.kind && v.direction == side.direction)),
@@ -220,17 +225,8 @@ Widget _dialogue(
   required VoidCallback onCancel,
 }) {
   final t = ThemeScope.of(context).theme;
-  return Focus(
-    autofocus: true,
-    onKeyEvent: (_, event) {
-      if (event is! KeyDownEvent) return KeyEventResult.ignored;
-      if (event.logicalKey != LogicalKeyboardKey.enter &&
-          event.logicalKey != LogicalKeyboardKey.numpadEnter) {
-        return KeyEventResult.ignored;
-      }
-      onConfirm();
-      return KeyEventResult.handled;
-    },
+  return dialogEnter(
+    onEnter: onConfirm,
     child: DialogFrame(
       width: 320,
       children: [

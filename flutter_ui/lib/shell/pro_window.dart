@@ -1,12 +1,4 @@
-// The Lumit Pro window: what Pro is, what it costs, and the way to it.
-//
-// One window that reads the account and shows whichever of these is true.
-// Nobody is signed in. Somebody is, without Pro. They have been sent to the
-// shop and Lumit is waiting to hear. They have Pro.
-//
-// Buying happens in the browser, at the shop. Lumit never sees a card. It
-// opens the shop's page for this account, then asks the server every few
-// seconds whether Pro has arrived, and says thank you when it has.
+// Buying happens in the browser, at the shop. Lumit never sees a card.
 //
 // The window is Lumit's own surfaces and type. What sets it apart is the
 // sweep, the brand's two keys run together, which is drawn nowhere else in
@@ -22,9 +14,9 @@ import 'package:provider/provider.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../main.dart';
 import '../state/account.dart';
 import '../state/external_links.dart';
-import '../state/ui_state.dart';
 import '../theme/brand.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -172,8 +164,6 @@ String writtenBytes(int bytes) {
   return '$neat $unit';
 }
 
-/// A price as the shop gave it, with its currency's own sign where there is
-/// one.
 String writtenPrice(CloudPrice price) {
   final amount = double.tryParse(price.amount);
   if (amount == null) return '${price.amount} ${price.currency}';
@@ -184,8 +174,6 @@ String writtenPrice(CloudPrice price) {
   }
 }
 
-/// What a subscription has to say for itself, or null when it has nothing
-/// that needs saying.
 (String, bool)? subscriptionLine(CloudAccount account) {
   final plan = account.subscription;
   if (plan == null) return null;
@@ -542,7 +530,8 @@ class _ProWindowState extends State<_ProWindow>
       actions: [
         if (!account.onIphone && account.subscription != null)
           questionPlain('pro-manage', l10n.proManage,
-              () => unawaited(openSubscriptionPage(_account))),
+              () => unawaited(openSubscriptionPage(
+                  context.read<LumitState>(), _account))),
         questionFilled('pro-done', l10n.proClose, widget.close),
       ],
     );
@@ -709,6 +698,7 @@ class ProHero extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   AnimatedSwitcher(
+                    transitionBuilder: revealSwap,
                     duration: ThemeScope.of(context).motion.swap.duration,
                     reverseDuration: Duration.zero,
                     child: Text(
@@ -852,16 +842,8 @@ class _Rise extends StatelessWidget {
   Widget build(BuildContext context) {
     final motion = ThemeScope.of(context).motion;
     if (!motion.carries || motion.revealRise == 0) return child;
-    final wait = index * 45;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: 260 + wait),
-      curve: Interval(wait / (260 + wait), 1, curve: motion.reveal.curve),
-      builder: (context, shown, child) => Opacity(
-        opacity: shown,
-        child: Transform.translate(
-            offset: Offset(0, (1 - shown) * motion.revealRise), child: child),
-      ),
+    return StaggeredReveal(
+      index: index,
       child: child,
     );
   }

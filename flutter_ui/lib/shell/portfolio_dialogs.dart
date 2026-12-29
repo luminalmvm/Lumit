@@ -10,46 +10,45 @@ import 'package:flutter/widgets.dart';
 
 import '../l10n/strings.dart';
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
-import '../state/keymap.dart' show chordLabel;
+import '../state/file_dialogs.dart' show whilePicking;
+import '../state/keymap.dart' show chordLabel, wheelDelta;
 import '../state/portfolio.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
+import 'portfolio_in_place.dart' show portfolioFit;
 import 'portfolio_popups.dart' show portfolioLabel, portfolioWell;
 
 Future<void> showPortfolioPictureMenu(BuildContext context, Offset at,
-        {required bool has, required ValueChanged<Uint8List?> picked}) =>
+        {required bool has,
+        required ValueChanged<Uint8List?> picked,
+        required VoidCallback refused}) =>
     showMenuAt<void>(
       context: context,
       position: at,
       rows: (close) => [
-        MenuRow(
-          key: const ValueKey('portfolio-picture-choose'),
-          onPressed: () {
-            close(null);
-            unawaited(() async {
-              final file = await openFile(acceptedTypeGroups: [
+        commandRow(l10n.portfolioPictureChoose, () async {
+          final file = await whilePicking(() => openFile(acceptedTypeGroups: [
                 XTypeGroup(
                     label: l10n.portfolioPicture,
                     extensions: const ['png', 'jpg', 'jpeg', 'webp'])
-              ]);
-              if (file == null || !context.mounted) return;
-              final bytes = await File(file.path).readAsBytes();
-              if (!context.mounted) return;
-              final png = await cropPortfolioPicture(context, bytes);
-              if (png != null) picked(png);
-            }());
-          },
-          child: MenuLabel(l10n.portfolioPictureChoose),
-        ),
+              ]));
+          if (file == null || !context.mounted) return;
+          final ui.Image image;
+          try {
+            final codec = await ui.instantiateImageCodec(
+                await File(file.path).readAsBytes());
+            image = (await codec.getNextFrame()).image;
+          } catch (_) {
+            return refused();
+          }
+          if (!context.mounted) return image.dispose();
+          final png = await cropPortfolioPicture(context, image);
+          if (png != null) picked(png);
+        }, () => close(null), id: 'portfolio-picture-choose'),
         if (has)
-          MenuRow(
-            key: const ValueKey('portfolio-picture-remove'),
-            onPressed: () {
-              close(null);
-              picked(null);
-            },
-            child: MenuLabel(l10n.portfolioPictureRemove),
-          ),
+          commandRow(l10n.portfolioPictureRemove, () => picked(null),
+              () => close(null),
+              id: 'portfolio-picture-remove'),
       ],
     );
 
@@ -112,26 +111,17 @@ Future<void> showPortfolioShelfMenu(BuildContext context, Offset where,
     required VoidCallback? toggle,
     required VoidCallback previews,
     required VoidCallback copy}) {
-  MenuRow row(String id, Widget label, VoidCallback? run,
-          void Function(void) close) =>
-      MenuRow(
-        key: ValueKey<String>('portfolio-shelf-menu-$id'),
-        enabled: run != null,
-        onPressed: () {
-          close(null);
-          run?.call();
-        },
-        child: label,
-      );
   return showMenuAt<void>(
     context: context,
     position: where,
     width: 220,
     rows: (close) => [
-      row('show', MenuLabel(l10n.portfolioShowOn, ticked: on), toggle, close),
-      row('previews', MenuLabel(l10n.portfolioOpenInPreviews), previews,
-          close),
-      row('copy', MenuLabel(l10n.reviewCopyLink), copy, close),
+      commandRow(l10n.portfolioShowOn, toggle, () => close(null),
+          id: 'portfolio-shelf-menu-show', ticked: on),
+      commandRow(l10n.portfolioOpenInPreviews, previews, () => close(null),
+          id: 'portfolio-shelf-menu-previews'),
+      commandRow(l10n.reviewCopyLink, copy, () => close(null),
+          id: 'portfolio-shelf-menu-copy'),
     ],
   );
 }
@@ -146,14 +136,7 @@ Future<void> askPortfolioAppeal(BuildContext context, PortfolioRemoval removal,
     {required Future<String?> Function(PortfolioAppeal) send}) async {
   TextEditingController capped(int most, {bool newlines = false}) {
     final c = TextEditingController();
-    c.addListener(() {
-      final fixed = portfolioText(c.text, most, newlines: newlines);
-      if (fixed != c.text) {
-        c.value = TextEditingValue(
-            text: fixed,
-            selection: TextSelection.collapsed(offset: fixed.length));
-      }
-    });
+    c.addListener(() => portfolioFit(c, most, newlines: newlines));
     return c;
   }
 
@@ -295,15 +278,7 @@ Future<void> askPortfolioAppeal(BuildContext context, PortfolioRemoval removal,
 }
 
 Future<Uint8List?> cropPortfolioPicture(
-    BuildContext context, Uint8List bytes) async {
-  final ui.Image image;
-  try {
-    final codec = await ui.instantiateImageCodec(bytes);
-    image = (await codec.getNextFrame()).image;
-  } catch (_) {
-    return null;
-  }
-  if (!context.mounted) return null;
+    BuildContext context, ui.Image image) async {
   final crop = await showLumitModal<Rect>(
     context: context,
     id: 'portfolio-crop',
@@ -350,11 +325,9 @@ class _CropState extends State<_Crop> {
   }
 
   void _pan(Offset by) {
-    final scale = _crop.width / _box;
-    setState(() => _centre = Offset(
-          (_centre.dx - by.dx * scale / _image.width).clamp(0.0, 1.0),
-          (_centre.dy - by.dy * scale / _image.height).clamp(0.0, 1.0),
-        ));
+    final to = _crop.center - by * (_crop.width / _box);
+    setState(() =>
+        _centre = Offset(to.dx / _image.width, to.dy / _image.height));
   }
 
   @override
@@ -375,7 +348,7 @@ class _CropState extends State<_Crop> {
                 onPointerSignal: (e) {
                   if (e is PointerScrollEvent) {
                     setState(() => _zoom = (_zoom *
-                            (e.scrollDelta.dy > 0 ? 0.92 : 1.08))
+                            (wheelDelta(e) > 0 ? 0.92 : 1.08))
                         .clamp(1, 6));
                   }
                 },

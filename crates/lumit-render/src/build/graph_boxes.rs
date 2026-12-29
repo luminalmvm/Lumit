@@ -1,6 +1,16 @@
 use lumit_core::comp_graph::GraphNode;
-use lumit_core::model::{Composition, Document, EffectInstance};
+use lumit_core::model::{Composition, Document, EffectInstance, Layer};
 use uuid::Uuid;
+
+pub(super) fn frame_time(doc: &Document, comp: &Composition, host: Option<&Layer>, lt: f64) -> f64 {
+    let Some(host) = host else {
+        return lt;
+    };
+    let whole = doc.comp(comp.id).unwrap_or(comp);
+    let whole = whole.layers.iter().find(|l| l.id == host.id);
+    let worn = whole.and_then(|l| super::groups::worn_at(doc, l, lt));
+    lumit_core::fx::temporal::effect_time_on(worn.as_ref().or(whole).unwrap_or(host), lt)
+}
 
 pub(crate) fn applied_boxes(
     doc: &Document,
@@ -27,7 +37,7 @@ pub(crate) fn comp_boxes(
         return;
     };
     seen.push(comp.id);
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     for node in &graph.nodes {
         out.push((node.id(), dt));
         let read = match node {

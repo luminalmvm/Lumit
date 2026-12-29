@@ -7,18 +7,24 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-Effect controls lists every effect on the selected layer in the order they are composited.
+Effect controls shows the effect stack for the selected clip or layer in processing order.
 
 <Shot file="effect-controls.png" caption="Effect controls, with two effects on one layer." eager/>
 
 Open it from **Window ▸ Panels ▸ Effect controls**, or press `F3`.
+
+Click anywhere on an animatable property row, including the space beside its name, to select it in both Effect Controls
+and the timeline. Ctrl-click (Command-click on Mac) toggles individual properties.
+Right-click the name to save selected properties with their animation. **Save
+expression…** saves the code alone in [Presets](/use/presets/).
 
 ## What it shows
 
 | Selected | The panel shows |
 | --- | --- |
 | A layer | That layer's stack. Deselecting keeps it up until another layer is selected or the layer is deleted. |
-| One clip in the [Cut timeline](/use/cutting/#effects-and-blend-mode-on-a-clip) | That clip's own effects, marked **Clip**. **Blend mode** under the header sets the clip's own, and **From layer** hands it back to its layer's. |
+| One clip in the [NLE timeline](/use/cutting/#effects-and-blend-mode-on-a-clip) | That clip's own effects, marked **Clip**. **Blend mode** under the header sets the clip's own, and **From layer** hands it back to its layer's. |
+| Several independently selected clips | For a mixed selection the header counts picture and audio separately. Shared Transform and effect controls are followed by the clips and their start times. Change a common value to edit those clips together, or click a clip name to select just that clip. **Add effect** applies to the selection in one undo step. |
 | An overlap between two clips | The [transition](/use/cutting/#fades-and-dissolves)'s rows, marked **Transition**. |
 | A layer group's header | The header's own stack. |
 | A box in a [node graph composition](/use/node-graphs/) | That box's rows, as the [Node panel](/use/nodes/#the-node-panel) does. |
@@ -39,9 +45,11 @@ first, under the template's name.
 ## The header
 
 The header carries the layer's name, the search mark, the keyframe strip's diamond and
-**Add effect**, which lists every effect by category. A layer with no effects shows an
-**Add effect** button in the stack's place. Dragging an effect or a preset from
-[Effects & presets](/panels/effects-presets/) onto the panel adds it.
+**Add effect**, which lists every effect by category. Type in the box at its top to list the
+effects whose name or category matches, then press `Enter` to add the lit one, or `↑` and
+`↓` to light another. A layer with no effects shows an **Add effect** button in the stack's
+place. Dragging an effect or a preset from
+[Effects](/panels/effects-presets/) onto the panel adds it.
 
 `Ctrl+F`, or the search mark, opens a filter that keeps the rows whose names match,
 Transform's included. An effect whose own name matches keeps all of its rows. `Escape`
@@ -55,11 +63,12 @@ Right-click the header or empty panel:
 
 | Item | What it does |
 | --- | --- |
-| **Add effect ▸** | The same categories as the button. |
+| **Add effect ▸** | The same search box and categories as the button. |
 | **Paste** | Adds the copied effects to the end of the stack. |
 | **Select all effects** | Picks the whole stack. |
 | **Expand all**, **Collapse all** | Twirls every effect open or shut. |
 | **Filter rows** | Opens the filter. |
+| **Show all rows** | On a layer with an effect that [leaves rows out](#parameter-rows). Shows them greyed. It holds for every layer until Lumit closes. |
 | **Keyframe strip** | Shows or hides the [keyframe strip](#the-keyframe-strip). |
 | **Save preset…**, **Load preset…** | Saves the whole stack as a [preset](/use/presets/), or applies a `.lumfx` or an [`.ffx`](/panels/effects-presets/#after-effects-presets) from disk. For a file that is not a preset, a notice reads **That isn't a Lumit preset file.** |
 | **Remove all effects** | Clears the stack. |
@@ -72,17 +81,20 @@ A clip's and a group header's stack have **Add effect ▸**, the two folds and
 | Item | What it does |
 | --- | --- |
 | **Tick** | Switches the effect off and on. Off, the picture passes through it and its values are kept. Dragging from one tick across others sets each to match the first. |
-| **Twirl** | Folds the effect's rows away. Twirling one of several picked effects twirls them all. |
+| **Twirl** | Folds the effect's rows away. Twirling one of several picked effects twirls them all. Dragging from one twirl across others sets each to match the first. |
 | **Interface** | On an [extension](/use/extensions/)'s effect with a page of its own. Opens the page. |
+| **Design** | On [Particulate](/effects/generate/particulate/). Opens the [particle designer](/use/particle-designer/) on the system picked in its **Systems** list. |
 | **Render time** | What the effect cost in the last measured frame, while the Timeline's render-time hourglass is on. See [the Timeline](/panels/timeline/). |
 | **Reset** | Under the pointer, once a parameter is off its default. Puts every parameter back to its default and removes its keyframes. |
-| **×** | Under the pointer. Removes the effect. |
+| **×** | Under the pointer. Removes the effect, and any others selected with it. |
 | **Drag** | Moves the effect up or down the stack. Dropped on the upper half of another effect it lands before that effect, on the lower half after, and a line shows where. |
 
 Click a heading to pick the effect. `Ctrl`-click toggles one, `Shift`-click picks the run
 between, and `Ctrl+A` picks the whole stack. A click on empty panel clears the pick.
-`Enter` renames the one picked effect, `Delete` removes the picked effects, `Ctrl+C` and
-`Ctrl+V` copy and paste them, and `Ctrl+D` duplicates them. See
+Drag a box from empty panel, or from a parameter's name, to pick every effect it touches. With
+`Shift` or `Ctrl` held it adds them.
+`Enter` renames the one picked effect and `Delete` removes the picked effects and styles.
+`Ctrl+C` and `Ctrl+V` copy and paste the picked effects, and `Ctrl+D` duplicates them. See
 [Effects](/use/effects/#copy-and-paste).
 
 Right-click a heading:
@@ -126,15 +138,15 @@ box, and `Shift+Tab` the one before. From the panel's last box it goes round to 
 
 | Control | What it does |
 | --- | --- |
-| **Number** | A value box. Drag sideways to change it, or click to type a number or a sum. While dragging, `Shift` moves ten times as fast, `Ctrl` a tenth and `Alt` a hundredth. Text it cannot work out flashes the edge of the box and changes nothing. At rest the box rounds what it shows to three digits and keeps every whole digit: 1025.53 reads 1026 and 73.456 reads 73.5. A value under 1 keeps all its decimals. Dragging, typing and **Copy value** use the full number. `I` or `O` while typing keeps the value, leaves the box and goes to the layer's in or out point. |
+| **Number** | A value box. Drag sideways to change it, or click to type a number or a sum. The mouse is hidden and stays where it was pressed, so a drag never runs into the edge of the screen. While dragging, `Shift` moves ten times as fast, `Ctrl` a tenth and `Alt` a hundredth. Text it cannot work out flashes the edge of the box and changes nothing. At rest the box rounds what it shows to three digits and keeps every whole digit: 1025.53 reads 1026 and 73.456 reads 73.5. A value under 1 keeps all its decimals. Dragging, typing and **Copy value** use the full number. `I` or `O` while typing keeps the value, leaves the box and goes to the layer's in or out point. |
 | **Slider** | A number with a track beside it. **Range sliders** in [Settings ▸ Appearance](/use/settings/#appearance) shows or hides the track. |
 | **Angle** | Two value boxes, whole turns and degrees, and a dial. Degrees typed past 360 carry into the turns. The dial winds past a full turn, and `Shift` snaps it to the parameter's step. |
 | **Colour** | A swatch that opens the [colour picker](#the-colour-picker), and a [dropper](#the-dropper) that samples from the Viewer. Two paired colours, such as Start colour and End colour, sit one under the other with a swap button between them. It swaps the two, keyframes and expressions included, and is not drawn while either row is driven by a wire. |
-| **Gradient** | A ramp from one colour row to another, through the stops it holds. A click opens the editor a shape's [Gradient stops](/use/shapes/#gradient-stops) has, with the two colour rows as its ends. It holds 16 stops at most. |
+| **Gradient** | A ramp from one colour row to another, through the stops it holds. A click opens the editor a shape's [Gradient stops](/use/shapes/#gradient-stops) has, with the two colour rows as its ends. The ends move along it, change colour there and stay opaque. It holds 16 stops at most. |
 | **Checkbox** | On or off. |
 | **Dropdown** | One of a list. A list of 40 or more is searchable. |
-| **Seed** | A whole number from 0 to 4,294,967,295. Its keyframes hold until the next one. It takes no expression, link or wire. |
-| **Point** | X and Y on one row, and a dropper that picks the point on the Viewer. |
+| **Seed** | A whole number from 0 to 4,294,967,295. Its keyframes hold until the next one. It takes no expression or link. A number wired into it is rounded, and one below 0 counts as 0. |
+| **Point** | X and Y on one row, and a dropper that picks the point on the Viewer. A distance, such as a spacing, has no dropper. |
 | **Link** | The chain between the x and y boxes of some pairs. Linked, editing one scales the other by the same factor. Click it again to **Unlink**. |
 | **Curve** | A plot. Click it to add a point, or press and drag to add one and place it. Drag a point to move it, and drag one out of the plot to remove it. The two end points slide along their edges and are never removed. A curve holds 32 points at most. Neighbouring curves share one plot with a button per channel. Right-click the plot for **Add point** or **Delete point**, **Reset curve**, **Copy curve**, **Paste curve**, and the plot's size: **Small**, **Medium** or **Large**. |
 | **Layer** | A picker of the composition's layers. A row that reads a picture leaves out the layers with none. The effect's own layer is marked *(this layer)*. |
@@ -161,6 +173,11 @@ another parameter has taken over is greyed, and its tooltip names the control it
 Under the pointer, a number row shows a link mark at its far end. Dragged onto another
 row, it makes this row follow that one. See
 [Expressions](/use/expressions/#follow-another-property).
+
+[Particulate](/effects/generate/particulate/) and
+[Force](/effects/generate/force/) leave such a row out of the panel, and a group with no
+row left is not drawn. **Show all rows** on the panel's menu, or a filter, shows them
+greyed.
 
 Some effects draw a display of their own above their rows.
 [Levels](/effects/colour/levels/) draws the frame's histogram, with its input black, gamma
@@ -207,6 +224,23 @@ has the same menu.
 | **Reveal in graph** | Shows the row's curve in the [Graph editor](/use/graph-editor/). |
 | **Add to controls**, **Remove from controls** | Makes the row a control of the composition's [graphics template](/use/graphics-templates/), or takes it out. On a number, an angle, a colour, a checkbox, a dropdown, a text row or a point, of an effect or a style on the layer's own stack. A row that is a control wears a mark after its name. |
 
+### A box with a list
+
+Some value boxes have an arrow at the end, such as a frame rate or the Viewer's
+magnification. Type a number, drag it, or press the arrow and choose one from the list. A
+frame rate also reads a comma (`23,976`), a unit (`50 fps`) and a fraction (`24000/1001`),
+and a drag moves it in whole numbers.
+
+| Key | Does |
+| --- | --- |
+| `↑`, `↓` | Open the list on the number set, or the nearest one. In the list they move through it, and `Home` and `End` go to its ends. |
+| `Enter` | Takes the row lit in the list. With the list shut it takes the number, and in a window presses the window's button. |
+| `Esc` | Shuts the list, then undoes the typing. |
+
+A number outside the range goes to the nearest end of it, and the box's edge lights. Text
+it cannot read puts the number back. Left empty, a box with a word such as **Composition**
+or **From file** goes back to the word.
+
 ## The dropper
 
 A click on a dropper arms it, and the Viewer shows a magnifier of the pixels under the
@@ -239,8 +273,8 @@ changes: a drag previews, and each change that settles is one undo step.
 | **The two swatches** | The colour the picker opened with, and the colour now. A click on the first goes back to it. |
 | **The eyedropper** | Takes a colour from anywhere in the window. A tag beside the pointer shows the colour under it, a click takes it, and a right-click or `Escape` puts the eyedropper away. |
 | **Hex** | Six hex digits, with or without `#`. A valid entry applies as it is typed. |
-| **Recent colours** | The last eight colours applied anywhere, newest first. A click applies one. |
-| **The project's colours** | The colours kept in this project. A click applies one. **+**, **Keep colour**, adds the colour being edited, and right-click ▸ **Forget this colour** removes one. Drawn only with a project open. |
+| **Recent colours** | The last eight colours applied anywhere, newest first, except any the project keeps. A click applies one. |
+| **The project's colours** | The colours kept in this project, after the recent ones. A click applies one. **+**, **Keep colour**, adds the colour being edited, and right-click ▸ **Forget this colour** removes one. Drawn only with a project open. |
 | **Cancel** | Puts back the colour the picker opened with and closes. |
 | **Apply** | Closes. `Escape` and a click away from the picker close it too, and keep the colour. |
 
@@ -269,9 +303,9 @@ playhead past the layer's span, it stands dimmed at the edge with an arrow.
 
 <Shot file="effect-controls-keyframe-strip.webp" caption="The keyframe strip, with three of Glow's parameters keyed." />
 
-The diamond in the header shows or hides the strip, and the divider sets its width. In a
-panel under 560 pixels wide the ruler runs across the top and each animated parameter has
-its lane beneath it. **Edit ▸ Settings ▸ Timeline ▸ Panels ▸ Keyframes in Effect controls**
+The diamond in the header shows or hides the strip, and the divider sets its width. In the
+Audio workspace and in panels under 560 pixels wide, the ruler runs across the top and each
+animated parameter has its lane beneath it. **Edit ▸ Settings ▸ Timeline ▸ Panels ▸ Keyframes in Effect controls**
 is the same switch as the diamond, on by default.
 
 ## Styles
@@ -292,7 +326,7 @@ through unchanged.
 | Badge | Means |
 | --- | --- |
 | **This plugin did not render this frame** | An [OpenFX plugin](/use/plugins/) crashed, hung or refused. |
-| **This plugin is switched off** | The plugin was switched off in Effects & presets. |
+| **This plugin is switched off** | The plugin was switched off in Effects. |
 | **This plugin is not installed on this machine** | The project uses a plugin this machine has not got. |
 | **This build does not know this effect** | The effect was saved by another version of Lumit. |
 | **This effect needs an addon that is not installed** | The effect asks for a [model pack](/use/addons/), named beneath. |
@@ -310,6 +344,6 @@ reason is given beneath.
 ## Related
 
 - [Effects](/use/effects/)
-- [Effects & presets](/panels/effects-presets/)
+- [Effects](/panels/effects-presets/)
 - [The node graph](/use/nodes/)
 - [Keyframes](/use/keyframes/)

@@ -264,6 +264,7 @@ class RemoteExports extends ChangeNotifier {
       'state': state,
       'frame': job.frame,
       'total': job.total,
+      if (stage == 'paused' && state == 'running') 'paused': true,
       'error': job.stage == BridgeRemoteStage.cancelled
           ? 'cancelled'
           : state == 'failed'
@@ -400,7 +401,8 @@ class RemoteExports extends ChangeNotifier {
           try {
             error = job.stage == BridgeRemoteStage.done
                 ? phones.preview(job.comp, job.compName, job.rangeStartFrame,
-                    job.rangeEndFrame)
+                    job.rangeEndFrame,
+                    of: job.item)
                 : 'failed';
           } catch (_) {
             error = 'failed';
@@ -474,6 +476,7 @@ class RemoteExports extends ChangeNotifier {
           captions: stored.captions,
           also: const []);
     }
+    if (app.relinking && !await app.settleRelinks()) return 'no_project';
     final area = j['range'] == 'whole' ? null : workAreaFrames(comp);
     try {
       comp.remoteSend(
@@ -481,7 +484,6 @@ class RemoteExports extends ChangeNotifier {
           spec: presetExportSpec(
               preset: preset,
               stored: stored,
-              settings: settings,
               start: area?.start ?? 0,
               end: area?.end ?? comp.durationFrames()),
           path: path,

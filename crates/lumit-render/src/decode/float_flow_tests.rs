@@ -35,6 +35,7 @@ fn a_float_plates_motion_is_measured_on_its_floats() {
     pool.preload(item, &read, 1, None, plate(w, h, shift));
     let job = CompJob {
         layer,
+        needs_host: true,
         at: 0.0,
         item,
         source: read.clone(),
@@ -60,6 +61,9 @@ fn a_float_plates_motion_is_measured_on_its_floats() {
         .iter()
         .find(|(o, _)| *o == 1)
         .expect("the field asked for");
+    let FlowFieldData::Measured(field) = field else {
+        panic!("with no card the field is measured here");
+    };
     assert_eq!(
         (field.w as u32, field.h as u32),
         (w, h),

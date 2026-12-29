@@ -25,10 +25,14 @@ import 'package:lumit_flutter/src/rust/api/effect.dart'
 import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 
 import '../icons/icons.dart';
+import '../icons/lumit_icons.dart';
+import '../l10n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
 import '../widgets/dashed_outline.dart';
+import '../widgets/row_marquee.dart';
+import '../widgets/twirl_sweep.dart';
 import 'fx_key_strip.dart';
 import 'keyframe_controls_frb.dart' show KeyframeControlsFrb, editPickedKeys;
 
@@ -93,6 +97,25 @@ class FxRowHover extends InheritedWidget {
 
   @override
   bool updateShouldNotify(FxRowHover old) => old.over != over;
+}
+
+class FxLabelAction extends InheritedWidget {
+  final Widget? action;
+  final Widget? leading;
+  const FxLabelAction({super.key, this.action, this.leading, required super.child});
+
+  static Widget beside(BuildContext context, Widget name) {
+    final slot = context.dependOnInheritedWidgetOfExactType<FxLabelAction>();
+    if (slot?.action == null) return name;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (slot?.leading case final leading?) leading,
+      Flexible(child: FxLabelAction(child: name)),
+      slot!.action!,
+    ]);
+  }
+
+  @override
+  bool updateShouldNotify(FxLabelAction old) => action != old.action || leading != old.leading;
 }
 
 class FxRowHoverRegion extends StatefulWidget {
@@ -162,11 +185,7 @@ const double fxKeyframeGutter = 18;
 /// How tall one property row's content is — **every** row in the Effect
 /// controls panel, whatever control it carries.
 ///
-/// The panel used to let each row be as tall as its own tallest control, so a
-/// tick-box row (14 px checkbox) came out four to eight pixels shorter than a
-/// number row (22 px stopwatch strip) or a choice row (a dropdown's button
-/// face), and a stack of parameters visibly stepped in and out. One fixed
-/// height for the content box settles it.
+/// One fixed height, so a stack of parameters never steps in and out.
 ///
 /// It is the *content* box, which is why it is a function of the density
 /// rather than one of its values: what §12A.6's table states is the height a
@@ -175,10 +194,7 @@ const double fxKeyframeGutter = 18;
 /// is whatever is left — 22 of 27 under Regular, 21 of 26 under Compact.
 ///
 /// Controls taller than this than sit inside it rather than pushing it out —
-/// their padding is squeezed by the constraint, never their text. The one
-/// control that had to give ground is the stopwatch button, whose 16 px icon
-/// plus 2 px of padding would have spilled: it carries none now (see
-/// `keyframe_controls_frb.dart`).
+/// their padding is squeezed by the constraint, never their text.
 ///
 /// Not shared with the Timeline: its lanes have their own heights, and its
 /// fold-out rows take the other branch of these row widgets entirely.
@@ -372,10 +388,7 @@ class _FxDropZoneState<T extends Object> extends State<FxDropZone<T>> {
 ///
 /// Published as one value, the way the Timeline publishes its row selection,
 /// because the layer is half the answer — an instance id on its own says
-/// nothing about whose stack it sits in. The gate used to be each panel's own:
-/// the Effect controls panel showed one layer and asked only about ids, and the
-/// Timeline pasted the layer into every path itself. It is asked here instead,
-/// once, for both of them.
+/// nothing about whose stack it sits in.
 @immutable
 class FxSelection {
   const FxSelection({this.layer, this.effects = const []});
@@ -400,18 +413,80 @@ class FxSelection {
 /// are not one of several (Source, Transform) and on the ones that take no
 /// part in the selection (a layer style, a group's header effect).
 @immutable
-class FxPick {
+abstract interface class SectionPick {
+  Listenable get selection;
+  bool get picked;
+}
+
+class PropertyPick implements SectionPick {
+  const PropertyPick(this.selection, this.path) : exact = null;
+  const PropertyPick.rows(this.selection, List<String> paths) : exact = paths, path = '';
+  final List<String>? exact;
+
+  @override
+  final ValueListenable<List<String>> selection;
+  final String path;
+
+  @override
+  bool get picked => exact?.any(selection.value.contains) ??
+      selection.value.any((p) => p == path || p.startsWith('$path/'));
+
+  Widget controls(BuildContext context, ValueChanged<List<String>> onPick,
+      Widget child) {
+    final t = ThemeScope.of(context).theme;
+    return _FxPickedFill(
+      pick: this,
+      box: (lit) => propertyRowSurface(t,
+          selected: lit,
+          onPress: () => onPick(exact ?? [path]),
+          child: child),
+    );
+  }
+}
+
+Widget propertyRowSurface(LumitTheme t,
+    {required bool selected,
+    required Widget child,
+    VoidCallback? onPress,
+    bool contains = false,
+    Color? background,
+    double leftInset = 0}) {
+  final surface = Container(
+    margin: EdgeInsets.only(left: leftInset),
+    decoration: BoxDecoration(
+      color: selected ? t.m.fill : contains ? t.m.wash : background,
+      borderRadius: t.tokens.roomed ? BorderRadius.circular(t.m.rSm) : null,
+    ),
+    child: child,
+  );
+  if (onPress == null) return surface;
+  return Listener(
+    behavior: HitTestBehavior.opaque,
+    onPointerDown: (event) {
+      if (event.buttons == 1) onPress();
+    },
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: surface,
+    ),
+  );
+}
+
+class FxPick implements SectionPick {
   const FxPick({
     required this.selection,
     required this.layer,
     required this.effect,
   });
 
+  @override
   final ValueListenable<FxSelection> selection;
 
   final String layer;
   final UuidValue effect;
 
+  @override
   bool get picked => selection.value.holds(layer, effect);
 }
 
@@ -450,7 +525,7 @@ class FxSection extends StatelessWidget {
   ///
   /// The selection is followed here rather than read off a flag, so a pick
   /// recolours the heading and rebuilds nothing above it.
-  final FxPick? pick;
+  final SectionPick? pick;
 
   /// The colours of the other people in a shared project who have this
   /// section picked, or a row inside it in hand. The heading carries a bar
@@ -510,6 +585,8 @@ class FxSection extends StatelessWidget {
   /// one that does not say.
   final List<BridgeKeyframe> summaryKeys;
 
+  final bool inList;
+
   const FxSection({
     super.key,
     required this.title,
@@ -533,6 +610,7 @@ class FxSection extends StatelessWidget {
     this.onRenameCancelled,
     this.enabled = true,
     this.summaryKeys = const [],
+    this.inList = false,
   });
 
   @override
@@ -630,7 +708,11 @@ class FxSection extends StatelessWidget {
           ),
           const SizedBox(width: 4),
         ],
-        GestureDetector(
+        if (!inList)
+        TwirlSweep(
+          open: open,
+          onToggle: onToggle,
+          child: GestureDetector(
           key: twirlKey,
           behavior: HitTestBehavior.opaque,
           onTap: onToggle,
@@ -650,7 +732,7 @@ class FxSection extends StatelessWidget {
               ),
             ),
           ),
-        ),
+        )),
         const SizedBox(width: 2),
         Expanded(
           // **The section's name is a kicker** (§7.1): every container label
@@ -778,17 +860,10 @@ class _FxRestOnly extends StatelessWidget {
 }
 
 /// The heading's fill, and the only thing a pick redraws.
-///
-/// It follows the selection itself and asks the shared gate its one question,
-/// so the answer for one heading cannot drag the others along: the selection is
-/// a single list for the whole stack, and a section that read it in its own
-/// build redrew every card in the panel whenever any card was picked. The
-/// heading's contents are built above this and handed through unchanged, so
-/// what a pick rebuilds is the box around them.
 class _FxPickedFill extends StatefulWidget {
   const _FxPickedFill({required this.pick, required this.box});
 
-  final FxPick pick;
+  final SectionPick pick;
 
   final Widget Function(bool lit) box;
 
@@ -892,7 +967,9 @@ class _FxRenameFieldState extends State<FxRenameField> {
         width: widget.width ?? fxNameColumnWidth - 40,
         autofocus: true,
         submitOnLostFocus: true,
-        onSubmitted: widget.onDone,
+        onSubmitted: (text) => text == widget.initial
+            ? widget.onCancel()
+            : widget.onDone(text),
         onCancelled: widget.onCancel,
       );
 }
@@ -1005,7 +1082,8 @@ Widget fxTwoColumnRow({
                           child: keyframeControls),
                 ),
                 const SizedBox(width: 4),
-                _labelBox(constraints.maxWidth, name, compactControl),
+                RowGround(child: _labelBox(constraints.maxWidth,
+                    FxLabelAction.beside(context, name), compactControl)),
                 // A long name ends short of its value rather than against it.
                 Expanded(
                   child: Padding(
@@ -1099,14 +1177,17 @@ Widget fxGroupHeaderRow(
                   alignment: AlignmentDirectional.centerStart,
                   child: Padding(
                     padding: const EdgeInsetsDirectional.only(start: 1),
-                    child: TwirlTurn(
+                    child: TwirlSweep(
+                      open: open,
+                      onToggle: onToggle,
+                      child: TwirlTurn(
                       open: open,
                       child: lumitIcon(
                         open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
                         size: iconSize,
                         color: ink,
                       ),
-                    ),
+                    )),
                   ),
                 ),
               ),
@@ -1141,7 +1222,7 @@ Widget fxTextAction(
   required String label,
   required String tip,
   required String keyName,
-  required VoidCallback onPressed,
+  required VoidCallback? onPressed,
 }) {
   final t = ThemeScope.of(context).theme;
   return LumitTooltip(
@@ -1169,3 +1250,36 @@ Widget fxDragChip(LumitTheme t, String title) => Container(
       ),
       child: Text(title, style: t.small),
     );
+
+class AxisLinkButton extends StatelessWidget {
+  final bool linked;
+  final VoidCallback onToggle;
+
+  const AxisLinkButton({super.key, required this.linked, required this.onToggle});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return LumitTooltip(
+      message: linked ? l10n.tipUnlinkPair : l10n.tipLinkPair,
+      child: HoverMark(
+        swells: true,
+        builder: (context, lit) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onToggle,
+          child: SizedBox.square(
+            dimension: 18,
+            child: Center(
+              child: ToggleGlyph(LumitIcons.link,
+                  on: linked,
+                  size: iconSize,
+                  colour: linked
+                      ? t.textPrimary
+                      : Color.lerp(t.textMuted, t.textPrimary, lit)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

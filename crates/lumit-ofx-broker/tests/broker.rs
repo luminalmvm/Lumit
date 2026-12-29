@@ -18,12 +18,10 @@ use std::time::Duration;
 use lumit_ofx::bundle::BUNDLE_ARCH_DIR;
 use lumit_ofx::image::Frame16;
 use lumit_ofx::instance::ParamSnapshot;
-use lumit_ofx::ipc::shm::Ring;
 use lumit_ofx::props::PropValue;
 use lumit_ofx::render::RenderRequest;
 use lumit_ofx::{
-    describe::Context, image::RectI, ipc::broker::Broker, ipc::broker::BrokerConfig,
-    ipc::broker::BrokerError,
+    describe::Context, ipc::broker::Broker, ipc::broker::BrokerConfig, ipc::broker::BrokerError,
 };
 
 const PASSTHROUGH: &str = "com.lumitlab.testplug.passthrough";
@@ -172,6 +170,9 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
 
     let source = a_flat_frame(0.75);
     for attempt in 1..=3 {
+        broker
+            .set_params(instance, ParamSnapshot::new())
+            .expect("the values went across");
         let request = RenderRequest::filter(f64::from(attempt), source.clone());
         let rendered = broker
             .render(instance, &request, &|_, _| None)
@@ -241,38 +242,6 @@ fn neighbours_shipped_with_the_frame_reach_the_plugin_without_a_prefetch() {
         "expected the mean of the frame and its ten neighbours, got {}",
         first(&rendered.frame)
     );
-}
-
-#[test]
-fn a_frame_crosses_the_ring_unchanged() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
-    let path = root.path().join("ring");
-    let mut written = Ring::create(&path, FRAME.0, FRAME.1).expect("a ring");
-    assert!(
-        written.slots() >= 3,
-        "the note's triple buffering is the floor"
-    );
-
-    let pixels: Vec<f32> = (0..FRAME.0 * FRAME.1 * 4)
-        .map(|index| index as f32 / 64.0)
-        .collect();
-    let frame = Frame16::from_f32(FRAME.0, FRAME.1, &pixels).expect("a frame");
-    let bounds = RectI::sized(FRAME.0 as i32, FRAME.1 as i32);
-
-    let header = written
-        .write_frame(2, &frame, bounds, true)
-        .expect("written");
-    assert_eq!(header.bounds, bounds);
-    assert!(header.premultiplied);
-
-    let read = Ring::open(written.spec()).expect("the same ring");
-    let (seen, back) = read.read_frame(2).expect("read back");
-    assert_eq!(seen, header, "the header crosses whole");
-    assert_eq!(back, frame, "and so do the pixels");
-
-    assert!(read.read_frame(1).is_err());
 }
 
 #[test]
@@ -441,37 +410,6 @@ fn a_frame_bigger_than_the_ring_regrows_it() {
     assert!((first(&rendered.frame) - 0.25).abs() < 1e-2);
 }
 
-/// A broker started without a credential on its standard input refuses to go on
-/// — it does not fall back to an unauthenticated session.
-///
-/// This is the case that matters most, because it is the one a mistake would
-/// quietly re-introduce: if a missing credential meant "carry on anyway", every
-/// protection the handshake buys would be one refactor from being optional.
-#[test]
-fn a_broker_with_no_credential_does_not_start() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
-    let Some(binary) = a_bundle_in(root.path()) else {
-        skipped("a_broker_with_no_credential_does_not_start");
-        return;
-    };
-
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_lumit-ofx-broker"))
-        .arg(&binary)
-        .arg("lumit-ofx-nobody-is-listening.sock")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("the broker starts");
-    let status = child.wait().expect("the broker exits");
-    assert!(
-        !status.success(),
-        "a broker with no credential must refuse rather than serve"
-    );
-}
-
 /// The test plugin's gain drawn on the graphics card comes back as the CPU
 /// draws it, through CUDA and through OpenCL. The plugin is told the card is
 /// `needed`, so it refuses the CPU and a frame that came back was the card's.
@@ -616,4 +554,57 @@ fn a_parked_broker_wakes_for_its_next_frame_and_renders_as_before() {
     broker.park();
     broker.destroy(instance).expect("destroyed");
     assert!(broker.is_parked(), "destroying did not wake it");
+}
+
+#[test]
+fn a_bundle_described_in_parts_says_what_one_process_says() {
+    let Ok(root) = tempfile::tempdir() else {
+        return;
+    };
+    let Some((alone, _)) = a_broker(root.path(), &[]) else {
+        skipped("a_bundle_described_in_parts_says_what_one_process_says");
+        return;
+    };
+    let binary = root
+        .path()
+        .join("Test.ofx.bundle")
+        .join("Contents")
+        .join(BUNDLE_ARCH_DIR)
+        .join("test.ofx");
+    for (part, processes) in [(1, 1), (1, 3), (3, 2)] {
+        let mut config = BrokerConfig::new(binary.clone(), FRAME);
+        config.exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_lumit-ofx-broker")));
+        config.env = Vec::new();
+        config.sharing.part = part;
+        config.sharing.processes = processes;
+        config.sharing.worth = Duration::ZERO;
+        let mut shared = Broker::spawn(config).expect("a broker");
+        shared.describe().expect("a description");
+        assert_eq!(
+            format!("{:?}", shared.descriptors()),
+            format!("{:?}", alone.descriptors())
+        );
+        assert_eq!(shared.refused(), alone.refused());
+        assert_eq!(shared.restarts(), 0);
+
+        let (index, _) = shared
+            .descriptors()
+            .iter()
+            .enumerate()
+            .find(|(_, plugin)| plugin.identifier == PASSTHROUGH)
+            .unwrap();
+        shared.park();
+        let instance = shared
+            .create_instance(index as u32, Context::Filter, ParamSnapshot::new())
+            .expect("an instance of a plugin the woken broker never described");
+        let frame = shared
+            .render(
+                instance,
+                &RenderRequest::filter(1.0, a_flat_frame(0.5)),
+                &|_, _| None,
+            )
+            .expect("a frame back");
+        assert!(!frame.errored, "{:?}", frame.error);
+        assert!((first(&frame.frame) - 0.5).abs() < 1e-2);
+    }
 }

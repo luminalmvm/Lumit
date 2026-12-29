@@ -50,7 +50,17 @@ pub fn built_ins() -> Vec<NamedPreset> {
             ..ExportSpec::default()
         },
     };
-    let mut out = vec![master];
+    let codec = lumit_media::encode::VideoCodec::ProRes422Hq;
+    let intermediate = NamedPreset {
+        name: codec.label().to_owned(),
+        spec: ExportSpec {
+            format: ExportFormat::Video(codec),
+            depth: lumit_media::encode::BitDepth::Sixteen,
+            audio_depth: crate::export::format::AudioDepth::TwentyFour,
+            ..ExportSpec::default()
+        },
+    };
+    let mut out = vec![master, intermediate];
     for preset in ExportPreset::ALL {
         // Custom is the *absence* of a preset stamp, not a preset.
         let Some(params) = preset.params() else {
@@ -83,6 +93,7 @@ pub fn is_built_in(name: &str) -> bool {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PresetLibrary {
     user: Vec<NamedPreset>,
+    unread: Vec<serde_json::Value>,
 }
 
 impl PresetLibrary {
@@ -90,11 +101,21 @@ impl PresetLibrary {
     /// library; so is a damaged one, because a preset file is a convenience
     /// and refusing to open the export dialog over it would be absurd.
     pub fn load(path: &Path) -> Self {
-        let user = std::fs::read_to_string(path)
+        let mut library = Self::default();
+        let kept = std::fs::read(path)
             .ok()
-            .and_then(|text| serde_json::from_str::<Vec<NamedPreset>>(&text).ok())
-            .unwrap_or_default();
-        Self { user }
+            .and_then(|text| serde_json::from_slice::<Vec<serde_json::Value>>(&text).ok())
+            .unwrap_or_else(|| {
+                let _ = std::fs::copy(path, path.with_extension("json.bad"));
+                Vec::new()
+            });
+        for value in kept {
+            match serde_json::from_value(value.clone()) {
+                Ok(preset) => library.user.push(preset),
+                Err(_) => library.unread.push(value),
+            }
+        }
+        library
     }
 
     pub fn load_default() -> Self {
@@ -107,11 +128,15 @@ impl PresetLibrary {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("export presets: {e}"))?;
         }
-        let text =
-            serde_json::to_string_pretty(&self.user).map_err(|e| format!("export presets: {e}"))?;
-        let part = path.with_extension("part");
-        std::fs::write(&part, text)
-            .and_then(|()| std::fs::rename(&part, path))
+        let text = self
+            .user
+            .iter()
+            .map(serde_json::to_value)
+            .chain(self.unread.iter().cloned().map(Ok))
+            .collect::<Result<Vec<_>, _>>()
+            .and_then(|all| serde_json::to_string_pretty(&all))
+            .map_err(|e| format!("export presets: {e}"))?;
+        lumit_ingress::files::write_whole(path, text.as_bytes())
             .map_err(|e| format!("export presets: {e}"))
     }
 
@@ -136,7 +161,12 @@ impl PresetLibrary {
         self.user
             .iter()
             .find(|p| p.name == name)
-            .map(|p| p.spec.clone())
+            .map(|p| ExportSpec {
+                range: None,
+                metadata: Default::default(),
+                when_done: Default::default(),
+                ..p.spec.clone()
+            })
             .or_else(|| {
                 built_ins()
                     .into_iter()
@@ -213,22 +243,40 @@ mod tests {
         };
         spec.metadata
             .set(lumit_media::encode::Metadata::TITLE, "Scene 1");
+        spec.range = Some((12, 48));
         spec
     }
 
+    fn held() -> ExportSpec {
+        ExportSpec {
+            range: None,
+            metadata: Default::default(),
+            when_done: WhenDone::default(),
+            ..a_spec()
+        }
+    }
+
     #[test]
-    fn a_user_preset_round_trips_through_the_file() {
+    fn a_preset_from_a_newer_version_is_kept_and_hides_no_other() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nested").join("export-presets.json");
-
         let mut lib = PresetLibrary::default();
-        lib.put("My delivery", a_spec()).unwrap();
+        lib.put("Mine", a_spec()).unwrap();
         lib.save(&path).unwrap();
+        let read = || -> Vec<serde_json::Value> {
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+        };
+        let mut kept = read();
+        let newer = serde_json::json!({"name": "Newer", "spec": {"format": {"Video": "Later"}}});
+        kept.insert(0, newer.clone());
+        std::fs::write(&path, serde_json::to_string(&kept).unwrap()).unwrap();
 
-        let back = PresetLibrary::load(&path);
-        assert_eq!(back.user_count(), 1);
-        let spec = back.get("My delivery").expect("saved preset is there");
-        assert_eq!(spec, a_spec());
+        let mut lib = PresetLibrary::load(&path);
+        assert_eq!(lib.get("Mine"), Some(held()));
+        lib.put("Another", a_spec()).unwrap();
+        lib.save(&path).unwrap();
+        assert!(read().contains(&newer));
+        assert_eq!(PresetLibrary::load(&path).user_count(), 2);
     }
 
     #[test]

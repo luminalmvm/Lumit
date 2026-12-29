@@ -7,11 +7,13 @@
 
 import 'dart:io';
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show markersOf;
 import 'package:lumit_flutter/panels/viewer_puppet.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -20,6 +22,7 @@ import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show Caret, MenuRow;
 import 'package:lumit_flutter/widgets/escape_ladder.dart';
 import 'package:uuid/uuid.dart';
 
@@ -47,14 +50,15 @@ void main() {
       return p;
     }
 
-    testWidgets('space toggles the transport', (tester) async {
+    testWidgets('fronting another comp stops playback', (tester) async {
       final p = await mount(tester);
-      var asked = 0;
-      p.uiState.playing.addListener(() => asked++);
-
+      final next = p.state.project!.newComposition(name: 'Next');
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
-      expect(asked, 1, reason: 'space reached the transport');
+      expect(p.uiState.playing.value, isTrue);
+      p.uiState.setSelectedComp(next);
+      expect(p.uiState.playing.value, isFalse);
+      await tester.pumpAndSettle();
     });
 
     testWidgets('space plays with the Timeline maximised and with two Viewers',
@@ -116,18 +120,19 @@ void main() {
       await tester.pumpAndSettle();
 
       const word = TextEditingValue(
-          text: 'solid',
-          selection: TextSelection.collapsed(offset: 5),
-          composing: TextRange(start: 0, end: 5));
+          text: 'glow',
+          selection: TextSelection.collapsed(offset: 4),
+          composing: TextRange(start: 0, end: 4));
       tester.testTextInput.updateEditingValue(word);
       await tester.pumpAndSettle();
+      expect(find.text('Glow'), findsOneWidget, reason: 'a result to run');
       for (final key in [
         LogicalKeyboardKey.enter,
         LogicalKeyboardKey.escape,
       ]) {
         await tester.sendKeyEvent(key);
         await tester.pumpAndSettle();
-        expect(find.text('solid'), findsOneWidget, reason: key.keyLabel);
+        expect(find.text('glow'), findsOneWidget, reason: key.keyLabel);
       }
       expect(comp.getLayers(), isEmpty);
 
@@ -136,7 +141,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text('solid'), findsNothing);
+      expect(find.text('glow'), findsNothing);
     });
 
     /// **The recurring space-bar funeral.** Menus, popups and the palette all
@@ -186,6 +191,23 @@ void main() {
       await tester.pump();
       expect(p.uiState.playheadFrame.value, 0,
           reason: 'the bare arrows are free for whatever has focus');
+    });
+
+    testWidgets('a frame step, Home and End take the playhead off playback',
+        (tester) async {
+      final p = await mount(tester);
+      for (final (key, mod) in [
+        (LogicalKeyboardKey.arrowRight, true),
+        (LogicalKeyboardKey.home, false),
+        (LogicalKeyboardKey.end, false),
+      ]) {
+        p.uiState.playing.value = true;
+        if (mod) await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(key);
+        if (mod) await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump();
+        expect(p.uiState.playing.value, isFalse, reason: key.keyLabel);
+      }
     });
 
     testWidgets('Ctrl+Z undoes and Ctrl+Shift+Z redoes', (tester) async {
@@ -239,6 +261,19 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.delete);
       await tester.pump();
       expect(comp.getLayers(), hasLength(1));
+    });
+
+    testWidgets('a held switch key flips it once', (tester) async {
+      final p = await mount(tester);
+      final layer = p.uiState.selectedComp!.addSolidLayer();
+      p.uiState.model.refresh();
+      p.uiState.setSelection([layer]);
+      p.uiState.activePane.value = Panel.timeline.pane();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyX);
+      await tester.pump();
+      expect(layer.getInfo().switches.visible, isFalse);
     });
 
     testWidgets('Backspace takes a stroke or a pin and leaves the layer',
@@ -322,6 +357,26 @@ void main() {
       expect(layer.getPuppet()?.pins ?? const [], isEmpty);
     });
 
+    testWidgets('Delete leaves a locked layer and takes the rest',
+        (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      for (var i = 0; i < 3; i++) {
+        comp.addSolidLayer();
+      }
+      final layers = comp.getLayers();
+      layers[1].setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.model.refresh();
+      p.uiState.setSelection(layers);
+      p.uiState.activePane.value = Panel.timeline.pane();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(comp.getLayers().single.internallayerId,
+          layers[1].internallayerId);
+      expect(p.uiState.selectedLayers.value, isEmpty);
+    });
+
     testWidgets('Delete in Effect controls leaves the layer', (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;
@@ -357,9 +412,11 @@ void main() {
         (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;
-      comp.addSolidLayer();
-      final layer = comp.getLayers().single;
-      p.uiState.selectedLayer.value = layer;
+      final source = p.state.project!.newComposition(name: 'Shot');
+      final layer = comp.addPrecompLayer(comp: source);
+      p.uiState.setSelection([layer]);
+      p.uiState.model.refresh();
+      await tester.pump();
 
       Future<void> press() async {
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -483,6 +540,54 @@ void main() {
       expect(asked, 1);
     });
 
+    testWidgets('a box with words keeps I and O, and gives the keys back',
+        (tester) async {
+      final p = await mount(tester);
+      p.uiState.selectedLayer.value = p.uiState.selectedComp!.addSolidLayer();
+      p.uiState.playheadFrame.value = 9;
+      await tester.pumpAndSettle();
+      final zoom = find.byKey(const ValueKey('viewer-zoom'));
+      final editor =
+          find.descendant(of: zoom, matching: find.byType(EditableText));
+      Finder reads(String text) =>
+          find.descendant(of: zoom, matching: find.text(text));
+      Future<void> press(Finder at) async {
+        await tester.tap(at, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> plays(String after) async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pump();
+        expect(p.uiState.playing.value, isTrue, reason: after);
+        p.uiState.stopPlayback();
+        p.uiState.playheadFrame.value = 9;
+        await tester.pumpAndSettle();
+      }
+
+      final arrow = find.descendant(of: zoom, matching: find.byType(Caret));
+      await press(arrow);
+      await press(find.descendant(
+          of: find.byType(MenuRow), matching: find.text('100%')));
+      expect(reads('100%'), findsOneWidget);
+      await plays('a pick');
+      await press(find.byKey(const ValueKey('viewer-stage')));
+      expect(reads('100%'), findsOneWidget);
+
+      await press(zoom);
+      for (final key in [LogicalKeyboardKey.keyI, LogicalKeyboardKey.keyO]) {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+        expect(editor, findsOneWidget);
+        expect(p.uiState.playheadFrame.value, 9);
+      }
+      await tester.enterText(editor, 'fit');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(reads('Fit'), findsOneWidget);
+      await plays('Enter');
+    });
+
     /// **Ctrl+S did nothing.** `file.save` was in the keymap from the day the
     /// keymap came back, but the shell's dispatch had no case for it — so the
     /// chord resolved to an action nobody ran and the status line went on
@@ -589,10 +694,237 @@ void main() {
       await tester.pumpAndSettle();
       expect(comp.getLayers(), hasLength(2),
           reason: 'and Ctrl+V put the copy back into the composition');
+
+      final elsewhere = mirrored;
+      p.uiState.setSelection([comp.addNullLayer()]);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.pump();
+      mirrored = elsewhere;
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      for (var i = 0; i < 40 && comp.getLayers().length < 4; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 25)));
+        await tester.pump();
+      }
+      p.uiState.model.refresh();
+      final kinds = [for (final e in p.uiState.model.layers) e.info.kind];
+      expect(kinds, hasLength(4));
+      expect(kinds.where((k) => k == BridgeLayerKind.nullLayer), hasLength(1),
+          reason: 'what was copied last came from another window');
     });
 
     /// `M` still reveals Masks in the Timeline, which is why the plain marker
     /// key is `Shift+M`.
+    testWidgets('Cut selects clips on the left and adjusts time on the right before saving a marker',
+        (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      comp.addSequenceLayer();
+      final work = BridgeSpan(
+        inPoint: comp.timeOfFrame(frame: 10),
+        outPoint: comp.timeOfFrame(frame: 60),
+        startOffset: comp.timeOfFrame(frame: 0),
+      );
+      comp.setWorkArea(span: work);
+      p.uiState.model.refresh();
+      p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tl-work-area')), findsNothing);
+
+      final lane = tester.getRect(find.byKey(const ValueKey('ctl-lane-pointer')));
+      final from = lane.topLeft + const Offset(45, 28);
+      await tester.dragFrom(from, const Offset(95, 0));
+      await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection, isNull);
+      final right = await tester.startGesture(from,
+          kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await right.moveBy(const Offset(95, 0));
+      await right.up();
+      await tester.pumpAndSettle();
+      final range = p.uiState.activeCutTimeSelection;
+      expect(range, isNotNull);
+      expect(p.uiState.playheadFrame.value, range!.start);
+
+      final leftGrip = find.byKey(const ValueKey('ctl-region-start'));
+      final rightGrip = find.byKey(const ValueKey('ctl-region-end'));
+      await tester.drag(leftGrip, const Offset(21, 0));
+      await tester.pumpAndSettle();
+      final resized = p.uiState.activeCutTimeSelection!;
+      expect(resized.start, greaterThan(range.start));
+      expect(resized.end, range.end);
+      await tester.drag(rightGrip, const Offset(26, 0));
+      await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection!.start, resized.start);
+      expect(p.uiState.activeCutTimeSelection!.end, greaterThan(range.end));
+      final cancel = await tester.startGesture(tester.getCenter(leftGrip));
+      final before = p.uiState.activeCutTimeSelection;
+      await cancel.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await cancel.up();
+      await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection, before);
+      p.uiState.cutTimeSelection.value = range;
+      await tester.pumpAndSettle();
+
+      Future<void> mark() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+      }
+
+      await mark();
+      final region = markersOf(comp).single;
+      expect(comp.frameAtTime(time: region.time), range.start);
+      expect(region.durationFrames, range.end - range.start);
+      expect(comp.getWorkArea(), work);
+
+      final frame = p.uiState.playheadFrame.value;
+      await tester.tapAt(from + const Offset(140, 0));
+      expect(p.uiState.activeCutTimeSelection, isNull);
+      expect(p.uiState.playheadFrame.value, frame);
+      final ticks = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
+      await tester.tapAt(ticks.topLeft + Offset(185, ticks.height / 4));
+      await tester.pumpAndSettle();
+      expect(p.uiState.playheadFrame.value, greaterThan(range.end));
+      await mark();
+      final point = markersOf(comp).last;
+      expect(comp.frameAtTime(time: point.time), p.uiState.playheadFrame.value);
+      expect(point.durationFrames, isNull);
+
+      await tester.tap(find.byKey(ValueKey('tl-marker-${region.id}')),
+          buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ctl-region-select')));
+      await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection, range);
+      expect(p.uiState.playheadFrame.value, range.start);
+
+      final rulerFinder = find.byKey(const ValueKey('tl-ruler'));
+      final ruler = tester.getRect(rulerFinder);
+      final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis;
+      final edge = ruler.topLeft + Offset(
+          axis.xOf(range.start) * ruler.width / axis.width, ruler.height / 4);
+      final scrub = await tester.startGesture(
+          edge - const Offset(32, 0), kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 60));
+      await scrub.moveTo(edge - const Offset(8, 0));
+      await tester.pump();
+      await scrub.moveTo(edge + const Offset(4, 0));
+      await tester.pump();
+      final latch = find.byKey(const ValueKey('tl-latched-marker'));
+      expect(latch, findsOneWidget);
+      expect(p.uiState.playheadFrame.value, range.start);
+      await scrub.moveTo(edge + const Offset(18, 0));
+      await tester.pump();
+      expect(latch, findsNothing);
+      await scrub.up();
+    });
+
+    testWidgets('a time selection takes priority over a picked clip without losing the clipboard',
+        (tester) async {
+      final p = await mount(tester);
+      final ui = p.uiState;
+      final comp = ui.selectedComp!;
+      final nested = p.state.project!.newComposition(name: 'Insert');
+      final target = comp.addSequenceLayer();
+      comp.cutPlaceComp(target: target, comp: nested, atFrame: 0);
+      ui.model.refresh();
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      ui.activePane.value = Panel.cutTimeline.pane();
+      await tester.pumpAndSettle();
+      final clip = target.getClips().single;
+      ui.selectTimelineClip(target, clip.id);
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: 10, end: 30);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(target.getClips().single.id, clip.id);
+      target.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final frame in [20, 60, 65, 70, 120])
+            BridgeKeyframe(
+              time: comp.timeOfFrame(frame: frame),
+              value: frame / 2,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]),
+      );
+      List<int> frames() => [
+        for (final key in (target.getTransform().opacity as BridgeScalar_Keyframed).field0)
+          comp.frameAtTime(time: key.time)
+      ];
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: 60, end: 70);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(target.getClips().last.endFrame, clip.endFrame - 10);
+      expect(frames(), [20, 59, 60, 110]);
+      final joined = (target.getTransform().opacity as BridgeScalar_Keyframed).field0;
+      expect(joined[1].value, closeTo(29.5, 1e-9));
+      expect(joined[1].interpOut, const BridgeSideInterp.hold());
+      expect(joined[2].value, 35);
+      p.state.project!.undo();
+      expect(frames(), [20, 60, 65, 70, 120]);
+      p.state.project!.redo();
+      expect(frames(), [20, 59, 60, 110]);
+      expect(ui.activeCutTimeSelection, isNull);
+      final paste = comp.cutRipplePaste(atFrame: 0, target: target);
+      expect(paste.endFrame, 20);
+      expect(frames(), [40, 79, 80, 130]);
+      ui.model.refresh();
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: 80, end: 110);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(ui.activeCutTimeSelection, isNull);
+      expect(target.getClips().map((c) => (c.startFrame, c.endFrame)),
+          unorderedEquals([(0, 20), (20, 80), (80, clip.endFrame - 20)]));
+      expect(comp.cutRipplePaste(atFrame: 0, target: target).endFrame, 30);
+    });
+
+    testWidgets('scrubbing to a clip highlights just its track edge', (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      final nested = p.state.project!.newComposition(name: 'Insert');
+      final target = comp.addSequenceLayer();
+      comp.cutPlaceComp(target: target, comp: nested, atFrame: 400);
+      comp.addSequenceLayer();
+      p.uiState.model.refresh();
+      p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      await tester.pumpAndSettle();
+      final ruler = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
+      final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis;
+      final edge = ruler.topLeft + Offset(axis.xOf(400) * ruler.width / axis.width, ruler.height / 4);
+      final drag = await tester.startGesture(edge - const Offset(34, 0), kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 60));
+      await drag.moveTo(edge - const Offset(8, 0));
+      await tester.pump();
+      await drag.moveTo(edge + const Offset(3, 0));
+      await tester.pump();
+      expect(p.uiState.playheadFrame.value, 400);
+      final cue = find.byKey(const ValueKey('ctl-latched-edge'));
+      final lit = tester.getRect(cue);
+      final row = tester.getRect(find.byKey(ValueKey('ctl-row-${target.internallayerId}')));
+      expect(lit.top, greaterThanOrEqualTo(row.top));
+      expect(lit.bottom, lessThanOrEqualTo(row.bottom));
+      expect(lit.width, lessThan(7));
+      await drag.up();
+      await tester.pump();
+      expect(cue, findsNothing);
+    });
+
     testWidgets('Shift+M drops a marker at the playhead', (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;

@@ -52,8 +52,6 @@ const RANGE_DB: f64 = -60.0;
     category = Audio,
     cost = Trivial,
     roi = Exact,
-    // Sound, and no picture at all: no matte row, and nothing to draw
-    // (docs/impl/audio-effects.md §2).
     matte = false,
 )]
 pub struct AudioGate {
@@ -83,7 +81,6 @@ pub struct AudioGate {
     pub range: f32,
 }
 
-/// The Gate's behaviour: one live instance per bake.
 pub struct AudioGateDef;
 
 impl EffectDef for AudioGateDef {
@@ -93,6 +90,10 @@ impl EffectDef for AudioGateDef {
 
     fn is_image_op(&self) -> bool {
         false
+    }
+
+    fn audio_sidechain(&self) -> Option<(&str, u32)> {
+        Some(("Sidechain", AUDIO_CHANNELS as u32))
     }
 
     fn open_audio(
@@ -121,6 +122,13 @@ struct State {
     hold: u32,
 }
 
+fn in_silence(values: &[(ParamId, f64)]) -> f64 {
+    let threshold = row(values, AudioGate::THRESHOLD, THRESHOLD_DB);
+    let ratio = row(values, AudioGate::RATIO, RATIO_TO_ONE).max(1.0);
+    let range = row(values, AudioGate::RANGE, RANGE_DB).min(0.0);
+    ((db_of_gain(0.0) - threshold) * (ratio - 1.0)).max(range)
+}
+
 impl Gate {
     fn new(values: &[(ParamId, f64)], rate: f64) -> Self {
         Self {
@@ -133,7 +141,8 @@ impl Gate {
                     row(values, AudioGate::RELEASE, RELEASE_MS),
                     row(values, AudioGate::ATTACK, ATTACK_MS),
                     rate,
-                ),
+                )
+                .from_db(in_silence(values)),
                 // Shut, so a bake that opens in silence stays silent rather
                 // than passing a block of hiss before it notices.
                 open: false,
@@ -149,8 +158,22 @@ impl AudioProcessor for Gate {
         input: &[f32],
         output: &mut [f32],
         values: &[(ParamId, f64)],
+        steady: i64,
+    ) -> bool {
+        self.process_with_sidechain(input, None, output, values, steady)
+    }
+
+    fn process_with_sidechain(
+        &self,
+        input: &[f32],
+        key: Option<&[f32]>,
+        output: &mut [f32],
+        values: &[(ParamId, f64)],
         _steady: i64,
     ) -> bool {
+        let Some(levels) = super::detector(input, key) else {
+            return false;
+        };
         let Ok(mut held) = self.state.lock() else {
             return false;
         };
@@ -169,16 +192,17 @@ impl AudioProcessor for Gate {
             st.rate,
         );
 
-        for (came, goes) in input
+        for ((came, goes), louder) in input
             .chunks_exact(AUDIO_CHANNELS)
             .zip(output.chunks_exact_mut(AUDIO_CHANNELS))
+            .zip(levels)
         {
             let l = came.first().copied().unwrap_or(0.0);
             let r = came.get(1).copied().unwrap_or(l);
 
             // The louder channel, so a stereo sound is gated as one thing
             // rather than half of it shutting on its own.
-            let level = db_of_gain(f64::from(l.abs().max(r.abs())));
+            let level = db_of_gain(f64::from(louder));
             if level >= threshold {
                 st.open = true;
                 st.hold = hold;
@@ -293,6 +317,21 @@ mod tests {
     }
 
     #[test]
+    fn a_sound_starts_the_same_with_or_without_silence_before_it() {
+        let values = knobs(10.0);
+        let quiet = vec![0.0f32; AUDIO_BLOCK_SAMPLES * 2];
+        let sound = tone(AUDIO_BLOCK_FRAMES * 2, 0.5);
+        let late = run(
+            &*open(&values),
+            &[quiet, sound.clone()].concat(),
+            &values,
+            0,
+        );
+        let first = run(&*open(&values), &sound, &values, 0);
+        assert_eq!(bits(&late[AUDIO_BLOCK_SAMPLES * 2..]), bits(&first));
+    }
+
+    #[test]
     fn it_silences_what_is_under_the_threshold_and_passes_what_is_over() {
         let values = knobs(10.0);
 
@@ -306,5 +345,11 @@ mod tests {
         let quiet = tone(AUDIO_BLOCK_FRAMES * 8, 0.001);
         let peak = settled_peak(&run(&*open(&values), &quiet, &values, 0));
         assert!(peak < 1e-5, "a shut gate let {peak} through");
+
+        let mut driven = vec![0.0; loud.len()];
+        assert!(open(&values).process_with_sidechain(&loud, Some(&quiet), &mut driven, &values, 0));
+        assert!((settled_peak(&driven) - 0.5 * gain_of_db(-60.0) as f32).abs() < 1e-6);
+        assert!(open(&values).process_with_sidechain(&quiet, Some(&loud), &mut driven, &values, 0));
+        assert!((settled_peak(&driven) - 0.001).abs() < 1e-5);
     }
 }

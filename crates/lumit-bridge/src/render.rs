@@ -8,43 +8,56 @@
 //! too; the bridge reaches it through its headless seam
 //! (`lumit_render::headless`). Nothing here depends on a frontend.
 //!
-//! Two render entry points, and the difference is the point:
-//!
-//! - [`render_comp_frame`] serves the Viewer. It names each frame by its content
-//!   and serves it from [`crate::framecache`] when it has been rendered before,
-//!   so a re-scrubbed frame never touches the GPU.
-//! - [`render_preview_frame`] serves a live drag. It re-composites from pixels
-//!   the renderer already holds, so a drag tick decodes nothing.
-//!
-//! The GPU renderer is expensive to build (it acquires an adapter and compiles
-//! shaders), so it is created **once**, lazily, on the first render call and
-//! kept alive for the session behind its own lock — separate from the document
-//! lock, so a slow render never blocks an edit. A machine with no GPU adapter
-//! resolves to a calm "unavailable" state on that first call and stays there:
-//! every render then returns null (never a crash, never a retry storm).
-//!
 //! Without the `render` feature this module is absent and
 //! [`crate::ffi::lumit_bridge_render_comp_frame`] always returns null.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, PoisonError};
 use uuid::Uuid;
 
-/// The session-lifetime renderer, created lazily on first use. `Failed` is the
-/// calm terminal state for a machine with no GPU adapter (or a device that would
-/// not open): once there, every render returns null without retrying.
+pub(crate) const HARDWARE_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+
 enum Slot {
     Uninit,
-    Failed,
+    Busy(std::thread::ThreadId),
+    Failed(web_time::Instant),
     /// A live renderer, holding its GPU context, engines and decoder pool.
     /// Boxed: the renderer is far larger than the empty variants, so the enum
     /// stays small and moving it between states is a pointer move.
-    Ready(Box<lumit_render::headless::HeadlessRenderer>),
+    Ready(
+        Box<lumit_render::headless::HeadlessRenderer>,
+        web_time::Instant,
+    ),
 }
 
-/// The renderer lives behind its OWN lock, distinct from the document lock, so a
-/// long render does not block document edits (and vice versa). One Flutter
-/// window means one renderer; the lock serialises the render calls it makes.
-static RENDERER: OnceLock<Mutex<Slot>> = OnceLock::new();
+static RENDERER: Mutex<Slot> = Mutex::new(Slot::Uninit);
+static RETURNED: Condvar = Condvar::new();
+
+struct Acquired(Slot);
+
+impl Acquired {
+    fn take() -> Option<Self> {
+        let thread = std::thread::current().id();
+        let mut slot = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
+        while let Slot::Busy(owner) = *slot {
+            if owner == thread || cfg!(target_arch = "wasm32") {
+                return None;
+            }
+            crate::api::export::forecast::step_aside();
+            slot = RETURNED.wait(slot).unwrap_or_else(PoisonError::into_inner);
+        }
+        Some(Self(std::mem::replace(&mut *slot, Slot::Busy(thread))))
+    }
+}
+
+impl Drop for Acquired {
+    fn drop(&mut self) {
+        let mut slot = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::swap(&mut *slot, &mut self.0);
+        drop(slot);
+        RETURNED.notify_one();
+    }
+}
+
 /// The preview quality one Viewer render asks for. The Dart side sends a single
 /// `scale`, which the realtime controller drives; below 1.0 it means
 /// "this frame is being shown smaller than the comp, so decode it smaller".
@@ -117,41 +130,74 @@ const PREVIEW_RUNGS: f32 = 32.0;
 pub(crate) fn preview_rung(scale: f32) -> f32 {
     ((scale * PREVIEW_RUNGS).ceil() / PREVIEW_RUNGS).clamp(1.0 / PREVIEW_RUNGS, 1.0)
 }
-/// Run `f` against the session-lifetime headless renderer, building it lazily on
-/// first use. `None` when the machine has no GPU adapter (the renderer resolves
-/// to `Failed` and stays there — a calm, permanent "no frame"). The renderer's
-/// own lock serialises the call, separate from the document lock, so a slow
-/// render or export prep never blocks an edit. Shared by the Viewer render path
-/// and the export-input builder ([`with_export_inputs`]) so both drive the one
-/// renderer and share its probe cache.
 pub(crate) fn with_ready<R>(
     f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R,
 ) -> Option<R> {
-    let mutex = RENDERER.get_or_init(|| Mutex::new(Slot::Uninit));
-    let mut guard = mutex.lock().unwrap_or_else(|poison| poison.into_inner());
-    // A device that has been lost takes this renderer with it. The
-    // worker rebuilds its own; this one is rebuilt by putting the slot back to
-    // where the first call finds it, which is the same road and no new one.
-    // Without this, one driver reset would leave the export path holding a dead
-    // renderer for the rest of the session, silently, while the Viewer beside
-    // it recovered.
-    if matches!(&*guard, Slot::Ready(renderer) if renderer.device_lost()) {
+    let mut renderer = Acquired::take()?;
+    let guard = &mut renderer.0;
+    if matches!(&*guard, Slot::Ready(renderer, _) if renderer.device_lost())
+        || matches!(&*guard, Slot::Failed(at) if at.elapsed() >= HARDWARE_RETRY)
+    {
         *guard = Slot::Uninit;
     }
     if matches!(*guard, Slot::Uninit) {
         *guard = match lumit_render::headless::HeadlessRenderer::new() {
-            Ok(renderer) => Slot::Ready(Box::new(renderer)),
-            Err(_) => Slot::Failed,
+            Ok(renderer) => Slot::Ready(Box::new(renderer), web_time::Instant::now()),
+            Err(_) => Slot::Failed(web_time::Instant::now()),
         };
     }
-    let Slot::Ready(renderer) = &mut *guard else {
+    let Slot::Ready(renderer, used) = guard else {
         return None;
     };
     if let Some((vram, ram)) = lumit_budget::process::process_budgets() {
         renderer.set_memory_budgets(vram, ram);
         renderer.ledger().join_process();
     }
-    Some(f(renderer))
+    let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(renderer)));
+    let made = match drawn {
+        Ok(made) => made,
+        Err(panic) => {
+            *guard = Slot::Uninit;
+            std::panic::resume_unwind(panic)
+        }
+    };
+    *used = web_time::Instant::now();
+    if lumit_budget::process::exporting() || renderer.ledger().spare(lumit_budget::Tier::Vram) == 0
+    {
+        leave_room(guard);
+    }
+    Some(made)
+}
+
+fn leave_room(slot: &mut Slot) -> u64 {
+    let Slot::Ready(renderer, _) = &*slot else {
+        return 0;
+    };
+    let vram = lumit_budget::Tier::Vram;
+    let held = renderer.ledger().used(vram);
+    if held <= renderer.ledger().budget(vram) / 8 {
+        return 0;
+    }
+    *slot = Slot::Uninit;
+    held
+}
+
+pub(crate) fn make_room() -> u64 {
+    match RENDERER.try_lock() {
+        Ok(mut slot) => leave_room(&mut slot),
+        _ => 0,
+    }
+}
+
+const UNUSED_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+pub(crate) fn let_go_if_unused() {
+    let Ok(mut slot) = RENDERER.try_lock() else {
+        return;
+    };
+    if matches!(&*slot, Slot::Ready(_, used) if used.elapsed() >= UNUSED_FOR) {
+        *slot = Slot::Uninit;
+    }
 }
 /// One small still of `comp` at `frame`, composited at `scale` — the picture a
 /// project's welcome row carries.
@@ -173,6 +219,36 @@ pub(crate) fn thumbnail(
     if cfg!(target_arch = "wasm32") {
         return None;
     }
+    drawn(doc, comp, frame, scale).ok()
+}
+
+pub(crate) fn held_still(
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    max_edge: u32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let (width, height, rgba) = with_ready(|renderer| {
+        renderer.frame_key(doc, comp, frame, quality_for(1.0))?;
+        crate::framecache::best_frame(comp, frame, |key, quality| {
+            renderer.frame_key_presynced(doc, comp, frame, quality) == Some(key)
+        })
+    })
+    .flatten()?;
+    Some(crate::media::downscale_to_max_edge(
+        width, height, &rgba, max_edge,
+    ))
+}
+
+fn drawn(
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    scale: f32,
+) -> Result<(Vec<u8>, u32, u32), String> {
     with_ready(|renderer| {
         // The colour choice decides the display transform the picture is read
         // back through, so a thumbnail taken without it would be a different
@@ -180,7 +256,60 @@ pub(crate) fn thumbnail(
         renderer.sync_colour(doc);
         still(renderer, doc, comp, frame, scale)
     })
-    .flatten()
+    .unwrap_or_else(|| Err("no graphics card could be opened".into()))
+}
+
+pub(crate) enum PreviewAlpha {
+    Straight,
+    Premultiplied,
+}
+
+pub(crate) fn preset_picture(
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    edge: u32,
+    alpha: PreviewAlpha,
+) -> Option<(Vec<u8>, u32, u32)> {
+    use lumit_core::pixels::{srgb_decode, srgb_encode};
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let scene = doc.comp(comp)?;
+    let longest = scene.width.max(scene.height).max(1);
+    let scale = if edge == 0 {
+        1.0
+    } else {
+        edge.min(longest) as f32 / longest as f32
+    };
+    let (mut pixels, width, height) = with_ready(|renderer| {
+        renderer.sync_colour(doc);
+        renderer.set_transparent_background(true);
+        let result = still(renderer, doc, comp, frame, scale);
+        renderer.set_transparent_background(false);
+        result
+    })?
+    .ok()?;
+    for pixel in pixels.chunks_exact_mut(4) {
+        let a = pixel[3];
+        if a == 255 {
+            continue;
+        }
+        if a == 0 {
+            pixel.fill(0);
+            continue;
+        }
+        for channel in &mut pixel[..3] {
+            let straight = srgb_encode(srgb_decode(*channel) * (255.0 / f32::from(a)));
+            *channel = match alpha {
+                PreviewAlpha::Straight => straight,
+                PreviewAlpha::Premultiplied => {
+                    ((u16::from(straight) * u16::from(a) + 127) / 255) as u8
+                }
+            };
+        }
+    }
+    Some((pixels, width, height))
 }
 
 /// `comp` at `frame` as scene-linear floats, four a pixel and premultiplied,
@@ -216,10 +345,47 @@ fn still(
     comp: Uuid,
     frame: u64,
     scale: f32,
-) -> Option<(Vec<u8>, u32, u32)> {
-    renderer
-        .render_preview(doc, comp, frame, quality_for(scale), scale)
-        .ok()
+) -> Result<(Vec<u8>, u32, u32), String> {
+    again_if_starved(
+        renderer,
+        |renderer| {
+            renderer.watch_faults();
+            let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                renderer.render_preview(doc, comp, frame, quality_for(scale), scale)
+            }));
+            let fault = renderer.faults();
+            (
+                made.unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                fault,
+            )
+        },
+        |renderer| {
+            if renderer.device_lost() {
+                return false;
+            }
+            renderer.start_again();
+            true
+        },
+    )
+}
+
+fn again_if_starved<R, T>(
+    renderer: &mut R,
+    draw: impl Fn(&mut R) -> (Result<T, String>, Option<lumit_gpu::device::Fault>),
+    let_go: impl Fn(&mut R) -> bool,
+) -> Result<T, String> {
+    use lumit_gpu::device::Fault;
+    let (made, fault) = match draw(renderer) {
+        (_, Some(Fault::Starved(_))) if let_go(renderer) => draw(renderer),
+        first => first,
+    };
+    match fault {
+        Some(Fault::Starved(why) | Fault::Refused(why)) => {
+            let_go(renderer);
+            Err(why)
+        }
+        None => made,
+    }
 }
 
 /// The browser build can't wait for a still to come off the card. The first
@@ -231,13 +397,13 @@ fn still(
     comp: Uuid,
     frame: u64,
     scale: f32,
-) -> Option<(Vec<u8>, u32, u32)> {
+) -> Result<(Vec<u8>, u32, u32), String> {
     type Asked = ((Uuid, u64, u32), lumit_gpu::PendingReadback);
     thread_local! {
         static STILLS: std::cell::RefCell<Vec<Asked>> = const { std::cell::RefCell::new(Vec::new()) };
     }
     let key = (comp, frame, scale.to_bits());
-    STILLS.with(|stills| {
+    let landed = STILLS.with(|stills| {
         let mut stills = stills.borrow_mut();
         if let Some(at) = stills.iter().position(|(asked, _)| *asked == key) {
             let (width, height) = stills[at].1.size();
@@ -253,7 +419,8 @@ fn still(
             .ok()?;
         stills.push((key, read));
         None
-    })
+    });
+    landed.ok_or_else(|| "the frame is not back from the card yet".into())
 }
 
 /// Frame `frame` of `comp` at its own size, seen through the config's
@@ -272,7 +439,7 @@ pub(crate) fn viewed_frame(
     with_ready(|renderer| {
         renderer.sync_colour(doc);
         renderer.set_colour_view(view);
-        let made = still(renderer, doc, comp, frame, 1.0);
+        let made = still(renderer, doc, comp, frame, 1.0).ok();
         renderer.set_colour_view(None);
         made
     })
@@ -300,10 +467,18 @@ pub(crate) fn save_frame(
     frame: u64,
     scale: f32,
     out: &std::path::Path,
+    stop: &std::sync::atomic::AtomicBool,
 ) -> Result<(u32, u32), String> {
     use std::io::Write;
-    let (rgba, width, height) =
-        thumbnail(doc, comp, frame, scale).ok_or("The frame could not be rendered.")?;
+    if cfg!(target_arch = "wasm32") {
+        return Err("The frame could not be rendered.".into());
+    }
+    let stopped = || stop.load(std::sync::atomic::Ordering::Relaxed);
+    if !lumit_render::stabilise::wait_for(doc, Some(comp), &stopped) {
+        return Err("The frame was stopped.".into());
+    }
+    let (rgba, width, height) = drawn(doc, comp, frame, scale)
+        .map_err(|why| format!("The frame could not be drawn: {why}"))?;
     let bytes = png_of(&rgba, width, height)
         .map_err(|e| format!("The frame could not be made into a PNG: {e}."))?;
     // Made new, so a file that appeared since the name was chosen is kept.
@@ -322,22 +497,40 @@ pub(crate) fn save_frame(
     Ok((width, height))
 }
 
-/// Build the footage/audio inputs and a GPU export context for `comp` through
-/// the headless seam, so the export driver can hand them to the exact
-/// egui exporter (`lumit_render::export::start`). `None` when the machine has no GPU
-/// adapter or the comp is unknown. Reuses the same renderer instance the Viewer
-/// path uses, so probes are shared and warm.
-pub(crate) fn with_export_inputs(
-    doc: &std::sync::Arc<lumit_core::model::Document>,
-    comp: Uuid,
-) -> Option<lumit_render::headless::ExportInputs> {
-    with_ready(|renderer| renderer.export_inputs(doc, comp)).flatten()
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
-    use super::{preview_rung, quality_for};
+    use super::{again_if_starved, preview_rung, quality_for};
+    use lumit_gpu::device::Fault;
+
+    #[test]
+    fn a_still_the_card_had_no_room_for_is_drawn_once_more() {
+        let still = |faults: Vec<Option<Fault>>, lost: bool| {
+            let mut card = (faults, 0, 0);
+            let made = again_if_starved(
+                &mut card,
+                |card| {
+                    card.1 += 1;
+                    (Ok(card.1), card.0.remove(0))
+                },
+                |card| {
+                    card.2 += 1;
+                    !lost
+                },
+            );
+            (made, card.1, card.2)
+        };
+        let starved = || Some(Fault::Starved("no room".into()));
+        assert_eq!(still(vec![None], false), (Ok(1), 1, 0));
+        assert_eq!(still(vec![starved(), None], false), (Ok(2), 2, 1));
+        assert!(matches!(
+            still(vec![starved(), starved()], false),
+            (Err(_), 2, 2)
+        ));
+        assert!(matches!(still(vec![starved()], true), (Err(_), 1, 2)));
+        let refused = still(vec![Some(Fault::Refused("bad".into()))], false);
+        assert!(matches!(refused, (Err(_), 1, 1)));
+    }
 
     #[test]
     fn a_rung_is_never_below_the_scale_it_was_asked_for() {
@@ -387,6 +580,59 @@ mod tests {
              size is the registration storm this ladder exists to stop",
             rungs.len()
         );
+    }
+
+    #[test]
+    fn a_renderer_that_failed_to_build_is_tried_again() {
+        let slot = &super::RENDERER;
+        let failed = web_time::Instant::now()
+            .checked_sub(super::HARDWARE_RETRY)
+            .expect("the machine has been up ten seconds");
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = super::Slot::Failed(failed);
+        let _ = super::with_ready(|_| ());
+        assert!(
+            !matches!(
+                &*slot.lock().unwrap_or_else(|e| e.into_inner()),
+                super::Slot::Failed(at) if *at == failed
+            ),
+            "a failure older than the retry is built again"
+        );
+    }
+
+    #[test]
+    fn a_renderer_nobody_uses_is_let_go() {
+        if super::with_ready(|_| ()).is_none() {
+            return;
+        }
+        let slot = &super::RENDERER;
+        let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let super::Slot::Ready(_, used) = &mut *held else {
+            return;
+        };
+        *used = web_time::Instant::now()
+            .checked_sub(super::UNUSED_FOR)
+            .expect("the machine has been up half a minute");
+        super::let_go_if_unused();
+        assert!(matches!(&*held, super::Slot::Ready(..)), "still in use");
+        drop(held);
+        super::let_go_if_unused();
+        let held = slot.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!matches!(&*held, super::Slot::Ready(_, at) if at.elapsed() >= super::UNUSED_FOR));
+    }
+
+    #[test]
+    fn a_renderer_holding_much_of_the_card_makes_room() {
+        let Ok(renderer) = lumit_render::headless::HeadlessRenderer::new() else {
+            return;
+        };
+        let ledger = std::sync::Arc::clone(renderer.ledger());
+        let vram = lumit_budget::Tier::Vram;
+        let mut slot = super::Slot::Ready(Box::new(renderer), web_time::Instant::now());
+        assert_eq!(super::leave_room(&mut slot), 0);
+        assert!(matches!(slot, super::Slot::Ready(..)));
+        let _held = ledger.reserve(vram, ledger.budget(vram) / 4);
+        assert!(super::leave_room(&mut slot) > 0);
+        assert!(matches!(slot, super::Slot::Uninit));
     }
 
     #[test]

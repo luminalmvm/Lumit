@@ -1,5 +1,6 @@
 use crate::GpuContext;
 
+use super::median_net::{MedianNet, NetParams};
 use super::{blur::BlurOp, work_texture, FxEngine};
 
 /// One resolved matte key (docs/08 §3.21): a Keylight-style
@@ -169,40 +170,6 @@ fn matte_key_params(op: &MatteKeyOp) -> MatteKeyParams {
     }
 }
 
-/// One resolved vignette (docs/08 §3.14): darkens toward black away from
-/// the frame centre. Radius/Softness/Roundness are already-clamped
-/// fractions; the kernel derives the distance metric from its own
-/// `textureDimensions`, exactly like the CPU reference derives it from
-/// `w`/`h` — no raster conversion happens host-side.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct VignetteOp {
-    /// 0..1: darkening strength; 0 is the neutral point.
-    pub amount: f32,
-    /// 0..1: the clear centre's reach.
-    pub radius: f32,
-    /// 0..1: feather width beyond radius.
-    pub softness: f32,
-    /// 0..1: 1 = circular, 0 = follows the frame's aspect.
-    pub roundness: f32,
-    /// Gamma on the falloff (T16): 1 = plain smoothstep.
-    pub ramp: f32,
-    /// 0..1, blended against the unprocessed input.
-    pub mix: f32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct VignetteParams {
-    amount: f32,
-    radius: f32,
-    softness: f32,
-    roundness: f32,
-    ramp: f32,
-    mix_amt: f32,
-    _pad1: f32,
-    _pad2: f32,
-}
-
 /// One resolved transform (docs/08 §3.5): the inverse affine arrives
 /// host-computed (`lumit_core::fx::maths::transform_op`) so the kernel never runs
 /// its own trigonometry and the CPU reference consumes bit-identical
@@ -320,6 +287,7 @@ pub struct BlockGlitchOp {
     pub slice_frac: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub origin: [i32; 2],
 }
 
 #[repr(C)]
@@ -336,8 +304,7 @@ struct BlockGlitchParams {
     mix_amt: f32,
     /// 1 = scale Intensity by the matte.
     matte_on: f32,
-    _pad1: f32,
-    _pad2: f32,
+    origin: [f32; 2],
 }
 
 /// One resolved Scanlines (docs/08 §3.12, split out of the old combined
@@ -355,6 +322,7 @@ pub struct ScanlinesOp {
     pub interlace: bool,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub rows: [f32; 2],
 }
 
 #[repr(C)]
@@ -367,8 +335,7 @@ struct ScanlinesParams {
     mix_amt: f32,
     /// 1 = widen Line period by the matte.
     matte_on: f32,
-    _pad1: f32,
-    _pad2: f32,
+    rows: [f32; 2],
 }
 
 /// One resolved Roughen edges (docs/08 §3.57). Mirrors
@@ -426,15 +393,10 @@ struct RoughenEdgesParams {
 }
 
 impl FxEngine {
-    /// Apply one Roughen edges (docs/08 §3.57) to a linear working texture,
-    /// returning a new texture of the same size.
-    ///
     /// **Two passes, and the first is the shipped §3.8 gaussian.** Blurring the
     /// picture by Border turns its alpha into a ramp whose half-way contour sits
     /// exactly where the original edge was and whose slope is Border wide — the
-    /// distance field the roughening needs, without a distance transform. §3.43
-    /// reuses the same blur for its own reasons; this is the second time it has
-    /// paid.
+    /// distance field the roughening needs, without a distance transform.
     pub fn roughen_edges(
         &self,
         ctx: &GpuContext,
@@ -493,9 +455,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one matte key (docs/08 §3.21) to a linear
-    /// working texture, returning a new texture of the same size.
-    ///
     /// **The default is one pointwise pass** — the §2.2 unpremultiply wrap fused
     /// into the kernel, the screen's primary channel and reference derived from
     /// `key` exactly as the CPU reference derives them — and that is the whole
@@ -533,20 +492,7 @@ impl FxEngine {
 
         // 1. The picture the key is judged from. The colour that comes out is
         // still `src`, sharp — only the judgement is softened.
-        let blurred = (op.pre_blur > 0.0).then(|| {
-            self.blur(
-                ctx,
-                src,
-                w,
-                h,
-                None,
-                &BlurOp {
-                    radius_px: op.pre_blur,
-                    edge: 1,
-                    mix: 1.0,
-                },
-            )
-        });
+        let blurred = (op.pre_blur > 0.0).then(|| self.gauss_exact(ctx, src, w, h, op.pre_blur));
         let key_src = blurred.as_ref().unwrap_or(src);
 
         // 2. The matte, as an ordinary working texture with the same number in
@@ -673,41 +619,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one vignette (docs/08 §3.14) to a linear working texture,
-    /// returning a new texture of the same size. One pointwise pass; the
-    /// kernel derives the distance metric from its own texture size, and
-    /// Amount 0 short-circuits inside it.
-    pub fn vignette(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        op: &VignetteOp,
-    ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-vignette-out");
-        self.dispatch(
-            ctx,
-            &self.vignette,
-            src,
-            src,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&VignetteParams {
-                amount: op.amount,
-                radius: op.radius,
-                softness: op.softness,
-                roundness: op.roundness,
-                ramp: op.ramp,
-                mix_amt: op.mix,
-                _pad1: 0.0,
-                _pad2: 0.0,
-            }),
-        );
-        out
-    }
-
     /// Apply one transform (docs/08 §3.5) to a linear working
     /// texture, returning a new texture of the same size. One pass: each
     /// output pixel takes a single bilinear tap through the host-computed
@@ -726,7 +637,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &TransformOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-transform-out");
+        let out = super::source_bounded_output(ctx, src, w, h, "fx-transform-out");
         self.dispatch_matted(
             ctx,
             &self.transform,
@@ -823,8 +734,7 @@ impl FxEngine {
                 slice_frac: op.slice_frac,
                 mix_amt: op.mix,
                 matte_on: f32::from(matte.is_some()),
-                _pad1: 0.0,
-                _pad2: 0.0,
+                origin: op.origin.map(|v| v as f32),
             }),
         );
         out
@@ -856,8 +766,7 @@ impl FxEngine {
                 interlace: u32::from(op.interlace),
                 mix_amt: op.mix,
                 matte_on: f32::from(matte.is_some()),
-                _pad1: 0.0,
-                _pad2: 0.0,
+                rows: op.rows,
             }),
         );
         out
@@ -871,9 +780,8 @@ impl FxEngine {
 pub struct MedianOp {
     /// Half the window's width, whole raster pixels, `0..=3`.
     pub radius: i32,
-    /// `⌈(2r+1)² ÷ 2⌉`: how many of the smallest the selection network carries,
-    /// and therefore the 1-based rank of the median.
-    pub keep: i32,
+    /// How far on to the next whole radius, 0 to 1.
+    pub part: f32,
     /// 1 to median the coverage with the colour, 0 to leave it.
     pub alpha_on: f32,
     /// 0..1, blended against the unprocessed input.
@@ -883,38 +791,11 @@ pub struct MedianOp {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct MedianParams {
-    radius: i32,
-    keep: i32,
+    radius: f32,
     alpha_on: f32,
     mix_amt: f32,
     /// 1 = the matte scales Radius per pixel.
     matte_on: f32,
-    _pad0: f32,
-    _pad1: f32,
-    _pad2: f32,
-}
-
-/// One resolved Mosaic (docs/08 §3.65). Mirrors
-/// `lumit_core::fx::cpu::MosaicParams`; the kernel derives the block bounds from
-/// its own `textureDimensions`, in integers, exactly as the CPU reference
-/// derives them from `w`/`h`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MosaicOp {
-    /// Blocks across and blocks down, each `1..=2000`.
-    pub blocks: [i32; 2],
-    /// 1 for the block's centre pixel, 0 for the sampled mean.
-    pub sharp: f32,
-    /// 0..1, blended against the unprocessed input.
-    pub mix: f32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct MosaicParams {
-    blocks_x: i32,
-    blocks_y: i32,
-    sharp: f32,
-    mix_amt: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1011,8 +892,7 @@ struct MoodLightingParams {
     flags: u32,
     inv_scale_y: f32,
     block: u32,
-    _pad0: f32,
-    _pad1: f32,
+    corner: [u32; 2],
 }
 
 /// One resolved Texturize (docs/08 §3.68). Mirrors
@@ -1045,12 +925,9 @@ struct TexturizeParams {
 }
 
 impl FxEngine {
-    /// Apply one Median (docs/08 §3.64) to a linear working texture, returning a
-    /// new texture of the same size.
-    ///
-    /// One pass, and the catalogue's only `heavy` one: up to 1 225
-    /// compare-exchanges a pixel. Radius 0 short-circuits inside the kernel to
-    /// the bit-exact identity.
+    /// One pass. Without a matte the sorting network of `median_net` answers
+    /// four pixels at once; with one, each pixel sweeps its own window. Radius 0
+    /// short-circuits inside the kernel to the bit-exact identity.
     pub fn median(
         &self,
         ctx: &GpuContext,
@@ -1060,6 +937,19 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &MedianOp,
     ) -> wgpu::Texture {
+        let whole = |radius: i32| match radius {
+            0 => Some(src.clone()),
+            _ => self.whole_median(ctx, src, w, h, radius, op),
+        };
+        let near = matte.is_none().then(|| whole(op.radius)).flatten();
+        if let Some(near) = near {
+            if op.part <= 0.0 {
+                return near;
+            }
+            if let Some(far) = whole(op.radius + 1) {
+                return self.blend_mix(ctx, &near, &far, w, h, 0, op.part);
+            }
+        }
         let out = work_texture(ctx, w, h, "fx-median-out");
         self.dispatch_matted(
             ctx,
@@ -1071,51 +961,42 @@ impl FxEngine {
             w,
             h,
             bytemuck::bytes_of(&MedianParams {
-                radius: op.radius,
-                keep: op.keep.max(1),
+                radius: op.radius as f32 + op.part,
                 alpha_on: op.alpha_on,
                 mix_amt: op.mix,
                 matte_on: f32::from(matte.is_some()),
-                _pad0: 0.0,
-                _pad1: 0.0,
-                _pad2: 0.0,
             }),
         );
         out
     }
 
-    /// Apply one Mosaic (docs/08 §3.65) to a linear working texture, returning a
-    /// new texture of the same size. One pass: one tap in the sharp mode, at
-    /// most 64 in the averaged one.
-    pub fn mosaic(
+    fn whole_median(
         &self,
         ctx: &GpuContext,
         src: &wgpu::Texture,
         w: u32,
         h: u32,
-        op: &MosaicOp,
-    ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-mosaic-out");
-        self.dispatch(
-            ctx,
-            &self.mosaic,
-            src,
-            src,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&MosaicParams {
-                blocks_x: op.blocks[0],
-                blocks_y: op.blocks[1],
-                sharp: op.sharp,
-                mix_amt: op.mix,
-            }),
-        );
-        out
+        radius: i32,
+        op: &MedianOp,
+    ) -> Option<wgpu::Texture> {
+        let nets = self
+            .median_net
+            .get_or_init(|| MedianNet::new(ctx, &self.layout));
+        let net = nets.of(ctx, radius, self.stands_in())?;
+        let out = work_texture(ctx, w, h, "fx-median-out");
+        let groups = [w.div_ceil(16), h.div_ceil(16)];
+        let p = NetParams {
+            alpha_on: op.alpha_on,
+            mix_amt: op.mix,
+            _pad: [0.0; 2],
+        };
+        let bytes = bytemuck::bytes_of(&p);
+        ctx.fills(&out, w, h, &[src]);
+        self.dispatch_groups(ctx, net, src, src, None, &out, groups, bytes);
+        Some(out)
     }
 
-    /// Apply one Find edges (docs/08 §3.66) to a linear working texture,
-    /// returning a new texture of the same size. One pass, eight taps a pixel.
+    /// Apply one Find edges (docs/08 §3.66).
     pub fn find_edges(
         &self,
         ctx: &GpuContext,
@@ -1143,8 +1024,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Emboss (docs/08 §3.67) to a linear working texture, returning a
-    /// new texture of the same size. One pass, two bilinear taps a pixel.
     pub fn emboss(
         &self,
         ctx: &GpuContext,
@@ -1177,11 +1056,9 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Mood lighting (docs/08 §3.98) to a linear working texture,
-    /// returning a new texture of the same size. One pass: three octaves of 3-D
-    /// noise a pixel, then a multiply and a grade — no neighbour taps, so the
-    /// ROI is exact.
-    pub fn mood_lighting(
+    /// One pass, no neighbour taps, so the ROI is exact.
+    #[allow(clippy::too_many_arguments)]
+    pub fn mood_lighting_in(
         &self,
         ctx: &GpuContext,
         src: &wgpu::Texture,
@@ -1189,10 +1066,10 @@ impl FxEngine {
         h: u32,
         matte: Option<&wgpu::Texture>,
         op: &MoodLightingOp,
+        corner: [u32; 2],
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-mood-lighting-out");
-        // bit 0 Perlin, bit 1 Turbulent — the field's own two switches, in the
-        // one lane fx_noise_core.wgsl reads them from.
+        // bit 0 Perlin, bit 1 Turbulent, as fx_noise_core.wgsl reads them.
         let flags = u32::from(op.perlin) | (u32::from(op.turbulent) << 1);
         self.dispatch_matted(
             ctx,
@@ -1217,59 +1094,12 @@ impl FxEngine {
                 flags,
                 inv_scale_y: op.inv_scale[1],
                 block: op.block.max(1),
-                _pad0: 0.0,
-                _pad1: 0.0,
+                corner,
             }),
         );
         out
     }
 
-    /// Apply one Pixel sort (docs/08 §3.99) to a linear working texture,
-    /// returning a new texture of the same size.
-    ///
-    /// One pass, one invocation a pixel, and each one reads its own span to
-    /// find its place in it — so the cost is the span length a pixel, and
-    /// Maximum span length is the dial that sets it.
-    pub fn pixel_sort(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        matte: Option<&wgpu::Texture>,
-        op: &PixelSortOp,
-    ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-pixel-sort-out");
-        self.dispatch_matted(
-            ctx,
-            &self.pixel_sort,
-            src,
-            src,
-            matte,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&PixelSortParams {
-                min_v: op.min,
-                max_v: op.max,
-                mix_amt: op.mix,
-                matte_on: f32::from(matte.is_some()),
-                sort_by: op.sort_by,
-                span_mode: op.span_mode,
-                stride: op.stride.clamp(1, PIXEL_SORT_MAX_SPAN),
-                offset_scale: op.offset_scale,
-                seed: op.seed,
-                vertical: u32::from(op.vertical),
-                reverse: u32::from(op.reverse),
-                pad0: 0,
-            }),
-        );
-        out
-    }
-
-    /// Apply one Texturize (docs/08 §3.68) to a linear working texture,
-    /// returning a new texture of the same size.
-    ///
     /// `texture` is the Texture row's layer, already rendered at this raster
     /// (docs/impl/layer-input.md) and bound in the `orig` slot — this being a
     /// single pass, `src` is already its own unprocessed original. **An unset
@@ -1411,29 +1241,13 @@ pub struct PixelSortOp {
     pub seed: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct PixelSortParams {
-    min_v: f32,
-    max_v: f32,
-    mix_amt: f32,
-    matte_on: f32,
-    sort_by: u32,
-    span_mode: u32,
-    stride: u32,
-    offset_scale: f32,
-    seed: u32,
-    vertical: u32,
-    reverse: u32,
-    pad0: u32,
+    pub origin: [i32; 2],
 }
 
 /// One resolved Stroke **style**. Mirrors
-/// `lumit_core::fx::cpu::StrokeContourParams` field-for-field so the kernel and
-/// the CPU oracle consume the identical numbers; the Position choice was
-/// already spent into the two half-widths by `StrokeStyle::packed`.
+/// `lumit_core::fx::styles::stroke::StrokeContourParams` field-for-field so
+/// the kernel and the CPU oracle consume the identical numbers; the Position
+/// choice was already spent into the two half-widths by `StrokeStyle::packed`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StrokeOp {
     /// Scene-linear RGB; the band's coverage supplies the rest.

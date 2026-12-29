@@ -1,13 +1,5 @@
 //! Wave warp (docs/08 §3.54): a travelling wave across the frame — AE's Wave
 //! Warp.
-//!
-//! **In plain terms.** A wave runs across the picture in the direction you set,
-//! and the picture slides sideways to it — the transverse wave, which is the one
-//! a flag makes. Wave width is the distance between crests, Wave height how far
-//! the picture slides, Phase where along the wave the frame is caught. Wave
-//! speed moves Phase on with layer time, so a fresh wave travels without a key.
-//! Pinning nails chosen edges of the frame down so the wave dies away before it
-//! reaches them.
 
 use crate::fx::{
     cpu, params::ParamId, params::Params, params::Value, registry::EffectDef,
@@ -31,8 +23,6 @@ use lumit_fx_macros::Effect;
     // Wave speed moves it with layer time under constant controls, so the
     // frame key takes the time.
     seeded = true,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Wave height per pixel: white slides the full height, grey less, \
@@ -96,7 +86,7 @@ pub struct WaveWarp {
     /// Waves a second that pass a point, AE's Wave Speed. Read by
     /// [`WaveWarpDef::resolve_derived`], which turns it and layer time into
     /// turns of Phase.
-    #[slider(label = "Wave speed", min = -5.0, max = 5.0, default = 1.0, unit = Raw)]
+    #[slider(label = "Wave frequency", min = -5.0, max = 5.0, default = 1.0, unit = Raw)]
     pub wave_speed: f32,
 
     /// Which of the frame's edges are held still. A pinned edge cannot move, so
@@ -133,10 +123,6 @@ impl WaveWarp {
     /// Turns the wave has travelled by this frame, Wave speed × layer time.
     pub const DERIVED_TRAVEL: ParamId = ParamId::new("derived.travel");
 
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4). The
-    /// direction's sine and cosine are spent here, the wave width becomes a
-    /// reciprocal, Phase becomes turns and the Pinning choice becomes four
-    /// per-edge flags — so the kernel runs no trigonometry and no division.
     /// `travel` is [`Self::DERIVED_TRAVEL`] out of the bag.
     #[must_use]
     pub fn packed(self, travel: f32) -> cpu::WaveWarpParams {
@@ -192,7 +178,7 @@ impl EffectDef for WaveWarpDef {
 /// Turns travelled by layer time at Wave speed's waves a second, shared with
 /// Ripple. Not wrapped to one turn: the noise waves do not repeat.
 pub(crate) fn travel(cx: &ResolveCx<'_>) -> Value {
-    let speed = (cx.inst).float_at_with_context("wave_speed", cx.lt, cx.context.clone());
+    let speed = (cx.inst).mean_rate("wave_speed", (0.0, cx.lt), cx.context.clone());
     Value::Float((speed.unwrap_or(0.0) * cx.lt) as f32)
 }
 

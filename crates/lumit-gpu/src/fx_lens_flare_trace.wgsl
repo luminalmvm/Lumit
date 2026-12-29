@@ -1,28 +1,17 @@
-// Lens flare (docs/08-EFFECTS.md §3.27, docs/impl/lens-flare.md). Two compute
-// entry points of the per-frame ghost pipeline:
-//   trace        — one thread per pupil-grid ray, each taking its light from
-//                  its own point of the source's emitting rectangle
-//                  (`source_jitter`): refract the ray through the
-//                  prescription with the FlareSim three-phase walk
-//                  (reflecting at the pair's two surfaces), carry eight
-//                  spectral throughputs through the per-surface reflectance,
-//                  land on the sensor and band-integrate them into the
-//                  ray's rgb; the weight the ray keeps is geometry
-//                  alone — housing feather × iris mask. Mirrors lumit_core's
-//                  `trace_splat_spectral` op-for-op; the dead sentinel is
-//                  weight −1 (the CPU returns None).
-//   build_splats — one thread per RAY: the ray's own footprint, by
-//                  central differences over its neighbours' landings
-//                  (lumit_core `ray_axes`), and the peak of the tent it
-//                  deposits its pupil cell's flux over (lumit_core
-//                  `splat_ray`'s arithmetic up to the divide). Rays are
-//                  never connected to one another, so a caustic fold is
-//                  just splats piling up — the correct integral — and the
-//                  old sliver/inflate/pull-in machinery has nothing left
-//                  to rescue.
-// The additive raster lives in fx_lens_flare_draw.wgsl (one instanced quad
-// per splat), the box blur in fx_lens_flare_blur.wgsl, detection in
-// fx_lens_flare_detect.wgsl and the combine in fx_lens_flare_combine.wgsl.
+// Lens flare (docs/08-EFFECTS.md §3.27, docs/impl/lens-flare.md). The
+// compute entry points of the per-frame ghost pipeline:
+//   probe: a coarse spray over the whole pupil for every ghost and light,
+//          recording which part of the pupil carries light onto the picture.
+//          From a soft light each ray starts at its own point of the light.
+//   slide: how a soft light's part of the pupil moves as the light point
+//          does, and where to look again.
+//   look:  the second spray for a soft light, along that slide.
+//   aim:   turns what was found into the ghost's pupil window and ray count.
+//   trace: one thread per ray of the window, carrying eight spectral
+//          throughputs through the prescription to the sensor, and for a
+//          soft light how its landing moves across the light.
+// The CPU twin is lumit_core::fx::lens_flare (window.rs and trace.rs). The
+// deposit in fx_lens_flare_deposit.wgsl reads the landings directly.
 
 struct Surface {
     radius_mm: f32,     // 0 = flat
@@ -52,7 +41,7 @@ struct Combo {
     bounce_a: u32,
     bounce_b: u32,
     lambda_nm: f32,
-    _pad: f32,
+    barrel: f32,
     band: u32,
     bounce_c: u32,
     bounce_d: u32,
@@ -76,52 +65,34 @@ struct BandSub {
 // (housing feather × iris mask; weight < 0 = dead) and the band-integrated
 // energy the ray carries. The two are separate — the throughput is spectral
 // and the weight is not — where one scalar once carried both.
+//
+// `room` and `iris` are how far inside its housing and its iris the ray
+// passed, both in fractions of the housing, for the deposit to draw the edge
+// from. A soft light's ghost has one more record a ray, from `rims` on, that
+// all its bands share ([`write_lean`]).
 struct Ray {
     pos_x: f32,
     pos_y: f32,
     weight: f32,
-    _pad: f32,
+    room: f32,
     r: f32,
     g: f32,
     b: f32,
-    _pad2: f32,
+    iris: f32,
 };
 
-// One ray's deposit: where it landed, the two half-axes of the
-// parallelogram footprint it spreads over, and the PEAK of the separable
-// tent — its flux already divided by the density-capped footprint area, so
-// the deposit only has to evaluate the tent. `live` is 1.0 for a ray with
-// flux and 0.0 for a dead or unlit one, which the deposit skips (the slot
-// must still be written: the batch's splats are one contiguous range, and
-// the deposit indexes it by thread).
-struct Splat {
-    cx: f32,
-    cy: f32,
-    a1x: f32,
-    a1y: f32,
-    a2x: f32,
-    a2y: f32,
-    r: f32,
-    g: f32,
-    b: f32,
-    live: f32,
-    _pad0: f32,
-    _pad1: f32,
-};
-
-// One flare source (see fx_lens_flare_detect.wgsl): position as a raster
-// fraction, colour already multiplied by its gate weight, and the half-extent
-// of its emitting area as a raster fraction (zero is a point source).
-// All-zero rgb is a dead slot the passes skip.
-struct Light {
-    pos_x: f32,
-    pos_y: f32,
-    r: f32,
-    g: f32,
-    b: f32,
-    ext_x: f32,
-    ext_y: f32,
-    _pad2: f32,
+struct Window {
+    u0: f32,
+    v0: f32,
+    du: f32,
+    dv: f32,
+    side: u32,
+    cell_area_px: f32,
+    // The grid is split into this many blocks each way, one for each cell of
+    // the light (lumit_core `PupilWindow`).
+    cells_x: u32,
+    cells_y: u32,
+    shear: vec4<f32>,
 };
 
 struct TraceParams {
@@ -143,28 +114,32 @@ struct TraceParams {
     stop_scale: f32,       // scales the stop surface's semi-aperture
     cell_area_px: f32,     // launch cell area in flare-buffer px²
     ray_stride: u32,       // rays per slot — THIS batch's grid²
-    // Keeps the uniform struct a multiple of 16 bytes; it held the per-slot
-    // quad count back when a splat was a quad.
-    _pad_stride: u32,
+    pupil_side: u32,
     blades: u32,
     rot_rad: f32,
     roundness: f32,        // effective (wide-open blended)
     softness: f32,
     light_offset: u32,     // first light of this chunk
+    bands: u32,
+    windows: u32,
+    probe_side: u32,
+    target_px: f32,
+    barrel_side: u32,
+    rims: u32,
+    first: u32,
+    pad: u32,
 };
 
 @group(0) @binding(0) var<storage, read> surfaces: array<Surface>;
 @group(0) @binding(1) var<storage, read> combos: array<Combo>;
 @group(0) @binding(2) var<storage, read_write> rays: array<Ray>;
-// Binding 3 once held the per-cell landed areas; the numbering is
-// left alone so the rest of the bindings keep their places.
-@group(0) @binding(4) var<storage, read_write> splats: array<Splat>;
+@group(0) @binding(3) var<storage, read_write> found: array<atomic<u32>>;
+@group(0) @binding(4) var<storage, read_write> windows: array<Window>;
 @group(0) @binding(5) var<uniform> tp: TraceParams;
 @group(0) @binding(6) var<storage, read> lights: array<Light>;
-// The baked per-surface reflectance table, laid out
-// [surface][direction 0=fwd,1=rev][lambda][cos] — see lumit_core's
-// `FlareBaked::reflectance`.
-@group(0) @binding(7) var<storage, read> reflectance: array<f32>;
+// The baked reflectance at the frame's own sub-samples, two vec4 a band:
+// [surface][direction 0=fwd,1=rev][cos][band], then the pupil table.
+@group(0) @binding(7) var<storage, read> reflectance: array<vec4<f32>>;
 @group(0) @binding(8) var<storage, read> band_subs: array<BandSub>;
 
 // The light direction for a source at raster fraction (px, py) — the exact
@@ -178,40 +153,70 @@ fn dir_of(px: f32, py: f32) -> vec3<f32> {
     return normalize(vec3<f32>(-x, -y, tp.focal_mm));
 }
 
-fn light_dead(l: Light) -> bool {
-    return l.r <= 0.0 && l.g <= 0.0 && l.b <= 0.0;
+// How a ray's place and direction move as one number moves: a point of the
+// light, or a point of the pupil (lumit_core `Lean`).
+struct Lean {
+    pos: vec3<f32>,
+    dir: vec3<f32>,
+};
+
+const STRAIGHT: u32 = 0u;
+const REFLECT: u32 = 1u;
+const REFRACT: u32 = 2u;
+
+fn lean_of_light(d: vec3<f32>, by: vec2<f32>) -> vec3<f32> {
+    let v = vec3<f32>(-by.x, by.y * tp.aspect, 0.0) * 36.0;
+    return (v - d * dot(d, v)) * (d.z / tp.focal_mm);
 }
 
-// Per-ray source integration — the WGSL twin of
-// lumit_core's `source_jitter`, op for op, with the three constants pinned
-// against it by test. Each ray takes its light from its OWN point of the
-// source's ±extent rectangle, so a source of any size costs exactly the rays
-// a point does and the per-ray splat footprints inflate to cover the spacing
-// between neighbours — which is what makes the replicated ghost copies
-// impossible rather than merely rare. Each BAND re-samples the source at its
-// own phase, so the bands' summed pictures average each other's residual
-// ripple away.
-// 1/rho of the plastic constant and 1/psi of the supergolden ratio — two
-// rationally independent cubic units, each a good 1D rotation alone
-// (lumit_core `PHI_U`'s comment tells the story) — and the golden
-// per-band phase step, at the digits an f32 holds.
-const PHI_U: f32 = 0.7548777;
-const PHI_V: f32 = 0.6823278;
-const PHI_BAND: f32 = 0.618034;
-
-// A triangle wave, uniform on [-1, 1]. Not `fract`: `fract` jumps the whole
-// range at each wrap, and the splat footprints are central differences over
-// the very neighbours a jump would separate by the width of the source.
-fn tri(x: f32) -> f32 {
-    return 2.0 * abs(2.0 * (fract(x) - 0.5)) - 1.0;
+fn lean_to(l: Lean, t: f32, dir: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let p = l.pos + t * l.dir;
+    return p - dir * (dot(p, n) / dot(dir, n));
 }
 
-fn source_jitter(i: u32, j: u32, band: u32, ext: vec2<f32>) -> vec2<f32> {
-    let p = f32(band) * PHI_BAND;
-    return vec2<f32>(
-        tri((f32(i) + 0.5) * PHI_U + p) * ext.x,
-        tri((f32(j) + 0.5) * PHI_V + p) * ext.y,
-    );
+fn lean_reflect(l: Lean, dir: vec3<f32>, n: vec3<f32>, turn: vec3<f32>) -> vec3<f32> {
+    let c = dot(dir, n);
+    let dc = dot(l.dir, n) + dot(dir, turn);
+    return l.dir - 2.0 * (c * turn + dc * n);
+}
+
+fn lean_past(
+    l: Lean,
+    t: f32,
+    dir: vec3<f32>,
+    n: vec3<f32>,
+    curve: f32,
+    bend: u32,
+    o: f32,
+) -> Lean {
+    var out: Lean;
+    out.pos = lean_to(l, t, dir, n);
+    out.dir = l.dir;
+    let turn = out.pos * curve;
+    if (bend == REFLECT) {
+        out.dir = lean_reflect(l, dir, n, turn);
+    } else if (bend == REFRACT) {
+        let c = -dot(dir, n);
+        let dc = -(dot(l.dir, n) + dot(dir, turn));
+        let root = sqrt(max(1.0 - o * o * (1.0 - c * c), 1e-6));
+        let dk = o * dc - o * o * c * dc / root;
+        out.dir = o * l.dir + dk * n + (o * c - root) * turn;
+    }
+    return out;
+}
+
+fn lean_land(l: Lean, pos: vec3<f32>, dir: vec3<f32>) -> vec2<f32> {
+    let t = (tp.sensor_z_mm + tp.sensor_shift_mm - pos.z) / dir.z;
+    let p = l.pos + t * l.dir;
+    let land = (p.xy - dir.xy * (p.z / dir.z)) * vec2<f32>(1.0, -1.0) * tp.screen_transform;
+    if (all(abs(land) < vec2<f32>(1e9))) {
+        return land;
+    }
+    return vec2<f32>(0.0);
+}
+
+fn slid(shear: vec4<f32>, at: vec2<f32>) -> vec2<f32> {
+    return shear.xy * at.x + shear.zw * at.y;
 }
 
 fn cauchy_ior(a: f32, b: f32, lambda_nm: f32) -> f32 {
@@ -219,9 +224,7 @@ fn cauchy_ior(a: f32, b: f32, lambda_nm: f32) -> f32 {
     return a + b / (um * um);
 }
 
-// The iris mask (lumit_core `pupil_mask`): polygon bound blended toward the
-// circle by roundness, feathered by softness.
-fn pupil_mask(u: f32, v: f32) -> f32 {
+fn pupil_room(u: f32, v: f32) -> f32 {
     let r = sqrt(u * u + v * v);
     let blades = f32(clamp(tp.blades, 3u, 16u));
     let tau = 6.283185307179586;
@@ -235,8 +238,12 @@ fn pupil_mask(u: f32, v: f32) -> f32 {
     let poly_bound = apothem / cos(a - sector * 0.5);
     let bound = poly_bound + (1.0 - poly_bound) * clamp(tp.roundness, 0.0, 1.0);
     let soft = max(clamp(tp.softness, 0.0, 1.0) * bound, 1e-4);
-    let t = clamp((r - (bound - soft)) / soft, 0.0, 1.0);
-    return 1.0 - t * t * (3.0 - 2.0 * t);
+    return (bound - r) / soft;
+}
+
+fn pupil_mask(u: f32, v: f32) -> f32 {
+    let t = clamp(pupil_room(u, v), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
 }
 
 // Ghost-edge diffraction — the op-for-op twins of
@@ -335,32 +342,31 @@ fn fresnel_cos(cos_i_in: f32, n1: f32, n2: f32) -> f32 {
 // `REFL_LAMBDA_BINS` / `REFL_COS_BINS`, which a test pins.
 const REFL_LAMBDA_BINS: u32 = 69u;
 const REFL_COS_BINS: u32 = 16u;
+const PUPIL_REACH: f32 = 1.1;
 
-const SPECTRAL_SUB: u32 = 8u;
+fn table_at(i: u32) -> f32 {
+    return reflectance[i >> 2u][i & 3u];
+}
 
-// Read the baked table at (surface, direction, lambda index, cos theta):
-// linear interpolation across the cos bins, exact in lambda (the index is
-// already on the grid). lumit_core `refl_lookup`, op for op.
-//
-// This replaced an inline thin-film stack solved per ray per surface at the
-// band's single wavelength. A stack's reflectance oscillates several
-// times across the visible, so one wavelength a band could not see the shape
-// it was sampling; baked at 5 nm and read eight times a band, it can — and
-// the lookup is cheaper than the transfer matrix it replaced.
-fn refl_lookup(surf: u32, reverse: u32, lambda_idx: u32, cos_i: f32) -> f32 {
-    let base = ((surf * 2u + reverse) * REFL_LAMBDA_BINS + lambda_idx) * REFL_COS_BINS;
-    let c = clamp(cos_i, 0.0, 1.0) * f32(REFL_COS_BINS) - 0.5;
-    let j0 = min(u32(max(floor(c), 0.0)), REFL_COS_BINS - 1u);
-    let j1 = min(j0 + 1u, REFL_COS_BINS - 1u);
-    let f = clamp(c - f32(j0), 0.0, 1.0);
-    let n = arrayLength(&reflectance);
-    if (base + j1 >= n) {
+fn pupil_at(u: f32, v: f32) -> f32 {
+    let n = tp.pupil_side;
+    let last = f32(n - 1u);
+    let fx = (u / PUPIL_REACH * 0.5 + 0.5) * last;
+    let fy = (v / PUPIL_REACH * 0.5 + 0.5) * last;
+    if (!(fx >= 0.0 && fy >= 0.0 && fx <= last && fy <= last)) {
         return 0.0;
     }
-    let a = reflectance[base + j0];
-    let b = reflectance[base + j1];
-    return a + (b - a) * f;
+    let x0 = min(u32(fx), n - 2u);
+    let y0 = min(u32(fy), n - 2u);
+    let tx = fx - f32(x0);
+    let ty = fy - f32(y0);
+    let i = tp.surface_count * 2u * REFL_COS_BINS * tp.bands * 8u + y0 * n + x0;
+    let a = table_at(i) + (table_at(i + 1u) - table_at(i)) * tx;
+    let b = table_at(i + n) + (table_at(i + n + 1u) - table_at(i + n)) * tx;
+    return a + (b - a) * ty;
 }
+
+const SPECTRAL_SUB: u32 = 8u;
 
 // Ray–surface intersection (lumit_core `intersect`): flat plane at
 // the vertex z, else ray–sphere picking the intersection closest to the
@@ -372,6 +378,8 @@ fn refl_lookup(surf: u32, reverse: u32, lambda_idx: u32, cos_i: f32) -> f32 {
 struct Isect {
     pos: vec3<f32>,
     normal: vec3<f32>,
+    curve: f32,
+    t: f32,
     ok: bool,
     missed: bool,
 };
@@ -386,6 +394,8 @@ fn plane_hit(pos: vec3<f32>, dir: vec3<f32>, z_mm: f32, missed: bool) -> Isect {
     }
     out.pos = pos + dir * t;
     out.normal = vec3<f32>(0.0, 0.0, select(1.0, -1.0, dir.z > 0.0));
+    out.curve = 0.0;
+    out.t = t;
     out.ok = true;
     return out;
 }
@@ -427,11 +437,14 @@ fn intersect(pos: vec3<f32>, dir: vec3<f32>, radius: f32, z_mm: f32) -> Isect {
     }
     let hit = pos + dir * t;
     var n = (hit - centre) / abs(radius);
+    out.curve = 1.0 / abs(radius);
     if (dot(n, dir) > 0.0) {
         n = -n;
+        out.curve = -out.curve;
     }
     out.pos = hit;
     out.normal = n;
+    out.t = t;
     out.ok = true;
     return out;
 }
@@ -456,27 +469,46 @@ fn reflect_dir(dir: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return normalize(dir - n * (2.0 * dot(dir, n)));
 }
 
-// One surface event's radiometry (lumit_core `trace_splat_spectral`'s
-// inner loop): plain Fresnel at the band's own wavelength is computed once by
-// the caller, then each sub-sample blends it toward the baked coating at ITS
-// wavelength by the Coating dial and multiplies the throughput it keeps —
-// the reflected share at a bounce, the transmitted share at a crossing.
+struct Thru {
+    lo: vec4<f32>,
+    hi: vec4<f32>,
+};
+
 fn surface_event(
-    thru: ptr<function, array<f32, 8u>>,
+    thru: Thru,
     band: u32,
     surf: u32,
     reverse: u32,
     cos_i: f32,
     plain: f32,
     is_reflection: bool,
-) {
-    let mix = clamp(tp.coating, 0.0, 1.0);
-    for (var k = 0u; k < SPECTRAL_SUB; k = k + 1u) {
-        let coated = refl_lookup(surf, reverse, band_subs[band * SPECTRAL_SUB + k].lambda_idx, cos_i);
-        let rk = clamp(plain + (coated - plain) * mix, 0.0, 1.0);
-        (*thru)[k] = (*thru)[k] * select(1.0 - rk, rk, is_reflection);
+) -> Thru {
+    let mix_amt = select(clamp(tp.coating, 0.0, 1.0), 1.0, surfaces[surf].coating_layers < -0.5);
+    let c = clamp(cos_i, 0.0, 1.0) * f32(REFL_COS_BINS) - 0.5;
+    let j0 = min(u32(max(floor(c), 0.0)), REFL_COS_BINS - 1u);
+    let j1 = min(j0 + 1u, REFL_COS_BINS - 1u);
+    let f = clamp(c - f32(j0), 0.0, 1.0);
+    let row = (surf * 2u + reverse) * REFL_COS_BINS;
+    let at0 = ((row + j0) * tp.bands + band) * 2u;
+    let at1 = ((row + j1) * tp.bands + band) * 2u;
+    let lo = mix(reflectance[at0], reflectance[at1], f);
+    let hi = mix(reflectance[at0 + 1u], reflectance[at1 + 1u], f);
+    let p = vec4<f32>(plain);
+    let rl = clamp(p + (lo - p) * mix_amt, vec4<f32>(0.0), vec4<f32>(1.0));
+    let rh = clamp(p + (hi - p) * mix_amt, vec4<f32>(0.0), vec4<f32>(1.0));
+    var out: Thru;
+    if (is_reflection) {
+        out.lo = thru.lo * rl;
+        out.hi = thru.hi * rh;
+    } else {
+        out.lo = thru.lo * (vec4<f32>(1.0) - rl);
+        out.hi = thru.hi * (vec4<f32>(1.0) - rh);
     }
+    return out;
 }
+
+const GONE: f32 = 1.05;
+const BENT_BACK: f32 = 1.5;
 
 fn semi_of(s: Surface) -> f32 {
     if (s.is_stop > 0.5) {
@@ -485,488 +517,827 @@ fn semi_of(s: Surface) -> f32 {
     return s.semi_ap_mm;
 }
 
-@compute @workgroup_size(64)
-fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let ray_count = tp.grid * tp.grid;
-    if (gid.x >= ray_count || gid.y >= tp.combo_count || gid.z >= tp.light_count) {
-        return;
+fn clear_radius(s: Surface) -> f32 {
+    let r = max(semi_of(s), 1e-6);
+    if (abs(s.radius_mm) >= 1e-6) {
+        return max(min(r, abs(s.radius_mm)), 1e-6);
     }
-    let slot = (gid.z * tp.combo_count + gid.y) * tp.ray_stride + gid.x;
-    var dead: Ray;
-    dead.pos_x = 0.0;
-    dead.pos_y = 0.0;
-    dead.weight = -1.0;
-    dead._pad = 0.0;
-    dead.r = 0.0;
-    dead.g = 0.0;
-    dead.b = 0.0;
-    dead._pad2 = 0.0;
+    return r;
+}
 
-    let light = lights[tp.light_offset + gid.z];
-    if (light_dead(light)) {
-        rays[slot] = dead;
-        return;
-    }
-    let combo = combos[tp.combo_offset + gid.y];
-    let a_idx = combo.bounce_a;
-    let b_idx = combo.bounce_b;
-    let c_idx = combo.bounce_c;
-    let d_idx = combo.bounce_d;
-    let four = c_idx != NO_BOUNCE;
-    if (a_idx >= b_idx || b_idx >= tp.surface_count) {
-        rays[slot] = dead;
-        return;
-    }
-    if (four && (c_idx >= tp.surface_count || c_idx <= a_idx || d_idx >= c_idx)) {
-        rays[slot] = dead;
-        return;
-    }
+// A ray and what it carries: the leans across the light, the lean across the
+// pupil the second look asks for, the light left in it, and the fullest
+// aperture it has passed with how that moves along each lean of the light.
+struct Walk {
+    pos: vec3<f32>,
+    dir: vec3<f32>,
+    across: Lean,
+    down: Lean,
+    pupil: Lean,
+    thru: Thru,
+    rrel2: f32,
+    near: vec2<f32>,
+    ok: bool,
+};
 
-    let gi = gid.x % tp.grid;
-    let gj = gid.x / tp.grid;
-    let g1 = f32(max(tp.grid, 2u) - 1u);
-    let u = (f32(gi) / g1) * 2.0 - 1.0;
-    let v = (f32(gj) / g1) * 2.0 - 1.0;
-    // A masked-out corner still traces: weight zero, geometry
-    // real, so iris edges fade inside their cell instead of quantising to
-    // it — unless it sits so far outside the iris (zero beyond radius 1)
-    // that no cell touching it can hold any lit corner; the CPU twin's
-    // comment tells the story.
-    let spacing = 2.0 / g1;
-    let lim = 1.0 + 1.5 * spacing;
-    if (u * u + v * v > lim * lim) {
-        rays[slot] = dead;
-        return;
-    }
-    // The shape of the hole the light comes through, with this ghost's own
-    // edge diffraction ringing its rim. `spacing` is the ray grid's step,
-    // and it is what decides whether fringes this
-    // fine can be drawn at all rather than aliased into a pattern across the
-    // whole ghost.
-    let mask = ghost_mask(u, v, combo.ring_fresnel, spacing);
+struct Errand {
+    lit: bool,
+    leans: bool,
+    pupil: bool,
+    direct: bool,
+    limit: f32,
+};
 
-    var pos = vec3<f32>(u * tp.pupil_mm, v * tp.pupil_mm, tp.start_z_mm);
-    // The ray's own point of the source: a point source jitters by
-    // zero and this is bit-identical to the single direction it always had.
-    let jit = source_jitter(gi, gj, combo.band, vec2<f32>(light.ext_x, light.ext_y));
-    var dir = dir_of(light.pos_x + jit.x, light.pos_y + jit.y);
-    // Per-sub-sample energy throughput: the geometry is shared, the
-    // radiometry is not — the coating's reflectance swings across a band
-    // that a single traced wavelength cannot resolve.
-    var thru = array<f32, 8u>(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
-    var current = 1.0;
-    // Worst relative aperture crossing: grazing rays fade via the
-    // 0.95..1 feather below instead of the hard clip alone. Tracked SQUARED
-    // and rooted once at the end — `max` and `sqrt` commute for
-    // non-negative values, so it is the same number for one square root a ray
-    // instead of one per surface crossed, on the effect's hottest loop.
-    var rrel2 = 0.0;
+fn walk(combo: Combo, begin: Walk, why: Errand) -> Walk {
+    var w = begin;
+    w.thru.lo = vec4<f32>(1.0);
+    w.thru.hi = vec4<f32>(1.0);
+    w.rrel2 = 0.0;
+    w.near = vec2<f32>(0.0);
+    w.ok = false;
+    let turns = vec4<u32>(combo.bounce_a, combo.bounce_b, combo.bounce_c, combo.bounce_d);
+    let four = turns.z != NO_BOUNCE;
+    if (turns.x >= turns.y || turns.y >= tp.surface_count) {
+        return w;
+    }
+    if (four && (turns.z >= tp.surface_count || turns.z <= turns.x || turns.w >= turns.z)) {
+        return w;
+    }
     let lambda = combo.lambda_nm;
-
-    for (var s_idx = 0u; s_idx <= b_idx; s_idx = s_idx + 1u) {
-        let s = surfaces[s_idx];
-        let hit = intersect(pos, dir, s.radius_mm, s.z_mm);
+    var current = 1.0;
+    var idx = 0u;
+    var leg = 0u;
+    var next_turn = turns.y;
+    let steps = tp.surface_count * 5u;
+    for (var n = 0u; n < steps; n = n + 1u) {
+        let back = (leg & 1u) == 1u;
+        let s = surfaces[idx];
+        let hit = intersect(w.pos, w.dir, s.radius_mm, s.z_mm);
         if (!hit.ok) {
-            rays[slot] = dead;
-            return;
+            return w;
         }
-        pos = hit.pos;
-        if (hit.missed) {
-            rrel2 = max(rrel2, 4.0);
+        w.pos = hit.pos;
+        let semi_r = clear_radius(s);
+        let full = max(
+            dot(w.pos.xy, w.pos.xy) / (semi_r * semi_r),
+            select(0.0, GONE, hit.missed),
+        );
+        let nearest = full > w.rrel2;
+        w.rrel2 = max(w.rrel2, full);
+        if ((why.direct && hit.missed) || (!why.lit && w.rrel2 >= why.limit)) {
+            return w;
         }
-        // min(clear aperture, glass extent): see the CPU twin.
-        var semi_r = max(semi_of(s), 1e-6);
-        if (abs(s.radius_mm) >= 1e-6) {
-            semi_r = max(min(semi_r, abs(s.radius_mm)), 1e-6);
-        }
-        rrel2 = max(rrel2, (pos.x * pos.x + pos.y * pos.y) / (semi_r * semi_r));
-        let n2 = cauchy_ior(s.cauchy_a, s.cauchy_b, lambda);
-        let cos_i = abs(dot(hit.normal, dir));
-        let plain = fresnel_cos(cos_i, current, n2);
-        let is_bounce = s_idx == b_idx;
-        surface_event(&thru, combo.band, s_idx, 0u, cos_i, plain, is_bounce);
-        if (is_bounce) {
-            dir = reflect_dir(dir, hit.normal);
-        } else {
-            let refr = refract_dir(dir, hit.normal, current / n2);
-            if (refr.w < 0.5) {
-                // TIR: continue straight, weight zero (the CPU
-                // twin's comment tells the story).
-                rrel2 = max(rrel2, 4.0);
-            } else {
-                dir = refr.xyz;
-            }
-            current = n2;
-        }
-    }
-
-    // Phase 2: backward through b-1..=a, reflecting at a. This is the one
-    // leg that reads the reflectance table REVERSED: the ray crosses
-    // each surface back to front, so the two media swap.
-    for (var k = b_idx; k > a_idx; k = k - 1u) {
-        let s_idx = k - 1u;
-        let s = surfaces[s_idx];
-        let hit = intersect(pos, dir, s.radius_mm, s.z_mm);
-        if (!hit.ok) {
-            rays[slot] = dead;
-            return;
-        }
-        pos = hit.pos;
-        if (hit.missed) {
-            rrel2 = max(rrel2, 4.0);
-        }
-        // min(clear aperture, glass extent): see the CPU twin.
-        var semi_r = max(semi_of(s), 1e-6);
-        if (abs(s.radius_mm) >= 1e-6) {
-            semi_r = max(min(semi_r, abs(s.radius_mm)), 1e-6);
-        }
-        rrel2 = max(rrel2, (pos.x * pos.x + pos.y * pos.y) / (semi_r * semi_r));
-        var n2 = 1.0;
-        if (s_idx > 0u) {
-            let before = surfaces[s_idx - 1u];
-            n2 = cauchy_ior(before.cauchy_a, before.cauchy_b, lambda);
-        }
-        let cos_i = abs(dot(hit.normal, dir));
-        let plain = fresnel_cos(cos_i, current, n2);
-        let is_bounce = s_idx == a_idx;
-        surface_event(&thru, combo.band, s_idx, 1u, cos_i, plain, is_bounce);
-        if (is_bounce) {
-            dir = reflect_dir(dir, hit.normal);
-            current = cauchy_ior(s.cauchy_a, s.cauchy_b, lambda);
-        } else {
-            let refr = refract_dir(dir, hit.normal, current / n2);
-            if (refr.w < 0.5) {
-                // TIR: continue straight, weight zero (the CPU
-                // twin's comment tells the story).
-                rrel2 = max(rrel2, 4.0);
-            } else {
-                dir = refr.xyz;
-            }
-            current = n2;
-        }
-    }
-
-    // Phase 3: forward through a+1.., reflecting at c if the path has a
-    // third bounce. Without one the end is the surface count and
-    // `c_idx` the sentinel no index can equal, so a two-bounce ghost runs
-    // exactly the phase it always did.
-    let end3 = select(tp.surface_count, c_idx + 1u, four);
-    for (var s_idx = a_idx + 1u; s_idx < end3; s_idx = s_idx + 1u) {
-        let s = surfaces[s_idx];
-        let hit = intersect(pos, dir, s.radius_mm, s.z_mm);
-        if (!hit.ok) {
-            rays[slot] = dead;
-            return;
-        }
-        pos = hit.pos;
-        if (hit.missed) {
-            rrel2 = max(rrel2, 4.0);
-        }
-        // min(clear aperture, glass extent): see the CPU twin.
-        var semi_r = max(semi_of(s), 1e-6);
-        if (abs(s.radius_mm) >= 1e-6) {
-            semi_r = max(min(semi_r, abs(s.radius_mm)), 1e-6);
-        }
-        rrel2 = max(rrel2, (pos.x * pos.x + pos.y * pos.y) / (semi_r * semi_r));
-        let n2 = cauchy_ior(s.cauchy_a, s.cauchy_b, lambda);
-        let cos_i = abs(dot(hit.normal, dir));
-        let plain = fresnel_cos(cos_i, current, n2);
-        let is_bounce = s_idx == c_idx;
-        surface_event(&thru, combo.band, s_idx, 0u, cos_i, plain, is_bounce);
-        if (is_bounce) {
-            dir = reflect_dir(dir, hit.normal);
-        } else {
-            let refr = refract_dir(dir, hit.normal, current / n2);
-            if (refr.w < 0.5) {
-                // TIR: continue straight, weight zero.
-                rrel2 = max(rrel2, 4.0);
-            } else {
-                dir = refr.xyz;
-            }
-            current = n2;
-        }
-    }
-
-    if (four) {
-        // Phase 4: backward through c-1..=d, reflecting at d —
-        // phase 2's walk again, one leg further in, table read reversed.
-        for (var k = c_idx; k > d_idx; k = k - 1u) {
-            let s_idx = k - 1u;
-            let s = surfaces[s_idx];
-            let hit = intersect(pos, dir, s.radius_mm, s.z_mm);
-            if (!hit.ok) {
-                rays[slot] = dead;
-                return;
-            }
-            pos = hit.pos;
-            if (hit.missed) {
-                rrel2 = max(rrel2, 4.0);
-            }
-            var semi_r = max(semi_of(s), 1e-6);
-            if (abs(s.radius_mm) >= 1e-6) {
-                semi_r = max(min(semi_r, abs(s.radius_mm)), 1e-6);
-            }
-            rrel2 = max(rrel2, (pos.x * pos.x + pos.y * pos.y) / (semi_r * semi_r));
-            var n2 = 1.0;
-            if (s_idx > 0u) {
-                let before = surfaces[s_idx - 1u];
+        let after = cauchy_ior(s.cauchy_a, s.cauchy_b, lambda);
+        var n2 = after;
+        if (back) {
+            n2 = 1.0;
+            if (idx > 0u) {
+                let before = surfaces[idx - 1u];
                 n2 = cauchy_ior(before.cauchy_a, before.cauchy_b, lambda);
             }
-            let cos_i = abs(dot(hit.normal, dir));
-            let plain = fresnel_cos(cos_i, current, n2);
-            let is_bounce = s_idx == d_idx;
-            surface_event(&thru, combo.band, s_idx, 1u, cos_i, plain, is_bounce);
-            if (is_bounce) {
-                dir = reflect_dir(dir, hit.normal);
-                current = cauchy_ior(s.cauchy_a, s.cauchy_b, lambda);
-            } else {
-                let refr = refract_dir(dir, hit.normal, current / n2);
-                if (refr.w < 0.5) {
-                    rrel2 = max(rrel2, 4.0);
-                } else {
-                    dir = refr.xyz;
-                }
-                current = n2;
-            }
         }
-
-        for (var s_idx = d_idx + 1u; s_idx < tp.surface_count; s_idx = s_idx + 1u) {
-            let s = surfaces[s_idx];
-            let hit = intersect(pos, dir, s.radius_mm, s.z_mm);
-            if (!hit.ok) {
-                rays[slot] = dead;
-                return;
-            }
-            pos = hit.pos;
-            if (hit.missed) {
-                rrel2 = max(rrel2, 4.0);
-            }
-            var semi_r = max(semi_of(s), 1e-6);
-            if (abs(s.radius_mm) >= 1e-6) {
-                semi_r = max(min(semi_r, abs(s.radius_mm)), 1e-6);
-            }
-            rrel2 = max(rrel2, (pos.x * pos.x + pos.y * pos.y) / (semi_r * semi_r));
-            let n2 = cauchy_ior(s.cauchy_a, s.cauchy_b, lambda);
-            let cos_i = abs(dot(hit.normal, dir));
+        let turn = idx == next_turn;
+        if (why.lit) {
+            let cos_i = abs(dot(hit.normal, w.dir));
             let plain = fresnel_cos(cos_i, current, n2);
-            surface_event(&thru, combo.band, s_idx, 0u, cos_i, plain, false);
-            let refr = refract_dir(dir, hit.normal, current / n2);
+            w.thru = surface_event(w.thru, combo.band, idx, u32(back), cos_i, plain, turn);
+        }
+        let was = w.dir;
+        let o = current / n2;
+        var bend = REFLECT;
+        if (turn) {
+            w.dir = reflect_dir(w.dir, hit.normal);
+            if (back) {
+                current = after;
+            }
+            leg = leg + 1u;
+            next_turn = NO_BOUNCE;
+            if (leg == 1u) {
+                next_turn = turns.x;
+            } else if (leg == 2u) {
+                next_turn = turns.z;
+            } else if (leg == 3u) {
+                next_turn = turns.w;
+            }
+        } else {
+            let refr = refract_dir(w.dir, hit.normal, o);
             if (refr.w < 0.5) {
-                rrel2 = max(rrel2, 4.0);
+                if (why.direct) {
+                    return w;
+                }
+                w.rrel2 = max(w.rrel2, BENT_BACK);
+                bend = STRAIGHT;
             } else {
-                dir = refr.xyz;
+                w.dir = refr.xyz;
+                bend = REFRACT;
             }
             current = n2;
         }
+        if (why.leans) {
+            w.across = lean_past(w.across, hit.t, was, hit.normal, hit.curve, bend, o);
+            w.down = lean_past(w.down, hit.t, was, hit.normal, hit.curve, bend, o);
+            if (why.pupil) {
+                w.pupil = lean_past(w.pupil, hit.t, was, hit.normal, hit.curve, bend, o);
+            }
+            if (nearest) {
+                let k = w.pos.xy / (semi_r * semi_r);
+                w.near = vec2<f32>(dot(k, w.across.pos.xy), dot(k, w.down.pos.xy));
+            }
+        }
+        if ((leg & 1u) == 1u) {
+            idx = idx - 1u;
+        } else {
+            idx = idx + 1u;
+            if (idx >= tp.surface_count) {
+                w.ok = true;
+                return w;
+            }
+        }
     }
+    return w;
+}
 
+fn landing(pos: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     if (abs(dir.z) < 1e-12) {
-        rays[slot] = dead;
-        return;
+        return vec3<f32>(0.0);
     }
     let t = (tp.sensor_z_mm + tp.sensor_shift_mm - pos.z) / dir.z;
-    if (!(t > 0.0)) {
-        rays[slot] = dead;
-        return;
+    if (!(t > -1e-3)) {
+        return vec3<f32>(0.0);
     }
     let land = pos + dir * t;
     let px = land.x * tp.screen_transform + tp.raster_w / 2.0;
     let py = tp.raster_h / 2.0 - land.y * tp.screen_transform;
     if (!(abs(px) < 1e9) || !(abs(py) < 1e9)) {
-        rays[slot] = dead;
-        return;
+        return vec3<f32>(0.0);
     }
-    // Band-integrate: rgb = sum over subs of throughput × CIE weight.
-    // A throughput that has gone non-finite is dead, as it is on the CPU.
+    return vec3<f32>(px, py, 1.0);
+}
+
+fn feather(rrel2: f32) -> f32 {
+    let ft = clamp((1.0 - sqrt(rrel2)) / 0.05, 0.0, 1.0);
+    return ft * ft * (3.0 - 2.0 * ft);
+}
+
+fn band_rgb(thru: Thru, band: u32) -> vec4<f32> {
     var rgb = vec3<f32>(0.0);
     for (var k = 0u; k < SPECTRAL_SUB; k = k + 1u) {
-        let t = thru[k];
-        if (!(abs(t) < 3.4e38)) {
-            rays[slot] = dead;
-            return;
+        var t = thru.lo[k & 3u];
+        if (k > 3u) {
+            t = thru.hi[k & 3u];
         }
-        let sub = band_subs[combo.band * SPECTRAL_SUB + k];
+        if (!(abs(t) < 3.4e38)) {
+            return vec4<f32>(0.0);
+        }
+        let sub = band_subs[band * SPECTRAL_SUB + k];
         rgb = rgb + t * vec3<f32>(sub.r, sub.g, sub.b);
     }
-    // Housing feather: full inside 0.95, gone at 1.0 (smoothstep). The
-    // weight is geometry ALONE — feather × iris mask, as the CPU twin's
-    // caller folds it — and the energy travels in rgb.
-    let ft = clamp((1.0 - sqrt(rrel2)) / 0.05, 0.0, 1.0);
-    var out: Ray;
-    out.pos_x = px;
-    out.pos_y = py;
-    out.weight = ft * ft * (3.0 - 2.0 * ft) * mask;
-    out._pad = 0.0;
-    out.r = rgb.x;
-    out.g = rgb.y;
-    out.b = rgb.z;
-    out._pad2 = 0.0;
-    rays[slot] = out;
+    return vec4<f32>(rgb, 1.0);
 }
 
-// Shortest half-axis a splat's footprint may have, px — the anti-alias
-// floor. Must equal lumit_core's `MIN_SPLAT_AXIS_PX` (pinned by test).
-const MIN_SPLAT_AXIS_PX: f32 = 0.75;
-// Floor on a ray's landed footprint as a fraction of its launch cell — the
-// caustic density cap. Must equal lumit_core's `MIN_AREA_FRAC` (same test).
-const MIN_AREA_FRAC: f32 = 0.003;
-
-// A neighbour's landing: xy = position, z = 1 live / 0 dead (weight < 0 is
-// the trace's dead sentinel, where the CPU reference holds None).
-fn landing_at(base: u32, x: u32, y: u32) -> vec3<f32> {
-    let r = rays[base + y * tp.grid + x];
-    if (r.weight < 0.0) {
-        return vec3<f32>(0.0, 0.0, 0.0);
-    }
-    return vec3<f32>(r.pos_x, r.pos_y, 1.0);
+fn window_of(light: u32, combo: u32) -> u32 {
+    return (tp.light_offset + light) * tp.windows + (tp.combo_offset + combo) / tp.bands;
 }
 
-// One axis of the footprint: the LONGER one-sided difference where both
-// neighbours live (under an area source the two sides disagree by design,
-// and averaging them let a splat collapse between two wide gaps),
-// one-sided where only one survives, absent where neither does.
-fn axis_diff(lo: vec3<f32>, here: vec2<f32>, hi: vec3<f32>) -> vec3<f32> {
-    if (lo.z > 0.5 && hi.z > 0.5) {
-        let lov = here - lo.xy;
-        let hiv = hi.xy - here;
-        if (dot(lov, lov) > dot(hiv, hiv)) {
-            return vec3<f32>(lov, 1.0);
-        }
-        return vec3<f32>(hiv, 1.0);
-    }
-    if (hi.z > 0.5) {
-        return vec3<f32>(hi.xy - here, 1.0);
-    }
-    if (lo.z > 0.5) {
-        return vec3<f32>(here - lo.xy, 1.0);
-    }
-    return vec3<f32>(0.0, 0.0, 0.0);
+const FOUND_WORDS: u32 = 16u;
+const LOOK_SIDE: u32 = 32u;
+const NEAR_SCALE: f32 = 262144.0;
+const REACH_SCALE: f32 = 16384.0;
+const NEAR_FILL: f32 = 4.0;
+const NEAR_SPREAD: f32 = 3.0;
+const SOFT_GROW: f32 = 2.0;
+const CELL_GAPS: f32 = 8.0;
+const CELL_PX: f32 = 2.0;
+const EDGE_RAYS: f32 = 1.0;
+
+fn probe_at(idx: u32) -> vec2<f32> {
+    let k = vec2<u32>(idx + 1u) * vec2<u32>(3242174889u, 2447445413u);
+    return vec2<f32>(k) / 2147483648.0 - 1.0;
 }
 
-// The anti-alias floor on one axis, direction preserved.
-fn floor_axis(a: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
-    let len = sqrt(a.x * a.x + a.y * a.y);
-    if (len < 1e-6) {
-        return fallback;
+var<workgroup> held: array<atomic<u32>, FOUND_WORDS>;
+
+fn hold_sum(k: u32, v: f32) {
+    let q = i32(round(v));
+    if (q != 0) {
+        atomicAdd(&held[k], bitcast<u32>(q));
     }
-    if (len < MIN_SPLAT_AXIS_PX) {
-        return a * (MIN_SPLAT_AXIS_PX / len);
+}
+
+fn hold_most(k: u32, v: u32) {
+    atomicMax(&held[k], v);
+}
+
+// One write to the shared sums for each group of rays, not one for each ray.
+fn hand_over(at: u32, k: u32, add: bool) {
+    let v = atomicLoad(&held[k]);
+    if (v == 0u) {
+        return;
     }
-    return a;
+    if (add) {
+        atomicAdd(&found[at + k], v);
+    } else {
+        atomicMax(&found[at + k], v);
+    }
+}
+
+fn found_signed(at: u32) -> f32 {
+    return f32(bitcast<i32>(atomicLoad(&found[at])));
+}
+
+fn ray_from(u: vec2<f32>, dir: vec3<f32>) -> Walk {
+    var w: Walk;
+    w.pos = vec3<f32>(u * tp.pupil_mm, tp.start_z_mm);
+    w.dir = dir;
+    return w;
+}
+
+fn lean_across(w_in: Walk, shape: Shape, shear: vec4<f32>) -> Walk {
+    var w = w_in;
+    w.across.pos = vec3<f32>(shear.xy * tp.pupil_mm, 0.0);
+    w.across.dir = lean_of_light(w.dir, vec2<f32>(shape.half.x, 0.0));
+    w.down.pos = vec3<f32>(shear.zw * tp.pupil_mm, 0.0);
+    w.down.dir = lean_of_light(w.dir, vec2<f32>(0.0, shape.half.y));
+    return w;
 }
 
 @compute @workgroup_size(64)
-fn build_splats(@builtin(global_invocation_id) gid: vec3<u32>) {
-    // Dispatched over THIS batch's rays: one thread per ray, so the
-    // splats index exactly as the rays do.
-    if (gid.x >= tp.ray_stride || gid.y >= tp.combo_count || gid.z >= tp.light_count) {
+fn probe(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+) {
+    if (li < FOUND_WORDS) {
+        atomicStore(&held[li], 0u);
+    }
+    workgroupBarrier();
+    probe_ray(gid);
+    workgroupBarrier();
+    if (li < FOUND_WORDS && gid.z < tp.light_count) {
+        let at = window_of(gid.z, gid.y * tp.bands) * FOUND_WORDS;
+        hand_over(at, li, shape_of(tp.light_offset + gid.z).soft);
+    }
+}
+
+fn probe_ray(gid: vec3<u32>) {
+    let n = tp.probe_side;
+    let first = gid.y * tp.bands;
+    if (gid.x >= n * n || first >= tp.combo_count || gid.z >= tp.light_count) {
         return;
     }
-    let slot = gid.z * tp.combo_count + gid.y;
-    let base = slot * tp.ray_stride;
-    let out_i = base + gid.x;
-    var s: Splat;
-    s.cx = 0.0;
-    s.cy = 0.0;
-    s.a1x = 0.0;
-    s.a1y = 0.0;
-    s.a2x = 0.0;
-    s.a2y = 0.0;
-    s.r = 0.0;
-    s.g = 0.0;
-    s.b = 0.0;
-    s.live = 0.0;
-    s._pad0 = 0.0;
-    s._pad1 = 0.0;
-
-    let ray = rays[out_i];
-    // A dead ray, or one the iris masked out entirely, deposits nothing —
-    // but its slot is still written, because the draw walks the batch's
-    // splats as one contiguous instance range.
-    if (!(ray.weight > 0.0)) {
-        splats[out_i] = s;
-        return;
-    }
-    let i = gid.x % tp.grid;
-    let j = gid.x / tp.grid;
-    let here = vec2<f32>(ray.pos_x, ray.pos_y);
-
-    var lo_x = vec3<f32>(0.0);
-    if (i > 0u) {
-        lo_x = landing_at(base, i - 1u, j);
-    }
-    var hi_x = vec3<f32>(0.0);
-    if (i + 1u < tp.grid) {
-        hi_x = landing_at(base, i + 1u, j);
-    }
-    var lo_y = vec3<f32>(0.0);
-    if (j > 0u) {
-        lo_y = landing_at(base, i, j - 1u);
-    }
-    var hi_y = vec3<f32>(0.0);
-    if (j + 1u < tp.grid) {
-        hi_y = landing_at(base, i, j + 1u);
-    }
-    let ax = axis_diff(lo_x, here, hi_x);
-    let ay = axis_diff(lo_y, here, hi_y);
-
-    // Half-axes: the splat spans centre ± a, so a full grid step is 2a. A
-    // dead axis borrows the live one's right angle at the anti-alias floor,
-    // and a lone survivor takes the floor in both directions.
-    var a1 = vec2<f32>(MIN_SPLAT_AXIS_PX, 0.0);
-    var a2 = vec2<f32>(0.0, MIN_SPLAT_AXIS_PX);
-    if (ax.z > 0.5 && ay.z > 0.5) {
-        a1 = ax.xy / 2.0;
-        a2 = ay.xy / 2.0;
-    } else if (ax.z > 0.5) {
-        let len = max(sqrt(ax.x * ax.x + ax.y * ax.y), 1e-6);
-        a1 = ax.xy / 2.0;
-        a2 = vec2<f32>(-ax.y / len * MIN_SPLAT_AXIS_PX, ax.x / len * MIN_SPLAT_AXIS_PX);
-    } else if (ay.z > 0.5) {
-        let len = max(sqrt(ay.x * ay.x + ay.y * ay.y), 1e-6);
-        a1 = vec2<f32>(-ay.y / len * MIN_SPLAT_AXIS_PX, ay.x / len * MIN_SPLAT_AXIS_PX);
-        a2 = ay.xy / 2.0;
-    }
-
-    a1 = floor_axis(a1, vec2<f32>(MIN_SPLAT_AXIS_PX, 0.0));
-    a2 = floor_axis(a2, vec2<f32>(0.0, MIN_SPLAT_AXIS_PX));
-    // Near-parallel axes are a fold seen edge-on: the footprint collapses
-    // even though both axes are long. Push a2 across a1 up to the floor so
-    // the deposit is at least a pixel-wide line, not a zero-area
-    // parallelogram whose flux vanishes.
-    var det = a1.x * a2.y - a1.y * a2.x;
-    let a1_len = max(sqrt(a1.x * a1.x + a1.y * a1.y), 1e-6);
-    if (abs(det) < MIN_SPLAT_AXIS_PX * a1_len) {
-        let n = vec2<f32>(-a1.y / a1_len, a1.x / a1_len);
-        let sgn = select(-1.0, 1.0, det >= 0.0);
-        a2 = a2 + n * (MIN_SPLAT_AXIS_PX * sgn);
-        det = a1.x * a2.y - a1.y * a2.x;
-    }
-    let area = max(abs(det), 1e-6);
-    // The density cap: the divisor never drops below the launch cell's
-    // capped fraction, so a fold brightens to 333× and stops.
-    let divisor = max(area, MIN_AREA_FRAC * tp.cell_area_px);
-    // The ray's flux is its launch cell's, weighted by geometry; its colour
-    // is the band-integrated throughput (gain already folded into the band
-    // sub-samples) times the light's own. Dividing here leaves the fragment
-    // with nothing to do but the tent.
     let light = lights[tp.light_offset + gid.z];
-    let flux = ray.weight * tp.cell_area_px;
-    // Divided by four beside the quad's doubled reach: the tent over
-    // a full step each way integrates to 4x the parallelogram's area, so the
-    // flux the ray deposits is exactly what it was.
-    let peak = (flux * vec3<f32>(ray.r, ray.g, ray.b) * vec3<f32>(light.r, light.g, light.b))
-        / (4.0 * divisor);
+    let combo = combos[tp.combo_offset + first + tp.bands / 2u];
+    if (light_dead(light) || combo.bounce_b >= tp.surface_count) {
+        return;
+    }
+    let shape = shape_of(tp.light_offset + gid.z);
+    let i = gid.x % n;
+    let j = gid.x / n;
+    let step = 2.0 / f32(n - 1u);
+    let u = f32(i) * step - 1.0;
+    let v = f32(j) * step - 1.0;
+    let lim = 1.0 + step;
+    if (u * u + v * v > lim * lim) {
+        return;
+    }
+    var from_light = vec2<f32>(light.pos_x, light.pos_y);
+    var why: Errand;
+    why.direct = true;
+    why.limit = 1.0;
+    let s = probe_at(gid.x);
+    if (shape.soft) {
+        from_light = shape.mid + s * shape.half;
+        why.limit = 4.0;
+    }
+    let w = walk(combo, ray_from(vec2<f32>(u, v), dir_of(from_light.x, from_light.y)), why);
+    if (!w.ok) {
+        return;
+    }
+    let land = landing(w.pos, w.dir);
+    let size = vec2<f32>(tp.raster_w, tp.raster_h);
+    if (shape.soft) {
+        if (land.z < 0.5) {
+            return;
+        }
+        let out = max(max(-land.xy, land.xy - size), vec2<f32>(0.0)) / (0.5 * length(size));
+        let over = NEAR_FILL * max(sqrt(w.rrel2) - 1.0, 0.0);
+        let near = 1.0 / (1.0 + dot(out, out) + over * over);
+        let k = near * near * near * near * NEAR_SCALE;
+        hold_sum(0u, k);
+        hold_sum(1u, k * s.x);
+        hold_sum(2u, k * s.y);
+        hold_sum(3u, k * u);
+        hold_sum(4u, k * v);
+        hold_sum(5u, k * s.x * s.x);
+        hold_sum(6u, k * s.x * s.y);
+        hold_sum(7u, k * s.y * s.y);
+        hold_sum(8u, k * s.x * u);
+        hold_sum(9u, k * s.x * v);
+        hold_sum(10u, k * s.y * u);
+        hold_sum(11u, k * s.y * v);
+        hold_sum(12u, k * u * u);
+        hold_sum(13u, k * v * v);
+        return;
+    }
+    let margin = 2.0 * tp.target_px;
+    if (land.z < 0.5 || any(land.xy < vec2<f32>(-margin)) || any(land.xy > size + margin)) {
+        return;
+    }
+    let px = vec2<u32>(clamp(land.xy, vec2<f32>(0.0), size));
+    hold_most(0u, n - i);
+    hold_most(1u, i + 1u);
+    hold_most(2u, n - j);
+    hold_most(3u, j + 1u);
+    hold_most(4u, u32(tp.raster_w) + 1u - px.x);
+    hold_most(5u, px.x + 1u);
+    hold_most(6u, u32(tp.raster_h) + 1u - px.y);
+    hold_most(7u, px.y + 1u);
+}
 
-    s.cx = here.x;
-    s.cy = here.y;
-    s.a1x = a1.x;
-    s.a1y = a1.y;
-    s.a2x = a2.x;
-    s.a2y = a2.y;
-    s.r = peak.x;
-    s.g = peak.y;
-    s.b = peak.z;
-    s.live = 1.0;
-    splats[out_i] = s;
+// Between a soft light's two looks: what the first one's rays agree on, by
+// how nearly each reached the picture (lumit_core `soft_window`).
+@compute @workgroup_size(64)
+fn slide(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= tp.windows * tp.light_count) {
+        return;
+    }
+    let light = gid.x / tp.windows;
+    if (light_dead(lights[light]) || !shape_of(light).soft) {
+        return;
+    }
+    let at = gid.x * FOUND_WORDS;
+    let all = found_signed(at);
+    var w: Window;
+    if (all > 0.0) {
+        let s = vec2<f32>(found_signed(at + 1u), found_signed(at + 2u)) / all;
+        let u = vec2<f32>(found_signed(at + 3u), found_signed(at + 4u)) / all;
+        let xx = found_signed(at + 5u) / all - s.x * s.x + 1e-3;
+        let xy = found_signed(at + 6u) / all - s.x * s.y;
+        let yy = found_signed(at + 7u) / all - s.y * s.y + 1e-3;
+        let a = vec2<f32>(found_signed(at + 8u), found_signed(at + 9u)) / all - s.x * u;
+        let b = vec2<f32>(found_signed(at + 10u), found_signed(at + 11u)) / all - s.y * u;
+        let det = xx * yy - xy * xy;
+        w.shear = vec4<f32>(a * yy - b * xy, b * xx - a * xy) / det;
+        let left = vec2<f32>(found_signed(at + 12u), found_signed(at + 13u)) / all - u * u
+            - w.shear.xy * a - w.shear.zw * b;
+        let last = f32(LOOK_SIDE - 1u);
+        let spare = 4.0 / f32(tp.probe_side - 1u);
+        let step = 2.0 * (NEAR_SPREAD * sqrt(max(left, vec2<f32>(0.0))) + spare) / last;
+        let corner = u - slid(w.shear, s) - 0.5 * step * last;
+        w.u0 = corner.x;
+        w.v0 = corner.y;
+        w.du = step.x;
+        w.dv = step.y;
+        w.side = 1u;
+    }
+    windows[gid.x] = w;
+    for (var k = 0u; k < FOUND_WORDS; k = k + 1u) {
+        atomicStore(&found[at + k], 0u);
+    }
+}
+
+@compute @workgroup_size(64)
+fn look(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+) {
+    if (li < FOUND_WORDS) {
+        atomicStore(&held[li], 0u);
+    }
+    workgroupBarrier();
+    look_ray(gid);
+    workgroupBarrier();
+    if (li < FOUND_WORDS) {
+        hand_over(window_of(gid.z, gid.y * tp.bands) * FOUND_WORDS, li, li >= 4u && li < 8u);
+    }
+}
+
+fn look_ray(gid: vec3<u32>) {
+    let n = LOOK_SIDE;
+    let first = gid.y * tp.bands;
+    if (gid.x >= n * n || first >= tp.combo_count || gid.z >= tp.light_count) {
+        return;
+    }
+    let light = lights[tp.light_offset + gid.z];
+    let combo = combos[tp.combo_offset + first + tp.bands / 2u];
+    if (light_dead(light) || combo.bounce_b >= tp.surface_count) {
+        return;
+    }
+    let shape = shape_of(tp.light_offset + gid.z);
+    let win = windows[window_of(gid.z, first)];
+    if (!shape.soft || win.side == 0u) {
+        return;
+    }
+    let i = gid.x % n;
+    let j = gid.x / n;
+    let s = probe_at(tp.probe_side * tp.probe_side + gid.x);
+    let u = vec2<f32>(win.u0, win.v0) + vec2<f32>(f32(i), f32(j)) * vec2<f32>(win.du, win.dv)
+        + slid(win.shear, s);
+    let lim = 1.0 + max(win.du, win.dv);
+    if (dot(u, u) > lim * lim) {
+        return;
+    }
+    let from_light = shape.mid + s * shape.half;
+    var begin = lean_across(ray_from(u, dir_of(from_light.x, from_light.y)), shape, win.shear);
+    begin.pupil.pos = vec3<f32>(tp.pupil_mm, 0.0, 0.0);
+    var why: Errand;
+    why.leans = true;
+    why.pupil = true;
+    why.direct = true;
+    why.limit = 1.0;
+    let w = walk(combo, begin, why);
+    if (!w.ok) {
+        return;
+    }
+    let land = landing(w.pos, w.dir);
+    if (land.z < 0.5) {
+        return;
+    }
+    hold_most(8u, n - i);
+    hold_most(9u, i + 1u);
+    hold_most(10u, n - j);
+    hold_most(11u, j + 1u);
+    let size = vec2<f32>(tp.raster_w, tp.raster_h);
+    let margin = 2.0 * tp.target_px;
+    if (any(land.xy < vec2<f32>(-margin)) || any(land.xy > size + margin)) {
+        return;
+    }
+    hold_most(0u, n - i);
+    hold_most(1u, i + 1u);
+    hold_most(2u, n - j);
+    hold_most(3u, j + 1u);
+    hold_sum(4u, REACH_SCALE);
+    hold_sum(5u, REACH_SCALE * log(max(length(lean_land(w.across, w.pos, w.dir)), 1e-3)));
+    hold_sum(6u, REACH_SCALE * log(max(length(lean_land(w.down, w.pos, w.dir)), 1e-3)));
+    hold_sum(7u, REACH_SCALE * log(max(length(lean_land(w.pupil, w.pos, w.dir)), 1e-3)));
+}
+
+fn least_side(cells: u32) -> u32 {
+    return max((6u * cells + 15u) / 16u * 16u, 16u * min(cells, 2u));
+}
+
+fn cells_for(light: f32, pupil: f32, side: u32) -> u32 {
+    let want = light * f32(side) / max(pupil, 1e-3);
+    var n = 1u;
+    for (var k = 0u; k < 4u; k = k + 1u) {
+        let coarse = want > CELL_GAPS * f32(n * n) || 2.0 * light > pupil * f32(n);
+        if (coarse && light > CELL_PX * f32(n) && least_side(2u * n) <= tp.grid) {
+            n = n * 2u;
+        }
+    }
+    return n;
+}
+
+fn window_low(at: u32) -> vec2<f32> {
+    return f32(LOOK_SIDE)
+        - vec2<f32>(f32(atomicLoad(&found[at])), f32(atomicLoad(&found[at + 2u])));
+}
+
+fn window_high(at: u32) -> vec2<f32> {
+    return vec2<f32>(f32(atomicLoad(&found[at + 1u])), f32(atomicLoad(&found[at + 3u]))) - 1.0;
+}
+
+fn soft_window(at: u32, seen: Window) -> Window {
+    var w: Window;
+    let i1 = atomicLoad(&found[at + 1u]);
+    if (seen.side == 0u || i1 == 0u) {
+        return w;
+    }
+    let mm = tp.pupil_mm * tp.screen_transform;
+    let step = vec2<f32>(seen.du, seen.dv);
+    let corner = vec2<f32>(seen.u0, seen.v0);
+    let lo = corner + (window_low(at) - 1.0) * step;
+    let hi = corner + (window_high(at) + 1.0) * step;
+    let open_lo = corner + (window_low(at + 8u) - 1.0) * step;
+    let open_hi = corner + (window_high(at + 8u) + 1.0) * step;
+    let wide = hi - lo;
+    let all = found_signed(at + 4u);
+    let light = 2.0 * exp(vec2<f32>(found_signed(at + 5u), found_signed(at + 6u)) / all);
+    let pupil = exp(found_signed(at + 7u) / all) * max(wide.x, wide.y);
+    let grow = sqrt(clamp(max(light.x, light.y) / tp.target_px, 1.0, SOFT_GROW * SOFT_GROW));
+    let want = u32(clamp(pupil * grow / tp.target_px, 1.0, f32(tp.grid)));
+    var side = clamp((want + 15u) / 16u * 16u, 16u, max(tp.grid, 16u));
+    let cells = vec2<u32>(cells_for(light.x, pupil, side), cells_for(light.y, pupil, side));
+    side = max(side, least_side(max(cells.x, cells.y)));
+    let rays = vec2<f32>(f32(side)) / vec2<f32>(cells);
+    let between = pupil / rays;
+    let part = light / vec2<f32>(cells);
+    let pad = EDGE_RAYS * sqrt(part * part + between * between) / between;
+    let reach = (pad - EDGE_RAYS) * wide / max(rays - 2.0 * pad, 0.5 * rays);
+    let first = max(lo - reach, open_lo);
+    let gap = (min(hi + reach, open_hi) - first) / (rays - 2.0 * EDGE_RAYS);
+    w.u0 = first.x - EDGE_RAYS * gap.x;
+    w.v0 = first.y - EDGE_RAYS * gap.y;
+    w.du = gap.x;
+    w.dv = gap.y;
+    w.side = side;
+    w.cells_x = cells.x;
+    w.cells_y = cells.y;
+    w.shear = seen.shear;
+    w.cell_area_px = w.du * w.dv * mm * mm;
+    return w;
+}
+
+const BARREL_CELLS: u32 = 8u;
+
+@compute @workgroup_size(64)
+fn aim(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let total = tp.windows * tp.light_count;
+    if (gid.x >= total) {
+        return;
+    }
+    let combo = combos[(gid.x % tp.windows) * tp.bands];
+    let light = gid.x / tp.windows;
+    var w: Window;
+    if (light_dead(lights[light])) {
+        windows[gid.x] = w;
+        return;
+    }
+    let soft = shape_of(light).soft;
+    let g1 = f32(tp.grid - 1u);
+    let mm = tp.pupil_mm * tp.screen_transform;
+    w.cells_x = 1u;
+    w.cells_y = 1u;
+    if (combo.bounce_b >= tp.surface_count) {
+        var step = 2.0 / f32(max(tp.barrel_side, 2u) - 1u);
+        w.u0 = -1.0 - 0.5 * step;
+        if (soft) {
+            w.cells_x = BARREL_CELLS;
+            w.cells_y = BARREL_CELLS;
+            step = 2.0 * f32(BARREL_CELLS) / f32(tp.barrel_side);
+            w.u0 = -1.0;
+        }
+        w.v0 = w.u0;
+        w.du = step;
+        w.dv = step;
+        w.side = tp.barrel_side;
+        w.cell_area_px = step * step * mm * mm;
+        windows[gid.x] = w;
+        return;
+    }
+    let at = gid.x * FOUND_WORDS;
+    if (soft) {
+        windows[gid.x] = soft_window(at, windows[gid.x]);
+        return;
+    }
+    let i1 = atomicLoad(&found[at + 1u]);
+    if (i1 == 0u) {
+        windows[gid.x] = w;
+        return;
+    }
+    let n = tp.probe_side;
+    let lo = vec2<f32>(f32(n - atomicLoad(&found[at])), f32(n - atomicLoad(&found[at + 2u])));
+    let hi = vec2<f32>(f32(i1 - 1u), f32(atomicLoad(&found[at + 3u]) - 1u));
+    let land_lo = vec2<f32>(
+        tp.raster_w + 1.0 - f32(atomicLoad(&found[at + 4u])),
+        tp.raster_h + 1.0 - f32(atomicLoad(&found[at + 6u])),
+    );
+    let land_hi = vec2<f32>(
+        f32(atomicLoad(&found[at + 5u])) - 1.0,
+        f32(atomicLoad(&found[at + 7u])) - 1.0,
+    );
+    let cells = hi - lo + vec2<f32>(2.0);
+    let reach = max(land_hi.x - land_lo.x, land_hi.y - land_lo.y);
+    let stretch = max(cells.x, cells.y) / max(max(cells.x, cells.y) - 2.0, 1.0);
+    let want = u32(ceil(min(reach * stretch / tp.target_px, g1))) + 1u;
+    let side = clamp((want + 7u) / 8u * 8u, 16u, tp.grid);
+    let step = 2.0 / f32(n - 1u);
+    w.du = cells.x * step / f32(side - 1u);
+    w.dv = cells.y * step / f32(side - 1u);
+    w.u0 = (lo.x - 1.0) * step - 1.0 - 0.5 * w.du;
+    w.v0 = (lo.y - 1.0) * step - 1.0 - 0.5 * w.dv;
+    w.side = side;
+    w.cell_area_px = w.du * w.dv * mm * mm;
+    windows[gid.x] = w;
+}
+
+struct Aimed {
+    cell: Cell,
+    u: vec2<f32>,
+    light: vec2<f32>,
+    live: bool,
+};
+
+fn aimed(win: Window, light: Light, shape: Shape, i: u32, j: u32) -> Aimed {
+    var a: Aimed;
+    a.light = vec2<f32>(light.pos_x, light.pos_y);
+    let cells = max(vec2<u32>(win.cells_x, win.cells_y), vec2<u32>(1u));
+    let rays = max(vec2<u32>(win.side) / cells, vec2<u32>(1u));
+    let at = vec2<u32>(i, j) / rays;
+    let turn = vec2<u32>(5u * at.x + 2u * at.y, 14u * at.x + 5u * at.y);
+    let lead = vec2<f32>((turn + 8u) % 16u) / 16.0;
+    a.u = vec2<f32>(win.u0, win.v0)
+        + (vec2<f32>(vec2<u32>(i, j) % rays) + lead) * vec2<f32>(win.du, win.dv);
+    a.live = true;
+    if (shape.soft) {
+        a.cell = cell_of(shape, cells, at);
+        a.live = any(a.cell.rgb > vec3<f32>(0.0));
+        a.light = shape.mid + a.cell.at * shape.half;
+        a.u = a.u + slid(win.shear, a.cell.at);
+    }
+    let spacing = max(win.du, win.dv);
+    let lim = 1.0 + 1.5 * spacing;
+    a.live = a.live && !light_dead(light) && dot(a.u, a.u) <= lim * lim;
+    return a;
+}
+
+fn write_ray(slot: u32, w: Walk, band: u32, soft: bool, mask: f32, iris: f32) {
+    var out: Ray;
+    out.weight = -1.0;
+    let land = landing(w.pos, w.dir);
+    let rgb = band_rgb(w.thru, band);
+    if (!w.ok || land.z < 0.5 || rgb.w < 0.5) {
+        rays[slot] = out;
+        return;
+    }
+    out.pos_x = land.x;
+    out.pos_y = land.y;
+    out.r = rgb.x;
+    out.g = rgb.y;
+    out.b = rgb.z;
+    out.room = 1.0 - sqrt(w.rrel2);
+    out.iris = iris;
+    out.weight = mask;
+    if (!soft) {
+        out.weight = feather(w.rrel2) * mask;
+    }
+    rays[slot] = out;
+}
+
+fn write_lean(slot: u32, w: Walk, a: Aimed, iris: vec2<f32>) {
+    if (!w.ok) {
+        rays[slot] = lost_ray();
+        return;
+    }
+    let x = lean_land(w.across, w.pos, w.dir);
+    let y = lean_land(w.down, w.pos, w.dir);
+    let b = a.cell.blur;
+    let first = x * b.x + y * b.y;
+    let second = x * b.y + y * b.z;
+    let closing = -w.near / max(sqrt(w.rrel2), 1e-6);
+    var more: Ray;
+    more.pos_x = first.x;
+    more.pos_y = first.y;
+    more.weight = second.x;
+    more.room = second.y;
+    more.r = closing.x * b.x + closing.y * b.y;
+    more.g = closing.x * b.y + closing.y * b.z;
+    more.b = iris.x;
+    more.iris = iris.y;
+    rays[slot] = more;
+}
+
+const HOUSING_FADE: f32 = 0.05;
+const NO_IRIS: f32 = 1e6;
+const LOST: f32 = 1e30;
+
+fn dead_ray() -> Ray {
+    var out: Ray;
+    out.weight = -1.0;
+    return out;
+}
+
+fn lost_ray() -> Ray {
+    var out = dead_ray();
+    out.pos_x = LOST;
+    return out;
+}
+
+fn iris_room(u: vec2<f32>) -> f32 {
+    return HOUSING_FADE * pupil_room(u.x, u.y);
+}
+
+struct Place {
+    window: u32,
+    light: u32,
+    first: u32,
+};
+
+fn place_of(k: u32) -> Place {
+    var p: Place;
+    p.window = atomicLoad(&found[tp.first + k]);
+    p.light = p.window / tp.windows;
+    p.first = p.window % tp.windows * tp.bands;
+    return p;
+}
+
+fn lean_slot(k: u32, ray: u32) -> u32 {
+    return tp.rims + k * tp.ray_stride + ray;
+}
+
+fn lost(k: u32, ray: u32) -> bool {
+    return rays[lean_slot(k, ray)].pos_x >= LOST;
+}
+
+struct Spot {
+    at: vec2<u32>,
+    slot: u32,
+    win: Window,
+    live: bool,
+};
+
+fn spot_of(tile: u32, lid: vec2<u32>, window: u32) -> Spot {
+    var s: Spot;
+    s.win = windows[window];
+    let tiles = (s.win.side + 7u) / 8u;
+    if (tile >= tiles * tiles) {
+        return s;
+    }
+    s.at = vec2<u32>(tile % tiles, tile / tiles) * 8u + lid;
+    s.live = all(s.at < vec2<u32>(s.win.side));
+    s.slot = s.at.y * s.win.side + s.at.x;
+    return s;
+}
+
+@compute @workgroup_size(8, 8)
+fn trace(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    if (wg.y >= tp.combo_count || wg.z >= tp.light_count) {
+        return;
+    }
+    let place = place_of(wg.z);
+    let spot = spot_of(wg.x, lid.xy, place.window);
+    if (!spot.live) {
+        return;
+    }
+    let slot = (wg.z * tp.combo_count + wg.y) * tp.ray_stride + spot.slot;
+    let light = lights[place.light];
+    let shape = shape_of(place.light);
+    let combo = combos[place.first + tp.combo_offset + wg.y];
+    let win = spot.win;
+    let a = aimed(win, light, shape, spot.at.x, spot.at.y);
+    if (!a.live || (shape.soft && lost(wg.z, spot.slot))) {
+        rays[slot] = dead_ray();
+        return;
+    }
+    // A cell's light crosses a stretch of the iris: a shape gives the splat an
+    // edge to carry, a picture gives it an average.
+    var mask: f32;
+    var iris = NO_IRIS;
+    if (tp.pupil_side > 1u) {
+        if (shape.soft) {
+            let way_a = iris_way(win, a.cell.blur.xy);
+            let way_b = iris_way(win, a.cell.blur.yz);
+            mask = 0.25 * (pupil_at(a.u.x + way_a.x, a.u.y + way_a.y)
+                + pupil_at(a.u.x - way_a.x, a.u.y - way_a.y)
+                + pupil_at(a.u.x + way_b.x, a.u.y + way_b.y)
+                + pupil_at(a.u.x - way_b.x, a.u.y - way_b.y));
+        } else {
+            mask = pupil_at(a.u.x, a.u.y);
+        }
+    } else {
+        mask = ghost_mask(a.u.x, a.u.y, combo.ring_fresnel, max(win.du, win.dv));
+        if (shape.soft) {
+            mask = 1.0 + mask - pupil_mask(a.u.x, a.u.y);
+            iris = iris_room(a.u);
+        }
+    }
+    var why: Errand;
+    why.lit = true;
+    why.direct = shape.soft;
+    let w = walk(combo, ray_from(a.u, dir_of(a.light.x, a.light.y)), why);
+    write_ray(slot, w, combo.band, shape.soft, mask, iris);
+}
+
+fn iris_way(win: Window, blur: vec2<f32>) -> vec2<f32> {
+    return slid(win.shear, blur) * 1.4142135;
+}
+
+@compute @workgroup_size(8, 8)
+fn lean(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    if (wg.z >= tp.light_count) {
+        return;
+    }
+    let place = place_of(wg.z);
+    let shape = shape_of(place.light);
+    let spot = spot_of(wg.x, lid.xy, place.window);
+    if (!shape.soft || !spot.live) {
+        return;
+    }
+    let slot = lean_slot(wg.z, spot.slot);
+    let win = spot.win;
+    let a = aimed(win, lights[place.light], shape, spot.at.x, spot.at.y);
+    if (!a.live) {
+        rays[slot] = lost_ray();
+        return;
+    }
+    var iris = vec2<f32>(0.0);
+    if (tp.pupil_side <= 1u) {
+        let way_a = iris_way(win, a.cell.blur.xy);
+        let way_b = iris_way(win, a.cell.blur.yz);
+        iris = vec2<f32>(
+            iris_room(a.u + way_a) - iris_room(a.u - way_a),
+            iris_room(a.u + way_b) - iris_room(a.u - way_b),
+        ) * 0.35355339;
+    }
+    var why: Errand;
+    why.leans = true;
+    why.direct = true;
+    why.limit = 1e9;
+    let begin = lean_across(ray_from(a.u, dir_of(a.light.x, a.light.y)), shape, win.shear);
+    write_lean(slot, walk(combos[place.first + tp.bands / 2u], begin, why), a, iris);
 }

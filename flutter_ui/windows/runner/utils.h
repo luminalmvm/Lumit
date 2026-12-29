@@ -29,4 +29,8 @@ int FrameThickness(HWND window);
 // maximised window has no edge to drag.
 bool OnTopEdge(HWND window, LPARAM point);
 
+// The rectangle a WINDOWPLACEMENT keeps, which is in workspace coordinates:
+// screen coordinates less the space the taskbar takes on that monitor.
+RECT WorkspaceOffset(const RECT& screen_rect, bool to_screen);
+
 #endif  // RUNNER_UTILS_H_

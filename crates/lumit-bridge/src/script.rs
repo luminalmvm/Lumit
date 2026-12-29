@@ -409,7 +409,7 @@ pub(crate) fn footage_source(
 pub(crate) fn footage_info(
     source: lumit_media::sequence::MediaSource,
 ) -> Option<lumit_script::FootageInfo> {
-    use lumit_core::time::{Duration, FrameRate, Rational};
+    use lumit_core::time::{Duration, FrameRate};
     let info = crate::probe::held_or_probed(source)?;
     let video = info.video.as_ref();
     let runs = info.runs_as_video();
@@ -424,14 +424,13 @@ pub(crate) fn footage_info(
     // are 127/30 seconds exactly. Sound alone is read to the millisecond.
     let duration = match rate {
         Some(rate) => {
-            let frames = (info.duration_seconds * rate.fps()).round() as i64;
+            let duration = crate::probe::duration(&info)?;
+            let frames = rate.nearest_frame_at(lumit_core::time::CompTime(duration));
             rate.time_of_frame(frames.max(1))
                 .ok()
                 .map(|t| Duration(t.0))
         }
-        None if video.is_none() => Rational::from_f64_on_grid(info.duration_seconds, 1000)
-            .ok()
-            .map(Duration),
+        None if video.is_none() => crate::probe::duration(&info).map(Duration),
         None => None,
     };
     Some(lumit_script::FootageInfo {
@@ -455,8 +454,37 @@ impl Host for AppHost<'_> {
         self.project.path().ok().flatten().map(PathBuf::from)
     }
 
+    fn stopped(&self) -> bool {
+        self.stop.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn blender_scene(&self, path: &Path) -> Result<String, ScriptError> {
+        lumit_scene::blender::to_jsx(path, &self.stop)
+            .map_err(|e| ScriptError::Failed(e.to_string()))
+    }
+
+    fn press(&self, action: lumit_script::Action) -> Result<(), ScriptError> {
+        crate::script_action::press(self.project.id, action, &self.stop)
+    }
+
     fn unsaved(&self) -> Option<bool> {
         self.project.is_dirty().ok()
+    }
+
+    fn pack(
+        &self,
+        path: &Path,
+        collect: bool,
+        allowed: &dyn Fn(&Path) -> Result<(), ScriptError>,
+    ) -> Result<serde_json::Value, ScriptError> {
+        crate::packing::script_copy(
+            self,
+            path,
+            collect,
+            self.path().as_deref(),
+            allowed,
+            &self.stop,
+        )
     }
 
     fn save(&self, path: Option<&Path>) -> Result<PathBuf, ScriptError> {
@@ -522,36 +550,25 @@ impl Host for AppHost<'_> {
             .project
             .state()
             .map_err(|_| failed("The project is closed."))?;
-        // Probed first and kept, so reading the file is not done under the
-        // project's lock.
-        #[cfg(feature = "media")]
-        {
-            let source = {
-                let state = state.read().map_err(|_| failed("The project is closed."))?;
-                match state.store.snapshot().item(item) {
-                    Some(lumit_core::model::ProjectItem::Footage(f)) => {
-                        crate::api::footage::FootageReference::resolve_source(&state, f)
-                    }
-                    _ => None,
-                }
-            };
-            if let Some(source) = source {
-                let _ = crate::probe::ensure_probed(source);
-            }
-        }
         let state = state.read().map_err(|_| failed("The project is closed."))?;
         let doc = state.store.snapshot();
+        let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
+        drop(state);
         let (layer, beside) = CompositionReference::footage_layers(
-            &state,
+            &mut sources,
             &doc,
             comp,
             item,
-            false,
             false,
             BridgeStreamsArrival::First,
         )
         .map_err(|_| failed("That footage cannot be placed."))?;
         Ok(std::iter::once(layer).chain(beside).collect())
+    }
+
+    fn layer_has_audio(&self, doc: &lumit_core::model::Document, layer: &Layer) -> bool {
+        lumit_render::headless::AudioJobsBuilder::new()
+            .layer_has_audio(&std::sync::Arc::new(doc.clone()), layer)
     }
 
     fn export_vector(
@@ -567,7 +584,21 @@ impl Host for AppHost<'_> {
     }
 
     fn export_start(&self, comp: Uuid, out: Option<&Path>) -> Result<u64, ScriptError> {
-        let spec = crate::export::from_export_spec(&lumit_render::export::ExportSpec::default())
+        self.export_with(comp, out, lumit_script::ExportOptions::default())
+    }
+
+    fn save_export_preset(&self, name: &str, spec: serde_json::Value) -> Result<(), ScriptError> {
+        crate::script_export::save(name, spec)
+    }
+
+    fn export_with(
+        &self,
+        comp: Uuid,
+        out: Option<&Path>,
+        options: lumit_script::ExportOptions,
+    ) -> Result<u64, ScriptError> {
+        let settings = crate::script_export::settings(options)?;
+        let spec = crate::export::from_export_spec(&settings)
             .ok_or_else(|| failed("This build of Lumit cannot export."))?;
         let reference = CompositionReference::new(self.project.id, comp);
         let out = match out {
@@ -584,7 +615,11 @@ impl Host for AppHost<'_> {
                     .map_err(|_| failed("That comp has gone."))?;
                 let file = crate::api::export::export_preset(String::new(), name, "{comp}".into())
                     .default_name;
-                project.with_file_name(file).to_string_lossy().into_owned()
+                project
+                    .with_file_name(file)
+                    .with_extension(settings.format.extension())
+                    .to_string_lossy()
+                    .into_owned()
             }
         };
         // Never over a file that is there already.
@@ -625,7 +660,7 @@ impl Host for AppHost<'_> {
         let spec = crate::export::from_export_spec(&lumit_render::export::ExportSpec::default())
             .ok_or_else(|| failed("This build of Lumit cannot export."))?;
         let doc = self.store.snapshot();
-        if !lumit_render::decode::addon_needs(&doc).is_empty() {
+        if crate::export::check::addon_missing(&doc, comp, &spec).is_some() {
             return Err(failed("The comp needs an addon that is not installed."));
         }
         if let Some(dir) = out.parent() {
@@ -646,7 +681,7 @@ impl Host for AppHost<'_> {
             .groups
             .borrow_mut()
             .entry(name.clone())
-            .or_insert_with(|| crate::export::queue_group(name.clone()));
+            .or_insert_with(|| crate::export::queue_group(name.clone(), true));
         let id = crate::export::queue_add_version(doc, comp, name, &spec, &path, ops, group)
             .map_err(ScriptError::Failed)?;
         crate::export::queue_start();
@@ -682,7 +717,7 @@ impl Host for AppHost<'_> {
     ) -> Result<PathBuf, ScriptError> {
         name_taken(&self.store().snapshot(), comp, name, group)?;
         CompositionReference::new(self.project.id, comp)
-            .save_template(name.into(), group.into(), pack_fonts)
+            .save_template(name.into(), group.into(), pack_fonts, None)
             .map(PathBuf::from)
             .map_err(not_saved)
     }
@@ -760,6 +795,20 @@ impl Host for AppHost<'_> {
 
     // On the script's own thread, from a snapshot, so the project's lock is
     // not held while it renders.
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    fn export_frame(
+        &self,
+        comp: Uuid,
+        frame: u64,
+        out: &Path,
+        options: lumit_script::FrameOptions,
+    ) -> Result<(u32, u32), ScriptError> {
+        if crate::export::export_running() {
+            return Err(failed("Another export is still running."));
+        }
+        crate::script_export::frame(self.store.snapshot(), comp, frame, out, options, &self.stop)
+    }
+
     fn render_frame(
         &self,
         comp: Uuid,
@@ -767,7 +816,7 @@ impl Host for AppHost<'_> {
         scale: f32,
         out: &Path,
     ) -> Result<(u32, u32), ScriptError> {
-        crate::render::save_frame(&self.store.snapshot(), comp, frame, scale, out)
+        crate::render::save_frame(&self.store.snapshot(), comp, frame, scale, out, &self.stop)
             .map_err(ScriptError::Failed)
     }
 
@@ -789,6 +838,10 @@ impl Host for AppHost<'_> {
         crate::api::layer::LayerReference::new(self.project.id, comp, layer.id).source_length(layer)
     }
 
+    fn follow_copies(&self, doc: &Document, comp: &Composition, ops: &mut [Op]) {
+        lumit_render::passes::follow_link_copies(doc, comp, ops);
+    }
+
     fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {
         crate::api::layer::LayerReference::new(self.project.id, comp, layer.id).source_size(layer)
     }
@@ -799,6 +852,35 @@ impl Host for AppHost<'_> {
         let state = self.project.state().ok()?;
         let source = footage_source(&*state.read().ok()?, item)?;
         footage_info(source)
+    }
+
+    fn model_file(&self, item: Uuid) -> Result<lumit_script::ModelFile, ScriptError> {
+        crate::script_models::model_file(&self.store().snapshot(), item)
+    }
+
+    fn model_rows(
+        &self,
+        doc: &lumit_core::model::Document,
+        layer: &Layer,
+    ) -> Result<lumit_script::ModelRows, ScriptError> {
+        crate::script_models::model_rows(doc, layer)
+    }
+
+    fn model_kind(
+        &self,
+        doc: &lumit_core::model::Document,
+        layer: &Layer,
+        rows: lumit_script::ModelRows,
+    ) -> Result<lumit_core::model::LayerKind, ScriptError> {
+        crate::script_models::model_kind(doc, layer, rows)
+    }
+
+    fn first_lights(&self, comp: &Composition) -> Vec<Layer> {
+        crate::script_models::first_lights(comp)
+    }
+
+    fn colour_config(&self, path: &Path) -> Result<lumit_core::model::MediaRef, ScriptError> {
+        crate::script_models::colour_config(self.path().as_deref(), path)
     }
 
     fn parent_ops(

@@ -569,10 +569,7 @@ impl LightRays {
     #[must_use]
     pub fn packed(self, w: u32, h: u32) -> LightRaysParams {
         let (wf, hf) = (w as f32, h as f32);
-        let source = [
-            self.source_x.clamp(-wf, 2.0 * wf),
-            self.source_y.clamp(-hf, 2.0 * hf),
-        ];
+        let source = [self.source_x, self.source_y].map(|v| v.clamp(-1.0e6, 1.0e6));
         let len = (1.0 + self.ray_length.max(0.0)).ln();
         let lengths = self.lengths(len, wf, hf);
         let colourise = mode_of(self.colourise.min(COLOURISE_OPTIONS.len() as u32 - 1));
@@ -968,6 +965,10 @@ impl EffectDef for LightRaysDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(LightRays::DERIVED_DIAG, Value::Float(cx.diag_px));
+    }
+
+    fn spills(&self) -> bool {
+        true
     }
 
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {

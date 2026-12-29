@@ -222,21 +222,51 @@ fn a_baked_scatter_is_read_by_a_driver_and_draws_as_it_did_live() {
     .expect("Auto reads the bake");
     assert!(read == handed, "the bake is the stream that was live");
 
-    let read_back = || {
+    let read_back = |doc: &Arc<Document>| {
         bake_points::retain(|_| false);
-        for job in warm_jobs(&auto) {
+        for job in warm_jobs(doc) {
             run(job, &AtomicBool::new(false));
         }
-        let board = &auto.comp(comp_id).unwrap().layers[0];
+        let board = &doc.comp(comp_id).unwrap().layers[0];
         let inst = &board.effects[3];
-        bake_points::reading(&auto, auto.comp(comp_id).unwrap(), board, inst, 2.0 / 24.0)
+        bake_points::reading(doc, doc.comp(comp_id).unwrap(), board, inst, 2.0 / 24.0)
             .stream(handed.projection)
     };
-    assert!(read_back() == Some(handed.clone()), "the file round-trips");
+    assert!(
+        read_back(&auto) == Some(handed.clone()),
+        "the file round-trips"
+    );
+
+    let [own, older] = [
+        AnalysisKey::bake(auto.id, bake_id),
+        AnalysisKey::older_bake(bake_id),
+    ];
+    let bytes = std::fs::read(dir.path().join(own.file_name())).unwrap();
+    std::fs::remove_file(dir.path().join(own.file_name())).unwrap();
+    let (fps, frames, answer) = decode(&bytes, own).unwrap();
+    write_sidecar(dir.path(), older, fps, frames, &answer);
+    assert!(
+        read_back(&auto) == Some(handed.clone()),
+        "an older file is found"
+    );
+    write_sidecar(dir.path(), own, fps, frames, &answer);
+    std::fs::remove_file(dir.path().join(older.file_name())).unwrap();
+
+    let mut sibling = Document::clone(&auto);
+    sibling.id = Uuid::now_v7();
+    let sibling = Arc::new(sibling);
+    assert_eq!(read_back(&sibling), None, "another project has no bake");
+    let (id, path) = crate::sent::files(&auto).remove(0);
+    let bytes = std::fs::read(path).unwrap();
+    assert!(crate::sent::write(&sibling, id, &bytes));
+    assert!(
+        read_back(&sibling) == Some(handed.clone()),
+        "until it is given one"
+    );
 
     let junk = Answer::Bake(vec![7; 64]);
-    write_sidecar(dir.path(), AnalysisKey::bake(bake_id), 24.0, 4, &junk);
-    assert_eq!(read_back(), None, "Auto is live again");
+    write_sidecar(dir.path(), own, 24.0, 4, &junk);
+    assert_eq!(read_back(&auto), None, "Auto is live again");
     assert_eq!(progress(bake_id), None, "and nothing claims to be done");
     clear();
 }

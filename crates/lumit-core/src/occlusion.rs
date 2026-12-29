@@ -15,9 +15,16 @@
 //!
 //! Thread role: pure function over the snapshot; any thread.
 
-use crate::anim::Animation;
 use crate::model::{BlendMode, Composition, Document, EffectValue, Layer, LayerKind, LightKind};
 use crate::time::layer_time;
+
+#[must_use]
+pub fn shown(comp: &Composition, layer: &Layer) -> bool {
+    !layer.audio_only
+        && layer.switches.visible
+        && !layer.graph.out_unwired
+        && (layer.switches.solo || !crate::model::any_picture_solo(comp))
+}
 
 /// The index (0 = top of the stack) of the topmost layer in `comp` that, at
 /// comp time `t`, fully covers the frame with opaque pixels — so that every
@@ -26,9 +33,9 @@ use crate::time::layer_time;
 ///
 /// v1 accepts only a Solid layer (a solid colour whose alpha is 1) that is
 /// visible, in span, soloed if anything is, 2D, Normal blend at full opacity,
-/// with no masks, paint, enabled effects or motion blur, whose placement (its
-/// own transform and its parent chain, none of them 3D or driven by an
-/// expression) covers the comp rectangle. Rotation and scale are allowed: a
+/// with no masks, paint, Puppet pins, enabled effects or motion blur, whose placement (its
+/// own transform and its parent chain, none of them 3D, driven by an
+/// expression or on a curved path) covers the comp rectangle. Rotation and scale are allowed: a
 /// turned or stretched layer is still a parallelogram, so whether it covers
 /// the frame is an exact question.
 /// The comp must have no active camera and no visible Adjustment layer above
@@ -45,7 +52,11 @@ pub fn occluder_index(doc: &Document, comp: &Composition, t: f64) -> Option<usiz
     // inputs can read a layer below. Over-cautious by design, like everything
     // here: while any header is live, nothing culls — and the decode planner,
     // which asks this same function, keeps decoding what the unit will draw.
-    if comp.groups.iter().any(crate::group::header_live) {
+    if comp
+        .groups
+        .iter()
+        .any(|g| crate::group::header_live(g) || crate::group::retime::active(g))
+    {
         return None;
     }
     // An Environment light's picture is a layer that is never drawn, so a
@@ -60,6 +71,7 @@ pub fn occluder_index(doc: &Document, comp: &Composition, t: f64) -> Option<usiz
         // never one of the layers above one that could spoil the cull.
         !l.audio_only
             && l.switches.visible
+            && !l.graph.out_unwired
             && t >= l.in_point.0.to_f64()
             && t < l.out_point.0.to_f64()
             && (!any_solo || l.switches.solo)
@@ -74,9 +86,8 @@ pub fn occluder_index(doc: &Document, comp: &Composition, t: f64) -> Option<usiz
     })?;
     let (idx, _) = candidate;
     let below = |id: uuid::Uuid| comp.layers.iter().skip(idx + 1).any(|l| l.id == id);
-    let above = comp.layers.iter().take(idx).filter(|l| drawn(l));
-    for l in above {
-        if l.is_adjustment() {
+    for l in comp.layers.iter().take(idx) {
+        if drawn(l) && l.is_adjustment() {
             return None;
         }
         if l.matte.as_ref().is_some_and(|m| below(m.layer)) {
@@ -152,7 +163,7 @@ impl Affine {
 /// anchor, in the renderer's own order (`lumit_gpu::composite::place_matrix`).
 fn placement(layer: &Layer, lt: f64) -> Option<Affine> {
     let tr = &layer.transform;
-    if !tr.orient.is_off() {
+    if !tr.orient.is_off() || !tr.motion_path.is_straight() {
         return None;
     }
     let props = [
@@ -172,10 +183,7 @@ fn placement(layer: &Layer, lt: f64) -> Option<Affine> {
         &tr.orientation[1],
         &tr.orientation[2],
     ];
-    if props
-        .iter()
-        .any(|p| matches!(p.animation, Animation::Expression(_)))
-    {
+    if props.iter().any(|p| p.animation.has_expression()) {
         return None;
     }
     let flat = tr.rotation_x.value_at(lt) == 0.0
@@ -222,6 +230,7 @@ fn covers_frame(doc: &Document, comp: &Composition, layer: &Layer, t: f64) -> bo
         && layer.matte.is_none()
         && layer.masks.is_empty()
         && layer.paint.is_empty()
+        && layer.puppet.is_none()
         && !layer.switches.three_d
         && !layer.switches.motion_blur
         && !layer.effects.iter().any(|e| e.enabled)
@@ -276,7 +285,7 @@ fn covers_frame(doc: &Document, comp: &Composition, layer: &Layer, t: f64) -> bo
 )]
 mod tests {
     use super::*;
-    use crate::anim::Property;
+    use crate::anim::{Animation, Property};
     use crate::model::{
         EffectInstance, EffectKey, EffectNamespace, EffectParam, LinearColour, MatteChannel,
         MatteRef, ProjectItem, SolidDef, Switches, TransformGroup,
@@ -437,6 +446,32 @@ mod tests {
             ),
             ("hidden", Box::new(|c| c.layers[0].switches.visible = false)),
             (
+                "nothing plugged into its Layer out",
+                Box::new(|c| c.layers[0].graph.out_unwired = true),
+            ),
+            (
+                "puppet",
+                Box::new(|c| {
+                    let block = r#"{"reference_time": [0, 1]}"#;
+                    c.layers[0].puppet = Some(serde_json::from_str(block).unwrap());
+                }),
+            ),
+            (
+                "curved path",
+                Box::new(|c| {
+                    c.layers[0].transform.motion_path = crate::motion_path::MotionPath::Curved;
+                }),
+            ),
+            (
+                "an effect on a hidden layer above",
+                Box::new(|c| {
+                    let mut l = layer(LayerKind::Null, 1, 1);
+                    l.switches.visible = false;
+                    l.effects.push(layer_ref_effect(c.layers[1].id));
+                    c.layers.insert(0, l);
+                }),
+            ),
+            (
                 "soloed below",
                 Box::new(|c| c.layers[1].switches.solo = true),
             ),
@@ -444,6 +479,14 @@ mod tests {
                 "expression",
                 Box::new(|c| {
                     c.layers[0].transform.position_x.animation = Animation::Expression("32".into())
+                }),
+            ),
+            (
+                "expression under a lane",
+                Box::new(|c| {
+                    let x = &mut c.layers[0].transform.position_x;
+                    x.animation = Animation::Expression("32".into());
+                    *x = x.with_still_lane();
                 }),
             ),
             (
@@ -488,6 +531,9 @@ mod tests {
                         id: Uuid::now_v7(),
                         name: "g".into(),
                         label: 0,
+                        position: None,
+                        pass_through: false,
+                        retime: None,
                         members: vec![member],
                         effects: vec![layer_ref_effect(member)],
                     });

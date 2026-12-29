@@ -3,20 +3,26 @@
 //! # In plain terms
 //!
 //! Export is the one long-running job in Lumit. It does not block: you start it,
-//! and then you ask how it is getting on. That is why this is three calls rather
-//! than one — `start`, `poll`, `cancel` — and why nothing here returns a
-//! finished file.
+//! and then you ask how it is getting on. Hence three calls, `start`, `poll` and
+//! `cancel`, and nothing here that returns a finished file.
 //!
-//! Only one export runs at a time, because two exports competing for the same
-//! GPU would make both slower and neither predictable. The rest wait in the
-//! **queue**: `queue_export` adds one (with the document snapshotted there and
-//! then, docs/06 §7.1), `export_queue_list` reads the whole list and turns it
-//! over, and `export_queue_cancel`/`export_queue_remove` take one out.
+//! Only one export runs at a time, because two on the same GPU would both be
+//! slower. The rest wait in the **queue**: `queue_export` adds one (with the
+//! document snapshotted there and then, docs/06 §7.1), `export_queue_list` reads
+//! the list, and `export_queue_cancel`/`export_queue_remove` take one out.
 
+pub mod check;
+pub mod files;
+pub mod finished;
+pub mod forecast;
+pub mod preview;
+pub mod session;
+pub mod strip;
 use flutter_rust_bridge::frb;
 use serde_json::Value;
 
 use crate::api::{composition::CompositionReference, BridgeError};
+use crate::export::check::addon_missing;
 
 /// What the export dialogue is asking for — the whole of
 /// `lumit_render::export::ExportSpec`, in the flat shape the seam carries.
@@ -27,7 +33,8 @@ use crate::api::{composition::CompositionReference, BridgeError};
 /// layer invented — and is a *different answer* from `bitrate_auto`, which works
 /// a delivery-quality rate out from the frame and the rate.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct BridgeExportSpec {
     /// A preset name from the store, or empty for a custom export.
     pub preset: String,
@@ -48,8 +55,8 @@ pub struct BridgeExportSpec {
     /// Hold the bitrate constant (CBR) rather than letting it vary up to
     /// `peak_mbps` (VBR).
     pub constant_bitrate: bool,
-    /// Output frame rate; zero means the composition's own. A different rate
-    /// resamples by nearest comp frame over the same wall-clock span.
+    /// Output frame rate; zero means the composition's own. At a different rate
+    /// each frame is drawn at its own time over the same wall-clock span.
     pub fps: f64,
     /// Export range start, in comp frames. Negative means the default — the
     /// work area when one is set, else the whole comp.
@@ -64,11 +71,11 @@ pub struct BridgeExportSpec {
     /// it writes the file Lumit has always written.
     #[frb(default = 0)]
     pub audio_rate: u32,
-    /// Bits a sound sample: 16 or 24. Anything below 24 reads as
+    /// Bits a sound sample: 16, 24, or 32 for float. Anything below 24 reads as
     /// sixteen, which is what an unset field has always meant. A format whose
     /// sound cannot carry the choice (AAC stores coefficients, not samples) is
     /// refused rather than handed the identical file either way —
-    /// [`BridgeFormatCaps::audio_24_bit`] is the row that says which.
+    /// [`BridgeFormatCaps::audio_depths`] is the row that says which.
     #[frb(default = 0)]
     pub audio_depth: u32,
     /// Channels in the written sound: `1` folds the composition's stereo mix
@@ -92,17 +99,16 @@ pub struct BridgeExportSpec {
     /// that asks for one before OCIO exists is refused). A space the chosen
     /// container cannot *state* is refused too, rather than written unlabelled.
     pub colour_space: String,
-    /// The filter a resized frame is resampled with: `high` for
-    /// Lanczos-3, anything else — blank included — for the bilinear default
-    /// every Lumit export has always used. Blank rather than `fast` as the
-    /// unset value, so a caller that never sets it cannot change a byte.
-    #[frb(default = "")]
+    /// `high` for Lanczos-3, anything else for bilinear.
+    #[frb(default = "high")]
     pub resample: String,
     /// Pixels taken off each edge, at composition size.
     pub crop_top: u32,
     pub crop_left: u32,
     pub crop_bottom: u32,
     pub crop_right: u32,
+    #[frb(default = false)]
+    pub fill: bool,
     /// Take the crop from the Viewer's region of interest instead.
     pub use_region_of_interest: bool,
     /// That region as comp fractions `[x0, y0, x1, y1]`, or empty for
@@ -114,8 +120,6 @@ pub struct BridgeExportSpec {
     /// The preview-resolution divisor the export renders at: 1 = Full, 2 =
     /// Half, 3 = Third, 4 = Quarter (docs/01 §5).
     pub quality_divisor: u32,
-    /// Read frames already banked in the disk cache (nothing is ever written).
-    pub disk_cache_read_only: bool,
     /// Run each layer's effect stack.
     pub effects: bool,
     /// Honour solo switches.
@@ -165,25 +169,24 @@ pub struct BridgeExportSpec {
     /// Each top-level bus also written to a file of its own beside this one.
     #[frb(default = false)]
     pub stems: bool,
-    /// Other files written beside this one from the same frames, at most
-    /// three: each a video or still format and a suffix for its name.
+    /// Other files written beside this one from the same frames.
     #[frb(default = [])]
     pub also: Vec<BridgeExportAlso>,
 }
 
-/// One more file an export writes beside its own: its format key, and what
-/// is added to the chosen file's name before its extension.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BridgeExportAlso {
     pub codec: String,
     pub suffix: String,
+    #[serde(default)]
+    pub spec: Option<BridgeExportSpec>,
 }
 
 /// The loudness an export is made to: the mix is measured, the master moved
 /// to it, and the limiter holds the true peak.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BridgeExportLoudness {
     /// Integrated loudness, in LUFS.
     pub lufs: f64,
@@ -193,7 +196,7 @@ pub struct BridgeExportLoudness {
 
 /// What an export does with the composition's own caption layers.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BridgeCaptionsOut {
     /// Drawn into the picture.
     Burn,
@@ -207,7 +210,7 @@ pub enum BridgeCaptionsOut {
 
 /// One key/value pair written into the container.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BridgeMetadataField {
     /// FFmpeg's own key — `title`, `artist`, `copyright`, `comment`,
     /// `creation_time`, or any other the container will take.
@@ -238,18 +241,18 @@ impl Default for BridgeExportSpec {
             audio_channels: 0,
             depth: 8,
             alpha_channel: false,
-            straight_alpha: false,
+            straight_alpha: true,
             colour_space: String::new(),
-            resample: String::new(),
+            resample: "high".to_owned(),
             crop_top: 0,
             crop_left: 0,
             crop_bottom: 0,
             crop_right: 0,
+            fill: false,
             use_region_of_interest: false,
             region: Vec::new(),
             metadata: Vec::new(),
             quality_divisor: 1,
-            disk_cache_read_only: false,
             effects: true,
             honour_solo: true,
             render_guides: false,
@@ -288,6 +291,8 @@ pub struct BridgeFormatCaps {
     /// for a GIF, whose kept pixels are always straight.
     #[frb(default = false)]
     pub alpha_mode: bool,
+    #[frb(default = true)]
+    pub straight_alpha: bool,
     /// Dither, palette and plays apply, which only a GIF has.
     #[frb(default = false)]
     pub gif: bool,
@@ -299,17 +304,12 @@ pub struct BridgeFormatCaps {
     /// An audio bitrate applies — AAC has one, uncompressed PCM is exactly
     /// what it is.
     pub audio_bit_rate: bool,
-    /// This format's sound can be written twenty-four bits a sample as well as
-    /// sixteen — true for uncompressed PCM, false for AAC and for
+    /// The sample widths this format's sound can be written at, as the
+    /// numbers `BridgeExportSpec::audio_depth` carries: 16 and 24 for PCM
+    /// beside a picture, 32 too for a WAV, only 16 for AAC, and empty for
     /// every format with no sound at all.
-    ///
-    /// A flag rather than a list, because the engine's list is
-    /// `AudioDepth::ALL` and has exactly two members. ponytail: if a third
-    /// sample width ever exists this becomes a `Vec<u32>` mirroring `depths`;
-    /// `the_caps_row_says_what_the_engine_says` fails the moment it would need
-    /// to.
-    #[frb(default = false)]
-    pub audio_24_bit: bool,
+    pub audio_depths: Vec<u32>,
+    pub audio_rates: Vec<u32>,
     /// The container holds metadata.
     pub metadata: bool,
     /// The colour spaces this format's container can **state**, by the stable
@@ -330,6 +330,8 @@ pub struct BridgeFormatCaps {
     /// Can carry captions inside the file as subtitles.
     #[frb(default = false)]
     pub subtitles: bool,
+    #[frb(default = false)]
+    pub any_size: bool,
 }
 
 /// The crop an export actually applies, and the frame it leaves — the answer
@@ -412,7 +414,7 @@ impl CompositionReference {
         // may stand the built-in engine in and say so, but a file is a thing
         // the user keeps, and docs/08 §3.1 says an export never silently
         // downgrades (docs/impl/addons.md §6.3).
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        if addon_missing(&document, self.id, &spec).is_some() {
             return Err(BridgeError::AddonMissing);
         }
 
@@ -653,11 +655,17 @@ pub fn export_cancel() {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeExportQueueItem {
+    #[frb(default = false)]
+    pub armed: bool,
+    pub activity: Option<session::BridgeExportActivity>,
+    #[frb(default = false)]
+    pub held: bool,
     pub id: u32,
     /// The run of a graphics template's rows this item was queued with, and
     /// the template's name. The queue folds a run under one heading.
     pub group: Option<u32>,
     pub group_name: String,
+    pub by_script: bool,
     /// The composition it was made from. It may have been deleted since.
     pub comp: uuid::Uuid,
     pub comp_name: String,
@@ -680,6 +688,7 @@ pub struct BridgeExportQueueItem {
     pub job: String,
     /// The files written beside `path`, in full.
     pub also: Vec<String>,
+    pub facts: finished::BridgeExportFacts,
 }
 
 /// Where one queued item has got to.
@@ -739,7 +748,7 @@ impl CompositionReference {
         // machine cannot run is an item that will fail whenever the queue
         // reaches it. Refusing here says so while the person who pressed the
         // button is still looking at the dialogue (docs/impl/addons.md §6.3).
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        if addon_missing(&document, self.id, &spec).is_some() {
             return Err(BridgeError::AddonMissing);
         }
         let comp_name = self.get_settings()?.name;
@@ -747,28 +756,58 @@ impl CompositionReference {
             .map_err(BridgeError::ExportFailed)
     }
 
-    /// Whether this composition names an addon this machine has not got, which
+    #[frb(sync)]
+    pub fn update_export_snapshot(&self, id: u32) -> Result<bool, BridgeError> {
+        let document = {
+            let state = self.project()?;
+            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+            state.store.snapshot()
+        };
+        let spec = export_queue_spec(id);
+        if (spec.and_then(|spec| addon_missing(&document, self.id, &spec))).is_some() {
+            return Err(BridgeError::AddonMissing);
+        }
+        Ok(crate::export::driving::snapshots::update_snapshot(
+            id, self.id, document, false,
+        ))
+    }
+
+    /// The addon this export needs and this machine has not got, by its id, which
     /// is the one refusal the export pre-flight makes that a person can act on.
     ///
     /// The dialogue asks after a refusal, to tell that one from the encoder's:
-    /// a `BridgeError` reaches Dart as a handle with nothing readable on it.
+    /// a `BridgeError` reaches Dart as a handle whose kind cannot be read.
     /// Asked of the document, not of the machine, because the machine's answer
     /// is a different question: a machine with no addons at all is the usual
     /// one, and it refuses nothing until a layer asks for a model (§6.3).
     #[frb(sync)]
     #[must_use]
-    pub fn addon_needed(&self) -> bool {
+    pub fn addon_needed(&self, spec: BridgeExportSpec) -> Option<String> {
         let document = {
             let Ok(state) = self.project() else {
-                return false;
+                return None;
             };
             let Ok(state) = state.read() else {
-                return false;
+                return None;
             };
             state.store.snapshot()
         };
-        !lumit_render::decode::addon_needs(&document).is_empty()
+        addon_missing(&document, self.id, &spec).map(Into::into)
     }
+}
+
+pub fn export_queue_restore() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return crate::export::driving::history::restore();
+    #[cfg(target_arch = "wasm32")]
+    false
+}
+
+pub fn export_queue_flush() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return crate::export::driving::history::flush();
+    #[cfg(target_arch = "wasm32")]
+    false
 }
 
 /// Every item in the queue, oldest first.
@@ -780,9 +819,14 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
     crate::export::queue_list()
         .into_iter()
         .map(|row| BridgeExportQueueItem {
+            facts: finished::facts(&row),
+            held: row.held,
+            armed: row.armed,
+            activity: row.activity,
             id: row.id,
             group: row.group,
             group_name: row.group_name,
+            by_script: row.by_script,
             comp: row.comp,
             comp_name: row.comp_name,
             path: row.out_path,
@@ -857,6 +901,20 @@ pub fn export_queue_pause(id: u32, paused: bool) {
     crate::export::queue_pause(id, paused);
 }
 
+pub fn export_queue_still(id: u32) -> Option<Vec<u8>> {
+    let still = crate::export::queue_still(id)?;
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 75)
+        .encode(
+            &still.rgb,
+            still.width,
+            still.height,
+            image::ExtendedColorType::Rgb8,
+        )
+        .ok()?;
+    Some(bytes)
+}
+
 /// Move one waiting item to `index` in the queue — the drag the queue window's
 /// list offers, so the order work runs in is the order it is looked at in.
 ///
@@ -893,17 +951,18 @@ pub fn export_queue_update(
 }
 
 /// Whether an export in format `codec` to `path` would write over a file
-/// already there, or over one still waiting in the queue. For an image
-/// sequence the file asked about is frame one. The caption files `captions`
-/// writes beside it count too, and so do the files `also` writes.
+/// already there, or over one still waiting in the queue but for `except`. For
+/// an image sequence the file asked about is frame one. The caption files
+/// `captions` writes beside it count too, and so do the files `also` writes.
 #[frb(sync)]
 pub fn export_path_taken(
     path: String,
     codec: String,
     captions: BridgeCaptionsOut,
     also: Vec<BridgeExportAlso>,
+    except: Option<u32>,
 ) -> bool {
-    crate::export::taken::path_taken(&path, &codec, captions, &also)
+    crate::export::taken::taken_by_another(&path, &codec, captions, &also, except)
 }
 
 /// Queue an item that has run, or failed, again exactly as it was: the same

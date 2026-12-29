@@ -13,7 +13,7 @@ const RECENT: Duration = Duration::from_millis(400);
 const AUTO_LIMIT: u32 = 8;
 const UNMEASURED_PIXELS: u64 = 640 * 360;
 const FILL_DEAR: f64 = 0.1;
-const FILL_NEVER: f64 = 0.25;
+const MEASURE_LIMIT: f64 = 0.25;
 const STALE: Duration = Duration::from_secs(5);
 const EASY: f64 = 0.15;
 const UP: f64 = 0.8;
@@ -27,7 +27,7 @@ type Key = (Uuid, u32, u32);
 struct Book {
     cost: [Option<f64>; DIVISORS.len()],
     gesture: Option<Gesture>,
-    still: Option<(u64, Instant)>,
+    still: Option<(u64, u64, Instant)>,
     fill: Option<(u64, f64)>,
     dragged: bool,
     measure: Option<(u64, f64)>,
@@ -212,16 +212,15 @@ pub(crate) fn observe_fill(comp: Uuid, view: u32, scale: f32, revision: u64, cos
     });
 }
 
-pub(crate) fn fill_lull(comp: Uuid, view: u32, scale: f32, revision: u64) -> Option<Duration> {
+pub(crate) fn fill_lull(comp: Uuid, view: u32, scale: f32, revision: u64) -> Duration {
     match with(key(comp, view, scale), |b| b.fill) {
-        Some((r, c)) if c > FILL_NEVER => (r != revision).then_some(STALE),
-        Some((r, c)) if r == revision && c > FILL_DEAR => Some(Duration::from_millis(1500)),
-        _ => Some(Duration::from_millis(200)),
+        Some((r, c)) if r == revision && c > FILL_DEAR => Duration::from_millis(1500),
+        _ => Duration::from_millis(200),
     }
 }
 
 pub(crate) fn measured_later(comp: Uuid, view: u32, scale: f32) -> bool {
-    full_cost(comp, view, scale).is_none_or(|c| c <= FILL_NEVER)
+    full_cost(comp, view, scale).is_none_or(|c| c <= MEASURE_LIMIT)
 }
 
 pub(crate) fn observe_measure(comp: Uuid, view: u32, scale: f32, revision: u64, cost: f64) {
@@ -233,7 +232,7 @@ pub(crate) fn observe_measure(comp: Uuid, view: u32, scale: f32, revision: u64, 
 
 pub(crate) fn measure_lull(comp: Uuid, view: u32, scale: f32, revision: u64) -> Option<Duration> {
     match with(key(comp, view, scale), |b| b.measure) {
-        Some((r, c)) if c > FILL_NEVER => (r != revision).then_some(STALE),
+        Some((r, c)) if c > MEASURE_LIMIT => (r != revision).then_some(STALE),
         _ => Some(Duration::ZERO),
     }
 }
@@ -247,24 +246,36 @@ pub(crate) fn still_asked(
     view: u32,
     scale: f32,
     frame: u64,
+    revision: u64,
     now: Instant,
-) -> (bool, bool) {
+) -> (bool, bool, bool) {
     with(key(comp, view, scale), |b| {
-        let moved = b.still.is_some_and(|(f, _)| f != frame);
+        let edited = b.still.is_some_and(|(f, r, _)| f == frame && r != revision);
+        let moved = b.still.is_some_and(|(f, _, _)| f != frame);
         let scrubbing = moved
             && b.still
-                .is_some_and(|(_, at)| now.saturating_duration_since(at) < SCRUB);
+                .is_some_and(|(_, _, at)| now.saturating_duration_since(at) < SCRUB);
         let dragged = b
             .gesture
             .is_some_and(|g| now.saturating_duration_since(g.last) < RECENT);
-        b.still = Some((frame, now));
-        (scrubbing, scrubbing || dragged)
+        b.still = Some((frame, revision, now));
+        (scrubbing, scrubbing || dragged || edited, edited)
+    })
+}
+
+pub(crate) fn edit_divisor(comp: Uuid, view: u32, scale: f32, limit: u32) -> u32 {
+    with(key(comp, view, scale), |b| {
+        if b.estimate(0).is_some_and(|cost| cost > SLOW * BUDGET) {
+            DIVISORS[b.fitting(top(limit))]
+        } else {
+            1
+        }
     })
 }
 
 pub(crate) fn still_done(comp: Uuid, view: u32, scale: f32, now: Instant) {
     with(key(comp, view, scale), |b| {
-        if let Some((_, at)) = b.still.as_mut() {
+        if let Some((_, _, at)) = b.still.as_mut() {
             *at = now;
         }
     });
@@ -321,11 +332,19 @@ pub(crate) fn observe_scrub(
         let Some(g) = b.gesture.as_mut().filter(|g| g.at == i) else {
             return;
         };
-        g.slow = if fits > i { g.slow + 1 } else { 0 };
+        let avg = b.cost[i].map_or(cost, |c| 0.5 * (c + cost));
+        b.cost[i] = Some(avg);
+        g.slow = if cost > BUDGET { g.slow + 1 } else { 0 };
         if let Some(j) = up {
             g.at = j;
+            g.slow = 0;
         } else if g.slow >= 2 {
-            g.at = fits;
+            let finer = (0..i).find(|&j| b.cost[j].is_some_and(|c| c <= avg * 1.10));
+            if let Some(j) = finer {
+                g.at = j;
+            } else if fits > i && b.cost[fits].is_none_or(|c| avg > c * 1.20) {
+                g.at = fits;
+            }
             g.slow = 0;
         }
     });

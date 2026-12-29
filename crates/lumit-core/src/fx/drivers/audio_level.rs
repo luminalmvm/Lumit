@@ -190,12 +190,6 @@ impl EffectDef for AudioLevelDef {
 }
 
 /// The window of samples the Source row asks for, and the rate they came at.
-///
-/// The three modes are the tap's one reading under its two filters
-/// (docs/impl/audio-nodes.md §2). The fourth reading is the one an instance
-/// older than the row keeps: a named layer straight off its file, raw and
-/// pre-fader, which is what a parameter driven before the row existed was
-/// following and must go on following.
 fn read_window(
     cx: &DriverCx<'_>,
     tap: &dyn crate::fx::registry::AudioTap,
@@ -204,13 +198,9 @@ fn read_window(
     out: &mut Vec<f32>,
 ) -> Option<f64> {
     let layer = cx.inst.layer_ref("audio");
-    // The pin is the version **and** the row: an instance older than the row
-    // goes on reading a named layer raw for as long as its Source still says
-    // Layer, and reads through the row the moment somebody picks another mode.
-    // Pinning the whole instance instead would leave two pickers drawn, live
-    // and inert for ever. The absent row counts as Layer here because a saved
-    // graph node reaches the render without the backfill's row at all, and the
-    // schema default would otherwise read as This comp.
+    // The absent row counts as Layer here because a saved graph node reaches the
+    // render without the backfill's row at all, and the schema default would
+    // otherwise read as This comp.
     let pinned = cx.inst.effect.version < 2
         && cx
             .inst
@@ -224,13 +214,13 @@ fn read_window(
     match source {
         // A row that names no layer is a row that named nothing: silence, the
         // same degrade a dangling reference gives.
-        SOURCE_LAYER => layer.and_then(|l| tap.strip(Some(l), None, half, out)),
+        SOURCE_LAYER => layer.and_then(|l| tap.strip(Some(l), None, cx.from_frame, half, out)),
         SOURCE_CLIP => layer
             .zip(cx.inst.clip_ref("clip"))
-            .and_then(|(l, c)| tap.strip(Some(l), Some(c), half, out)),
+            .and_then(|(l, c)| tap.strip(Some(l), Some(c), cx.from_frame, half, out)),
         // The comp's mix, and the tap centres that window itself: the comp's
         // clock is the host's, not this layer's.
-        _ => tap.mix(half, out),
+        _ => tap.mix(cx.from_frame, half, out),
     }
 }
 

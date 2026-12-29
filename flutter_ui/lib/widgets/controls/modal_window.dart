@@ -72,24 +72,12 @@ bool roomForDialogue(Size size) =>
     size.width >= _roomForDialogue.width &&
     size.height >= _roomForDialogue.height;
 
-/// Show a positioned popup and complete with the value handed to `close`.
-/// Clicking outside, or pressing Escape, dismisses with null.
 /// A centred modal on the app Overlay, with a dimmed backdrop. A click on the
 /// backdrop dismisses only a window without an [id].
 /// Completes with whatever `close` was given, or null when dismissed.
 ///
-/// **Escape closes it from the ladder's dialogue rung**. It was
-/// Flutter's own `DismissIntent` for a while, which did dismiss the window but
-/// could not be ordered against anything: the focus path runs whatever the
-/// hardware-keyboard handlers returned, so a drag being abandoned inside the
-/// window shut the window as well. A claim on the ladder is the same dismissal
-/// with a place in the queue. Closing with null is what a click on the scrim
-/// gives, too.
-///
-/// The value-returning sibling of [showLumitPopup]. `dialogs.dart` has a private
-/// `_showModal` that returns nothing, which is fine for a dialog that commits
-/// through a callback but not for one whose caller needs to know whether anything
-/// was applied — hence this, in the house-controls file where both can reach it.
+/// **Escape closes it from the ladder's dialogue rung**, with null, which is
+/// what a click on the scrim gives, too.
 ///
 /// The window is **movable** — dragging anywhere on it that no control claims
 /// moves it — and, when [initialSize] is given, **resizable** from the grip in
@@ -114,6 +102,7 @@ Future<T?> showLumitModal<T>({
   bool modeless = false,
   bool still = false,
 }) {
+  if (!modeless && !inLumitPopup(context)) closeLumitPopups();
   final overlay = _overlayFor(context);
   final completer = Completer<T?>();
   late OverlayEntry entry;
@@ -188,7 +177,7 @@ Future<T?> showLumitModal<T>({
                 onTap: id == null ? () => close(null) : null,
                 child: MetaData(
                   metaData: popupPressStops,
-                  child: Entrance.fade(
+                  child: Entrance.scrim(
                     spec: takesOver || still ? MotionSpec.still : motion.scrim,
                     child: ColoredBox(
                       color: dimBackground
@@ -303,13 +292,19 @@ class _MovableWindow extends StatefulWidget {
 }
 
 class _MovableWindowState extends State<_MovableWindow> {
+  final FocusScopeNode _focus = FocusScopeNode();
   Offset _offset = Offset.zero;
   Size? _size;
 
   @override
   void initState() {
     super.initState();
-    if (!widget.modeless) _openModals++;
+    if (!widget.modeless) {
+      _openModals++;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_focus.hasFocus) _focus.requestFocus();
+      });
+    }
     final dismiss = widget.onDismiss;
     if (dismiss != null) {
       _escapeRelease = EscapeLadder.register(EscapeRung.dialog, () {
@@ -333,6 +328,7 @@ class _MovableWindowState extends State<_MovableWindow> {
     if (!widget.modeless) _openModals--;
     _escapeRelease?.call();
     _escapeRelease = null;
+    _focus.dispose();
     super.dispose();
   }
 
@@ -394,6 +390,7 @@ class _MovableWindowState extends State<_MovableWindow> {
             child: Stack(
               children: [
                 GestureDetector(
+                  supportedDevices: dragDevices,
                   // Anything with its own drag — a slider, a scrolling list, a
                   // text selection — wins the gesture over this, so dragging a
                   // control still does what the control does and dragging the
@@ -412,6 +409,7 @@ class _MovableWindowState extends State<_MovableWindow> {
                     // inside rows and visits them in whatever order the
                     // layout code happened to compose them.
                     child: FocusScope(
+                      node: _focus,
                       child: FocusTraversalGroup(
                         policy: ReadingOrderTraversalPolicy(),
                         child: _WindowScope(window: this, child: widget.child),
@@ -426,6 +424,7 @@ class _MovableWindowState extends State<_MovableWindow> {
                     child: MouseRegion(
                       cursor: SystemMouseCursors.resizeDownRight,
                       child: GestureDetector(
+                        supportedDevices: dragDevices,
                         key: const ValueKey('window-resize-grip'),
                         behavior: HitTestBehavior.opaque,
                         onPanUpdate: (d) => setState(() {
@@ -485,26 +484,17 @@ void showWindowMenu(BuildContext context, Offset at, {VoidCallback? onClose}) {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MenuRow(
-              key: const ValueKey('window-menu-reset'),
-              onPressed: () {
-                close(null);
-                window._reset();
-              },
-              child: MenuLabel(window.widget.initialSize == null
-                  ? l10n.windowResetPlace
-                  : l10n.windowResetSizeAndPlace),
-            ),
+            commandRow(
+                window.widget.initialSize == null
+                    ? l10n.windowResetPlace
+                    : l10n.windowResetSizeAndPlace,
+                window._reset,
+                () => close(null),
+                id: 'window-menu-reset'),
             if (onClose != null) ...[
               const MenuDivider(),
-              MenuRow(
-                key: const ValueKey('window-menu-close'),
-                onPressed: () {
-                  close(null);
-                  onClose();
-                },
-                child: MenuLabel(l10n.close),
-              ),
+              commandRow(l10n.close, onClose, () => close(null),
+                  id: 'window-menu-close'),
             ],
           ],
         ),

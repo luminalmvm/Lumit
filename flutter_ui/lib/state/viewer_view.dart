@@ -1,17 +1,6 @@
 // What the View menu, the keyboard and the command palette ask the Viewer for
 // (docs/07-UI-SPEC.md §2.2, §15).
 //
-// In plain terms: the magnification and the preview resolution are two
-// different things that both sound like "zoom", and this file is where the two
-// words are kept apart.
-//
-// **Magnification** is how big the picture is drawn in the panel. It changes
-// nothing about what the engine renders — it is display scaling, and the
-// arithmetic behind it lives in `panels/viewer_zoom.dart`. The three commands
-// here are the named jumps a menu row or a chord can ask for; the Viewer panel
-// holds the actual magnification, so the shell *asks* rather than reaching into
-// a panel that may not even be mounted.
-//
 // **Preview resolution** is how many pixels the engine is asked to make. Half
 // renders a quarter of them, so a heavy composition previews in a quarter of
 // the time and looks correspondingly coarser. It is a real raster reduction,
@@ -177,8 +166,7 @@ enum ViewerZoomCommand {
 /// Auto renders only the pixels the current magnification can actually
 /// display — a Viewer in a small panel decodes and composites small — while
 /// Full means composition resolution whatever the panel is showing, which is
-/// what you want when judging detail at 100 %. Earlier the tier called "Full"
-/// was silently Auto, and there was no way to ask for the real thing.
+/// what you want when judging detail at 100 %.
 ///
 /// **Full is the default**: what the picture is made of should not depend on
 /// how wide the panel happens to be, and a soft first look at a shot is soft

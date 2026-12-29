@@ -10,10 +10,12 @@ use super::Conv;
 
 /// Every mask on the layer, in AE's own order.
 pub(super) fn masks(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Vec<Mask> {
-    group(props, "ADBE Mask Parade")
+    let mut masks: Vec<Mask> = group(props, "ADBE Mask Parade")
         .iter()
         .filter_map(|node| mask(conv, path, node))
-        .collect()
+        .collect();
+    MaskMode::difference_from_nothing(&mut masks);
+    masks
 }
 
 fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
@@ -54,17 +56,28 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
     }
 
     let shape = child(props, "ADBE Mask Shape");
+    if let Some(node) = shape.filter(|node| super::props::expressed(node)) {
+        conv.report.row(
+            here.property(display_name(node, "Mask Path")),
+            Outcome::Adjusted,
+            Reason::ShapeOperatorNotCarried {
+                name: "The expression".to_string(),
+            },
+        );
+    }
     let keyed: Vec<(PathKeyframe, Shape)> = shape
         .and_then(|node| node.keyframes.as_deref())
         .map(|keys| {
             keys.iter()
-                .filter_map(|key| {
+                .enumerate()
+                .filter_map(|(at, key)| {
+                    let (interp_in, interp_out) = super::keys::path_sides(keys, at);
                     let shape: Shape = serde_json::from_value(key.v.clone()?).ok()?;
                     let frame = PathKeyframe {
                         time: conv.layer_time(key.t?),
                         path: bezier(&shape),
-                        interp_in: super::props::path_side(key.in_interp.as_deref()),
-                        interp_out: super::props::path_side(key.out_interp.as_deref()),
+                        interp_in,
+                        interp_out,
                     };
                     Some((frame, shape))
                 })
@@ -104,6 +117,10 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
         feather,
         vertex_feather,
         expansion: scalar(conv, &here, props, "ADBE Mask Offset", 0, 0.0),
+        colour: facts.colour.as_deref().and_then(|c| match *c {
+            [r, g, b] => Some([r, g, b].map(|v| (v * 255.0).round() as u8)),
+            _ => None,
+        }),
         extra: ae_map(vec![
             ("mode", serde_json::json!(facts.mode)),
             ("feather", serde_json::json!([fx, fy])),
@@ -135,7 +152,7 @@ fn feather(conv: &mut Conv<'_>, here: &ItemPath, props: &[Property], uniform: f6
                 }
             }
         }
-        Animation::Expression(_) => {}
+        Animation::Layered(_) | Animation::Expression(_) => {}
     }
     across
 }

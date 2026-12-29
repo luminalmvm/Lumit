@@ -183,19 +183,37 @@ bool _samePath(String a, String b) {
   return fold(a) == fold(b);
 }
 
-Future<(int, String)> _measure(String path) => Isolate.run(() {
-      final bytes = File(path).readAsBytesSync();
-      return (bytes.length, sha256.convert(bytes).toString());
+Uint8List? _sendable(String path) {
+  final file = File(path);
+  if (file.lengthSync() > backupLargest) return null;
+  final input = file.openSync();
+  try {
+    final length = input.lengthSync();
+    if (length > backupLargest) return null;
+    final bytes = Uint8List(length);
+    var at = 0;
+    while (at < length) {
+      final n = input.readIntoSync(bytes, at);
+      if (n == 0) throw const CloudError('bad_hash');
+      at += n;
+    }
+    if (input.lengthSync() != length) throw const CloudError('bad_hash');
+    return bytes;
+  } finally {
+    input.closeSync();
+  }
+}
+
+Future<String> _measure(String path) => Isolate.run(() {
+      final bytes = _sendable(path);
+      return bytes == null ? '' : sha256.convert(bytes).toString();
     });
 
-Future<(int, String, ProjectShape?)> _measureShape(String path) =>
+Future<(Uint8List?, String, ProjectShape?)> backupSnapshot(String path) =>
     Isolate.run(() {
-      final bytes = File(path).readAsBytesSync();
-      return (
-        bytes.length,
-        sha256.convert(bytes).toString(),
-        projectShape(bytes)
-      );
+      final bytes = _sendable(path);
+      if (bytes == null) return (null, '', null);
+      return (bytes, sha256.convert(bytes).toString(), projectShape(bytes));
     });
 
 /// The text chunk a picture's caption is in, up to where its words start:
@@ -584,12 +602,12 @@ class BackupState extends ChangeNotifier {
 
   /// The hash of the open project's file as it is on disk now, which is
   /// not [held] once it has been saved again and that save has not gone.
-  /// Null when there is no file to read.
+  /// Null when there is no file to read, empty when it is too large to send.
   Future<String?> onDisk() async {
     final path = _path;
     if (path == null) return null;
     try {
-      return (await _measure(path)).$2;
+      return await _measure(path);
     } catch (_) {
       return null;
     }
@@ -637,7 +655,7 @@ class BackupState extends ChangeNotifier {
       String to, String path, ProjectReference project) async {
     final facts = _facts;
     try {
-      final (_, hash, shape) = await _measureShape(path);
+      final (_, hash, shape) = await backupSnapshot(path);
       BackupProject? there;
       var reached = true;
       try {
@@ -657,7 +675,7 @@ class BackupState extends ChangeNotifier {
       }
       final head = there?.head;
       final seen = fact['seen'] is int ? fact['seen'] as int : 0;
-      if (reached && head != null && head.hash == hash) {
+      if (reached && head != null && hash.isNotEmpty && head.hash == hash) {
         fact
           ..['seen'] = head.n
           ..['sent'] = hash;
@@ -670,7 +688,7 @@ class BackupState extends ChangeNotifier {
         notifyListeners();
         app.postNotice(l10n.backupNewerNotice(head.device),
             onTap: () => showHistory?.call());
-      } else if (!reached && fact['sent'] == hash) {
+      } else if (!reached && hash.isNotEmpty && fact['sent'] == hash) {
         _say(to, BackupStatus.backedUp);
       } else {
         // The newest version is not this file, and is nothing new to this
@@ -793,10 +811,12 @@ class BackupState extends ChangeNotifier {
       await _pumping;
     }
     try {
-      final (_, hash) = await _measure(path);
-      final (_, versions) = await history(to);
-      final held = versions.where((v) => v.hash == hash).firstOrNull;
-      if (held != null) return held.n;
+      final hash = await _measure(path);
+      if (hash.isNotEmpty) {
+        final (_, versions) = await history(to);
+        final held = versions.where((v) => v.hash == hash).firstOrNull;
+        if (held != null) return held.n;
+      }
     } catch (_) {
       // Not known. The send below asks, and says why when it can't.
     }
@@ -855,6 +875,11 @@ class BackupState extends ChangeNotifier {
       // One written before the last save holds nothing the save has not.
       final written = await File(newest.path).lastModified();
       if (!written.isAfter(await File(path).lastModified())) return false;
+      if (_autosaveRead case (final file, final at, final hash)
+          when file == newest.path && at == written) {
+        final fact = _fact(to);
+        if (fact['auto'] == hash || fact['sent'] == hash) return false;
+      }
       if (_pumping != null || !identical(project, _project)) return false;
       return await _alone(_save(to, newest.path, project, auto: true));
     } catch (_) {
@@ -862,6 +887,8 @@ class BackupState extends ChangeNotifier {
       return false;
     }
   }
+
+  (String, DateTime, String)? _autosaveRead;
 
   /// The newest save of each project that has not gone yet.
   final Map<String, _Save> _waiting = {};
@@ -882,7 +909,7 @@ class BackupState extends ChangeNotifier {
   Future<void> _drain() async {
     while (_waiting.isNotEmpty && !_gone) {
       final save = _waiting.remove(_waiting.keys.first)!;
-      if (!await _send(save)) break;
+      if (!await _send(save) && _waiting.containsKey(save.id)) break;
     }
   }
 
@@ -909,10 +936,10 @@ class BackupState extends ChangeNotifier {
               pictured: save.pictured, sure: save.sure));
         }
       }
-      if (await File(save.path).length() > backupLargest) {
-        throw const CloudError('too_large', 413);
-      }
-      final (size, hash, shape) = await _measureShape(save.path);
+      final written = save.auto ? await File(save.path).lastModified() : null;
+      final (bytes, hash, shape) = await backupSnapshot(save.path);
+      if (bytes == null) throw const CloudError('too_large', 413);
+      if (written != null) _autosaveRead = (save.path, written, hash);
       if (save.auto) {
         // The file as it was last saved, or the autosave last sent, over
         // again. Neither holds anything new.
@@ -933,7 +960,7 @@ class BackupState extends ChangeNotifier {
         'name': save.named,
         'doc': save.doc,
         'hash': hash,
-        'size': size,
+        'size': bytes.length,
         'base': fact['seen'],
         'device': AccountState.deviceLabel,
         'app': _version,
@@ -945,7 +972,7 @@ class BackupState extends ChangeNotifier {
       var described = answer['project'];
       if (answer['upload'] == true) {
         final stored = await _exchange('PUT', '$about/${version.n}/file',
-            send: File(save.path).openRead(), length: size);
+            send: Stream.value(bytes), length: bytes.length);
         // The project with this version in it. The answer to the save was
         // given before the bytes arrived, so it is one version behind.
         try {
@@ -1051,11 +1078,13 @@ class BackupState extends ChangeNotifier {
       if (comp == null) return null;
       // Read before the picture is drawn, so they are of the same moment.
       final shown = comp.getSettings();
+      final start = comp.frameAtTime(time: comp.getStartTimecode());
       final png = await stillPng(comp, frame);
       return png == null
           ? null
           : stillCaptioned(png, shown.name,
-              timecodeOfRate(frame, shown.fpsNum, shown.fpsDen));
+              timecodeOfRate(frame + start, shown.fpsNum,
+                  shown.fpsDen));
     } catch (_) {
       // No graphics adapter, or a composition that will not draw.
       return null;
@@ -1217,16 +1246,23 @@ class BackupState extends ChangeNotifier {
 
   Future<Uint8List?> _still(String id, int n) async {
     try {
-      final response =
-          await _exchange('GET', '/v1/projects/$id/versions/$n/thumb');
-      final bytes = BytesBuilder(copy: false);
-      await response.forEach(bytes.add);
-      return bytes.takeBytes();
+      return await _read('/v1/projects/$id/versions/$n/thumb');
     } on CloudError catch (e) {
       // Not reached is worth asking again. Not there is not.
       if (e.status != 404) unawaited(_stills.remove('$id/$n'));
       return null;
     }
+  }
+
+  Future<Uint8List> _read(String path) async {
+    final response = await _exchange('GET', path);
+    final bytes = BytesBuilder(copy: false);
+    try {
+      await response.timeout(const Duration(seconds: 30)).forEach(bytes.add);
+    } catch (_) {
+      throw const CloudError('offline');
+    }
+    return bytes.takeBytes();
   }
 
   /// Give a version a name, which also keeps it for good. Empty takes the
@@ -1252,13 +1288,8 @@ class BackupState extends ChangeNotifier {
 
   /// The bytes of one version, for reading what is in it. Not checked
   /// against its hash here: whoever reads them does that.
-  Future<Uint8List> bytes(String id, BackupVersion version) async {
-    final response = await _exchange(
-        'GET', '/v1/projects/$id/versions/${version.n}/file');
-    final bytes = BytesBuilder(copy: false);
-    await response.timeout(const Duration(seconds: 30)).forEach(bytes.add);
-    return bytes.takeBytes();
-  }
+  Future<Uint8List> bytes(String id, BackupVersion version) =>
+      _read('/v1/projects/$id/versions/${version.n}/file');
 
   Future<void> rename(String id, String name) async {
     await account.call('PATCH', '/v1/projects/$id', body: {'name': name});

@@ -68,11 +68,8 @@ pub struct DirectionalBlur {
 
 impl DirectionalBlur {
     /// The streak length in raster pixels, its angle, the edge policy and the
-    /// mix (docs/impl/effect-registry.md §2.4). `length` arrives already
-    /// converted from % diagonal by the resolve step, so this only floors it —
-    /// the same `.max(0.0)` the old arm applied to the same product. Edge is
-    /// 1 Repeat or 0 Transparent. The unit direction and the tap count are
-    /// derived from these by whichever path runs, exactly as they were before.
+    /// mix (docs/impl/effect-registry.md §2.4). Edge is 1 Repeat or 0
+    /// Transparent.
     pub fn packed(self) -> (f32, f32, u32, f32) {
         (
             self.length.max(0.0),
@@ -93,6 +90,10 @@ impl EffectDef for DirectionalBlurDef {
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
         let (length_px, angle_deg, edge, mix) = DirectionalBlur::read(p).packed();
         cpu::blur_directional(rgba, w, h, length_px, angle_deg, edge, mix);
+    }
+
+    fn spills(&self) -> bool {
+        true
     }
 
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {

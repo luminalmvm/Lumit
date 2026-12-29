@@ -12,9 +12,8 @@
 //! decode that dropped the neighbour) the pass is a passthrough, never a fault.
 //!
 //! There is no CPU reference through the single-buffer dispatcher, which does
-//! not carry a flow field, so `apply_cpu` keeps its identity default — exactly
-//! as the old `Resolved::MotionBlur` arm of `cpu::apply` was a passthrough. The
-//! §1.6 oracle is [`crate::fx::cpu::motion_blur`], exercised directly from the
+//! not carry a flow field, so `apply_cpu` keeps its identity default. The §1.6
+//! oracle is [`crate::fx::cpu::motion_blur`], exercised directly from the
 //! lumit-gpu test, which can upload one.
 
 use crate::fx::{
@@ -98,10 +97,8 @@ pub struct MotionBlur {
     /// exactly as before this row existed. It is the ordinary auxiliary-layer
     /// input, which is why a layer can be given here *and* a Matte
     /// above.
-    ///
-    /// **Always `false` here, by design**, as every Layer row is: the binding
-    /// is decided by the caller, so the picture arrives at the GPU pass as its
-    /// aux slot rather than as a value.
+    /// Decided by the render, so always `false` here: the picture arrives at the
+    /// GPU pass as its aux slot.
     #[layer(label = "Motion vectors", self_default = false)]
     pub motion_vectors: bool,
 
@@ -145,17 +142,15 @@ pub struct MotionBlur {
 }
 
 impl MotionBlur {
-    /// What the kernel wants, converted exactly as the old resolve arm converted
-    /// it: the shutter as a fraction of the frame interval (floored at zero, so a
-    /// negative angle cannot reverse the streak), the tap cap rounded and
-    /// clamped to the 2..=64 range both the kernel and the CPU oracle bound
-    /// themselves by, the view and the quality tier as their wire codes (an
-    /// unknown stored index falls back to Rendered and to Normal rather than to
-    /// a diagnostic or to the expensive tier), Mix as a plain 0..1 fraction,
-    /// and Vector scale floored at zero (a negative scale would read a supplied
-    /// field backwards, which is a thing to say with the field, not here).
-    /// Both render paths read this one method, so the CPU reference and the WGSL
-    /// kernel cannot drift apart.
+    /// What the kernel wants: the shutter as a fraction of the frame interval
+    /// (floored at zero, so a negative angle cannot reverse the streak), the tap
+    /// cap rounded and clamped to the 2..=64 range both the kernel and the CPU
+    /// oracle bound themselves by, the view and the quality tier as their wire
+    /// codes (an unknown stored index falls back to Rendered and to Normal rather
+    /// than to a diagnostic or to the expensive tier), Mix as a plain 0..1
+    /// fraction, and Vector scale floored at zero (a negative scale would read a
+    /// supplied field backwards, which is a thing to say with the field, not
+    /// here).
     pub fn packed(self) -> (f32, i32, f32, MbView, MbQuality, f32) {
         (
             (self.shutter_angle / 360.0).max(0.0),
@@ -176,9 +171,6 @@ impl MotionBlur {
     }
 }
 
-/// Motion blur's behaviour: no CPU reference through the single-buffer
-/// dispatcher (the flow field is a texture), so `apply_cpu` keeps its identity
-/// default — the passthrough the old `Resolved::MotionBlur` arm was.
 pub struct MotionBlurDef;
 
 impl EffectDef for MotionBlurDef {

@@ -46,3 +46,22 @@ fn a_duplicated_effect_follows_its_original_with_its_keys() {
     project.undo().expect("undone");
     assert_eq!(layer.get_effects().expect("effects").len(), 2);
 }
+
+#[test]
+fn a_duplicated_effect_keeps_the_points_on_its_wire() {
+    let (_project, layer) = project_with_layer();
+    let (blur, _) = wiggle_into_blur(&layer);
+    let wire = format!("e:{blur}/radius");
+    layer
+        .set_graph_ties(vec![crate::api::wire_tie::BridgeWireTie {
+            x: 10.0,
+            y: 20.0,
+            wires: vec![wire],
+            point: true,
+        }])
+        .expect("a point");
+    let made = layer.duplicate_effects(vec![blur]).expect("duplicated");
+    let ties = layer.get_graph_ties().expect("ties");
+    assert_eq!(ties.len(), 2);
+    assert!(ties[1].wires[0].contains(&made[0].to_string()));
+}

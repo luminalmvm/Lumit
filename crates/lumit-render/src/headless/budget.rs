@@ -5,6 +5,41 @@ use super::HeadlessRenderer;
 pub(super) const YIELDED: &str = "yielded for room on the card";
 
 impl HeadlessRenderer {
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    #[must_use]
+    pub fn card_memory(&self) -> Option<lumit_gpu::desktop_vulkan::CardMemory> {
+        self.gpu.card_memory()
+    }
+
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub fn set_transient_reserve(&self, bytes: u64) {
+        self.gpu.set_transient_reserve(bytes);
+    }
+
+    pub fn drop_attachments(&mut self) {
+        if let Some(parts) = &self.parts {
+            parts.compositor.drop_attachment(&self.gpu);
+            parts.colour.drop_pack_room();
+        }
+    }
+
+    pub fn read_sims_ahead(&self, disk_room: u64) -> bool {
+        crate::sim::spill::set_room(disk_room);
+        let errors = self.gpu.errors();
+        let more = crate::sim::ahead::read_ahead(&self.gpu);
+        if self.gpu.errors() == errors {
+            return more;
+        }
+        crate::sim::start_again(&self.gpu);
+        false
+    }
+
+    pub fn warm_shaders(&mut self) {
+        if self.warm.is_none() {
+            self.warm = crate::shader_cache::warm(&self.gpu);
+        }
+    }
+
     /// What the resource governor is holding, across both tiers
     /// (docs/13 §3) — every store on this renderer that has registered with it,
     /// plus whatever frame is in flight.
@@ -72,20 +107,25 @@ impl HeadlessRenderer {
         self.gpu.over_budget()
     }
 
-    /// The frame just made, if it could never fit and was skipped rather than
-    /// drawn. `before` is [`Self::frames_over_budget`] from before it.
     #[must_use]
     pub fn frames_yielded(&self) -> u64 {
         self.gpu.frames_yielded()
     }
 
-    pub(super) fn skipped_over_budget(
-        &self,
-        before: (u64, u64),
-    ) -> Option<lumit_gpu::frame_budget::OverBudget> {
+    #[must_use]
+    pub fn frames_starved(&self) -> u64 {
+        self.gpu.starved()
+    }
+
+    /// Why the frame just made was not drawn, if it could never fit and was
+    /// skipped, or was refused outright. `before` is both counts from before it.
+    pub(super) fn skipped_over_budget(&self, before: (u64, u64)) -> Option<String> {
         let undrawable = self.gpu.frames_undrawable() != before.1;
-        ((self.refuses_frames_over_budget() || undrawable) && self.frames_over_budget() != before.0)
-            .then(|| self.over_budget())
-            .flatten()
+        if (self.refuses_frames_over_budget() || undrawable)
+            && self.frames_over_budget() != before.0
+        {
+            return self.over_budget().map(|over| over.to_string());
+        }
+        undrawable.then(|| self.gpu.unmade()).flatten()
     }
 }

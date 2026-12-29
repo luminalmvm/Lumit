@@ -1,3 +1,4 @@
+import '../state/dock.dart' show WorkspacePreset;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -5,7 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart'
-    show BridgeAudioMeter, audioMeters;
+    show audioMeters;
 import 'package:lumit_flutter/src/rust/api/effect.dart' show pluginMessages;
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
@@ -26,7 +27,7 @@ import 'portfolio_window.dart' show showPortfolio;
 import 'question_window.dart';
 import 'share_dialog_frb.dart';
 import 'speech_install_dialog_frb.dart'
-    show footageItemName, transcriptionStep, transcriptionTimeLeft;
+    show transcriptionStep, transcriptionTimeLeft;
 import 'status_line_frb.dart'
     show proxyJobChanged, roomPacedBar, statusLineExportStarted;
 
@@ -65,16 +66,12 @@ class _ActivityScope extends InheritedWidget {
 class ActivityHost extends StatefulWidget {
   final BridgeExportState Function()? poll;
   final BridgeProxyState Function()? proxyPollFn;
-  final List<String> Function()? pluginMessagesFn;
-  final List<BridgeAudioMeter> Function()? metersFn;
   final Widget child;
 
   const ActivityHost(
       {super.key,
       this.poll,
       this.proxyPollFn,
-      this.pluginMessagesFn,
-      this.metersFn,
       required this.child});
 
   @override
@@ -118,15 +115,20 @@ class _ActivityHostState extends State<ActivityHost> {
     _export = (widget.poll ?? exportPoll)();
     _exportsLanded();
     _proxy = (widget.proxyPollFn ?? proxyPoll)();
-    _app.transcription.progress.addListener(_heard);
+    _app.transcription.addListener(_heard);
     _sent = _sentUnderWay();
-    statusLineExportStarted.addListener(_tick);
+    statusLineExportStarted.addListener(_starting);
     proxyJobChanged.addListener(_tick);
     _ui.playing.addListener(_tick);
     _ui.multicam.working.addListener(_list);
     _questions = pluginQuestions().listen(_pluginAsks, onError: (_) {});
     _list();
     _syncTimer();
+  }
+
+  void _starting() {
+    if (widget.poll == null) _ui.exportSession.refresh();
+    _tick();
   }
 
   void _tick() {
@@ -136,6 +138,7 @@ class _ActivityHostState extends State<ActivityHost> {
       _exportsLanded();
       _exportSaid(exportWas);
     }
+    _turnQueue();
     final proxyWas = _proxy;
     _proxy = (widget.proxyPollFn ?? proxyPoll)();
     if (_proxy != proxyWas) _proxySaid(proxyWas);
@@ -150,8 +153,35 @@ class _ActivityHostState extends State<ActivityHost> {
     }
   }
 
+  bool _queued = false, _paused = false;
+
+  void _turnQueue() {
+    if (_export is BridgeExportState_Idle && !_queued) return;
+    try {
+      final items = exportQueueList();
+      _paused = items.any((item) => switch (item.state) {
+            BridgeExportQueueState_Running(:final paused) => paused,
+            _ => false,
+          });
+      _queued = items.any((item) => switch (item.state) {
+                BridgeExportQueueState_Waiting() ||
+                BridgeExportQueueState_Running() =>
+                  true,
+                _ => false,
+              }) &&
+          exportQueueGoesOn();
+    } catch (_) {
+      _queued = false;
+    }
+  }
+
   void _exportSaid(BridgeExportState was) {
     const slot = 'job-export';
+    if (widget.poll == null && _ui.workspace.activePreset == WorkspacePreset.export &&
+        (_ui.exportSession.delivery.active != null || _ui.exportSession.delivery.finished.isNotEmpty) &&
+        (_export is BridgeExportState_Running || _export is BridgeExportState_Done)) {
+      return;
+    }
     switch (_export) {
       case BridgeExportState_Running():
         if (was is! BridgeExportState_Running) {
@@ -208,8 +238,9 @@ class _ActivityHostState extends State<ActivityHost> {
     try {
       ended = {
         for (final item in exportQueueList())
-          if (item.state is BridgeExportQueueState_Done ||
-              item.state is BridgeExportQueueState_Failed)
+          if (!item.facts.earlier &&
+              (item.state is BridgeExportQueueState_Done ||
+                  item.state is BridgeExportQueueState_Failed))
             item.id: item,
       };
     } catch (_) {
@@ -229,6 +260,7 @@ class _ActivityHostState extends State<ActivityHost> {
           error: failed is BridgeExportQueueState_Failed ? failed.error : null);
       if (script &&
           item.state is BridgeExportQueueState_Done &&
+          !item.byScript &&
           !isReviewExport(item.path)) {
         _app.runEventScript?.call(ScriptEvent.export, item.path);
       }
@@ -236,9 +268,7 @@ class _ActivityHostState extends State<ActivityHost> {
   }
 
   void _sayWhatThePluginsSaid() {
-    final said = (widget.pluginMessagesFn ?? pluginMessages)();
-    if (said.isEmpty) return;
-    for (final message in said) {
+    for (final message in pluginMessages()) {
       _app.postNotice(message);
     }
   }
@@ -288,6 +318,7 @@ class _ActivityHostState extends State<ActivityHost> {
   void _syncTimer() {
     if (_export is BridgeExportState_Running ||
         _proxy is BridgeProxyState_Running ||
+        _queued ||
         _sent.isNotEmpty ||
         _ui.playing.value) {
       _timer ??=
@@ -300,7 +331,7 @@ class _ActivityHostState extends State<ActivityHost> {
 
   double? _readOutputPeak() {
     if (!_ui.playing.value) return null;
-    for (final meter in (widget.metersFn ?? audioMeters)()) {
+    for (final meter in audioMeters()) {
       if (meter.layer.isEmpty) {
         return amplitudeDb(math.max(meter.peakLeft, meter.peakRight));
       }
@@ -308,15 +339,7 @@ class _ActivityHostState extends State<ActivityHost> {
     return null;
   }
 
-  (String, String)? _heardFile;
-
-  void _heard() {
-    final event = _app.transcription.progress.value;
-    if (event != null && _heardFile?.$1 != event.item) {
-      _heardFile = (event.item, footageItemName(_app.project, event.item));
-    }
-    _list();
-  }
+  void _heard() => _list();
 
   static List<BridgeRemoteJob> _sentUnderWay() {
     try {
@@ -381,7 +404,8 @@ class _ActivityHostState extends State<ActivityHost> {
       if (heard != null)
         ShellJob(
           'transcribe',
-          transcriptionStep(heard, _heardFile?.$2 ?? ''),
+          transcriptionStep(heard, _app.transcription.file,
+              _app.transcription.model, _app.transcription.cancelling),
           heard.fraction,
           _app.transcription.cancel,
           left: transcriptionTimeLeft(heard),
@@ -406,7 +430,9 @@ class _ActivityHostState extends State<ActivityHost> {
               ? 0.0
               : export.frame.toDouble() / export.total.toDouble(),
           exportCancel,
-          count: (frame: export.frame.toInt(), total: export.total.toInt()),
+          count: _paused
+              ? null
+              : (frame: export.frame.toInt(), total: export.total.toInt()),
         )
       else if (sent != null)
         sent,
@@ -467,9 +493,9 @@ class _ActivityHostState extends State<ActivityHost> {
         ..show = null
         ..tell = null;
     }
-    statusLineExportStarted.removeListener(_tick);
+    statusLineExportStarted.removeListener(_starting);
     proxyJobChanged.removeListener(_tick);
-    _app.transcription.progress.removeListener(_heard);
+    _app.transcription.removeListener(_heard);
     _ui.playing.removeListener(_tick);
     _ui.multicam.working.removeListener(_list);
     _timer?.cancel();

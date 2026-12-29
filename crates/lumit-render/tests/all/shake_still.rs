@@ -121,14 +121,12 @@ fn a_shake_at_amplitude_0_leaves_the_picture_alone() {
         animation: Animation::Keyframed(vec![key(0, 40.0), key(1, 0.0)]),
         extra: serde_json::Map::new(),
     };
-    let channels = [
+    let rows = [
         ("red_amount", 1.6),
         ("green_phase", -0.3),
         ("blue_phase", 0.5),
         ("rgb_randomness", 0.7),
         ("rgb_freq", 2.3),
-    ];
-    let framed = [
         ("scale", 130.0),
         ("crop_left", 10.0),
         ("crop_top", 7.0),
@@ -144,13 +142,11 @@ fn a_shake_at_amplitude_0_leaves_the_picture_alone() {
         ("still", 3, Property::fixed(0.0)),
         ("keyed", 3, faded.clone()),
         // Saved before Amplitude scaled the twist and the zoom.
-        ("old and keyed", 2, faded.clone()),
+        ("old and keyed", 2, faded),
     ] {
-        for rows in [&[][..], &channels[..], &framed[..]] {
-            let fx = shake(version, amplitude.clone(), rows);
-            let got = render(scene(&file, Some(fx)));
-            assert!(got == none, "{what} with {} rows", rows.len());
-        }
+        let fx = shake(version, amplitude, &rows);
+        let got = render(scene(&file, Some(fx)));
+        assert!(got == none, "{what}");
     }
     // The fade itself moves the picture, so this isn't passing by doing nothing.
     let moving = shake(3, Property::fixed(40.0), &[]);

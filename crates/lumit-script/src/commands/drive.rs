@@ -35,6 +35,8 @@ pub(super) struct DriveArgs {
     expression: Option<String>,
 }
 
+const SEED_TOP: f64 = 1000.0;
+
 pub(super) fn drive(host: &dyn Host, a: DriveArgs) -> Result<Value, ScriptError> {
     let store = host.store();
     let doc = store.snapshot();
@@ -43,11 +45,9 @@ pub(super) fn drive(host: &dyn Host, a: DriveArgs) -> Result<Value, ScriptError>
     let target_effect = &layer.effects[find_effect(layer, &a.effect)?];
     let row = fx::builtins::def(&target_effect.effect.match_name)
         .and_then(|def| {
-            def.schema()
-                .params
-                .iter()
-                .chain(def.derived(target_effect))
-                .find(|p| p.id == a.param || p.label.eq_ignore_ascii_case(&a.param))
+            let rows = || (def.schema().params.iter()).chain(def.derived(target_effect));
+            let label = fx::names::label_now(rows().map(|p| p.label), &a.param);
+            rows().find(|p| p.id == a.param || p.label.eq_ignore_ascii_case(label))
         })
         .ok_or_else(|| bad(format!("The effect has no control {}.", a.param)))?;
     let port = row.id.to_owned();
@@ -59,6 +59,7 @@ pub(super) fn drive(host: &dyn Host, a: DriveArgs) -> Result<Value, ScriptError>
         .find(|p| p.id == port)
         .and_then(|p| match &p.value {
             EffectValue::Float(p) => Some(p.value_at(0.0)),
+            EffectValue::Seed(_) => Some(SEED_TOP / 2.0),
             _ => None,
         })
         .unwrap_or(0.0);
@@ -74,7 +75,7 @@ pub(super) fn drive(host: &dyn Host, a: DriveArgs) -> Result<Value, ScriptError>
         Ok(d)
     };
     let set = |d: &mut EffectInstance, key: &str, v: Value| -> Result<(), ScriptError> {
-        set_param(comp, layer, d, key, Change::Value(v))
+        set_param(comp, layer.start_offset.0, d, key, Change::Value(v))
     };
     let out = |d: &EffectInstance, port: &str| OutputRef::Driver {
         node: d.id,
@@ -201,6 +202,7 @@ fn top_of(kind: &ParamKind) -> f64 {
     match kind {
         ParamKind::Float { slider, .. } => slider.1,
         ParamKind::Slider { range, .. } => range.1,
+        ParamKind::Seed => SEED_TOP,
         _ => 100.0,
     }
 }

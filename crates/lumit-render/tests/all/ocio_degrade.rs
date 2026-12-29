@@ -87,6 +87,23 @@ fn a_config_that_loads_is_usable_and_offers_its_vocabulary() {
     assert_eq!(displays[0].0, "sRGB");
     assert_eq!(displays[0].1, vec!["Standard".to_string()]);
 
+    let listed = "displays:
+  Hidden:
+    - !<View> {name: Standard, colorspace: out_srgb}
+  sRGB:
+    - !<View> {name: Raw, colorspace: lin}";
+    let some = GOOD.replace("displays:\n  sRGB:", listed);
+    let some = format!("{some}\nactive_displays: [sRGB]\nactive_views: [Standard]\n");
+    std::fs::write(&path, some).unwrap();
+    let mut state = ColourState::default();
+    state.sync(&doc_naming(&path));
+    let hiding = state.loaded().unwrap();
+    assert!(hiding.usable(), "{:?}", hiding.problem);
+    assert_eq!(hiding.vocabulary().1, displays);
+    assert!(hiding
+        .artefact(&Edge::DisplayView("Hidden".into(), "Standard".into()))
+        .is_some());
+
     assert!(loaded
         .artefact(&Edge::Input("srgb_texture".into()))
         .is_some());
@@ -286,6 +303,7 @@ fn a_config_defined_working_space_carries_the_built_in_edges_across() {
 #[test]
 fn a_footage_layers_pixels_carry_the_items_colour_space() {
     use lumit_core::model::LayerKind;
+    use lumit_core::sequence::{Clip, ClipSource};
     use lumit_render::colour::footage_colour_space;
 
     let dir = tempfile::tempdir().unwrap();
@@ -296,16 +314,31 @@ fn a_footage_layers_pixels_carry_the_items_colour_space() {
 
     let footage = LayerKind::Footage { item };
     assert_eq!(
-        footage_colour_space(&doc, &footage).as_deref(),
+        footage_colour_space(&doc, &footage, 0.0).as_deref(),
         Some("srgb_texture")
     );
+
+    let second = |n| lumit_core::time::Rational::new(n, 1).unwrap();
+    let clip = |source, at| Clip::new(source, second(0), second(1), second(at), second(1));
+    let row = LayerKind::Sequence {
+        clips: vec![
+            clip(ClipSource::Solid(Uuid::now_v7()), 0),
+            clip(ClipSource::Footage(item), 1),
+        ]
+        .into(),
+    };
+    let shown = |lt| footage_colour_space(&doc, &row, lt);
+    assert_eq!(shown(0.5), None);
+    assert_eq!(shown(1.5).as_deref(), Some("srgb_texture"));
+    assert_eq!(shown(2.5), None);
 
     assert_eq!(
         footage_colour_space(
             &doc,
             &LayerKind::Solid {
                 def: Uuid::now_v7()
-            }
+            },
+            0.0
         ),
         None
     );
@@ -314,5 +347,5 @@ fn a_footage_layers_pixels_carry_the_items_colour_space() {
     if let Some(ProjectItem::Footage(f)) = plain.items.first_mut() {
         f.colour_space = None;
     }
-    assert_eq!(footage_colour_space(&plain, &footage), None);
+    assert_eq!(footage_colour_space(&plain, &footage, 0.0), None);
 }

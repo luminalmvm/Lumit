@@ -27,7 +27,7 @@ void main() {
   final body = List<int>.generate(2048, (i) => i % 251);
   final digest = crypto.sha256.convert(body).toString();
 
-  String indexJson({String? sha256, int? size}) => jsonEncode({
+  String indexJson({String? sha256, int? size, int runtimeSize = 2048}) => jsonEncode({
         'format': 1,
         'addons': [
           {
@@ -36,7 +36,7 @@ void main() {
             'name': 'ONNX Runtime',
             'version': '1.24.4',
             'licence': 'MIT',
-            'size': 2048,
+            'size': runtimeSize,
             'platforms': {
               'windows-x86_64': {
                 'downloads': [
@@ -121,34 +121,54 @@ void main() {
   final installs = <({String manifest, List<String> files})>[];
   final removed = <String>[];
   var scan = <Addon>[];
-  var refuse = false;
-  var refuseRemove = false;
 
   setUp(() {
     installs.clear();
     removed.clear();
     scan = <Addon>[];
-    refuse = false;
-    refuseRemove = false;
   });
+
+  final program = {
+    'format': 2,
+    'id': blendAddonId,
+    'kind': 'program',
+    'name': 'Blender import',
+    'version': '5.2.6',
+    'licence': 'GPL-3.0',
+    'platforms': {
+      'windows-x86_64': {
+        'runs': 'program/program.exe',
+        'installed_bytes': 9000,
+        'downloads': [
+          {
+            'url': 'https://example.invalid/release/program.zip',
+            'sha256': digest,
+            'size': 2048,
+            'unpack': 'folder',
+          },
+        ],
+      },
+    },
+  };
 
   AddonService serviceWith({
     TextFetcher? fetch,
     AssetDownloader? download,
+    AddonSpace? space,
+    RuntimeState runtime = RuntimeState.present,
   }) =>
       AddonService(
         list: () => scan,
         install: (manifest, files) async {
-          if (refuse) throw StateError('the engine refused');
           installs.add((manifest: manifest, files: files));
         },
         remove: (id) {
-          if (refuseRemove) throw StateError('the engine refused');
           removed.add(id);
           scan = [for (final a in scan) if (a.id != id) a];
         },
-        runtime: () => const RuntimeStatus(state: RuntimeState.present),
+        runtime: () => RuntimeStatus(state: runtime),
         folder: () => scratch.path,
+        space: space,
         fetch: fetch ?? (url) async => indexJson(),
         download: download ?? chunked(),
         platformKey: 'windows-x86_64',
@@ -177,6 +197,12 @@ void main() {
       expect(rife.kind, AddonKind.model);
       expect(rife.task, 'synthesis');
       expect(rife.sizeBytes, 2048);
+    });
+
+    test('a pack is as big as what this machine fetches', () {
+      final found = parseCatalogue(indexJson(runtimeSize: 205000000),
+          platformKey: 'windows-x86_64')!;
+      expect(found.first.sizeBytes, 2048);
     });
 
     test('something that is not a catalogue is said so, not thrown', () async {
@@ -214,6 +240,105 @@ void main() {
       expect(service.working, isNull);
     });
 
+    test('a download the disk cannot hold is never started', () async {
+      var asked = 0;
+      int? free = 2047;
+      final service = serviceWith(
+        space: () async => free,
+        download: (url, into, {required onProgress, required cancelled}) {
+          asked++;
+          return chunked()(url, into,
+              onProgress: onProgress, cancelled: cancelled);
+        },
+      );
+      await service.check();
+
+      await service.install('rife');
+      expect(service.failure, AddonFailure.room);
+      expect(asked, 0);
+
+      free = 2048;
+      await service.install('rife');
+      expect(service.failure, isNull);
+
+      free = null;
+      await service.install('rife');
+      expect(service.failure, isNull, reason: 'the disk would not say');
+      expect(asked, 2);
+    });
+
+    test('a program needs no runtime, and room for its folder', () async {
+      var free = 11047;
+      final service = serviceWith(
+        runtime: RuntimeState.missing,
+        space: () async => free,
+        fetch: (url) async => jsonEncode({
+          'addons': [],
+          'programs': [program],
+        }),
+      );
+      await service.check();
+      final offer = service.available.single;
+      expect(offer.kind, AddonKind.program);
+      expect(service.runsAlone(offer), isTrue);
+
+      await service.install(blendAddonId);
+      expect(service.failure, AddonFailure.room);
+
+      free++;
+      await service.install(blendAddonId);
+      expect(service.stage, AddonStage.done);
+      expect(jsonDecode(installs.single.manifest), program);
+    });
+
+    test('an interrupted GPU install keeps the shared runtime usable',
+        () async {
+      final runtime = (jsonDecode(indexJson())['addons'] as List).first
+          as Map<String, dynamic>;
+      final block =
+          runtime['platforms']['windows-x86_64'] as Map<String, dynamic>;
+      final extra = <String, dynamic>{
+        'url': 'https://example.invalid/accelerator.dll',
+        'sha256': digest,
+        'size': body.length,
+        'unpack': 'file',
+        'dest': 'accelerator.dll',
+      };
+      block['cuda'] = {
+        'downloads': [extra],
+        'installed_bytes': body.length
+      };
+      final base = Addon.fromManifest(runtime)!;
+      scan = [base];
+      var fail = true;
+      final service = AddonService(
+        list: () => scan,
+        runtime: () =>
+            const RuntimeStatus(state: RuntimeState.present, nvidia: true),
+        folder: () => scratch.path,
+        platformKey: 'windows-x86_64',
+        remove: removed.add,
+        download: chunked(),
+        install: (manifest, files) async {
+          expect(files, hasLength(scan.single == base ? 1 : 0));
+          if (fail) throw StateError('cancelled');
+          scan = [Addon.fromManifest(jsonDecode(manifest))!];
+        },
+      )..refresh();
+
+      await service.setCuda(true);
+      expect(service.failure, AddonFailure.refused);
+      expect(service.cudaInstalled, isFalse);
+      expect(service.hasRuntime, isTrue);
+      fail = false;
+      await service.setCuda(true);
+      expect(service.cudaInstalled, isTrue);
+      await service.setCuda(false);
+      expect(service.cudaInstalled, isFalse);
+      expect(service.hasRuntime, isTrue);
+      expect(removed, isEmpty);
+    });
+
     test('a file that is not the published one installs nothing', () async {
       final service = serviceWith(
           fetch: (url) async => indexJson(sha256: '0' * 64));
@@ -230,6 +355,42 @@ void main() {
               .whereType<File>(),
           isEmpty,
           reason: 'nothing is left behind');
+    });
+
+    test('what arrived before the network went is kept, and never trusted',
+        () async {
+      final had = <int>[];
+      final service = serviceWith(download: (url, into,
+          {required onProgress, required cancelled}) async {
+        had.add(downloadStarted(into) ? into.lengthSync() : 0);
+        File('${into.path}.etag').writeAsStringSync('"one"');
+        if (had.length == 1) {
+          into.writeAsBytesSync(List.filled(9, 1));
+          throw const SocketException('gone');
+        }
+        into.writeAsBytesSync(body.sublist(had.last),
+            mode: had.last == 0 ? FileMode.write : FileMode.append);
+      });
+      await service.check();
+      await service.install('rife');
+      expect(service.failure, AddonFailure.network);
+
+      service.refresh();
+      await service.install('rife');
+      expect(had, [0, 9, 0]);
+      expect(service.stage, AddonStage.done);
+      expect(installs, hasLength(1));
+    });
+
+    test('cancel during verification stops before installing', () async {
+      final service = serviceWith();
+      await service.check();
+      service.addListener(() {
+        if (service.stage == AddonStage.verifying) service.cancel();
+      });
+      await service.install('rife');
+      expect(service.stage, AddonStage.idle);
+      expect(installs, isEmpty);
     });
 
     test('cancel stops between chunks and takes the part file with it',
@@ -312,6 +473,32 @@ void main() {
       expect(downloads.single['sha256'], digest,
           reason: 'the digest is the file that is actually there');
       expect(downloads.single['size'], 2048);
+    });
+
+    test('is a program only when it is the published file', () async {
+      final sep = Platform.pathSeparator;
+      final manifest = File('${scratch.path}${sep}addon.json')
+        ..writeAsStringSync(jsonEncode(program));
+      final archive = File('${scratch.path}${sep}program.zip')
+        ..writeAsBytesSync([...body.skip(1), 1]);
+
+      final service = serviceWith(runtime: RuntimeState.missing);
+      await service.installFromFile(manifest.path);
+      expect(service.failure, AddonFailure.checksum);
+      expect(installs, isEmpty);
+
+      final nameless = File('${scratch.path}${sep}nameless.json')
+        ..writeAsStringSync(jsonEncode(program)
+            .replaceAll(RegExp('"url":"[^"]*"'), '"url":5'));
+      await service.installFromFile(nameless.path);
+      expect(service.failure, AddonFailure.manifest);
+      expect(installs, isEmpty);
+
+      archive.writeAsBytesSync(body);
+      await service.installFromFile(manifest.path);
+      expect(service.stage, AddonStage.done);
+      expect(jsonDecode(installs.single.manifest), program);
+      expect(installs.single.files, [archive.path]);
     });
   });
 }

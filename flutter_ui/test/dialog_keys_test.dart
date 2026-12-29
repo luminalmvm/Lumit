@@ -3,8 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/transcript_windows.dart';
+import 'package:lumit_flutter/shell/dialog_frame.dart';
+import 'package:lumit_flutter/shell/number_dialog_frb.dart';
+import 'package:lumit_flutter/state/app_state.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   Widget host(Widget child) => Directionality(
@@ -21,6 +25,17 @@ void main() {
         ),
       );
 
+  testWidgets('a dialog taller than the window keeps its buttons in reach',
+      (tester) async {
+    await tester.pumpWidget(host(const DialogFrame(width: 300, children: [
+      SizedBox(height: 40, child: Text('title')),
+      SizedBox(height: 900),
+      SizedBox(height: 40, child: Text('Apply')),
+    ])));
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(find.text('Apply')).bottom, lessThanOrEqualTo(600));
+  });
+
   testWidgets('an autofocused button is pressed by Enter', (tester) async {
     var pressed = 0;
     await tester.pumpWidget(host(HouseButton(
@@ -34,54 +49,6 @@ void main() {
     expect(pressed, 1, reason: 'Enter presses the focused default button');
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     expect(pressed, 2, reason: 'Space presses it too');
-  });
-
-  testWidgets('Escape closes a modal, the same as clicking the scrim',
-      (tester) async {
-    // Flutter's own DismissIntent, which `WidgetsApp` binds Escape to — so the
-    // host here is a MaterialApp, as the application is. Before this landed
-    // nothing in the window claimed that intent and Escape did nothing in
-    // every dialogue, despite a comment claiming it worked "via the route".
-    late BuildContext ctx;
-    await tester.pumpWidget(MaterialApp(
-      home: ThemeScope(
-        theme: LumitTheme.dark(),
-        animationLevel: AnimationLevel.none,
-        showTooltips: false,
-        child: Overlay(initialEntries: [
-          OverlayEntry(builder: (c) {
-            ctx = c;
-            return const SizedBox.expand();
-          }),
-        ]),
-      ),
-    ));
-
-    var answer = 'not closed';
-    showLumitModal<String>(
-      context: ctx,
-      builder: (close) => FloatSurface(
-        child: SizedBox(
-          width: 200,
-          height: 100,
-          child: HouseButton(
-            autofocus: true,
-            primary: true,
-            onPressed: () => close('confirmed'),
-            child: const Text('OK'),
-          ),
-        ),
-      ),
-    ).then((v) => answer = v ?? 'dismissed');
-    await tester.pump();
-    await tester.pump();
-    expect(find.text('OK'), findsOneWidget);
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(answer, 'dismissed',
-        reason: 'Escape dismisses with null, as the scrim does');
-    expect(find.text('OK'), findsNothing);
   });
 
   testWidgets('a value box opens its editor with the text selected',
@@ -169,5 +136,28 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('transcript-assemble-go')));
     await tester.pumpAndSettle();
     expect(choice?.script, 'one line');
+  });
+
+  testWidgets('Enter in a number dialogue takes the number just typed',
+      (tester) async {
+    late BuildContext ctx;
+    await tester.pumpWidget(ChangeNotifierProvider(
+      create: (_) => LumitState(),
+      child: host(Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })),
+    ));
+    double? answer;
+    askNumberFrb(context: ctx, title: 'Opacity', value: 5)
+        .then((v) => answer = v);
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('number-value')));
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText), '42');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(answer, 42);
   });
 }

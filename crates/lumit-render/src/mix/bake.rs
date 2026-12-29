@@ -1,9 +1,10 @@
-use lumit_core::anim::{Animation, Property};
+use lumit_core::anim::Property;
+use lumit_core::fx::registry::installed::Definition;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::jobs::{AudioChain, AudioJob, Carrier, ExpressionScope};
+use super::jobs::{AudioChain, AudioJob, Carrier, ClipFade, ExpressionScope};
 
 /// Open the chain and play `samples` (interleaved stereo, the job's placed
 /// span) through it — the **one** function the live plan and the export both
@@ -25,16 +26,6 @@ use super::jobs::{AudioChain, AudioJob, Carrier, ExpressionScope};
 /// input, and the caller places the whole of what it is given, so the decay
 /// simply sums with whatever follows.
 ///
-/// ponytail: the whole span is processed here, at plan-build time, rather than
-/// a block at a time into a lookahead ring on a chain worker
-/// (docs/impl/audio-plugins.md §3). The ring exists to keep the realtime
-/// callback off another process; a span already rendered keeps it off even more
-/// firmly. The plan streams its files now ([`lumit_audio::stream`]) and a
-/// racked clip is the one thing in it that is still held whole: its processed
-/// span stays in memory for as long as the plan does, outside the block
-/// budget, and [`super::live::RackBakes`] keeps it from being made again on every edit.
-/// The ring is the upgrade, with this function as the block loop it wraps,
-/// when a cut carries enough racked sound for that memory to matter.
 #[must_use]
 pub fn chain_bake(
     chain: &AudioChain,
@@ -65,7 +56,19 @@ pub fn chain_bake_until(
     offline: bool,
     cancel: &AtomicBool,
 ) -> Option<(Vec<f32>, u32)> {
-    use lumit_core::fx::audio_chain::AUDIO_BLOCK_FRAMES;
+    routed_until(chain, samples, &[], start_frame, rate, offline, cancel)
+}
+
+pub(super) fn routed_until(
+    chain: &AudioChain,
+    samples: &[f32],
+    sidechains: &[lumit_audio::rack::RackSidechain],
+    start_frame: i64,
+    rate: u32,
+    offline: bool,
+    cancel: &AtomicBool,
+) -> Option<(Vec<f32>, u32)> {
+    use lumit_core::fx::audio_chain::{AUDIO_BLOCK_FRAMES, RING_BLOCKS, SETTLE_FRAMES};
 
     let frames = samples.len() / 2;
     if frames == 0 {
@@ -76,33 +79,55 @@ pub fn chain_bake_until(
     // and therefore how many blocks the run is — known. Baking a whole
     // envelope for a blur that turns out not to be a plugin would be work for
     // nothing, so opening is handed one time point rather than the envelope.
-    let opened = open_links(chain, start_frame, rate, offline);
+    let opened = open_links(chain, start_frame, rate, offline, false);
     if opened.is_empty() {
         return None;
     }
-    let latency = opened
+    let mut latency = 0usize;
+    let starts: Vec<i64> = opened
         .iter()
-        .map(|(_, _, processor)| processor.latency() as usize)
-        .sum::<usize>();
+        .map(|(_, _, processor)| {
+            let at = start_frame - latency as i64;
+            latency += processor.latency() as usize;
+            at
+        })
+        .collect();
     // The tail belongs in the block count too: `run_chain` runs the extra
     // frames, and a row automated past the input's end still wants a value for
     // every one of them.
+    let heard = (frames + latency).div_ceil(AUDIO_BLOCK_FRAMES);
     let tail = opened
         .iter()
-        .map(|(_, _, processor)| processor.tail() as usize)
+        .zip(&starts)
+        .map(|((instance, def, processor), at)| {
+            let values = bake_values(chain, instance, def, *at, heard, rate);
+            lumit_core::fx::audio_chain::longest_tail(processor.as_ref(), &values) as usize
+        })
         .sum::<usize>();
-    let blocks = (frames + latency + tail).div_ceil(AUDIO_BLOCK_FRAMES);
+    let ring = opened.iter().any(|(_, _, p)| p.may_ring_on());
+    let ring = if ring { RING_BLOCKS } else { 0 };
+    let blocks = (frames + latency + tail + SETTLE_FRAMES).div_ceil(AUDIO_BLOCK_FRAMES) + ring;
     let ids: Vec<Uuid> = opened.iter().map(|(instance, _, _)| instance.id).collect();
     let links: Vec<lumit_core::fx::audio_chain::ChainLink> = opened
         .into_iter()
+        .zip(&starts)
         .map(
-            |(instance, def, processor)| lumit_core::fx::audio_chain::ChainLink {
-                values: bake_values(chain, instance, def, start_frame, blocks, rate),
+            |((instance, def, processor), at)| lumit_core::fx::audio_chain::ChainLink {
+                values: bake_values(chain, instance, &def, *at, blocks, rate),
                 processor,
             },
         )
         .collect();
-    let out = lumit_core::fx::audio_chain::run_chain_until(&links, samples, cancel)?;
+    let inputs: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            sidechains
+                .iter()
+                .find(|s| s.effect == id.as_u128())
+                .map(|s| s.samples.as_slice())
+        })
+        .collect();
+    let out = lumit_core::fx::audio_chain::run_routed_until(&links, samples, &inputs, cancel)?;
     // The badge, per link (AP5, docs/12 §2.3): a link that shipped any block
     // dry files the host's own sentence against *its* instance — the same
     // table an OFX frame files into, read by the same `badge_of` — and a link
@@ -114,9 +139,11 @@ pub fn chain_bake_until(
     Some((out.samples, out.latency))
 }
 
+const NOT_OPENED: &str = "The plugin would not open.";
+
 pub(super) type Opened<'a> = (
     &'a lumit_core::model::EffectInstance,
-    &'static dyn lumit_core::fx::registry::EffectDef,
+    Definition,
     Arc<dyn lumit_core::fx::audio_chain::AudioProcessor>,
 );
 
@@ -128,19 +155,44 @@ pub(super) fn open_links(
     start_frame: i64,
     rate: u32,
     offline: bool,
+    live: bool,
 ) -> Vec<Opened<'_>> {
     let mut opened = Vec::new();
+    let mut at = start_frame;
     for instance in chain.effects.iter().filter(|e| e.enabled) {
-        let Some(def) = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&instance.effect.match_name)
-        else {
+        let Some(def) = Definition::get(&instance.effect.match_name) else {
             continue;
         };
-        let first = rows_of(instance, def).map_or_else(Vec::new, |rows| {
-            rows.at(chain, instance.id, start_frame, rate)
-        });
-        if let Some(processor) = crate::voice::open_audio(instance, def, &first, rate, offline) {
-            place(chain, processor.as_ref(), start_frame, rate);
+        let first = rows_of(instance, &def)
+            .map_or_else(Vec::new, |rows| rows.at(chain, instance.id, at, rate));
+        let processor = match &def {
+            Definition::Plugin(plugin) => {
+                let (layout, sidechain) = chain.rack_settings(instance.id);
+                let context = lumit_core::fx::registry::AudioOpenContext {
+                    offline,
+                    layout,
+                    sidechain,
+                    live_effect: live.then(|| lumit_core::fx::registry::AudioInstance {
+                        document: chain.doc.id.as_u128(),
+                        effect: instance.id.as_u128(),
+                    }),
+                };
+                plugin.open_audio_routed(instance.plugin_state_bytes(), &first, rate, context)
+            }
+            Definition::Fixed(fixed) => {
+                crate::voice::open_audio(instance, *fixed, &first, rate, offline)
+            }
+        };
+        if let Some(processor) = processor {
+            place(chain, processor.as_ref(), at, rate);
+            wind(chain, processor.as_ref(), at, rate);
+            at -= i64::from(processor.latency());
+            if crate::gpufx::ofx::error_of(instance.id).as_deref() == Some(NOT_OPENED) {
+                crate::gpufx::ofx::note(instance.id, None);
+            }
             opened.push((instance, def, processor));
+        } else if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
+            crate::gpufx::ofx::note(instance.id, Some(NOT_OPENED.to_owned()));
         }
     }
     opened
@@ -156,16 +208,22 @@ pub(super) fn place(
     processor.place(origin.saturating_sub(base), chain.beat_grid());
 }
 
+pub(super) fn wind(
+    chain: &AudioChain,
+    processor: &dyn lumit_core::fx::audio_chain::AudioProcessor,
+    at: i64,
+    rate: u32,
+) {
+    let clock = (chain.clock_s * f64::from(rate)).round() as i64;
+    processor.wind(at.saturating_sub(clock));
+}
+
 pub(super) fn file_badge(
     id: Uuid,
     processor: &dyn lumit_core::fx::audio_chain::AudioProcessor,
     refused: bool,
 ) {
-    let sentence = refused.then(|| {
-        processor
-            .last_error()
-            .unwrap_or_else(|| "the plugin did not process this sound".to_owned())
-    });
+    let sentence = refused.then(|| processor.last_error().unwrap_or_default());
     crate::gpufx::ofx::note(id, sentence);
 }
 
@@ -226,7 +284,7 @@ pub fn job_bake(
 fn bake_values(
     chain: &AudioChain,
     instance: &lumit_core::model::EffectInstance,
-    def: &'static dyn lumit_core::fx::registry::EffectDef,
+    def: &Definition,
     start_frame: i64,
     blocks: usize,
     rate: u32,
@@ -262,17 +320,20 @@ pub(super) struct Rows<'a>(Vec<Row<'a>>);
 
 pub(super) fn rows_of<'a>(
     instance: &'a lumit_core::model::EffectInstance,
-    def: &'static dyn lumit_core::fx::registry::EffectDef,
+    def: &Definition,
 ) -> Option<Rows<'a>> {
     use lumit_core::fx::{params::ParamId, resolved::hard_range};
     use lumit_core::model::EffectValue;
 
     let rows: Vec<Row<'_>> = def
-        .schema()
-        .params
-        .iter()
-        .filter_map(|row| {
-            let held = instance.params.iter().find(|p| p.id == row.id)?;
+        .params()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            let held = instance
+                .params
+                .get(index)
+                .filter(|param| param.id == row.id)
+                .or_else(|| instance.params.iter().find(|param| param.id == row.id))?;
             let property = match &held.value {
                 EffectValue::Float(property) => std::borrow::Cow::Borrowed(property),
                 EffectValue::Bool(on) => std::borrow::Cow::Owned(
@@ -314,14 +375,7 @@ impl Rows<'_> {
     /// A row reads its own keyframes unless a wire feeds it, in which case it
     /// reads the wire — the same substitution the picture's resolve makes,
     /// held to the same declared hard range, so a plugin parameter is driven
-    /// like everything else.
-    ///
-    /// ponytail: the driver walk is given no
-    /// [`lumit_core::fx::registry::AudioTap`], so an *Audio level* driver
-    /// wired into a plugin parameter reads nothing here. Handing it the real
-    /// tap would mix a window of the comp per block — tens of thousands of
-    /// mixes for a song. Bake the tap's levels once at control rate and index
-    /// them, when a duck-driven plugin is a thing somebody asks for.
+    /// like everything else. A driver hears the mix before any rack.
     pub(super) fn at(
         &self,
         chain: &AudioChain,
@@ -347,7 +401,11 @@ impl Rows<'_> {
             .filter(|_| wired(chain, id))
             .map(|context| {
                 let context = Arc::clone(context);
-                lumit_core::fx::drivers::resolve_drivers(&chain.graph, lt, context, None)
+                let tap = chain.tap(t - chain.base_s);
+                let tap = tap
+                    .as_ref()
+                    .map(|t| t as &dyn lumit_core::fx::registry::AudioTap);
+                lumit_core::fx::drivers::resolve_drivers(&chain.graph, lt, context, tap)
             })
             .unwrap_or_default();
         self.0
@@ -438,7 +496,7 @@ pub(super) fn gain_bake(
         };
         (g, lr)
     };
-    let gain_at = |t: f64| {
+    let gain_with = |t: f64, ramped: bool| {
         let mut g = 1.0;
         let mut lr = [1.0f32, 1.0];
         if let Some(job) = own {
@@ -456,47 +514,116 @@ pub(super) fn gain_bake(
             // join's, not the layer's, and they ride on whatever the Volume is
             // doing.
             if let Some(fade) = &job.fade {
-                g *= fade.gain_at(t);
+                g *= fade.gain_or_level(t, ramped);
             }
         }
         for (k, c) in carriers.iter().enumerate() {
-            let volume = read(&c.volume, t - c.offset_s, t, c.scope.as_deref());
+            let volume = c
+                .driven
+                .as_ref()
+                .and_then(|d| d.db_at(t))
+                .unwrap_or_else(|| read(&c.volume, t - c.offset_s, t, c.scope.as_deref()));
             let pan = read(&c.pan, t - c.offset_s, t, c.scope.as_deref());
             let (cg, cp) = level(k + 1, volume, pan);
             g *= cg;
             if let Some(fade) = &c.fade {
-                g *= fade.gain_at(t);
+                g *= fade.gain_or_level(t, ramped);
             }
             lr[0] *= cp[0];
             lr[1] *= cp[1];
         }
         [lr[0] * g, lr[1] * g]
     };
+    let gain_at = |t: f64| gain_with(t, true);
     let animated = own.is_some_and(|job| {
         moves(&job.volume)
             || moves(&job.pan)
-            || job.fade.is_some_and(|f| f.is_active())
+            || job.fade.as_ref().is_some_and(ClipFade::is_active)
             // A driven Volume follows the sound, which moves whether or not any
             // keyframe does — always an envelope, never a constant.
             || job.driven.is_some()
-    }) || carriers
-        .iter()
-        .any(|c| moves(&c.volume) || moves(&c.pan) || c.fade.is_some_and(|f| f.is_active()));
+    }) || carriers.iter().any(|c| {
+        moves(&c.volume)
+            || moves(&c.pan)
+            || c.fade.as_ref().is_some_and(ClipFade::is_active)
+            || c.driven.is_some()
+    });
     if !animated {
         return (gain_at(0.0), None);
     }
-    let stride = (rate / 100).max(1);
+    let stride = gain_stride(rate);
     let n = len / stride as usize + 2;
-    let points = (0..n)
-        .map(|p| {
-            let t = (start_frame + p as i64 * i64::from(stride)) as f64 / f64::from(rate);
-            gain_at(t)
-        })
+    let time = |idx: i64| (start_frame + idx) as f64 / f64::from(rate);
+    let points: Vec<[f32; 2]> = (0..n)
+        .map(|p| gain_at(time(p as i64 * i64::from(stride))))
         .collect();
+    let fades: Vec<&ClipFade> = own
+        .and_then(|job| job.fade.as_ref())
+        .into_iter()
+        .chain(carriers.iter().filter_map(|c| c.fade.as_ref()))
+        .collect();
+    let mut exact = Vec::new();
+    for (from, to) in ramp_spans(&fades, start_frame, len, stride, rate) {
+        let flat: Vec<[f32; 2]> = (from / stride as usize..=to / stride as usize)
+            .map(|p| gain_with(time(p as i64 * i64::from(stride)), false))
+            .collect();
+        let gains = (from..to)
+            .map(|idx| {
+                let t = time(idx as i64);
+                let ramp: f64 = fades.iter().map(|f| f.ramp_at(t)).product();
+                let p = (idx - from) / stride as usize;
+                let a = flat.get(p).copied().unwrap_or([1.0, 1.0]);
+                let b = flat.get(p + 1).copied().unwrap_or(a);
+                let frac = (idx % stride as usize) as f32 / stride as f32;
+                [0, 1].map(|c| ((a[c] + (b[c] - a[c]) * frac) as f64 * ramp) as f32)
+            })
+            .collect();
+        exact.push(lumit_audio::mix::ExactRun { from, gains });
+    }
     (
         [1.0, 1.0],
-        Some(lumit_audio::mix::GainEnvelope { stride, points }),
+        Some(lumit_audio::mix::GainEnvelope {
+            stride,
+            phase: 0,
+            points,
+            exact,
+        }),
     )
+}
+
+pub(super) fn gain_stride(rate: u32) -> u32 {
+    (rate / 100).max(1)
+}
+
+fn ramp_spans(
+    fades: &[&ClipFade],
+    start_frame: i64,
+    len: usize,
+    stride: u32,
+    rate: u32,
+) -> Vec<(usize, usize)> {
+    let stride = i64::from(stride);
+    let end = (len as i64 + stride - 1) / stride * stride;
+    let mut spans: Vec<(usize, usize)> = fades
+        .iter()
+        .flat_map(|f| f.ramps())
+        .filter(|(a, b)| b > a)
+        .filter_map(|(a, b)| {
+            let at = |s: f64| (s * f64::from(rate)).floor() as i64 - start_frame;
+            let from = (at(a).div_euclid(stride) * stride).clamp(0, end);
+            let to = ((at(b) + 1).div_euclid(stride) * stride + stride).clamp(0, end);
+            (to > from).then_some((from as usize, to as usize))
+        })
+        .collect();
+    spans.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+    for (from, to) in spans {
+        match merged.last_mut() {
+            Some(last) if from <= last.1 => last.1 = last.1.max(to),
+            _ => merged.push((from, to)),
+        }
+    }
+    merged
 }
 
 pub(crate) fn moves(property: &Property) -> bool {
@@ -507,8 +634,7 @@ pub(crate) fn moves(property: &Property) -> bool {
 /// scope at mixed-timeline time `t`, with the context a picture row's
 /// expression gets, so `time` and the layer and comp it reads are its own.
 pub(super) fn read(property: &Property, lt: f64, t: f64, scope: Option<&ExpressionScope>) -> f64 {
-    let Some(scope) = scope.filter(|_| matches!(property.animation, Animation::Expression(_)))
-    else {
+    let Some(scope) = scope.filter(|_| property.animation.has_expression()) else {
         return property.value_at(lt);
     };
     let context = Arc::new(lumit_core::expression::ExpressionContext {

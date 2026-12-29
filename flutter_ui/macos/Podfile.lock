@@ -26,7 +26,7 @@ EXTERNAL SOURCES:
 SPEC CHECKSUMS:
   FlutterMacOS: d0db08ddef1a9af05a5ec4b724367152bb0500b1
   irondash_engine_context: 893c7d96d20ce361d7e996f39d360c4c2f9869ba
-  lumit_bridge: 97fd96444f657c273ee2b288126f1784cf1ed56d
+  lumit_bridge: b7d2295f406cee56433a063f98ea169b4d29adf1
   super_native_extensions: c2795d6d9aedf4a79fae25cb6160b71b50549189
 
 PODFILE CHECKSUM: fb368a91649221383b8a8349cc1df55bd3d474c1

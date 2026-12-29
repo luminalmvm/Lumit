@@ -1,31 +1,11 @@
 //! Robust two-view geometry per frame pair: LO-RANSAC, the GRIC gate that tells
 //! a pan from a move, and keyframe selection (docs/impl/tracking.md §3).
 //!
-//! # In plain terms
-//!
-//! [`crate::geom`] can work out the geometry of a frame pair from a list of
-//! correspondences, but only if every correspondence is honest. In a real shot
-//! some are not: a tracker point sitting on a passing car describes the car's
-//! motion, not the camera's, and a handful of those is enough to drag a
-//! least-squares answer somewhere useless.
-//!
-//! The cure is to stop trusting the list and start voting on it. Pick seven
-//! correspondences at random, work out the geometry they imply, and count how
-//! many of the *others* agree with it. Repeat. The camera's own motion is the
-//! story the majority tells, so the sample that scores highest is the one drawn
-//! entirely from still-world points, and everything that disagrees with it is
-//! the moving object — identified, not by knowing what a car is, but by being
-//! outvoted. Each time a better answer turns up it is refined once more using
-//! *all* the points that agreed with it, which is the "LO" — local optimisation
-//! — in LO-RANSAC, and is worth far more than more random samples.
-//!
-//! "At random" would be the end of determinism, so the random numbers are not
-//! random: the sequence is seeded from the two frame numbers and the track
+//! The random sequence is seeded from the two frame numbers and the track
 //! count, so the same pair of frames always draws the same samples in the same
 //! order and the same clip solves to the same answer twice.
 //!
-//! One more question has to be settled per pair, and it is the one that decides
-//! whether the pair is usable at all. If the camera only turned on the spot, or
+//! If the camera only turned on the spot, or
 //! only zoomed, there is no depth information in the pair whatsoever — every
 //! point moves exactly as a flat sheet would, and asking where the camera
 //! *travelled to* is asking a question the pictures cannot answer. The gate is
@@ -108,14 +88,11 @@ pub struct PairGeometry {
     pub homography: Mat3,
     /// Track ids agreeing with [`Self::fundamental`], ascending.
     pub inliers: Vec<u32>,
-    pub correspondences: usize,
     pub inlier_ratio: f64,
     /// Median displacement left over once the homography's rotation and zoom
     /// are taken out, in source pixels. This is the number that says whether
     /// the pair has any depth information in it.
     pub parallax: f64,
-    pub gric_fundamental: f64,
-    pub gric_homography: f64,
     pub verdict: PairVerdict,
 }
 
@@ -169,6 +146,7 @@ pub fn estimate_pair(
             confidence: settings.confidence,
             seed,
             sample: 7,
+            keep_closer_refit: false,
         },
         fundamental_seven_point,
         fundamental_eight_point,
@@ -186,6 +164,7 @@ pub fn estimate_pair(
             // an independent search.
             seed: mix(seed ^ 0x5DEE_CE66_D2FF_9C41),
             sample: 4,
+            keep_closer_refit: false,
         },
         |sample, out| {
             out.clear();
@@ -245,11 +224,8 @@ pub fn estimate_pair(
         fundamental,
         homography,
         inliers,
-        correspondences: normalised.len(),
         inlier_ratio,
         parallax,
-        gric_fundamental,
-        gric_homography,
         verdict,
     })
 }
@@ -297,9 +273,10 @@ pub fn homography_ransac(
             max_iterations: settings.max_iterations,
             confidence: settings.confidence,
             // The same second stream `estimate_pair` gives its homography, so
-            // the two agree frame for frame where both are run.
+            // the two draw the same samples where both are run.
             seed: mix(seed_for(from, to, pts.len()) ^ 0x5DEE_CE66_D2FF_9C41),
             sample: 4,
+            keep_closer_refit: true,
         },
         |sample, out| {
             out.clear();
@@ -367,11 +344,8 @@ pub fn select_keyframes(set: &TrackSet, settings: &GeometrySettings) -> Vec<Pair
         }
         match chosen.or(fallback) {
             Some(g) => {
-                let next = g.to;
+                anchor = g.to;
                 out.push(g);
-                // `next > anchor` always, because `to` starts at `anchor + 1`;
-                // the guard is here so a future change cannot loop forever.
-                anchor = if next > anchor { next } else { anchor + 1 };
             }
             None => anchor += 1,
         }
@@ -385,11 +359,13 @@ pub(crate) struct Budget {
     pub(crate) confidence: f64,
     pub(crate) seed: u64,
     pub(crate) sample: usize,
+    pub(crate) keep_closer_refit: bool,
 }
 
 pub(crate) struct Fit {
     pub(crate) model: Mat3,
     pub(crate) inliers: Vec<usize>,
+    cost: f64,
 }
 
 /// LO-RANSAC: minimal samples, a fixed iteration cap, a deterministic early
@@ -441,20 +417,14 @@ where
                 sample.push(*c);
             }
         }
-        if sample.len() < budget.sample {
-            continue;
-        }
         minimal(&sample, scratch);
-        for k in 0..scratch.len() {
-            let Some(model) = scratch.get(k).copied() else {
-                continue;
-            };
-            let candidate = score(&model, pts, budget.thr, &residual);
+        for model in scratch.iter() {
+            let candidate = score(model, pts, budget.thr, &residual);
             if candidate.inliers.len() <= best.as_ref().map_or(0, |b| b.inliers.len()) {
                 continue;
             }
             // Local optimisation: re-fit on everything that agreed, and keep
-            // going while that keeps growing the agreement. This is what makes
+            // going while that keeps fitting better. This is what makes
             // LO-RANSAC converge in tens of samples where plain RANSAC needs
             // thousands.
             let mut improved = candidate;
@@ -465,7 +435,12 @@ where
                     break;
                 };
                 let next = score(&m, pts, budget.thr, &residual);
-                if next.inliers.len() <= improved.inliers.len() {
+                let better = if budget.keep_closer_refit {
+                    next.cost < improved.cost
+                } else {
+                    next.inliers.len() > improved.inliers.len()
+                };
+                if !better {
                     break;
                 }
                 improved = next;
@@ -492,15 +467,20 @@ where
     Res: Fn(&Mat3, &Correspondence) -> f64,
 {
     let mut inliers = Vec::new();
+    let mut cost = 0.0;
     for (i, c) in pts.iter().enumerate() {
         let r = residual(model, c);
         if r.is_finite() && r <= thr {
             inliers.push(i);
+            cost += r * r;
+        } else {
+            cost += thr * thr;
         }
     }
     Fit {
         model: *model,
         inliers,
+        cost,
     }
 }
 
@@ -629,5 +609,49 @@ impl Raster {
             [0.0, 1.0 / self.s, self.cy],
             [0.0, 0.0, 1.0],
         ]
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clean_surface_is_fitted_to_all_of_its_points() {
+        let unit = |k: u64| (mix(k) >> 11) as f64 / (1u64 << 53) as f64;
+        let settings = GeometrySettings::default();
+        let corners = [
+            [200.0, 100.0],
+            [320.0, 100.0],
+            [200.0, 200.0],
+            [320.0, 200.0],
+        ];
+        for frame in 1..60u64 {
+            let slide = [3.0 * frame as f64, 1.0];
+            let pts: Vec<Correspondence> = (0..150u64)
+                .map(|i| {
+                    let from = [
+                        200.0 + 120.0 * unit(4 * i + 1),
+                        100.0 + 100.0 * unit(4 * i + 2),
+                    ];
+                    let noise = |k: u64| 0.3 * (unit((frame << 32) + 4 * i + k) - 0.5);
+                    let to = [from[0] + slide[0] + noise(1), from[1] + slide[1] + noise(2)];
+                    Correspondence {
+                        id: i as u32,
+                        from,
+                        to,
+                    }
+                })
+                .collect();
+            let (h, inliers) =
+                homography_ransac(&pts, (1280, 720), 0, frame as i64, &settings).unwrap();
+            assert_eq!(inliers.len(), pts.len());
+            for c in corners {
+                let got = geom::project(&h, c).unwrap();
+                let off = (got[0] - c[0] - slide[0]).hypot(got[1] - c[1] - slide[1]);
+                assert!(off < 0.12, "frame {frame}: {off} px out at {c:?}");
+            }
+        }
     }
 }

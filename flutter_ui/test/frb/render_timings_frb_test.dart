@@ -109,7 +109,7 @@ void main() {
       expect(timings.effectMs(f.effectId), isNotNull,
           reason: 'the effect heading finds its effect');
       expect(timings.layerMs(f.layerId)!, greaterThanOrEqualTo(0));
-      expect(timings.frame, 0);
+      expect(profile.frame.toInt(), 0);
     });
   });
 }

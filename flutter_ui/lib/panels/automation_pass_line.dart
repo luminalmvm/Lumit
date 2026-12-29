@@ -64,6 +64,7 @@ class AutomationPassFeed {
     }
     _ticker?.dispose();
     _ticker = null;
+    _from = 0;
     _drawn = {};
     _targets.clear();
     if (points.value.isNotEmpty) points.value = const {};
@@ -164,7 +165,7 @@ class _AutomationPassLineState extends State<AutomationPassLine> {
           painter: _PassPainter(
             points: all[widget.laneId] ?? const [],
             tail: (
-              x: widget.axis.xOf(widget.feed.frame),
+              x: widget.axis.playheadX(widget.feed.frame),
               value: widget.feed.live[widget.laneId],
             ),
             scale: widget.scale,
@@ -200,7 +201,7 @@ class _PassPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (points.isEmpty) return;
     // On the band's own scale, a pixel in from the top and the foot.
-    Offset at(PassPoint p) => Offset(axis.xOf(p.seconds * fps),
+    Offset at(PassPoint p) => Offset(axis.playheadX(p.seconds * fps),
         1 + scale.unitOf(p.value).clamp(0.0, 1.0) * (size.height - 2));
     final path = Path()..moveTo(at(points.first).dx, at(points.first).dy);
     for (final p in points.skip(1)) {
@@ -210,7 +211,7 @@ class _PassPainter extends CustomPainter {
     // On to the playhead, while it is less than a second past the last point
     // drawn: the pass is still writing, and the line keeps up with it.
     final last = at(points.last);
-    final gap = tail.x - last.dx;
+    final gap = axis.drag(tail.x - last.dx);
     if (gap > 0 && gap <= axis.perFrame * fps) {
       final y = tail.value == null
           ? last.dy

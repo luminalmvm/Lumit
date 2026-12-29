@@ -283,47 +283,61 @@ void main() {
           reason: 'the playhead sat between the two, so a third lands there');
     });
 
-    testWidgets('Animation ▸ Keyframe interpolation… writes both sides',
+    testWidgets('Keyframe interpolation leaves the side nobody picked',
         (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
-      layer.setTransform(
-        prop: BridgeTransformProp.positionX,
-        value: BridgeScalar.keyframed([
-          BridgeKeyframe(
-            time: p.comp.timeOfFrame(frame: 0),
-            value: 0,
-            interpIn: const BridgeSideInterp.linear(),
-            interpOut: const BridgeSideInterp.linear(),
-          ),
-          BridgeKeyframe(
-            time: p.comp.timeOfFrame(frame: 20),
-            value: 100,
-            interpIn: const BridgeSideInterp.linear(),
-            interpOut: const BridgeSideInterp.linear(),
-          ),
-        ]),
-      );
+      for (final (prop, inSide) in [
+        (BridgeTransformProp.positionX, const BridgeSideInterp.linear()),
+        (BridgeTransformProp.opacity, const BridgeSideInterp.hold()),
+      ]) {
+        layer.setTransform(
+          prop: prop,
+          value: BridgeScalar.keyframed([
+            for (final frame in [0, 20])
+              BridgeKeyframe(
+                time: p.comp.timeOfFrame(frame: frame),
+                value: 50,
+                interpIn: inSide,
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]),
+        );
+      }
       p.uiState.setSelection([layer]);
       p.uiState.selectedProperties.value = [
         '${layer.internallayerId}/transform/positionX',
+        '${layer.internallayerId}/transform/opacity',
       ];
       p.uiState.playheadFrame.value = 0;
       p.uiState.model.refresh();
       await mount(tester, p);
 
+      BridgeKeyframe first(BridgeScalar row) =>
+          (row as BridgeScalar_Keyframed).field0.first;
+      final steps = p.state.project!.appliedSteps();
+      await choose(tester, 'Animation', 'Keyframe interpolation…');
+      await tester.pumpAndSettle();
+      expect(find.text('Mixed'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('keyframe-confirm')));
+      await tester.pumpAndSettle();
+      expect(p.state.project!.appliedSteps(), steps);
+
       await choose(tester, 'Animation', 'Keyframe interpolation…');
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('key-interp-out')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Hold').last);
+      await tester.tap(find.byKey(const ValueKey('key-interp-out-hold')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('keyframe-confirm')));
       await tester.pumpAndSettle();
 
-      final keys =
-          (layer.getTransform().positionX as BridgeScalar_Keyframed).field0;
-      expect(keys.first.interpOut, isA<BridgeSideInterp_Hold>());
+      final now = layer.getTransform();
+      expect(first(now.positionX).interpIn, isA<BridgeSideInterp_Linear>());
+      expect(first(now.opacity).interpIn, isA<BridgeSideInterp_Hold>());
+      for (final row in [now.positionX, now.opacity]) {
+        expect(first(row).interpOut, isA<BridgeSideInterp_Hold>());
+      }
     });
 
     final editorText = find.descendant(
@@ -335,31 +349,6 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
       await tester.pumpAndSettle();
     }
-
-    testWidgets('Animation ▸ Add expression puts one on the picked row',
-        (tester) async {
-      final p = withComp();
-      final layer = p.comp.addSolidLayer();
-      p.uiState.setSelection([layer]);
-      p.uiState.selectedProperties.value = [
-        '${layer.internallayerId}/transform/positionX',
-      ];
-      p.uiState.model.refresh();
-      await mount(tester, p);
-
-      await choose(tester, 'Animation', 'Add expression');
-      await tester.pumpAndSettle();
-      await tester.enterText(editorText, 'time * 2');
-      await tester.pump();
-      await keepEdit(tester);
-
-      final after = layer.getTransform().positionX;
-      expect(after, isA<BridgeScalar_Expression>());
-      expect((after as BridgeScalar_Expression).field0, 'time * 2');
-      expect(after.field1, BridgeExpressionLanguage.javaScript,
-          reason:
-              'a new expression starts in JavaScript until Settings says not');
-    });
 
     /// The language is the dropdown's to say, never the text's: the same
     /// line is written once as JavaScript and runs as JavaScript. The

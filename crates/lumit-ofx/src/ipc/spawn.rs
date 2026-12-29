@@ -1,11 +1,8 @@
 //! The process side of the supervisor: naming a broker, starting it with no
-//! console, and reading what it says. Split out of [`crate::ipc::broker`],
-//! which keeps the conversation.
-//!
-//! The reading thread holds no lock and takes none.
+//! console, and reading what it says.
 
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::Child;
 use std::sync::mpsc::{self, Receiver};
 
 use interprocess::local_socket::traits::Stream as _;
@@ -15,27 +12,9 @@ use crate::ipc::broker::BrokerError;
 use crate::ipc::pipe;
 use crate::ipc::proto::BrokerMessage;
 
-/// Start the broker with no console window of its own.
-///
-/// A broker is a console program and Lumit is a windowed one, so on Windows
-/// every spawn opens a console window in front of the editor — one per plugin
-/// file, all at once, during the start-up scan. `CREATE_NO_WINDOW` gives the
-/// child no console at all instead. Nothing is lost by it: the protocol was
-/// never on the child's standard streams (see `ipc::pipe`), and its output is
-/// already sent to nowhere.
-pub(crate) fn no_console(command: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    let _ = command;
-}
-
 pub(crate) struct Link {
     pub(crate) child: Child,
+    pub(crate) job: Option<lumit_tether::Job>,
     pub(crate) sender: SendHalf,
     pub(crate) incoming: Receiver<Incoming>,
 }
@@ -50,15 +29,11 @@ pub(crate) enum Incoming {
 /// A name no other pipe or ring on this machine will have, and none of them can
 /// work out in advance.
 ///
-/// This used to be the host's process id and a counter. That is unique, which
-/// is all a name needs to be to keep two brokers apart — and it is also
-/// something any other program on the machine can compute, which is not all a
-/// name needs to be when the endpoint it names is one somebody could connect to
-/// instead of the broker. The programs best placed to do the computing are the
-/// *other* brokers, each of which is running a third party's compiled code.
+/// A name another program can compute is one it could connect to instead of the
+/// broker, and the *other* brokers each run a third party's compiled code.
 ///
 /// A failure here is a broker that does not start, deliberately: there is no
-/// fallback to a counter, because a guessable name is the thing being fixed.
+/// fallback to a counter, because that name could be guessed.
 pub(crate) fn fresh_identifier() -> Result<String, BrokerError> {
     Ok(lumit_peer::Token::generate()
         .map_err(BrokerError::Peer)?
@@ -96,7 +71,7 @@ pub(crate) fn allow_foreground(_broker: Option<u32>) {}
 ///
 /// It holds no lock and takes none, which is what lets the host wait on a
 /// deadline rather than on the plugin (docs/14 §1).
-pub(crate) fn read_loop(listener: Listener, tx: &mpsc::Sender<Incoming>) {
+pub(crate) fn read_loop(listener: Listener, tx: &mpsc::SyncSender<Incoming>) {
     let Ok(stream) = pipe::accept(&listener) else {
         let _ = tx.send(Incoming::Gone);
         return;

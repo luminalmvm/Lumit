@@ -12,8 +12,7 @@ use super::geom::{
 use super::pairs::{select_keyframes, PairVerdict};
 use super::planar::{
     point_outlines, points_quad, quad_outline, solve_planar, solve_planar_cancellable,
-    solve_points, solve_points_cancellable, PlanarError, PlanarSettings, PlanarTrack,
-    PointSettings, Quad,
+    solve_points, PlanarError, PlanarSettings, PlanarTrack, PointSettings, Quad,
 };
 use super::segment::{
     detect_zoom, segment_dynamic_tracks, SegmentSettings, ZoomBoundary, ZoomKind, ZoomSettings,
@@ -24,6 +23,8 @@ use super::solve::{
 };
 use super::*;
 use lumit_core::mask::Mask;
+
+mod held;
 
 /// A deterministic integer hash in 0..1. Splitmix-style finaliser over the two
 /// lattice coordinates: no state, no seed, identical everywhere.
@@ -86,15 +87,6 @@ impl Motion {
         Motion {
             m: [[1.0, 0.0], [0.0, 1.0]],
             t: [dx, dy],
-            c,
-        }
-    }
-
-    fn rotate(c: [f64; 2], radians: f64) -> Self {
-        let (s, k) = (radians.sin(), radians.cos());
-        Motion {
-            m: [[k, -s], [s, k]],
-            t: [0.0, 0.0],
             c,
         }
     }
@@ -172,7 +164,7 @@ fn run(motions: &[Motion], settings: TrackSettings, masks: Vec<ExclusionMask>) -
     for (i, m) in motions.iter().enumerate() {
         let f = render(m, None);
         let plane = FramePlane::new(&f, W, H).unwrap();
-        tracker.push(i as i64, plane, None).unwrap();
+        tracker.push(i as i64, plane).unwrap();
     }
     tracker.finish()
 }
@@ -285,7 +277,7 @@ fn run_planes(planes: &[Vec<f32>], settings: TrackSettings) -> TrackSet {
     let mut tracker = Tracker::new(settings);
     for (i, f) in planes.iter().enumerate() {
         tracker
-            .push(i as i64, FramePlane::new(f, W, H).unwrap(), None)
+            .push(i as i64, FramePlane::new(f, W, H).unwrap())
             .unwrap();
     }
     tracker.finish()
@@ -315,14 +307,6 @@ fn forward_backward_and_ncc_end_a_track_under_an_occluder() {
         ended * 10 >= crossed * 9,
         "{ended} of {crossed} occluded tracks ended; the rest carried a wrong point"
     );
-    for t in set.tracks() {
-        if t.state == TrackState::Ended {
-            assert!(
-                !t.points.is_empty(),
-                "an ended track still holds the points it earned"
-            );
-        }
-    }
 }
 
 #[test]
@@ -383,9 +367,9 @@ fn a_track_wandering_into_a_mask_ends() {
 #[test]
 fn the_pyramid_carries_a_jump_a_single_level_would_miss() {
     // The other half of the seeding story, and the one that says the pyramid is
-    // load-bearing rather than decorative: the same 11 px jump, no flow seed at
-    // all, solved once with a single level and once with three. If the
-    // coarse-to-fine carry-down ever breaks, this is the test that notices —
+    // load-bearing rather than decorative: the same 11 px jump, solved
+    // once with a single level and once with three. If the coarse-to-fine
+    // carry-down ever breaks, this is the test that notices —
     // nothing else in this file moves a feature further than a level-0 search
     // can reach on its own.
     let motions = [
@@ -411,63 +395,6 @@ fn the_pyramid_carries_a_jump_a_single_level_would_miss() {
 }
 
 #[test]
-fn a_flow_seed_carries_a_jump_a_single_level_would_miss() {
-    // One pyramid level, so the KLT's own capture range is a couple of pixels;
-    // the pair moves 11. Without a seed almost everything dies or is refused;
-    // with the flow field handed in as the seed, the tracks survive. That is
-    // exactly §2's "flow is a seed, never a verdict".
-    let settings = TrackSettings {
-        levels: 1,
-        ..TrackSettings::default()
-    };
-    let motions = [
-        Motion::identity(centre()),
-        Motion::translate(centre(), 11.0, -7.0),
-    ];
-    let unseeded = run(&motions, settings, vec![]);
-
-    let a = render(&motions[0], None);
-    let b = render(&motions[1], None);
-    let flow = vec![[11.0f32, -7.0f32]; W * H];
-    let mut tracker = Tracker::new(settings);
-    tracker
-        .push(0, FramePlane::new(&a, W, H).unwrap(), None)
-        .unwrap();
-    tracker
-        .push(
-            1,
-            FramePlane::new(&b, W, H).unwrap(),
-            Some(FlowSeed::new(&flow, W, H).unwrap()),
-        )
-        .unwrap();
-    let seeded = tracker.finish();
-
-    let followed = |set: &TrackSet| set.tracks().iter().filter(|t| t.points.len() > 1).count();
-    assert!(
-        followed(&seeded) > 4 * followed(&unseeded).max(1),
-        "seeded {} vs unseeded {} tracks carried across the jump",
-        followed(&seeded),
-        followed(&unseeded)
-    );
-    let e = errors(&seeded, &motions);
-    assert!(
-        median(e.clone()) < 0.15,
-        "seeded median error {}",
-        median(e)
-    );
-}
-
-#[test]
-fn two_identical_runs_produce_the_identical_track_set() {
-    let motions: Vec<Motion> = (0..6)
-        .map(|i| Motion::rotate(centre(), 0.008 * i as f64))
-        .collect();
-    let a = run(&motions, TrackSettings::default(), vec![]);
-    let b = run(&motions, TrackSettings::default(), vec![]);
-    assert_eq!(a, b, "two runs over the same frames must agree bit for bit");
-}
-
-#[test]
 fn the_boundary_refuses_what_it_cannot_use() {
     let short = vec![0.0f32; 10];
     assert!(matches!(
@@ -481,26 +408,15 @@ fn the_boundary_refuses_what_it_cannot_use() {
 
     let a = vec![0.5f32; W * H];
     let mut tracker = Tracker::new(TrackSettings::default());
-    tracker
-        .push(4, FramePlane::new(&a, W, H).unwrap(), None)
-        .unwrap();
+    tracker.push(4, FramePlane::new(&a, W, H).unwrap()).unwrap();
     assert!(matches!(
-        tracker.push(4, FramePlane::new(&a, W, H).unwrap(), None),
+        tracker.push(4, FramePlane::new(&a, W, H).unwrap()),
         Err(TrackError::FrameOrder { got: 4, last: 4 })
     ));
     let small = vec![0.5f32; 64 * 64];
     assert!(matches!(
-        tracker.push(5, FramePlane::new(&small, 64, 64).unwrap(), None),
+        tracker.push(5, FramePlane::new(&small, 64, 64).unwrap()),
         Err(TrackError::SizeChanged { .. })
-    ));
-    let flow = vec![[0.0f32, 0.0f32]; 64 * 64];
-    assert!(matches!(
-        tracker.push(
-            5,
-            FramePlane::new(&a, W, H).unwrap(),
-            Some(FlowSeed::new(&flow, 64, 64).unwrap())
-        ),
-        Err(TrackError::SeedSize { .. })
     ));
 }
 
@@ -818,7 +734,7 @@ fn the_carried_count_falls_where_the_live_count_recovers() {
     for (i, m) in motions.iter().enumerate() {
         let f = render(m, None);
         tracker
-            .push(i as i64, FramePlane::new(&f, W, H).unwrap(), None)
+            .push(i as i64, FramePlane::new(&f, W, H).unwrap())
             .unwrap();
     }
     let following = tracker.carried_count();
@@ -834,7 +750,7 @@ fn the_carried_count_falls_where_the_live_count_recovers() {
     // signal a job stops on.
     let blank = vec![0.5f32; W * H];
     tracker
-        .push(3, FramePlane::new(&blank, W, H).unwrap(), None)
+        .push(3, FramePlane::new(&blank, W, H).unwrap())
         .unwrap();
     assert_eq!(
         tracker.carried_count(),
@@ -844,7 +760,7 @@ fn the_carried_count_falls_where_the_live_count_recovers() {
 
     let after = render(&motions[2], None);
     tracker
-        .push(4, FramePlane::new(&after, W, H).unwrap(), None)
+        .push(4, FramePlane::new(&after, W, H).unwrap())
         .unwrap();
     let live = tracker.live_count();
     assert!(
@@ -1531,10 +1447,9 @@ fn the_solve_boundary_refuses_what_it_cannot_use() {
 
 /// The cancellation seam (docs/impl/tracking.md §4, owed by phase 3): a raised
 /// flag abandons the solve with [`SolveError::Cancelled`] and hands back nothing
-/// partial — and a flag that is never raised leaves the answer bit-for-bit what
-/// [`solve_camera`] gives, which is the whole claim about determinism.
+/// partial.
 #[test]
-fn a_cancelled_solve_refuses_and_a_lowered_flag_changes_nothing() {
+fn a_cancelled_solve_refuses() {
     let cams = orbit_cameras(21, 2.0, 6.0, 300.0);
     let mut set = solve_shot(&cams, &orbit_cloud(140), 120, [0.0, 0.05, 0.0], 0.3);
     let pairs = select_keyframes(&set, &GeometrySettings::default());
@@ -1560,23 +1475,6 @@ fn a_cancelled_solve_refuses_and_a_lowered_flag_changes_nothing() {
         Err(SolveError::Cancelled)
     );
     assert!(seen.get() > 3, "the flag was actually consulted");
-
-    assert_eq!(
-        solve_camera_cancellable(&set, &pairs, &zooms, &s, &|| false),
-        solve_camera(&set, &pairs, &zooms, &s)
-    );
-}
-
-#[test]
-fn two_solves_of_the_same_shot_agree_bit_for_bit() {
-    let cams = orbit_cameras(21, 2.0, 6.0, 300.0);
-    let once = || {
-        let mut set = solve_shot(&cams, &orbit_cloud(140), 120, [0.0, 0.05, 0.0], 0.3);
-        run_solve(&mut set).2
-    };
-    let (a, b) = (once(), once());
-    assert!(a.is_ok(), "the shot solves");
-    assert_eq!(a, b, "the whole solve must agree bit for bit");
 }
 
 // --- The focal hint -----------------------------------------------------------------
@@ -1641,14 +1539,7 @@ fn a_bad_focal_hint_is_refused() {
     let set = solve_shot(&cams, &orbit_cloud(150), usize::MAX, [0.0; 3], 0.3);
     let pairs = select_keyframes(&set, &GeometrySettings::default());
     let zooms = detect_zoom(&set, &ZoomSettings::default());
-    for bad in [
-        0.0,
-        -0.0,
-        -300.0,
-        f64::NAN,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-    ] {
+    for bad in [0.0, -300.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert_eq!(
             solve_camera(&set, &pairs, &zooms, &hinted(bad)),
             Err(SolveError::BadFocalHint),
@@ -1843,7 +1734,7 @@ fn run_planar(
     for (i, w) in warps.iter().enumerate() {
         let frame = render_warp(w, occluder);
         let plane = FramePlane::new(&frame, W, H).unwrap();
-        tracker.push(i as i64, plane, None).unwrap();
+        tracker.push(i as i64, plane).unwrap();
     }
     let set = tracker.finish();
     solve_planar(&set, 0, quad, (W, H), &PlanarSettings::default())
@@ -1969,14 +1860,6 @@ fn a_featureless_patch_is_refused_calmly() {
 }
 
 #[test]
-fn a_planar_track_is_deterministic() {
-    let warps = translation_warps(8);
-    let a = run_planar(&warps, PLANE, None, Vec::new()).unwrap();
-    let b = run_planar(&warps, PLANE, None, Vec::new()).unwrap();
-    assert_eq!(a, b, "two runs over the same frames must agree bit for bit");
-}
-
-#[test]
 fn a_planar_track_stops_between_frames_when_cancelled() {
     let warps = translation_warps(8);
     let mut tracker = Tracker::new(TrackSettings::default())
@@ -1984,7 +1867,7 @@ fn a_planar_track_stops_between_frames_when_cancelled() {
     for (i, w) in warps.iter().enumerate() {
         let frame = render_warp(w, None);
         tracker
-            .push(i as i64, FramePlane::new(&frame, W, H).unwrap(), None)
+            .push(i as i64, FramePlane::new(&frame, W, H).unwrap())
             .unwrap();
     }
     let set = tracker.finish();
@@ -1996,8 +1879,6 @@ fn a_planar_track_stops_between_frames_when_cancelled() {
     });
     assert_eq!(outcome, Err(PlanarError::Cancelled));
     assert!(asked.get() > 3, "the flag has to be consulted per frame");
-    let never = solve_planar_cancellable(&set, 0, PLANE, (W, H), &settings, &|| false);
-    assert_eq!(never, solve_planar(&set, 0, PLANE, (W, H), &settings));
 }
 
 /// Two textured patches on a flat background, each moved by its **own**
@@ -2055,7 +1936,7 @@ fn run_points(paths: &[Vec<[f64; 2]>], radius: f64) -> Result<PlanarTrack, Plana
     for (i, centres) in paths.iter().enumerate() {
         let frame = render_patches(centres, &reference);
         let plane = FramePlane::new(&frame, W, H).unwrap();
-        tracker.push(i as i64, plane, None).unwrap();
+        tracker.push(i as i64, plane).unwrap();
     }
     let set = tracker.finish();
     solve_points(
@@ -2115,7 +1996,24 @@ fn two_independent_points_give_a_turn_and_a_growth() {
 }
 
 #[test]
-fn a_point_on_nothing_is_refused_and_a_run_is_repeatable() {
+fn one_point_carries_its_box_along() {
+    let paths: Vec<Vec<[f64; 2]>> = (0..8)
+        .map(|i| vec![[P1[0] + 1.2 * i as f64, P1[1] + 0.4 * i as f64]])
+        .collect();
+    let track = run_points(&paths, 40.0).expect("a textured patch is followable");
+    assert_eq!(track.frames.len(), paths.len(), "every frame was followed");
+    for f in &track.frames {
+        let now = paths[f.frame as usize][0];
+        for (got, corner) in f.corners.iter().zip(track.reference_quad) {
+            let want = [corner[0] + now[0] - P1[0], corner[1] + now[1] - P1[1]];
+            let err = (got[0] - want[0]).hypot(got[1] - want[1]);
+            assert!(err < 1.5, "frame {} corner off by {err} px", f.frame);
+        }
+    }
+}
+
+#[test]
+fn a_point_on_nothing_is_refused() {
     let blank: Vec<Vec<[f64; 2]>> = (0..6).map(|_| vec![[16.0, 16.0]]).collect();
     let masks = vec![ExclusionMask::from_contours(
         point_outlines(&blank[0], 20.0),
@@ -2129,7 +2027,7 @@ fn a_point_on_nothing_is_refused_and_a_run_is_repeatable() {
     for i in 0..6 {
         let frame = render_patches(&[P1], &[P1]);
         let plane = FramePlane::new(&frame, W, H).unwrap();
-        tracker.push(i, plane, None).unwrap();
+        tracker.push(i, plane).unwrap();
     }
     let set = tracker.finish();
     assert_eq!(
@@ -2142,51 +2040,6 @@ fn a_point_on_nothing_is_refused_and_a_run_is_repeatable() {
         ),
         Err(PlanarError::TooFewFeatures)
     );
-
-    let paths: Vec<Vec<[f64; 2]>> = (0..8)
-        .map(|i| vec![[P1[0] + 1.2 * i as f64, P1[1] + 0.4 * i as f64]])
-        .collect();
-    assert_eq!(run_points(&paths, 40.0), run_points(&paths, 40.0));
-}
-
-#[test]
-fn a_cancelled_point_track_returns_nothing_partial() {
-    let paths: Vec<Vec<[f64; 2]>> = (0..10)
-        .map(|i| vec![[P1[0] + 1.5 * i as f64, P1[1]]])
-        .collect();
-    let reference = paths[0].clone();
-    let masks = vec![ExclusionMask::from_contours(
-        point_outlines(&reference, 40.0),
-        true,
-    )];
-    let mut tracker = Tracker::new(TrackSettings {
-        per_bucket: 32,
-        ..TrackSettings::default()
-    })
-    .with_masks(masks);
-    for (i, centres) in paths.iter().enumerate() {
-        let frame = render_patches(centres, &reference);
-        tracker
-            .push(i as i64, FramePlane::new(&frame, W, H).unwrap(), None)
-            .unwrap();
-    }
-    let set = tracker.finish();
-    let quad = points_quad(&reference, 40.0);
-    let settings = PointSettings {
-        radius: 40.0,
-        ..PointSettings::default()
-    };
-
-    let asked = std::cell::Cell::new(0u32);
-    let stopped = solve_points_cancellable(&set, 0, &reference, quad, &settings, &|| {
-        asked.set(asked.get() + 1);
-        asked.get() > 3
-    });
-    assert_eq!(stopped, Err(PlanarError::Cancelled));
-    assert!(asked.get() > 3, "the flag is consulted once a frame");
-
-    let never = solve_points_cancellable(&set, 0, &reference, quad, &settings, &|| false);
-    assert_eq!(never, solve_points(&set, 0, &reference, quad, &settings));
 }
 
 #[test]

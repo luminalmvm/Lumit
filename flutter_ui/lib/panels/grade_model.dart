@@ -258,10 +258,17 @@ mixin _GradeModel on State<GradePanelFrb> {
         _ => (0, 1),
       };
 
+  GradeShot? _writing;
+
+  CompositionReference? get _clocked => switch (ui.selectedComp) {
+        final comp? => onGradeClock(ui, comp, _writing ?? _shot),
+        null => null,
+      };
+
   /// A number as it reads at the playhead. An expression reads as its
   /// default and its control stands down: there is no number to drag.
   double _float(String id, [BridgeEffectInstanceInfo? on]) {
-    final comp = ui.selectedComp;
+    final comp = _clocked;
     final v = _value(id, on);
     if (comp == null || v is! BridgeEffectValue_Float) return _defaultFloat(id);
     return scalarValueAt(v.field0, comp, ui.playheadFrame.value) ??
@@ -297,9 +304,9 @@ mixin _GradeModel on State<GradePanelFrb> {
         _ => (0.0, 1.0),
       };
 
-  List<double> _colour(String id) {
-    final comp = ui.selectedComp;
-    final v = _value(id);
+  List<double> _colour(String id, [BridgeEffectInstanceInfo? on]) {
+    final comp = _clocked;
+    final v = _value(id, on);
     if (comp == null || v is! BridgeEffectValue_Colour) {
       return _defaultColour(id);
     }
@@ -312,7 +319,8 @@ mixin _GradeModel on State<GradePanelFrb> {
     ];
   }
 
-  int _choice(String id) => switch (_value(id)) {
+  int _choice(String id, [BridgeEffectInstanceInfo? on]) =>
+      switch (_value(id, on)) {
         BridgeEffectValue_Choice(:final field0) => field0,
         _ => switch (_kind(id)) {
             BridgeParamKind_Choice(:final default_) => default_,
@@ -320,7 +328,8 @@ mixin _GradeModel on State<GradePanelFrb> {
           },
       };
 
-  bool _bool(String id) => switch (_value(id)) {
+  bool _bool(String id, [BridgeEffectInstanceInfo? on]) =>
+      switch (_value(id, on)) {
         BridgeEffectValue_Bool(:final field0) => field0,
         _ => switch (_kind(id)) {
             BridgeParamKind_Bool(:final default_) => default_,
@@ -329,8 +338,8 @@ mixin _GradeModel on State<GradePanelFrb> {
       };
 
   /// A curve's points; [_curveRest] when the node has none yet.
-  List<List<double>> _curve(String id) {
-    final v = _value(id);
+  List<List<double>> _curve(String id, [BridgeEffectInstanceInfo? on]) {
+    final v = _value(id, on);
     return v is BridgeEffectValue_Curve
         ? curvePointsOf(v.field0)
         : _curveRest(id);
@@ -344,28 +353,36 @@ mixin _GradeModel on State<GradePanelFrb> {
     return d is BridgeEffectValue_Curve ? curvePointsOf(d.field0) : curveIdentity;
   }
 
-  bool _changed(String id) {
-    if (_node == null) return false;
+  bool _changed(String id) =>
+      _node != null &&
+      (_changedOn(id) ||
+          _targets.skip(1).any((s) {
+            final ids = _nodeOn(s);
+            return _stackOf(s)
+                .any((e) => ids.contains(e.id) && _changedOn(id, e));
+          }));
+
+  bool _changedOn(String id, [BridgeEffectInstanceInfo? on]) {
     return switch (_kind(id)) {
       BridgeParamKind_Float() ||
       BridgeParamKind_Angle() ||
       BridgeParamKind_Slider() =>
-        !_near(_float(id), _defaultFloat(id)),
+        !_near(_float(id, on), _defaultFloat(id)),
       BridgeParamKind_Colour() => () {
-          final now = _colour(id), was = _defaultColour(id);
+          final now = _colour(id, on), was = _defaultColour(id);
           return [for (var i = 0; i < 3; i++) !_near(now[i], was[i])]
               .any((x) => x);
         }(),
-      BridgeParamKind_Choice(:final default_) => _choice(id) != default_,
-      BridgeParamKind_Bool(:final default_) => _bool(id) != default_,
+      BridgeParamKind_Choice(:final default_) => _choice(id, on) != default_,
+      BridgeParamKind_Bool(:final default_) => _bool(id, on) != default_,
       // A point list: a moved mesh point or a kept sample.
-      BridgeParamKind_Shape() => switch (_value(id)) {
+      BridgeParamKind_Shape() => switch (_value(id, on)) {
           BridgeEffectValue_Shape(:final field0) =>
             field0.any((p) => p.any((x) => x.abs() > 1e-6)),
           _ => false,
         },
-      _ => _value(id) is BridgeEffectValue_Curve &&
-          !curveIs(_curve(id), _curveRest(id)),
+      _ => _value(id, on) is BridgeEffectValue_Curve &&
+          !curveIs(_curve(id, on), _curveRest(id)),
     };
   }
 
@@ -415,11 +432,14 @@ mixin _GradeModel on State<GradePanelFrb> {
   void _touchCancel() {
     if (_touches == 0) return;
     _editor.clear();
-    _touchEnd();
-    if (_touches == 0 && _touchAdded) {
+    if (_touches == 1 && _touchAdded) {
+      _touches = 0;
+      _restage = null;
       _touchAdded = false;
-      if (!app.historyHeld) _touched?.undo();
+      _touched?.abandonUndoGroup();
       _tell();
+    } else {
+      _touchEnd();
     }
     ui.requestFrame();
   }
@@ -533,11 +553,13 @@ mixin _GradeModel on State<GradePanelFrb> {
     return info.name;
   }
 
-  void _aim(GradeShot s) {
+  void _aim(GradeShot s,
+      [({UuidValue group, BridgeGradePart part})? onto]) {
     final clip = s.clip;
     final shown = _shot;
-    final list =
-        _scopeOn(s) ?? (shown != null && s.same(shown) ? _sharedList : null);
+    final list = onto ??
+        _scopeOn(s) ??
+        (shown != null && s.same(shown) ? _sharedList : null);
     _editor.groupStack = list == null
         ? null
         : () =>
@@ -578,16 +600,33 @@ mixin _GradeModel on State<GradePanelFrb> {
   void _writeMany(
       Map<String, BridgeEffectValue Function(BridgeEffectInstanceInfo? on)>
           values,
-      {bool all = true}) {
+      {bool all = true,
+      (GradeShot, UuidValue, ({UuidValue group, BridgeGradePart part})?)?
+          onto}) {
     final shown = _shot;
-    for (final s in all ? _targets : [if (shown != null) shown]) {
-      final id = _ensureOn(s);
+    final shots = onto != null
+        ? [onto.$1]
+        : all
+            ? _targets
+            : [if (shown != null) shown];
+    final rests = onto == null &&
+        values.entries.every((e) => _atRest(e.key, e.value(null)));
+    if (rests && _touchAdded && _touches == 1 && shots.length == 1) {
+      return _touchCancel();
+    }
+    for (final s in shots) {
+      if (rests && !_wearsNode(s)) continue;
+      final id = onto?.$2 ?? _ensureOn(s);
       if (id == null) continue;
-      final on = _stackOf(s).where((e) => e.id == id).firstOrNull;
-      _aim(s);
-      _editor.writeAll(s.layer, id, {
-        for (final e in values.entries) e.key: e.value(on),
-      });
+      final list = onto?.$3;
+      final on = (list == null ? _stackOf(s) : _groupStack(s, list))
+          .where((e) => e.id == id)
+          .firstOrNull;
+      _aim(s, list);
+      _writing = s;
+      final next = {for (final e in values.entries) e.key: e.value(on)};
+      _writing = null;
+      _editor.writeAll(s.layer, id, next);
     }
     _touchEnd();
     _tell();
@@ -605,7 +644,7 @@ mixin _GradeModel on State<GradePanelFrb> {
   }
 
   BridgeScalar _scalarFor(String id, double v, [BridgeEffectInstanceInfo? on]) {
-    final comp = ui.selectedComp;
+    final comp = _clocked;
     final was = _value(id, on);
     final (lo, hi) = switch (_kind(id)) {
       BridgeParamKind_Float(:final hardMin, :final hardMax) => (
@@ -634,7 +673,7 @@ mixin _GradeModel on State<GradePanelFrb> {
 
   BridgeEffectValue _colourFor(String id, List<double> rgb,
       [BridgeEffectInstanceInfo? on]) {
-    final comp = ui.selectedComp;
+    final comp = _clocked;
     final (lo, hi) = _colourRange(id);
     final was = _value(id, on);
     BridgeScalar at(BridgeScalar? s, double v) {
@@ -665,37 +704,9 @@ mixin _GradeModel on State<GradePanelFrb> {
       for (final id in rows)
         if (_kind(id) case final kind?)
           if (defaultEffectValue(kind) case final d?)
-            id: (on) => _defaultAtPlayhead(_value(id, on), d),
+            id: (on) => valueAtFrame(
+                ui, _writing ?? _shot!, _value(id, on), d),
     });
-  }
-
-  /// [d], the declared default, written into [was] at the playhead when
-  /// [was] is keyed; [d] itself otherwise.
-  BridgeEffectValue _defaultAtPlayhead(
-      BridgeEffectValue? was, BridgeEffectValue d) {
-    final comp = ui.selectedComp;
-    if (comp == null) return d;
-    final frame = ui.playheadFrame.value;
-    double of(BridgeScalar s) => sampledScalar(s, timeOfFrame(comp, frame));
-    return switch ((was, d)) {
-      (
-        BridgeEffectValue_Float(field0: final BridgeScalar_Keyframed k),
-        BridgeEffectValue_Float(:final field0)
-      ) =>
-        BridgeEffectValue.float(scalarWithValueAt(k, of(field0), comp, frame)),
-      (
-        BridgeEffectValue_Colour(field0: final c),
-        BridgeEffectValue_Colour(field0: final dc)
-      )
-          when [c.r, c.g, c.b, c.a].any((s) => s is BridgeScalar_Keyframed) =>
-        BridgeEffectValue.colour(BridgeColour(
-          r: scalarWithValueAt(c.r, of(dc.r), comp, frame),
-          g: scalarWithValueAt(c.g, of(dc.g), comp, frame),
-          b: scalarWithValueAt(c.b, of(dc.b), comp, frame),
-          a: scalarWithValueAt(c.a, of(dc.a), comp, frame),
-        )),
-      _ => d,
-    };
   }
 
   void _resetNode() =>
@@ -713,7 +724,7 @@ mixin _GradeModel on State<GradePanelFrb> {
             for (final p in schema.values)
               if (!_structure.contains(p.id))
                 if (defaultEffectValue(p.kind) case final d?)
-                  p.id: _defaultAtPlayhead(_value(p.id, info), d),
+                  p.id: valueAtFrame(ui, s, _value(p.id, info), d),
           };
           for (final h in handles) {
             if (h.id() != info.id) continue;
@@ -739,12 +750,26 @@ mixin _GradeModel on State<GradePanelFrb> {
     asOneUndoStep(app.project, () {
       for (final s in targets) {
         final ids = pick(s);
-        for (final h in _handles(s)) {
-          if (ids.contains(h.id())) run(s, h);
-        }
+        try {
+          for (final h in _handles(s)) {
+            if (ids.contains(h.id())) run(s, h);
+          }
+        } catch (_) {}
       }
     }, name: name);
     _tell();
+  }
+
+  bool _atRest(String id, BridgeEffectValue value) {
+    final kind = _kind(id);
+    return kind != null && value == defaultEffectValue(kind);
+  }
+
+  bool _wearsNode(GradeShot s) {
+    final shown = _shot;
+    return shown != null && s.same(shown)
+        ? _node != null
+        : _stackOf(s).any((e) => e.name == _nodeName);
   }
 
   /// The current node on [s], by [_ensureOn]'s rule, without adding one. A
@@ -787,7 +812,11 @@ mixin _GradeModel on State<GradePanelFrb> {
       made = scope != null
           ? _addToGroup(shot, scope, correctionName)
           : _engine.addNode(
-              shot, _node?.id ?? gradeNodesOf(_stack).lastOrNull?.id, kind);
+              shot,
+              _sharedRef?.id ??
+                  _node?.id ??
+                  gradeNodesOf(_stack).lastOrNull?.id,
+              kind);
     }, name: 'Add node');
     if (made != null) ui.grade.setNode(made);
     _tell();
@@ -800,7 +829,9 @@ mixin _GradeModel on State<GradePanelFrb> {
     if (shot == null) return false;
     return _scopeOn(shot) != null
         ? kind == GradeNodeKind.serial
-        : _engine.canAdd(kind, shot);
+        : _engine.canAdd(kind, shot) &&
+            (kind != GradeNodeKind.outside ||
+                (_shared == null && _node?.name == correctionName));
   }
 
   void _reveal({bool whole = false}) {
@@ -844,7 +875,7 @@ mixin _GradeModel on State<GradePanelFrb> {
   }
 
   MenuRow _row(String key, String label, VoidCallback close, VoidCallback run,
-          {bool ticked = false, bool enabled = true, String? action}) =>
+          {bool? ticked, bool enabled = true, String? action}) =>
       MenuRow(
         key: ValueKey<String>(key),
         enabled: enabled,
@@ -870,11 +901,11 @@ mixin _GradeModel on State<GradePanelFrb> {
           _row('grade-row-reset', l10n.reset, close,
               () => _within(aside, () => _reset(rows))),
       ],
-      if (menu != null) paramCopyRows(context, menu, close, tickColumn: true),
-      if (menu != null) paramKeyRows(context, menu, close, tickColumn: true),
-      if (menu != null) paramLastRows(context, menu, close, tickColumn: true),
+      if (menu != null) paramCopyRows(context, menu, close),
+      if (menu != null) paramKeyRows(context, menu, close),
+      if (menu != null) paramLastRows(context, menu, close),
       if (menu != null)
-        paramControlRows(context, menu, close, tickColumn: true),
+        paramControlRows(context, menu, close),
       // The node's and the grade's rows are the current node's, whatever
       // the row was aimed at.
       ..._within(null, () => _groundGroups(close)),
@@ -985,7 +1016,10 @@ mixin _GradeModel on State<GradePanelFrb> {
       // A row of the shot's own node, once there is one: a layer's rows can be
       // a template's controls, a clip's can't.
       control: switch ((at, _schema[id])) {
-        (final at?, final param?) when shot.clip == null && _shared == null =>
+        (final at?, final param?)
+            when shot.clip == null &&
+                _shared == null &&
+                _scopeOn(shot) == null =>
           switch (
               paramControlRow(shot.layer.internallayerId, at.id, param)) {
             final row? => ControlRow(comp, row),
@@ -1012,7 +1046,7 @@ mixin _GradeModel on State<GradePanelFrb> {
           : KeyframeControlsFrb(
               scalars: scalars,
               comp: comp,
-              onSeek: (frame) => ui.playheadFrame.value = frame,
+              onSeek: ui.scrubTo,
               rowKey: 'grade-$_nodeName-$id',
               onWrite: (next) => write((_) => rebuilt(next), all: false),
             ),
@@ -1030,7 +1064,11 @@ mixin _GradeModel on State<GradePanelFrb> {
                   sampleScalarWithContext(
                       scalar: expression,
                       time: timeOfFrame(comp, ui.playheadFrame.value),
-                      layer: shot.layer))),
+                      layer: shot.layer,
+                      row: at == null || shot.clip != null
+                          ? null
+                          : BridgeExpressionRow.effect(
+                              effect: at.id, param: id)))),
               all: false),
       // The Graph editor follows a layer's own effects, not a clip's.
       graphPath: at == null ||

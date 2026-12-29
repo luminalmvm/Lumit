@@ -36,9 +36,7 @@ use lumit_fx_macros::Effect;
 
 pub const EXTRA_KEY: &str = "shader";
 
-/// What a fresh Custom shader opens with (owner, 2026-09-01, relaying a
-/// tester: "a basic shader in it to provide an example to help show the
-/// format the shader node wants").
+/// What a fresh Custom shader opens with.
 ///
 /// **In plain terms.** A shader here is one function - a pixel's place goes
 /// in, its colour comes out - plus an optional `Params` struct whose fields
@@ -52,10 +50,6 @@ pub const EXTRA_KEY: &str = "shader";
 /// no-op is a bug, and this is that rule's stated exception: the thing the
 /// effect does is the thing the user has to write. A starter that visibly
 /// changed the picture the moment it landed would be the worse surprise.
-///
-/// Every line is checked against the host's own refusals in
-/// `crate::fx::shader`: the two rows parse, `shade` exists, `lumit_sample`
-/// and `p` come from the prologue.
 pub const STARTER_SOURCE: &str = r"// One function: a pixel's place in, its colour out.
 // uv runs 0 to 1 across the frame; lumit_sample reads the layer below.
 // Fields of Params become rows in Effect controls.
@@ -165,12 +159,11 @@ pub fn program_of(inst: &EffectInstance) -> Option<&'static crate::fx::shader::S
     crate::fx::shader::program_for(source_of(inst)?).ok()
 }
 
-/// The Custom shader's behaviour.
-///
-/// It takes the **default [`Signature::Image`](crate::fx::registry::Signature)** with
-/// neither half filled: a shader is a picture operation with one picture in and
-/// one out, and its second input is an ordinary layer row rather than a data
-/// port. Declaring the default would be writing it twice.
+#[must_use]
+pub fn unread(inst: &EffectInstance) -> bool {
+    (graph_of(inst).is_some() || source_of(inst).is_some()) && program_of(inst).is_none()
+}
+
 pub struct CustomShaderDef;
 
 impl EffectDef for CustomShaderDef {
@@ -210,6 +203,10 @@ impl EffectDef for CustomShaderDef {
         push(HASH_HI, Value::Int((hash >> 32) as u32 as i32));
         push(HASH_LO, Value::Int(hash as u32 as i32));
         push(COMP_SCALE, Value::Float(cx.px_scale));
+    }
+
+    fn derived_spatial(&self) -> &'static [ParamId] {
+        &[COMP_SCALE]
     }
 
     fn moves_with_time(&self, inst: &EffectInstance) -> bool {

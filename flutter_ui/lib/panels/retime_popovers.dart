@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../l10n/strings.dart';
 import '../state/settings.dart' show InterfaceSettings;
+import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'graph_key_fields.dart';
 import 'graph_maths.dart';
@@ -13,25 +14,45 @@ const List<int> rampChips = [20, 50, 100, 200, 400];
 const double _rampWidth = 236;
 const double _rampLabel = 42;
 
+Widget speedChips(LumitTheme t, List<int> chips, double speed,
+        ValueChanged<double> onPick) =>
+    Wrap(
+      spacing: 2,
+      runSpacing: 2,
+      children: [
+        for (final chip in chips)
+          HouseButton(
+            key: ValueKey<String>('speed-chip-$chip'),
+            small: true,
+            frameless: speed != chip,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            onPressed: () => onPick(chip.toDouble()),
+            child: Text('$chip',
+                style: t.mono.copyWith(
+                    fontSize: wellTextSize,
+                    color: speed == chip ? t.textPrimary : t.textSecondary)),
+          ),
+      ],
+    );
+
 String speedCurveName(SpeedCurve curve) => switch (curve) {
       SpeedCurve.linear => l10n.speedCurveLinear,
       SpeedCurve.fast => l10n.speedCurveFast,
       SpeedCurve.slow => l10n.speedCurveSlow,
       SpeedCurve.smooth => l10n.speedCurveSmooth,
       SpeedCurve.sharp => l10n.speedCurveSharp,
-      SpeedCurve.hold => l10n.speedCurveHold,
+      _ => l10n.speedCurveHold,
     };
 
 /// Ask how a ramp goes: to which speed, over how long, along which curve,
 /// starting from what the last ramp asked for in [settings]. `Enter` or the
-/// button runs it, writes the answers back and calls [saved], and [onRamp]
-/// hears the speed in per cent, the length in frames and the curve.
+/// button runs it and writes the answers back, and [onRamp] hears the speed in
+/// per cent, the length in frames and the curve.
 Future<void> showRampPopover({
   required BuildContext context,
   required Offset position,
   required double fps,
   required InterfaceSettings settings,
-  required VoidCallback saved,
   required void Function(double percent, int frames, SpeedCurve curve) onRamp,
 }) =>
     showLumitPopup<void>(
@@ -42,7 +63,6 @@ Future<void> showRampPopover({
         settings: settings,
         onRamp: (percent, frames, curve) {
           close(null);
-          saved();
           onRamp(percent, frames, curve);
         },
       ),
@@ -108,37 +128,20 @@ class _RampPopoverState extends State<_RampPopover> {
                   decimals: 2,
                   suffix: l10n.unitSymbolPercent,
                   labelWidth: _rampLabel,
-                  keyed: false,
                   autofocus: true,
                   submitted: _go,
                   set: (v) => setState(() => _rampTo = v)),
               Padding(
                 padding: const EdgeInsetsDirectional.only(
                     start: _rampLabel + 10, top: 2, bottom: 4),
-                child: Wrap(
-                  spacing: 2,
-                  runSpacing: 2,
-                  children: [
-                    for (final chip in rampChips)
-                      HouseButton(
-                        key: ValueKey<String>('ramp-chip-$chip'),
-                        small: true,
-                        frameless: _rampTo != chip,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 5, vertical: 1),
-                        onPressed: () => setState(() {
-                          _rampTo = chip.toDouble();
+                child: speedChips(
+                    t,
+                    rampChips,
+                    _rampTo,
+                    (speed) => setState(() {
+                          _rampTo = speed;
                           _chipped++;
-                        }),
-                        child: Text('$chip',
-                            style: t.mono.copyWith(
-                                fontSize: wellTextSize,
-                                color: _rampTo == chip
-                                    ? t.textPrimary
-                                    : t.textSecondary)),
-                      ),
-                  ],
-                ),
+                        })),
               ),
               Row(
                 children: [
@@ -154,7 +157,6 @@ class _RampPopoverState extends State<_RampPopover> {
                       max: 100000,
                       decimals: _rampInSeconds ? 2 : 0,
                       labelWidth: _rampLabel,
-                      keyed: false,
                       submitted: _go,
                       set: (v) => setState(() {
                         final frames = _rampInSeconds ? v * fps : v;
@@ -289,7 +291,6 @@ class _HoldPopoverState extends State<_HoldPopover> {
                   decimals: 2,
                   suffix: l10n.unitSymbolSeconds,
                   labelWidth: 56,
-                  keyed: false,
                   autofocus: true,
                   submitted: () => widget.onHold(_seconds),
                   set: (v) => setState(() => _seconds = v)),

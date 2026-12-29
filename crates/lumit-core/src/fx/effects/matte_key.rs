@@ -6,8 +6,7 @@
 //! key measures along, the per-cent dials become plain 0..1 fractions, and the
 //! two Choice rows are normalised through the shared [`MatteKeyView`] /
 //! [`ReplaceMethod`] wire codes so the CPU reference and the WGSL kernel branch
-//! on the same integers. All of that used to sit in a resolve arm; it sits in
-//! [`MatteKey::packed`] now, called once by whichever render path is running.
+//! on the same integers.
 //!
 //! **The spatial controls** are the half of Keylight that cannot be
 //! done a pixel at a time: Screen pre-blur softens the picture the key is
@@ -18,11 +17,10 @@
 //! the pipeline is [`cpu::matte_key_spatial`], and it is one branch away from
 //! the pointwise keyer, so **the defaults render the bytes they always did**.
 //!
-//! Migration (unchanged by this move): a project saved by an earlier version
-//! keeps its stored `key` (screen colour) and `spill` (now the despill
-//! amount); its old `tolerance` / `softness` are superseded and simply go
-//! unread. The spatial rows are all neutral by default, so an older project is
-//! not re-keyed by them either.
+//! Migration: a project saved by an earlier version keeps its stored `key`
+//! (screen colour) and `spill` (now the despill amount); its old `tolerance` /
+//! `softness` are superseded and simply go unread. The spatial rows are all
+//! neutral by default, so an older project is not re-keyed by them either.
 
 use crate::fx::{
     cpu, params::ParamId, params::Params, params::Value, registry::EffectDef,
@@ -63,15 +61,11 @@ pub const MATTE_KEY_GROUPS: &[ParamGroup] = &[ParamGroup {
     category = Utility,
     // Every step is clamp/min/max/lerp — continuous, so the §1.6 ULP oracle
     // holds. It is no longer pointwise: the spatial stages judge a
-    // pixel's matte by its neighbours, so the cost is the multi-pass one and
-    // the region of interest is dilated by the sum of the three spatial
-    // controls' own hard maxima (100 px pre-blur + 50 px shrink/grow + 100 px
-    // softness + the despot's one pixel), exactly as the Gaussian blur sizes
-    // its padding from its Radius' hard maximum. At the defaults not
-    // one of those passes runs and the old single pointwise pass is what
-    // executes.
+    // pixel's matte by its neighbours, so the cost is the multi-pass one. At the
+    // defaults not one of those passes runs and the old single pointwise pass
+    // is what executes.
     cost = Moderate,
-    roi = PaddedPx(251.0),
+    roi = PaddedPx(376.0),
     // The owner's rule for mattes: a keyer carries no Matte row. Its
     // subject is the picture it keys, and a strength matte over a key is a
     // garbage matte — which is a mask's job, not this row's.
@@ -283,13 +277,9 @@ pub struct MatteKey {
 }
 
 impl MatteKey {
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4),
-    /// normalised exactly as the old resolve arm normalised it: every per-cent
-    /// dial to a fraction — Screen gain floored at zero and open above, the rest
-    /// clamped to 0..1 — and both Choice rows through their shared wire-code
-    /// enums, so an unknown stored index falls back to Final and Soft colour
-    /// rather than reaching the kernel. Both render paths read this one method,
-    /// so the CPU reference and the WGSL kernel cannot drift apart.
+    /// The bundle both kernels consume. Screen gain is open above, and an
+    /// unknown stored index falls back to Final and Soft colour rather than
+    /// reaching the kernel.
     pub fn packed(self) -> MatteKeyParams {
         MatteKeyParams {
             view: MatteKeyView::from_code(self.view).code(),

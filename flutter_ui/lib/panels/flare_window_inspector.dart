@@ -111,26 +111,34 @@ extension _Inspector on _FlareWindowState {
             ),
           ),
         ),
-        if (open) ...rows,
+        OpenReveal(
+          open: open,
+          child: Column(children: rows),
+        ),
         const SizedBox(height: 4),
       ],
     );
   }
 
-  Widget _row(LumitTheme t, String label, Widget control) => SizedBox(
-        height: 28,
-        child: Row(
-          children: [
-            SizedBox(
-              width: _labelWidth,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text(engineLabel(label),
-                    style: t.body, overflow: TextOverflow.ellipsis),
+  Widget _row(LumitTheme t, String label, Widget control) => Listener(
+        onPointerDown: (_) => _holdStep(true),
+        onPointerUp: (_) => _holdStep(false),
+        onPointerCancel: (_) => _holdStep(false),
+        child: SizedBox(
+          height: 28,
+          child: Row(
+            children: [
+              SizedBox(
+                width: _labelWidth,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(engineLabel(label),
+                      style: t.body, overflow: TextOverflow.ellipsis),
+                ),
               ),
-            ),
-            Expanded(child: control),
-          ],
+              Expanded(child: control),
+            ],
+          ),
         ),
       );
 
@@ -222,8 +230,8 @@ extension _Inspector on _FlareWindowState {
           ),
         );
       case BridgeFlareEdit.choice:
-        final index =
-            v.round().clamp(0, math.max(0, c.options.length - 1)).toInt();
+        final first = c.hardMin.toInt().clamp(0, c.options.length - 1);
+        final index = v.round().clamp(first, c.options.length - 1);
         if (c.options.length <= 3) {
           return _row(
             t,
@@ -251,7 +259,7 @@ extension _Inspector on _FlareWindowState {
             child: BareDropdown<int>(
               key: ValueKey('flare-choice-${c.key}'),
               value: index,
-              options: [for (var i = 0; i < c.options.length; i++) i],
+              options: [for (var i = first; i < c.options.length; i++) i],
               label: (i) => engineLabel(c.options[i]),
               onChanged: (i) => _set(e, c, i),
             ),
@@ -281,6 +289,7 @@ extension _Inspector on _FlareWindowState {
     void write(List<List<double>> list, {String? coalesce}) => _edit(
         () => colour['colours'] = list,
         coalesce: coalesce);
+    final removable = mode == 'mixed' && colours.length > 1;
     Widget swatch(int i) {
       final c = colours[i];
       final button = ColourSwatchButton(
@@ -290,6 +299,7 @@ extension _Inspector on _FlareWindowState {
         initial: PickedColour(c[0], c[1], c[2]),
         scale: ColourScale.unit,
         linear: true,
+        rowMenu: removable,
         max: 4,
         onPreview: (p) => write(
             [...colours]..[i] = [p.r, p.g, p.b],
@@ -298,7 +308,7 @@ extension _Inspector on _FlareWindowState {
             [...colours]..[i] = [p.r, p.g, p.b],
             coalesce: 'colour$i'),
       );
-      if (mode != 'mixed' || colours.length <= 1) return button;
+      if (!removable) return button;
       return HouseContextMenu(
         itemBuilder: (close) => [
           MenuRow(

@@ -10,8 +10,8 @@ use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use lumit_aplug_testplug::{Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, STATE_ECHO_DEFAULT};
-use lumit_core::fx::{params::ParamId, registry::EffectDef, schema::ParamKind};
+use lumit_aplug_testplug::{Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, SWEEP_START};
+use lumit_core::fx::{params::ParamId, schema::ParamKind};
 
 use crate::abi::AnyModule;
 use crate::def::{AudioEffectDef, AudioHost, InstanceSetup, LocalHost};
@@ -228,6 +228,24 @@ fn the_search_paths_are_the_standard_ones_plus_clap_path() {
 }
 
 #[test]
+fn a_plugin_is_found_in_its_makers_folder_however_its_ending_is_written() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let maker = dir.path().join("Maker").join("Dynamics");
+    std::fs::create_dir_all(&maker).expect("the maker's folder");
+    let mut put: Vec<PathBuf> = ["Gate.VST3", "Squash.Clap", "Wide.vst3"]
+        .iter()
+        .map(|name| maker.join(name))
+        .collect();
+    for file in &put {
+        std::fs::write(file, b"").expect("a file");
+        assert!(crate::abi::Abi::of(file).is_some(), "{file:?}");
+    }
+    std::fs::write(maker.join("Read me.txt"), b"").expect("a file");
+    put.sort();
+    assert_eq!(crate::discover::scan_dir(dir.path()), put);
+}
+
+#[test]
 fn a_row_is_named_by_the_plugins_own_parameter_id() {
     let _guard = fixture_lock();
     let Some(module) = open_module() else {
@@ -244,10 +262,23 @@ fn a_row_is_named_by_the_plugins_own_parameter_id() {
         row.kind
     );
 
-    let def = AudioEffectDef::new(&descriptor, Box::leak(Box::new(schema)), module.path());
+    let def = AudioEffectDef::new(&descriptor, schema);
     assert_eq!(def.plugin_param(ParamId::new("p1")), Some(PARAM_GAIN));
     assert_eq!(def.defaults(), &[(PARAM_GAIN, 1.0)]);
-    assert!(!def.is_image_op(), "an audio effect touches no picture");
+    assert_eq!(
+        def.schema.category,
+        lumit_core::fx::schema::FxCategory::Audio
+    );
+}
+
+#[test]
+fn a_row_starts_at_the_value_the_plugin_starts_with() {
+    let _guard = fixture_lock();
+    let Some(module) = open_module() else {
+        return skipped("a_row_starts_at_the_value_the_plugin_starts_with");
+    };
+    let echo = describe(&module, &plugin_id(Kind::ParamEcho)).expect("the echo plugin");
+    assert_eq!(echo.defaults(), [(PARAM_SWEEP, SWEEP_START)]);
 }
 
 #[test]
@@ -285,31 +316,6 @@ fn the_order_of_actions_is_the_one_written_down() {
 }
 
 #[test]
-fn a_gain_plugin_multiplies_every_sample_exactly() {
-    let _guard = fixture_lock();
-    let Some(module) = open_module() else {
-        return skipped("a_gain_plugin_multiplies_every_sample_exactly");
-    };
-    let setup = InstanceSetup {
-        plugin_id: plugin_id(Kind::Gain),
-        params: vec![(PARAM_GAIN, 0.5)],
-        ..InstanceSetup::default()
-    };
-    let host = LocalHost::open(&module, &setup).expect("the gain plugin opens");
-
-    let input = a_ramp();
-    let mut output = vec![0.0f32; INTERLEAVED_LEN];
-    host.process(&input, &mut output, &[], Transport::new(0, 0, 48_000, None))
-        .expect("one block");
-
-    // Halving is exact in binary, so this is sample-for-sample and not
-    // approximate — which is also what proves the de- and re-interleave put
-    // every sample back where it came from.
-    let expected: Vec<f32> = input.iter().map(|sample| sample * 0.5).collect();
-    assert_eq!(output, expected);
-}
-
-#[test]
 fn latency_is_read_off_the_live_plugin() {
     let _guard = fixture_lock();
     let Some(module) = open_module() else {
@@ -328,30 +334,6 @@ fn latency_is_read_off_the_live_plugin() {
     };
     let host = LocalHost::open(&module, &quiet).expect("the gain plugin opens");
     assert_eq!(host.latency(), 0, "an effect with no delay reports none");
-}
-
-#[test]
-fn a_state_blob_round_trips_byte_identical() {
-    let _guard = fixture_lock();
-    let Some(module) = open_module() else {
-        return skipped("a_state_blob_round_trips_byte_identical");
-    };
-    let blob: Vec<u8> = (0u8..=255).cycle().take(4096).collect();
-    let setup = InstanceSetup {
-        plugin_id: plugin_id(Kind::StateEcho),
-        state: Some(blob.clone()),
-        ..InstanceSetup::default()
-    };
-    let host = LocalHost::open(&module, &setup).expect("the state plugin opens");
-    assert_eq!(host.save().expect("it saves"), blob);
-    assert_eq!(host.warning(), None, "nothing went wrong bringing it up");
-
-    let fresh = InstanceSetup {
-        plugin_id: plugin_id(Kind::StateEcho),
-        ..InstanceSetup::default()
-    };
-    let host = LocalHost::open(&module, &fresh).expect("it opens without a blob");
-    assert_eq!(host.save().expect("it saves"), STATE_ECHO_DEFAULT);
 }
 
 #[test]

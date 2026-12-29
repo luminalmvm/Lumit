@@ -20,7 +20,11 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 
 import '../icons/icons.dart';
+import '../state/group_clock.dart' show ownFrameOf;
 import 'layer_fold_frb.dart' show asOneUndoStep;
+import 'timeline_extras_frb.dart' show TimelineAxis;
+import 'timeline_snap.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
@@ -44,8 +48,11 @@ List<BridgeLayerEntry> razorTargets(
   required BridgeLayerEntry? clicked,
   required bool allLayers,
 }) {
-  bool spans(BridgeLayerEntry entry) =>
-      frame > entry.info.inFrame.toInt() && frame < entry.info.outFrame.toInt();
+  bool spans(BridgeLayerEntry entry) {
+    if (!entry.info.hasTimelineSpan) return false;
+    final at = ownFrameOf(entry.layer, frame);
+    return at > entry.info.inFrame.toInt() && at < entry.info.outFrame.toInt();
+  }
 
   if (allLayers) {
     return [
@@ -75,25 +82,37 @@ List<BridgeLayerEntry> razorTargets(
 /// clicking slightly wrong would be worse than one that does nothing.
 ({bool cut, List<LayerReference> halves}) razorCut(
     List<BridgeLayerEntry> targets, int frame) {
-  var cut = false;
-  final halves = <LayerReference>[];
-  for (final entry in targets) {
-    try {
-      // The clip list, not the kind: an audio row is a Sequence layer that
-      // answers Audio, because audio_only is looked at before the kind is
-      // (docs/impl/audio-timeline.md §8). An empty Sequence layer has no clip
-      // to cut but is still a clip row, so both tests stand.
-      if (entry.info.clips.isNotEmpty ||
-          entry.info.kind == BridgeLayerKind.sequence) {
-        entry.layer.cutClipAt(frame: frame);
-      } else {
-        halves.add(entry.layer.splitAt(frame: frame));
-      }
-      cut = true;
-    } catch (_) {
-    }
+  if (targets.isEmpty) return (cut: false, halves: <LayerReference>[]);
+  final layer = targets.first.layer;
+  final comp = CompositionReference(internalproject: layer.internalprojectId,
+      internalid: layer.internalcompId);
+  try {
+    final halves = comp.splitTimelineLayers(
+      layers: [for (final entry in targets) entry.layer], frame: frame);
+    return (cut: true, halves: halves);
+  } on BridgeError {
+    return (cut: false, halves: <LayerReference>[]);
   }
-  return (cut: cut, halves: halves);
+}
+
+class RazorSnap {
+  final _latch = PlayheadSnap();
+
+  void reset() => _latch.begin(null);
+
+  double frameAt(
+      double x, TimelineAxis axis, List<SnapTarget> targets, bool enabled) {
+    final frame = axis.frameAtExact(x);
+    final target = _latch.update(
+      frame: frame,
+      perFrame: axis.perFrame,
+      targets: targets,
+      enabled: enabled,
+      includePlayhead: true,
+      lastFrame: axis.frames,
+    );
+    return (target?.frame ?? frame).roundToDouble();
+  }
 }
 
 /// The blade pointer and the cut line, over whatever [child] draws.
@@ -115,6 +134,7 @@ class RazorOverlay extends StatefulWidget {
   /// Null leaves the line under the pointer, which is what a caller with no
   /// axis to quantise against should get.
   final double Function(double x)? snapX;
+  final VoidCallback? resetSnap;
 
   final Color mark;
   final Color outline;
@@ -125,6 +145,7 @@ class RazorOverlay extends StatefulWidget {
     super.key,
     required this.active,
     this.snapX,
+    this.resetSnap,
     required this.mark,
     required this.outline,
     required this.child,
@@ -138,8 +159,15 @@ class _RazorOverlayState extends State<RazorOverlay> {
   Offset? _pointer;
   bool _pressed = false;
 
+  @override
+  void didUpdateWidget(RazorOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active) widget.resetSnap?.call();
+  }
+
   /// Only an armed razor has a pointer to draw.
   void _follow(Offset? at) {
+    if (at == null) widget.resetSnap?.call();
     if (widget.active || _pointer != null) setState(() => _pointer = at);
   }
 
@@ -259,7 +287,7 @@ class _RazorCutLinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RazorCutLinePainter old) =>
-      old.at != at || old.lineX != lineX || old.mark != mark;
+      old.lineX != lineX || old.mark != mark;
 }
 
 /// Split the selected layers at the playhead, the Split layer command, as one

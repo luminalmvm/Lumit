@@ -36,7 +36,7 @@ import 'export_dialog_frb.dart'
         exportRowGap,
         exportTokenComp,
         exportTokenDate;
-import 'export_queue_frb.dart' show showExportQueueFrb;
+import '../state/export_session.dart';
 import 'status_line_frb.dart';
 
 typedef CopyHost = ({LayerReference layer, UuidValue? clip, BridgeCopy copy});
@@ -259,7 +259,7 @@ class _RowsExportState extends State<_RowsExport> {
     statusLineExportStarted.value++;
     widget.onClose();
     if (widget.opener.mounted) {
-      unawaited(showExportQueueFrb(context: widget.opener));
+      unawaited(openExportPage(context: widget.opener));
     }
   }
 
@@ -473,14 +473,9 @@ class _RowsExportState extends State<_RowsExport> {
                         box.localToGlobal(Offset(0, box.size.height + 2)),
                     rows: (close) {
                       Widget token(String id, String label, String token) =>
-                          MenuRow(
-                            key: ValueKey<String>('template-rows-token-$id'),
-                            onPressed: () {
-                              close(null);
-                              _insert(token);
-                            },
-                            child: MenuLabel(label),
-                          );
+                          commandRow(
+                              label, () => _insert(token), () => close(null),
+                              id: 'template-rows-token-$id');
                       return [
                         for (final (i, column) in widget.data.columns.indexed)
                           token('$i', column.name, '{${column.name}}'),

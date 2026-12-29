@@ -156,8 +156,6 @@ pub enum Feature {
     LumaMatte,
     OffsetPaths,
     SplitEasing,
-    RoundedPolystar,
-    FontText,
     TextAnimators,
     TextOnPath,
     EffectTint,
@@ -195,14 +193,12 @@ pub fn missing_in(feature: Feature, ticked: Players) -> Players {
         Feature::MaskLightenDarken => Players::WEB.or(Players::WEB_CANVAS).or(MOBILE),
         Feature::MaskDifference => Players::WEB.or(Players::WEB_CANVAS).or(MOBILE),
         Feature::MaskExpansion => Players::WEB_CANVAS.or(MOBILE),
-        // Android and Flutter draw a luma matte as an alpha one; iOS has none.
+        // Android draws a luma matte as an alpha one, Flutter shows the matte itself; iOS has none.
         Feature::LumaMatte => MOBILE,
         Feature::OffsetPaths => MOBILE,
         // Per-dimension handles are read by lottie-web and ThorVG; the mobile
         // players' reading of them is unconfirmed.
         Feature::SplitEasing => MOBILE,
-        Feature::RoundedPolystar => Players::IOS,
-        Feature::FontText => Players::NONE,
         Feature::TextAnimators => MOBILE,
         Feature::TextOnPath => MOBILE,
         Feature::EffectTint | Feature::EffectFill | Feature::EffectTritone => {

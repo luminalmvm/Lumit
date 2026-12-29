@@ -8,7 +8,6 @@ use lumit_core::time::FrameRate;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use lumit_script::{
     commands::COMMANDS, dispatch, one_step, script::run, script::RunOptions, ExportStatus,
@@ -52,6 +51,9 @@ impl Host for Bare {
     }
     fn footage_layers(&self, _: &Composition, _: Uuid) -> Result<Vec<Layer>, ScriptError> {
         Err(ScriptError::Failed("no footage here".into()))
+    }
+    fn layer_has_audio(&self, _: &Document, _: &Layer) -> bool {
+        false
     }
     fn export_start(&self, _: Uuid, _: Option<&Path>) -> Result<u64, ScriptError> {
         Err(ScriptError::Failed("no export here".into()))
@@ -292,23 +294,21 @@ fn a_script_that_runs_away_stops_on_the_flag_and_leaves_nothing() {
 
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
-    let stopper = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(200));
-        flag.store(true, Ordering::Relaxed);
-    });
+    let press = |_: &str| flag.store(true, Ordering::Relaxed);
     let report = run(
         &host,
         "lumit.layer.add({ comp: \"Main\", kind: \"null\" });
 print(\"added\");
+alert(\"go\");
 while (true) {}
 ",
         RunOptions {
             name: "Runaway.js".into(),
             stop,
+            alert: Some(&press),
             ..RunOptions::default()
         },
     );
-    stopper.join().unwrap();
 
     let failed = report.result.unwrap_err();
     assert_eq!(failed.error, ScriptError::Stopped);
@@ -520,6 +520,7 @@ fn an_after_effects_script_eases_adds_effects_and_writes_a_file() {
         "#include \"count.jsx\"\nfunction red() { return \"Red\"; }\n",
     )
     .unwrap();
+    std::fs::write(folder.join("said.txt"), b"\xef\xbb\xbfHello").unwrap();
     std::fs::write(
         folder.join("lib").join("count.jsx"),
         "var counted = (typeof counted === \"number\" ? counted : 0) + 1;\n",
@@ -566,7 +567,10 @@ var packed = pack.layers.precompose([1, 2], "Packed", true);
 moved.transform.opacity.setValueAtTime(1, 25);
 packed.saveFrameToPng(0, new File(here.fsName + "/out/packed.png"));
 app.project.save(new File(here.fsName + "/out/saved.lum"));
-[app.project.activeItem, refused, fade.keyInTemporalEase(2)[0].influence, counted, packed.numLayers, pack.layer(1).name, comp.comment]
+var said = new File(here.fsName + "/said.txt");
+said.open("r");
+var list = new Window("dialog").add("dropdownlist", undefined, undefined, { items: ["A", "B"] });
+[app.project.activeItem, refused, fade.keyInTemporalEase(2)[0].influence, counted, packed.numLayers, pack.layer(1).name, comp.comment, said.read(), list.items.length]
 "#;
     std::fs::write(&path, script).unwrap();
     let host = Bare(DocumentStore::new(Document::new()));
@@ -589,6 +593,7 @@ app.project.save(new File(here.fsName + "/out/saved.lum"));
         (Some(2.0), Some("Packed"))
     );
     assert_eq!(read[6], json!("Capture 120 fps"));
+    assert_eq!((&read[7], read[8].as_f64()), (&json!("Hello"), Some(2.0)));
     assert_eq!(host.store().history()[0].name, "Edit pass");
 
     let doc = host.store().snapshot();
@@ -1030,4 +1035,200 @@ fn rows_kept_in_a_project_bring_in_only_files_beside_their_own() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(read, all);
     assert_eq!(kept, vec![near]);
+}
+
+#[test]
+fn a_script_setting_emit_rate_sets_the_physical_rate() {
+    use lumit_core::anim::{Animation, Keyframe, SideInterp};
+    use lumit_core::{model::EffectValue, ops::Op, time::Rational};
+
+    let host = Bare(DocumentStore::new(Document::new()));
+    call(&host, "comp.new", json!({ "name": "Main" }));
+    let at = json!({ "comp": "Main", "kind": "solid", "name": "Sparks" });
+    call(&host, "layer.add", at);
+    let on = |more: Value| {
+        let mut args = json!({ "comp": "Main", "layer": "Sparks" });
+        args.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        args
+    };
+    call(&host, "effect.add", on(json!({ "effect": "particulate" })));
+    call(
+        &host,
+        "effect.set",
+        on(json!({ "effect": 0, "param": "emit_rate", "value": 250 })),
+    );
+    call(
+        &host,
+        "effect.set",
+        on(json!({ "effect": 0, "param": "gravity", "value": 100 })),
+    );
+    let refused = dispatch(
+        &host,
+        "effect.set",
+        on(json!({ "effect": 0, "param": "shape", "value": 1 })),
+    );
+    assert!(refused.unwrap_err().to_string().contains("Shape"));
+
+    let doc = host.store().snapshot();
+    let comp = doc.items.iter().find_map(|i| match i {
+        lumit_core::model::ProjectItem::Composition(c) => Some(c),
+        _ => None,
+    });
+    let (comp, mut effects) = (comp.unwrap(), comp.unwrap().layers[0].effects.clone());
+    let e = &comp.layers[0].effects[0];
+    assert_eq!(e.float_at("physical_rate", 0.0), Some(250.0));
+    assert_eq!(e.float_at("emit_rate", 0.0), Some(150.0));
+    let gravity = e.float_at("motion_gravity", 0.0).unwrap();
+    assert!((gravity - 100.0 * 100.0 / (9.81 * 600.0)).abs() < 1e-9);
+
+    let mut seeds = effects[0].params.iter_mut();
+    let seed = seeds.find(|p| matches!(p.value, EffectValue::Seed(_)));
+    let seed = seed.unwrap();
+    let key = |t: i64, value: f64| Keyframe {
+        time: Rational::new(t, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Hold,
+        interp_out: SideInterp::Hold,
+    };
+    let keys = vec![key(0, 3.0), key(1, 8.0)];
+    seed.set_seed(Animation::Keyframed(keys));
+    let param = seed.id.clone();
+    host.store()
+        .commit(Op::SetLayerEffects {
+            comp: comp.id,
+            layer: comp.layers[0].id,
+            effects,
+        })
+        .unwrap();
+    let sampled = call(
+        &host,
+        "layer.sample",
+        on(json!({ "effect": 0, "param": param, "times": [0, { "num": 2, "den": 1 }] })),
+    );
+    assert_eq!(sampled["values"], json!([3, 8]));
+}
+
+#[test]
+fn a_script_finds_a_control_by_the_name_it_had() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    let script = r#"var comp = app.project.items.addComp("Shot", 1920, 1080, 1, 4, 30);
+var dot = comp.layers.addSolid([1, 0, 0], "Dot", 100, 100, 1);
+var wave = dot.property("ADBE Effect Parade").addProperty("Wave warp");
+wave.property("Wave speed").setValue(3);
+[wave.property("Wave frequency").value, wave.property("Wave speed").name]
+"#;
+    let read = run(&host, script, RunOptions::default()).result.unwrap();
+    assert_eq!(read, json!([3, "Wave frequency"]));
+}
+
+#[test]
+fn an_after_effects_ease_on_position_goes_along_its_path() {
+    use lumit_core::anim::{Animation, SideInterp};
+    use lumit_core::model::{EffectValue, ProjectItem, TransformProp};
+
+    let host = Bare(DocumentStore::new(Document::new()));
+    let script = r#"var comp = app.project.items.addComp("Shot", 1920, 1080, 1, 4, 30);
+var dot = comp.layers.addSolid([1, 0, 0], "Dot", 100, 100, 1);
+var at = dot.transform.position;
+at.setValuesAtTimes([0, 1], [[100, 500], [400, 900]]);
+at.setTemporalEaseAtKey(1, [new KeyframeEase(200, 50)], [new KeyframeEase(200, 50)]);
+at.setTemporalEaseAtKey(2, [new KeyframeEase(0, 50)], [new KeyframeEase(0, 50)]);
+var blur = dot.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2").property(1);
+blur.setValuesAtTimes([0, 1], [0, 40]);
+comp.layer(1).startTime = 1;
+blur.setValueAtTime(3, 10);
+"#;
+    run(&host, script, RunOptions::default()).result.unwrap();
+    let doc = host.store().snapshot();
+    let layer = doc
+        .items
+        .iter()
+        .find_map(|i| match i {
+            ProjectItem::Composition(c) => c.layers.first(),
+            _ => None,
+        })
+        .unwrap();
+    let speeds = [TransformProp::PositionX, TransformProp::PositionY].map(|p| {
+        match &layer.prop(p).unwrap().animation {
+            Animation::Keyframed(keys) => match keys[0].interp_out {
+                SideInterp::Bezier { speed, .. } => speed,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        }
+    });
+    assert!(
+        (speeds[0] - 120.0).abs() < 1e-6 && (speeds[1] - 160.0).abs() < 1e-6,
+        "{speeds:?}"
+    );
+    let blur = layer.effects[0].params.iter().find(|p| p.id == "radius");
+    let EffectValue::Float(blur) = &blur.unwrap().value else {
+        panic!("no radius")
+    };
+    let Animation::Keyframed(keys) = &blur.animation else {
+        panic!("{blur:?}")
+    };
+    let times: Vec<f64> = keys.iter().map(|k| k.time.to_f64()).collect();
+    assert_eq!(times, [0.0, 1.0, 2.0]);
+}
+
+#[test]
+fn trimming_a_clip_keeps_its_volume_keys_on_the_sound() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    call(&host, "comp.new", json!({ "name": "Inner" }));
+    call(&host, "comp.new", json!({ "name": "Main" }));
+    let row = call(
+        &host,
+        "layer.add",
+        json!({ "comp": "Main", "kind": "sequence", "name": "Row" }),
+    );
+    let clip = call(
+        &host,
+        "clip.add",
+        json!({ "comp": "Main", "layer": row["id"], "item": "Inner", "at": 0, "duration": 100,
+            "gain_keys": [{ "time": 0, "value": 0 }, { "time": 50, "value": -6 }] }),
+    );
+    let trimmed = call(
+        &host,
+        "clip.set",
+        json!({ "comp": "Main", "layer": row["id"], "clip": clip["id"], "trim_start": 10 }),
+    );
+    assert_eq!(
+        trimmed["gain_keys"][1]["time"],
+        clip["gain_keys"][1]["time"]
+    );
+}
+
+#[test]
+fn a_clip_can_be_trimmed_to_before_or_after_where_it_was() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    call(&host, "comp.new", json!({ "name": "Inner" }));
+    call(&host, "comp.new", json!({ "name": "Main" }));
+    let row = call(
+        &host,
+        "layer.add",
+        json!({ "comp": "Main", "kind": "sequence", "name": "Row" }),
+    );
+    let clip = call(
+        &host,
+        "clip.add",
+        json!({ "comp": "Main", "layer": row["id"], "item": "Inner", "at": 100, "duration": 50 }),
+    );
+    let trim = |start: i64, end: i64| {
+        call(
+            &host,
+            "clip.set",
+            json!({ "comp": "Main", "layer": row["id"], "clip": clip["id"],
+                "trim_start": start, "trim_end": end }),
+        )
+    };
+    trim(20, 60);
+    trim(200, 240);
+    let back = trim(100, 150);
+    assert_eq!(
+        (&back["at"], &back["duration"]),
+        (&clip["at"], &clip["duration"])
+    );
 }

@@ -122,7 +122,7 @@ pub fn shown(layer: &Layer, comp_fps: f64, lt: f64, rate: f64, a: &Analysis) -> 
 /// neighbour frames are picked.
 #[must_use]
 pub fn nearest(layer: &Layer, lt: f64, rate: f64, a: &Analysis) -> f64 {
-    (layer.source_time_at(lt) * rate).max(0.0).round() - a.first as f64
+    crate::pixels::nearest_frame(layer.source_time_at(lt), rate).max(0.0) - a.first as f64
 }
 
 #[cfg(test)]

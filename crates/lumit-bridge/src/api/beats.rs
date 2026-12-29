@@ -108,6 +108,16 @@ pub struct BridgeBeatGrid {
     pub by_hand: bool,
 }
 
+#[frb(ignore)]
+pub(crate) fn read_grid(grid: lumit_core::markers::BeatGrid) -> BridgeBeatGrid {
+    BridgeBeatGrid {
+        bpm: grid.bpm,
+        phase_seconds: grid.phase.to_f64(),
+        beats_per_bar: grid.beats_per_bar,
+        by_hand: grid.by_hand,
+    }
+}
+
 impl CompositionReference {
     /// Detect beats and replace this comp's beat markers.
     ///
@@ -142,29 +152,23 @@ impl CompositionReference {
         options: BridgeBeatOptions,
         on_progress: &mut dyn FnMut(f64),
     ) -> Result<BridgeBeatsResult, BridgeError> {
-        let composition = self.composition()?;
+        let length = self.composition()?.duration.0.to_f64();
         let document = {
             let state = self.project()?;
             let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
             state.store.snapshot()
         };
 
-        let phase_ms = options.phase_ms;
-        let beats_per_bar = match options.beats_per_bar {
-            0 => composition.beat_grid.map(|g| g.beats_per_bar),
-            n => Some(n),
-        };
-
         // The mixdown and the onset analysis, off this thread — and never with
         // the project lock held, which is why the snapshot above is taken and
         // let go before anything heavy starts (docs/14 §3).
-        let found = crate::beats::detect(
-            document,
-            self.id,
-            composition.duration.0.to_f64(),
-            options,
-            on_progress,
-        )?;
+        let per_bar = options.beats_per_bar;
+        let found = crate::beats::detect(document, self.id, length, options, on_progress)?;
+        let composition = self.composition()?;
+        let beats_per_bar = match per_bar {
+            0 => composition.beat_grid.map(|g| g.beats_per_bar),
+            n => Some(n),
+        };
 
         // The markers are minted here, not by the worker: an id is not part of
         // what the analysis found, and keeping it out of the answer is what
@@ -209,7 +213,7 @@ impl CompositionReference {
         // be the panel making the tempo up.
         let grid = (held.is_none() && found.bpm > 0.0 && placed > 0)
             .then(|| {
-                lumit_core::time::Rational::from_f64_on_grid(phase_ms / 1000.0, 1000)
+                lumit_core::time::Rational::from_f64_on_grid(found.phase_seconds, 1000)
                     .ok()
                     .map(|phase| {
                         let grid = lumit_core::markers::BeatGrid::new(found.bpm, phase);
@@ -264,12 +268,7 @@ impl CompositionReference {
     /// with a tempo has run — what the beat band numbers bars from.
     #[frb(sync)]
     pub fn get_beat_grid(&self) -> Result<Option<BridgeBeatGrid>, BridgeError> {
-        Ok(self.composition()?.beat_grid.map(|g| BridgeBeatGrid {
-            bpm: g.bpm,
-            phase_seconds: g.phase.to_f64(),
-            beats_per_bar: g.beats_per_bar,
-            by_hand: g.by_hand,
-        }))
+        Ok(self.composition()?.beat_grid.map(read_grid))
     }
 
     /// Remove every detected beat marker, keeping the ones a person made —

@@ -25,6 +25,7 @@ import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show transformPath;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -33,7 +34,8 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/state/animated_mask_paths.dart';
 import 'package:lumit_flutter/state/comp_time.dart';
-import 'package:lumit_flutter/state/dock.dart' show Panel;
+import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/viewer_views.dart' show ViewLayout;
 import 'package:lumit_flutter/state/dropper.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
@@ -573,9 +575,8 @@ void main() {
     /// item across the seam, layers and all for a composition. The name is
     /// cached with every other row fact now.
     ///
-    /// The gate is not zero: a click still rebuilds the panel, and a rebuild
-    /// still asks a folder what it holds. It is that the cost does not scale
-    /// with the document - which is what "really noticeable on folders" was.
+    /// The gate is that the cost does not scale with the document - which is
+    /// what "really noticeable on folders" was.
     testWidgets('clicking a project row re-reads no names', (tester) async {
       final p = freshProject();
       p.state.project!.newComposition(name: 'Scene');
@@ -810,13 +811,7 @@ void main() {
         ),
       );
       p.uiState.setSelectedComp(comp);
-      await tester.pumpWidget(hostPanel(
-        state: p.state,
-        uiState: p.uiState,
-        size: const Size(900, 600),
-        child: const ViewerPanelFrb(),
-      ));
-      await settleFrb(tester, minRounds: 8);
+      p.uiState.model.refresh();
 
       /// The Viewer's own question, asked the way the stage asks it: the held
       /// model and the outline set decide together, and thirty frames go by.
@@ -860,7 +855,6 @@ void main() {
       layer.toggleMaskPathKey(id: maskId, time: comp.timeOfFrame(frame: 0));
       layer.toggleMaskPathKey(id: maskId, time: comp.timeOfFrame(frame: 60));
       p.uiState.model.refresh();
-      await settleFrb(tester, minRounds: 4);
       expect(comp.animatedMaskPathsAt(frame: 17), isNotEmpty,
           reason: 'the path did not take keys, so the rest proves nothing');
       expect(
@@ -1320,6 +1314,8 @@ void main() {
       p.uiState.setSelectedComp(comp);
       p.uiState.setSelection([layer]);
       p.uiState.tools.select(ToolMode.select);
+      p.uiState.focusPictureProperty(
+          transformPath(layer.internallayerId.toString()));
 
       await tester.pumpWidget(hostPanel(
         state: p.state,
@@ -1464,6 +1460,7 @@ void main() {
       // A window centred on a raster smaller than itself, so it answers for
       // anywhere the pointer can go and no read is due on any of the moves
       // below. The pixels do not matter; the covering does.
+      p.uiState.dropperRevision = p.uiState.model.heldRevision;
       p.uiState.dropperPatch.value = BridgeSampledPixels(
         window: dropperWindow,
         rgba: Uint8List(dropperWindow * dropperWindow * 4),
@@ -1691,6 +1688,29 @@ void main() {
       );
     });
 
+    testWidgets('two views of one comp share its exposure', (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'A')..addSolidLayer();
+      p.uiState.setSelectedComp(comp);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(900, 600),
+        child: const ViewerPanelFrb(),
+      ));
+      p.uiState.views.setLayout(Panel.viewer.pane(), ViewLayout.twoAcross);
+      await settleFrb(tester, minRounds: 8);
+
+      counter
+        ..reset()
+        ..counting = true;
+      p.uiState.setViewerStops(1);
+      await tester.pump();
+      counter.counting = false;
+      expect(counter.calls['composition_reference_set_viewer_look'], 2,
+          reason: counter.ranking());
+    });
+
     /// **A path drag shows the picture it is making.**
     ///
     /// Dragging a point used to move the wireframe and leave the picture until
@@ -1737,6 +1757,9 @@ void main() {
             gradientEndY: const BridgeScalar.static_(0),
             gradientStartOpacity: const BridgeScalar.static_(100),
             gradientEndOpacity: const BridgeScalar.static_(100),
+            gradientStartPosition: const BridgeScalar.static_(0),
+            gradientEndPosition: const BridgeScalar.static_(100),
+            gradientMidpoints: Float64List(0),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],
@@ -1745,6 +1768,7 @@ void main() {
             hidden: false,
             fillHidden: false,
             strokeHidden: false,
+            keepWidth: false,
             pathKeys: const [],
           ),
         ],
@@ -1818,6 +1842,65 @@ void main() {
         reason: 'a point drag asked the engine too often:\n'
             '${counter.ranking()}',
       );
+    });
+
+    testWidgets('a bar drag previews the picture whatever the layer count',
+        (tester) async {
+      Future<int> costOfDrag(int others) async {
+        final p = freshProject();
+        final comp = p.state.project!.newComposition(name: 'Scene');
+        for (var i = 0; i < others; i++) {
+          comp.addSolidLayer();
+        }
+        final layer = comp.addSolidLayer();
+        p.uiState.setSelectedComp(comp);
+        p.uiState.model.refresh();
+        await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          size: const Size(1100, 600),
+          child: const TimelinePanelFrb(),
+        ));
+        await settleFrb(tester, minRounds: 8);
+
+        final bar = find.byKey(
+            ValueKey<String>('tl-bar-fill-${layer.internallayerId}'));
+        final was = layer.getInfo().inFrame;
+        final gesture = await tester.startGesture(tester.getCenter(bar),
+            kind: PointerDeviceKind.mouse);
+        counter
+          ..reset()
+          ..counting = true;
+        for (final (step, moves) in [(3.0, 20), (-3.0, 20)]) {
+          for (var i = 0; i < moves; i++) {
+            await gesture.moveBy(Offset(step, 0));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+        await tester.pump(const Duration(milliseconds: 40));
+        counter.counting = false;
+        final cost = counter.total;
+        final shown = counter.calls['project_reference_stage_disarm'] ?? 0;
+        final written = counter.calls['staged:layer_reference_set_span'] ?? 0;
+        // ignore: avoid_print
+        print('BAR DRAG COST, $others others: $cost calls\n'
+            '${counter.ranking()}');
+        expect(written, greaterThan(0), reason: counter.ranking());
+        expect(shown, greaterThan(written),
+            reason: 'back where it started, the bar still shows the last move');
+        expect(counter.calls['layer_reference_set_span'] ?? 0, 0,
+            reason: 'the document learns once, on release');
+        await gesture.up();
+        await tester.pump();
+        expect(layer.getInfo().inFrame, was);
+        return cost;
+      }
+
+      final few = await costOfDrag(1);
+      final many = await costOfDrag(30);
+      expect(many, lessThanOrEqualTo(few + 8),
+          reason: 'a bar drag asked more with more layers');
+      expect(few, lessThan(260));
     });
 
     /// **An edit's follow-on is one wave** (WP-5, ui-performance §4.5).

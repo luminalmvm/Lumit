@@ -81,19 +81,11 @@ function die(message) {
 
 // --- 1. the source clip ----------------------------------------------------
 //
-// There are two ways to feed the harness, and the difference matters to about
-// four of the eighty-odd pictures.
-//
-// The good way is a real clip: src/assets/effect-plate.mp4 and its depth twin,
-// forty-eight frames of the actual recording sampled to 24 fps, with frame 24
-// being the frame the manual is built around. Real footage moves, and Fast
-// motion blur, Echo and Datamosh all smear motion that is already in the
-// footage. Those clips are gitignored, because a couple of megabytes of video
-// per file is not what a repository is for.
-//
-// The fallback is the committed pair of stills, panned sideways so that
-// something at least moves. Everything except the temporal handful looks
-// identical either way, which is why the stills are what ships.
+// The good way is a real clip: forty-eight frames of the actual recording
+// sampled to 24 fps, with frame 24 being the frame the manual is built around.
+// Fast motion blur, Echo and Datamosh all smear motion that is already in the
+// footage. The fallback is the committed pair of stills, panned sideways so that
+// something at least moves. Everything else looks identical either way.
 
 const clipsPresent = existsSync(PLATE_CLIP);
 if (!clipsPresent && !existsSync(PLATE)) {
@@ -171,7 +163,7 @@ for (const entry of readdirSync(raws, { withFileTypes: true, recursive: true }))
   const meta = parse(entry.name);
   if (!meta) continue;
   const rel = join(entry.parentPath ?? entry.path, entry.name).slice(raws.length + 1);
-  const dir = join(OUT, dirname(rel));
+  const dir = join(OUT, dirname(rel).replace(/^textures\b/, "generate"));
   mkdirSync(dir, { recursive: true });
   const raw = readFileSync(join(raws, rel));
   jobs.push(

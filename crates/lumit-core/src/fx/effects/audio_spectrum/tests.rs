@@ -26,6 +26,7 @@ impl AudioTap for Tone {
         &self,
         _: Option<uuid::Uuid>,
         _: Option<uuid::Uuid>,
+        _: f64,
         half: f64,
         out: &mut Vec<f32>,
     ) -> Option<f64> {
@@ -145,33 +146,11 @@ fn the_points_socket_hands_on_the_tips() {
     let id = e.id;
     let graph = crate::graph::LayerGraph::default();
     let mut doc = crate::model::Document::new();
-    let comp = crate::model::Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: uuid::Uuid::now_v7(),
-        name: "c".into(),
-        width: 1920,
-        height: 1080,
-        frame_rate: crate::time::FrameRate::new(60, 1).unwrap(),
-        duration: crate::time::Duration(crate::time::Rational::new(10, 1).unwrap()),
-        background: crate::model::LinearColour::BLACK,
-        work_area: None,
-        layers: Vec::new(),
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
-    let comp_id = comp.id;
-    doc.items
-        .push(crate::model::ProjectItem::Composition(comp.into()));
+    let (comp_id, ops) =
+        crate::edits::new_comp_ops(&doc, crate::edits::CompSettings::default(), None);
+    for op in &ops {
+        crate::ops::apply(&mut doc, op).unwrap();
+    }
     let context = Arc::new(ExpressionContext {
         document: Arc::new(doc),
         comp: Some(comp_id),
@@ -201,4 +180,51 @@ fn the_points_socket_hands_on_the_tips() {
         highest < 540.0 - 200.0,
         "the tone's bar reaches up, got {highest}"
     );
+}
+
+#[test]
+fn a_smaller_preview_draws_it_smaller_in_the_same_place() {
+    let mut e = instance();
+    for (row, v) in [
+        ("from_x", 40.0),
+        ("from_y", 60.0),
+        ("to_x", 200.0),
+        ("to_y", 90.0),
+    ] {
+        set(&mut e, row, v);
+    }
+    let mask = MaskPolyline {
+        points: vec![[40.0, 60.0], [200.0, 90.0]],
+        arc: vec![0.0, 160.0f32.hypot(30.0)],
+        ..MaskPolyline::default()
+    };
+    for path in [MaskPolyline::default(), mask] {
+        let at = |scale: f32| {
+            let ops = crate::fx::resolved::resolve_stack(
+                std::slice::from_ref(&e),
+                0.0,
+                340.0 * scale,
+                scale,
+                &MarkerContext::NONE,
+                context(),
+            );
+            let p = ops.get(0).unwrap().params;
+            let (w, h) = ((256.0 * scale) as u32, (128.0 * scale) as u32);
+            let px_scale = p.float(AudioSpectrum::DERIVED_PX_SCALE, 1.0);
+            laid_out(&AudioSpectrum::read(p), px_scale, &[0.5; 64], &path, w, h)
+        };
+        let (full, half) = (at(1.0), at(0.5));
+        assert!((half.half - full.half * 0.5).abs() < 1e-3);
+        assert_eq!(full.pieces.len(), half.pieces.len());
+        for (a, b) in full
+            .pieces
+            .iter()
+            .step_by(3)
+            .zip(half.pieces.iter().step_by(3))
+        {
+            for (a, b) in a.iter().zip(b) {
+                assert!((a * 0.5 - b).abs() < 1e-2, "{a} at full and {b} at half");
+            }
+        }
+    }
 }

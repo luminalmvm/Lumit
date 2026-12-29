@@ -267,8 +267,11 @@ impl LoadedConfig {
         // A role is one indirection, resolved here so every caller may pass
         // either a space name or a role name (§4.2), and an alias or a
         // different case is one more.
-        let named = self.config.role(name).unwrap_or(name);
-        let resolved = self.config.canonical(named).unwrap_or(named);
+        let resolved = self
+            .config
+            .canonical(name)
+            .or_else(|| self.config.canonical(self.config.role(name)?))
+            .unwrap_or(name);
         self.config
             .spaces
             .get(resolved)
@@ -347,7 +350,7 @@ impl LoadedConfig {
             .config
             .default_view_transform
             .as_deref()
-            .and_then(|name| self.config.view_transforms.get(name))
+            .and_then(|name| in_any_case(&self.config.view_transforms, name))
             .filter(|_| from != to)
         else {
             return Ok(Chain::identity());
@@ -443,7 +446,7 @@ impl LoadedConfig {
                 .config
                 .default_view_transform
                 .as_deref()
-                .and_then(|name| self.config.view_transforms.get(name))
+                .and_then(|name| in_any_case(&self.config.view_transforms, name))
             {
                 // `!=` on the name, so a default that names itself cannot
                 // recurse for ever.
@@ -488,7 +491,7 @@ impl LoadedConfig {
             .display_colour_space
             .as_deref()
             .or(view.colour_space.as_deref());
-        if target.is_some_and(|name| self.is_data(name)) {
+        if target.is_some_and(|name| self.is_data(name)) || self.names_data(input) {
             return Ok(Chain::identity());
         }
 
@@ -498,7 +501,7 @@ impl LoadedConfig {
         chain = chain.then(self.looks(&view.looks)?);
 
         if let Some(name) = &view.view_transform {
-            let transform = self.config.view_transforms.get(name).ok_or_else(|| {
+            let transform = in_any_case(&self.config.view_transforms, name).ok_or_else(|| {
                 ColourError::UnknownColourSpace {
                     name: name.to_string(),
                 }
@@ -556,11 +559,24 @@ impl LoadedConfig {
             .then(self.from_reference(space)?))
     }
 
-    /// A view's `looks:` field: comma-separated names, `+` forward (the
-    /// default), `-` inverted, each applied inside its own process space.
+    /// A view's `looks:` field: `+` forward (the default), `-` inverted, each inside
+    /// its process space. `|` parts lists to try in turn while a file is missing.
     pub fn looks(&self, looks: &str) -> Result<Chain> {
+        let mut options = looks.split('|');
+        let mut found = self.look_list(options.next().unwrap_or_default());
+        for option in options {
+            if !matches!(found, Err(ColourError::LutFileNotFound { .. })) {
+                break;
+            }
+            found = self.look_list(option);
+        }
+        found
+    }
+
+    fn look_list(&self, looks: &str) -> Result<Chain> {
         let mut chain = Chain::identity();
-        for entry in looks.split(',') {
+        let separator = if looks.contains(',') { ',' } else { ':' };
+        for entry in looks.split(separator) {
             let entry = entry.trim();
             if entry.is_empty() {
                 continue;
@@ -572,19 +588,18 @@ impl LoadedConfig {
                     Direction::Forward,
                 ),
             };
-            let look = self
-                .config
-                .looks
-                .get(name)
-                .ok_or_else(|| ColourError::UnknownLook {
+            let look =
+                in_any_case(&self.config.looks, name).ok_or_else(|| ColourError::UnknownLook {
                     name: name.to_string(),
                 })?;
             let step = match (dir, &look.transform, &look.inverse_transform) {
-                (Direction::Forward, Some(spec), _) => self.resolve_spec(&look.name, spec, 0)?,
-                (Direction::Inverse, _, Some(spec)) => self.resolve_spec(&look.name, spec, 0)?,
-                (Direction::Inverse, Some(spec), None) => self
-                    .resolve_spec(&look.name, spec, 0)?
-                    .inverted(&look.name)?,
+                (Direction::Forward, Some(spec), _) | (Direction::Inverse, _, Some(spec)) => {
+                    self.resolve_spec(&look.name, spec, 0)?
+                }
+                (Direction::Inverse, Some(spec), None) | (Direction::Forward, None, Some(spec)) => {
+                    self.resolve_spec(&look.name, spec, 0)?
+                        .inverted(&look.name)?
+                }
                 _ => Chain::identity(),
             };
             if step.is_identity() {
@@ -593,10 +608,13 @@ impl LoadedConfig {
             if look.process_space.is_empty() {
                 chain = chain.then(step);
             } else {
+                let space = Some(look.process_space.as_str());
                 chain = chain
+                    .then(self.across(None, space, 0)?)
                     .then(self.from_reference(&look.process_space)?)
                     .then(step)
-                    .then(self.to_reference(&look.process_space)?);
+                    .then(self.to_reference(&look.process_space)?)
+                    .then(self.across(space, None, 0)?);
             }
         }
         Ok(chain)
@@ -747,6 +765,13 @@ impl LoadedConfig {
         }
         Ok(chain)
     }
+}
+
+fn in_any_case<'a, T>(map: &'a BTreeMap<String, T>, name: &str) -> Option<&'a T> {
+    map.get(name).or_else(|| {
+        let mut entries = map.iter();
+        entries.find_map(|(key, value)| key.eq_ignore_ascii_case(name).then_some(value))
+    })
 }
 
 fn collect_files(spec: &TransformSpec, out: &mut Vec<String>) {
@@ -904,11 +929,30 @@ colorspaces:
     }
 
     #[test]
-    fn a_role_may_be_used_wherever_a_space_name_is() {
-        let loaded = load(LEGACY);
-        let by_role = loaded.to_reference("scene_linear").expect("resolves");
-        let by_name = loaded.to_reference("lin_ap1").expect("resolves");
-        assert_eq!(by_role, by_name);
+    fn a_config_is_read_however_its_words_are_capitalised() {
+        let loaded = load(
+            r#"
+ocio_profile_version: 1
+roles:
+  Texture: doubled
+  doubled: matte
+colorspaces:
+  - !<ColorSpace>
+    name: lin
+  - !<ColorSpace>
+    name: doubled
+    to_reference: !<MatrixTransform> {matrix: [0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1], direction: Inverse}
+  - !<ColorSpace>
+    name: matte
+    isdata: True
+    to_reference: !<ExponentTransform> {value: [2, 2, 2, 1]}
+"#,
+        );
+        for name in ["doubled", "texture"] {
+            let chain = loaded.to_reference(name).expect("resolves");
+            assert!(close(chain.eval([1.0; 3]), [2.0; 3], 1e-6), "{name}");
+        }
+        assert!(loaded.from_space("matte").expect("resolves").is_identity());
     }
 
     const INTERCHANGE: &str = r#"
@@ -1096,6 +1140,8 @@ looks:
     name: warm
     process_space: lin
     transform: !<CDLTransform> {slope: [1.1, 1.0, 0.9]}
+  - !<Look> {name: lost, process_space: lin, transform: !<FileTransform> {src: lost.spi1d}}
+  - !<Look> {name: cool, process_space: lin, inverse_transform: !<CDLTransform> {slope: [1.1, 1, 0.9]}}
 colorspaces:
   - !<ColorSpace>
     name: lin
@@ -1108,6 +1154,8 @@ colorspaces:
         assert!(close(forward.eval([0.5; 3]), [0.55, 0.5, 0.45], 1e-4));
         let back = loaded.look_between(None, "-warm", None).expect("resolves");
         assert!(close(back.eval(forward.eval([0.5; 3])), [0.5; 3], 1e-4));
+        let cool = loaded.look_between(None, "cool", None).expect("resolves");
+        assert!(close(cool.eval([0.55, 0.5, 0.45]), [0.5; 3], 1e-4));
         let via = loaded
             .look_between(Some("half"), "warm", Some("half"))
             .expect("resolves");
@@ -1116,7 +1164,11 @@ colorspaces:
             loaded.look_between(None, "cold", None),
             Err(ColourError::UnknownLook { .. })
         ));
-        assert_eq!(loaded.config.look_names(), vec!["warm"]);
+        assert_eq!(loaded.config.look_names(), ["cool", "lost", "warm"]);
+        for (spec, want) in [("Warm:warm", 0.605), ("lost | warm", 0.55), ("lost |", 0.5)] {
+            let chain = loaded.look_between(None, spec, None).expect(spec);
+            assert!((chain.eval([0.5; 3])[0] - want).abs() < 1e-4, "{spec}");
+        }
     }
 
     fn aces_shaped() -> String {

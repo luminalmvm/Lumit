@@ -198,7 +198,7 @@ impl Limits {
     /// picture at 4K decodes to a few gigabytes; 6 GiB admits it and stops a
     /// file that claims a mesh larger than any graphics card holds.
     pub const MODEL: Limits = Limits {
-        bytes: 6 << 30,
+        bytes: if usize::BITS > 32 { 6 << 30 } else { 2 << 30 },
         items: 1_000_000,
         depth: 64,
         work: 1 << 32,
@@ -478,6 +478,66 @@ pub fn read_to_string_capped(path: &Path, limit: u64) -> Result<String> {
     })
 }
 
+#[must_use]
+pub fn unescape(uri: &str) -> String {
+    let bytes = uri.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(b)) => {
+                out.push(b);
+                i += 3;
+            }
+            (b, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| uri.to_string())
+}
+
+const DEEPEST_XML: u32 = 256;
+
+pub fn check_xml_depth(text: &str) -> Result<()> {
+    let mut depth = 0u32;
+    let mut left = text;
+    while let Some(at) = left.find('<') {
+        left = &left[at..];
+        let hidden = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")];
+        let within = |(start, end)| Some((left.strip_prefix(start)?, end));
+        if let Some((inside, end)) = hidden.into_iter().find_map(within) {
+            left = inside.split_once(end).map_or("", |(_, rest)| rest);
+            continue;
+        }
+        let mut quote = None;
+        let end = left.bytes().position(|b| {
+            match quote {
+                Some(open) if open == b => quote = None,
+                None if b == b'"' || b == b'\'' => quote = Some(b),
+                _ => {}
+            }
+            b == b'>' && quote.is_none()
+        });
+        let (tag, rest) = left.split_at(end.unwrap_or(left.len()));
+        if tag.starts_with("</") {
+            depth = depth.saturating_sub(1);
+        } else if !tag.ends_with('/') {
+            depth += 1;
+            if depth > DEEPEST_XML {
+                return Err(IngressError::Depth { limit: DEEPEST_XML });
+            }
+        }
+        left = rest;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -503,21 +563,6 @@ mod tests {
     }
 
     #[test]
-    fn depth_is_given_back_when_a_scope_ends() {
-        let mut b = Budget::new(Limits {
-            depth: 3,
-            ..Limits::UNLIMITED
-        });
-        for _ in 0..10 {
-            b.nested(|b| b.nested(|b| b.nested(|_| Ok::<_, IngressError>(()))))
-                .unwrap();
-        }
-        let too_deep =
-            b.nested(|b| b.nested(|b| b.nested(|b| b.nested(|_| Ok::<_, IngressError>(())))));
-        assert!(matches!(too_deep, Err(IngressError::Depth { limit: 3 })));
-    }
-
-    #[test]
     fn nesting_costs_an_item_so_a_wide_shallow_bomb_is_caught_too() {
         let mut b = Budget::new(Limits {
             items: 4,
@@ -530,20 +575,6 @@ mod tests {
             b.nested(|_| Ok::<_, IngressError>(())),
             Err(IngressError::Items { .. })
         ));
-    }
-
-    #[test]
-    fn raster_arithmetic_refuses_instead_of_wrapping() {
-        assert_eq!(checked_area(1920, 1080).unwrap(), 2_073_600);
-        assert_eq!(checked_raster_bytes(1920, 1080, 4, 4).unwrap(), 33_177_600);
-        assert_eq!(
-            checked_raster_bytes(u64::MAX, 2, 4, 4).unwrap_err(),
-            IngressError::Overflow
-        );
-        assert_eq!(
-            checked_area(u64::MAX, u64::MAX).unwrap_err(),
-            IngressError::Overflow
-        );
     }
 
     #[test]

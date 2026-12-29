@@ -1,0 +1,168 @@
+---
+title: The particle designer
+description: A window that previews a Particulate's systems on a loop while they are built, varied and compared.
+sidebar:
+  order: 9.67
+---
+
+The particle designer is a window that holds one
+[Particulate](/effects/generate/particulate/): its systems and the
+preset library on the left, a looping preview in the middle and the rows on the right.
+
+The preview uses the same [particle wires](/panels/viewer/#particle-wires) as the Viewer.
+Follow the arrows around a Vortex or along a Wind as you turn its axis.
+
+## Opening it
+
+- **Design** on the effect's heading in [Effect controls](/panels/effect-controls/) opens
+  the system picked in its **Systems** list.
+- **Design…** on a system's right-click menu opens that system.
+
+Nothing else in Lumit takes a click while the window is open. The Viewer draws each change
+as it is made, with the [particle wires](/panels/viewer/#particle-wires) of the picked
+system. The window moves and resizes, and opens where it was left.
+
+| Button | What it does |
+| --- | --- |
+| **Use** | Keeps the changes, as one undo step. |
+| **Cancel**, the close mark or `Escape` | Puts the effect back as it was when the window opened. |
+| **Save** | Asks for a name and saves every system as one [preset](/use/presets/), with the preview's picture as its tile. |
+| **Export…** | Writes every system to a `.lumfx` file. |
+| **Import…** | Reads a `.lumfx` file and puts its systems in place of the effect's. |
+
+`Ctrl+Z` steps back through the changes made in the window, and `Ctrl+Shift+Z` or `Ctrl+Y`
+forward again, up to 200 steps.
+
+## Systems and Library
+
+**Systems** is the effect's own list, as in
+[Effect controls](/effects/generate/particulate/#systems): **+** adds a system, the switch
+turns one off, a double-click names it, a drag moves it, and its menu has **Rename**,
+**Duplicate** and **Delete**. The rows on the right are those of the system picked here.
+
+**Library** lists the Particulate presets by group, the 89 that come with Lumit and those
+saved, each as a tile with its picture. Click a group to open it.
+
+- A click on a tile puts the preset's systems in place of the effect's.
+- **Use for the effect** on a tile's right-click menu does the same.
+- **Use for this system** sets the picked system from the preset's first, and leaves the
+  rows every system shares as they are on a system that is not the first.
+- **Use for this tab** sets only the rows of the tab that is open.
+
+## The preview
+
+The preview draws the composition from the frame the playhead was on, over a loop of three
+seconds, with the rows as they stand in the window.
+
+| Control | What it does |
+| --- | --- |
+| **Play** | Plays and pauses the loop. `Space` does the same. |
+| The scrub bar | Goes to a frame of the loop, and pauses. The figure beside it is the frame and the loop's length. |
+| **Solo** | Draws the particles alone over black, without the composition's other layers or the layer's own picture. |
+| **A/B** | See [Comparing](#comparing). |
+| **Mutate**, **Randomise** | See [Mutate and Randomise](#mutate-and-randomise). |
+
+The line under the scrub bar gives how many particles are alive at the frame shown and how
+many milliseconds each step took, with a bar of that count against the systems' **Max
+particles**.
+
+The preview holds 200,000 particles in all. Past that it draws at a lower **Overall
+amount**, and reads **Preview at 40% amount** in its corner. The effect's own rows are not
+changed, and the Viewer and an export draw them all.
+
+The picked system's [particle wires](/panels/viewer/#particle-wires) are drawn over the
+preview with their handles, as in the Viewer. A handle sets the window's rows: `Ctrl+Z`
+steps back over a drag, a keyframed row takes a key at the frame shown, and a row with an
+expression or a wire does not move. The wires are hidden while the loop plays and while
+A/B shows both sides.
+
+While a value is dragged, a Simulated air at Medium, High or Very high is worked out one
+**Air detail** step lower, and one at Custom on a **Grid size** five eighths as large.
+
+## The life strip
+
+Under the preview, for the picked system:
+
+- **Size over life** and **Opacity over life** on one plot, with a button for each. It is
+  drawn and edited as a [curve](/panels/effect-controls/#parameter-rows) is.
+- **Birth colour**, **Second colour**, **Third colour** and **Death colour** as stops on one
+  ramp. A click on a stop opens the colour picker. Dragging one of the two middle stops
+  sets **Second colour at** or **Third colour at**. A colour the system's **Material** does
+  not read has no stop.
+
+## The tabs
+
+The rows are those of Effect controls, in six tabs. A row that is switched off is left
+out, as it is there.
+
+| Tab | Groups |
+| --- | --- |
+| **Emitter** | Overall, Follow and Mask path, Emitter, Timing, Emitter motion, Converge, Pattern, Circle and sphere, Shot, Arc, Layer emission, Seed. |
+| **Particle** | Particle, Grain, Burning, Splitting, Shed grains, Ribbons, Patchy fade, Particle shape, Flakes, Sprite, Rotation, Over life, Variation, Trails, Event, Second event. |
+| **Motion** | Motion, Wind, Turbulence, the three forces, Edges, Flock, Atmosphere, Floor, Layers to hit. |
+| **Look** | Colour mixing, Particle blend, Reflections, Floor glow, Lit particles, Colour and light, Heat, Twinkle, By speed, Composite on original, Compositing. |
+| **Camera** | Composition camera, Time and quality. |
+| **Lens** | Lens. |
+
+On a system that is not the first, a tab lists the system's own rows and then the rows
+every system shares, which are set on the first.
+
+Engine and Bake are not in the window.
+
+The tab that is open carries two marks:
+
+- The **lock** keeps the tab's rows as they are through Mutate and Randomise. A locked tab
+  shows a lock beside its name.
+- **Copy to**, with more than one system, lists the others. Picking one copies the tab's
+  own rows to it.
+
+## Mutate and Randomise
+
+Both change the picked system's rows on every tab that is not locked.
+
+- **Mutate** lays up to nine variants over the preview, each with two to four of the rows
+  that are switched on moved by a twentieth to a tenth of their range. A click on one takes
+  it, and `Escape` puts the grid away. A tile draws no later than one second after
+  **Start**, with 20,000 particles at most, and half a second or a second further on where
+  the system draws nothing yet.
+- **Randomise** sets each row anywhere in its range. A slider's range is its track's. The
+  Overall rows, **Birth rate**, **Life**, **Size**, **Brightness** and the rows that count
+  particles keep to a narrower one: a Life of 0.2 to 6 seconds, a Size of 0.5 to 30.
+
+Dropdowns, switches, layers, curves, and rows with keyframes or an expression are left
+alone. So are these:
+
+- The emitter's position and target, and the force, beam and air offsets.
+- The air's width, height and depth, **Grid size** and **Air step rate**.
+- **Start**, **Duration**, **Warm-up** and **Trigger**.
+- **Floor height**, the four Flock rows, **Max particles**, **Ribbon length**, **Repeat
+  splits**, **Turbulence layers** and **Grain weight**.
+- **Simulation speed**, **Keep blur length**, **Shutter phase**, **Step rate** and **World
+  scale**.
+- On a system that is not the first, the rows every system shares.
+
+A variant that would hold more particles than the system does now, and more than 60,000,
+is scaled back through **Birth rate**, **Overall amount** or **Shed grain rate**.
+
+Each variant is drawn as a tile first. One that draws almost nothing where the system draws
+particles, or turns mostly white, is replaced from another seed, up to four times, and then
+left out.
+
+## Comparing
+
+**A/B** keeps the rows as they stand as **A** and carries on in **B**. **A** and **B**
+switch between the two, and each keeps its own changes.
+
+While the loop is paused the preview shows both, A on the left and B on the right. Drag
+across the preview to move the line between them.
+
+Turning **A/B** off keeps the side that is showing. A change in the Systems list, and a
+preset applied to the whole effect, turn it off.
+
+## Related
+
+- [Design a particle system](/tutorials/particle-designer/)
+- [Particulate](/effects/generate/particulate/)
+- [Effect presets](/use/presets/)
+- [Effects & presets](/panels/effects-presets/)
+- [The Viewer](/panels/viewer/#particle-wires)

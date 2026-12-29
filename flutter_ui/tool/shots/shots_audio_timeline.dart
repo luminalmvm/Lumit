@@ -1,15 +1,5 @@
 // Manual screenshots, sweep: the Audio timeline panel on a staged comp.
 //
-// audio-timeline-workspace · audio-timeline · audio-timeline-twirl ·
-// audio-timeline-fade-menu · audio-timeline-fade-editor ·
-// audio-timeline-clip-open · audio-timeline-spectral · edit-sound-mix
-//
-// Staged rather than opened from a project: two music rows, one of them a
-// track of two overlapping clips with a fade at each end, and a video with
-// sound that stands greyed until its audio is detached. The fixtures are the
-// ones every other sweep uses (Music.wav under C:/tmp/lumit-shots) plus Talk.mp4,
-// a short test picture with a tone, made with ffmpeg beside them.
-//
 //   cargo build -p lumit_bridge
 //   cd flutter_ui
 //   $env:LUMIT_SHOTS=1
@@ -20,8 +10,9 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:lumit_flutter/main.dart';
-import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
+import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/cut_timeline_tracks.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -80,17 +71,18 @@ Future<void> main() async {
   );
   final music = project.importFootage(path: '$fixtures/Music.wav');
   final talk = project.importFootage(path: '$fixtures/Talk.mp4');
-  comp.addFootageLayer(footage: music, asSequence: false);
-  comp.addFootageLayer(footage: music, asSequence: false);
-  comp.addFootageLayer(footage: talk, asSequence: false);
+  comp.addFootageLayer(footage: music);
+  comp.addFootageLayer(footage: music);
+  comp.addFootageLayer(footage: talk);
   ui.setSelectedComp(comp);
   ui.model.refresh();
   await pause(3);
 
-  final layers = comp.getLayers();
+  final layers = comp.getLayers()
+      .where((layer) => layer.getKind() == BridgeLayerKind.audio)
+      .toList();
   say('${layers.length} layers');
   final track = layers.last;
-  track.convertToSequenced();
   var clips = track.getClips();
   final first = clips.single;
   final fps = ui.model.fps;
@@ -122,7 +114,7 @@ Future<void> main() async {
     fadeOut:
         const BridgeClipFade(seconds: 2.0, shape: BridgeClipFadeShape.slow()),
   );
-  final plain = layers[1];
+  final plain = layers[layers.length - 2];
   plain.setVolumeDb(value: const BridgeScalar.static_(-6));
   ui.setSelection([plain]);
   ui.model.refresh();
@@ -133,74 +125,58 @@ Future<void> main() async {
   await pause(4);
 
   await captureUi('audio-timeline-workspace.png');
-  await captureUi('audio-timeline.png', crop: panelCrop(AudioTimelinePanelFrb));
+  await captureUi('audio-timeline.png', crop: panelCrop(CutTimelinePanelFrb));
 
   final plainId = plain.internallayerId.toString();
-  await tapKey('atl-twirl-$plainId', settle: 1.5);
+  await tapKey('tl-twirl-$plainId', settle: 1.5);
   await captureUi('audio-timeline-twirl.png',
-      crop: panelCrop(AudioTimelinePanelFrb));
-  await tapKey('atl-twirl-$plainId', settle: 1);
+      crop: panelCrop(CutTimelinePanelFrb));
+  await tapKey('tl-twirl-$plainId', settle: 1);
 
   clips = track.getClips();
   final clipA = clips.first;
-  final boxA = boxOf('atl-clip-${clipA.id}');
-  if (boxA != null) {
-    await rightTapAt(Offset(boxA.left + 8, boxA.bottom - 6), settle: 1.5);
-    await captureUi('audio-timeline-fade-menu.png',
-        crop: panelCrop(AudioTimelinePanelFrb));
-    final custom = await tapKey('atl-fade-custom-${clipA.id}', settle: 2);
-    say('custom row $custom');
-    await captureUi('audio-timeline-fade-editor.png');
+  final trackId = track.internallayerId;
+  Rect clipBox(BridgeClip clip) {
+    final key = 'ctl-lane-$trackId';
+    final lane = boxOf(key)!;
+    final paint = elementByKey(key)!.widget as CustomPaint;
+    final painter = paint.painter! as CutTrackPainter;
+    final (x, width) = cutClipBox(painter.axis, clip.startFrame, clip.endFrame);
+    return Rect.fromLTWH(lane.left + x, lane.top + cutClipInset, width,
+        lane.height - cutClipInset * 2);
+  }
+
+  Future<void> captureFade(String name, Offset point) async {
+    await rightTapAt(point, settle: 1.5);
+    await captureUi('audio-timeline-$name-menu.png',
+        crop: panelCrop(CutTimelinePanelFrb));
+    await tapKey('ctl-fade-custom', settle: 2);
+    await captureUi('audio-timeline-$name-editor.png');
     closeLumitPopups();
     await pause(1);
   }
 
-  final boxB = boxOf('atl-clip-${clips.last.id}');
-  if (boxA != null && boxB != null) {
-    final x = (boxB.left + boxA.right) / 2;
-    await rightTapAt(Offset(x, boxA.bottom - 6), settle: 1.5);
-    await captureUi('audio-timeline-crossfade-menu.png',
-        crop: panelCrop(AudioTimelinePanelFrb));
-    final pair = await tapKey('atl-fade-custom-${clips.last.id}', settle: 2) ||
-        await tapKey('atl-fade-custom-${clipA.id}', settle: 2);
-    say('crossfade editor $pair');
-    await captureUi('audio-timeline-crossfade-editor.png');
-    closeLumitPopups();
-    await pause(1);
-  }
+  final a = clipBox(clipA);
+  final b = clipBox(clips.last);
+  await captureFade('fade', Offset(a.left + 8, a.bottom - 6));
+  await captureFade('crossfade', Offset((b.left + a.right) / 2, a.bottom - 6));
 
-  // An effect on the first clip, and its twirl dropped down. A picture
-  // effect stands in, as the menu's audio plugins are whatever the machine
-  // has installed; the rows under the clip look the same either way.
-  try {
-    track.addClipEffect(clip: clipA.id, name: 'blur');
-  } catch (e) {
-    say('clip effect: $e');
+  final sound = listEffects().where((effect) => effect.category == 'audio');
+  if (sound.isNotEmpty) {
+    track.addClipEffect(clip: clipA.id, name: sound.first.name);
+    ui.model.refresh();
+    await pause(2);
   }
-  ui.model.refresh();
-  await pause(2);
-  say('clip A effects: ${track.getClips().first.effects.length}');
-  say('twirl tapped: ${await tapKey('atl-clip-twirl-${clipA.id}', settle: 2)}');
+  await tapAt(cutClipChevron(clipBox(clipA))!.center, settle: 2);
   await captureUi('audio-timeline-clip-open.png',
-      crop: panelCrop(AudioTimelinePanelFrb));
+      crop: panelCrop(CutTimelinePanelFrb));
   await captureUi('audio-timeline-clip-open-workspace.png');
-  await tapKey('atl-clip-twirl-${clipA.id}', settle: 1);
+  await tapAt(cutClipChevron(clipBox(clipA))!.center, settle: 1);
 
-  final trackId = track.internallayerId.toString();
-  await tapKey('atl-lane-mode-$trackId', settle: 6);
+  await rightTapKey('ctl-name-$trackId');
+  await tapKey('ctl-head-spectrogram', settle: 6);
   await captureUi('audio-timeline-spectral.png',
-      crop: panelCrop(AudioTimelinePanelFrb));
-  await tapKey('atl-lane-mode-$trackId', settle: 2);
-
-  ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
-  await pause(5);
-  await captureUi('edit-sound-mix.png', crop: panelCrop(TimelinePanelFrb));
-  await captureUi('edit-sound-mix-workspace.png');
-  say('mix menu ${await rightTapKey('tl-sound-mix-row', settle: 1.5)}');
-  // Whole window: the row is at the foot, so the menu drops past the panel.
-  await captureUi('edit-sound-mix-menu.png');
-  closeLumitPopups();
-  await pause(1);
+      crop: panelCrop(CutTimelinePanelFrb));
 
   say('done');
   exit(0);

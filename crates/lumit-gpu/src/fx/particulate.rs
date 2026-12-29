@@ -1,12 +1,9 @@
 //! Particulate's GPU passes (docs/08 §3.86; docs/impl/particulate.md §5–§7):
 //! evaluate, compact, draw.
 //!
-//! **In plain terms.** The kernel next door works out where every particle is
-//! and packs the live ones together; this file is the host half — it makes the
-//! buffers, hands the numbers over, and runs the four passes in order. Nothing
-//! here does arithmetic on a parameter: every value arrives already reduced by
-//! `lumit_core::fx::effects::particulate`'s own `packed`, so the CPU reference
-//! and this path multiply by numbers that came from one expression.
+//! Nothing here does arithmetic on a parameter: every value arrives already
+//! reduced by `lumit_core::fx::effects::particulate`'s own `packed`, so the CPU
+//! reference and this path multiply by numbers that came from one expression.
 //!
 //! **Why it is four passes and not one.** A particle system's output is
 //! *variable length* — how many are alive is not known until they have all been
@@ -16,6 +13,7 @@
 //! artefact and two renders of one frame able to disagree. So: count, scan,
 //! place. Deterministic by construction (particulate.md §5).
 
+pub(super) mod pipelines;
 use crate::GpuContext;
 
 use super::particulate_params::ParticulateParams;
@@ -34,24 +32,14 @@ const MAX_WORKGROUPS_PER_DIM: u32 = 65_535;
 
 /// The most births one frame's window may record before the oldest are let go.
 ///
-/// The candidate set is Emit rate times the longest life, and both of those are
-/// open-ended controls — a rate of a million and a life of an hour is a typeable
-/// document, and a buffer sized off it is an allocation with no ceiling
-/// (14-ENGINEERING-RULES §6). Dropping candidates *older* than this changes
-/// nothing the cap rule would not already have dropped: what survives an
-/// overload is the newest `cap`, and there are four times that many newer
-/// candidates still in play.
+/// Dropping candidates *older* than this changes nothing the cap rule would not
+/// already have dropped: what survives an overload is the newest `cap`, and there
+/// are four times that many newer candidates still in play.
 ///
-/// **Why it is this number and not a round one.** It was 8 000 000, chosen as a
-/// memory budget alone — thirty-two megabytes of flags. Memory was never the
-/// binding constraint: [`ParticulatePass::evaluate`] dispatches one workgroup
-/// per 64 candidates, so 8 000 000 candidates asks for 125 000 workgroups
-/// against a limit of 65 535, and the device rejects the dispatch. What the
-/// user saw was the whole frame break — the failed compute pass invalidates the
-/// encoder, so the draw that follows it cannot begin either, and every later
-/// frame at that rate does it again. Typing a big Emit rate is enough to reach
-/// it (the row's slider stops at 1 000 but its hard maximum is open), which is
-/// exactly how it was reached.
+/// **Why it is this number and not a round one.** [`ParticulatePass::evaluate`]
+/// dispatches one workgroup per 64 candidates, and past the limit the device
+/// rejects the dispatch: the failed compute pass invalidates the encoder, so the
+/// draw that follows it cannot begin either.
 ///
 /// So the ceiling is the *dispatch* limit, and the memory budget follows from
 /// it rather than the other way round: 65 535 × 64 candidates is 4 194 240, or
@@ -230,22 +218,13 @@ pub(super) const SCAN_BLOCK: u32 = 256;
 pub(super) const STREAM_WORDS: u64 = 19;
 
 impl FxEngine {
-    /// Draw one Particulate over a working texture, returning a new texture of
-    /// the same size (docs/08 §3.86).
-    ///
-    /// `sprite` is the Sprite layer's rendered picture, `None` in every
-    /// other mode **and** when the row is unset — in which case `op.mode` is
-    /// already Disc, because a render mode must always draw something.
-    ///
-    /// The picture is copied first and the particles drawn over it, so this is
-    /// an ordinary "picture in, picture out" pass with an instanced draw in the
-    /// middle rather than a compositor of its own.
     /// A clear picture of `w` by `h`: what a Particulate with Composite on
     /// original off draws over in place of its layer's picture. Cleared
     /// explicitly, as a pooled working texture holds whatever it last held.
     pub fn particulate_clear(&self, ctx: &GpuContext, w: u32, h: u32) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-particulate-clear");
+        let out = super::overwrite_texture(ctx, w, h, "fx-particulate-clear");
         let view = out.create_view(&Default::default());
+
         let mut enc = ctx.encoder("fx-particulate-clear");
         drop(draw_pass(
             &mut enc,
@@ -256,6 +235,9 @@ impl FxEngine {
         out
     }
 
+    /// `sprite` is the Sprite layer's rendered picture, `None` in every
+    /// other mode **and** when the row is unset — in which case `op.mode` is
+    /// already Disc, because a render mode must always draw something.
     pub fn particulate(
         &self,
         ctx: &GpuContext,
@@ -270,6 +252,7 @@ impl FxEngine {
             // The input, unchanged, is what a frame with no live particle looks
             // like — so the copy happens first and every early return below is
             // the effect's honest passthrough.
+            ctx.fills(&out, w, h, &[src]);
             let mut enc = ctx.encoder("fx-particulate-copy");
             enc.copy_texture_to_texture(
                 src.as_image_copy(),
@@ -294,7 +277,7 @@ impl FxEngine {
         // cancel lands on the frame this pass belongs to.
         if op.blend == 0 {
             let mut rp = draw_pass(&mut enc, &view, wgpu::LoadOp::Load);
-            rp.set_pipeline(&self.particulate_draw);
+            rp.set_pipeline(&self.particulate.draw);
             rp.set_bind_group(0, &pass.empty, &[]);
             rp.set_bind_group(1, &pass.draw_bind, &[]);
             rp.draw_indirect(&pass.args, 0);
@@ -304,10 +287,10 @@ impl FxEngine {
         }
         // Any other mode: the particles meet each other on a clear layer of
         // their own, which then goes over the picture as one.
-        let blend = &self.particulate_blend;
+        let blend = &self.particulate.blend;
         let add = op.blend == BLEND_ADD;
         let layer = if add {
-            let layer = work_texture(ctx, w, h, "fx-particulate-layer");
+            let layer = super::overwrite_texture(ctx, w, h, "fx-particulate-layer");
             let layer_view = layer.create_view(&Default::default());
             let mut rp = draw_pass(
                 &mut enc,
@@ -375,7 +358,7 @@ impl FxEngine {
         cap: u32,
         base: Option<&wgpu::Texture>,
     ) -> wgpu::Texture {
-        let blend = &self.particulate_blend;
+        let blend = &self.particulate.blend;
         let tiles = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("fx-particulate-tiles"),
             size: wgpu::Extent3d {
@@ -653,7 +636,7 @@ impl FxEngine {
         });
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-bind"),
-            layout: &self.particulate_layout,
+            layout: &self.particulate.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -697,7 +680,7 @@ impl FxEngine {
         });
         let draw_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-draw-bind"),
-            layout: &self.particulate_draw_layout,
+            layout: &self.particulate.draw_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -723,7 +706,7 @@ impl FxEngine {
         });
         let empty = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-empty"),
-            layout: &self.particulate_empty_layout,
+            layout: &self.particulate.empty_layout,
             entries: &[],
         });
         Some(ParticulatePass {
@@ -769,435 +752,13 @@ impl ParticulatePass {
             fx.sim_out_pass(&mut cp, &self.empty, out, self.cap);
             return;
         }
-        cp.set_pipeline(&fx.particulate_alive);
+        cp.set_pipeline(&fx.particulate.alive);
         cp.dispatch_workgroups(self.candidates.div_ceil(EVAL_WORKGROUP), 1, 1);
-        cp.set_pipeline(&fx.particulate_scan);
+        cp.set_pipeline(&fx.particulate.scan);
         cp.dispatch_workgroups(self.blocks, 1, 1);
-        cp.set_pipeline(&fx.particulate_blocks);
+        cp.set_pipeline(&fx.particulate.blocks);
         cp.dispatch_workgroups(1, 1, 1);
-        cp.set_pipeline(&fx.particulate_scatter);
+        cp.set_pipeline(&fx.particulate.scatter);
         cp.dispatch_workgroups(self.candidates.div_ceil(EVAL_WORKGROUP), 1, 1);
-    }
-}
-
-pub(super) struct ParticulatePipelines {
-    pub layout: wgpu::BindGroupLayout,
-    pub draw_layout: wgpu::BindGroupLayout,
-    pub empty_layout: wgpu::BindGroupLayout,
-    pub alive: wgpu::ComputePipeline,
-    pub scan: wgpu::ComputePipeline,
-    pub blocks: wgpu::ComputePipeline,
-    pub scatter: wgpu::ComputePipeline,
-    pub draw: wgpu::RenderPipeline,
-    pub blend: ParticulateBlendPipelines,
-}
-
-impl ParticulatePipelines {
-    pub(super) fn new(ctx: &GpuContext, module: &wgpu::ShaderModule) -> Self {
-        let storage = |binding: u32, read_only: bool| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only },
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fx-particulate-layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    storage(1, true),
-                    storage(2, true),
-                    storage(3, true),
-                    storage(4, false),
-                    storage(5, false),
-                    storage(6, false),
-                    storage(7, false),
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 8,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                ],
-            });
-        // The draw's own group. The stream is bound **read-only** here: a
-        // vertex stage may not write, and it has nothing to write anyway.
-        let draw_layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fx-particulate-draw-layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT
-                            .union(wgpu::ShaderStages::COMPUTE),
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::VERTEX.union(wgpu::ShaderStages::COMPUTE),
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Storage { read_only: true },
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT.union(wgpu::ShaderStages::COMPUTE),
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    // The picture the points were thrown at, read in the
-                    // **vertex** stage by Scatter's rejection. Every
-                    // other caller binds its own input here and never looks.
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 3,
-                        visibility: wgpu::ShaderStages::VERTEX,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                ],
-            });
-        // The draw's bindings live at `@group(1)` because the compute half
-        // already owns `@group(0)` in the same module, and one module is what
-        // keeps the kernel and its twin in one file.
-        let empty_layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fx-particulate-empty-layout"),
-                entries: &[],
-            });
-        let compute_pl = ctx
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-particulate-pl"),
-                bind_group_layouts: &[&layout],
-                push_constant_ranges: &[],
-            });
-        let draw_pl = ctx
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-particulate-draw-pl"),
-                bind_group_layouts: &[&empty_layout, &draw_layout],
-                push_constant_ranges: &[],
-            });
-        // Started here and collected below, so the four compile beside the
-        // draw pipeline and not one after another.
-        let compute = |entry: &'static str, label: &'static str| {
-            let (device, layout, module) = (ctx.device.clone(), compute_pl.clone(), module.clone());
-            crate::compiling::Compiling::start(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&layout),
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    cache: None,
-                })
-            })
-        };
-        let alive = compute("pt_alive", "fx-particulate-alive");
-        let scan = compute("pt_scan", "fx-particulate-scan");
-        let blocks = compute("pt_blocks", "fx-particulate-blocks");
-        let scatter = compute("pt_scatter", "fx-particulate-scatter");
-        let draw = ctx
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("fx-particulate-draw"),
-                layout: Some(&draw_pl),
-                vertex: wgpu::VertexState {
-                    module,
-                    entry_point: Some("pt_vs"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module,
-                    entry_point: Some("pt_fs"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: ctx.working(),
-                        // Premultiplied `over`, the same blend the compositor's
-                        // Normal uses: the particle's own colour, and what was
-                        // there kept by however much it did not cover.
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                // **Never multisampled.** An fp16 blend into a multisample
-                // target is where the physical flare's nondeterminism came
-                // from, and a particle field is that same shape at scale.
-                multisample: wgpu::MultisampleState::default(),
-                multiview: None,
-                cache: None,
-            });
-        let blend = ParticulateBlendPipelines::new(ctx, module, &empty_layout, &draw_layout);
-        Self {
-            layout,
-            draw_layout,
-            empty_layout,
-            alive: alive.wait(),
-            scan: scan.wait(),
-            blocks: blocks.wait(),
-            scatter: scatter.wait(),
-            draw,
-            blend,
-        }
-    }
-}
-
-pub(super) struct ParticulateBlendPipelines {
-    pub tiles_layout: wgpu::BindGroupLayout,
-    pub finish_layout: wgpu::BindGroupLayout,
-    pub draw_add: wgpu::RenderPipeline,
-    pub tiles: TilePipelines,
-    pub finish: wgpu::RenderPipeline,
-}
-
-pub(super) struct TilePipelines {
-    pub prep: wgpu::ComputePipeline,
-    pub scan_block: wgpu::ComputePipeline,
-    pub scan_sums: wgpu::ComputePipeline,
-    pub scan_add: wgpu::ComputePipeline,
-    pub emit: wgpu::ComputePipeline,
-    pub hist_lo: wgpu::ComputePipeline,
-    pub hist_hi: wgpu::ComputePipeline,
-    pub place_lo: wgpu::ComputePipeline,
-    pub place_hi: wgpu::ComputePipeline,
-    pub ranges_clear: wgpu::ComputePipeline,
-    pub ranges: wgpu::ComputePipeline,
-    pub tile: wgpu::ComputePipeline,
-}
-
-impl ParticulateBlendPipelines {
-    fn new(
-        ctx: &GpuContext,
-        module: &wgpu::ShaderModule,
-        empty_layout: &wgpu::BindGroupLayout,
-        draw_layout: &wgpu::BindGroupLayout,
-    ) -> Self {
-        let buffer = |binding: u32, read_only: bool| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only },
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let tiles_layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fx-particulate-tiles-layout"),
-                entries: &[
-                    buffer(0, true),
-                    buffer(1, false),
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::StorageTexture {
-                            access: wgpu::StorageTextureAccess::WriteOnly,
-                            format: wgpu::TextureFormat::Rgba16Float,
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                        },
-                        count: None,
-                    },
-                    buffer(3, false),
-                    buffer(4, false),
-                    buffer(5, false),
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 7,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                ],
-            });
-        let finish_layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fx-particulate-finish-layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 6,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                }],
-            });
-        let tiles_pl = ctx
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-particulate-tiles-pl"),
-                bind_group_layouts: &[empty_layout, draw_layout, &tiles_layout],
-                push_constant_ranges: &[],
-            });
-        let compute = |entry: &'static str| {
-            let (device, layout, module) = (ctx.device.clone(), tiles_pl.clone(), module.clone());
-            crate::compiling::Compiling::start(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(entry),
-                    layout: Some(&layout),
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    cache: None,
-                })
-            })
-        };
-        let started = [
-            "pt_prep",
-            "pt_scan_block",
-            "pt_scan_sums",
-            "pt_scan_add",
-            "pt_emit",
-            "pt_hist_lo",
-            "pt_hist_hi",
-            "pt_place_lo",
-            "pt_place_hi",
-            "pt_ranges_clear",
-            "pt_ranges",
-            "pt_tile",
-        ]
-        .map(compute);
-        let render = |label: &'static str,
-                      layout: &wgpu::PipelineLayout,
-                      vs: &'static str,
-                      fs: &'static str,
-                      blend: wgpu::BlendState| {
-            ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(layout),
-                    vertex: wgpu::VertexState {
-                        module,
-                        entry_point: Some(vs),
-                        buffers: &[],
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module,
-                        entry_point: Some(fs),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: ctx.working(),
-                            blend: Some(blend),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    // Never multisampled, for the draw's own reason.
-                    multisample: wgpu::MultisampleState::default(),
-                    multiview: None,
-                    cache: None,
-                })
-        };
-        let draw_pl = ctx
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-particulate-add-pl"),
-                bind_group_layouts: &[empty_layout, draw_layout],
-                push_constant_ranges: &[],
-            });
-        // Add: the colours sum, and the coverage is the union, as the W3C
-        // formula gives for it, so no particle reads what is already there.
-        let draw_add = render(
-            "fx-particulate-add",
-            &draw_pl,
-            "pt_vs",
-            "pt_fs",
-            wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::One,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::One,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                    operation: wgpu::BlendOperation::Add,
-                },
-            },
-        );
-        let finish_pl = ctx
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-particulate-finish-pl"),
-                bind_group_layouts: &[empty_layout, empty_layout, &finish_layout],
-                push_constant_ranges: &[],
-            });
-        let finish = render(
-            "fx-particulate-finish",
-            &finish_pl,
-            "pt_full_vs",
-            "pt_finish",
-            wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
-        );
-        let [prep, scan_block, scan_sums, scan_add, emit, hist_lo, hist_hi, place_lo, place_hi, ranges_clear, ranges, tile] =
-            started.map(|c| c.wait());
-        Self {
-            tiles_layout,
-            finish_layout,
-            draw_add,
-            tiles: TilePipelines {
-                prep,
-                scan_block,
-                scan_sums,
-                scan_add,
-                emit,
-                hist_lo,
-                hist_hi,
-                place_lo,
-                place_hi,
-                ranges_clear,
-                ranges,
-                tile,
-            },
-            finish,
-        }
     }
 }

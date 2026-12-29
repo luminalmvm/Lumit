@@ -1,9 +1,8 @@
 //! Gradients on a shape's outline: what the file keeps, and the painter that
 //! colours an outline by a ramp.
 //!
-//! An outline is marked by the same brush runs a flat one is, in white, and
-//! the ramp colours what they marked. So a gradient outline keeps its width,
-//! taper, dashes and round ends, and only its colour changes.
+//! A gradient outline is drawn as a flat one is, so it keeps its width,
+//! taper, dashes and ends, and only its colour changes.
 //!
 //! **Along the line** is the one reading only an outline has: each line runs
 //! from the start colour where it begins to the end colour where it ends. A
@@ -14,11 +13,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::geometry::dist;
-use super::raster::Ramp;
 use super::GradientStop;
 use crate::anim::Property;
-use crate::paint::PaintStroke;
-use crate::pixels::over;
 
 /// The ramp runs across the art, projected onto the line between its points.
 pub const LINEAR: u32 = 1;
@@ -86,6 +82,20 @@ pub struct StrokeGradient {
         skip_serializing_if = "crate::paint::is_static_full"
     )]
     pub end_opacity: Property,
+    #[serde(
+        default = "Property::zero",
+        with = "crate::mask::still_or_keyed",
+        skip_serializing_if = "crate::paint::is_static_zero"
+    )]
+    pub start_position: Property,
+    #[serde(
+        default = "crate::paint::full",
+        with = "crate::mask::still_or_keyed",
+        skip_serializing_if = "crate::paint::is_static_full"
+    )]
+    pub end_position: Property,
+    #[serde(default = "middles", skip_serializing_if = "are_middles")]
+    pub midpoints: [f64; 2],
     /// A radial ramp's highlight, as the fill's: per cent of the radius off
     /// the start point, and the angle from the line to the end point.
     #[serde(
@@ -105,54 +115,98 @@ pub struct StrokeGradient {
     pub stops: Vec<GradientStop>,
     #[serde(default = "super::rgb", skip_serializing_if = "super::is_rgb")]
     pub mixing: u32,
-    /// Unknown fields from newer Lumit versions, preserved on load and save.
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Lay a gradient outline into `rgba`, a `size` raster whose extent is
-/// `natural` in layer pixels. `brushes` are the outline's runs in white;
-/// `lines` are its lines before the dashes cut them, which along the line
-/// is measured on. `scale` is the raster's pixels per layer pixel in x and
-/// y, and how far from its line the outline reaches, in raster pixels.
-pub(super) fn paint_ramped(
-    rgba: &mut [u8],
-    (w, h): (u32, u32),
-    natural: (f64, f64),
-    brushes: &[PaintStroke],
-    ramp: &Ramp,
-    lines: &[Vec<(f64, f64)>],
-    (sx, sy, reach): (f64, f64, f64),
-) {
-    if rgba.len() != (w as usize) * (h as usize) * 4 {
-        return;
+#[must_use]
+pub fn middle() -> f64 {
+    50.0
+}
+
+#[must_use]
+pub fn middles() -> [f64; 2] {
+    [middle(); 2]
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+pub(crate) fn is_middle(at: &f64) -> bool {
+    *at == middle()
+}
+
+pub(crate) fn are_middles(at: &[f64; 2]) -> bool {
+    *at == middles()
+}
+
+#[must_use]
+pub fn held_middle(at: f64) -> f64 {
+    if at.is_finite() {
+        at.clamp(0.0, 100.0)
+    } else {
+        middle()
     }
-    let mut marked = vec![0u8; rgba.len()];
-    crate::paint::apply_strokes(&mut marked, w, h, natural.0, natural.1, brushes, 0.0);
-    let field = ramp
-        .along()
-        .then(|| Field::measure(lines, (w, h), (sx, sy), reach + 1.5));
-    let w = w as usize;
-    for (i, (px, m)) in rgba
-        .chunks_exact_mut(4)
-        .zip(marked.chunks_exact(4))
-        .enumerate()
-    {
-        if m[3] == 0 {
-            continue;
-        }
-        let (x, y) = (i % w, i / w);
-        let (colour, alpha) = match &field {
-            Some(field) => ramp.at_place(field.place(x, y)),
-            None => ramp.at(x as f64 + 0.5, y as f64 + 0.5),
-        };
-        over(px, colour, f32::from(m[3]) / 255.0 * alpha);
+}
+
+#[must_use]
+pub fn toward(u: f64, mid: f64) -> f64 {
+    if mid == 0.5 || u <= 0.0 || u >= 1.0 {
+        u
+    } else if mid <= 0.0 {
+        1.0
+    } else if mid >= 1.0 {
+        0.0
+    } else {
+        u / (((1.0 - mid).recip() - 2.0) * (1.0 - u) + 1.0)
     }
+}
+
+#[must_use]
+pub fn pieces(mid: f64) -> Vec<(f64, f64)> {
+    const STEPS: u32 = 8;
+    if mid == 0.5 {
+        return Vec::new();
+    }
+    if mid <= 0.0 {
+        return vec![(0.0, 1.0)];
+    }
+    if mid >= 1.0 {
+        return vec![(1.0, 0.0)];
+    }
+    let mut at: Vec<f64> = (1..STEPS)
+        .map(|k| f64::from(k) / f64::from(STEPS))
+        .flat_map(|k| [k, toward(k, 1.0 - mid)])
+        .collect();
+    at.sort_by(f64::total_cmp);
+    at.into_iter().map(|u| (u, toward(u, mid))).collect()
+}
+
+pub fn laid<C: Clone>(
+    [start, end]: [(f64, C); 2],
+    mut between: Vec<(f64, C)>,
+    edges: bool,
+) -> Vec<(f64, C)> {
+    let held = |(at, colour): (f64, C), rest: f64| {
+        let at = if at.is_finite() { at } else { rest };
+        (at.clamp(0.0, 1.0), colour)
+    };
+    let mut points = Vec::with_capacity(between.len() + 4);
+    between.sort_by(|a, b| a.0.total_cmp(&b.0));
+    points.push(held(start, 0.0));
+    points.extend(between.into_iter().map(|stop| held(stop, 0.0)));
+    points.push(held(end, 1.0));
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((_, first)) = points.first().filter(|p| edges || p.0 > 0.0).cloned() {
+        points.insert(0, (0.0, first));
+    }
+    if let Some((_, last)) = points.last().filter(|p| edges || p.0 < 1.0).cloned() {
+        points.push((1.0, last));
+    }
+    points
 }
 
 /// How far along its line each pixel near an outline is, 0..1, over the box
 /// the lines and their reach cover.
-struct Field {
+pub(super) struct Field {
     x0: usize,
     y0: usize,
     w: usize,
@@ -164,7 +218,7 @@ struct Field {
 impl Field {
     /// Walk every line, each piece of it visiting the pixels within `reach`
     /// of it and leaving its place wherever it is the nearest yet.
-    fn measure(
+    pub(super) fn measure(
         lines: &[Vec<(f64, f64)>],
         (w, h): (u32, u32),
         (sx, sy): (f64, f64),
@@ -254,7 +308,7 @@ impl Field {
 
     /// The place of the pixel at `(x, y)` in the raster: 0 where no line
     /// came near it.
-    fn place(&self, x: usize, y: usize) -> f64 {
+    pub(super) fn place(&self, x: usize, y: usize) -> f64 {
         let (Some(x), Some(y)) = (x.checked_sub(self.x0), y.checked_sub(self.y0)) else {
             return 0.0;
         };
@@ -271,6 +325,37 @@ impl Field {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use serde_json::json;
+
+    #[test]
+    fn stops_past_an_edge_keep_the_order_of_their_places() {
+        let order = |edges| {
+            let stops = vec![(1.8, 'r'), (0.4, 'm'), (1.2, 'b')];
+            let laid = super::laid([(0.0, 'a'), (1.0, 'z')], stops, edges);
+            laid.into_iter().map(|(_, c)| c).collect::<String>()
+        };
+        assert_eq!(order(false), "ambrz");
+        assert_eq!(order(true), "aambrzz");
+    }
+
+    #[test]
+    fn a_midpoint_is_where_two_colours_mix_evenly() {
+        use super::{pieces, toward};
+        assert_eq!(toward(0.3, 0.5), 0.3);
+        assert!((toward(0.2, 0.2) - 0.5).abs() < 1e-12);
+        assert_eq!([toward(0.99, 1.0), toward(1.0, 1.0)], [0.0, 1.0]);
+        assert_eq!([toward(0.0, 0.0), toward(0.01, 0.0)], [0.0, 1.0]);
+        for mid in [0.02, 0.2, 0.7, 0.97] {
+            assert!((toward(0.7, 1.0 - mid) + toward(0.3, mid) - 1.0).abs() < 1e-12);
+            let mut at = vec![(0.0, 0.0)];
+            at.extend(pieces(mid));
+            at.push((1.0, 1.0));
+            for pair in at.windows(2) {
+                let ((a, from), (b, to)) = (pair[0], pair[1]);
+                let half = toward((a + b) / 2.0, mid);
+                assert!(((from + to) / 2.0 - half).abs() < 0.03, "{mid} {a}");
+            }
+        }
+    }
 
     /// Along the line runs from the stroke colour where the line starts to
     /// the end colour where it ends, and a trim measures the part showing.

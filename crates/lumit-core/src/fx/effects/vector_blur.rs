@@ -173,7 +173,6 @@ impl VectorBlur {
             softness: self.map_softness.max(0.0),
             edge: self.edge.min(2),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
-            taps: cpu::vector_blur_taps(length, follow),
         }
     }
 }

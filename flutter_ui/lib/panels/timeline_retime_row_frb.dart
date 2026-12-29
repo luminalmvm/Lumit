@@ -1,17 +1,20 @@
+import 'animation_lanes.dart';
 
+import '../state/preview_throttle.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../state/comp_time.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
+import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/time_readout.dart';
+import 'clip_curve_clock.dart' show CurvePlacement;
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
 import 'keyframe_controls_frb.dart';
@@ -31,6 +34,7 @@ class RetimeRow extends StatefulWidget {
   final CompositionReference comp;
   final LayerReference layer;
   final BridgeScalar scalar;
+  final CurvePlacement? placement;
   final ValueColumn valueColumn;
   final int playheadFrame;
   final ValueChanged<int> onSeek;
@@ -38,10 +42,11 @@ class RetimeRow extends StatefulWidget {
 
   final VoidCallback? onLabelTap;
 
-  const RetimeRow({super.key, 
+  const RetimeRow({super.key,
     required this.comp,
     required this.layer,
     required this.scalar,
+    this.placement,
     required this.valueColumn,
     required this.playheadFrame,
     required this.onSeek,
@@ -61,26 +66,17 @@ class _RetimeRowState extends State<RetimeRow> {
   /// carries it to both — the one edit where watching it move is the point.
   double? _staged;
 
-  /// The footage's own rate, probed once when the row mounts. Null until the
-  /// probe answers, or when the source is not footage (or carries no video
-  /// stream) — the comp rate stands in then, so the clock is always usable.
-  (int, int)? _sourceFps;
+  final PreviewThrottle _preview = PreviewThrottle();
 
   @override
-  void initState() {
-    super.initState();
-    _probeSourceFps();
+  void dispose() {
+    _preview.cancel();
+    super.dispose();
   }
 
-  Future<void> _probeSourceFps() async {
-    final item = widget.layer.getSourceItem();
-    if (item is! ItemReference_Footage) return;
-    final info = await item.field0.mediaInfo();
-    if (!mounted || info == null || info.fpsNum <= 0 || info.fpsDen <= 0) {
-      return;
-    }
-    setState(() => _sourceFps = (info.fpsNum, info.fpsDen));
-  }
+  void _write(BridgeScalar value) =>
+      writeRetimeCurve(widget.layer, widget.scalar.replaceBase(value), placement: widget.placement,
+          writeClips: Provider.of<LumitUiState>(context, listen: false).writeClipCurves);
 
   /// A drag starting on a frame with **no key plants one** holding the value
   /// already showing: nothing moves, and the preview then *replaces* a real
@@ -93,9 +89,7 @@ class _RetimeRowState extends State<RetimeRow> {
       return false;
     }
     final held = sampledScalar(scalar, timeOfFrame(widget.comp, frame));
-    widget.layer.setRetimeProperty(
-      value: scalarWithValueAt(scalar, held, widget.comp, frame),
-    );
+    _write(scalarWithValueAt(scalar, held, widget.comp, frame));
     widget.onChanged();
     return true;
   }
@@ -107,11 +101,15 @@ class _RetimeRowState extends State<RetimeRow> {
     final written = scalarWithValueAt(scalar, value, widget.comp, frame);
     rowValueDrag.value = RowValueDrag(
       layer: widget.layer.internallayerId.toString(),
+      clip: widget.placement?.clip.id.toString(),
       retime: true,
       frame: frame,
       value: value,
       keys: written is BridgeScalar_Keyframed ? written.field0 : null,
     );
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    _preview.request(() => previewRetimeCurve(widget.comp, widget.layer, widget.scalar.replaceBase(written),
+        placement: widget.placement, frame: ui.playheadFrame.value, scale: ui.viewerScale));
   }
 
   void _stage(BridgeScalar scalar, num value, int frame) =>
@@ -123,14 +121,16 @@ class _RetimeRowState extends State<RetimeRow> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final scalar = widget.scalar;
+    final scalar = widget.scalar.baseCurve;
     final animated = scalar is BridgeScalar_Keyframed;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final playhead = ui.playheadFrame;
     final seconds = ui.workspace.interface.retimeInSeconds;
     // The clock face counts *source* frames, so it runs at the footage's own
     // rate — 600 fps footage counts to :599 whatever the comp's rate says.
-    final (fpsNum, fpsDen) = _sourceFps ?? ui.model.fpsExact;
+    final source = widget.placement?.clip.source ??
+        ui.model.byId(widget.layer.internallayerId)?.cutInfo?.clips.firstOrNull?.source;
+    final (fpsNum, fpsDen) = ui.model.media.rate(source) ?? ui.model.fpsExact;
 
     return ValueListenableBuilder<int>(
       valueListenable: playhead,
@@ -163,13 +163,17 @@ class _RetimeRowState extends State<RetimeRow> {
               layer: widget.layer,
               decimals: 3,
               onCommit: (next) {
-                widget.layer.setRetimeProperty(value: next);
+                _write(next);
                 widget.onChanged();
               },
             );
           },
           onWrite: (next) {
-            widget.layer.setRetimeProperty(value: next.single);
+            if (widget.placement case final p? when next.single is BridgeScalar_Static) {
+              resetClips(context, [(layer: widget.layer, clip: p.clip)]);
+            } else {
+              _write(next.single);
+            }
             widget.onChanged();
           },
         );
@@ -185,8 +189,7 @@ class _RetimeRowState extends State<RetimeRow> {
                   onTap: widget.onLabelTap,
                   child: Row(
                     children: [
-                      Flexible(
-                        child: Text(t.propertyCase(l10n.retime),
+                      propertyLabel(t, null, Text(t.propertyCase(l10n.retime),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: t.body.copyWith(
@@ -195,13 +198,7 @@ class _RetimeRowState extends State<RetimeRow> {
                       ),
                       if (_speedAt(frame) case final speed?) ...[
                         const SizedBox(width: 8),
-                        Text(
-                          '${speedText(speed, fine: false)}'
-                          '${l10n.unitSymbolPercent}',
-                          key: const ValueKey('tl-retime-speed'),
-                          style: t.mono.copyWith(
-                              fontSize: wellTextSize, color: t.textMuted),
-                        ),
+                        _speed(t, ui, speed, frame),
                       ],
                     ],
                   ),
@@ -212,12 +209,13 @@ class _RetimeRowState extends State<RetimeRow> {
             SizedBox(
               width: widget.valueColumn.width,
               child: seconds
-                  ? (animated
+                  ? ValueCell(child: animated
                       ? KeyedValueField(
                           fieldKey: const ValueKey('tl-retime-seconds'),
                           onLive: (v) => _live(scalar, v, frame),
                           onStage: (v) => _stage(scalar, v, frame),
                           onStart: () => _plant(scalar, frame),
+                          onEnd: _dropDrag,
                           value: value,
                           // The same open range a transform axis gets: a
                           // source time before zero or past the end simply
@@ -243,7 +241,7 @@ class _RetimeRowState extends State<RetimeRow> {
                               _live(scalar, v.toDouble(), frame),
                           onChangeEnd: (v) => _commitAt(scalar, v, frame),
                           onStage: (v) => _stage(scalar, v, frame),
-                          onDragCancel: () => setState(() => _staged = null),
+                          onDragCancel: _dropDrag,
                         ))
                   // The clock face: which moment of the source is showing,
                   // written the way every other time in the editor is written.
@@ -276,32 +274,78 @@ class _RetimeRowState extends State<RetimeRow> {
                           scalar, _secondsOfFrame(f, fpsNum, fpsDen), frame),
                       onCommit: (f) => _commitAt(
                           scalar, _secondsOfFrame(f, fpsNum, fpsDen), frame),
-                      onDragCancel: () => setState(() => _staged = null),
+                      onDragCancel: _dropDrag,
                     ),
             ),
             SizedBox(width: widget.valueColumn.rightInset),
           ],
         );
         return ParamRowMenu(
-          menu: scalarRowMenu(context, keys,
-              host: (context, at, rows) => showRetimeMenuFor(
-                  context, widget.layer, at,
-                  more: rows)),
+          menu: scalarRowMenu(context, keys, host: (context, at, rows) {
+            if (widget.placement case final placement?) {
+              showClipRetimeMenu(context, ui,
+                  [(layer: widget.layer, clip: placement.clip)], at, more: rows);
+            } else {
+              showRetimeMenuFor(context, widget.layer, at, more: rows);
+            }
+          }),
           child: row,
         );
       },
     );
   }
 
-  /// The map's speed at comp frame [frame], in per cent, or null where it is
-  /// playing at 100% or isn't keyed.
+  Widget _speed(LumitTheme t, LumitUiState ui, double speed, int frame) {
+    String words(num v) =>
+        '${speedText(v.toDouble(), fine: false)}${l10n.unitSymbolPercent}';
+    final write = _speedWriter(ui, frame);
+    if (write == null) {
+      return Text(words(speed),
+          key: const ValueKey('tl-retime-speed'),
+          style: t.mono.copyWith(fontSize: wellTextSize, color: t.textMuted));
+    }
+    return DragValueField(
+      key: const ValueKey('tl-retime-speed'),
+      value: speed,
+      min: -10000,
+      max: 10000,
+      decimals: 2,
+      suffix: l10n.unitSymbolPercent,
+      reading: words,
+      bare: true,
+      stageLive: false,
+      onChanged: write,
+    );
+  }
+
+  ValueChanged<num>? _speedWriter(LumitUiState ui, int frame) {
+    if (widget.scalar is! BridgeScalar_Keyframed) return null;
+    if (widget.placement?.clip case final clip?) {
+      final item = (layer: widget.layer, clip: clip);
+      return frameUnder(ui, item, frame) == null
+          ? null
+          : (v) => setClipsSpeedAtPlayhead(context, [item], v.toDouble());
+    }
+    final targets = retimeTargetsOf(ui, widget.layer);
+    return targets.any((e) => ui.covers(e, frame))
+        ? (v) => setSpeedAtPlayhead(context, targets, v.toDouble())
+        : null;
+  }
+
+  /// The map's speed at comp frame [frame], in per cent, or null where it
+  /// isn't keyed.
   double? _speedAt(int frame) {
-    final scalar = widget.scalar;
+    final scalar = widget.scalar.baseCurve;
     if (scalar is! BridgeScalar_Keyframed) return null;
     final fps = Provider.of<LumitUiState>(context, listen: false).model.fps;
     if (fps <= 0) return null;
-    final speed = evaluateKeysSpeed(scalar.field0, frame / fps) * 100;
-    return (speed - 100).abs() < 0.05 ? null : speed;
+    final keys = scalar.field0;
+    if (keys.isEmpty) return null;
+    final first = rationalSeconds(keys.first.time);
+    final at = frame / fps;
+    return evaluateKeysSpeed(
+            keys, (at - first).abs() < 1e-6 ? first + 1e-6 : at) *
+        100;
   }
 
   /// A source time in seconds as a whole source frame, and back.
@@ -317,11 +361,14 @@ class _RetimeRowState extends State<RetimeRow> {
   static double _secondsOfFrame(int frame, int fpsNum, int fpsDen) =>
       fpsNum <= 0 ? 0 : frame * (fpsDen <= 0 ? 1 : fpsDen) / fpsNum;
 
+  void _dropDrag() {
+    rowValueDrag.value = null;
+    setState(() => _staged = null);
+  }
+
   void _commitAt(BridgeScalar scalar, num value, int frame) {
     rowValueDrag.value = null;
-    widget.layer.setRetimeProperty(
-      value: scalarWithValueAt(scalar, value.toDouble(), widget.comp, frame),
-    );
+    _write(scalarWithValueAt(scalar, value.toDouble(), widget.comp, frame));
     setState(() => _staged = null);
     widget.onChanged();
   }

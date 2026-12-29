@@ -16,12 +16,12 @@
 // wiped: the first view's bars run whole under both, and the second view
 // lends its picture alone, at the first one's zoom and pan.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../state/dock.dart';
 import '../state/viewer_views.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -72,7 +72,6 @@ class ViewerWipeClip extends CustomClipper<Rect> {
 }
 
 class ViewerCompare extends StatelessWidget {
-  final PaneId pane;
   final CompareMode mode;
 
   /// Where the divider sits, as a fraction across the box.
@@ -91,7 +90,6 @@ class ViewerCompare extends StatelessWidget {
 
   const ViewerCompare({
     super.key,
-    required this.pane,
     required this.mode,
     required this.at,
     required this.onDivider,
@@ -187,19 +185,42 @@ class ViewerCompare extends StatelessWidget {
 /// it. Drawn in the accent, which §3.2 allows for a tool laid over the image.
 /// The wipe against a snapshot wears the same one.
 Widget viewerCompareSeam(BuildContext context, LumitTheme t, double width,
-        double x, ValueChanged<double> onDivider) =>
-    MouseRegion(
+        double x, ValueChanged<double> onDivider, {bool menu = true}) =>
+    _Divider(width, x, onDivider, menu);
+
+class _Divider extends StatefulWidget {
+  final double width, x;
+  final ValueChanged<double> change;
+  final bool menu;
+  const _Divider(this.width, this.x, this.change, this.menu);
+  @override
+  State<_Divider> createState() => _DividerState();
+}
+
+class _DividerState extends State<_Divider> {
+  double _grabX = 0;
+  void _move(Offset point) {
+    final box = context.findRenderObject();
+    if (widget.width <= 0 || box is! RenderBox || !box.hasSize) return;
+    final x = widget.x + box.globalToLocal(point).dx - _grabX;
+    widget.change((x / widget.width).clamp(0.0, 1.0));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final onDivider = widget.change;
+    return MouseRegion(
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
+        dragStartBehavior: DragStartBehavior.down,
         supportedDevices: dragDevices,
         key: const ValueKey('viewer-compare-seam'),
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragUpdate: (d) {
-          if (width <= 0) return;
-          onDivider(((x + d.delta.dx) / width).clamp(0.0, 1.0));
-        },
+        onHorizontalDragStart: (d) => _grabX = d.localPosition.dx,
+        onHorizontalDragUpdate: (d) => _move(d.globalPosition),
         onDoubleTap: () => onDivider(0.5),
-        onSecondaryTapUp: (d) {
+        onSecondaryTapUp: !widget.menu ? null : (d) {
           final ui = context.read<LumitUiState>();
           showMenuAt<void>(
             context: context,
@@ -217,3 +238,5 @@ Widget viewerCompareSeam(BuildContext context, LumitTheme t, double width,
         ),
       ),
     );
+  }
+}

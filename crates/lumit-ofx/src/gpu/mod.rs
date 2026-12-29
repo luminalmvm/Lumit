@@ -107,7 +107,7 @@ pub struct GpuRender {
 }
 
 static CPU_ONLY: AtomicBool = AtomicBool::new(false);
-static ADAPTER: Mutex<Option<String>> = Mutex::new(None);
+static ADAPTER: OnceLock<fn() -> Option<&'static str>> = OnceLock::new();
 
 /// The setting, for brokers started from now on.
 pub fn set_enabled(on: bool) {
@@ -115,19 +115,51 @@ pub fn set_enabled(on: bool) {
 }
 
 /// The card Lumit draws with, as `lumit_gpu::adapter_summary` gives it.
-pub fn set_adapter(summary: Option<&str>) {
-    *ADAPTER.lock() = summary.map(str::to_owned);
+pub fn set_adapter(summary: fn() -> Option<&'static str>) {
+    let _ = ADAPTER.set(summary);
+}
+
+pub(crate) fn await_adapter(most: std::time::Duration) {
+    let Some(summary) = ADAPTER.get() else {
+        return;
+    };
+    let start = std::time::Instant::now();
+    while summary().is_none() && start.elapsed() < most {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+pub(crate) fn adapter_is_coming() -> bool {
+    ADAPTER.get().is_some_and(|summary| summary().is_none())
+}
+
+pub(crate) fn adapter() -> Option<&'static str> {
+    ADAPTER.get().and_then(|summary| summary())
 }
 
 pub(crate) fn broker_env() -> Vec<(String, String)> {
+    broker_env_on(adapter())
+}
+
+pub(crate) fn broker_env_on(adapter: Option<&str>) -> Vec<(String, String)> {
     let mut env = Vec::new();
     if CPU_ONLY.load(Ordering::Relaxed) {
         env.push((GPU_ENV.to_owned(), "0".to_owned()));
     }
-    if let Some(adapter) = ADAPTER.lock().clone() {
-        env.push((ADAPTER_ENV.to_owned(), adapter));
+    if let Some(adapter) = adapter {
+        env.push((ADAPTER_ENV.to_owned(), adapter.to_owned()));
     }
     env
+}
+
+pub(crate) fn note_adapter(env: &mut Vec<(String, String)>) {
+    let Some(adapter) = adapter() else {
+        return;
+    };
+    match env.iter_mut().find(|(key, _)| key == ADAPTER_ENV) {
+        Some((_, value)) => adapter.clone_into(value),
+        None => env.push((ADAPTER_ENV.to_owned(), adapter.to_owned())),
+    }
 }
 
 type PluginKey = (String, (u32, u32));
@@ -402,6 +434,7 @@ pub(crate) struct DeviceImages {
     render: GpuRender,
     buffers: Vec<usize>,
     output: Option<usize>,
+    complete: std::cell::Cell<bool>,
 }
 
 /// A GPU fault as the render's error, which the broker answers with a CPU
@@ -427,6 +460,7 @@ impl DeviceImages {
             render,
             buffers: Vec::new(),
             output: None,
+            complete: std::cell::Cell::new(false),
         };
         let mut uploaded = Ok(());
         for (name, image) in &mut images {
@@ -452,6 +486,10 @@ impl DeviceImages {
         if image.order() != RowOrder::BottomUp {
             return Err("a top-down image cannot go to the card".to_owned());
         }
+        if let Some(at) = image.external {
+            image.set_device(Some(at));
+            return Ok(at);
+        }
         let at = self.device.alloc(image.bytes().len())?;
         self.buffers.push(at);
         self.device.upload(at, image.bytes())?;
@@ -463,6 +501,7 @@ impl DeviceImages {
         self.device.finish().map_err(gpu_error)?;
         let (mut images, mut images_at) = take_all_images(handle)?;
         let read = match (self.output, images.get_mut(OUTPUT_CLIP)) {
+            (Some(_), Some(output)) if output.external.is_some() => Ok(()),
             (Some(at), Some(output)) => self.device.download(at, output.bytes_mut()),
             _ => Err("the output never went to the card".to_owned()),
         };
@@ -470,6 +509,7 @@ impl DeviceImages {
             image.set_device(None);
         }
         set_images(handle, images, images_at)?;
+        self.complete.set(read.is_ok());
         read.map_err(gpu_error)
     }
 }
@@ -477,7 +517,9 @@ impl DeviceImages {
 impl Drop for DeviceImages {
     fn drop(&mut self) {
         // A failed render may still have work queued on these buffers.
-        let _ = self.device.finish();
+        if !self.complete.get() {
+            let _ = self.device.finish();
+        }
         for at in self.buffers.drain(..) {
             self.device.free(at);
         }

@@ -158,6 +158,12 @@ static BUILT: RwLock<BTreeMap<u64, &'static Built>> = RwLock::new(BTreeMap::new(
 /// Every def made since Lumit started, installed or not. Never shrinks.
 static DEFS: Mutex<BTreeMap<&'static str, &'static LfxDef>> = Mutex::new(BTreeMap::new());
 
+static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn revision() -> u64 {
+    REVISION.load(Ordering::Acquire)
+}
+
 /// `lfx:<extension>/<effect>`.
 #[must_use]
 pub fn match_name(extension: &str, id: &str) -> String {
@@ -218,16 +224,21 @@ pub fn install(effect: LfxEffect) -> Result<&'static dyn EffectDef, LfxError> {
             poisoned.into_inner().insert(def.match_name, entry);
         }
     }
+    REVISION.fetch_add(1, Ordering::Release);
     Ok(def)
 }
 
 /// Take an effect out of the table, as removing its extension does. Its def
 /// stays and renders its input unchanged. `false` when it was not installed.
 pub fn uninstall(match_name: &str) -> bool {
-    TABLE
+    let removed = TABLE
         .write()
         .map(|mut table| table.remove(match_name).is_some())
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if removed {
+        REVISION.fetch_add(1, Ordering::Release);
+    }
+    removed
 }
 
 #[must_use]
@@ -262,10 +273,21 @@ pub fn all() -> Vec<Arc<Installed>> {
 /// then it draws nothing.
 #[must_use]
 pub fn render_term(match_name: &str) -> u64 {
+    render_state(match_name).0
+}
+
+#[must_use]
+pub fn render_state(match_name: &str) -> (u64, bool) {
     match installed(match_name) {
-        None => 0,
-        Some(e) if e.built.is_off() => 1,
-        Some(e) => e.key_hash,
+        None => (0, false),
+        Some(e) if e.built.is_off() => (1, false),
+        Some(e) => (
+            e.key_hash,
+            e.built
+                .program
+                .as_ref()
+                .map_or(true, |program| program.reads_time),
+        ),
     }
 }
 
@@ -475,6 +497,10 @@ impl EffectDef for LfxDef {
         }
     }
 
+    fn derived_spatial(&self) -> &'static [super::params::ParamId] {
+        &[cs::COMP_SCALE]
+    }
+
     fn depth_inputs(&self) -> &'static [&'static str] {
         let depth = match self.shape.read() {
             Ok(shape) => shape.key.input.as_ref().map(|i| i.kind),
@@ -492,6 +518,12 @@ impl EffectDef for LfxDef {
             Ok(shape) => shape.key.backdrop,
             Err(poisoned) => poisoned.into_inner().key.backdrop,
         }
+    }
+
+    fn reads_layer(&self, p: super::params::Params<'_>) -> bool {
+        let program =
+            installed(self.match_name).and_then(|e| e.built.program.as_ref().ok().copied());
+        p.int(OWN_PICTURE, 0) == 1 || program.is_none_or(|program| program.reads_input(p))
     }
 
     /// The rows whose `@enabled_if` does not hold, greyed. The second input
@@ -635,6 +667,30 @@ mod tests {
             crate::model::EffectValue::Choice(1),
         ));
         assert_eq!(greyed(&inst, true), ["channel"]);
+    }
+
+    #[test]
+    fn reads_input_names_when_the_second_input_is_read() {
+        use crate::fx::params::{ParamId, Params, Value};
+        const SHADER: &str = "struct Params {\n\
+            /// @choice(\"Itself\", \"Layer\") @reads_input(1) Map\n    map: u32,\n\
+            /// @reads_input(0) Shine\n    shine: f32,\n}\n\
+            fn shade(uv: vec2<f32>) -> vec4<f32> { return lumit_sample2(uv) * p.shine; }\n";
+        let mut e = effect(SHADER);
+        e.id = "reads-input".into();
+        e.passes = Vec::new();
+        let def = install(e).expect("it installs");
+        let reads = |map, shine, own| {
+            def.reads_layer(Params::new(&[
+                (ParamId::new("map"), Value::Choice(map)),
+                (ParamId::new("shine"), Value::Float(shine)),
+                (OWN_PICTURE, Value::Int(own)),
+            ]))
+        };
+        assert!(reads(1, 0.5, 0) && reads(0, 0.0, 1));
+        assert!(!reads(0, 0.5, 0) && !reads(1, 0.0, 0) && !reads(1, -1.0, 0));
+        let plain = install(effect(TWO_PASS)).expect("it installs");
+        assert!(plain.reads_layer(Params::new(&[])));
     }
 
     #[test]

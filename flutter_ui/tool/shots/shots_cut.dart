@@ -1,14 +1,12 @@
 // Manual screenshots, sweep: the Cut workspace on a staged cut.
 //
-// cut-workspace · cut-timeline · cut-dissolve-before · cut-dissolve-middle ·
-// cut-dissolve-after · cut-source-view
+// cut-workspace · cut-timeline
 //
 // Staged rather than opened from a project: a main track cut from the source
 // view with its linked sound under it, a title dissolved in over the first
 // clip, a second picture track with one clip turned into a composition, and a
 // music track. The fixtures are the ones every other sweep uses plus Talk.mp4,
-// a short test picture with a tone, and Plate.mp4, eight seconds of one flat
-// colour, both made with ffmpeg beside them.
+// a short test picture with a tone, made with ffmpeg beside them.
 //
 //   cargo build -p lumit_bridge
 //   cd flutter_ui
@@ -125,7 +123,6 @@ Future<void> main() async {
         atFrame: frames(5),
         insert: true,
         linked: true,
-        withPicture: false,
       ));
   ui.model.refresh();
   var clips = main.getClips();
@@ -154,7 +151,6 @@ Future<void> main() async {
         atFrame: frames(1.5),
         insert: false,
         linked: false,
-        withPicture: false,
       ));
   ui.model.refresh();
   final over = layerOf(BridgeLayerKind.sequence);
@@ -168,7 +164,6 @@ Future<void> main() async {
         atFrame: frames(11),
         insert: false,
         linked: false,
-        withPicture: false,
       ));
   final made = comp.cutClipToComposition(clip: over.getClips().last.id);
   say('clip to composition: ${made != null}');
@@ -182,7 +177,6 @@ Future<void> main() async {
         atFrame: 0,
         insert: false,
         linked: false,
-        withPicture: false,
       ));
   ui.model.refresh();
   comp.audioPrepare();
@@ -229,7 +223,6 @@ Future<void> main() async {
         atFrame: frames(15),
         insert: false,
         linked: false,
-        withPicture: false,
       ));
   ui.model.refresh();
   clips = main.getClips();

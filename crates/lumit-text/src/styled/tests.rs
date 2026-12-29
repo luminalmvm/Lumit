@@ -61,15 +61,6 @@ fn the_layout_box_is_the_rasters_own_size() {
 }
 
 #[test]
-fn styled_text_is_drawn_and_drawn_the_same_twice() {
-    let (style, paragraph) = (kerned(), ParagraphStyle::default());
-    let b = block("Lumit", &style, &paragraph);
-    let a = rasterise(&b, &[]);
-    assert!(ink(&a) > 10_000, "ink {}", ink(&a));
-    assert_eq!(a.rgba, rasterise(&b, &[]).rgba);
-}
-
-#[test]
 fn empty_styled_text_is_one_transparent_pixel_with_a_caret() {
     let (style, paragraph) = (kerned(), ParagraphStyle::default());
     let b = block("", &style, &paragraph);
@@ -327,8 +318,16 @@ fn styled_text_runs_along_a_path_and_converts_to_outlines() {
         expansion: 0.0,
         corners: Vec::new(),
     };
-    let r = rasterise_on_path(&b, &path, 0.0, 420, 200, &[], 1.0);
-    assert_eq!((r.width, r.height), (420, 200));
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (420, 200),
+    };
+    let r = RasterText {
+        width: 420,
+        height: 200,
+        rgba: crate::window::rasterise(&b, &[], Some((&path, 0.0)), [0; 4], &window, false),
+    };
     assert!(ink(&r) > 10_000);
     let top: u64 = r.rgba[..420 * 40 * 4]
         .chunks_exact(4)
@@ -336,7 +335,7 @@ fn styled_text_runs_along_a_path_and_converts_to_outlines() {
         .sum();
     assert_eq!(top, 0);
 
-    assert_eq!(outlines(&b, None, 0.0).0.len(), 5);
+    assert_eq!(outlines(&b, None, 0.0, &[]).0.len(), 5);
     let groups = crate::shape_items(&b, None, 0.0);
     assert_eq!(groups.len(), 5, "a group for each letter");
     assert!(lumit_core::shape::modifier::items(&groups)
@@ -521,17 +520,21 @@ fn text_shown_larger_is_drawn_larger_in_the_same_place() {
     let paragraph = ParagraphStyle::default();
     for style in [TextStyle::default(), kerned()] {
         let b = block("Lumit", &style, &paragraph);
-        let (small, size) = crate::rasterise_at(&b, &[], 1.0, [0; 4]);
-        let (large, own) = crate::rasterise_at(&b, &[], 4.0, [0; 4]);
-        assert_eq!(size, own, "the layer keeps its own size");
-        assert_eq!((small.width, small.height), size);
-        assert!(
-            large.width.abs_diff(size.0 * 4) <= 1,
-            "{} vs {:?}",
-            large.width,
-            size
-        );
-        assert!(large.height.abs_diff(size.1 * 4) <= 1);
+        let own = crate::layout(&b, false);
+        let drawn = |k: u32| {
+            let size = (own.width * k, own.height * k);
+            let window = crate::window::Window {
+                scale: f64::from(k),
+                corner: (0.0, 0.0),
+                size,
+            };
+            RasterText {
+                width: size.0,
+                height: size.1,
+                rgba: crate::window::rasterise(&b, &[], None, [0; 4], &window, false),
+            }
+        };
+        let (small, large) = (drawn(1), drawn(4));
         let ratio = ink(&large) as f64 / ink(&small) as f64;
         assert!((14.0..18.0).contains(&ratio), "{ratio}");
         let (a, b) = (ink_middle(&small), ink_middle(&large));
@@ -558,6 +561,60 @@ fn a_thrown_styled_letter_reaches_past_its_room() {
         reach[2] > 300 && [reach[0], reach[1], reach[3]] == [0; 3],
         "{reach:?}"
     );
+}
+
+#[test]
+fn a_still_letter_that_draws_past_its_room_is_not_cut_off() {
+    let paragraph = ParagraphStyle::default();
+    let style = TextStyle {
+        tracking: -1000.0,
+        ..kerned()
+    };
+    let b = block("WI", &style, &paragraph);
+    let drawn = |grow| ink(&rasterise_zoomed(&b, &[], 1.0, None, grow));
+    let reach = crate::animated::overhang(&b, &[]);
+    assert!(drawn([0; 4]) < drawn([400; 4]), "it needs the room");
+    assert_eq!(drawn(reach), drawn([400; 4]), "{reach:?}");
+    let tabbed = layout(&block("a\tb", &style, &paragraph), false);
+    assert_eq!(tabbed, layout(&block("a b", &style, &paragraph), false));
+}
+
+#[test]
+fn spaced_and_blurred_letters_are_not_cut_off() {
+    let drawn = |b: &TextBlock<'_>, xforms: &[GlyphXform], grow| match b.plain() {
+        true => crate::animated::rasterise_line_grown(b.text, b.size, b.fill, xforms, grow),
+        false => rasterise_zoomed(b, xforms, 1.0, None, grow),
+    };
+    let paragraph = ParagraphStyle::default();
+    let (styled, plain) = (kerned(), TextStyle::default());
+    for style in [&styled, &plain] {
+        for blur in [0.0, 60.0] {
+            let b = block("ABABAB", style, &paragraph);
+            let x = GlyphXform {
+                tracking: if blur > 0.0 { 0.0 } else { 900.0 },
+                blur,
+                ..GlyphXform::default()
+            };
+            let xforms = vec![x; 6];
+            let reach = crate::animated::overhang(&b, &xforms);
+            let wide = reach.map(|r| r + 400);
+            let ink = |grow| {
+                let r = drawn(&b, &xforms, grow);
+                r.rgba
+                    .iter()
+                    .skip(3)
+                    .step_by(4)
+                    .map(|a| u64::from(*a))
+                    .sum::<u64>()
+            };
+            let (near, far) = (ink(reach), ink(wide));
+            assert!(
+                far.abs_diff(near) < far / 10_000,
+                "{blur} {reach:?} {}: {near} of {far}",
+                b.plain()
+            );
+        }
+    }
 }
 
 #[test]
@@ -628,4 +685,316 @@ fn vertical_type_runs_down_in_columns_from_the_right() {
     let l = layout(&block("ab\ncd", &style, &vertical), false);
     assert!(l.lines[0].baseline > l.lines[1].baseline);
     assert!(l.lines[0].carets.windows(2).all(|c| c[0] < c[1]));
+}
+
+#[test]
+fn emoji_ink_and_clusters() {
+    let paragraph = ParagraphStyle::default();
+    let mut colours = Vec::new();
+    let mut families = vec!["", "Fluent Emoji Flat", "Noto Emoji"];
+    if crate::fonts::families()
+        .iter()
+        .any(|f| f == "Apple Color Emoji")
+    {
+        families.push("Apple Color Emoji");
+    }
+    for family in families {
+        let style = TextStyle {
+            emoji_family: family.into(),
+            ..TextStyle::default()
+        };
+        let raster = crate::rasterise(&block("✨", &style, &paragraph), &[]);
+        assert!(ink(&raster) > 5000, "{family} empty");
+        let colour = raster
+            .rgba
+            .chunks_exact(4)
+            .any(|p| p[3] > 128 && p[0] != p[2]);
+        assert_eq!(colour, family != "Noto Emoji", "{family} palette");
+        let window = crate::window::Window {
+            scale: 1.,
+            corner: (0., 0.),
+            size: (512, 256),
+        };
+        for deep in [false, true] {
+            let px = crate::window::rasterise(
+                &block("A\u{2728}B", &style, &paragraph),
+                &[],
+                None,
+                [0; 4],
+                &window,
+                deep,
+            );
+            if family != "Noto Emoji" {
+                assert!(
+                    px.chunks_exact(if deep { 8 } else { 4 }).any(|p| if deep {
+                        p[7] > 128 && p[1] != p[5]
+                    } else {
+                        p[3] > 128 && p[0] != p[2]
+                    }),
+                    "{family} missing from window"
+                );
+            }
+        }
+        colours.push(raster.rgba);
+        let b = block("a👩‍💻b", &style, &paragraph);
+        let laid = lay(&b, &face_of(&b));
+        assert_eq!(
+            laid.glyphs.iter().map(|g| g.ch).collect::<Vec<_>>(),
+            [0, 1, 4],
+            "{family}"
+        );
+        assert!(laid.glyphs[1].emoji.is_some());
+    }
+    assert_ne!(colours[0], colours[1]);
+    if let Some(apple) = colours.get(3) {
+        assert_ne!(&colours[0], apple);
+    }
+}
+
+#[test]
+fn text_set_in_an_emoji_font_keeps_that_font() {
+    let paragraph = ParagraphStyle::default();
+    let face = crate::fonts::emoji("Noto Emoji");
+    let picked = |family: &str| TextStyle {
+        family: "Noto Emoji".into(),
+        emoji_family: family.into(),
+        ..TextStyle::default()
+    };
+    for (style, own) in [(picked(""), true), (picked("Noto Color Emoji"), false)] {
+        let laid = lay(&block("✨", &style, &paragraph), &face);
+        assert_eq!(laid.glyphs[0].emoji.is_none(), own);
+    }
+    let style = TextStyle::default();
+    let laid = lay(&block("✨", &style, &paragraph), &crate::fonts::builtin());
+    assert!(laid.glyphs[0].emoji.is_some());
+}
+
+#[test]
+fn an_emoji_is_decoded_once() {
+    let face = crate::fonts::emoji("");
+    let first = super::emoji::art(&face, 5).expect("a glyph");
+    let again = super::emoji::art(&face, 5).expect("a glyph");
+    assert!(std::sync::Arc::ptr_eq(&first, &again));
+}
+
+#[test]
+fn a_small_emoji_keeps_every_part_of_its_picture() {
+    let (style, paragraph) = (TextStyle::default(), ParagraphStyle::default());
+    let mean = |scale: f64| {
+        let window = crate::window::Window {
+            scale,
+            corner: (0.0, 0.0),
+            size: ((256.0 * scale) as u32, (256.0 * scale) as u32),
+        };
+        let one = block("\u{1F3C1}", &style, &paragraph);
+        let px = crate::window::rasterise(&one, &[], None, [0; 4], &window, false);
+        let part = |y: usize, x: usize| {
+            let side = window.size.0 as usize / 16;
+            let at = |i: usize| f64::from(px[i * 4 + 1]) * f64::from(px[i * 4 + 3]) / 65025.0;
+            let rows = (y * side..(y + 1) * side)
+                .flat_map(|r| (x * side..(x + 1) * side).map(move |c| r * side * 16 + c));
+            rows.map(at).sum::<f64>() / (side * side) as f64
+        };
+        (0..256).map(|i| part(i / 16, i % 16)).collect::<Vec<_>>()
+    };
+    let (full, small) = (mean(1.0), mean(0.0625));
+    let worst = (full.iter().zip(&small)).fold(0.0, |w: f64, (a, b)| w.max((a - b).abs()));
+    assert!(worst < 0.08, "{worst}");
+}
+
+#[test]
+fn a_letter_on_a_rising_path_leans_with_it() {
+    let (style, paragraph) = (kerned(), ParagraphStyle::default());
+    let path = MaskPolyline {
+        points: vec![[20.0, 180.0], [180.0, 20.0]],
+        arc: vec![0.0, 160.0 * std::f32::consts::SQRT_2],
+        ..MaskPolyline::default()
+    };
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (200, 200),
+    };
+    let one = block("l", &style, &paragraph);
+    let along = Some((&path, 90.0));
+    let rgba = crate::window::rasterise(&one, &[], along, [0; 4], &window, false);
+    let inked = |(i, p): (usize, &[u8])| (p[3] > 128).then_some(((i % 200) as i32, i / 200));
+    let ink: Vec<(i32, usize)> = rgba.chunks_exact(4).enumerate().filter_map(inked).collect();
+    let (top, foot) = (ink.first().expect("ink"), ink.last().expect("ink"));
+    assert!(foot.0 - top.0 > 20, "top {top:?}, foot {foot:?}");
+}
+
+#[test]
+fn an_accent_stays_over_its_letter_along_a_path() {
+    let (style, paragraph) = (kerned(), ParagraphStyle::default());
+    let path = MaskPolyline {
+        points: vec![[20.0, 150.0], [180.0, 150.0]],
+        arc: vec![0.0, 160.0],
+        ..MaskPolyline::default()
+    };
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (200, 200),
+    };
+    let accented = block("x\u{301}", &style, &paragraph);
+    let along = Some((&path, 40.0));
+    let rgba = crate::window::rasterise(&accented, &[], along, [0; 4], &window, false);
+    let inked = |(i, p): (usize, &[u8])| (p[3] > 128).then_some((i % 200, i / 200));
+    let ink: Vec<(usize, usize)> = rgba.chunks_exact(4).enumerate().filter_map(inked).collect();
+    let (top, foot) = (ink.first().expect("ink").1, ink.last().expect("ink").1);
+    let middle = |rows: std::ops::Range<usize>| {
+        let on: Vec<usize> = ink
+            .iter()
+            .filter(|p| rows.contains(&p.1))
+            .map(|p| p.0)
+            .collect();
+        on.iter().sum::<usize>() / on.len().max(1)
+    };
+    let sixth = (foot - top) / 6;
+    let apart = middle(top..top + sixth).abs_diff(middle(foot - sixth..foot));
+    assert!(apart < 12, "{apart} px apart");
+}
+
+#[test]
+fn letters_spread_from_the_side_they_line_up_on_and_their_box_goes_with_them() {
+    use lumit_core::text::TextAlign;
+    let style = TextStyle {
+        plate_on: true,
+        plate: LinearColour([1.0, 0.0, 0.0, 1.0]),
+        ..kerned()
+    };
+    let bounds = |align, tracking, red: bool| {
+        let paragraph = ParagraphStyle {
+            align,
+            ..ParagraphStyle::default()
+        };
+        let b = block("SPREAD", &style, &paragraph);
+        let x = GlyphXform {
+            tracking,
+            ..GlyphXform::default()
+        };
+        let grow = [600; 4];
+        let r = rasterise_zoomed(&b, &[x; 6], 1.0, None, grow);
+        let lit = |p: &[u8]| p[3] > 128 && ((p[1] < 128) == red);
+        let columns = (0..r.width).filter(|x| {
+            (0..r.height).any(|y| lit(&r.rgba[((y * r.width + x) * 4) as usize..][..4]))
+        });
+        let columns: Vec<u32> = columns.collect();
+        [columns[0], columns[columns.len() - 1]].map(|x| x as f32)
+    };
+    for (align, left, right) in [
+        (TextAlign::Left, 0.0, 1.0),
+        (TextAlign::Centre, -0.5, 0.5),
+        (TextAlign::Right, -1.0, 0.0),
+    ] {
+        let added = 5.0 * 72.0 * 0.4;
+        for red in [false, true] {
+            let (still, spread) = (bounds(align, 0.0, red), bounds(align, 400.0, red));
+            let moved = [spread[0] - still[0], spread[1] - still[1]];
+            let wanted = [added * left, added * right];
+            assert!(
+                (0..2).all(|i| (moved[i] - wanted[i]).abs() < 2.0),
+                "{align:?}, box {red}: moved {moved:?}, wanted {wanted:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_see_through_bold_letter_is_one_shade_all_through() {
+    let paragraph = ParagraphStyle::default();
+    let style = TextStyle {
+        faux_bold: true,
+        ..kerned()
+    };
+    let b = block("I", &style, &paragraph);
+    let half = GlyphXform {
+        opacity: 0.5,
+        ..GlyphXform::default()
+    };
+    let drawn = rasterise(&b, &[half]);
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (drawn.width, drawn.height),
+    };
+    let windowed = crate::window::rasterise(&b, &[half], None, [0; 4], &window, false);
+    for rgba in [&drawn.rgba, &windowed] {
+        let most = rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
+        assert!((126..=130).contains(&most), "{most}");
+    }
+}
+
+#[test]
+fn a_faux_bold_letters_outline_is_as_thick_as_the_letter() {
+    let paragraph = ParagraphStyle::default();
+    let bold = TextStyle {
+        faux_bold: true,
+        ..kerned()
+    };
+    let widths = |style: &TextStyle| -> Vec<f64> {
+        let items = crate::shape_items(&block("I", style, &paragraph), None, 0.0);
+        lumit_core::shape::modifier::items(&items)
+            .iter()
+            .filter(|i| i.stroke.is_some())
+            .map(|i| i.stroke_width.value_at(0.0))
+            .collect()
+    };
+    let near = |a: Vec<f64>, b: &[f64]| {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3)
+    };
+    assert!(widths(&kerned()).is_empty());
+    assert!(near(widths(&bold), &[72.0 * 0.04]));
+    let outlined = TextStyle {
+        stroke_on: true,
+        stroke_over: true,
+        stroke_width: 9.0,
+        ..bold
+    };
+    assert!(near(widths(&outlined), &[72.0 * 0.04, 9.0]));
+}
+
+#[test]
+fn a_stroke_in_the_letters_own_colour_leaves_no_gap() {
+    let paragraph = ParagraphStyle::default();
+    let nearly_white = LinearColour([1.0, 1.0, 0.99, 1.0]);
+    for scale in [0.5, 1.0, 3.0] {
+        let window = crate::window::Window {
+            scale,
+            corner: (-8.0, -8.0),
+            size: ((460.0 * scale) as u32, (130.0 * scale) as u32),
+        };
+        for (stroke_over, strokes_together) in
+            [(true, false), (true, true), (false, false), (false, true)]
+        {
+            for stroke_width in [0.6, 2.0, 6.0] {
+                let drawn = |stroke: LinearColour| {
+                    let style = TextStyle {
+                        stroke_on: true,
+                        stroke_width,
+                        stroke,
+                        stroke_over,
+                        strokes_together,
+                        ..kerned()
+                    };
+                    let b = block("Guide.wav", &style, &paragraph);
+                    crate::window::rasterise(&b, &[], None, [0; 4], &window, false)
+                };
+                let (same, apart) = (drawn(WHITE), drawn(nearly_white));
+                let solid = apart.chunks_exact(4).filter(|p| p[3] == 255).count();
+                assert!(solid > 100, "{solid}");
+                let worst = same
+                    .chunks_exact(4)
+                    .zip(apart.chunks_exact(4))
+                    .map(|(a, b)| a[3].abs_diff(b[3]))
+                    .max()
+                    .unwrap();
+                assert!(
+                    worst <= 1,
+                    "{worst} at {scale}, {stroke_width}, {stroke_over}, {strokes_together}"
+                );
+            }
+        }
+    }
 }

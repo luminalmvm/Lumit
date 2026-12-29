@@ -31,6 +31,7 @@
 //! The engine has never known what a colour is.
 
 use flutter_rust_bridge::frb;
+use lumit_core::fx::registry::installed::Definition;
 use uuid::Uuid;
 
 use lumit_core::graph::{self, Edge, InputRef, LayerGraph, NodeRef, OutputRef};
@@ -150,6 +151,7 @@ pub struct BridgeGraphNode {
     /// The user's own name for this instance, shown in place of
     /// `label`. Always `None` for the derived boxes.
     pub custom_name: Option<String>,
+    pub part_of: Option<Uuid>,
     /// False draws the border dashed — the `B` badge. Always true for the
     /// derived boxes, which cannot be bypassed.
     pub enabled: bool,
@@ -372,6 +374,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
         match_name: String::new(),
         label: graph::SOURCE_LABEL.to_owned(),
         custom_name: None,
+        part_of: None,
         enabled: true,
         // A Text layer's animators are what its Source makes of the words, so
         // their keyable numbers are sockets here, for a driver to move.
@@ -408,8 +411,8 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
     });
 
     for effect in &layer.effects {
-        let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&effect.effect.match_name);
-        let schema = def.map(|d| d.schema());
+        let definition = Definition::get(&effect.effect.match_name);
+        let def = definition.as_ref().and_then(Definition::fixed);
         // **Wired means "in the chain"**. A bypassed effect is not:
         // the picture goes past it, and the panel draws that by leaving its
         // image sockets hollow and running the wire to the next box that is
@@ -419,7 +422,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
         // The matte socket exists only where the effect declares a matte row —
         // the same question `LayerGraph::validate` asks before it
         // accepts a wire onto one.
-        if schema.is_some_and(|s| s.matte.param().is_some()) {
+        if def.is_some_and(|d| d.schema().matte.param().is_some()) {
             inputs.push(BridgePort::of(
                 graph::MATTE_PORT,
                 input_wired(InputRef::Matte { effect: effect.id }),
@@ -427,7 +430,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
         }
         // A Custom shader's own rows get sockets too.
         inputs.extend(param_ports(
-            schema,
+            definition.as_ref(),
             def.map_or(&[], |d| d.derived(effect)),
             NodeRef::Effect(effect.id),
             &input_wired,
@@ -466,8 +469,12 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
             match_name: effect.effect.match_name.clone(),
             // An effect this build does not know (a placeholder, an OFX that is
             // not installed) draws under its own key rather than under nothing.
-            label: schema.map_or_else(|| effect.effect.match_name.clone(), |s| s.label.to_owned()),
+            label: definition.as_ref().map_or_else(
+                || effect.effect.match_name.clone(),
+                |d| d.label().to_owned(),
+            ),
             custom_name: effect.custom_name.clone(),
+            part_of: lumit_core::fx::effects::particulate::systems::part_of(effect),
             enabled: effect.enabled,
             inputs,
             // The picture, always — plus whatever **data** outputs the effect's
@@ -500,6 +507,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
         match_name: String::new(),
         label: graph::OUT_LABEL.to_owned(),
         custom_name: None,
+        part_of: None,
         enabled: true,
         inputs: vec![
             // Unplugged, the layer draws nothing - the one
@@ -522,20 +530,24 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
     });
 
     for driver in &g.nodes {
-        let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&driver.effect.match_name);
-        let schema = def.map(|d| d.schema());
+        let definition = Definition::get(&driver.effect.match_name);
+        let def = definition.as_ref().and_then(Definition::fixed);
         nodes.push(BridgeGraphNode {
             node: BridgeNodeRef::Driver(driver.id),
             match_name: driver.effect.match_name.clone(),
-            label: schema.map_or_else(|| driver.effect.match_name.clone(), |s| s.label.to_owned()),
+            label: definition.as_ref().map_or_else(
+                || driver.effect.match_name.clone(),
+                |d| d.label().to_owned(),
+            ),
             custom_name: driver.custom_name.clone(),
+            part_of: None,
             enabled: driver.enabled,
             // The parameter sockets, then the signature's **data inputs** — the
             // wire-only ones with no stored value and no panel row, of
             // which Points sample's Points is the first.
             // An Expression box's own inputs are rows the instance derives.
             inputs: param_ports(
-                schema,
+                definition.as_ref(),
                 def.map_or(&[], |d| d.derived(driver)),
                 NodeRef::Driver(driver.id),
                 &input_wired,
@@ -579,23 +591,23 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
 /// a catalogue entry, so the `wired` flag is `false` throughout and the node
 /// reference `param_ports` needs is never consulted.
 #[frb(ignore)]
-pub(crate) fn catalogue_ports(match_name: &str) -> (Vec<BridgePort>, Vec<BridgePort>) {
-    let Some(def) = lumit_core::fx::catalogue::BUILTIN_DEFS.get(match_name) else {
-        return (Vec::new(), Vec::new());
-    };
-    let inputs = param_ports(Some(def.schema()), &[], NodeRef::Source, &|_| false)
+pub(crate) fn catalogue_ports(def: &Definition) -> (Vec<BridgePort>, Vec<BridgePort>) {
+    let signature = def.fixed().map(|fixed| fixed.signature());
+    let ports = |port: &lumit_core::fx::schema::Port| BridgePort::of(*port, false);
+    let inputs = param_ports(Some(def), &[], NodeRef::Source, &|_| false)
         .chain(
-            def.signature()
-                .inputs()
+            signature
+                .map(|s| s.inputs())
+                .unwrap_or_default()
                 .iter()
-                .map(|port| BridgePort::of(*port, false)),
+                .map(ports),
         )
         .collect();
-    let outputs = def
-        .signature()
-        .outputs()
+    let outputs = signature
+        .map(|s| s.outputs())
+        .unwrap_or_default()
         .iter()
-        .map(|port| BridgePort::of(*port, false))
+        .map(ports)
         .collect();
     (inputs, outputs)
 }
@@ -607,16 +619,15 @@ pub(crate) fn catalogue_ports(match_name: &str) -> (Vec<BridgePort>, Vec<BridgeP
 /// the wires `LayerGraph::validate` accepts cannot disagree.
 #[frb(ignore)]
 fn param_ports<'a>(
-    schema: Option<&'static lumit_core::fx::schema::EffectSchema>,
-    derived: &'static [lumit_core::fx::schema::ParamSchema],
+    definition: Option<&'a Definition>,
+    derived: &'a [lumit_core::fx::schema::Parameter<&'a str>],
     node: NodeRef,
     wired: &'a impl Fn(InputRef) -> bool,
 ) -> impl Iterator<Item = BridgePort> + 'a {
-    schema
-        .map(|s| s.params)
-        .unwrap_or_default()
-        .iter()
-        .chain(derived)
+    definition
+        .into_iter()
+        .flat_map(Definition::params)
+        .chain(derived.iter().copied())
         .filter_map(move |param| {
             let ty = param.kind.port_type()?;
             Some(BridgePort {

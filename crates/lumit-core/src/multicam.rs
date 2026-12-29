@@ -19,9 +19,10 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::group::retime::{moment_shown, GroupClocks};
 use crate::model::{AudioStreams, Composition, Document, EffectInstance, Layer, LayerKind};
-use crate::sequence::{Clip, ClipSource, Fade};
-use crate::time::Rational;
+use crate::sequence::{clip_gain, Clip, ClipSource, Fade};
+use crate::time::{CompTime, Rational};
 
 /// What marks a composition as a multicam comp: the angles a multicam clip of
 /// it starts on. Kept in the comp's `extra` ([`Composition::multicam`]), so a
@@ -166,7 +167,7 @@ pub fn nested_for<'a>(doc: &'a Document, clip: &Clip) -> Option<Cow<'a, Composit
     let comp = doc.comp(id)?;
     Some(match clip.angle {
         Some(angle) => Cow::Owned(seen_through(comp, angle)),
-        None => Cow::Borrowed(comp),
+        None => crate::sequence::nested::placed(clip, comp),
     })
 }
 
@@ -238,7 +239,7 @@ pub fn footage_at(doc: &Document, clip: &Clip, lt: Rational) -> Option<Shown> {
                 streams: inner.audio_streams.clone(),
             })
         }
-        ClipSource::Solid(_) => None,
+        ClipSource::Solid(_) | ClipSource::Adjustment => None,
     }
 }
 
@@ -311,6 +312,16 @@ pub struct Under {
 /// there ([`Under::plain`]). `None` where neither is.
 #[must_use]
 pub fn under(doc: &Document, comp: &Composition, t: Rational) -> Option<Under> {
+    let clocks = GroupClocks::new(comp);
+    let frame = comp.frame_rate.nearest_frame_at(CompTime(t));
+    let own = |layer: &Layer| {
+        let t = if clocks.groups(layer.id).is_empty() {
+            t
+        } else {
+            moment_shown(comp, &clocks, layer.id, frame)?.0
+        };
+        t.checked_sub(layer.start_offset.0).ok()
+    };
     let rows = || {
         comp.layers.iter().filter_map(|l| match &l.kind {
             LayerKind::Sequence { clips } => Some((l, clips)),
@@ -318,7 +329,7 @@ pub fn under(doc: &Document, comp: &Composition, t: Rational) -> Option<Under> {
         })
     };
     let at = |layer: &Layer, clips: &'_ [Clip]| -> Option<(Uuid, Clip)> {
-        let lt = t.checked_sub(layer.start_offset.0).ok()?;
+        let lt = own(layer)?;
         clips
             .iter()
             .find(|c| {
@@ -338,13 +349,13 @@ pub fn under(doc: &Document, comp: &Composition, t: Rational) -> Option<Under> {
                 .find_map(|(l, clips)| at(l, clips))
         });
     let Some((layer, clip)) = found else {
-        return synced(doc, comp, t);
+        return synced(doc, comp, own);
     };
     let ClipSource::Comp(mc) = clip.source else {
         return None;
     };
     let row = comp.layers.iter().find(|l| l.id == layer)?;
-    let time = clip.source_at(t.checked_sub(row.start_offset.0).ok()?)?;
+    let time = clip.source_at(own(row)?)?;
     // The clips that sound, top row first: the clip itself where it is heard,
     // then the clips of the same comp linked to it. The first plays its sound
     // and the rest are heard as well.
@@ -382,12 +393,16 @@ pub fn under(doc: &Document, comp: &Composition, t: Rational) -> Option<Under> {
 /// with a clip there, when one angle of a multicam comp holds the moment it
 /// shows: that comp, in step with it ([`Under::plain`]). Footage that plays
 /// at any speed but its own is in step with none.
-fn synced(doc: &Document, comp: &Composition, t: Rational) -> Option<Under> {
+fn synced(
+    doc: &Document,
+    comp: &Composition,
+    own: impl Fn(&Layer) -> Option<Rational>,
+) -> Option<Under> {
     let (layer, clip) = comp.layers.iter().filter(|l| !l.audio_only).find_map(|l| {
         let LayerKind::Sequence { clips } = &l.kind else {
             return None;
         };
-        let lt = t.checked_sub(l.start_offset.0).ok()?;
+        let lt = own(l)?;
         let there = |c: &&Clip| c.place_start <= lt && lt < c.place_end();
         Some((l, clips.iter().filter(there).max_by_key(|c| c.place_start)?))
     })?;
@@ -399,7 +414,7 @@ fn synced(doc: &Document, comp: &Composition, t: Rational) -> Option<Under> {
     if clip.constant_speed() != Some(1.0) {
         return None;
     }
-    let shown = clip.source_at(t.checked_sub(layer.start_offset.0).ok()?)?;
+    let shown = clip.source_at(own(layer)?)?;
     let comps = doc.items.iter().filter_map(|i| match i {
         crate::model::ProjectItem::Composition(c) if c.is_multicam() && c.id != comp.id => Some(c),
         _ => None,
@@ -508,6 +523,14 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
         if speed != Rational::ONE {
             piece = piece.stretched(at, at.checked_add(length).ok()?)?;
         }
+        let onto_row = offset.checked_sub(lo).ok()?;
+        let own_gain = clip_gain::stretched(
+            &clip_gain::joined(
+                &piece.gain_db,
+                &clip_gain::shifted(&layer.volume_db, onto_row),
+            ),
+            Rational::ONE.checked_div(speed).ok()?,
+        )?;
         // The angle clip's effects ran on the footage first, on its own clock,
         // then the angle row's on the row's, then the clip's on its own.
         let mut effects = stack(&a.effects, a.fx, lo.checked_sub(a0).ok()?)?;
@@ -544,24 +567,26 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
         } else {
             None
         };
-        piece = Clip {
-            id: Uuid::now_v7(),
-            angle: None,
-            effects,
-            fx: true,
-            gain_db: clip.gain_db + a.gain_db,
-            opacity: clip.opacity * a.opacity,
-            fade_in,
-            fade_out,
-            link: clip.link,
-            group: clip.group,
-            label: clip.label,
-            blend: clip.blend.or(a.blend),
-            audible: clip.audible,
-            takes: Vec::new(),
-            transition,
-            ..piece
-        };
+        piece.id = Uuid::now_v7();
+        piece.angle = None;
+        piece.effects = effects;
+        crate::stabilise::span::keep_held(a, &mut piece, lo.checked_sub(a0).ok()?, speed);
+        piece.fx = true;
+        piece.gain_db = clip_gain::joined(
+            &clip_gain::shifted(&clip.gain_db, clip.place_start.checked_sub(at).ok()?),
+            &own_gain,
+        );
+        piece.opacity = clip.opacity * a.opacity;
+        piece.fade_in = fade_in;
+        piece.fade_out = fade_out;
+        piece.link = clip.link;
+        piece.linked_by_user = clip.linked_by_user;
+        piece.group = clip.group;
+        piece.label = clip.label;
+        piece.blend = clip.blend.or(a.blend);
+        piece.audible = clip.audible;
+        piece.takes.clear();
+        piece.transition = transition;
         out.push(piece);
     }
     Some(out)
@@ -572,7 +597,9 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
 /// with each effect switched off, so it neither starts to apply nor is lost.
 fn stack(effects: &[EffectInstance], on: bool, from: Rational) -> Option<Vec<EffectInstance>> {
     let mut out = crate::sequence::respawn(effects);
-    crate::preset::shift_keys(&mut out, Rational::ZERO.checked_sub(from).ok()?);
+    let back = Rational::ZERO.checked_sub(from).ok()?;
+    crate::preset::shift_keys(&mut out, back);
+    crate::stabilise::span::shift_reference(&mut out, back);
     if !on {
         for effect in &mut out {
             effect.enabled = false;

@@ -14,7 +14,7 @@ impl Realiser<'_> {
     pub fn realise_scene_depth(
         &self,
         n: &crate::draw::NestedInputDraw,
-        capture: Option<&mut Option<lumit_gpu::fx::lens_blur::SceneLayers>>,
+        capture: Option<&mut Option<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
     ) -> wgpu::Texture {
         if let Some(fitted) = self.within_limit(n.width, n.height) {
             return fitted.realise_scene_depth(n, capture);
@@ -88,8 +88,14 @@ impl Realiser<'_> {
         let pictures: Vec<_> = in_groups()
             .filter(|(l, _)| shown(l) && !matches!(l.source, DrawSource::Model(_)))
             .map(|(l, group)| {
-                let (tex, grow, _) =
-                    self.layer_picture(l, n.camera, (width, height), (None, None, None), &mut None);
+                let (tex, grow, _) = self.layer_picture(
+                    l,
+                    n.camera,
+                    (width, height),
+                    (None, None, None),
+                    &mut None,
+                    None,
+                );
                 (l, tex, grow, group)
             })
             .collect();

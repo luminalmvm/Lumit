@@ -1,3 +1,4 @@
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -20,6 +21,12 @@ bool get typingInField {
           focused.findAncestorWidgetOfExactType<EditableText>() != null);
 }
 
+void settleTyping() {
+  if (!typingInField) return;
+  FocusManager.instance.primaryFocus?.unfocus();
+  FocusManager.instance.applyFocusChangesIfNeeded();
+}
+
 bool get composingInField {
   final focused = FocusManager.instance.primaryFocus?.context;
   if (focused == null) return false;
@@ -30,10 +37,24 @@ bool get composingInField {
   return composing != null && composing.isValid && !composing.isCollapsed;
 }
 
-KeyEventResult leaveToInputMethod(KeyEvent event) =>
-    event is! KeyUpEvent && composingInField
-        ? KeyEventResult.skipRemainingHandlers
-        : KeyEventResult.ignored;
+KeyEventResult leaveToInputMethod(KeyEvent event) {
+  if (event is KeyUpEvent || !composingInField) return KeyEventResult.ignored;
+  _keepFromFocusTree(FocusManager.instance.primaryFocus!);
+  return KeyEventResult.skipRemainingHandlers;
+}
+
+FocusNode? _keptFromTree;
+
+void _keepFromFocusTree(FocusNode field) {
+  if (_keptFromTree == field) return;
+  final own = field.onKeyEvent;
+  _keptFromTree = field;
+  field.onKeyEvent = (_, __) => KeyEventResult.skipRemainingHandlers;
+  scheduleMicrotask(() {
+    field.onKeyEvent = own;
+    _keptFromTree = null;
+  });
+}
 
 /// Cut, Copy, Paste and Select all for [field], in Lumit's own menu at [at].
 ///
@@ -145,16 +166,10 @@ class HouseTextField extends StatefulWidget {
   final bool submitOnLostFocus;
 
   /// A pointer went down somewhere that is not this field. What an inline
-  /// rename commits on: clicking away is a person finishing the edit, and a
-  /// field that kept what was typed only when `Enter` was pressed threw the
-  /// work away for everyone who clicks instead.
+  /// rename commits on.
   final VoidCallback? onTapOutside;
 
-  /// `Escape`: throw the edit away and close the editor, keeping what the
-  /// thing was called before. The counterpart to [onSubmitted] — every other
-  /// way out of an inline rename *commits* (Enter, clicking away), so without
-  /// this there is no way to change your mind, and Escape fell through to the
-  /// modal dismissal that an inline editor has no modal for.
+  /// `Escape`: throw the edit away and close the editor.
   ///
   /// Handled on the field's own focus node, ahead of the shortcut system, so
   /// it cannot be swallowed by `EditableText`'s own `DismissIntent` handling.
@@ -164,10 +179,8 @@ class HouseTextField extends StatefulWidget {
 
   final bool autofocus;
 
-  /// The field's focus, owned by the caller — for a caller that has to steer
-  /// it after build (the FX console keeps its field focused for its whole
-  /// life). Null and the field makes and disposes its own, as every other
-  /// caller wants.
+  /// The field's focus, owned by the caller. Null and the field makes and
+  /// disposes its own.
   final FocusNode? focusNode;
 
   final String? hint;
@@ -177,17 +190,11 @@ class HouseTextField extends StatefulWidget {
   /// pointer, so a click on it still lands in the field behind it.
   final Widget? leading;
 
-  /// Whether [leading] answers the pointer. A mark that only says what the
-  /// field is for must not swallow a click meant for the text behind it; a
-  /// leading that is itself a control — the Project panel's colour filter,
-  /// which lives inside the search well — has to be clickable.
+  /// Whether [leading] answers the pointer, for one that is itself a control.
   final bool leadingInteractive;
 
-  /// Which end of the well the text sits at. The default reads from the start,
-  /// which is what a name or a search term wants; a **number** reads from the
-  /// right, so the digits of one line up with the digits of the next — the
-  /// drawings right-align every numeric well they draw (the composition's
-  /// frame rate, its size, its shutter angle).
+  /// Which end of the well the text sits at. A **number** reads from the right,
+  /// so the digits of one line up with the digits of the next.
   final TextAlign textAlign;
 
   /// The well's own inset. Overridden by the one caller that has to fit a
@@ -195,21 +202,21 @@ class HouseTextField extends StatefulWidget {
   /// the default 3 px above and below would burst it.
   final EdgeInsets padding;
 
-  /// Many lines instead of one, filling the height the parent gives it —
-  /// what a **code well** is (docs/impl/custom-shader.md CS3). Enter inserts a
-  /// newline rather than submitting, and the text scrolls inside the box.
-  ///
-  /// The single-line well is still the default and still what every other
-  /// caller gets: a well is one line unless somebody asks for a page.
+  /// Many lines instead of one, filling the height the parent gives it. Enter
+  /// inserts a newline rather than submitting, and the text scrolls inside the
+  /// box.
   final bool multiline;
+
+  final bool keepsLines;
+
+  final bool readOnly;
 
   /// Tab indents instead of moving focus on, for a well that holds code.
   /// Only with [multiline]; a note or a description keeps Tab for moving on.
   final bool indentOnTab;
 
-  /// The well's scroll position, owned by the caller — for a gutter that has
-  /// to follow the text it numbers. Null and [EditableText] makes its own, as
-  /// every single-line caller wants.
+  /// The well's scroll position, owned by the caller. Null and [EditableText]
+  /// makes its own.
   final ScrollController? scrollController;
 
   /// The well's fill, for the two grounds the mockups actually draw. The
@@ -222,9 +229,7 @@ class HouseTextField extends StatefulWidget {
   final Color? fill;
 
   /// No well at all: bare text on whatever surface the caller sits it on, for
-  /// a field whose surroundings are already the box — the FX console's search
-  /// row is drawn as one popover, and a second edge inside it would draw a box
-  /// in a box (the 2026-08-30 board draws none).
+  /// a field whose surroundings are already the box.
   final bool frameless;
 
   final bool bare;
@@ -256,6 +261,8 @@ class HouseTextField extends StatefulWidget {
     this.topAlign = false,
     this.hint,
     this.multiline = false,
+    this.keepsLines = false,
+    this.readOnly = false,
     this.indentOnTab = false,
     this.scrollController,
     this.leading,
@@ -339,6 +346,9 @@ class _HouseTextFieldState extends State<HouseTextField>
   int? highlightedSuggestion;
 
   void _changed() {
+    if (_submitted != null && widget.controller.text != _submitted) {
+      _left = false;
+    }
     if (widget.autofill == null) {
       setState(() {});
       return;
@@ -347,12 +357,12 @@ class _HouseTextFieldState extends State<HouseTextField>
     setState(() {
       suggestions = widget.autofill!.getSuggestions(
           widget.controller.text, widget.controller.selection.baseOffset);
+      if ((highlightedSuggestion ?? 0) >= suggestions.length) {
+        highlightedSuggestion = null;
+      }
     });
 
     if (suggestions.isEmpty) {
-      setState(() {
-        highlightedSuggestion = null;
-      });
       hideOverlay();
     } else {
       showOverlay();
@@ -361,8 +371,7 @@ class _HouseTextFieldState extends State<HouseTextField>
 
   KeyEventResult onKeyEvent(FocusNode node, KeyEvent event) {
     // Escape first, and before the shortcut system sees it: an inline rename
-    // is not a modal, so `DismissIntent` finds nothing to dismiss and the
-    // editor used to sit there with no way out but committing.
+    // is not a modal, so `DismissIntent` finds nothing to dismiss.
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         widget.onCancelled != null) {
@@ -390,7 +399,8 @@ class _HouseTextFieldState extends State<HouseTextField>
         return KeyEventResult.handled;
       }
 
-      if (event.logicalKey == LogicalKeyboardKey.enter) {
+      if (event.logicalKey == LogicalKeyboardKey.enter ||
+          event.logicalKey == LogicalKeyboardKey.numpadEnter) {
         if (highlightedSuggestion != null) {
           _applySuggestion(highlightedSuggestion!);
           return KeyEventResult.handled;
@@ -483,11 +493,10 @@ class _HouseTextFieldState extends State<HouseTextField>
               link: layerLink,
               offset: const Offset(-5, 16),
               child: Material(
-              // Fully transparent: the completion list draws its own surface
-              // below, and Material is here only for the text style and ink.
-              // Spelled as a zero colour rather than the Material palette's
-              // named constant, which is a hex by another route and so is
-              // refused by the design-token lint (docs/15-DESIGN.md §4.1).
+              // Fully transparent. Spelled as a zero colour rather than the
+              // Material palette's named constant, which is a hex by another
+              // route and so is refused by the design-token lint
+              // (docs/15-DESIGN.md §4.1).
               color: const Color(0x00000000),
               child: ThemeScope(
                   theme: t.theme,
@@ -555,6 +564,8 @@ class _HouseTextFieldState extends State<HouseTextField>
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final hint = widget.hint;
+    final many = widget.multiline ||
+        widget.keepsLines && widget.controller.text.contains('\n');
     final leading = widget.leading;
     final m = t.m;
     final states = {if (_focus.hasFocus) WidgetState.focused};
@@ -567,10 +578,8 @@ class _HouseTextFieldState extends State<HouseTextField>
       padding: widget.frameless
           ? widget.padding
           : widget.padding + const EdgeInsets.all(1),
-      // Fill the height the caller gives (a well is its stated height, not
-      // its text's): with an alignment the box expands to bounded
-      // constraints instead of shrink-wrapping the 11px line — the project
-      // panel's 20px search well rendered 16 without this.
+      // Fill the height the caller gives: with an alignment the box expands to
+      // bounded constraints instead of shrink-wrapping the 11px line.
       alignment: AlignmentDirectional.centerStart,
       foregroundDecoration: widget.frameless ||
               (widget.bare && !_over && !_focus.hasFocus)
@@ -614,8 +623,9 @@ class _HouseTextFieldState extends State<HouseTextField>
                     // A page rather than a line: `expands` fills the height the
                     // caller gave the well, and the multiline keyboard type is
                     // what makes Enter a newline instead of a submission.
-                    maxLines: widget.multiline ? null : 1,
-                    expands: widget.multiline,
+                    maxLines: many ? null : 1,
+                    expands: many,
+                    readOnly: widget.readOnly,
                     obscureText: widget.obscure,
                     enableSuggestions: !widget.obscure,
                     autocorrect: !widget.obscure,
@@ -623,19 +633,12 @@ class _HouseTextFieldState extends State<HouseTextField>
                         ? TextInputType.multiline
                         : TextInputType.text,
                     scrollController: widget.scrollController,
-                    // **No clearance around the caret in a page of text.**
                     // EditableText's default `scrollPadding` is 20 on every
                     // side, and it reveals the caret by that inflated rect on
-                    // every selection change - so dragging a selection within
-                    // twenty pixels of an edge scrolls the view although
-                    // nothing is off screen, and the anchor the drag recomputes
-                    // each move then lands mid-animation and fires a second,
-                    // synchronous jump to the base. Two scrolls a tick, two
-                    // targets: the ping a tester reported selecting shader code.
-                    // At zero the reveal only fires when the caret genuinely
-                    // leaves the viewport, which is when scrolling is the point.
-                    // A single line has no room to scroll vertically and keeps
-                    // the framework's default.
+                    // every selection change, so dragging a selection near an
+                    // edge scrolls the view although nothing is off screen. At
+                    // zero the reveal only fires when the caret genuinely
+                    // leaves the viewport.
                     scrollPadding: widget.multiline
                         ? EdgeInsets.zero
                         : const EdgeInsets.all(20.0),

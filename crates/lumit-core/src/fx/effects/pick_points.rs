@@ -153,7 +153,7 @@ pub struct PickPoints {
     /// How fast the noise evolves, and how many waves pass a point, per
     /// second. 0 holds them still.
     #[slider(
-        label = "Noise speed",
+        label = "Noise frequency",
         min = 0.0,
         max = 5.0,
         default = 0.0,
@@ -295,8 +295,6 @@ pub struct PickPoints {
     #[seed]
     pub seed: u32,
 
-    /// The Mix every effect ends with, per cent. At 0 the stream is still
-    /// handed on and nothing is drawn.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -405,6 +403,7 @@ impl EffectDef for PickPointsDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(PickPoints::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
+        crate::fx::drivers::pace::push_pace(cx, "noise_speed", push);
     }
 
     /// `None` while it needs a picture and has none, which leaves the stream
@@ -414,7 +413,8 @@ impl EffectDef for PickPointsDef {
         p: Params<'_>,
         cx: &crate::fx::registry::ModifyCx<'_>,
     ) -> Option<PointsStream> {
-        let pick = PickPoints::read(p);
+        let mut pick = PickPoints::read(p);
+        pick.noise_speed = crate::fx::drivers::pace::pace(p, pick.noise_speed);
         if pick.needs_picture() && cx.sampled.is_none() {
             return None;
         }

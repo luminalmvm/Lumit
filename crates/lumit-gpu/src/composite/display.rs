@@ -3,7 +3,7 @@
 //! go in, and is drawn back to linear once they are, so what leaves the
 //! compositor is linear either way.
 
-use super::{Compositor, LayerUniform, PIECE_CORNERS};
+use super::{Compositor, LayerUniform};
 use crate::GpuContext;
 
 /// What a full-frame draw through `fs_seed` does to each pixel it copies.
@@ -58,7 +58,7 @@ impl Compositor {
             params: [1.0, 0.0, 0.0, 0.0],
             target: [from.width() as f32, from.height() as f32, -1.0, 0.0],
             cut: [0.0, 0.0, mode, 0.0],
-            piece: [[0.0; 4]; PIECE_CORNERS / 2],
+            ..Default::default()
         };
         let buffer = wgpu::util::DeviceExt::create_buffer_init(
             &ctx.device,
@@ -126,7 +126,7 @@ impl Compositor {
         frame: &wgpu::Texture,
         (width, height): (u32, u32),
     ) -> (wgpu::Texture, (wgpu::Buffer, wgpu::BindGroup)) {
-        let out = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let out = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("comp-frame"),
             size: frame.size(),
             mip_level_count: 1,
@@ -141,7 +141,7 @@ impl Compositor {
         let keep = self.seed_draw(
             ctx,
             encoder,
-            pipelines.seed.as_ref(),
+            pipelines.seed.as_deref(),
             frame,
             wgpu::RenderPassColorAttachment {
                 view: &view,

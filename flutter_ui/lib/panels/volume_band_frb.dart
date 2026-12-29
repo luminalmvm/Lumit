@@ -31,21 +31,25 @@
 // locked layer is not for dragging: the first draws nothing, the second only
 // the line.
 
+import 'timeline_snap.dart';
 import 'package:flutter/foundation.dart'
     show ValueListenable, listEquals, setEquals;
-import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
+import 'package:flutter/gestures.dart' show DragStartBehavior, kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeClip;
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../state/app_state.dart' show LumitState;
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
+import 'timeline_metrics_frb.dart' show KeyShape, keyMarkPath, keyShapeOf;
 import 'mixer_panel_frb.dart' show panLabel;
 import 'timeline_extras_frb.dart';
 
@@ -57,6 +61,8 @@ const double volumeBandTopDb = 12;
 /// The band's floor. −60 dB is where the ear stops caring and the property's
 /// −100 knee reads "−inf" anyway; pixels spent below it say nothing.
 const double volumeBandFloorDb = -60;
+
+const double clipGainTopDb = 24;
 
 /// The y a band [height] pixels tall draws [db] at, [topDb] a pixel in from the
 /// top and the floor a pixel off the bottom.
@@ -107,6 +113,13 @@ class BandScale {
       valueOf: _volumeOfUnit,
       hair: 0.05);
 
+  static const clipGain = BandScale(
+      min: volumeBandFloorDb,
+      max: clipGainTopDb,
+      unitOf: _clipGainUnit,
+      valueOf: _clipGainOfUnit,
+      hair: 0.05);
+
   static const pan = BandScale(
       min: -100, max: 100, unitOf: _panUnit, valueOf: _panOfUnit, hair: 0.5);
 
@@ -124,6 +137,10 @@ double _volumeUnit(double db) =>
     (volumeBandTopDb - db) / (volumeBandTopDb - volumeBandFloorDb);
 double _volumeOfUnit(double u) =>
     volumeBandTopDb - u * (volumeBandTopDb - volumeBandFloorDb);
+double _clipGainUnit(double db) =>
+    (clipGainTopDb - db) / (clipGainTopDb - volumeBandFloorDb);
+double _clipGainOfUnit(double u) =>
+    clipGainTopDb - u * (clipGainTopDb - volumeBandFloorDb);
 double _panUnit(double pan) => (pan + 100) / 200;
 double _panOfUnit(double u) => -100 + u * 200;
 
@@ -180,6 +197,8 @@ class BandTarget {
   /// Null on the master, which is heard for the whole comp.
   final (int, int)? extent;
 
+  final bool clip;
+
   const BandTarget({
     required this.scalar,
     required this.kind,
@@ -190,6 +209,7 @@ class BandTarget {
     this.touch,
     this.release,
     this.extent,
+    this.clip = false,
   });
 
   BandTarget withLive(
@@ -205,6 +225,7 @@ class BandTarget {
         touch: touch,
         release: release,
         extent: extent,
+        clip: clip,
       );
 
   static (int, int) extentOf(BridgeLayerEntry entry) =>
@@ -223,7 +244,36 @@ class BandTarget {
             : entry.layer.setVolumeDb(value: next)),
         touch = null,
         release = null,
-        extent = extentOf(entry);
+        extent = extentOf(entry),
+        clip = false;
+
+  BandTarget.clip(BridgeLayerEntry entry, BridgeClip clip)
+      : scalar = clip.gain,
+        kind = BandKind.volume,
+        scale = BandScale.clipGain,
+        locked = entry.info.switches.locked,
+        id = 'clip-gain-${clip.id}',
+        write =
+            ((next) => entry.layer.setClipGainKeys(clip: clip.id, value: next)),
+        touch = null,
+        release = null,
+        extent = (clip.startFrame.toInt(), clip.endFrame.toInt()),
+        clip = true;
+}
+
+void plantClipGain(BridgeLayerEntry entry, BridgeClip clip, double frame,
+    int fpsNum, int fpsDen) {
+  const linear = BridgeSideInterp.linear();
+  entry.layer.setClipGainKeys(
+      clip: clip.id,
+      value: BridgeScalar.keyframed([
+        BridgeKeyframe(
+          time: timeOfSubframe(frame, fpsNum, fpsDen),
+          value: clip.gainDb,
+          interpIn: linear,
+          interpOut: linear,
+        ),
+      ]));
 }
 
 final Map<BandKind, BridgeScalar> _bandClipboard = {};
@@ -296,7 +346,7 @@ class VolumeBand extends StatefulWidget {
 
   /// The comp-frame shift of a bar move in flight (§6.26), so the band's
   /// diamonds travel with the bar exactly as the lane's other keys do.
-  final int barShift;
+  final num barShift;
 
   /// The lane's row height — the band maps its dB scale over this row, the
   /// one the pointer can actually reach (the wave's borrowed upper row
@@ -308,6 +358,8 @@ class VolumeBand extends StatefulWidget {
   final BandKind kind;
 
   final VoidCallback? onHide;
+  final List<SnapTarget> snapTargets;
+  final bool magnet;
 
   /// The keys picked in a lane, by index, drawn lit; a plain press on a
   /// diamond picks it through [onSelectKey], Shift adding to the pick. The
@@ -333,6 +385,8 @@ class VolumeBand extends StatefulWidget {
     required this.onChanged,
     this.kind = BandKind.volume,
     this.onHide,
+    this.snapTargets = const [],
+    this.magnet = true,
     this.selected = const {},
     this.onSelectKey,
     this.line,
@@ -357,6 +411,8 @@ class VolumeBandState extends State<VolumeBand> {
   double _travelled = 0;
 
   double _dx = 0;
+  double? _snappedTime;
+  final _keySnap = PlayheadSnap();
 
   bool _timed = false;
 
@@ -383,6 +439,7 @@ class VolumeBandState extends State<VolumeBand> {
     // The value changed under a held drag (an undo, say): let go, write
     // nothing.
     if (_drag != null && _targetOf(oldWidget).scalar != _scalar) {
+      _escape.end();
       _dropLive();
       _tick.cancel();
       _drag = null;
@@ -390,6 +447,13 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   final StagedEdit _tick = StagedEdit();
+  final DragEscape _escape = DragEscape();
+
+  void _abandon() {
+    _dropLive();
+    _tick.cancel();
+    setState(() => _drag = null);
+  }
 
   BridgeScalar? _nextOf(int? index, double value) {
     final keys = _keys;
@@ -409,6 +473,7 @@ class VolumeBandState extends State<VolumeBand> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _dropLive();
     _tick.cancel();
     _hover.dispose();
@@ -456,34 +521,38 @@ class VolumeBandState extends State<VolumeBand> {
 
   List<BridgeKeyframe> _dragged(
       List<BridgeKeyframe> keys, int i, double value) {
-    final by = value - _grabbedAt;
+    final by = value == _grabbedAt ? 0.0 : value - _clamped(_grabbedAt);
     return [
       for (var k = 0; k < keys.length; k++)
         if (k == i)
           _key(keys[k], value: value, time: _timed ? _movedTime(keys, i) : null)
-        else if (_span && k == i + 1)
+        else if (_span && by != 0 && k == i + 1)
           _key(keys[k], value: _clamped(keys[k].value + by))
         else
           keys[k],
     ];
   }
 
+  double _under(double frame) =>
+      frame + widget.axis.travel(widget.axis.xOf(frame), _dx);
+
   /// Key [i]'s time after [_dx] of travel: whole frames, with at least one
   /// frame left between it and each neighbour. Null where it stays put.
   BridgeRational? _movedTime(List<BridgeKeyframe> keys, int i) {
-    final perFrame = widget.axis.perFrame;
-    if (perFrame <= 0) return null;
-    final frames = (_dx / perFrame).round();
-    if (frames == 0) return null;
+    if (widget.axis.perFrame <= 0) return null;
     final fps = widget.fps;
-    final lo = i > 0
-        ? laneKeyFrame(keys[i - 1], fps) + 1
+    final was = laneKeyFrame(keys[i], fps) + widget.barShift;
+    final now = _snappedTime ??
+        (widget.magnet ? widget.axis.landed(was, _dx) : _under(was));
+    if (now == was) return null;
+    final gap = widget.axis is ClockedAxis ? 0.01 : 1;
+    final lo = i > 0 ? laneKeyFrame(keys[i - 1], fps) + gap
         : double.negativeInfinity;
     final hi = i + 1 < keys.length
-        ? laneKeyFrame(keys[i + 1], fps) - 1
+        ? laneKeyFrame(keys[i + 1], fps) - gap
         : double.infinity;
     if (lo > hi) return null;
-    final at = (laneKeyFrame(keys[i], fps) + frames).clamp(lo, hi).toDouble();
+    final at = (now - widget.barShift).clamp(lo, hi).toDouble();
     return timeOfSubframe(at, widget.fpsNum, widget.fpsDen);
   }
 
@@ -564,20 +633,26 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   void _startDrag(Offset local) {
+    _escape.begin(_abandon);
     final keys = _keys;
     final key = keys.isEmpty ? null : _keyNear(local);
     // Off every key, the line between two takes the span, as Vegas does;
     // past the ends it moves the nearer end's level.
     final span = key == null ? _spanAt(local.dx) : null;
-    final index = keys.isEmpty ? null : key ?? span ?? _nearestByX(local);
+    bool drawn(int i) => keys[i].value == _clamped(keys[i].value);
+    final whole = span != null && drawn(span) == drawn(span + 1);
+    final end = span == null || whole || drawn(span) ? span : span + 1;
+    final index = keys.isEmpty ? null : key ?? end ?? _nearestByX(local);
     final at = index == null ? _staticValue : keys[index].value;
+    _snappedTime = null;
+    _keySnap.begin(key == null ? null : laneKeyFrame(keys[key], widget.fps) + widget.barShift);
     setState(() {
       _grabbedAt = at;
       _grabX = local.dx;
       _travelled = 0;
       _dx = 0;
       _timed = key != null;
-      _span = span != null;
+      _span = whole;
       _drag = (index: index, value: at);
     });
   }
@@ -607,8 +682,27 @@ class VolumeBandState extends State<VolumeBand> {
     final fine = keyboard.isControlPressed || keyboard.isMetaPressed;
     final timeOnly = keyboard.isShiftPressed || keyboard.isAltPressed;
     if (!timeOnly) _travelled += fine ? delta.dy / 10 : delta.dy;
-    if (!fine) _dx += delta.dx;
-    final value = _valueOfY(_y(_grabbedAt) + _travelled);
+    if (!fine) {
+      _dx += delta.dx;
+      if (_timed && held.index != null && widget.axis.perFrame > 0) {
+        final keys = _keys;
+        final base = laneKeyFrame(keys[held.index!], widget.fps) + widget.barShift;
+        final caught = _keySnap.update(
+          frame: _under(base),
+          perFrame: widget.axis.perFrame,
+          targets: widget.snapTargets,
+          enabled: widget.magnet,
+          wholeFrames: false,
+          includePlayhead: true,
+          exclude: (target) => target.kind == SnapKind.keyframe && target.frame == base,
+        );
+        _snappedTime = caught?.frame;
+      }
+    }
+    final moved = _valueOfY(_y(_grabbedAt) + _travelled);
+    final value = _travelled == 0 || moved == _clamped(_grabbedAt)
+        ? _grabbedAt
+        : moved;
     if (_target.touch?.call(value) ?? false) _live = true;
     setState(() => _drag = (index: held.index, value: value));
     final next = _live ? null : _nextOf(held.index, value);
@@ -619,6 +713,7 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   void _commitDrag() {
+    _escape.end();
     _commitHeld();
     _tick.cancel();
   }
@@ -816,31 +911,28 @@ class VolumeBandState extends State<VolumeBand> {
           MenuRow(
               key: const ValueKey('band-set-point'),
               onPressed: () => close('set'),
-              child: MenuLabel(l10n.envelopePointSet, ticked: false)),
+              child: MenuLabel(l10n.envelopePointSet)),
           MenuRow(
               key: const ValueKey('band-reset-point'),
               onPressed: () => close('reset'),
-              child: MenuLabel(l10n.envelopePointReset, ticked: false)),
+              child: MenuLabel(l10n.envelopePointReset)),
           const MenuDivider(),
           MenuRow(
               key: const ValueKey('band-delete-point'),
               onPressed: () => close('delete'),
-              child: MenuLabel(l10n.delete, ticked: false)),
+              child: MenuLabel(l10n.delete)),
         ] else ...[
           MenuRow(
               key: const ValueKey('band-add-point'),
               onPressed: () => close('add'),
-              child: MenuLabel(l10n.speedPointAdd, ticked: false)),
+              child: MenuLabel(l10n.speedPointAdd)),
           if (span != null) ...[
             const MenuDivider(),
             for (final MapEntry(key: curve, value: name) in names.entries)
               MenuRow.option(
                 key: ValueKey<String>('band-curve-${curve.name}'),
                 onPressed: () => close(curve),
-                child: Row(children: [
-                  menuTick(curve == current),
-                  Expanded(child: Text(name)),
-                ]),
+                child: MenuLabel(name, ticked: curve == current),
               ),
           ],
           const MenuDivider(),
@@ -848,36 +940,39 @@ class VolumeBandState extends State<VolumeBand> {
             MenuRow(
                 key: const ValueKey('band-thin'),
                 onPressed: () => close('thin'),
-                child: MenuLabel(l10n.envelopeThin, ticked: false)),
+                child: MenuLabel(l10n.envelopeThin)),
           if (_pan)
             MenuRow(
                 key: const ValueKey('band-flip'),
                 enabled: changed,
                 onPressed: () => close('flip'),
                 child: MenuLabel(l10n.envelopeFlipAll,
-                    enabled: changed, ticked: false)),
-          MenuRow(
-              key: const ValueKey('band-copy'),
-              onPressed: () => close('copy'),
-              child: MenuLabel(
-                  _pan ? l10n.envelopeCopyPan : l10n.envelopeCopyVolume,
-                  ticked: false)),
-          MenuRow(
-              key: const ValueKey('band-paste'),
-              enabled: _bandClipboard[_target.kind] != null,
-              onPressed: () => close('paste'),
-              child: MenuLabel(
-                  _pan ? l10n.envelopePastePan : l10n.envelopePasteVolume,
-                  enabled: _bandClipboard[_target.kind] != null,
-                  ticked: false)),
+                    enabled: changed)),
+          if (!_target.clip) ...[
+            MenuRow(
+                key: const ValueKey('band-copy'),
+                onPressed: () => close('copy'),
+                child: MenuLabel(
+                    _pan ? l10n.envelopeCopyPan : l10n.envelopeCopyVolume)),
+            MenuRow(
+                key: const ValueKey('band-paste'),
+                enabled: _bandClipboard[_target.kind] != null,
+                onPressed: () => close('paste'),
+                child: MenuLabel(
+                    _pan ? l10n.envelopePastePan : l10n.envelopePasteVolume,
+                    enabled: _bandClipboard[_target.kind] != null)),
+          ],
           MenuRow(
               key: const ValueKey('band-reset-all'),
               enabled: changed,
               onPressed: () => close('reset-all'),
               child: MenuLabel(
-                  _pan ? l10n.audioResetPan : l10n.audioResetVolume,
-                  enabled: changed,
-                  ticked: false)),
+                  _target.clip
+                      ? l10n.clipResetGain
+                      : _pan
+                          ? l10n.audioResetPan
+                          : l10n.audioResetVolume,
+                  enabled: changed)),
           if (widget.onHide != null) ...[
             const MenuDivider(),
             MenuRow(
@@ -911,7 +1006,7 @@ class VolumeBandState extends State<VolumeBand> {
         _write(keys.isEmpty
             ? BridgeScalar.static_(_clamped(-_staticValue))
             : BridgeScalar.keyframed(
-                [for (final k in keys) _key(k, value: _clamped(-k.value))]));
+                [for (final k in keys) _flipped(k, _clamped(-k.value))]));
       case 'reset-all':
         if (keys.isNotEmpty || _staticValue != 0) {
           _write(const BridgeScalar.static_(0));
@@ -954,52 +1049,67 @@ class VolumeBandState extends State<VolumeBand> {
         if (_drag == null) _hover.value = null;
       },
       child: GestureDetector(
-        key: ValueKey<String>(
-            _pan ? 'tl-pan-band-$id' : 'tl-volume-band-$id'),
+        key: ValueKey<String>(_pan ? 'tl-pan-band-$id' : 'tl-volume-band-$id'),
         behavior: HitTestBehavior.deferToChild,
         supportedDevices: dragDevices,
         onTapUp: (d) => _tap(d.localPosition),
         // Claimed here, so the lane's own right-click under the band only
         // hears presses away from the line.
         onSecondaryTapDown: (d) => _menu(d.localPosition, d.globalPosition),
+        dragStartBehavior: DragStartBehavior.down,
         onPanStart: (d) => _startDrag(d.localPosition),
         onPanUpdate: (d) => _moveDrag(d.delta),
         onPanEnd: (_) => _commitDrag(),
-        onPanCancel: () {
-          _dropLive();
-          _tick.cancel();
-          setState(() => _drag = null);
-        },
+        onPanCancel: _escape.revert,
         child: Listener(
           onPointerDown: (e) => claimed = e.pointer,
-          child: CustomPaint(
-          size: Size(widget.axis.width, widget.rowHeight),
-          painter: VolumeBandPainter(
-            points: points,
-            curve: _line(shown, points),
-            from: from,
-            to: to,
-            line: _keys.isNotEmpty ? line : widget.flat ?? line,
-            halo: t.surface0.withValues(alpha: 0.75),
-            diamond: t.animated,
-            chosen: t.textPrimary,
-            selected: widget.selected,
-            readout: held == null ? null : _readoutText(held.value),
-            readoutAt: held == null
-                ? null
-                : Offset(
-                    held.index == null || _span
-                        ? _grabX
-                        : points[held.index!].dx,
-                    _y(held.value)),
-            readoutStyle:
-                t.mono.copyWith(fontSize: 9, color: t.textMuted),
-            keyed: _keys.isNotEmpty,
-            hover: _hover,
-            held: held != null,
-            grabbable: !_target.locked,
+          child: SelectionPaint<int>(
+            selected: {...widget.selected},
+            builder: (motion) => CustomPaint(
+              size: Size(widget.axis.width, widget.rowHeight),
+              painter: VolumeBandPainter(axis:widget.axis, shapes:[for(final k in shown) keyShapeOf(k)],
+                motion: motion,
+                points: points,
+                curve: _line(shown, points),
+                from: from,
+                to: to,
+                line: _keys.isNotEmpty ? line : widget.flat ?? line,
+                halo: t.surface0.withValues(alpha: 0.75),
+                diamond: t.animated,
+                chosen: t.textPrimary,
+                selected: widget.selected,
+                readout: held == null ? null : _readoutText(held.value),
+                snapX:
+                    held != null &&
+                        held.index != null &&
+                        _snappedTime != null &&
+                        (_snappedTime! -
+                                    laneKeyFrame(
+                                      shown[held.index!],
+                                      widget.fps,
+                                    ) -
+                                    widget.barShift)
+                                .abs() <
+                            1e-8
+                    ? points[held.index!].dx
+                    : null,
+                readoutAt: held == null
+                    ? null
+                    : Offset(
+                        held.index == null || _span
+                            ? _grabX
+                            : points[held.index!].dx,
+                        _y(held.value),
+                      ),
+                readoutStyle: t.mono.copyWith(fontSize: 9, color: t.textMuted),
+                keyed: _keys.isNotEmpty,
+                hover: _hover,
+                held: held != null,
+                grabbable: !_target.locked,
+              ),
+            ),
           ),
-        )),
+        ),
       ),
     );
   }
@@ -1007,21 +1117,22 @@ class VolumeBandState extends State<VolumeBand> {
   String _readoutText(double value) => _pan
       ? panLabel(value)
       : value <= volumeBandFloorDb
-          ? l10n.volumeNegInf
-          : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
+      ? l10n.volumeNegInf
+      : '${fixedText(value, 1)} ${l10n.unitSymbolDb}';
 }
 
-BridgeKeyframe _key(BridgeKeyframe k,
-        {double? value,
-        BridgeRational? time,
-        BridgeSideInterp? interpIn,
-        BridgeSideInterp? interpOut}) =>
-    BridgeKeyframe(
-      time: time ?? k.time,
-      value: value ?? k.value,
-      interpIn: interpIn ?? k.interpIn,
-      interpOut: interpOut ?? k.interpOut,
-    );
+BridgeKeyframe _key(
+  BridgeKeyframe k, {
+  double? value,
+  BridgeRational? time,
+  BridgeSideInterp? interpIn,
+  BridgeSideInterp? interpOut,
+}) => BridgeKeyframe(
+  time: time ?? k.time,
+  value: value ?? k.value,
+  interpIn: interpIn ?? k.interpIn,
+  interpOut: interpOut ?? k.interpOut,
+);
 
 // The fade curves on a plain value line, by Vegas's names. A side is flat
 // (speed 0 at a third, the easy ease) or steep (reaching the far key's value
@@ -1070,7 +1181,7 @@ List<BridgeKeyframe> _withCurve(
     SpeedCurve.smooth => (easyEase, easyEase),
     SpeedCurve.sharp => (steep, steep),
     SpeedCurve.fast => (steep, easyEase),
-    SpeedCurve.slow => (easyEase, steep),
+    _ => (easyEase, steep),
   };
   return _reshaped([
     for (var i = 0; i < keys.length; i++)
@@ -1107,6 +1218,7 @@ List<BridgeKeyframe> _reshaped(List<BridgeKeyframe> keys) {
 /// keeps the pointer's claim to the lane honest: only within reach of the
 /// line or a diamond does the band answer at all.
 class VolumeBandPainter extends CustomPainter {
+  final TimelineAxis axis;
   final List<Offset> points;
 
   final List<Offset> curve;
@@ -1116,12 +1228,14 @@ class VolumeBandPainter extends CustomPainter {
   final Color line;
   final Color diamond;
 
+  final List<(KeyShape, KeyShape)> shapes;
   final Set<int> selected;
   final Color? chosen;
   final String? readout;
   final TextStyle readoutStyle;
 
   final Offset? readoutAt;
+  final double? snapX;
 
   /// A drag is held: the band answers everywhere until it lets go, so the
   /// line stays lit and the cursor stays put.
@@ -1135,7 +1249,10 @@ class VolumeBandPainter extends CustomPainter {
 
   final ValueListenable<({int? key})?>? hover;
 
-  const VolumeBandPainter({
+  final SelectionMotion<int> motion;
+
+  VolumeBandPainter({required this.axis,
+    required this.motion,
     required this.points,
     required this.curve,
     this.from = 0,
@@ -1145,18 +1262,27 @@ class VolumeBandPainter extends CustomPainter {
     required this.readout,
     required this.readoutStyle,
     required this.keyed,
+    required this.shapes,
     this.selected = const {},
     this.chosen,
     this.halo,
     this.hover,
     this.readoutAt,
+    this.snapX,
     this.held = false,
     this.grabbable = true,
-  }) : super(repaint: hover);
+  }) : super(repaint: Listenable.merge([motion, hover]));
 
   @override
   void paint(Canvas canvas, Size size) {
     if (points.isEmpty || curve.isEmpty) return;
+    if (snapX case final x?) {
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, size.height),
+        Paint()..color = (chosen ?? line).withValues(alpha: 0.55),
+      );
+    }
     final over = hover?.value;
     final width = over != null ? 2.2 : 1.6;
     final stroke = Paint()
@@ -1170,29 +1296,25 @@ class VolumeBandPainter extends CustomPainter {
     path.lineTo(to.isFinite ? to : size.width, curve.last.dy);
     if (halo case final edge?) {
       canvas.drawPath(
-          path,
-          Paint()
-            ..color = edge
-            ..strokeWidth = width + 2
-            ..style = PaintingStyle.stroke);
+        path,
+        Paint()
+          ..color = edge
+          ..strokeWidth = width + 2
+          ..style = PaintingStyle.stroke,
+      );
     }
     canvas.drawPath(path, stroke);
 
     if (keyed) {
       final fill = Paint()..color = diamond;
-      final lit = Paint()..color = chosen ?? diamond;
       for (var i = 0; i < points.length; i++) {
         final p = points[i];
         final picked = selected.contains(i);
-        final r = over?.key == i || picked ? 5.0 : 3.5;
+        final amount = motion.amount(i, picked);
+        final r = over?.key == i ? 5.0 : 3.5 + 1.5 * amount;
         canvas.drawPath(
-          Path()
-            ..moveTo(p.dx, p.dy - r)
-            ..lineTo(p.dx + r, p.dy)
-            ..lineTo(p.dx, p.dy + r)
-            ..lineTo(p.dx - r, p.dy)
-            ..close(),
-          picked ? lit : fill,
+          keyMarkPath(shapes[i], p.dx, p.dy, r),
+          fill..color = Color.lerp(diamond, chosen ?? diamond, amount)!,
         );
       }
     }
@@ -1205,7 +1327,8 @@ class VolumeBandPainter extends CustomPainter {
       var x = at.dx + 8;
       if (x + painter.width > size.width) x = at.dx - 8 - painter.width;
       final above = at.dy - painter.height - 2;
-      painter.paint(canvas, Offset(x, above >= 0 ? above : at.dy + 2));
+      paintUpright(
+          canvas, axis, painter, Offset(x, above >= 0 ? above : at.dy + 2));
     }
   }
 
@@ -1242,11 +1365,24 @@ class VolumeBandPainter extends CustomPainter {
       old.halo != halo ||
       old.diamond != diamond ||
       old.chosen != chosen ||
+      !listEquals(old.shapes, shapes) ||
       !setEquals(old.selected, selected) ||
       old.readout != readout ||
       old.readoutAt != readoutAt ||
+      old.snapX != snapX ||
       old.held != held ||
       old.grabbable != grabbable ||
       old.keyed != keyed ||
       old.hover != hover;
+}
+
+BridgeKeyframe _flipped(BridgeKeyframe k, double value) {
+  BridgeSideInterp side(BridgeSideInterp s) => switch (s) {
+        BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
+            BridgeBezierSide(
+                speed: -field0.speed, influence: field0.influence)),
+        _ => s,
+      };
+  return _key(k,
+      value: value, interpIn: side(k.interpIn), interpOut: side(k.interpOut));
 }

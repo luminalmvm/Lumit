@@ -1,7 +1,4 @@
-//! The utility and transition kernels (docs/08 §3.44, §3.46–§3.47, §3.94): Set
-//! matte, Linear wipe, Radial wipe and Set channels — the effects that decide
-//! how much of a pixel there is, or which of its numbers goes where, rather than
-//! what colour it is.
+//! The utility and transition kernels (docs/08 §3.44, §3.46–§3.47, §3.94).
 //!
 //! Each op mirrors its `lumit_core::fx::cpu` parameter struct field-for-field so
 //! the kernel and the CPU oracle consume the identical numbers. Nothing
@@ -10,7 +7,7 @@
 
 use crate::GpuContext;
 
-use super::{work_texture, FxEngine};
+use super::{overwrite_texture, source_bounded_output, work_texture, FxEngine};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SetMatteOp {
@@ -63,6 +60,7 @@ pub struct LinearWipeOp {
     pub band: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub region: [f32; 4],
 }
 
 #[repr(C)]
@@ -75,6 +73,7 @@ struct LinearWipeParams {
     /// 1 = the matte scales Completion per pixel.
     matte_on: f32,
     _pad: [f32; 2],
+    region: [f32; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -108,9 +107,6 @@ struct RadialWipeParams {
 }
 
 impl FxEngine {
-    /// Apply one Set matte (docs/08 §3.44) to a linear working texture,
-    /// returning a new texture of the same size. One pass.
-    ///
     /// **The matte is the effect**, so it goes into the kernel and
     /// no dissolve runs beside this op. With none bound the kernel is a
     /// passthrough — the labelled no-op every layer-input effect follows — and
@@ -125,7 +121,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &SetMatteOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-set-matte-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-set-matte-out");
         self.dispatch_matted(
             ctx,
             &self.set_matte,
@@ -147,15 +143,9 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Set channels (docs/08 §3.94) to a linear working texture,
-    /// returning a new texture of the same size. One pass.
-    ///
     /// `source` is this effect's **own** layer row, not a matte: it
     /// rides the ordinary auxiliary-layer carriage and reaches the kernel
-    /// through the same optional-second-texture seam a matte does. With none
-    /// bound every `Source …` pick reads zero, and the four `This layer` picks
-    /// still shuffle the picture, so the pass is not a passthrough merely
-    /// because no layer was named.
+    /// through the same optional-second-texture seam a matte does.
     pub fn set_channels(
         &self,
         ctx: &GpuContext,
@@ -211,6 +201,7 @@ impl FxEngine {
                 mix_amt: op.mix,
                 matte_on: f32::from(matte.is_some()),
                 _pad: [0.0; 2],
+                region: op.region,
             }),
         );
         out
@@ -224,7 +215,15 @@ impl FxEngine {
         h: u32,
         op: &CropOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-crop-out");
+        if (w, h) == (src.width(), src.height())
+            && (op.mix == 0.0
+                || (op.band <= 1.0
+                    && op.edges == [0.0; 4]
+                    && (op.radius == 0.0 || op.corners == 0)))
+        {
+            return src.clone();
+        }
+        let out = source_bounded_output(ctx, src, w, h, "fx-crop-out");
         self.dispatch_matted(
             ctx,
             &self.crop,
@@ -238,7 +237,8 @@ impl FxEngine {
                 edges: op.edges,
                 band: op.band,
                 mix_amt: op.mix,
-                _pad: [0.0; 2],
+                radius: op.radius,
+                corners: op.corners,
             }),
         );
         out
@@ -400,6 +400,7 @@ pub struct CardWipeOp {
     pub seed: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub region: [i32; 4],
 }
 
 #[repr(C)]
@@ -421,6 +422,7 @@ struct CardWipeParams {
     /// 1 = the matte scales Completion per pixel.
     matte_on: f32,
     _pad: [f32; 2],
+    region: [i32; 4],
 }
 
 impl FxEngine {
@@ -525,6 +527,7 @@ impl FxEngine {
                 mix_amt: op.mix,
                 matte_on: f32::from(matte.is_some()),
                 _pad: [0.0; 2],
+                region: op.region,
             }),
         );
         out
@@ -590,6 +593,8 @@ impl FxEngine {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CropOp {
+    pub radius: f32,
+    pub corners: u32,
     /// Left, top, right and bottom, each 0..1 from its own side.
     pub edges: [f32; 4],
     /// The feather's width in raster pixels, floored above zero.
@@ -604,7 +609,8 @@ struct CropParams {
     edges: [f32; 4],
     band: f32,
     mix_amt: f32,
-    _pad: [f32; 2],
+    radius: f32,
+    corners: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -674,9 +680,6 @@ struct LumaFadeParams {
 }
 
 impl FxEngine {
-    /// Apply one Luma fade to a linear working texture, returning a new
-    /// texture of the same size. One pass. With no matte bound the picture's
-    /// own brightness drives it.
     pub fn luma_fade(
         &self,
         ctx: &GpuContext,
@@ -761,7 +764,7 @@ impl FxEngine {
 impl FxEngine {
     pub fn premultiply(&self, ctx: &GpuContext, src: &wgpu::Texture) -> wgpu::Texture {
         let (w, h) = (src.width(), src.height());
-        let out = work_texture(ctx, w, h, "fx-premultiply-out");
+        let out = overwrite_texture(ctx, w, h, "fx-premultiply-out");
         self.dispatch(ctx, &self.premultiply, src, src, &out, w, h, &[0u8; 16]);
         out
     }

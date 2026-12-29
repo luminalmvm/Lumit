@@ -1,6 +1,6 @@
 //! `lumit-roto` — the roto brush's arithmetic: stroke seeding, the geodesic
 //! segmentation, the guided-filter edge, and carrying a matte along a flow
-//! field. The algorithms are pinned in [docs/impl/roto.md]; this crate is
+//! field. The algorithms are pinned in docs/impl/roto.md; this crate is
 //! package RB1 of that note and holds nothing else.
 //!
 //! # In plain terms
@@ -10,36 +10,6 @@
 //! where it is not. Doing it by hand means drawing round the subject on every
 //! frame. This crate does the arithmetic that shortens that job to a few
 //! scribbles.
-//!
-//! Three ideas carry the whole thing.
-//!
-//! *A scribble is a claim, not an outline.* The user drags a stroke through the
-//! subject and another through the background; the pixels under those strokes
-//! become **seeds** — pixels whose answer is known. Nothing else is known.
-//!
-//! *Every other pixel joins the seed it can reach most cheaply.* Travel costs
-//! distance, and it also costs **colour change**: stepping across an edge where
-//! the picture changes hue is expensive, walking along a flat region is nearly
-//! free. So a pixel deep inside the subject reaches the subject's seed cheaply
-//! and the background's seed only by paying for the crossing, and the matte
-//! falls out of comparing the two prices. This is the *geodesic distance
-//! transform*, and it is computed by six sweeps over the picture — three
-//! left-to-right-and-down, three right-to-left-and-up — each pixel taking the
-//! best price its already-visited neighbours can offer.
-//!
-//! *The next frame is not solved from nothing.* Given the optical flow — how
-//! far each pixel moved — the previous frame's matte is dragged into place and
-//! its confident interiors become this frame's seeds, shrunk by two pixels so
-//! a smeared motion boundary never seeds the wrong side. Then the same solve
-//! re-decides the edge from this frame's own colours, so drift cannot pile up.
-//! Where the flow was not trusted, nothing is seeded at all: those pixels are
-//! exactly the ones that must be decided afresh.
-//!
-//! Last comes the **refine edge** pass: real edges are soft — hair, motion
-//! blur, smoke — and the segmentation's answer is hard. A *guided filter*
-//! reshapes the matte inside a narrow band around the boundary so it follows
-//! the colours actually there, and everything outside that band is snapped to
-//! solid or empty so a textured interior can never go grey.
 //!
 //! # Thread role and contract
 //!
@@ -90,8 +60,6 @@
 //! assert!(matte[(2 * w + 2) as usize] < 0.1); // out in the dark
 //! # Ok::<(), lumit_roto::RotoError>(())
 //! ```
-//!
-//! [docs/impl/roto.md]: https://github.com/lumit/lumit/blob/main/docs/impl/roto.md
 
 mod gdt;
 mod guided;

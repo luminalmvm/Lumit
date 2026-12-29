@@ -26,6 +26,8 @@ use crate::api::{
 pub mod copy;
 pub mod data;
 pub mod library;
+pub mod library_source;
+pub mod media_library;
 pub mod menu;
 pub mod rows;
 
@@ -277,6 +279,10 @@ const TRANSFORM_PROPS: &[BridgeTransformProp] = {
         P::Metal,
         P::LightTransmission,
         P::Reflection,
+        P::Grazing,
+        P::GrazingColourR,
+        P::GrazingColourG,
+        P::GrazingColourB,
     ]
 };
 
@@ -510,7 +516,7 @@ fn animated(comp: &Composition, target: &Target) -> bool {
     match target {
         Target::Transform { props, .. } => props
             .iter()
-            .any(|p| layer.prop(*p).is_some_and(|row| row.is_animated())),
+            .any(|p| layer.prop(*p).is_some_and(|row| row.moves())),
         Target::Param { effect, param, .. } => layer
             .effects
             .iter()
@@ -518,9 +524,9 @@ fn animated(comp: &Composition, target: &Target) -> bool {
             .find(|e| e.id == *effect)
             .and_then(|e| e.params.iter().find(|p| p.id == *param))
             .is_some_and(|row| match &row.value {
-                lumit_core::model::EffectValue::Float(p) => p.is_animated(),
-                lumit_core::model::EffectValue::Point(x, y) => x.is_animated() || y.is_animated(),
-                lumit_core::model::EffectValue::Colour(c) => c.iter().any(|p| p.is_animated()),
+                lumit_core::model::EffectValue::Float(p) => p.moves(),
+                lumit_core::model::EffectValue::Point(x, y) => x.moves() || y.moves(),
+                lumit_core::model::EffectValue::Colour(c) => c.iter().any(|p| p.moves()),
                 _ => row.keyed_seed().is_some(),
             }),
         Target::Text { .. } => match &layer.kind {
@@ -531,7 +537,47 @@ fn animated(comp: &Composition, target: &Target) -> bool {
             }
             _ => false,
         },
-        Target::Volume { .. } => layer.volume_db.is_animated(),
+        Target::ParamPoint { effect, x, y, .. } => layer
+            .effects
+            .iter()
+            .chain(&layer.styles)
+            .find(|e| e.id == *effect)
+            .is_some_and(|e| {
+                [x, y].iter().any(|id| {
+                    matches!(e.param(id), Some(lumit_core::model::EffectValue::Float(p)) if p.moves())
+                })
+            }),
+        Target::Shape { item, value, .. } => {
+            let LayerKind::Shape { contents } = &layer.kind else {
+                return false;
+            };
+            let Some(s) = lumit_core::template::rows::shape(contents, *item) else {
+                return false;
+            };
+            let keyed = |c: &Option<[lumit_core::anim::Property; 4]>| {
+                c.as_ref().is_some_and(|c| c.iter().any(|p| p.moves()))
+            };
+            let p = s.primitive.as_ref();
+            match value {
+                ShapeRow::Fill => keyed(&s.fill),
+                ShapeRow::Stroke => keyed(&s.stroke),
+                ShapeRow::StrokeWidth => s.stroke_width.moves(),
+                ShapeRow::Opacity => s.opacity.moves(),
+                ShapeRow::Width => p.is_some_and(|p| p.width.moves()),
+                ShapeRow::Height => p.is_some_and(|p| p.height.moves()),
+                ShapeRow::Roundness => p.is_some_and(|p| p.roundness.moves()),
+                ShapeRow::Rotation => p.is_some_and(|p| p.rotation.moves()),
+                ShapeRow::Size => p.is_some_and(|p| p.width.moves() || p.height.moves()),
+            }
+        }
+        Target::Mask { mask, value, .. } => {
+            layer.masks.iter().find(|m| m.id == *mask).is_some_and(|m| match value {
+                MaskRow::Opacity => m.opacity.moves(),
+                MaskRow::Feather => m.feather.moves(),
+                MaskRow::Expansion => m.expansion.moves(),
+            })
+        }
+        Target::Volume { .. } => layer.volume_db.moves(),
         _ => false,
     }
 }
@@ -617,11 +663,11 @@ impl CompositionReference {
         let Some(layer) = comp.layers.iter().find(|l| l.id == layer) else {
             return Ok((0, 0));
         };
-        match &layer.kind {
-            LayerKind::Footage { item } | LayerKind::Precomp { comp: item } => {
-                copy::picture_size(self.project, &doc, comp, *item)
+        match lumit_core::template::placed::pictured(&doc, layer) {
+            Some(item) => {
+                crate::editorial_placement::sources::picture_size(self.project, &doc, comp, item)
             }
-            _ => Ok((0, 0)),
+            None => Ok((0, 0)),
         }
     }
 
@@ -832,7 +878,7 @@ impl CompositionReference {
         let control = template.control(&id).ok_or(BridgeError::InvalidParam)?;
         let size = match &value {
             BridgeControlValue::Picture { item, .. } => {
-                copy::picture_size(self.project, &doc, comp, *item)?
+                crate::editorial_placement::sources::picture_size(self.project, &doc, comp, *item)?
             }
             _ => (0, 0),
         };

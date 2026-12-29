@@ -38,9 +38,6 @@ pub struct Ripple {
     pub radius: f32,
 
     /// px@comp: where the stone landed (point parameters are pixels).
-    /// The schema default is a nominal 1080p centre;
-    /// [`instantiate_for_raster`](crate::fx::builtins::instantiate_for_raster) centres a
-    /// fresh instance on the actual comp.
     #[slider(label = "Centre X", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub centre_x: f32,
 
@@ -83,7 +80,7 @@ pub struct Ripple {
 
     /// Waves a second sent outward, AE's Wave Speed. Read by
     /// [`RippleDef::resolve_derived`], as Wave warp's is.
-    #[slider(label = "Wave speed", min = -5.0, max = 5.0, default = 1.0, unit = Raw)]
+    #[slider(label = "Wave frequency", min = -5.0, max = 5.0, default = 1.0, unit = Raw)]
     pub wave_speed: f32,
 
     #[choice(

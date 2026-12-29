@@ -2,14 +2,6 @@
 //! strokes the user draws, the base frame they start from, and the two hashes
 //! that decide which cached mattes an edit throws away.
 //!
-//! # In plain terms
-//!
-//! Rotoscoping is cutting a moving thing out of its shot. The user scribbles on
-//! one frame — green through the subject, red through the background — and the
-//! engine works out a **matte** (a black-and-white picture saying where the
-//! subject is) for that frame and then carries it forward and backward through
-//! the shot by watching how the picture moved.
-//!
 //! Two kinds of state, and keeping them apart is the whole design. The
 //! **strokes** are the edit: they live in the project file, they undo, they are
 //! what the user actually did. The **mattes** are derived — worked out from the
@@ -17,23 +9,6 @@
 //! this file knows how to compute a matte; it holds the strokes and answers one
 //! question about them very precisely: *if this stroke changed, which cached
 //! mattes are now wrong?*
-//!
-//! The answer is the note's one invalidation rule. The matte at frame `F`
-//! depends on the media, the settings, the base frame, and **only** the strokes
-//! drawn between the base and `F` on `F`'s side of the base. So editing a
-//! stroke on frame `n` spoils every frame at least as far from the base as `n`
-//! is, on `n`'s side, and nothing else. [`chain_hash`] is that sentence as
-//! arithmetic: a frame whose contributing strokes did not change keeps its
-//! hash, keeps its cached matte, and keeps the name its rendered frame was
-//! filed under.
-//!
-//! A **prompt** is the second kind of edit, and it keeps the same company: a
-//! few taps saying "this thing, not that one", which a segmentation model reads
-//! into a first guess at the base frame's matte when the effect's seed row asks
-//! for one (docs/impl/addons.md §6.2). The taps are the edit and live here; the
-//! model's answer is derived like every other matte, and it goes through the
-//! same predicate, so a prompt spoils exactly the frames a stroke in its place
-//! would.
 //!
 //! There is deliberately **no roto-shaped op**: a stroke edit rides
 //! `Op::SetLayerEffects`, the coarse-and-exactly-invertible whole-stack commit
@@ -59,17 +34,6 @@ use crate::model::{EffectInstance, EffectValue};
 /// The `roto/` sidecar tier's format version, fed into every hash here so a
 /// build that changes the meaning of a matte cannot read the old one back.
 /// Bumping it orphans every cached matte, which costs one re-propagation.
-///
-/// Version 2 is the one that can seed the base frame from a segmentation model
-/// (docs/impl/addons.md §6.2): what a matte is a function of grew, so the
-/// mattes a version 1 build wrote are never asked for again.
-///
-/// Version 3 refines the edge from the nearer-seed answer, so the grey mattes
-/// version 2 wrote are dropped.
-///
-/// Version 4 averages a frame well above HD down by a whole number for the
-/// distance step, to bring its long side near HD, so the mattes version 3
-/// wrote are dropped.
 pub const TIER_VERSION: u16 = 4;
 
 /// The Roto brush's `match_name`, so the render path and the frame key can find
@@ -103,11 +67,6 @@ impl RotoStrokeKind {
 }
 
 /// One roto stroke: the path the pointer took, and what it claims.
-///
-/// Points are **source raster pixels** on the full, unaltered footage,
-/// so the matte describes the file's frames and survives every comp-side
-/// transform, retime and preview tier — and one shot's mattes serve every comp
-/// that cuts it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RotoStroke {
     pub id: Uuid,
@@ -177,21 +136,6 @@ impl RotoBlock {
     #[must_use]
     pub fn is_marked(&self) -> bool {
         self.base_frame.is_some() && !(self.strokes.is_empty() && self.prompts.is_empty())
-    }
-
-    /// The frames propagation could reach, as `(first, last)` over the strokes
-    /// and the base — what the panel calls the analysed span before a run has
-    /// happened. `None` with no base frame.
-    #[must_use]
-    pub fn stroked_range(&self) -> Option<(i64, i64)> {
-        let base = self.base_frame?;
-        let mut first = base;
-        let mut last = base;
-        for s in &self.strokes {
-            first = first.min(s.frame);
-            last = last.max(s.frame);
-        }
-        Some((first, last))
     }
 
     /// The strokes that decide frame `frame`, in document order: those drawn

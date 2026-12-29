@@ -1,10 +1,5 @@
 // The Hierarchy panel, on the flutter_rust_bridge API.
 //
-// The front composition's layers as a tree, with precomp layers expandable to
-// show what is inside them. Clicking a row selects that layer; clicking into a
-// precomp fronts it, which is how you get from "this shot uses that comp" to
-// editing that comp.
-//
 // **The recursion has a depth limit, and it is not paranoia.** A precomp cycle
 // is an invalid document state the engine guards at insertion, but a panel that
 // walks the tree has to survive one anyway: a document written by a newer Lumit,
@@ -26,7 +21,9 @@ import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../widgets/controls.dart';
 import 'timeline_extras_frb.dart';
+import 'timeline_group_row_frb.dart' show moveTimelineEntries, moveToGroupEntries;
 import 'timeline_layer_menu_frb.dart' show revealInProject, showMenuEntriesAt;
+import 'timeline_metrics_frb.dart' show groupFolds;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 
 const int _maxDepth = 10;
@@ -42,8 +39,40 @@ class HierarchyPanelFrb extends StatefulWidget {
 
 class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
   final Set<String> _open = {};
+  final Set<String> _closedGroups = {};
+  final Set<String> _groupIds = {};
 
   final Set<String> _openable = {};
+  final _branches = <CompositionReference, BridgeCompModel>{};
+  (CompositionReference?, int?)? _loaded;
+  bool _scheduled = false;
+
+  void _loadBranches(LumitUiState ui) {
+    final nested = <CompositionReference, BridgeCompModel>{};
+    final revision = (ui.selectedComp, ui.model.heldRevision);
+    void collect(List<BridgeLayerEntry> entries, int depth) {
+      if (depth >= _maxDepth) return;
+      for (final entry in entries) {
+        if (!_open.contains(entry.layer.internallayerId.toString())) continue;
+        final child = _compOf(entry.info);
+        if (child == null || nested.containsKey(child)) continue;
+        final held = _loaded == revision ? _branches[child] : null;
+        final children = nested[child] = held ?? child.getModel();
+        collect(children.layers, depth + 1);
+      }
+    }
+
+    if (_open.isNotEmpty) collect(ui.model.heldLayers, 1);
+    _loaded = revision;
+    _branches
+      ..clear()
+      ..addAll(nested);
+  }
+
+  void _toggle(LumitUiState ui, String id) {
+    if (!_open.remove(id)) _open.add(id);
+    setState(() => _loadBranches(ui));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,14 +82,27 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
     // The fronted comp's rows come from the read model — zero bridge calls;
     // an expanded precomp's inside is read as it opens.
     return ListenableBuilder(
-      listenable: ui.model,
+      listenable: Listenable.merge([ui.model, ui.selectedGroupHeader]),
       builder: (context, _) {
+        final revision = (ui.selectedComp, ui.model.heldRevision);
+        if (_open.isNotEmpty && _loaded != revision && !_scheduled) {
+          _scheduled = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _scheduled = false;
+            if (mounted) {
+              setState(() => _loadBranches(
+                  Provider.of<LumitUiState>(context, listen: false)));
+            }
+          });
+        }
         final rows = <Widget>[];
         _openable.clear();
-        _walkEntries(context, ui.model.layers, ui, rows, 0, '');
+        _groupIds.clear();
+        _walkEntries(
+            context, ui.model.layers, ui.model.groups, ui, rows, 0, 0, '');
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onSecondaryTapDown: (d) =>
+          onSecondaryTapUp: (d) =>
               _menu(context, d.globalPosition, ui, null, null),
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -80,15 +122,25 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
     final id = layer?.internallayerId.toString();
     final view = [
       if (nested != null)
-        MenuEntry(
-            _open.contains(id) ? l10n.collapse : l10n.expand,
-            () => setState(() {
-                  if (!_open.remove(id)) _open.add(id!);
-                })),
+        MenuEntry(_open.contains(id) ? l10n.collapse : l10n.expand,
+            () => _toggle(ui, id!)),
       if (layer == null && _openable.isNotEmpty) ...[
-        MenuEntry(l10n.expandAll, () => setState(() => _open.addAll(_openable))),
-        MenuEntry(l10n.collapseAll,
-            _open.isEmpty ? null : () => setState(_open.clear)),
+        MenuEntry(
+            l10n.expandAll,
+            () => setState(() {
+                  _open.addAll(_openable);
+                  _loadBranches(ui);
+                    _closedGroups.clear();
+                })),
+        MenuEntry(
+            l10n.collapseAll,
+            _open.isEmpty && _closedGroups.containsAll(_groupIds)
+                ? null
+                : () => setState(() {
+                      _open.clear();
+                      _branches.clear();
+                    _closedGroups.addAll(_groupIds);
+                    })),
       ],
     ];
     if (layer != null &&
@@ -103,8 +155,8 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
             l10n.menuSelectAll,
             ui.model.layers.isEmpty
                 ? null
-                : () => ui.setSelection(
-                    [for (final e in ui.model.layers) e.layer]),
+                : () =>
+                    ui.setSelection([for (final e in ui.model.layers) e.layer]),
             action: 'edit.select.all'),
         MenuEntry(l10n.menuDeselectAll,
             ui.selectedLayerIds.isEmpty ? null : ui.clearSelection,
@@ -130,28 +182,62 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
   void _walkEntries(
     BuildContext context,
     List<BridgeLayerEntry> entries,
+    List<BridgeLayerGroup> groups,
     LumitUiState ui,
     List<Widget> rows,
     int depth,
-    String path,
-  ) {
-    if (depth >= _maxDepth) return;
+    int compDepth, [
+    String parentPath = '',
+  ]) {
+    if (compDepth >= _maxDepth) return;
 
-    for (final entry in entries) {
+    final folds = groupFolds(groups: groups, folded: _closedGroups);
+    var groupDepth = 0;
+    for (var index = 0; index <= entries.length; index++) {
+      for (final header in folds.headers[index] ?? const []) {
+        final group = header.group;
+        final id = header.id;
+        _openable.add(id);
+        _groupIds.add(id);
+        rows.add(_HierarchyRow(
+          key: ValueKey<String>('hierarchy-group-$parentPath$id'),
+          name: group.name,
+          label: group.label,
+          depth: (depth + group.depth).clamp(0, _maxDepth).toInt(),
+          selected: ui.selectedGroupHeader.value == group.id,
+          expandable: true,
+          open: !header.folded,
+          onTap: () {
+            ui.setSelection([
+              for (final entry in entries)
+                if (group.members.contains(entry.layer.internallayerId)) entry.layer,
+            ]);
+            ui.selectedGroupHeader.value = group.id;
+          },
+          onToggle: () => setState(() {
+            if (!_closedGroups.remove(id)) _closedGroups.add(id);
+          }),
+          onMenu: (at) => _groupMenu(context, at, ui, group),
+        ));
+      }
+      if (index == entries.length) break;
+      groupDepth += folds.depthChanges[index] ?? 0;
+      final entry = entries[index];
       final layer = entry.layer;
       final id = layer.internallayerId.toString();
+      if (folds.hidden.contains(id)) continue;
       final info = entry.info;
       final kind = info.kind;
-      final nested = kind == BridgeLayerKind.precomp ? _compOf(layer) : null;
+      final nested = kind == BridgeLayerKind.precomp ? _compOf(info) : null;
       final open = _open.contains(id);
       if (nested != null) _openable.add(id);
 
       rows.add(_HierarchyRow(
-        key: ValueKey<String>('hierarchy-row-$path$id'),
+        key: ValueKey<String>('hierarchy-row-$parentPath$id'),
         name: shownLayerName(info),
         kind: kind,
         label: info.label,
-        depth: depth,
+        depth: (depth + groupDepth).clamp(0, _maxDepth).toInt(),
         // The whole selection, not just the primary: a layer chosen in
         // the Timeline with Ctrl held reads as chosen here too, or the two
         // panels would be showing two different answers to one question.
@@ -166,39 +252,47 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
             ui.setSelection([layer]);
           }
         }),
-        onToggle: nested == null
-            ? null
-            : () => setState(() {
-                  if (open) {
-                    _open.remove(id);
-                  } else {
-                    _open.add(id);
-                  }
-                }),
+        onToggle: nested == null ? null : () => _toggle(ui, id),
         onOpenComp: nested == null
             ? null
             : () => setState(() => ui.openNestedComp(layer, nested)),
         onMenu: (at) => _menu(context, at, ui, layer, nested),
       ));
 
-      if (nested != null && open) {
-        // Inside a precomp: not the fronted comp, so not in the model — one
-        // getModel read per expanded precomp per rebuild is the honest cost.
-        _walkEntries(context, nested.getModel().layers, ui, rows, depth + 1,
-            '$path$id/');
+      final children = open ? _branches[nested] : null;
+      if (children != null) {
+        _walkEntries(context, children.layers, children.groups, ui, rows,
+            depth + groupDepth + 1, compDepth + 1, '$parentPath$id/');
       }
     }
   }
 
-  CompositionReference? _compOf(LayerReference layer) {
-    final item = layer.getSourceItem();
+  void _groupMenu(BuildContext context, Offset at, LumitUiState ui, BridgeLayerGroup group) {
+    if (!ui.model.groups.any((front) => front.id == group.id)) return;
+    final comp = ui.selectedComp;
+    if (comp == null) return;
+    final entries = [group.id];
+    final destinations = moveToGroupEntries(context, comp, entries, source: group);
+    showMenuEntriesAt(context, at, [
+      if (destinations.isNotEmpty) MenuEntry.submenu(l10n.moveToGroup, destinations),
+      if (group.parent != null) MenuEntry(l10n.moveOutOfGroup, () =>
+          moveTimelineEntries(context, comp, entries, group.id, BridgeGroupDrop.outside)),
+      MenuEntry(l10n.menuUngroup, () {
+        comp.ungroup(group: group.id);
+        ui.model.refresh();
+      }),
+    ]);
+  }
+
+  CompositionReference? _compOf(BridgeLayerInfo info) {
+    final item = info.source;
     return item is ItemReference_Composition ? item.field0 : null;
   }
 }
 
 class _HierarchyRow extends StatelessWidget {
   final String name;
-  final BridgeLayerKind kind;
+  final BridgeLayerKind? kind;
   final int label;
   final int depth;
   final bool selected;
@@ -212,7 +306,7 @@ class _HierarchyRow extends StatelessWidget {
   const _HierarchyRow({
     super.key,
     required this.name,
-    required this.kind,
+    this.kind,
     required this.label,
     required this.depth,
     required this.selected,
@@ -287,7 +381,7 @@ class _HierarchyRow extends StatelessWidget {
                           onDoubleTap: onOpenComp,
                           child: Row(
                             children: [
-                              lumitIcon(iconForKind(kind),
+                              lumitIcon(kind == null ? LumitIcon.folder : iconForKind(kind!),
                                   size: iconSize,
                                   color: label != 0
                                       ? t.labelColour(label)

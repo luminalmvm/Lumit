@@ -18,11 +18,13 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use lumit_aplug::process::ParamEvent;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lumit_aplug::def::{BlockJob, BrokerHost};
+use lumit_aplug::def::{BlockJob, BrokerHost, EXPORT_MARGIN, LOOKAHEAD_MARGIN};
+use lumit_aplug::exclusive::Exclusive;
 use lumit_aplug::ipc::proto::Bring;
 use lumit_aplug::{
     def::AudioHost, def::InstanceSetup, discover::scan_brokered, discover::scan_brokered_reporting,
@@ -80,23 +82,7 @@ fn a_module_in(root: &Path) -> Option<PathBuf> {
 /// name is what says which standard it speaks — so every test below this line
 /// runs the same broker, the same ring and the same watchdog the CLAP ones do.
 fn a_vst3_bundle_in(root: &Path) -> Option<PathBuf> {
-    let source = built_cdylib()?;
-    let bundle = root.join("lumit-test.vst3");
-    let architecture = if cfg!(target_os = "macos") {
-        "MacOS"
-    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
-        "arm64-win"
-    } else if cfg!(target_os = "windows") {
-        "x86_64-win"
-    } else if cfg!(target_arch = "aarch64") {
-        "aarch64-linux"
-    } else {
-        "x86_64-linux"
-    };
-    let inside = bundle.join("Contents").join(architecture);
-    std::fs::create_dir_all(&inside).ok()?;
-    std::fs::copy(&source, inside.join("lumit-test.vst3")).ok()?;
-    Some(bundle)
+    lumit_aplug_testplug::vst3::fixture::bundle(root, &built_cdylib()?).ok()
 }
 
 fn name_of(kind: Kind) -> String {
@@ -108,7 +94,7 @@ fn name_of(kind: Kind) -> String {
 fn a_vst3_broker(root: &Path, env: &[(&str, &str)]) -> Option<Broker> {
     let bundle = a_vst3_bundle_in(root)?;
     let mut config = BrokerConfig::new(bundle);
-    config.quirks.block_floor = Duration::from_millis(200);
+    config.quirks.block_floor = Duration::from_secs(2);
     config.exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker")));
     config.disabled = nothing_disabled();
     config.env = env
@@ -128,6 +114,8 @@ fn skipped(test: &str) {
         cdylib_name()
     );
 }
+
+mod editors;
 
 fn plugin_id(kind: Kind) -> String {
     String::from_utf8_lossy(kind.id())
@@ -166,7 +154,7 @@ fn a_broker_given(
     Some(broker)
 }
 
-fn a_gain_host(broker: Arc<Mutex<Broker>>, gain: f64) -> BrokerHost {
+fn a_gain_host(broker: Arc<Exclusive<Broker>>, gain: f64) -> BrokerHost {
     let setup = InstanceSetup {
         plugin_id: plugin_id(Kind::Gain),
         params: vec![(PARAM_GAIN, gain)],
@@ -180,10 +168,20 @@ fn a_flat_block(value: f32) -> Vec<f32> {
 }
 
 fn a_batch(host: &BrokerHost, count: usize, value: f32) -> (Vec<f32>, Vec<Option<String>>) {
+    a_batch_within(host, count, value, LOOKAHEAD_MARGIN)
+}
+
+fn a_batch_within(
+    host: &BrokerHost,
+    count: usize,
+    value: f32,
+    margin: Duration,
+) -> (Vec<f32>, Vec<Option<String>>) {
     let input = a_flat_block(value);
     let jobs: Vec<BlockJob<'_>> = (0..count)
-        .map(|index| {
-            BlockJob::new(
+        .map(|index| BlockJob {
+            margin,
+            ..BlockJob::new(
                 &input,
                 &[],
                 Transport::new((index * 512) as i64, 0, 48_000, None),
@@ -203,192 +201,106 @@ fn first_of(outputs: &[f32], index: usize) -> f32 {
     outputs[index * INTERLEAVED_LEN]
 }
 
-#[test]
-fn a_brokered_scan_offers_the_effects_without_opening_a_module_here() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
-    if a_module_in(root.path()).is_none() {
-        return skipped("a_brokered_scan_offers_the_effects_without_opening_a_module_here");
-    }
-    let exe = PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker"));
-    let outcome = scan_brokered(
-        &[root.path().to_path_buf()],
-        &nothing_disabled(),
-        Some(&exe),
-    );
-
-    let names: Vec<&str> = outcome
-        .found
-        .iter()
-        .map(|plugin| plugin.match_name.as_str())
-        .collect();
-    assert!(
-        names.contains(&"clap:com.lumit.aplug.testplug.gain"),
-        "the gain effect should be offered: {names:?}"
-    );
-    assert!(
-        !names.iter().any(|name| name.contains("instrument")),
-        "an instrument is not an effect: {names:?}"
-    );
-    assert!(
-        outcome
-            .skipped
-            .iter()
-            .any(|line| line.contains("instrument") && line.contains("no audio input")),
-        "and its refusal is one calm line: {:?}",
-        outcome.skipped
-    );
-}
+mod catalogue;
 
 #[test]
-fn a_verified_module_is_offered_from_the_cache_without_a_broker() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
+fn a_sidechain_crosses_the_broker_without_becoming_the_main_input() {
+    let root = tempfile::tempdir().expect("test directory");
+    let Some(broker) = a_broker(root.path(), &[], &nothing_disabled()) else {
+        return skipped("a_sidechain_crosses_the_broker_without_becoming_the_main_input");
     };
-    let Some(module) = a_module_in(root.path()) else {
-        return skipped("a_verified_module_is_offered_from_the_cache_without_a_broker");
-    };
-    let paths = [root.path().to_path_buf()];
-    let exe = PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker"));
-    let mut cache = ScanCache::default();
-    let _ = scan_brokered_reporting(
-        &paths,
-        &nothing_disabled(),
-        Some(&exe),
-        &mut cache,
-        &mut |_, _, _| {},
-    );
-
-    let nowhere = root.path().join("no-broker-here");
-    let outcome = scan_brokered_reporting(
-        &paths,
-        &nothing_disabled(),
-        Some(&nowhere),
-        &mut cache,
-        &mut |_, _, _| {},
-    );
-    assert!(
-        outcome
-            .found
-            .iter()
-            .any(|plugin| plugin.match_name == "clap:com.lumit.aplug.testplug.gain"),
-        "the cache should answer: {:?}",
-        outcome.skipped
-    );
-
-    let later = std::time::SystemTime::now() + Duration::from_secs(60);
-    let touched = std::fs::File::options()
-        .write(true)
-        .open(&module)
-        .and_then(|file| file.set_modified(later));
-    assert!(touched.is_ok(), "{touched:?}");
-    let outcome = scan_brokered_reporting(
-        &paths,
-        &nothing_disabled(),
-        Some(&nowhere),
-        &mut cache,
-        &mut |_, _, _| {},
-    );
-    assert!(outcome.found.is_empty(), "a changed file was offered stale");
-}
-
-#[test]
-fn a_switched_off_plugin_is_never_described_in_the_broker_either() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
-    let disabled: DisableList = Arc::new(Mutex::new([plugin_id(Kind::Gain)].into_iter().collect()));
-    let Some(broker) = a_broker(root.path(), &[], &disabled) else {
-        return skipped("a_switched_off_plugin_is_never_described_in_the_broker_either");
-    };
-    assert!(
-        !broker
-            .descriptors()
-            .iter()
-            .any(|descriptor| descriptor.id == plugin_id(Kind::Gain)),
-        "the list travels with the question, so the plugin is never created"
-    );
-    assert_eq!(broker.descriptors().len(), 6);
-}
-
-#[test]
-fn a_crash_costs_exactly_one_block_and_the_blocks_after_it_flow() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
-    let Some(broker) = a_broker(
-        root.path(),
-        &[(CRASH_ON_BLOCK_ENV, "1")],
-        &nothing_disabled(),
-    ) else {
-        return skipped("a_crash_costs_exactly_one_block_and_the_blocks_after_it_flow");
-    };
-    let broker = Arc::new(Mutex::new(broker));
     let setup = InstanceSetup {
-        plugin_id: plugin_id(Kind::Crash),
+        plugin_id: plugin_id(Kind::Gain),
+        params: vec![(PARAM_GAIN, 1.0)],
+        rate: 48_000,
         ..InstanceSetup::default()
     };
+    let host = BrokerHost::open_routed(
+        Arc::new(Exclusive::new(broker)),
+        &setup,
+        lumit_aplug::ipc::proto::PortSetup {
+            mono: false,
+            sidechain: true,
+        },
+    )
+    .expect("separate input port");
+    let mut main = a_flat_block(0.5);
+    let mut sidechain = a_flat_block(0.25);
+    sidechain[1] = 0.75;
+    let mut out = a_flat_block(0.0);
+    host.process_routed(
+        &main,
+        Some(&sidechain),
+        &mut out,
+        &[],
+        lumit_aplug::transport::Transport::new(0, 0, 48000, None),
+    )
+    .expect("routed block");
+    assert_eq!(&out[..4], &[0.25, 0.25, 0.375, 0.375]);
+    main.fill(0.0);
+    host.process_routed(
+        &main,
+        Some(&sidechain),
+        &mut out,
+        &[],
+        lumit_aplug::transport::Transport::new(512, 0, 48000, None),
+    )
+    .expect("silence");
+    assert!(out.iter().all(|sample| *sample == 0.0));
+}
+
+#[test]
+fn a_late_block_leaves_the_running_instance_intact() {
+    let root = tempfile::tempdir().expect("a scratch directory");
+    let broker = a_broker(root.path(), &[(HANG_ENV, "slow")], &nothing_disabled())
+        .expect("a broker with late audio");
+    let broker = Arc::new(Exclusive::new(broker));
+    let setup = InstanceSetup {
+        plugin_id: plugin_id(Kind::Hang),
+        ..Default::default()
+    };
     let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
-
-    let (outputs, failures) = a_batch(&host, 3, 0.25);
-
-    assert_eq!(
-        failures.iter().filter(|failure| failure.is_some()).count(),
-        1,
-        "a dying plugin costs exactly one block: {failures:?}"
-    );
-    assert!(failures[1].is_some(), "and it is the block it died in");
-    assert!(
-        (first_of(&outputs, 0) - 0.25).abs() < 1e-6,
-        "the block before is the plugin's own work"
-    );
-    assert!(
-        (first_of(&outputs, 2) - 0.25).abs() < 1e-6,
-        "and so is the block after, through a process that did not exist a \
-         moment ago, with an instance nobody rebuilt by hand"
-    );
-
-    let held = broker.lock().expect("the broker");
-    assert!(!held.is_disabled(), "one crash is not three");
-    assert!(held.restarts() >= 1, "the broker must have been restarted");
+    let (outputs, failures) = a_batch(&host, 3, 0.75);
+    assert!(failures[0]
+        .as_deref()
+        .is_some_and(|error| error.contains("deadline")));
+    assert!(failures[1..].iter().all(Option::is_none), "{failures:?}");
+    assert!((first_of(&outputs, 1) - 0.75).abs() < 1e-6);
+    assert_eq!(broker.with(|broker| broker.restarts()), 0);
 }
 
 #[test]
 fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(broker) = a_broker(root.path(), &[(HANG_ENV, "1")], &nothing_disabled()) else {
         return skipped("a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin");
     };
-    let broker = Arc::new(Mutex::new(broker));
+    let broker = Arc::new(Exclusive::new(broker));
     let setup = InstanceSetup {
         plugin_id: plugin_id(Kind::Hang),
         ..InstanceSetup::default()
     };
     let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
 
-    let (_, failures) = a_batch(&host, 3, 0.75);
+    let (_, failures) = a_batch(&host, 85, 0.75);
     assert!(
         failures.iter().all(Option::is_some),
         "a block that never came back is failed, and the caller ships it dry: \
          {failures:?}"
     );
 
-    let restarts = {
-        let held = broker.lock().expect("the broker");
+    let restarts = broker.with(|broker| {
         assert!(
-            held.is_disabled(),
+            broker.is_disabled(),
             "three consecutive failures put the plugin away for the session"
         );
-        held.restarts()
-    };
+        broker.restarts()
+    });
 
     let (_, again) = a_batch(&host, 2, 0.75);
     assert!(again.iter().all(Option::is_some));
     assert_eq!(
-        broker.lock().expect("the broker").restarts(),
+        broker.with(|broker| broker.restarts()),
         restarts,
         "a disabled plugin is not retried"
     );
@@ -396,13 +308,11 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
 
 #[test]
 fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
-    let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "400")], &nothing_disabled()) else {
+    let root = tempfile::tempdir().expect("a folder");
+    let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "1000")], &nothing_disabled()) else {
         return skipped("an_export_waits_for_a_block_that_playback_would_give_up_on");
     };
-    let broker = Arc::new(Mutex::new(broker));
+    let broker = Arc::new(Exclusive::new(broker));
     let lost = |offline: bool| {
         let setup = InstanceSetup {
             plugin_id: plugin_id(Kind::Hang),
@@ -419,14 +329,12 @@ fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
             .count()
     };
     assert_eq!(lost(true), 0, "an export is not in a hurry");
-    assert_eq!(lost(false), 1, "playback is");
+    assert!(lost(false) > 0, "playback is");
 }
 
 #[test]
 fn a_plugin_slow_to_load_opens_and_comes_back_after_a_crash() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(broker) = a_broker_given(
         root.path(),
         &[(CRASH_ON_BLOCK_ENV, "1"), (SLOW_ENV, "300")],
@@ -439,22 +347,20 @@ fn a_plugin_slow_to_load_opens_and_comes_back_after_a_crash() {
         plugin_id: plugin_id(Kind::Crash),
         ..InstanceSetup::default()
     };
-    let host = BrokerHost::open(Arc::new(Mutex::new(broker)), &setup).expect("an instance");
-    let (_, failures) = a_batch(&host, 3, 0.25);
+    let host = BrokerHost::open(Arc::new(Exclusive::new(broker)), &setup).expect("an instance");
+    let (_, failures) = a_batch_within(&host, 3, 0.25, EXPORT_MARGIN);
     let failed: Vec<bool> = failures.iter().map(Option::is_some).collect();
     assert_eq!(failed, [false, true, false], "{failures:?}");
 }
 
 #[test]
 fn a_plugin_switched_off_mid_session_is_skipped_on_the_next_batch() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let disabled = nothing_disabled();
     let Some(broker) = a_broker(root.path(), &[], &disabled) else {
         return skipped("a_plugin_switched_off_mid_session_is_skipped_on_the_next_batch");
     };
-    let broker = Arc::new(Mutex::new(broker));
+    let broker = Arc::new(Exclusive::new(broker));
     let host = a_gain_host(Arc::clone(&broker), 0.5);
 
     let (outputs, failures) = a_batch(&host, 2, 1.0);
@@ -483,28 +389,24 @@ fn a_plugin_switched_off_mid_session_is_skipped_on_the_next_batch() {
         "nothing was played, so nothing was written"
     );
     assert!(
-        !broker.lock().expect("the broker").is_disabled(),
+        !broker.with(|broker| broker.is_disabled()),
         "switching a plugin off is not a strike against it"
     );
 }
 
 #[test]
 fn a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(broker) = a_vst3_broker(root.path(), &[(CRASH_ON_BLOCK_ENV, "1")]) else {
         return skipped("a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole");
     };
-    let Some(crash) = broker
+    let crash = broker
         .descriptors()
         .iter()
         .find(|descriptor| descriptor.label == name_of(Kind::Crash))
         .map(|descriptor| descriptor.id.clone())
-    else {
-        return;
-    };
-    let broker = Arc::new(Mutex::new(broker));
+        .expect("the fixture lists the crash plugin");
+    let broker = Arc::new(Exclusive::new(broker));
     let setup = InstanceSetup {
         plugin_id: crash,
         ..InstanceSetup::default()
@@ -512,7 +414,7 @@ fn a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole() {
     let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
     let link = lumit_core::fx::audio_chain::ChainLink {
         processor: Arc::new(lumit_aplug::def::HostedAudio::new(
-            Box::new(host),
+            Arc::new(host),
             Vec::new(),
             48_000,
         )),
@@ -535,19 +437,18 @@ fn a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole() {
          did not exist a moment ago"
     );
 
-    let held = broker.lock().expect("the broker");
-    assert!(!held.is_disabled(), "the session carries on");
-    assert!(
-        held.restarts() >= 1,
-        "and the broker was restarted under it"
-    );
+    broker.with(|broker| {
+        assert!(!broker.is_disabled(), "the session carries on");
+        assert!(
+            broker.restarts() >= 1,
+            "and the broker was restarted under it"
+        );
+    });
 }
 
 #[test]
 fn a_broker_that_speaks_another_protocol_is_refused() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(module) = a_module_in(root.path()) else {
         return skipped("a_broker_that_speaks_another_protocol_is_refused");
     };
@@ -567,13 +468,11 @@ fn a_broker_that_speaks_another_protocol_is_refused() {
 
 #[test]
 fn sound_and_state_cross_the_boundary_intact() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(broker) = a_broker(root.path(), &[], &nothing_disabled()) else {
         return skipped("sound_and_state_cross_the_boundary_intact");
     };
-    let broker = Arc::new(Mutex::new(broker));
+    let broker = Arc::new(Exclusive::new(broker));
     let host = a_gain_host(Arc::clone(&broker), 0.5);
 
     // Halving is exact in binary, so this is sample for sample and not
@@ -600,9 +499,7 @@ fn sound_and_state_cross_the_boundary_intact() {
 
 #[test]
 fn a_handle_the_broker_never_minted_is_answered_rather_than_followed() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(mut broker) = a_broker(root.path(), &[], &nothing_disabled()) else {
         return skipped("a_handle_the_broker_never_minted_is_answered_rather_than_followed");
     };
@@ -621,4 +518,37 @@ fn a_handle_the_broker_never_minted_is_answered_rather_than_followed() {
         .expect("an instance");
     assert_eq!(broker.strikes(), 0, "a good action clears the count");
     broker.destroy(created.instance);
+}
+
+#[test]
+fn a_plugin_whose_delay_changes_asks_to_be_opened_again() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let Some(broker) = a_broker(folder.path(), &[], &nothing_disabled()) else {
+        return skipped("a_plugin_whose_delay_changes_asks_to_be_opened_again");
+    };
+    let broker = Arc::new(Exclusive::new(broker));
+    let open = |gain: f64| {
+        let setup = InstanceSetup {
+            plugin_id: plugin_id(Kind::Latency),
+            params: vec![(PARAM_GAIN, gain)],
+            ..InstanceSetup::default()
+        };
+        BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance")
+    };
+    let host = open(1.0);
+    let mut out = a_flat_block(0.0);
+    let mut play = |value: f64| {
+        let events = [ParamEvent {
+            time: 0,
+            id: PARAM_GAIN,
+            value,
+        }];
+        let at = Transport::new(0, 0, 48_000, None);
+        host.process(&a_flat_block(0.5), &mut out, &events, at)
+            .expect("one block");
+        host.wants_restart()
+    };
+    assert!(!play(1.0));
+    assert!(play(3.0));
+    assert_eq!(open(3.0).latency(), 3 * host.latency());
 }

@@ -131,17 +131,20 @@ typedef RotoTarget = ({UuidValue effect, int view, int seed});
 
 class _Surface {
   final LayerReference? layer;
+  final UuidValue? clip;
   final CompositionReference? graph;
 
   /// Screen to the file's own pixels and back.
   final ViewerLayerMap map;
 
-  const _Surface.layer(LayerReference this.layer, this.map) : graph = null;
+  const _Surface.layer(LayerReference this.layer, this.map, {this.clip}) : graph = null;
   const _Surface.graph(CompositionReference this.graph, this.map)
-      : layer = null;
+      : layer = null, clip = null;
 
   List<BridgeEffectInstance> instances() =>
-      graph?.getNodeGraphInstances() ?? layer!.getEffects();
+      graph?.getNodeGraphInstances() ??
+      (clip == null ? layer!.getEffects() :
+          layer!.getClipEffects(clip: clip!, onCompClock: false));
 
   void commit(List<BridgeEffectInstance> staged) {
     final graph = this.graph;
@@ -155,10 +158,13 @@ class _Surface {
 
   BridgeRotoStatus status(UuidValue effect) =>
       graph?.graphRotoStatus(effect: effect) ??
-      rotoStatus(layer: layer!, effect: effect);
+      (clip == null ? rotoStatus(layer: layer!, effect: effect) :
+          layer!.clipRotoStatus(clip: clip!, effect: effect));
 }
 
 class ViewerRotoLayer extends StatefulWidget {
+  final UuidValue? clip;
+  final ViewerLayerMap? clipMap;
   final bool active;
 
   final ToolMode tool;
@@ -218,6 +224,8 @@ class ViewerRotoLayer extends StatefulWidget {
     required this.uiState,
     required this.boxes,
     required this.target,
+    this.clip,
+    this.clipMap,
     this.graph,
     this.graphBox,
     this.origin = Offset.zero,
@@ -245,6 +253,8 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
   /// travelled its slop, and a scribble that began 18 px along is the wrong
   /// scribble.
   Offset? _downAt;
+  int? _downFrame;
+  bool _downAlt = false;
 
   /// Which frame of the **file** is on screen, or null when the engine cannot
   /// say — a layer that is not footage, or media that will not probe.
@@ -266,6 +276,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     int view,
     bool armed,
     UuidValue? layer,
+    UuidValue? clip,
   })? _asked;
 
   VoidCallback? _escapeRelease;
@@ -284,6 +295,11 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
   @override
   void didUpdateWidget(ViewerRotoLayer old) {
     super.didUpdateWidget(old);
+    if (!widget.active || widget.tool != old.tool) _stroke.clear();
+    if (old.clip != widget.clip || old.boxes.firstOrNull?.layer != widget.boxes.firstOrNull?.layer) {
+      _stroke.clear();
+      _downAt = null;
+    }
     _read();
   }
 
@@ -322,7 +338,8 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     final graph = widget.graph;
     if (graph == null) {
       final box = _target;
-      return box == null ? null : _Surface.layer(box.layer, box.map);
+      return box == null ? null :
+          _Surface.layer(box.layer, widget.clipMap ?? box.map, clip: widget.clip);
     }
     final file = _graphFile;
     if (_graphBrush == null || file == null) return null;
@@ -346,7 +363,9 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
   }
 
   String get _noSurface {
-    if (widget.graph == null) return l10n.rotoSelectALayer;
+    if (widget.graph == null) {
+      return whyNotDrawnOn(widget.uiState) ?? l10n.rotoSelectALayer;
+    }
     if (_graphBrush == null) return l10n.rotoPickABox;
     return _graphWired ? l10n.planeFailedUnreadable : l10n.graphBoxNoFootage;
   }
@@ -371,6 +390,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
       // The layer in hand, so arming the brush or picking another layer reads
       // that layer's frame. Without it the first stroke was refused.
       layer: box?.layer.internallayerId,
+      clip: widget.clip,
     );
     if (_asked == next) return;
     _asked = next;
@@ -402,14 +422,15 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
       // Asked whether or not the layer carries a brush yet: the first scribble
       // on a bare layer is the one that *adds* it, and it needs the
       // file's frame as much as any correction does.
-      frame = (widget.sourceFrameOf ?? _sourceFrameFromEngine)(
-          box.layer, widget.playheadFrame);
+      final surface = _surface!;
+      frame = widget.clip == null
+          ? (widget.sourceFrameOf ?? _sourceFrameFromEngine)(box.layer, widget.playheadFrame)
+          : box.layer.clipRotoSourceFrame(clip: widget.clip!, frame: widget.playheadFrame);
       if (brush != null) {
         // One walk of the stack, three readings off the instance it finds: the
         // strokes and the prompts the overlay draws, and the base frame, which
         // is what says whether a tap here may seed the model at all.
-        final instance = box.layer
-            .getEffects()
+        final instance = surface.instances()
             .where((e) => e.id() == brush.effect)
             .firstOrNull;
         if (instance != null) {
@@ -538,7 +559,6 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     final t = ThemeScope.of(context).theme;
     final map = _surface?.map;
     final scale = map?.scaleAt(_pointer) ?? widget.viewScale;
-    final alt = HardwareKeyboard.instance.isAltPressed;
     return Positioned.fill(
       // The hardware crosshair leads: the OS moves it at input rate
       // whatever the application's frame rate is doing, so it is the thing to
@@ -551,6 +571,8 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
           onPointerDown: (event) {
             LumitBinding.letMove(event);
             _downAt = event.localPosition;
+            _downFrame = _sourceFrame;
+            _downAlt = HardwareKeyboard.instance.isAltPressed;
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -564,7 +586,8 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: CustomPaint(
+                  child: RepaintBoundary(
+                      child: CustomPaint(
                     painter: RotoOverlayPainter(
                       map: map,
                       strokes: _strokes,
@@ -577,7 +600,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
                       edge: t.marker,
                       outline: t.surface0,
                     ),
-                  ),
+                  )),
                 ),
                 // The scribble in flight on its own layer above the edge: a
                 // drag adds a point per pointer move, and the boundary below is
@@ -587,9 +610,9 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
                 Positioned.fill(
                   child: CustomPaint(
                     painter: _ScribblePainter(
-                      points: _stroke,
+                      points: List.of(_stroke),
                       colour: rotoStrokeColour(
-                          rotoKindFor(widget.tool, alt: alt), t),
+                          rotoKindFor(widget.tool, alt: _downAlt), t),
                       width: widget.uiState.tools.rotoSize * scale,
                     ),
                   ),
@@ -619,8 +642,10 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     });
   }
 
-  void _onPanUpdate(DragUpdateDetails details) =>
-      setState(() => _stroke.add(details.localPosition));
+  void _onPanUpdate(DragUpdateDetails details) {
+    if (_stroke.isEmpty) return;
+    setState(() => _stroke.add(details.localPosition));
+  }
 
   void _onPanEnd() {
     final points = List.of(_stroke);
@@ -641,7 +666,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
       widget.state.postNotice(_noSurface);
       return;
     }
-    final frame = _sourceFrame;
+    final frame = _downFrame;
     if (frame == null) {
       // The engine could not say which frame of the file is on screen: the
       // layer is not footage, or its media will not probe. A stroke filed
@@ -669,8 +694,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
         }(),
     ];
     if (points.isEmpty) return;
-    final kind = rotoKindFor(widget.tool,
-        alt: HardwareKeyboard.instance.isAltPressed);
+    final kind = rotoKindFor(widget.tool, alt: _downAlt);
     // In source pixels, as the points are: the width of the claim has to be
     // in the same ruler as where the claim was made.
     final radius = widget.uiState.tools.rotoSize / 2;
@@ -683,12 +707,12 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
         // First scribble on a bare layer: the Roto brush and the stroke land
         // in one commit — one op, one undo step — instead of a refusal that
         // read as the tool doing nothing.
-        effect = layer.rotoFirstStroke(
-          points: Float32List.fromList(points),
-          radius: radius,
-          kind: kind,
-          frame: frame,
-        );
+        final stroke = Float32List.fromList(points);
+        final clip = box.clip;
+        effect = clip == null
+            ? layer.rotoFirstStroke(points: stroke, radius: radius, kind: kind, frame: frame)
+            : layer.clipRotoFirstStroke(clip: clip, points: stroke,
+                radius: radius, kind: kind, frame: frame);
       } else {
         final staged = box.instances();
         final instance =
@@ -729,7 +753,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
       widget.state.postNotice(_noSurface);
       return;
     }
-    final frame = _sourceFrame;
+    final frame = _downFrame;
     if (frame == null) {
       widget.state.postNotice(l10n.rotoNoSourceFrame);
       return;
@@ -737,7 +761,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     final brush = _brush;
     if (brush == null) return;
     final at = box.map.layerOf(screenPoint);
-    final subject = !HardwareKeyboard.instance.isAltPressed;
+    final subject = !_downAlt;
     try {
       final staged = box.instances();
       final instance =
@@ -767,7 +791,9 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     final bool started;
     try {
       final layer = on.layer;
-      started = layer == null
+      started = on.clip != null && layer != null
+          ? layer.clipRotoSolveFrame(clip: on.clip!, effect: effect, frame: frame)
+          : layer == null
           ? on.graph!.graphRotoSolveFrame(effect: effect, frame: frame)
           : (widget.solveFrameOf ?? _solveFrameFromEngine)(
               layer, effect, frame);
@@ -853,6 +879,30 @@ class _ScribblePainter extends CustomPainter {
 }
 
 const double _promptRadius = 5;
+
+@visibleForTesting
+List<int> rotoEdgeJoins(Float32List boundary) {
+  final at = <(int, int), int>{
+    for (var i = 0; i + 1 < boundary.length; i += 2)
+      (boundary[i].round(), boundary[i + 1].round()): i ~/ 2,
+  };
+  final step = boundary.fold(0, (step, v) => step.gcd(v.round()));
+  final out = <int>[];
+  for (final MapEntry(key: (x, y), value: i) in at.entries) {
+    final right = at[(x + step, y)];
+    final below = at[(x, y + step)];
+    final left = at[(x - step, y)];
+    for (final to in [
+      right,
+      below,
+      if (right == null && below == null) at[(x + step, y + step)],
+      if (left == null && below == null) at[(x - step, y + step)],
+    ]) {
+      if (to != null && to != i) out.addAll([i, to]);
+    }
+  }
+  return out;
+}
 
 class RotoOverlayPainter extends CustomPainter {
   /// The layer↔screen map, or null when nothing is selected.
@@ -963,35 +1013,30 @@ class RotoOverlayPainter extends CustomPainter {
     }
   }
 
-  /// The matte's edge: two passes of points, the halo first, so the outline is
-  /// legible over a white subject and a black one alike.
+  /// The matte's edge: two passes, the halo first, so the outline is legible
+  /// over a white subject and a black one alike.
   ///
-  /// `drawPoints` rather than a path: the engine sends edge *pixels* rather than
-  /// a traced contour, and joining them in scan order would draw a zigzag across
-  /// the picture rather than an outline.
+  /// The engine sends edge *pixels* rather than a traced contour, so each is
+  /// joined to the ones it touches ([rotoEdgeJoins]).
   void _paintBoundary(Canvas canvas, ViewerLayerMap m) {
     if (boundary.length < 2) return;
     final at = <Offset>[
       for (var i = 0; i + 1 < boundary.length; i += 2)
         m.toScreen(boundary[i], boundary[i + 1]),
     ];
-    canvas.drawPoints(
-      PointMode.points,
-      at,
-      Paint()
-        ..color = outline
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawPoints(
-      PointMode.points,
-      at,
-      Paint()
-        ..color = edge
-        ..strokeWidth = 1.5
-        ..strokeCap = StrokeCap.round,
-    );
+    final joins = _joins[boundary] ??= rotoEdgeJoins(boundary);
+    final lines = [for (final i in joins) at[i]];
+    for (final (colour, width) in [(outline, 3.0), (edge, 1.5)]) {
+      final paint = Paint()
+        ..color = colour
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPoints(PointMode.points, at, paint);
+      canvas.drawPoints(PointMode.lines, lines, paint);
+    }
   }
+
+  static final _joins = Expando<List<int>>();
 
   @override
   bool shouldRepaint(RotoOverlayPainter old) =>

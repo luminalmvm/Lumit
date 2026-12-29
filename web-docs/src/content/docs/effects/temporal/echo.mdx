@@ -27,11 +27,11 @@ On an adjustment layer the echoes are of everything below it, one frame apart.
 
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| **Echo time (seconds)** | Slider | -2 to 2; down to -60 and up to 60 | -0.0333 | Seconds |
+| **Echo time (seconds)** | Slider | -2 to 2; down to -60 and up to 60 | -0.033 | Seconds |
 | **Number of echoes** | Slider | 1 to 16 | 4 | - |
 | **Starting intensity** | Slider | 0 to 1 | 1 | - |
 | **Decay** | Slider | 0 to 1 | 0.6 | - |
-| **Echo operator** | Dropdown | Composite in back · Composite in front · Add · Screen · Multiply · Overlay · Soft light · Hard light · Maximum · Minimum · Difference · Exclusion · Subtract · Divide · Blend | Screen | - |
+| **Echo operator** | Dropdown | Composite in back · Composite in front · Add · Screen · Multiply · Overlay · Soft light · Hard light · Maximum · Minimum · Difference · Exclusion · Subtract · Divide · Blend · Split colours | Screen | - |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
 | **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
 | **Matte** | Layer | Any layer in the composition | None | - |
@@ -40,7 +40,9 @@ On an adjustment layer the echoes are of everything below it, one frame apart.
 
 In the Effect Controls panel:
 
-- **Matte** scales Decay per pixel: the trail dies away sooner where the matte is dark and reaches its full length where it is white, so the ghosts are genuinely shorter rather than faded back. **Invert** reads that matte inverted.
+- **Starting intensity** is editable while **Echo operator** is anything but Split colours.
+- **Decay** is editable while **Echo operator** is anything but Split colours.
+- **Matte** scales Decay per pixel: the trail dies away sooner where the matte is dark and reaches its full length where it is white, so the ghosts are genuinely shorter rather than faded back, while under Split colours it fades the split itself. **Invert** reads that matte inverted.
 
 {/* END GENERATED */}
 
@@ -54,11 +56,20 @@ In the Effect Controls panel:
 - **Echo operator** says how the echoes are combined. **Composite in back** puts each echo
   behind the ones before it, and **Composite in front** lays it over them. **Maximum** and
   **Minimum** keep the lighter or the darker. **Blend** averages the layer and its echoes.
-  The rest are the [blend modes](/use/blend-modes/) of the same names.
+  **Split colours** takes red from the layer now, green from the middle of the echoes and
+  blue from the furthest, so whatever moves leaves coloured trails and whatever is still
+  keeps its colour. The rest are the [blend modes](/use/blend-modes/) of the same names.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
-- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Matte** and **Invert** set **Decay** from another layer's brightness, as above. See
+  [Effects](/use/effects/).
 - **Channel**: the channel of the Matte layer that is read.
+
+## Presets
+
+**Colour trails**, on the effect's menu under **Presets**, sets **Echo operator** to
+**Split colours** with two echoes two frames apart at 24 frames a second. Photographers know
+the look as a Harris shutter.
 
 ## Related
 

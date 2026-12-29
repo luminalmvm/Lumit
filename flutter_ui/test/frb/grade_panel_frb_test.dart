@@ -30,7 +30,7 @@ void main() {
       ..setSelectedComp(comp)
       ..selectedLayer.value = seq;
     final clip = p.uiState.model.byId(seq.internallayerId)!.info.clips.single.id;
-    p.uiState.cutClip.value = (layer: seq, clip: clip);
+    p.uiState.selectTimelineClip(seq, clip);
 
     const size = Size(480, 760);
     tester.view.physicalSize = size;
@@ -65,6 +65,118 @@ void main() {
     project.undo();
     expect(clipEffects(), isEmpty,
         reason: 'the drag and the node it added are one undo step');
+  });
+
+  testWidgets('deselecting mid-drag closes the step the drag had open',
+      (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    p.uiState
+      ..setSelectedComp(comp)
+      ..selectedLayer.value = layer;
+    const size = Size(480, 760);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+        child: const GradePanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+
+    final hand = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('grade-wheel-lift'))));
+    await hand.moveBy(const Offset(30, 0));
+    await hand.moveBy(const Offset(30, 0));
+    p.uiState.selectedLayer.value = null;
+    await tester.pump();
+    await hand.moveBy(const Offset(10, 0));
+    await hand.up();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    comp.addSolidLayer();
+    project.undo();
+    expect(layer.getEffects(), isNotEmpty,
+        reason: 'the layer after the drag is a step of its own');
+  });
+
+  testWidgets('Enter in a number nobody changed adds no grade', (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    p.uiState
+      ..setSelectedComp(comp)
+      ..selectedLayer.value = layer;
+    const size = Size(480, 760);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+        child: const GradePanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+
+    final field = find.byKey(const ValueKey('grade-wheel-lift-0'));
+    Future<void> type([String? text]) async {
+      await tester.tap(field);
+      await tester.pump(const Duration(milliseconds: 500));
+      final box = find.descendant(of: field, matching: find.byType(EditableText));
+      if (text != null) await tester.enterText(box, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await type();
+    expect(layer.getEffects(), isEmpty);
+    await type('0.2');
+    expect(layer.getEffects(), hasLength(1));
+    project.undo();
+    expect(layer.getEffects(), isEmpty);
+    project.undo();
+    expect(comp.getLayers(), isEmpty,
+        reason: 'the untouched number left no step');
+  });
+
+  testWidgets('a node reset is offered for a change on another picked shot',
+      (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    final layers = [comp.addSolidLayer(), comp.addSolidLayer()];
+    for (final layer in layers) {
+      layer.addEffect(name: 'cdl');
+    }
+    final stack = layers[1].getEffects();
+    stack.single.setValue(
+        id: 'saturation',
+        value: const BridgeEffectValue.float(BridgeScalar.static_(0.5)));
+    layers[1].setEffects(effects: stack);
+    p.uiState.setSelectedComp(comp);
+    p.uiState.setSelection(layers);
+    p.uiState.selectedLayer.value = layers.first;
+    const size = Size(480, 760);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+        child: const GradePanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+    final reset = find.byWidgetPredicate((w) =>
+        w.key is ValueKey<String> &&
+        (w.key! as ValueKey<String>).value.startsWith('grade-reset-'));
+    await tester.tap(reset);
+    await tester.pump(const Duration(milliseconds: 500));
+    final now = layers[1].getEffects().single.getInfo().values;
+    expect(now.firstWhere((v) => v.id == 'saturation').value,
+        isNot(const BridgeEffectValue.float(BridgeScalar.static_(0.5))));
   });
 
   testWidgets('a neutral pick reads the picture, not its own preview',
@@ -107,7 +219,7 @@ void main() {
     expect(held('tint'), closeTo(want.tint, 0.01));
   });
 
-  testWidgets('Delete on a window point is not left for the layer',
+  testWidgets('a window dragged in the Viewer keeps an expression on it',
       (tester) async {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Scene');
@@ -116,16 +228,13 @@ void main() {
     final stack = layer.getEffects();
     void set(String id, BridgeEffectValue value) =>
         stack.single.setValue(id: id, value: value);
-    set('win1_shape', const BridgeEffectValue.choice(3));
-    for (final (id, v) in [('x', 400.0), ('y', 300.0), ('w', 300.0), ('h', 200.0)]) {
+    const text = BridgeScalar.expression(
+        '200 + 200', BridgeExpressionLanguage.javaScript);
+    set('win1_shape', const BridgeEffectValue.choice(1));
+    set('win1_x', const BridgeEffectValue.float(text));
+    for (final (id, v) in [('y', 300.0), ('w', 300.0), ('h', 200.0)]) {
       set('win1_$id', BridgeEffectValue.float(BridgeScalar.static_(v)));
     }
-    set(
-        'win1_points',
-        BridgeEffectValue.shape([
-          for (final (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)])
-            Float32List.fromList([x, y]),
-        ]));
     layer.setEffects(effects: stack);
     p.uiState
       ..setSelectedComp(comp)
@@ -148,12 +257,73 @@ void main() {
         uiState: p.uiState,
         size: size));
     await tester.pump();
-    int points() => switch (layer
+    final grip = find.byKey(const ValueKey('viewer-window-1-centre'));
+    expect(tester.getCenter(grip), const Offset(400, 300));
+    await tester.drag(grip, const Offset(60, 40));
+    await tester.pump(const Duration(milliseconds: 500));
+    BridgeScalar at(String id) => switch (layer
             .getEffects()
             .single
             .getInfo()
             .values
-            .firstWhere((v) => v.id == 'win1_points')
+            .firstWhere((v) => v.id == id)
+            .value) {
+          BridgeEffectValue_Float(:final field0) => field0,
+          _ => const BridgeScalar.static_(-1),
+        };
+    expect(at('win1_x'), isA<BridgeScalar_Expression>());
+    expect(at('win1_y'), isNot(const BridgeScalar.static_(300)));
+  });
+
+  testWidgets('Delete on a window point is not left for the layer',
+      (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    layer.addEffect(name: 'correction');
+    final stack = layer.getEffects();
+    void set(String id, BridgeEffectValue value) =>
+        stack.single.setValue(id: id, value: value);
+    for (final n in [1, 2]) {
+      set('win${n}_shape', const BridgeEffectValue.choice(3));
+      for (final (id, v) in [('x', 400.0), ('y', 300.0), ('w', 300.0), ('h', 200.0)]) {
+        set('win${n}_$id', BridgeEffectValue.float(BridgeScalar.static_(v)));
+      }
+      set(
+          'win${n}_points',
+          BridgeEffectValue.shape([
+            for (final (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)])
+              Float32List.fromList([x, y]),
+          ]));
+    }
+    layer.setEffects(effects: stack);
+    p.uiState
+      ..setSelectedComp(comp)
+      ..setSelection([layer]);
+    p.uiState.model.refresh();
+    p.uiState.grade
+      ..shot.value = GradeShot(layer)
+      ..window.value = 1;
+    const size = Size(800, 600);
+    await tester.pumpWidget(hostPanel(
+        child: Stack(children: [
+          ViewerGradeWindows(
+              uiState: p.uiState,
+              comp: comp,
+              fitted: Offset.zero & size,
+              compSize: size,
+              mapOf: (_) => null),
+        ]),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+    int points([int n = 1]) => switch (layer
+            .getEffects()
+            .single
+            .getInfo()
+            .values
+            .firstWhere((v) => v.id == 'win${n}_points')
             .value) {
           BridgeEffectValue_Shape(:final field0) => field0.length,
           _ => -1,
@@ -161,12 +331,35 @@ void main() {
     expect(points(), 4);
     await tester.tap(find.byKey(const ValueKey('viewer-window-1-point-0')));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(
-        p.uiState.penKeys.any((takes) => takes(const KeyDownEvent(
-            physicalKey: PhysicalKeyboardKey.backspace,
-            logicalKey: LogicalKeyboardKey.backspace,
-            timeStamp: Duration.zero))),
-        isTrue);
+    bool press() => p.uiState.penKeys.any((takes) => takes(const KeyDownEvent(
+        physicalKey: PhysicalKeyboardKey.backspace,
+        logicalKey: LogicalKeyboardKey.backspace,
+        timeStamp: Duration.zero)));
+    p.uiState.grade.window.value = 2;
+    await tester.pump();
+    press();
+    expect(points(2), 4, reason: 'nothing is picked on this window');
+    p.uiState.grade.window.value = 1;
+    await tester.pump();
+    expect(press(), isTrue);
     expect(points(), 3);
+  });
+
+  test('a comparison with a shot ends with its composition', () {
+    final p = freshProject();
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    comp.addSolidLayer();
+    final other = project.newComposition(name: 'Other');
+    p.uiState.setSelectedComp(comp);
+    p.uiState.grade.compareWith(GradeReference.shot(
+        GradeShot(comp.getLayers().single),
+        frame: 0,
+        name: 'Shot'));
+    p.uiState.setSelectedComp(comp);
+    expect(p.uiState.grade.reference.value, isNotNull);
+    p.uiState.setSelectedComp(other);
+    expect(p.uiState.grade.reference.value, isNull);
+    expect(p.uiState.grade.comparing.value, isFalse);
   });
 }

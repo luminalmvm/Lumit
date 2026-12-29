@@ -33,6 +33,7 @@ pub(super) fn export(project: &Path, how: &Export, format: Format) -> Result<(),
     let beside = project_path
         .as_ref()
         .and_then(|p| p.parent().map(Path::to_path_buf))
+        .or_else(|| project.parent().map(Path::to_path_buf))
         .unwrap_or_default();
     let folder = match &how.out {
         Some(out) if comps.len() > 1 => {
@@ -51,10 +52,21 @@ pub(super) fn export(project: &Path, how: &Export, format: Format) -> Result<(),
         let file = match &how.out {
             Some(out) if comps.len() == 1 => {
                 let out = std::path::absolute(out).unwrap_or_else(|_| out.clone());
-                out.with_extension(format.extension())
+                let ending = format!(".{}", format.extension());
+                if out.to_string_lossy().to_lowercase().ends_with(&ending) {
+                    out
+                } else {
+                    PathBuf::from(format!("{}{ending}", out.display()))
+                }
             }
             _ => free_name(&folder, name, format),
         };
+        if !how.overwrite && file.symlink_metadata().is_ok() {
+            return Err(format!(
+                "{} is already there. Give another name or use --overwrite.",
+                file.display()
+            ));
+        }
         let settings = Settings {
             format,
             text: if how.text_as_text {

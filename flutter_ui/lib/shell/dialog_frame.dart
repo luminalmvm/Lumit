@@ -2,25 +2,18 @@
 // label-left rows inside titled groups, and a footer carrying a factual line
 // and the single filled action (§12A.4).
 //
-// **In plain terms.** Two dialogs are drawn in the approved mockups — New
-// composition and Export — and they are drawn as the same object at two sizes.
-// This file is that object: the pieces below are what both are assembled from,
-// so a change to the pattern is one edit rather than two that drift.
-//
-// A dialog is built **in the window**, as an ordinary framework overlay. That
-// is not a stopgap: when Flutter's windowing reaches the stable channel a
-// `showDialog` becomes a real child window with no rewrite here.
-//
 // The measurements are the drawings' own, read off their computed styles and
 // pinned by `export_metrics_test` / `comp_settings_metrics_test`. A value that
 // disagrees with the drawing is a defect (§12A.6).
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/app_state.dart' show LumitState;
 import '../theme/theme.dart';
 import '../theme/style_sheet.dart';
 import '../widgets/controls.dart';
@@ -39,11 +32,9 @@ const double dialogFooterHeight = 45;
 const double dialogFooterButton = 24;
 const double dialogFooterGap = 12;
 
-/// The air between two **stacked** actions, and the band they add up to.
-///
-/// A footer whose actions will not fit on one line drops them to a column
-/// instead of eliding their words — §12A.6's ladder, step 2, applied to a
-/// footer. Three buttons come to 10 above, 24 · 8 · 24 · 8 · 24, and 10 below.
+/// The air between two **stacked** actions. A footer whose actions will not fit
+/// on one line drops them to a column instead of eliding their words (§12A.6's
+/// ladder, step 2).
 const double dialogFooterStackGap = 8;
 const double dialogFooterPad = 10;
 
@@ -72,6 +63,7 @@ class DialogFrame extends StatelessWidget {
   /// has the size, and a frame that fixed its own would win against the
   /// corner grip (the shape settings_window_frb.dart already uses).
   final double? width;
+  final bool docked;
   final List<Widget> children;
 
   /// Whether the frame casts its drop shadow. Off for a window whose colour
@@ -85,6 +77,7 @@ class DialogFrame extends StatelessWidget {
       {super.key,
       this.width,
       required this.children,
+      this.docked = false,
       this.shadow = true,
       this.wave});
 
@@ -92,10 +85,29 @@ class DialogFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
+    if (docked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [Expanded(child: children.first), ...children.skip(1)],
+      );
+    }
     final column = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: children,
+      children: children.length < 3 || children.any((c) => c is Flexible)
+          ? children
+          : [
+              children.first,
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: children.sublist(1, children.length - 1),
+                  ),
+                ),
+              ),
+              children.last,
+            ],
     );
     return SizedBox(
       width: width,
@@ -146,14 +158,9 @@ Widget dialogSurface(BuildContext context, LumitTheme t, Widget child,
 /// it is the user's word rather than the application's.
 ///
 /// **The subject takes the whole of the space and the close mark is pushed to
-/// the far end of it** — the drawing's own `margin-left: auto` on the mark.
-/// The strip used to hold a `Flexible` subject *and* a `Spacer`, which are two
-/// flexible children of equal flex: a `Row` hands each of them half the free
-/// space, a short composition name uses almost none of its half, and the
-/// leftover is not given back — it falls to the end of the row, behind the
-/// close mark. So the mark drifted inward by half of whatever the name did not
-/// need and only reached the corner when the name was long enough to fill its
-/// share. One flexible child cannot do that.
+/// the far end of it.** It is the one flexible child: a `Row` hands a second
+/// one half the free space and does not give back what a short name leaves, so
+/// the mark would drift inward.
 ///
 /// A shape whose titles sit centred (Lantern) puts the name and the subject
 /// in the middle of the strip with the header dot before them, and the close
@@ -281,6 +288,7 @@ Widget dialogTabs<T>(
   required ValueChanged<T> onPick,
   required String keyPrefix,
   Widget? trailing,
+  Widget? Function(T page)? tabMark,
   bool focusable = false,
 }) =>
     Container(
@@ -322,14 +330,17 @@ Widget dialogTabs<T>(
                               ),
                             ),
                           ),
-                          child: Text(
-                            t.kickerCase(label),
-                            style: page == current
-                                ? t.kickerOn
-                                : t.kicker.copyWith(
-                                    color: Color.lerp(t.kicker.color,
-                                        t.kickerOn.color, lit)),
-                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Text(
+                              t.kickerCase(label),
+                              style: page == current
+                                  ? t.kickerOn
+                                  : t.kicker.copyWith(
+                                      color: Color.lerp(t.kicker.color,
+                                          t.kickerOn.color, lit)),
+                            ),
+                            if (tabMark?.call(page) case final mark?) mark
+                          ]),
                         ),
                         Positioned(
                           left: 0,
@@ -337,8 +348,8 @@ Widget dialogTabs<T>(
                           bottom: 0,
                           height: 1,
                           child: SlideTarget(
-                              key: ValueKey<String>(
-                                  '$keyPrefix-tab-line-$page'),
+                              key:
+                                  ValueKey<String>('$keyPrefix-tab-line-$page'),
                               active: page == current),
                         ),
                       ],
@@ -353,22 +364,11 @@ Widget dialogTabs<T>(
     );
 
 /// A titled group: a washed box with its name on the top edge.
-///
-/// [highlighted] rings the box for a moment, which is what a section tab does
-/// to the section it jumps to on a dialog that scrolls rather than paging.
-///
-/// [dimmed] is a whole group the chosen output has no use for — the Audio group
-/// of a folder of stills, the picture groups of a sound file. Its name goes to
-/// `text_disabled` and nothing inside it answers a click; the rows stay drawn
-/// and legible, because being off is not being gone (docs/15 §5). Deaf but not
-/// faded, the same idiom a driven parameter row wears.
 Widget dialogGroup(
   LumitTheme t,
   String title,
   List<Widget> rows, {
   Key? key,
-  bool highlighted = false,
-  bool dimmed = false,
 }) =>
     Padding(
       key: key,
@@ -381,30 +381,20 @@ Widget dialogGroup(
               color: t.m.wash,
               borderRadius: BorderRadius.circular(t.m.rMd),
             ),
-            foregroundDecoration: highlighted
-                ? BoxDecoration(
-                    border: Border.all(color: t.m.accentLine),
-                    borderRadius: BorderRadius.circular(t.m.rMd),
-                  )
-                : null,
             padding: const EdgeInsets.fromLTRB(13, 9, 13, 7),
-            child: IgnorePointer(
-              ignoring: dimmed,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: rows,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: rows,
             ),
           ),
-          Positioned(
+          PositionedDirectional(
             top: -6,
-            left: 10,
+            start: 10,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(t.kickerCase(title),
-                  style: t.kicker.copyWith(
-                      color: dimmed ? t.textDisabled : t.textSecondary)),
+                  style: t.kicker.copyWith(color: t.textSecondary)),
             ),
           ),
         ],
@@ -419,8 +409,8 @@ Widget dialogSection(LumitTheme t, String title, List<Widget> rows) => Column(
       children: [
         Container(height: 1, color: t.hairline),
         Padding(
-          padding: const EdgeInsets.fromLTRB(
-              dialogPadding, 4, dialogPadding, 10),
+          padding:
+              const EdgeInsets.fromLTRB(dialogPadding, 4, dialogPadding, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -451,6 +441,7 @@ Widget dialogFold(
   LumitTheme t, {
   required String title,
   required bool open,
+
   /// Null while the fold is held open, so the twirl does not pretend.
   required VoidCallback? onToggle,
   required List<Widget> rows,
@@ -523,10 +514,10 @@ Widget dialogFold(
         OpenReveal(
           open: open,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                dialogPadding, 0, dialogPadding, 8),
-            child: IgnorePointer(
-              ignoring: dimmed,
+            padding:
+                const EdgeInsets.fromLTRB(dialogPadding, 0, dialogPadding, 8),
+            child: Inert(
+              inert: dimmed,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
@@ -563,11 +554,8 @@ Widget dialogRow(
           // broke mid-letter onto a second line the row had no room for.
           SizedBox(
               width: labelColumn,
-              child: FittedText(
-                  label,
-                  dimmed
-                      ? t.body.copyWith(color: t.textDisabled)
-                      : t.body)),
+              child: FittedText(label,
+                  dimmed ? t.body.copyWith(color: t.textDisabled) : t.body)),
           SizedBox(width: gap),
           Expanded(child: control),
         ],
@@ -629,8 +617,7 @@ Widget dialogFooter(
           : Row(
               children: [
                 // The line takes all the room, which stands the actions at
-                // the far end whatever its length. Sharing the room with a
-                // spacer left them adrift in the middle under a short line.
+                // the far end whatever its length.
                 Expanded(
                   child: leading != null
                       ? Align(
@@ -639,13 +626,13 @@ Widget dialogFooter(
                               height: dialogFooterButton, child: leading),
                         )
                       : summary.isEmpty
-                      ? const SizedBox.shrink()
-                      : Text(
-                          summary,
-                          key: ValueKey<String>('$keyPrefix-summary'),
-                          style: dialogMono(t),
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                          ? const SizedBox.shrink()
+                          : Text(
+                              summary,
+                              key: ValueKey<String>('$keyPrefix-summary'),
+                              style: dialogMono(t),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                 ),
                 for (final action in actions) ...[
                   const SizedBox(width: dialogFooterGap),
@@ -680,8 +667,7 @@ Widget dialogGutter(
         trackRadius: const Radius.circular(ShapeTokens.stadium),
         padding: EdgeInsetsDirectional.fromSTEB(0, top + ends, inset, ends),
         child: ScrollConfiguration(
-          behavior:
-              ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: child,
         ),
       ),
@@ -691,6 +677,7 @@ Widget dialogGutter(
         bottom: ends,
         width: thickness,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.translucent,
           onVerticalDragUpdate: (drag) {
             if (!controller.hasClients) return;
@@ -749,11 +736,10 @@ TextStyle dialogMono(LumitTheme t) =>
 /// A thin thumb down the side of [child], which scrolls with [controller].
 /// It is there for as long as there is more than fits, so a list that goes
 /// on says so. It only shows where things are: a drag on a window moves the
-/// window. [top] starts the thumb lower, under something held over the
-/// list.
+/// window.
 Widget dialogScroller(
         BuildContext context, LumitTheme t, ScrollController controller,
-        {double top = 0, required Widget child}) =>
+        {required Widget child}) =>
     RawScrollbar(
       controller: controller,
       thumbVisibility: true,
@@ -761,7 +747,7 @@ Widget dialogScroller(
       thickness: 3,
       radius: const Radius.circular(ShapeTokens.stadium),
       thumbColor: t.m.inkAt(0.2),
-      padding: EdgeInsets.fromLTRB(2, top + 2, 2, 2),
+      padding: const EdgeInsets.all(2),
       child: ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
         child: child,
@@ -776,7 +762,6 @@ Widget dialogDropdown<T>(
   required String Function(T) label,
   required ValueChanged<T>? onChanged,
   double? width,
-
   String? Function(T)? group,
 
   /// Why an option cannot be chosen: disabled, never hidden.
@@ -825,18 +810,24 @@ class FittedText extends StatelessWidget {
       );
 }
 
+void takeTyping(BuildContext context) =>
+    Provider.of<LumitState?>(context, listen: false)?.sendHeldTyping();
+
 /// Enter presses a dialogue's default action wherever focus sits in it, and
 /// Escape is the modal's. The window takes focus as it opens, so the keyboard
 /// can say yes without having to find the button.
-Widget dialogEnter({required VoidCallback onEnter, required Widget child}) =>
+Widget dialogEnter({required VoidCallback? onEnter, required Widget child}) =>
     Focus(
       autofocus: true,
-      onKeyEvent: (_, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent || onEnter == null) {
+          return KeyEventResult.ignored;
+        }
         if (event.logicalKey != LogicalKeyboardKey.enter &&
             event.logicalKey != LogicalKeyboardKey.numpadEnter) {
           return KeyEventResult.ignored;
         }
+        takeTyping(node.context!);
         onEnter();
         return KeyEventResult.handled;
       },

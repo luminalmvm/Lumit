@@ -1,34 +1,11 @@
 // The Viewer, on the flutter_rust_bridge API.
 //
-// A toolbar under the picture: magnification, channel view, the transparency
-// grid, the transport and the timecode. Sharp welds it to the panel's bottom
-// edge; Round parts it from the picture by a tile gap and draws it as a tile
-// of its own. The picture itself is whatever the
-// render worker last published — always a platform `Texture` on a zero-copy
-// path — drawn at the chosen zoom over a checkerboard, pannable when
-// it is larger than the panel.
-//
-// **What the overlay does.** The selected layer gets a bounding box with a
-// centre handle. Dragging the handle moves the layer: the drag stages the same
-// `set_transform` pair the release commits, shown and heard but never written,
-// and commits it once on release. So dragging in
-// the Viewer costs the same one undo step that dragging the number in Effect
-// controls does.
-//
-// **What the transport does, and does not, do.** It says play, stop and seek,
-// and it draws whichever frame last arrived. It runs no clock and schedules
-// nothing: the engine chooses frames, paces them against the audio, and stops
-// itself at the end, and every frame it publishes says which frame it is — so
-// the playhead follows the picture rather than predicting it, except that
-// adaptive playback counts it on between pictures at the comp's rate. This panel
-// used to hold a `Ticker` polling the audio clock, an every-frame pump two deep,
-// an in-flight counter and a staleness flag, which is a scheduler sitting on the
-// far side of an FFI boundary from everything it had to schedule against.
-//
-// **What is not here.** The scale and rotate gizmo handles, motion paths and
-// masks; rulers and draggable guides, and the wireframe/overlay menu. Recorded
-// in docs/TODO.md — none is blocked on the engine. The grid and the safe areas
-// *are* here (`viewer_overlays.dart`), as is the region of interest.
+// The composition's transport says play, stop and seek, and draws whichever
+// frame last arrived. It runs no clock and schedules nothing: the engine
+// chooses frames, paces them against the audio, and stops itself at the end,
+// and every frame it publishes says which frame it is — so the playhead follows
+// the picture rather than predicting it, except that adaptive playback counts
+// it on between pictures at the comp's rate.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -37,7 +14,6 @@ import 'dart:typed_data';
 // `ui`, and a local of that name would shadow the prefix where it is needed.
 import 'dart:ui' as dartui;
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -47,9 +23,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/src/rust/lib.dart';
@@ -61,9 +35,10 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/dock_widget.dart' show DockOffTopLine, DockPaneHandle;
-import '../shell/model_settings_dialog.dart'
-    show modelLightNames, showDroppedModelSettingsFrb;
+import '../shell/model_settings_dialog.dart' show showDroppedModelSettingsFrb;
 import '../shell/welcome_frb.dart' show EmptyStageFrb;
+import 'media_waveform.dart';
+import '../src/rust/api/template/media_library.dart' show scrubSource;
 import '../state/audio_notices.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
@@ -74,12 +49,17 @@ import '../state/viewer_views.dart';
 import '../state/viewer_view.dart';
 import '../state/workspace.dart';
 import '../widgets/controls.dart';
+import '../widgets/time_readout.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
+import '../widgets/swipe_zoom.dart';
+import '../shell/steady_press.dart' show pressReach;
+import '../state/tools.dart' show ToolGroup;
 import 'viewer_bar.dart';
 import 'viewer_camera.dart' show altNavigates;
 import 'viewer_compare.dart';
+import 'viewer_export.dart';
 import 'viewer_view_cube.dart' show ViewLookTag;
 import 'viewer_deck.dart';
 import 'viewer_menus.dart';
@@ -91,16 +71,21 @@ import 'viewer_strips.dart';
 import 'viewer_shape_layer.dart' show ShapeSpace;
 import 'viewer_zoom.dart';
 import 'angle_viewer_frb.dart';
-import 'timeline_extras_frb.dart' show showMenuAt;
-import 'layer_fold_frb.dart' show asOneUndoStep, startLayersAt;
+import 'timeline_extras_frb.dart' show showMenuAt, TimelineAxis, TimelineTicksPainter, PlayheadMarker, Segment, SegmentOption;
+import 'timeline_time_selection.dart';
+import 'timeline_snap.dart' show PlayheadSnap, SnapTarget, SnapKind;
+import 'place_items.dart';
+import 'timeline_drop.dart';
 
-// The Viewer used to be one file, and every panel, test and tool that wanted a
-// piece of it imported this one. Re-exported rather than made to chase the
-// split: the pieces moved, the address did not.
+// Re-exported: every panel, test and tool that wants a piece of the Viewer
+// imports this file.
 export 'viewer_bar.dart';
 export 'viewer_dropper_layer.dart';
 export 'viewer_stage.dart';
 export 'viewer_strips.dart';
+
+part 'source_timeline.dart';
+part 'source_media.dart';
 
 // --- The project's own picture ----------------------------------------------
 //
@@ -110,17 +95,9 @@ export 'viewer_strips.dart';
 // already showing, inside the very [RepaintBoundary] the Snapshot button
 // photographs.
 //
-// **It is the first road, and no longer the only one.** A composition frame
-// never crosses the bridge as pixels on the Viewer's own path: zero-copy is the
-// only transport there, so a rendered frame reaches Dart as a texture
-// handle and the read-back was deleted. That is why photographing the boundary
-// came first — for a while it was the only place in the process where those
-// pixels were addressable at all. The engine has since grown a replacement:
-// `CompositionReference.thumbnail` draws a still off the playback path at a
-// size that is a reading rather than a picture transport. The photograph stays
-// because it is free when the Viewer is up — already painted, already the frame
-// the user is looking at — and `Workspace.compThumbnailPng` is what every save
-// falls back to when it is not.
+// **The photograph comes first** because it is free when the Viewer is up —
+// already painted, already the frame the user is looking at — and
+// `Workspace.compThumbnailPng` is what every save falls back to when it is not.
 
 /// The picture boundary of the Viewer currently on screen, or null when there
 /// is no Viewer up — the welcome screen's window, or a workspace with the panel
@@ -224,8 +201,13 @@ class _ViewerPanelLayoutState extends State<ViewerPanelFrb>
         // has the pane until a clip is opened into it.
         final shown = [
           for (final view in views)
-            if (view.mode != ViewMode.footage || view.itemId != null) view,
+            if (view.mode != ViewMode.footage || view.sourceKey != null) view,
         ];
+        if (shown.length == 2 && ui.selectedComp == null &&
+            shown.any((v)=>v.mode==ViewMode.composition && v.compId==null) &&
+            shown.any((v)=>v.mode==ViewMode.footage)) {
+          return _surface(ui,shown.firstWhere((v)=>v.mode==ViewMode.footage),alone:true);
+        }
         if (shown.length < 2) {
           return _surface(ui, shown.isEmpty ? views.first : shown.first,
               alone: true);
@@ -235,7 +217,6 @@ class _ViewerPanelLayoutState extends State<ViewerPanelFrb>
           // active edge.
           final wipe = compare == CompareMode.wipe;
           return ViewerCompare(
-            pane: widget.pane,
             mode: compare,
             at: ui.views.dividerOf(widget.pane),
             onDivider: (at) => ui.views.setDivider(widget.pane, at),
@@ -276,8 +257,8 @@ class _ViewerPanelLayoutState extends State<ViewerPanelFrb>
     // dock already draws one round the active pane.
     // A wipe's second side lends its picture and takes no presses, so the
     // first view stays the one the app is working in.
-    if (alone || wipe != null) return surface;
-    if (!edge) {
+    if (wipe != null) return surface;
+    if (alone || !edge) {
       return Listener(
           onPointerDown: (_) => ui.frontView(view.id), child: surface);
     }
@@ -445,6 +426,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// be "fit", which is a rule rather than a number, and a lerp needs both ends.
   double? _zoomFrom;
   Offset _panFrom = Offset.zero;
+  (double?, Offset)? _beforeDrag;
 
   /// How a zoom flies under the shell's shape and motion setting, read in
   /// [build] because that is where the theme scope is in reach.
@@ -626,14 +608,6 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// every pointer movement of a Hand-tool pan crossed the bridge four times
   /// and more. A pan changes where the picture is drawn and nothing else; it
   /// must ask the engine nothing at all.
-  ///
-  /// **The third fact used to live here and no longer does**: which
-  /// layers have a file behind them was a `get_layers` plus a
-  /// `get_source_item` per layer, and while a *rebuild* never paid it, every
-  /// committed edit did — 65 sync crossings on the owner's project each time
-  /// any switch anywhere was clicked. The read model carries each layer's
-  /// source now, so the list below is a walk over data already in hand
-  /// (docs/impl/ui-performance.md §4.5).
   ({BridgeCompSettings settings, BridgeCompSize size, int start})? _facts;
 
   ({BridgeCompSettings settings, BridgeCompSize size, int start})? _factsOf(
@@ -766,15 +740,26 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // The magnification menu is a jump to a named place, so it flies there
     // like every other zoom — from whatever is on screen, which is
     // what the measured rectangle in the layout builder knows.
-    void goToNamedZoom(double? z) =>
-        _goToZoom(z, Offset.zero, from: _shownScale);
+    void goToNamedZoom(double? z) {
+      _beforeDrag = null;
+      _goToZoom(z, Offset.zero, from: _shownScale);
+    }
     final viewport = ui.isViewport(widget.view.engineId);
     _menus
       ..comp = comp
       ..viewId = widget.view.engineId
       ..zoom = _zoom
-      ..shownScale = _shownScale
       ..onZoom = goToNamedZoom
+      ..onZoomLive = ((z) {
+        _beforeDrag ??= (_zoom, _pan);
+        _goToZoom(z, Offset.zero, from: _shownScale, fly: false);
+      })
+      ..onZoomBack = (() {
+        if (_beforeDrag case (final zoom, final pan)?) {
+          _goToZoom(zoom, pan, from: _shownScale, fly: false);
+        }
+        _beforeDrag = null;
+      })
       ..channel = _channel
       ..onChannel = ((c) {
         setState(() => _channel = c);
@@ -814,7 +799,6 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
           // Session state rather than panel state: the engine has to
           // be told when it flips, and [LumitUiState] is what talks to it.
           grid: ui.viewerGrid,
-          wireframes: ui.viewerLayerControls,
           look: ui.viewerLook,
           onStops: ui.setViewerStops,
           onStopsLive: (stops) => ui.setViewerStops(stops, live: true),
@@ -825,15 +809,8 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
           comp: comp,
           compSize: facts.size,
           tier: tier,
-          shownScale: _shownScale,
           background: ui.model.heldBackground,
-          onChannel: (c) {
-            setState(() => _channel = c);
-            ui.views.touch();
-          },
           onGrid: () => ui.setViewerGrid(!ui.viewerGrid),
-          onWireframes: () =>
-              ui.setViewerLayerControls(!ui.viewerLayerControls),
           onPlayPause: _togglePlay,
           onSeek: (f) => _seek(comp, ui, f),
           hasSnapshot: _snapshot != null,
@@ -846,32 +823,33 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
           loop: ui.workspace.performance.loop,
           onLoop: ui.workspace.setLoopMode,
           viewId: widget.view.engineId,
-          leading: split
-              ? const []
-              : [
-                  DockPaneHandle(
-                    child: viewerTitle(
-                      t,
-                      Text(
-                          t.paneTitleCase(viewport
-                              ? l10n.panel3dViewport
-                              : l10n.panelViewer),
-                          style: t.paneTitleOn),
+          title: split
+              ? null
+              : DockPaneHandle(
+                  child: viewerTitle(
+                    t,
+                    Text(
+                      t.paneTitleCase(
+                          viewport ? l10n.panel3dViewport : l10n.panelViewer),
+                      style: t.paneTitleOn,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  viewerBarGapBox(viewerBarGap),
-                  ...viewerPickers(
-                    zoom: _zoom,
-                    shownScale: _shownScale,
-                    look: ui.viewerLook,
-                    showToneMap: ui.workspace.interface.showToneMap,
-                    onToneMap: ui.toggleViewerToneMap,
-                    onZoom: goToNamedZoom,
-                    quality: !deck,
-                    viewId: widget.view.engineId,
-                    host: _menus,
-                  ),
-                ],
+                ),
+          pickers: split
+              ? const []
+              : viewerPickers(
+                  zoom: _zoom,
+                  shownScale: _shownScale,
+                  look: ui.viewerLook,
+                  showToneMap: ui.workspace.interface.showToneMap,
+                  onToneMap: ui.toggleViewerToneMap,
+                  onZoom: goToNamedZoom,
+                  quality: !deck,
+                  viewId: widget.view.engineId,
+                  host: _menus,
+                ),
         ),
       ),
     );
@@ -891,24 +869,18 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             ? _viewportCanvas(ui, fitted, size, constraints)
             : null;
 
-        // Which layers might be missing their file. Off the held facts, not
-        // re-asked here: this used to live in the stage, which rebuilds per
-        // frame during playback, so `getLayers` plus a `getSourceItem` per
-        // layer crossed the bridge sixty times a second to re-answer a
-        // question edits change and playback never does.
-
         void applyZoom(ViewerZoom next) => _goToZoom(
               next.scale,
               next.pan,
               from: size.width == 0 ? 1 : fitted.width / size.width,
             );
 
-        return DragTarget<Object>(
+        final exporting = ui.workspace.activePreset == WorkspacePreset.export;
+        final live = DragTarget<Object>(
           onWillAcceptWithDetails: (details) =>
-              ui.workspace.activePreset != WorkspacePreset.cut &&
-              (details.data is FootageDragData ||
-                  details.data is CompDragData ||
-                  details.data is SolidDragData),
+              details.data is FootageDragData ||
+              details.data is CompDragData ||
+              details.data is SolidDragData,
           onAcceptWithDetails: (details) {
             final box = context.findRenderObject();
             final at = box is! RenderBox || canvas != null
@@ -934,6 +906,22 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               _panBy(event.delta);
             }
           },
+          onPointerPanZoomStart: (_) => _swiping = false,
+          onPointerPanZoomUpdate: (event) {
+            if (viewport ||
+                ui.dropper.value != null ||
+                ui.tools.tool.group == ToolGroup.camera) {
+              return;
+            }
+            _swiping = _swiping || event.pan.distance > pressReach;
+            if (!_swiping) return;
+            if (ui.keymap.swipeHeld(BridgeWheelAction.zoomTime)) {
+              _zoomAt(event.localPosition, swipeZoomFactor(event.panDelta.dy),
+                  constraints, size, fitted);
+            } else {
+              _panBy(event.panDelta);
+            }
+          },
           // The wheel zooms about the cursor (docs/07 §2.2): the comp point
           // under the pointer stays under the pointer, which is what makes
           // zooming feel like leaning in rather than teleporting.
@@ -954,7 +942,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
                       event.scrollDelta.dy, constraints, size, fitted));
             }
           },
-          child: ViewerStage(
+          child: ValueListenableBuilder<bool>(
+          valueListenable: ui.playing,
+          builder: (context, playing, _) => ViewerStage(
             comp: comp,
             viewId: widget.view.engineId,
             uiState: ui,
@@ -971,7 +961,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             snapshotFrom: _comparingSnapshot(ui) && !_showingSnapshot
                 ? ui.views.dividerOf(widget.pane)
                 : null,
-            wireframes: ui.viewerLayerControls,
+            wireframes: !exporting &&
+                ui.viewerLayerControls &&
+                !(playing && ui.workspace.interface.hideControlsWhilePlaying),
             channel: _channel,
             compSize: size,
             footage: footage,
@@ -1005,24 +997,14 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             )),
             menus: _menus,
           ),
+          ),
         )),
         );
+        if (!exporting) return live;
+        return ExportViewer(ui: ui, comp: comp, fitted: fitted, child: live);
       },
     );
 
-    // The transport belongs under the picture, where a transport goes. Round
-    // makes that literal (docs/15 §12.1): the picture is one tile and
-    // the transport another, parted by the same tile gap that parts the panes
-    // themselves with the canvas showing through, so the bar sits
-    // *below* the picture instead of over it. It is still a child of this
-    // panel's own column, so docking or dragging the Viewer carries the
-    // transport with it. Sharp keeps the strip welded to the panel edge, and
-    // the two shapes read as two deliberate designs rather than one with a gap.
-    //
-    // The picture's own box shrinks by the bar and the gap under Round, which
-    // is the point: the layout builder above measures what is left, so fit,
-    // zoom and every hit-test are against a picture that no longer has a bar
-    // sitting on it.
     // The strips above and below the picture, in whichever arrangement is set:
     // the drawing's header above and bar below, or the one gathered strip at
     // the top or at the bottom.
@@ -1031,7 +1013,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       if (!split && (arrangement == ViewerBars.top || deck)) bar
     ];
     final below = <Widget>[
-      if (split || arrangement == ViewerBars.bottom) bar,
+      if (split || (!deck && arrangement == ViewerBars.bottom)) bar,
       if (deck)
         ValueListenableBuilder<bool>(
           valueListenable: ui.playing,
@@ -1213,44 +1195,13 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
 
   void _dropOnPicture(LumitUiState ui, CompositionReference comp, Object? data,
       (double, double)? at) {
-    final frame = ui.playheadFrame.value;
-    final placed = <LayerReference>[];
-    try {
-      asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
-          () {
-        switch (data) {
-          case FootageDragData(:final footage):
-            placed.addAll(comp.addFootageLayers(
-                footage: footage,
-                asSequence: ui.workspace.interface.videoAsSequenceLayer,
-                row: 0,
-                arrival: ui.streamsArrival,
-                endToEnd: false,
-                lightNames: modelLightNames(),
-                startFrame: frame));
-          case SolidDragData(:final solid):
-            placed.add(comp.addSolidItemLayer(solid: solid, row: 0));
-            startLayersAt(comp, placed, frame);
-          case CompDragData(comp: final dropped):
-            placed.add(comp.addPrecompLayer(comp: dropped, row: 0));
-            startLayersAt(comp, placed, frame);
-        }
-        if (at case (final x, final y)) {
-          for (final layer in placed) {
-            layer.setTransforms(props: const [
-              BridgeTransformProp.positionX,
-              BridgeTransformProp.positionY,
-            ], values: [
-              BridgeScalar.static_(x),
-              BridgeScalar.static_(y),
-            ]);
-          }
-        }
-      });
-    } catch (_) {
-      // A comp cannot hold itself. The engine refuses and nothing is placed.
-    }
+    final items = droppedProjectItems(data);
+    if (items == null) return;
+    final placed = placeItems(context.read<LumitState>(), ui, comp, items,
+        row: 0, position: at, sourceDrags: timelineSources(data));
+    if (placed.isEmpty) return;
     ui.model.refresh();
+    ui.selectPlacedLayers(placed);
     showDroppedModelSettingsFrb(context, placed);
   }
 
@@ -1304,6 +1255,11 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// Not animated: the wheel already arrives as a stream of small steps, and
   /// animating each of them would make the picture lag the fingers.
   void _scrollZoom(Offset cursor, double dy, BoxConstraints constraints,
+          BridgeCompSize size, Rect fitted) =>
+      _zoomAt(cursor, math.pow(1.0012, -dy).toDouble(), constraints, size,
+          fitted);
+
+  void _zoomAt(Offset cursor, double factor, BoxConstraints constraints,
       BridgeCompSize size, Rect fitted) {
     if (size.width == 0 || fitted.width <= 0) return;
     // In the picture area's own frame, the rulers taken off both ends: the
@@ -1311,7 +1267,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // whatever the picture is centred in.
     final next = zoomAboutPoint(
       cursor: cursor - _bandOffset,
-      factor: math.pow(1.0012, -dy).toDouble(),
+      factor: factor,
       fitted: fitted.shift(-_bandOffset),
       compSize: Size(size.width.toDouble(), size.height.toDouble()),
       panel: _pictureArea(constraints),
@@ -1323,6 +1279,8 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       _pan = next.pan;
     });
   }
+
+  bool _swiping = false;
 
   void _panBy(Offset delta) => setState(() {
         // A pan during a zoom flight would be fighting it, so the flight ends
@@ -1410,13 +1368,15 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// worthless — is the engine's to decide.
   void _onPlayheadChanged() => _boundUi?.requestFrame();
 
-  /// Move the playhead, taking the sound with it. Seeking while playing keeps
-  /// playing, which is what makes scrubbing during playback usable rather than
-  /// a stutter.
+  /// Move the playhead, taking the sound with it.
   void _seek(CompositionReference comp, LumitUiState state, int frame) {
     final last = comp.durationFrames() - 1;
-    state.playheadFrame.value = frame.clamp(0, last < 0 ? 0 : last);
+    final before = state.playheadFrame.value;
+    state.scrubTo(frame.clamp(0, last < 0 ? 0 : last));
     audioSeek(secs: state.playheadFrame.value / comp.fps());
+    if ((state.playheadFrame.value - before).abs() == 1) {
+      PlayheadScrub.step(state, comp, state.playheadFrame.value);
+    }
   }
 
   void _togglePlay() => _boundUi?.togglePlay();
@@ -1431,16 +1391,17 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
 /// there, so it goes through an op and Ctrl+Z undoes it.
 ///
 /// The drawing gives it no seat on the bar, so it is a row in the view menu,
-/// beside the transparency board, because the two answer the same question
-/// from opposite sides and finding one without the other is what makes a black
-/// comp confusing.
+/// beside the transparency board, because the two answer the same question from
+/// opposite sides.
 ///
 /// [background] is the colour to show, off the held read model and never asked
 /// for here.
-Color viewerBackgroundColour(F32Array4? background) {
+Color viewerBackgroundColour(F32Array4? background) =>
+    _backgroundPicked(background).onScreen.clipped;
+
+PickedColour _backgroundPicked(F32Array4? background) {
   final List<double> rgba = background ?? const [0.0, 0.0, 0.0, 1.0];
-  int byte(double v) => (v.clamp(0.0, 1.0) * 255).round();
-  return documentColour(byte(rgba[0]), byte(rgba[1]), byte(rgba[2]), 255);
+  return PickedColour(rgba[0], rgba[1], rgba[2]);
 }
 
 Future<void> showViewerBackgroundPicker({
@@ -1454,7 +1415,7 @@ Future<void> showViewerBackgroundPicker({
   await showColourPicker(
     context: context,
     position: position,
-    initial: PickedColour.of(viewerBackgroundColour(background)),
+    initial: _backgroundPicked(background),
     // Chosen as a display colour, like a solid's, so the fields read 0–255
     // rather than scene-linear floats.
     scale: ColourScale.bytes,
@@ -1499,12 +1460,11 @@ class FootageStageFrb extends StatelessWidget {
   Widget build(BuildContext context) {
     if (view.angles) return AngleStageFrb(view: view);
     final ui = Provider.of<LumitUiState>(context);
-    final footage = ui.footageOf(view);
-    final facts = footage == null ? null : ui.itemFacts(footage);
-    // Being probed, gone from the project, or a file with no picture in it:
-    // the empty state is the honest answer to all three.
-    if (facts == null || facts.width <= 0 || facts.height <= 0) {
-      return const EmptyStageFrb();
+    final facts = ui.factsOfSource(view);
+    if (facts == null) {
+      if (view.sourceKey == null) return const EmptyStageFrb();
+      return Center(child: ui.probingSource(view) ? const SizedBox.shrink() :
+        Text(l10n.assetsUnavailable,style:ThemeScope.of(context).theme.body));
     }
     final t = ThemeScope.of(context).theme;
     final frames = LumitUiState.framesOf(facts);
@@ -1550,37 +1510,10 @@ class FootageStageFrb extends StatelessWidget {
     );
     // The composition stage's own ground, so the two pictures stand side by
     // side on one surround whatever the scheme.
-    final picture = ColoredBox(
-      color: viewerSurroundFor(t,
-          themed: ui.workspace.themedViewerSurround),
-      child: LayoutBuilder(
-        key: const ValueKey('footage-view-picture'),
-        builder: (context, box) {
-          final drawn = _fitted(box, facts);
-          // How much of the item's own resolution is actually on screen, which
-          // is what the picture is asked for at. Reported after the frame, not
-          // during it: a render asked for from a layout would rebuild the tree
-          // it is measuring.
-          WidgetsBinding.instance.addPostFrameCallback(
-              (_) => ui.reportViewerScale(drawn.width / facts.width));
-          return Stack(
-            children: [
-              Center(
-                child: SizedBox(
-                  width: drawn.width,
-                  height: drawn.height,
-                  child: _FootagePicture(uiState: ui, view: view),
-                ),
-              ),
-              const Positioned.fill(child: ViewerGpuMismatchNotice()),
-            ],
-          );
-        },
-      ),
-    );
     final markers = ui.sourceMarkers(view, facts);
     List<Widget> rows(VoidCallback close) => [
           ...viewerSourceRows(ui, view, close),
+          if (view.library == null) ...[
           const MenuDivider(),
           viewerRow(l10n.sourceAddMarker, () => ui.addSourceMarker(view),
               close,
@@ -1590,13 +1523,29 @@ class FootageStageFrb extends StatelessWidget {
               markers.isEmpty ? null : () => ui.clearSourceMarkers(view),
               close,
               id: 'source-menu-clear-markers'),
+          ],
         ];
-    final strip = SourceStrip(
+    final hasVideo = facts.width > 0 && facts.height > 0;
+    final path = facts.audioCodec == null ? null : ui.soundPath(view);
+    final audioPath = !hasVideo || view.sourceWaveform ? path : null;
+    final controls = !view.previewingPackage && view.sourceKey != null;
+    final both = hasVideo && path != null;
+    final drag = _SourceMedia(ui, view, facts);
+    final gutter = round ? t.tokens.tileGap : 0.0;
+    final handleOffset = 8.0 + (audioPath == null ? 0 : t.density.ruler + gutter);
+    final strip = SourceTimeline(
+      key: ValueKey((view.id,view.sourceKey)),
+      facts: facts,
+      audioPath: audioPath,
+      bottomInset: controls ? gutter + 8 + _SourceMedia.height : 0,
       view: view,
       frames: frames,
       detached: round,
       markers: [for (final m in markers) m.frame],
-      onSeek: (frame) => ui.seekFootageView(view, frame),
+      onSeek: (frame) {
+        if(ui.sourcePlaying.value) ui.sourcePlayToggle?.call();
+        ui.seekFootageView(view, frame);
+      },
       onMenu: (at, near) => showMenuAt<void>(
         context: context,
         position: at,
@@ -1613,12 +1562,50 @@ class FootageStageFrb extends StatelessWidget {
         ],
       ),
     );
+    final picture = ColoredBox(
+      color: viewerSurroundFor(t,
+          themed: ui.workspace.themedViewerSurround),
+      child: LayoutBuilder(
+        key: const ValueKey('footage-view-picture'),
+        builder: (context, box) {
+          final Widget content;
+          if (audioPath != null) {
+            content = strip;
+          } else {
+            final drawn = _fitted(box, facts);
+            if (facts.width > 0) {
+              WidgetsBinding.instance.addPostFrameCallback(
+                  (_) => ui.reportViewerScale(drawn.width / facts.width));
+            }
+            final image = SizedBox.fromSize(
+              size: drawn,
+              child: _FootagePicture(uiState: ui, view: view),
+            );
+            content = Center(
+              child: controls && hasVideo ? drag.picture(t, image, both) : image,
+            );
+          }
+          final room = box.maxHeight - (audioPath == null ? 0 : t.density.ruler + gutter);
+          return Stack(fit: StackFit.expand, children: [
+            content,
+            if (controls && (hasVideo || path != null) &&
+                box.maxWidth >= (both ? 86 : 44) && room >= _SourceMedia.height + 8)
+              Positioned(
+                bottom: handleOffset,
+                left: 0,
+                right: 0,
+                child: Center(child: drag.buttons(t, video: hasVideo, audio: path != null)),
+              ),
+          ]);
+        },
+      ),
+    );
     final bar = SourceBar(view: view, facts: facts, detached: round);
     Widget menu(Widget child) => ViewerRightClick(rows: rows, child: child);
     if (!round) {
       return menu(Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [header, Expanded(child: picture), strip, bar],
+        children: [header, Expanded(child: picture), if (audioPath == null) strip, bar],
       ));
     }
     final gap = SizedBox(height: t.tokens.tileGap);
@@ -1639,8 +1626,7 @@ class FootageStageFrb extends StatelessWidget {
               child: picture,
             ),
           ),
-          gap,
-          strip,
+          if (audioPath == null) ...[gap, strip],
           gap,
           bar,
         ],
@@ -1671,147 +1657,6 @@ class _FootagePicture extends StatelessWidget {
             ? const SizedBox.expand()
             : pictureChannelFilter(view.channel, viewerPicture(textureId)),
       );
-}
-
-/// **The item's own time**, under the picture (docs/07 §2.1): the one control a
-/// file has. A press or a drag anywhere along it stands the view on that frame.
-///
-/// The stretch between the In and Out marks is tinted, and the frame the view
-/// stands on is a line across it.
-class SourceStrip extends StatelessWidget {
-  final ViewerSurface view;
-  final int frames;
-  final ValueChanged<int> onSeek;
-
-  final List<int> markers;
-
-  /// A right-click on the strip, with the index of the marker under the
-  /// pointer when one is. Null leaves the menu to whatever is round the strip.
-  final void Function(Offset at, int? near)? onMenu;
-
-  final bool detached;
-
-  const SourceStrip({
-    super.key,
-    required this.view,
-    required this.frames,
-    required this.onSeek,
-    this.markers = const [],
-    this.onMenu,
-    this.detached = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    return LayoutBuilder(
-      builder: (context, box) {
-        void seekTo(double x) {
-          if (box.maxWidth <= 0) return;
-          onSeek((x / box.maxWidth * frames).floor().clamp(0, frames - 1));
-        }
-
-        int? near(double x) {
-          if (box.maxWidth <= 0) return null;
-          for (var i = 0; i < markers.length; i++) {
-            final tick = box.maxWidth * markers[i] / (frames < 1 ? 1 : frames);
-            if ((tick - x).abs() <= 4) return i;
-          }
-          return null;
-        }
-
-        final menu = onMenu;
-        return GestureDetector(
-          supportedDevices: dragDevices,
-          key: const ValueKey('footage-source-strip'),
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (down) => seekTo(down.localPosition.dx),
-          onHorizontalDragUpdate: (drag) {
-            playheadDragged(true);
-            seekTo(drag.localPosition.dx);
-          },
-          onHorizontalDragEnd: (_) => playheadDragged(false),
-          onHorizontalDragCancel: () => playheadDragged(false),
-          onSecondaryTapUp: menu == null
-              ? null
-              : (up) => menu(up.globalPosition, near(up.localPosition.dx)),
-          child: Container(
-            height: viewerStripHeight,
-            decoration: viewerStripDecoration(t, detached),
-            // The marked stretch runs to the strip's ends, so a pill clips it.
-            clipBehavior: detached ? Clip.antiAlias : Clip.none,
-            child: CustomPaint(
-              size: Size.infinite,
-              painter: _SourceStripPainter(
-                frames: frames,
-                at: view.sourceFrame,
-                markIn: view.sourceIn,
-                markOut: view.sourceOut,
-                markers: markers,
-                colour: t.accent,
-                markerColour: t.marker,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _SourceStripPainter extends CustomPainter {
-  final int frames;
-  final int at;
-  final int? markIn;
-  final int? markOut;
-  final List<int> markers;
-  final Color colour;
-  final Color markerColour;
-
-  const _SourceStripPainter({
-    required this.frames,
-    required this.at,
-    required this.markIn,
-    required this.markOut,
-    required this.markers,
-    required this.colour,
-    required this.markerColour,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final count = frames < 1 ? 1 : frames;
-    double x(int frame) => size.width * frame / count;
-    if (markIn != null || markOut != null) {
-      // Out is the last frame kept, so the tint runs to that frame's far edge.
-      canvas.drawRect(
-        Rect.fromLTRB(
-            x(markIn ?? 0), 0, x((markOut ?? count - 1) + 1), size.height),
-        Paint()..color = colour.withValues(alpha: 0.35),
-      );
-    }
-    final tick = Paint()..color = markerColour;
-    for (final marker in markers) {
-      canvas.drawRect(
-        Rect.fromLTWH(x(marker).clamp(0, size.width - 1), 0, 1, size.height / 2),
-        tick,
-      );
-    }
-    canvas.drawRect(
-      Rect.fromLTWH(x(at).clamp(0, size.width - 2), 0, 2, size.height),
-      Paint()..color = colour,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_SourceStripPainter old) =>
-      old.frames != frames ||
-      old.at != at ||
-      old.markIn != markIn ||
-      old.markOut != markOut ||
-      !listEquals(old.markers, markers) ||
-      old.colour != colour ||
-      old.markerColour != markerColour;
 }
 
 /// The source side's own bar: mark the stretch to take, then put it in the
@@ -1855,13 +1700,6 @@ class _SourceBarState extends State<SourceBar>
   bool _canFit = false;
   int? _fitAskedAt;
 
-  /// How wide the bar has to be to show Replace and Fit to fill as well, and
-  /// to show the steps and the jumps to the marks beside Play. The edits win:
-  /// the steps go first, and come back once the edits have gone too.
-  static const double _roomForEveryEdit = 560;
-  static const double _roomForStepsBesideEdits = 620;
-  static const double _roomForSteps = 420;
-
   ViewerSurface get view => widget.view;
   BridgeMediaInfo get facts => widget.facts;
   double get _rate => facts.fpsNum / (facts.fpsDen <= 0 ? 1 : facts.fpsDen);
@@ -1879,14 +1717,16 @@ class _SourceBarState extends State<SourceBar>
 
   void _letGo() {
     _ui?.playing.removeListener(_onTransport);
-    if (_ui?.sourcePlayToggle == _toggle) _ui!.sourcePlayToggle = null;
-    if (_ui?.sourceStop == _stop) _ui!.sourceStop = null;
+    if (_ui?.sourcePlayToggle == _toggle) {
+      _ui!.sourcePlayToggle = null;
+      if (_ticker.isActive) _ui!.sourcePlaying.value = false;
+    }
   }
 
   @override
   void didUpdateWidget(SourceBar old) {
     super.didUpdateWidget(old);
-    if (old.view.itemId != view.itemId) _stop();
+    if (old.view.sourceKey != view.sourceKey) _stop();
   }
 
   @override
@@ -1913,8 +1753,9 @@ class _SourceBarState extends State<SourceBar>
 
   void _start() {
     final ui = _ui;
-    final footage = ui?.footageOf(view);
+    final listen = view.library?.source.previewAudioFrom ?? ui?.footageOf(view)?.previewAudioFrom;
     if (ui == null || facts.fpsNum <= 0) return;
+    ui.stopAudioPreview?.call();
     if (ui.playing.value) ui.stopPlayback();
     final frames = LumitUiState.framesOf(facts);
     if (view.sourceFrame >= frames - 1) ui.seekFootageView(view, 0);
@@ -1922,9 +1763,9 @@ class _SourceBarState extends State<SourceBar>
     _heard = false;
     _sound = false;
     // An angle viewer has no footage of its own to hear: counted on silent.
-    if (footage != null && facts.audioCodec != null) {
+    if (listen != null && (facts.audioCodec != null || view.previewingPackage)) {
       try {
-        _sound = footage.previewAudioFrom(
+        _sound = listen(
             startSeconds: _from / _rate, arrival: ui.streamsArrival);
       } catch (_) {
       }
@@ -1970,6 +1811,19 @@ class _SourceBarState extends State<SourceBar>
 
   /// The In and Out marks and the length between them, beside the playhead's
   /// time: all three where they fit, the length alone where only it does.
+  final _buttonWidths = <(TextStyle, String), double>{};
+
+  double _pairWidth(LumitTheme t, String left, String right) {
+    final text = '$left$right';
+    return _buttonWidths.putIfAbsent((t.bodyStrong, text), () {
+      final painter = TextPainter(text: TextSpan(text: text, style: t.bodyStrong),
+          textDirection: TextDirection.ltr)..layout();
+      final width = painter.width.ceilToDouble() + 30 + viewerHeaderGap;
+      painter.dispose();
+      return width;
+    });
+  }
+
   Widget _marks(LumitTheme t) {
     final from = view.sourceIn, to = view.sourceOut;
     if (from == null && to == null) return const SizedBox.shrink();
@@ -1989,9 +1843,13 @@ class _SourceBarState extends State<SourceBar>
       TextSpan(text: '${at(a)}   ', style: value),
       TextSpan(text: '${l10n.sourceMarkOut} ', style: label),
       TextSpan(text: '${at(b)}   ', style: value),
-      TextSpan(text: '$length   ', style: marked),
+      TextSpan(text: '${l10n.duration} ', style: label),
+      TextSpan(text: length, style: marked),
     ]);
-    final short = TextSpan(text: '$length   ', style: marked);
+    final short = TextSpan(children: [
+      TextSpan(text: '${l10n.duration} ', style: label),
+      TextSpan(text: length, style: marked),
+    ]);
     return LayoutBuilder(builder: (context, box) {
       double wide(TextSpan s) {
         final p = TextPainter(text: s, textDirection: TextDirection.ltr)
@@ -2037,16 +1895,67 @@ class _SourceBarState extends State<SourceBar>
             child: Text(label),
           ),
         );
-    final canPlace = ui.selectedComp != null;
+    final canPlace = ui.selectedComp != null && !view.previewingPackage;
     return Container(
-      height: viewerStripHeightFor(t),
       decoration: viewerStripDecoration(t, widget.detached),
       padding: EdgeInsets.symmetric(horizontal: viewerStripPaddingFor(t)),
       child: LayoutBuilder(builder: (context, box) {
-      final wide = box.maxWidth >= _roomForEveryEdit;
-      final steps = box.maxWidth >=
-          (wide ? _roomForStepsBesideEdits : _roomForSteps);
+      final height = viewerStripHeightFor(t);
+      final available = box.maxWidth;
+      final insertWidth = _pairWidth(t, l10n.sourceInsert, l10n.sourceOverwrite);
+      final fitWidth = _pairWidth(t, l10n.sourceReplace, l10n.sourceFitToFill) + viewerHeaderGap;
+      final insert = canPlace && available >= insertWidth;
+      final fit = insert && !view.angles && available >= insertWidth + fitWidth;
+      final editsWidth = (insert ? insertWidth : 0) + (fit ? fitWidth : 0);
+      final clock = monoSlotWidth(t.mono.copyWith(fontSize: viewerTimecodeSize),
+          timecodeChars(facts.fpsNum, facts.fpsDen)) + readoutPadding.horizontal + 2;
+      final basic = clock + viewerBarIconSize + 2 * viewerMarkEdge + viewerBarGap;
+      final marked = basic + viewerBarGap + _pairWidth(t, l10n.sourceMarkIn, l10n.sourceMarkOut);
+      final stacked = canPlace && available < editsWidth + marked + 2 * viewerBarGap;
+      final room = stacked || !canPlace ? box.maxWidth : available - editsWidth - 2 * viewerBarGap;
+      final steps = room >= marked + 4 * (viewerBarIconSize + viewerTransportGap);
+      final edits = <Widget>[
+        if (insert) ...[
+          button('insert', l10n.sourceInsert, l10n.sourceInsertTip,
+              () => ui.placeSource(view, insert: true),
+              action: 'cut.insert'),
+          const SizedBox(width: viewerHeaderGap),
+          button('overwrite', l10n.sourceOverwrite, l10n.sourceOverwriteTip,
+              () => ui.placeSource(view, insert: false),
+              action: 'cut.overwrite'),
+          if (fit)
+            ListenableBuilder(
+              listenable: Listenable.merge(
+                  [ui.model, ui.cutClip, ui.cutTimeSelection, ui.workspace]),
+              builder: (context, _) {
+                final revision = ui.model.revision;
+                if (revision == null || revision != _fitAskedAt) {
+                  _fitAskedAt = revision;
+                  _canFit = ui.selectedComp?.getWorkArea() != null;
+                }
+                return Row(mainAxisSize: MainAxisSize.min, children: [
+                  const SizedBox(width: viewerHeaderGap),
+                  button('replace', l10n.sourceReplace, l10n.sourceReplaceTip,
+                      canReplace(ui) ? () => ui.replaceSource(view) : null,
+                      action: 'cut.replace'),
+                  const SizedBox(width: viewerHeaderGap),
+                  button('fit', l10n.sourceFitToFill,
+                      ui.activeCutTimeSelection != null || ui.isCutEditing
+                          ? l10n.sourceFitToFillSelectionTip
+                          : l10n.sourceFitToFillTip,
+                      (ui.activeCutTimeSelection != null || (!ui.isCutEditing && _canFit))
+                          ? () => ui.fitSource(view)
+                          : null,
+                      action: 'cut.fit.fill'),
+                ]);
+              },
+            ),
+        ],
+      ];
       final last = LumitUiState.framesOf(facts) - 1;
+      final start = facts.startFrame.toInt();
+      final n = facts.fpsNum;
+      final d = facts.fpsDen;
       // A step or a jump to a mark, the Viewer's own glyphs. A jump with no
       // mark to go to greys.
       Widget mark(String id, LumitIcon icon, String tip, int? frame,
@@ -2061,7 +1970,7 @@ class _SourceBarState extends State<SourceBar>
             tip: tip,
             action: action,
           );
-      return Row(
+      final transport = SizedBox(height: height, child: Row(
         children: [
           if (steps) ...[
             mark('go-in', LumitIcon.toStart, l10n.sourceGoToIn, view.sourceIn,
@@ -2086,6 +1995,7 @@ class _SourceBarState extends State<SourceBar>
             mark('go-out', LumitIcon.toEnd, l10n.sourceGoToOut, view.sourceOut,
                 action: 'cut.goto.out'),
           ],
+          if (room >= marked) ...[
           const SizedBox(width: viewerBarGap),
           button('mark-in', l10n.sourceMarkIn, l10n.sourceMarkInTip,
               () => ui.markSource(view, markIn: true),
@@ -2094,47 +2004,41 @@ class _SourceBarState extends State<SourceBar>
           button('mark-out', l10n.sourceMarkOut, l10n.sourceMarkOutTip,
               () => ui.markSource(view, markIn: false),
               action: 'cut.mark.out'),
-          const SizedBox(width: viewerBarGap * 2),
-          button('insert', l10n.sourceInsert, l10n.sourceInsertTip,
-              canPlace ? () => ui.placeSource(view, insert: true) : null,
-              action: 'cut.insert'),
-          const SizedBox(width: viewerHeaderGap),
-          button('overwrite', l10n.sourceOverwrite, l10n.sourceOverwriteTip,
-              canPlace ? () => ui.placeSource(view, insert: false) : null,
-              action: 'cut.overwrite'),
-          // The other two edits, while the bar has room. The menu and the
-          // keys have them at any width. Neither places angles.
-          if (wide && !view.angles)
-            ListenableBuilder(
-              listenable: Listenable.merge([ui.model, ui.cutClip]),
-              builder: (context, _) {
-                final revision = ui.model.revision;
-                if (revision == null || revision != _fitAskedAt) {
-                  _fitAskedAt = revision;
-                  _canFit = canFit(ui);
-                }
-                return Row(children: [
-                  const SizedBox(width: viewerHeaderGap),
-                  button('replace', l10n.sourceReplace, l10n.sourceReplaceTip,
-                      canReplace(ui) ? () => ui.replaceSource(view) : null,
-                      action: 'cut.replace'),
-                  const SizedBox(width: viewerHeaderGap),
-                  button('fit', l10n.sourceFitToFill, l10n.sourceFitToFillTip,
-                      _canFit ? () => ui.fitSource(view) : null,
-                      action: 'cut.fit.fill'),
-                ]);
-              },
-            ),
+          ],
+          if (!stacked && edits.isNotEmpty) ...[
+            const SizedBox(width: viewerBarGap * 2),
+            ...edits,
+          ],
           Expanded(child: _marks(t)),
-          Text(
-            timecodeOfRate(view.sourceFrame + facts.startFrame.toInt(),
-                facts.fpsNum, facts.fpsDen,
+          const SizedBox(width: viewerBarGap),
+          if (room >= basic) TimeReadout(
+            key: ValueKey(('source-timecode', view.sourceKey, view.compId)),
+            frame: view.sourceFrame,
+            format: (frame) => timecodeOfRate(frame + start, n, d,
                 dropFrame: facts.startDropFrame),
+            widthChars: timecodeChars(n, d),
+            parse: (text) => switch (framesOfTimecode(text, n, d)) {
+              final frame? => frame - start,
+              null => null,
+            },
+            onCommit: (frame) {
+              _stop();
+              ui.seekFootageView(view, frame);
+            },
+            minFrame: 0,
+            maxFrame: last,
+            tooltip: l10n.tipSourceTime,
+            well: true,
             style: t.mono.copyWith(
                 fontSize: viewerTimecodeSize, color: t.textSecondary),
           ),
         ],
-      );
+      ));
+      if (!stacked || edits.isEmpty) return transport;
+      return Column(mainAxisSize: MainAxisSize.min, children: [
+        transport,
+        SizedBox(height: height, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: edits)),
+      ]);
       }),
     );
   }

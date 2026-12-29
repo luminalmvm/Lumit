@@ -4,9 +4,6 @@
 //! scripts come out the way the font means them. Each glyph is then drawn from
 //! its outline, which is what lets it be scaled, slanted and outlined without
 //! going soft.
-//!
-//! An unstyled single line never comes here. It takes the path it always took
-//! in `lib.rs`, so it draws the same bytes it always drew.
 
 use std::collections::HashMap;
 
@@ -16,7 +13,7 @@ use lumit_core::text::{orientation::VerticalAlign, GlyphXform, Kerning, Script, 
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::MetadataProvider;
-use zeno::{Angle, Command, Fill, Join, Mask, PathBuilder, Stroke, Transform};
+use zeno::{Angle, Command, Fill, Join, PathBuilder, Stroke, Transform};
 
 use crate::animated::animator_margin;
 use crate::fonts::Face;
@@ -25,15 +22,20 @@ use crate::{BlockLayout, BlockLine, GlyphOutline, RasterText, TextBlock};
 mod axes;
 mod bidi;
 mod columns;
-mod plate;
+mod emoji;
+mod ink;
+use ink::{over, paint};
+pub(crate) mod plate;
 pub(crate) mod reach;
 mod shape;
+pub(crate) mod window;
 mod wrap;
 use axes::{face_of, respace};
+use ink::lay_whole;
 use shape::{carets, Row};
 use wrap::{breaks, lines_of};
 
-const MAX_SIZE: f32 = 2000.0;
+pub(crate) const MAX_SIZE: f32 = 2000.0;
 /// The most pixels a block is allowed to ask for, so a long title at a huge
 /// size can't ask for gigabytes (docs/14 §5).
 const MAX_AREA: f64 = 8192.0 * 8192.0;
@@ -44,16 +46,18 @@ const SCRIPT_SHIFT: f32 = 0.333;
 const SMALL_CAPS_SCALE: f32 = 0.7;
 /// How far faux italic leans: the tangent of 12 degrees.
 const FAUX_SLANT: f32 = 0.2126;
-const FAUX_BOLD: f32 = 0.04;
+pub(crate) const FAUX_BOLD: f32 = 0.04;
 
 struct Placed {
     glyph: u32,
+    emoji: Option<std::sync::Arc<Face>>,
     /// The character it came from, counted over the whole text. A ligature
     /// belongs to its first character.
     ch: usize,
     line: usize,
     /// The pen position along the line, from the block's left edge.
     x: f32,
+    dx: f32,
     /// How far below the line's baseline the glyph's own baseline sits.
     dy: f32,
     advance: f32,
@@ -173,6 +177,10 @@ fn fit(block: &TextBlock<'_>, face: &Face, upright: bool) -> Laid {
     lay_at(block, face, Some(laid.fit * 0.9999), upright)
 }
 
+fn named_emoji(family: &str) -> bool {
+    family.to_ascii_lowercase().contains("emoji")
+}
+
 /// Lay the block out. `shrink` is how much of its size Shrink to fit sets it
 /// at, and with it no line wraps. `None` wraps to the box as ever.
 fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>, upright: bool) -> Laid {
@@ -221,8 +229,20 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>, upright: bool
         features.push(off(b"liga"));
         features.push(off(b"clig"));
     }
+    features.extend(
+        style
+            .features
+            .iter()
+            .filter_map(|f| f.parse::<harfrust::Feature>().ok())
+            .map(|f| harfrust::Feature::new(f.tag, f.value, ..)),
+    );
     let setting = shape::Setting {
         shaper: harfrust::ShaperFont::new(&face.shaper),
+        size,
+        emoji_family: &style.emoji_family,
+        own_emoji: Some(face).filter(|face| {
+            style.emoji_family.is_empty() && (named_emoji(&style.family) || face.has_colour())
+        }),
         features,
         caps: style.caps,
         unit,
@@ -456,8 +476,17 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>, upright: bool
 }
 
 pub(crate) fn layout(block: &TextBlock<'_>, animated: bool) -> BlockLayout {
+    layout_set(block, animated, &[])
+}
+
+pub(crate) fn layout_set(
+    block: &TextBlock<'_>,
+    animated: bool,
+    xforms: &[GlyphXform],
+) -> BlockLayout {
     let face = face_of(block);
-    let laid = lay(block, &face);
+    let mut laid = lay(block, &face);
+    respace(&mut laid, &face, xforms, block);
     let margin = if animated {
         animator_margin(laid.full)
     } else {
@@ -523,17 +552,22 @@ fn glyph_matrix(glyph: &Placed, laid: &Laid, slanted: bool) -> Transform {
 /// What an animator does to a letter, about its own middle on the baseline.
 fn animated(matrix: Transform, advance: f32, x: &GlyphXform) -> Transform {
     let middle = advance * 0.5;
-    let scaled = matrix
-        .then_translate(-middle, 0.0)
-        .then_scale(x.scale[0], x.scale[1]);
+    let scaled = columns::after(
+        &matrix.then_translate(-middle, 0.0),
+        &Transform::scale(x.scale[0], x.scale[1]),
+    );
     // Skew slants the letter about the same middle, before it is turned.
     let slanted = match crate::blur::skew_matrix(x.skew, x.skew_axis) {
-        Some([xx, yx, xy, yy]) => scaled.then(&Transform::new(xx, yx, xy, yy, 0.0, 0.0)),
+        Some([xx, yx, xy, yy]) => {
+            columns::after(&scaled, &Transform::new(xx, yx, xy, yy, 0.0, 0.0))
+        }
         None => scaled,
     };
-    slanted
-        .then_rotate(Angle::from_degrees(x.rotation))
-        .then_translate(middle + x.position[0], x.position[1])
+    columns::after(
+        &slanted,
+        &Transform::rotation(Angle::from_degrees(x.rotation)),
+    )
+    .then_translate(middle + x.position[0], x.position[1])
 }
 
 enum Run<'a> {
@@ -575,10 +609,10 @@ impl Run<'_> {
                 };
                 let o = path.point_at(s);
                 let tan = path.tangent_at(s);
-                Some(
-                    Transform::translation(0.0, glyph.dy)
-                        .then(&Transform::new(tan[0], tan[1], -tan[1], tan[0], o[0], o[1])),
-                )
+                Some(columns::after(
+                    &Transform::translation(glyph.dx, glyph.dy),
+                    &Transform::new(tan[0], tan[1], -tan[1], tan[0], o[0], o[1]),
+                ))
             }
         }
     }
@@ -594,17 +628,12 @@ fn placements(
 ) -> Vec<(usize, Transform, GlyphXform)> {
     let mut out = Vec::with_capacity(laid.glyphs.len());
     let mut flat = 0.0f32;
-    // Tracking an animator adds: the room after each letter pushes on the
-    // letters after it on its line (along a path, all of them).
+    // Along a path, the tracking an animator adds after each letter pushes
+    // on every letter after it. On straight lines [`respace`] has done it.
     let em = laid.size / 1000.0;
-    let (mut tracked, mut on_line) = (0.0f32, usize::MAX);
+    let mut tracked = 0.0f32;
     for (i, glyph) in laid.glyphs.iter().enumerate() {
-        if matches!(run, Run::Straight { .. }) && glyph.line != on_line {
-            on_line = glyph.line;
-            tracked = 0.0;
-        }
-        let shift = tracked;
-        let flat_x = flat + shift;
+        let flat_x = flat + tracked;
         flat += glyph.advance;
         let x = xforms.get(glyph.ch).copied().unwrap_or_default();
         if x.tracking.is_finite() {
@@ -620,11 +649,7 @@ fn placements(
         let own = glyph_matrix(glyph, laid, slanted).then_translate(glyph.nudge, 0.0);
         let own = columns::stand(laid, glyph).map_or(own, |stand| columns::after(&own, &stand));
         let matrix = animated(own, glyph.advance, &x);
-        let matrix = match run {
-            Run::Straight { .. } => matrix.then_translate(shift, 0.0),
-            Run::Along { .. } => matrix,
-        };
-        let placed = matrix.then(&place);
+        let placed = columns::after(&matrix, &place);
         let placed = match run {
             Run::Straight {
                 turn: Some(turn), ..
@@ -636,81 +661,27 @@ fn placements(
     out
 }
 
-/// Lay `colour` over one straight-alpha pixel by `alpha`.
-fn over(px: &mut [u8], colour: [u8; 3], alpha: f32) {
-    let under = f32::from(px[3]) / 255.0;
-    let out = alpha + under * (1.0 - alpha);
-    if out <= 0.0 {
-        return;
+fn glyph_path(
+    outlines: &skrifa::outline::OutlineGlyphCollection<'_>,
+    laid: &Laid,
+    glyph: &Placed,
+    location: LocationRef<'_>,
+) -> Vec<Command> {
+    let location = glyph
+        .place
+        .and_then(|p| laid.places.get(p))
+        .map_or(location, |f| LocationRef::new(f.normalized_coords()));
+    let mut pen = Path(Vec::new());
+    if let Some(outline) = outlines.get(skrifa::GlyphId::new(glyph.glyph)) {
+        // A glyph that fails to draw is left out, the frame carries on.
+        let _ = outline.draw(DrawSettings::unhinted(Size::unscaled(), location), &mut pen);
     }
-    for (c, top) in colour.iter().enumerate() {
-        let mixed = (f32::from(*top) * alpha + f32::from(px[c]) * under * (1.0 - alpha)) / out;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        {
-            px[c] = mixed.round().clamp(0.0, 255.0) as u8;
-        }
-    }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    {
-        px[3] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
-    }
+    pen.0
 }
 
-fn paint<'s>(
-    rgba: &mut [u8],
-    (w, h): (u32, u32),
-    path: &[Command],
-    matrix: Transform,
-    style: impl Into<zeno::Style<'s>>,
-    colour: [u8; 4],
-    opacity: f32,
-) -> Option<[u32; 4]> {
-    let alpha = f32::from(colour[3]) / 255.0 * opacity.clamp(0.0, 1.0);
-    if alpha <= 0.0 {
-        return None;
-    }
-    let (mask, at) = Mask::new(path)
-        .style(style)
-        .transform(Some(matrix))
-        .render();
-    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // clipped to the raster
-    let rect = [
-        at.left.clamp(0, w as i32) as u32,
-        at.top.clamp(0, h as i32) as u32,
-        (i64::from(at.left) + i64::from(at.width)).clamp(0, i64::from(w)) as u32,
-        (i64::from(at.top) + i64::from(at.height)).clamp(0, i64::from(h)) as u32,
-    ];
-    for row in 0..at.height {
-        let Some(y) = i64::from(at.top)
-            .checked_add(i64::from(row))
-            .filter(|y| (0..i64::from(h)).contains(y))
-        else {
-            continue;
-        };
-        for col in 0..at.width {
-            let x = i64::from(at.left) + i64::from(col);
-            if x < 0 || x >= i64::from(w) {
-                continue;
-            }
-            let coverage = mask
-                .get((row * at.width + col) as usize)
-                .copied()
-                .unwrap_or(0);
-            if coverage == 0 {
-                continue;
-            }
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let i = (y as usize * w as usize + x as usize) * 4;
-            if let Some(px) = rgba.get_mut(i..i + 4) {
-                over(
-                    px,
-                    [colour[0], colour[1], colour[2]],
-                    f32::from(coverage) / 255.0 * alpha,
-                );
-            }
-        }
-    }
-    Some(rect)
+fn tinted(fill: LinearColour, x: &GlyphXform) -> LinearColour {
+    let [r, g, b, a] = fill.0;
+    LinearColour([r + x.fill[0], g + x.fill[1], b + x.fill[2], a])
 }
 
 /// Draw the laid words into a `w` × `h` raster, `zoom` raster pixels to each
@@ -755,6 +726,7 @@ fn draw(
     };
 
     let mut scratch: Vec<u8> = Vec::new();
+    let mut whole: Vec<u8> = Vec::new();
     for &(lower, upper) in passes {
         let (fill_now, stroke_now) = if style.stroke_over {
             (lower, upper)
@@ -766,62 +738,100 @@ fn draw(
             let Some(glyph) = laid.glyphs.get(i) else {
                 continue;
             };
-            let path = paths.entry((glyph.glyph, glyph.place)).or_insert_with(|| {
-                let location = glyph
-                    .place
-                    .and_then(|p| laid.places.get(p))
-                    .map_or(location, |f| LocationRef::new(f.normalized_coords()));
-                let mut pen = Path(Vec::new());
-                if let Some(outline) = outlines.get(skrifa::GlyphId::new(glyph.glyph)) {
-                    // A glyph that fails to draw is left out, the frame carries on.
-                    let _ =
-                        outline.draw(DrawSettings::unhinted(Size::unscaled(), location), &mut pen);
+            let image;
+            let path = if let Some(face) = &glyph.emoji {
+                image = emoji::art(face, glyph.glyph);
+                let Some(image) = image.as_deref() else {
+                    continue;
+                };
+                match image {
+                    emoji::Art::Mono(path) => path,
+                    _ => {
+                        if fill_now && style.fill_on {
+                            image.draw(
+                                &mut rgba,
+                                &mut scratch,
+                                (w, h),
+                                matrix,
+                                x.opacity,
+                                x.blur * zoom,
+                            );
+                        }
+                        continue;
+                    }
                 }
-                pen.0
-            });
+            } else {
+                paths
+                    .entry((glyph.glyph, glyph.place))
+                    .or_insert_with(|| glyph_path(&outlines, laid, glyph, location))
+            };
             if path.is_empty() {
                 continue; // a space carries advance and no ink
             }
-            let fill = {
-                let tinted = LinearColour([
-                    block.fill.0[0] + x.fill[0],
-                    block.fill.0[1] + x.fill[1],
-                    block.fill.0[2] + x.fill[2],
-                    block.fill.0[3],
-                ]);
-                lumit_core::pixels::solid_rgba(tinted)
-            };
+            let fill = lumit_core::pixels::solid_rgba(tinted(block.fill, &x));
             // A blurred letter is drawn alone, blurred, then laid over.
             let blur = x.blur * zoom;
             let blurred = blur.is_finite() && blur >= 0.5;
             if blurred && scratch.is_empty() {
                 scratch = vec![0u8; rgba.len()];
             }
+            let see_through = x.opacity < 1.0 || fill[3] < 255;
+            if style.faux_bold && see_through && whole.is_empty() {
+                whole = vec![0u8; rgba.len()];
+            }
             let mut inked: Option<[u32; 4]> = None;
-            let mut ink = |rgba: &mut [u8], how: zeno::Style<'static>, colour: [u8; 4]| {
-                if let Some(r) = paint(rgba, (w, h), path, matrix, how, colour, x.opacity) {
-                    inked = Some(inked.map_or(r, |a| {
-                        [
-                            a[0].min(r[0]),
-                            a[1].min(r[1]),
-                            a[2].max(r[2]),
-                            a[3].max(r[3]),
-                        ]
-                    }));
-                }
+            let mut cover = |rect: Option<[u32; 4]>| {
+                inked = match (inked, rect) {
+                    (Some(a), Some(b)) => Some(crate::blur::joined(a, b)),
+                    (a, b) => a.or(b),
+                };
             };
+            let size = (w, h);
             let target: &mut Vec<u8> = if blurred { &mut scratch } else { &mut rgba };
             if stroked && stroke_now && !style.stroke_over {
-                ink(target, outline.into(), stroke_colour);
+                cover(paint(
+                    target,
+                    size,
+                    path,
+                    matrix,
+                    outline,
+                    stroke_colour,
+                    x.opacity,
+                ));
             }
-            if style.fill_on && fill_now {
-                if style.faux_bold {
-                    ink(target, bold.into(), fill);
+            if style.fill_on && fill_now && style.faux_bold && see_through {
+                let solid = [fill[0], fill[1], fill[2], 255];
+                let thick = paint(&mut whole, size, path, matrix, bold, solid, 1.0);
+                let plain = paint(&mut whole, size, path, matrix, Fill::NonZero, solid, 1.0);
+                let alpha = f32::from(fill[3]) / 255.0 * x.opacity.clamp(0.0, 1.0);
+                for rect in [thick, plain].into_iter().flatten() {
+                    lay_whole(target, &mut whole, w, rect, alpha);
+                    cover(Some(rect));
                 }
-                ink(target, Fill::NonZero.into(), fill);
+            } else if style.fill_on && fill_now {
+                if style.faux_bold {
+                    cover(paint(target, size, path, matrix, bold, fill, x.opacity));
+                }
+                cover(paint(
+                    target,
+                    size,
+                    path,
+                    matrix,
+                    Fill::NonZero,
+                    fill,
+                    x.opacity,
+                ));
             }
             if stroked && stroke_now && style.stroke_over {
-                ink(target, outline.into(), stroke_colour);
+                cover(paint(
+                    target,
+                    size,
+                    path,
+                    matrix,
+                    outline,
+                    stroke_colour,
+                    x.opacity,
+                ));
             }
             if let (true, Some(rect)) = (blurred, inked) {
                 crate::blur::blur_over(&mut scratch, &mut rgba, (w, h), rect, blur);
@@ -889,59 +899,24 @@ pub(crate) fn rasterise_zoomed(
     }
 }
 
-/// A block along `path` into a `width` × `height` raster of the layer's own
-/// pixels, drawn `zoom` times as large (the raster with it).
-pub(crate) fn rasterise_on_path(
-    block: &TextBlock<'_>,
-    path: &MaskPolyline,
-    offset: f32,
-    width: u32,
-    height: u32,
-    xforms: &[GlyphXform],
-    zoom: f32,
-) -> RasterText {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let (w, h) = (
-        (width.max(1) as f32 * zoom).round().max(1.0) as u32,
-        (height.max(1) as f32 * zoom).round().max(1.0) as u32,
-    );
-    if path.is_empty() || !path.length().is_finite() {
-        return RasterText {
-            width: w,
-            height: h,
-            rgba: vec![0u8; (w as usize) * (h as usize) * 4],
-        };
-    }
-    let face = face_of(block);
-    // A path has no box to fit, so the words keep their size along one.
-    // ponytail: `layout` isn't told about the path, so it still measures a
-    // boxed block on one at its shrunk size. Hand it the path if that shows.
-    let mut laid = lay_at(block, &face, None, false);
-    respace(&mut laid, &face, xforms, block);
-    let run = Run::Along { path, offset };
-    RasterText {
-        width: w,
-        height: h,
-        rgba: draw(block, &face, &laid, &run, xforms, (w, h), zoom),
-    }
-}
-
 /// The letters' outlines, and how much of the size Shrink to fit left, which
 /// an outline's width takes too.
 pub(crate) fn outlines(
     block: &TextBlock<'_>,
     path: Option<&MaskPolyline>,
     offset: f32,
+    xforms: &[GlyphXform],
 ) -> (Vec<GlyphOutline>, f64) {
     let face = face_of(block);
     let Some(font) = face.font() else {
         return (Vec::new(), 1.0);
     };
     let path = path.filter(|p| !p.is_empty());
-    let laid = match path {
+    let mut laid = match path {
         Some(_) => lay_at(block, &face, None, false),
         None => lay(block, &face),
     };
+    respace(&mut laid, &face, xforms, block);
     let run = match path {
         Some(path) => Run::Along { path, offset },
         None => Run::Straight {
@@ -957,13 +932,24 @@ pub(crate) fn outlines(
         let Some(glyph) = laid.glyphs.get(i) else {
             continue;
         };
-        let Some(outline) = glyphs.get(skrifa::GlyphId::new(glyph.glyph)) else {
+        let fallback = glyph
+            .emoji
+            .as_ref()
+            .and_then(|f| f.font())
+            .map(|f| f.outline_glyphs());
+        let Some(outline) = fallback
+            .as_ref()
+            .unwrap_or(&glyphs)
+            .get(skrifa::GlyphId::new(glyph.glyph))
+        else {
             continue;
         };
         let mut pen = crate::Outliner::new(|x, y| {
             let p = matrix.transform_point(zeno::Point::new(x, y));
             (f64::from(p.x), f64::from(p.y))
         });
+        let place = glyph.place.and_then(|p| laid.places.get(p));
+        let location = place.map_or(location, |f| LocationRef::new(f.normalized_coords()));
         if outline
             .draw(DrawSettings::unhinted(Size::unscaled(), location), &mut pen)
             .is_err()

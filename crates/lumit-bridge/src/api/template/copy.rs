@@ -11,19 +11,18 @@
 //!
 //! Runs on the UI thread, like every other read and edit.
 
+use crate::api::composition::CompositionReference;
 use flutter_rust_bridge::frb;
 use lumit_core::fx::effects::template as values;
-use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind, ProjectItem};
+use lumit_core::model::ProjectItem;
+use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
 use lumit_core::ops::Op;
 use lumit_core::sequence::{Clip, ClipSource};
-use lumit_core::template::{author, rows, ControlKind, Setting, Template, Value};
+use lumit_core::template::{author, rows, ControlKind, Template, Value};
 use uuid::Uuid;
 
 use super::{BridgeControlKind, BridgeControlValue};
-use crate::api::{
-    composition::CompositionReference, effect::BridgeEffectInstance, layer::LayerReference,
-    BridgeError,
-};
+use crate::api::{effect::BridgeEffectInstance, layer::LayerReference, BridgeError};
 
 /// One control of a copy, as its card draws it. The values are in the
 /// copy's staged rows, under `rows`.
@@ -80,20 +79,22 @@ pub(crate) fn picture_size(
     item: Uuid,
 ) -> Result<(u32, u32), BridgeError> {
     match doc.item(item) {
-        Some(ProjectItem::Composition(c))
-            if c.id == comp.id || crate::edits::nests(doc, c, comp.id) =>
-        {
+        Some(ProjectItem::Composition(c)) if doc.would_nest_itself(comp.id, c.id) => {
             Err(BridgeError::InvalidComp)
         }
         Some(ProjectItem::Composition(c)) => Ok((c.width, c.height)),
-        Some(ProjectItem::Footage(footage)) => {
+        Some(ProjectItem::Footage(_)) => {
             let holder = CompositionReference {
                 project,
                 id: comp.id,
             };
             let state = holder.project()?;
             let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
-            let (_, w, h) = CompositionReference::footage_span_and_size(&state, footage, comp);
+            let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
+            drop(state);
+            let (_, w, h) = sources
+                .get(doc, lumit_core::sequence::ClipSource::Footage(item))
+                .span_and_size(comp);
             Ok((w.round().max(0.0) as u32, h.round().max(0.0) as u32))
         }
         _ => Ok((0, 0)),
@@ -380,7 +381,12 @@ impl LayerReference {
             BridgeControlValue::Picture { item, .. } => {
                 let doc = self.document()?;
                 let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
-                picture_size(self.project_id, &doc, comp, *item)?
+                crate::editorial_placement::sources::picture_size(
+                    self.project_id,
+                    &doc,
+                    comp,
+                    *item,
+                )?
             }
             _ => (0, 0),
         };
@@ -449,6 +455,7 @@ impl LayerReference {
         &self,
         control: String,
         clip: Option<Uuid>,
+        at_frame: i64,
     ) -> Result<(), BridgeError> {
         let doc = self.document()?;
         let (comp, held) = self.copy_of(&doc, clip)?.ok_or(BridgeError::InvalidItem)?;
@@ -462,21 +469,34 @@ impl LayerReference {
         let Some(mut inst) = held else {
             return Ok(());
         };
+        let (offset, rate, at_frame) = {
+            let layer = self.item()?;
+            let mut offset = layer.start_offset.0;
+            if let Some(clip) = clip {
+                let (clips, index) = self.clips_and_index(clip)?;
+                offset = offset
+                    .checked_add(clips[index].place_start)
+                    .map_err(|_| BridgeError::InvalidTime)?;
+            }
+            let host = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+            let shown = lumit_core::group::retime::shown_frame(host, self.layer_id, at_frame);
+            (offset.to_f64(), host.frame_rate, shown)
+        };
+        let at = rate
+            .time_of_frame(at_frame)
+            .map_err(|_| BridgeError::InvalidTime)?;
         // A picture is fitted inside a composition made for the copy, which
         // the template itself has no use for.
-        let Some(value) = values::value_of(&inst, named, 0.0, None)
-            .filter(|_| named.kind != ControlKind::Footage)
-        else {
+        if named.kind == ControlKind::Footage {
             return Ok(());
-        };
-        let mut ops = author::ops(
-            &doc,
-            comp,
-            &[Setting {
-                target: named.target.clone(),
-                value,
-            }],
-        );
+        }
+        let mut only = Template::clone(&template);
+        only.controls.retain(|c| c.id == control);
+        let settings = values::settings_at(&inst, &only, at.0.to_f64() - offset, None, None);
+        if settings.is_empty() {
+            return Ok(());
+        }
+        let mut ops = author::ops(&doc, comp, &settings);
         values::clear_rows(&mut inst, &values::row_ids(named));
         let keep = (!values::is_bare(&inst)).then_some(inst);
         match clip {

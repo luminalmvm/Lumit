@@ -456,6 +456,7 @@ List<({int start, int end, bool me})> reviewMentions(
 enum SendStage { exporting, uploading, done, failed }
 
 class ReviewSend {
+  final String title;
   SendStage stage;
 
   /// Frames exported of the frames there are, then bytes sent of the file.
@@ -469,6 +470,7 @@ class ReviewSend {
   String? failure;
 
   ReviewSend({
+    required this.title,
     this.stage = SendStage.exporting,
     this.done = 0,
     this.total = 0,
@@ -624,7 +626,7 @@ class ReviewsState extends ChangeNotifier {
   WebSocket? _live;
   HttpClient? _upload;
   bool _started = false, _gone = false, _cancel = false;
-  String? _who;
+  String? _who, _sender;
 
   /// Begin talking to the server: follow the account, and look for new
   /// comments now and then. Not called by a test, which keeps a test run
@@ -1172,8 +1174,8 @@ class ReviewsState extends ChangeNotifier {
       final s = c.getSettings();
       hasher.add(utf8.encode('${s.width}x${s.height} ${s.fpsNum}/${s.fpsDen} '
           '${c.durationFrames()} ${s.background.join(',')}\n'));
-      for (final entry in c.getModel().layers) {
-        final copied = entry.layer.copyLayer();
+      for (final owner in c.getLayers()) {
+        final copied = owner.copyLayer();
         try {
           final whole = jsonDecode(copied) as Map;
           final layer = whole['layer'] as Map;
@@ -1279,12 +1281,13 @@ class ReviewsState extends ChangeNotifier {
   /// that point at one that is still there.
   List<CommentMarker> pendingMarkers(
       Review review, ReviewVersion version, CompositionReference comp,
-      {Map<String, BridgeLayerEntry> layers = const {}}) {
+      {Map<String, BridgeLayerEntry> layers = const {},
+      List<BridgeLayerEntry>? overview}) {
     final held = _kept[review.id];
     final marked = held is Map ? held['marked'] : null;
     final present = {
       for (final m in markersOf(comp)) '${m.id}',
-      for (final entry in comp.getModel().layers)
+      for (final entry in overview ?? comp.layerOverview())
         for (final m in entry.info.markers) '${m.marker.id}',
     };
     return commentMarkers(
@@ -1395,8 +1398,9 @@ class ReviewsState extends ChangeNotifier {
         sending!.stage != SendStage.failed) {
       return;
     }
-    final send = sending = ReviewSend(total: end - start);
+    final send = sending = ReviewSend(title: title, total: end - start);
     _cancel = false;
+    _sender = account.account?.id;
     notifyListeners();
     Directory? folder;
     // The link and version the server has made room for, until it is whole.
@@ -1441,7 +1445,6 @@ class ReviewsState extends ChangeNotifier {
         region: Float64List(0),
         metadata: const [],
         qualityDivisor: 1,
-        diskCacheReadOnly: false,
         effects: true,
         honourSolo: true,
         makeANoise: false,
@@ -1463,6 +1466,7 @@ class ReviewsState extends ChangeNotifier {
         ..done = 0
         ..total = size;
       notifyListeners();
+      _stopIfCancelled();
       final made = await account.call('POST', '/v1/reviews', body: {
         'review': into?.id,
         'title': title.trim(),
@@ -1553,6 +1557,7 @@ class ReviewsState extends ChangeNotifier {
 
   void _stopIfCancelled() {
     if (_cancel || _gone) throw const _Stopped('cancelled');
+    if (account.account?.id != _sender) throw const _Stopped('other_account');
   }
 
   /// Run the export and come back when the file is written.

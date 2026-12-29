@@ -103,8 +103,10 @@ fn tile(@builtin(global_invocation_id) gid: vec3<u32>) {
     var v = vec4<f32>(0.0);
     // The window is centred on the TILE CENTRE, not on the frame, as
     // cpu::tile_into centres it: half the extra goes to each side of the
-    // stamped rectangle, which is AE's Motion Tile.
-    if (abs(px - p.centre_tile.x) <= half_w && abs(py - p.centre_tile.y) <= half_h) {
+    // stamped rectangle. A pixel the border crosses is covered in part.
+    let cover = clamp(half_w + 0.5 - abs(px - p.centre_tile.x), 0.0, 1.0)
+        * clamp(half_h + 0.5 - abs(py - p.centre_tile.y), 0.0, 1.0);
+    if (cover > 0.0) {
         var u = (px - p.centre_tile.x) / tw + 0.5;
         var t = (py - p.centre_tile.y) / th + 0.5;
         // The phase shift is applied along one axis using the OTHER axis's whole
@@ -129,7 +131,7 @@ fn tile(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         v = bilinear_repeat(p.centre_tile.x + (fu - 0.5) * tw,
                             p.centre_tile.y + (ft - 0.5) * th,
-                            size);
+                            size) * cover;
     }
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

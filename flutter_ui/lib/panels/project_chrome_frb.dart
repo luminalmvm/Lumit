@@ -7,9 +7,8 @@
 // means, so the panel stays the one place that knows what is selected, what is
 // filtered and what is cached.
 //
-// The measurements here are the mockups' *computed* styles, as everywhere else
-// in this panel: the browser's own resolved numbers rather than a reading of
-// the CSS.
+// The measurements here are the mockups' *computed* styles: the browser's own
+// resolved numbers rather than a reading of the CSS.
 
 import 'dart:ui' as ui;
 
@@ -26,33 +25,15 @@ import '../state/drag_payloads.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/middle_ellipsis.dart';
 import 'project_columns_frb.dart';
 import 'timeline_extras_frb.dart' show showLabelPicker;
-
-/// The preview card: 10px of padding round a 16:9 picture, with the hairline
-/// over it counted in: 10 + 72 + 10 + 1.
-const double projectPreviewHeight = 93;
-const double _previewPad = 10;
-const double _thumbWidth = 128;
-const double _thumbHeight = 72;
-
-const double _previewLineGap = 2;
-
-/// How many moments a hover across the poster frame can land on (docs/07
-/// §3.1).
-///
-/// The frame is 128 px wide, so this is a step every five pixels: close enough
-/// that a pass of the mouse reads as movement, coarse enough that no file is
-/// asked to decode a hundred separate frames for one pass. Each step is one
-/// small scaled decode, cached, so going back over ground already covered
-/// costs nothing.
-const int projectScrubSteps = 24;
 
 /// The search row: 8 above the well, 6 under it, and the well itself the 20 a
 /// value well is everywhere (§12A.6).
 const double projectSearchRowHeight = 34;
-const double _searchPadTop = 8;
-const double _searchPadBottom = 6;
+
+
 
 /// The horizontal scrollbar strip under the tree: a 6px strip with a 4px track
 /// inset 8px either side.
@@ -64,7 +45,7 @@ const double _scrollTrackInset = 8;
 /// mockup renders it at 20 and the mockup's own breathing room is the default
 /// density, so §12A.6's table gained a project-panel line rather than this bar
 /// being shaved to fit the old one.
-const double projectFooterHeight = 20;
+double projectBarHeight(LumitTheme t) => t.density.timelineChromeRow+4;
 const double _footerPad = 10;
 const double _footerGap = 12;
 
@@ -74,11 +55,7 @@ const double _footerCountTracking = 0.54;
 
 const double projectFooterIconSize = 13;
 
-/// The colour filter's one square, *inside* the search well at its left
-/// (replacing the earlier row of dots): 10 square, standing in the
-/// leading-mark slot with the well's own 6px inset standing it off the edge,
-/// and `HouseTextField` puts the usual 5 between a leading mark and the text
-/// after it.
+/// The colour filter's one square, *inside* the search well at its left.
 const double projectFilterSquare = 10;
 
 /// The four hues the [projectHueSquare] quarters itself into — azure, mint,
@@ -106,14 +83,11 @@ const double projectHeightForPreview = 260;
 /// plain rule
 /// with no drag and no resize cursor, and beside a column with a width of its
 /// own it is a handle.
-///
-/// It used to draw nothing at all where it could not drag, which left the
-/// `items|size` and `fps|path` boundaries unmarked while their neighbours were
-/// ruled — a header that looked half-finished rather than one that told you
-/// which seams move.
 class _ColumnSeam extends StatelessWidget {
   final ValueChanged<double>? onResize;
-  const _ColumnSeam({super.key, required this.onResize});
+  final VoidCallback onResized;
+  const _ColumnSeam(
+      {super.key, required this.onResize, required this.onResized});
 
   @override
   Widget build(BuildContext context) {
@@ -138,6 +112,7 @@ class _ColumnSeam extends StatelessWidget {
             Directionality.of(context) == TextDirection.rtl
                 ? -d.delta.dx
                 : d.delta.dx),
+        onHorizontalDragEnd: (_) => onResized(),
         child: SizedBox(
           width: projectRowGap,
           child: Center(
@@ -164,6 +139,7 @@ Widget projectColumnHeader(
   LumitTheme t,
   ProjectColumns cols, {
   required void Function(ProjectColumn column, double delta) onResize,
+  required VoidCallback onResized,
   required ProjectColumn? sort,
   required bool ascending,
   required ValueChanged<ProjectColumn> onSort,
@@ -198,6 +174,7 @@ Widget projectColumnHeader(
               onResize: projectColumnIsFixedWidth(_leftOf(cols, before))
                   ? null
                   : (delta) => onResize(_leftOf(cols, before), delta),
+              onResized: onResized,
             ),
             items: t.kickerCase(l10n.projectColumnItems),
             size: t.kickerCase(l10n.projectColumnSize),
@@ -231,16 +208,12 @@ Widget _sortHeading(LumitTheme t, ProjectColumn column, ProjectColumn? sort,
         child: sort != column
             // A faint rule under the pointer, as a dialogue's tabs take: the
             // word comes built from the columns, so it cannot be lit itself.
-            ? DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                        color: t.textMuted.withValues(alpha: lit)),
-                  ),
-                ),
-                child: word,
-              )
+            ? Stack(fit: StackFit.passthrough, children: [
+                word,
+                Positioned(left: 0, right: 0, bottom: 0, height: 1,
+                  child: EdgeReveal(progress: lit, edge: Alignment.centerLeft,
+                    child: ColoredBox(color: t.textMuted))),
+              ])
             : Stack(
                 clipBehavior: Clip.none,
                 fit: StackFit.passthrough,
@@ -276,10 +249,7 @@ Widget projectSearchRow(
 }) =>
     SizedBox(
       key: const ValueKey('project-search-row'),
-      height: projectSearchRowHeight,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(projectRowPadding, _searchPadTop,
-            projectRowPadding, _searchPadBottom),
+      child: Padding(padding:EdgeInsets.zero,
         child: SizedBox(
           height: wellHeight,
           child: HouseTextField(
@@ -292,12 +262,8 @@ Widget projectSearchRow(
             // 3px above and below would burst that.
             padding: const EdgeInsets.symmetric(horizontal: 6),
             hint: l10n.searchProject,
-            // **The swatch filter lives inside the well**, where a
-            // search field's leading mark goes — one control that narrows
-            // the list rather than two beside each other, and the well is
-            // the row's full width again. It is the one leading in the app
-            // that answers the pointer, because it is a control rather than
-            // a sign saying what the field is for.
+            // Answers the pointer, because it is a control rather than a sign
+            // saying what the field is for.
             leading: _labelFilterSquare(t, labelFilter, onFilter),
             leadingInteractive: true,
           ),
@@ -307,9 +273,7 @@ Widget projectSearchRow(
 
 /// A small square quartered into four of the label palette's hues — the mark
 /// that says "a colour lives here" without the control claiming any one
-/// colour. The search well's filter square wears it while no colour is held,
-/// and a row's own label square wears it always; both open the shared
-/// eight-colour picker.
+/// colour. The search well's filter square wears it while no colour is held.
 Widget projectHueSquare(LumitTheme t, {required double size}) => ClipRRect(
       borderRadius: BorderRadius.circular(t.tokens.rSm),
       child: SizedBox(
@@ -340,11 +304,8 @@ Widget projectHueSquare(LumitTheme t, {required double size}) => ClipRRect(
     );
 
 /// The colour-swatch filter, inside the search well at its left (§12A.3a):
-/// **one square that opens the eight-colour picker** (the owner's ask,
-/// replacing the row of five dots). It wears the held colour while one is
-/// held and the hue square while none is, so the control states its value
-/// the way every other control does — and it never changes size, so the row
-/// keeps its resting width (§12A.5).
+/// **one square that opens the eight-colour picker**. It never changes size, so
+/// the row keeps its resting width (§12A.5).
 ///
 /// The picker's first chip is the neutral one, and picking it shows
 /// everything — the same way back out the row menu's chip strip offers.
@@ -422,7 +383,7 @@ Widget projectScrollStrip(LumitTheme t, ScrollController hScroll) => SizedBox(
                   // -1 is hard left, 1 is hard right: the thumb travels the
                   // track's leftover room exactly as the view travels the
                   // content's.
-                  alignment: Alignment(at * 2 - 1, 0),
+                  alignment: AlignmentDirectional(at * 2 - 1, 0),
                   child: FractionallySizedBox(
                     widthFactor: extent,
                     child: DecoratedBox(
@@ -465,7 +426,7 @@ Widget projectFooter(
   required int missing,
   required String summary,
   required ValueListenable<Set<String>> picks,
-  required bool hasProject,
+  required bool Function(String id) counts,
   required bool useProxies,
   required bool missingOnly,
   required VoidCallback onToggleMissing,
@@ -473,12 +434,13 @@ Widget projectFooter(
   required VoidCallback onNewFolder,
   required void Function(List<FootageReference> footage) onNewComposition,
   required VoidCallback onToggleProxies,
+  Widget? size,
 }) {
   final active = missingOnly && missing > 0;
   final count = t.kicker.copyWith(letterSpacing: _footerCountTracking);
   return Container(
     key: const ValueKey('project-footer'),
-    height: projectFooterHeight,
+    height: projectBarHeight(t),
     foregroundDecoration: BoxDecoration(
         border: Border(top: BorderSide(color: t.m.line, width: t.m.edge))),
     padding: const EdgeInsets.symmetric(horizontal: _footerPad),
@@ -532,7 +494,7 @@ Widget projectFooter(
         // from the commands that make things. Its two strengths are the
         // switch conventions': `text_primary` on, `text_muted` off, and never
         // the accent (§3.1's list is closed).
-        if (hasProject && items > 0) ...[
+        if (items > 0) ...[
           Container(
               width: 1,
               height: 10,
@@ -561,9 +523,7 @@ Widget projectFooter(
         // translator sees each phrase whole, and the order is the layout's
         // business rather than something spliced into a sentence.
         // Flexible like the total beside it: both halves are the bar's
-        // truncating text (§12A.6's step 1), and the missing half used to be
-        // fixed — which meant a narrow bar carrying a broken item overflowed
-        // rather than shortening.
+        // truncating text (§12A.6's step 1).
         Expanded(
             child: LayoutBuilder(
                 builder: (context, box) => box.maxWidth <
@@ -571,6 +531,10 @@ Widget projectFooter(
                             context, l10n.projectItemCount(items), count)
                     ? const SizedBox.shrink()
                     : Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+        if (size != null && box.maxWidth >= 100) ...[
+          size,
+          const SizedBox(width: _footerGap),
+        ],
         if (missing > 0)
           Flexible(
               child: LumitTooltip(
@@ -592,22 +556,23 @@ Widget projectFooter(
               ),
             ),
           )),
-        // The count never pushes the bar wider than the panel: it is the
-        // flexible text the width ladder's first step truncates (§12A.6).
         if (items > 0)
           Flexible(
           child: LumitTooltip(
             message: summary,
             child: ValueListenableBuilder<Set<String>>(
               valueListenable: picks,
-              builder: (context, picked, _) => Text(
-                  picked.length > 1
-                      ? l10n.projectPickedCount(picked.length, items)
-                      : l10n.projectItemCount(items),
-                  key: const ValueKey('project-count'),
-                  style: count,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
+              builder: (context, ids, _) {
+                final picked = ids.where(counts).length;
+                return Text(
+                    picked > 1
+                        ? l10n.projectPickedCount(picked, items)
+                        : l10n.projectItemCount(items),
+                    key: const ValueKey('project-count'),
+                    style: count,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis);
+              },
             ),
           ),
         ),
@@ -636,234 +601,47 @@ Widget _footerAction(
   );
 }
 
-/// The picked item's readout (docs/07 §3.1): its picture, its name, and the
-/// item's own vital statistics. Only with one thing picked, and under the tree,
-/// so what appears takes room from the bottom of the list and the rows under
-/// the pointer stay where they are.
-Widget projectPreviewCard(
-  LumitTheme t, {
-  required ItemReference item,
-
-  /// The item's name, read by the panel's own walk — which is where the
-  /// calm-on-a-deleted-item guard lives, so the card never reads it again.
-  required String name,
-  required bool missing,
-  required ui.Image? thumb,
-  required BridgeMediaInfo? info,
-
-  required Color tint,
-  required LumitIcon icon,
-
-  /// How many places use it, null where that says nothing, and the folder its
-  /// file is in, or empty.
-  int? uses,
-  String path = '',
-
-  /// Called as the pointer crosses the poster frame, with the frame of the
-  /// **file** under it, and with null when the pointer leaves or the item has
-  /// nothing to scrub — which puts the poster frame back.
-  ValueChanged<int?>? onScrub,
-
-  /// Press the play button that stands where the poster frame would be. Given
-  /// only for a sound file that is actually on disc; every other item has a
-  /// picture there instead.
-  VoidCallback? onPlaySound,
-
-  bool soundPlaying = false,
-
-  /// Whether a picked composition is a node graph, which is the one thing the
-  /// card's type word cannot read off the item itself. From the panel's cache,
-  /// for the reason the name is.
-  bool nodeGraph = false,
-
-  ValueChanged<Offset>? onMenu,
-
-  ValueChanged<Offset>? onUses,
-}) =>
-    GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onSecondaryTapDown:
-          onMenu == null ? null : (d) => onMenu(d.globalPosition),
-      child: Container(
-        key: const ValueKey('project-preview-card'),
-        height: projectPreviewHeight,
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: t.hairline)),
-        ),
-        padding: const EdgeInsets.all(_previewPad),
-        child: _previewContent(t, item, name, missing, thumb, info, nodeGraph,
-            tint: tint,
-            icon: icon,
-            uses: uses,
-            path: path,
-            onScrub: onScrub,
-            onPlaySound: onPlaySound,
-            soundPlaying: soundPlaying,
-            onUses: onUses),
-      ),
-    );
-
-Widget _previewContent(
-  LumitTheme t,
-  ItemReference item,
-  String name,
-  bool missing,
-  ui.Image? image,
-  BridgeMediaInfo? info,
-  bool nodeGraph, {
-  required Color tint,
-  required LumitIcon icon,
-  int? uses,
-  String path = '',
-  ValueChanged<int?>? onScrub,
-  VoidCallback? onPlaySound,
-  bool soundPlaying = false,
-  ValueChanged<Offset>? onUses,
-}) {
-  final type = switch (item) {
-    ItemReference_Footage() => l10n.projectTypeFootage,
-    ItemReference_Folder() => l10n.projectTypeFolder,
-    ItemReference_Composition() => nodeGraph
-        ? l10n.projectTypeNodeGraph
-        : l10n.projectTypeComposition,
-    ItemReference_Solid() => l10n.projectTypeSolid,
-  };
-
-  // The picture comes straight from the RAM cache the walk prefilled, so
-  // switching the selection redraws it in the same frame. Anything with no
-  // picture to give wears its row's mark instead, so the card keeps its shape.
-  Widget face = ClipRRect(
-    borderRadius: BorderRadius.circular(t.tokens.rSm),
-    child: Container(
-      color: t.surface0,
-      alignment: Alignment.center,
-      child: image != null && !missing
-          ? RawImage(image: image, fit: BoxFit.contain)
-          : lumitIcon(missing ? LumitIcon.unlink : icon,
-              size: iconSizeTransport, color: missing ? t.warning : tint),
-    ),
-  );
-  if (onPlaySound != null) {
-    face = _previewSoundButton(t, soundPlaying, onPlaySound);
-  }
-  Widget thumb = SizedBox(width: _thumbWidth, height: _thumbHeight, child: face);
-  // Only where there is something to scrub: a still, a sound file and a clip
-  // that has not probed all answer the same frame wherever the pointer is, so
-  // they get no hover at all rather than one that does nothing.
-  if (!missing && onScrub != null && projectScrubFrame(info, 0) != null) {
-    thumb = MouseRegion(
-      key: const ValueKey('project-preview-scrub'),
-      onHover: (event) =>
-          onScrub(projectScrubFrame(info, event.localPosition.dx)),
-      onExit: (_) => onScrub(null),
-      child: thumb,
-    );
-  }
-
-  return Row(
+Widget projectInfo(
+    LumitTheme t, ItemReference item, String name, bool missing,
+    BridgeMediaInfo? info, int? uses, ValueChanged<Offset> reveal, ui.Image? picture) {
+  final codec = _previewCodecs(item, missing, info);
+  return Container(
     key: const ValueKey('project-info-header'),
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      thumb,
-      const SizedBox(width: _previewPad),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+        border: Border(top: BorderSide(width: t.m.edge, color: t.m.line))),
+    child: LayoutBuilder(builder: (_, box) => Row(children: [
+      if (picture != null && box.maxWidth >= 320) ...[
+        SizedBox(width: 56, height: 32,
+            child: RawImage(image: picture, fit: BoxFit.contain)),
+        const SizedBox(width: 8),
+      ],
+      Expanded(child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(name,
-                style: t.bodyPrimary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis),
-            const SizedBox(height: _previewLineGap),
+            MiddleEllipsis(name, style: t.bodyPrimary),
             _previewFacts(t, item, missing, info),
-            const SizedBox(height: _previewLineGap),
-            // The card's second fact line: `H.264 · 48 kHz stereo`. Codec
-            // names are the file's own words, not ours, so they are printed as
-            // the container declares them. With nothing to say, for a folder,
-            // a solid or a file that will not probe, it falls back to the kind
-            // of thing this is.
-            Text(
-              _previewCodecs(item, missing, info) ?? type,
-              key: const ValueKey('project-info-codec'),
-              style: projectMetaStyle(t),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            if (uses != null) ...[
-              const SizedBox(height: _previewLineGap),
-              _usesLine(t, uses, uses > 0 ? onUses : null),
-            ],
-            if (path.isNotEmpty) ...[
-              const SizedBox(height: _previewLineGap),
-              Text(path,
-                  key: const ValueKey('project-info-path'),
-                  style: projectMetaStyle(t).copyWith(color: t.textDisabled),
-                  textDirection: TextDirection.ltr,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-            ],
-          ],
+          ])),
+      if (codec != null || uses != null) ...[
+        const SizedBox(width: 8),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: box.maxWidth * .32),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (codec != null)
+                  projectFacts(codec, projectMetaStyle(t),
+                      key: const ValueKey('project-info-codec')),
+                if (uses != null) _usesLine(t, uses, uses > 0 ? reveal : null),
+              ]),
         ),
-      ),
-    ],
+      ]
+    ])),
   );
 }
 
-/// Which frame of the file the pointer is over, `dx` logical pixels across the
-/// poster frame — or null when there is nothing to scrub, which is a still, a
-/// sound file, and anything that has not probed.
-///
-/// Quantised to [projectScrubSteps], so a slow drag across the square asks for
-/// two dozen moments rather than one per pixel. The last step lands on the
-/// last frame: a scrub that stopped short of the end would never show it.
-int? projectScrubFrame(BridgeMediaInfo? info, double dx) {
-  if (info == null || info.videoCodec == null || info.isStill) return null;
-  final fps = info.fpsDen == 0 ? 0.0 : info.fpsNum / info.fpsDen;
-  final seconds =
-      info.duration.den == 0 ? 0.0 : info.duration.num / info.duration.den;
-  final frames = (seconds * fps).round();
-  if (frames <= 1) return null;
-  final step = (dx / _thumbWidth * projectScrubSteps)
-      .floor()
-      .clamp(0, projectScrubSteps - 1);
-  return (step * (frames - 1) / (projectScrubSteps - 1)).round();
-}
-
-Widget _previewSoundButton(LumitTheme t, bool playing, VoidCallback onPress) =>
-    Semantics(
-      button: true,
-      label: playing ? l10n.projectPreviewStop : l10n.projectPreviewPlay,
-      child: LumitTooltip(
-        message: playing ? l10n.projectPreviewStop : l10n.projectPreviewPlay,
-        child: GestureDetector(
-          key: const ValueKey('project-preview-sound'),
-          onTap: onPress,
-          child: HoverMark(
-            swells: true,
-            builder: (context, lit) => Container(
-              decoration: BoxDecoration(
-                color: t.surface0,
-                borderRadius: BorderRadius.circular(t.tokens.rSm),
-              ),
-              child: Center(
-                child: lumitToggle(
-                  playing ? LumitIcon.pause : LumitIcon.play,
-                  size: iconSizeTransport,
-                  color: playing
-                      ? t.textPrimary
-                      : Color.lerp(t.textSecondary, t.textPrimary, lit)!,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-/// The card's first fact line: what this item can truthfully state. The
-/// length reads as `HH:MM:SS:FF` timecode at the item's own rate — the same
-/// clock face the Viewer shows — never as a bare frame count.
 Widget _previewFacts(
     LumitTheme t, ItemReference item, bool missing, BridgeMediaInfo? info) {
   String? line;
@@ -890,16 +668,15 @@ Widget _previewFacts(
           // numbers a still would print are one frame and one frame's worth
           // of time, which say nothing and imply motion.
           _ when info.isStill => '$size · ${l10n.projectInfoStill}',
-          _ => '$size · ${fps.toStringAsFixed(2)} ${l10n.unitFps}'
+          _ => '$size · ${projectRateText(info.fpsNum, info.fpsDen)} ${l10n.unitFps}'
               ' · ${timecodeOfRate(frames, info.fpsNum, info.fpsDen)}',
         };
       }
     case ItemReference_Composition(:final field0):
       final s = field0.getSettings();
-      final fps = s.fpsDen == 0 ? 0.0 : s.fpsNum / s.fpsDen;
       final frames = field0.durationFrames();
       line = '${s.width}×${s.height} · '
-          '${fps.toStringAsFixed(2)} ${l10n.unitFps}'
+          '${projectRateText(s.fpsNum, s.fpsDen)} ${l10n.unitFps}'
           ' · ${timecodeOfRate(frames, s.fpsNum, s.fpsDen)}';
     case ItemReference_Folder(:final field0):
       line = l10n.projectItemCount(field0.getChildren().length);
@@ -907,11 +684,20 @@ Widget _previewFacts(
       break;
   }
   if (line == null) return const SizedBox.shrink();
-  return Text(line,
-      key: const ValueKey('project-info-line'),
-      style: projectMetaStyle(t),
-      overflow: TextOverflow.ellipsis);
+  return projectFacts(line, projectMetaStyle(t),
+      key: const ValueKey('project-info-line'));
 }
+
+Widget projectFacts(String line, TextStyle style, {Key? key}) =>
+    LayoutBuilder(builder: (context, box) {
+      var text = line;
+      while (text.isNotEmpty && _footerTextWidth(context, text, style) > box.maxWidth) {
+        final cut = text.lastIndexOf(' · ');
+        text = cut < 0 ? '' : text.substring(0, cut);
+      }
+      final child = Text(text, key: key, style: style, maxLines: 1, softWrap: false);
+      return text == line ? child : LumitTooltip(message: line, child: child);
+    });
 
 /// The card's second fact line for footage: what the container is made of.
 /// `null` when there is nothing truthful to say, which is every other kind

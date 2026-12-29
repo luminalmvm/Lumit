@@ -1,0 +1,56 @@
+---
+title: Smoke in a simulated atmosphere
+description: Carry lit dust up a column of warm air, see the air's flow, and put a second system in the same air.
+sidebar:
+  order: 23
+---
+
+[Particulate](/effects/generate/particulate/) can work out a box of moving
+air and carry its particles in it. This warms the air at the emitter and lets the rising
+column carry lit dust as smoke.
+
+**1. Make a black solid.** Choose **Layer ▸ New ▸ Solid…** and pick black.
+
+**2. Add the effect.** Choose **Effect ▸ Generate ▸ Particulate**.
+
+**3. Make the particles dust.** In **Particle**, set **Material** to **Dust**, **Size** to 12,
+**Particle edge style** to **Soft** and **Life** to 6. Dust gives off no light and is lit. In **Colour and
+light**, set **Birth colour** to a mid grey.
+
+**4. Set the emitter.** In **Emitter**, set **Birth rate** to 20000 and **Speed** to 60, and
+**Position y** near the bottom of the frame.
+
+**5. Simulate the air.** On the effect's heading menu in
+[Effect controls](/panels/effect-controls/), choose **Presets ▸ Heat column**. In **Atmosphere**,
+**Air** is now **Simulated**, with a tall box of air over the emitter and a **Heat source**
+at it. **Weight**, in **Motion**, is 6, and the dust rides the air.
+
+**6. Look at the air.** Set **Show flow** to **With particles**. The lines are the air's path,
+from deep blue where it is still to near white where it is fast. Set it back to **Off**.
+
+**7. Shape the column.** Raise **Heat source** and the column rises faster. Raise
+**Air cools** and it stalls lower. **Churn** breaks it up, and **Small swirls** keeps its
+small curls alive.
+
+**8. Lean it.** Open **Wind** and set **Wind speed** to 150. **Gusts** makes the wind come and go.
+
+**9. Light it.** Open **Lit particles**. Set **Shades itself** to 2, and the smoke shades
+itself from the light. The **Light direction** rows move the light, and **Brightness** in
+**Colour and light** is in stops.
+
+**10. Put something in the way.** Open **Layers to hit** and set **Layer to hit** to another
+layer. The dust lands on it, and the air beside it is held to the layer's own movement.
+
+**11. Add embers to the same air.** Under **Systems**, click **+** and pick **New system**.
+Set its **Material** to **Embers**, and lower **Birth rate** to 200. In **Atmosphere**, tick
+**Shared air**. The embers ride the first system's air, and warm it.
+
+**12. Raise the detail for export.** In **Atmosphere**, **Grid size** is how finely the box is cut.
+A higher number draws finer curls and takes longer.
+
+## Related
+
+- [Particulate](/effects/generate/particulate/#atmosphere)
+- [Force](/effects/generate/force/)
+- [Smoke and fire](/effects/generate/smoke-and-fire/)
+- [Sparks with heat and weight](/tutorials/particle-sparks/)

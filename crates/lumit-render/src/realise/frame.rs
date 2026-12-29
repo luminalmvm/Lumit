@@ -1,7 +1,9 @@
 //! Opening a frame: reserving its video memory first.
 
 use super::Realiser;
-use crate::draw::{CompLayerDraw, DrawSource};
+use crate::draw::{CompLayerDraw, DrawSource, LayerInputDraw};
+use lumit_core::fx::effects::film_strip::MATCH_NAME;
+use lumit_gpu::fx::temporal::ECHOES_A_PASS;
 
 impl Realiser<'_> {
     /// Reserve this frame's video memory and open its command batch, stepping
@@ -30,9 +32,11 @@ impl Realiser<'_> {
     /// a context that refuses those (the Viewer's): false, and the caller
     /// draws nothing ([`lumit_gpu::GpuContext::skip_over_budget`]).
     pub(super) fn open_frame(&self, tw: u32, th: u32, layers: &[CompLayerDraw]) -> bool {
-        let estimate = self
-            .frame_estimate(tw, th, layers)
-            .saturating_add(self.kept_scratch(tw, th, layers));
+        if self.ctx.inside_frame() {
+            self.ctx.begin_frame();
+            return true;
+        }
+        let estimate = self.need(tw, th, layers);
         if self.ctx.try_begin_frame(estimate).is_ok() {
             return true;
         }
@@ -41,7 +45,9 @@ impl Realiser<'_> {
         // ([`crate::fxops::run_ops`]), so there is no flag here to set and
         // later remember to clear. Rung two is this.
         self.fx_cache.borrow_mut().trim_under_pressure();
-        self.let_go_of_kept();
+        self.fx_cache.borrow_mut().make_room(estimate);
+        self.let_go_of_kept(estimate);
+        crate::sim::room::free_up(&self.ctx, estimate);
         if self.ctx.try_begin_frame(estimate).is_ok()
             || (!self.ctx.yields_to_export()
                 && self
@@ -76,7 +82,7 @@ impl Realiser<'_> {
     /// below it composited first, and a motion-blurred one, which holds an
     /// accumulator across its shutter. They are the same two the region
     /// window steps aside for ([`region_is_safe`]), and for the same reason.
-    fn frame_estimate(&self, tw: u32, th: u32, layers: &[CompLayerDraw]) -> u64 {
+    fn frame_estimate(&self, tw: u32, th: u32, render_scale: f32, layers: &[CompLayerDraw]) -> u64 {
         /// The accumulator, the layer being drawn, the two the effect walk
         /// passes between, and headroom for the matte or plate an effect reads
         /// beside them.
@@ -90,11 +96,25 @@ impl Realiser<'_> {
         let one = lumit_gpu::texture_bytes(self.ctx.working(), tw, th);
         let deepest = layers
             .iter()
-            .map(|l| self.inner_peak(l, one, tw, th))
+            .map(|l| self.inner_peak(l, one, tw, th, render_scale))
             .max()
             .unwrap_or(0);
         one.saturating_mul(FRAME_PEAK_TEXTURES.saturating_add(staged))
             .saturating_add(deepest)
+            .saturating_add(super::shadows::many_need(layers))
+    }
+
+    pub(crate) fn frame_need(&self, width: u32, height: u32, layers: &[CompLayerDraw]) -> u64 {
+        if let Some(fitted) = self.within_limit(width, height) {
+            return fitted.frame_need(width, height, layers);
+        }
+        let (tw, th) = lumit_gpu::composite::scaled_size(width, height, self.render_scale);
+        self.need(tw, th, layers)
+    }
+
+    fn need(&self, tw: u32, th: u32, layers: &[CompLayerDraw]) -> u64 {
+        self.frame_estimate(tw, th, self.render_scale, layers)
+            .saturating_add(self.kept_scratch(tw, th, layers))
     }
 
     fn kept_scratch(&self, tw: u32, th: u32, layers: &[CompLayerDraw]) -> u64 {
@@ -112,52 +132,50 @@ impl Realiser<'_> {
         msaa.saturating_add(blur)
     }
 
-    fn inner_peak(&self, l: &CompLayerDraw, one: u64, tw: u32, th: u32) -> u64 {
-        let k = match &l.source {
+    fn inner_peak(&self, l: &CompLayerDraw, one: u64, tw: u32, th: u32, render_scale: f32) -> u64 {
+        let (w, h, k, nested_draws) = match &l.source {
             DrawSource::Nested {
                 width,
                 height,
                 scale,
-                ..
-            } => (self.render_scale * scale)
-                .min(crate::build::raster_scale::most(*width, *height) as f32),
-            _ => self.render_scale,
-        };
-        let nested = |w: u32, h: u32, draws: &[CompLayerDraw]| {
-            let (nw, nh) = lumit_gpu::composite::scaled_size(w, h, k);
-            self.frame_estimate(nw, nh, draws)
-        };
-        let (w, h, own) = match &l.source {
-            DrawSource::Nested {
-                width,
-                height,
                 draws,
                 ..
-            } => (*width, *height, nested(*width, *height, draws)),
-            _ => (tw, th, 0),
+            } => {
+                let k = (render_scale * scale)
+                    .min(crate::build::raster_scale::most(*width, *height) as f32);
+                let (w, h) = lumit_gpu::composite::scaled_size(*width, *height, k);
+                (w, h, k, Some(draws.as_slice()))
+            }
+            _ => (tw, th, render_scale, None),
         };
-        let picture = lumit_gpu::composite::scaled_size(w, h, k);
-        let picture = lumit_gpu::texture_bytes(self.ctx.working(), picture.0, picture.1);
+        let nested = |draws: &[CompLayerDraw]| self.frame_estimate(w, h, k, draws);
+        let own = nested_draws.map_or(0, nested);
+        let picture = lumit_gpu::texture_bytes(self.ctx.working(), w, h);
         let one_by_one = super::neighbour_textures::one_at_a_time(l);
         let at_once = |n: usize| if one_by_one { n.min(1) } else { n };
         let held = |n: usize, each: u64| (at_once(n) as u64).saturating_mul(each);
         let rebuilt = l
             .flow_below
             .iter()
-            .map(|(_, draws, _, _)| nested(w, h, draws))
+            .map(|(_, draws, _, _)| nested(draws))
             .max()
             .unwrap_or(0)
             .saturating_add(held(l.flow_below.len(), picture));
+        let most = if one_by_one {
+            ECHOES_A_PASS
+        } else {
+            usize::MAX
+        };
         let decoded = l
             .neighbours
             .iter()
-            .take(at_once(usize::MAX))
+            .take(most)
             .map(|(_, _, nw, nh)| lumit_gpu::texture_bytes(self.ctx.working(), *nw, *nh))
             .sum::<u64>();
         let shutter = l.accumulation_below.as_ref().map_or(0, |ab| {
             ab.samples
                 .iter()
-                .map(|(draws, _)| nested(w, h, draws))
+                .map(|s| nested(&s.draws))
                 .max()
                 .unwrap_or(0)
                 .saturating_add(held(2, one))
@@ -165,16 +183,38 @@ impl Realiser<'_> {
         let posterised = l
             .temporal_below
             .as_ref()
-            .map_or(0, |tb| nested(w, h, &tb.draws).saturating_add(one));
+            .map_or(0, |tb| nested(&tb.draws).saturating_add(one));
         own.saturating_add(rebuilt)
+            .max(own.saturating_add(self.strip_peak(l, picture, (w, h, k))))
             .max(decoded)
             .max(shutter)
             .max(posterised)
     }
 
+    fn strip_peak(&self, l: &CompLayerDraw, picture: u64, (w, h, k): (u32, u32, f32)) -> u64 {
+        let mut names = l.fx.iter().map(|op| op.def.schema().match_name);
+        if !names.any(|name| name == MATCH_NAME) {
+            return 0;
+        }
+        let lists = l.dof_inputs.iter().filter_map(|input| match input {
+            LayerInputDraw::Several(list) => Some(list),
+            _ => None,
+        });
+        let shown = lists.flatten().filter_map(|input| match input {
+            LayerInputDraw::Layer(d) => Some(d),
+            _ => None,
+        });
+        let (held, most) = shown.fold((0_u64, 0_u64), |(held, most), d| {
+            let nested = d.nested.as_ref();
+            let drawn = nested.map_or(0, |n| self.frame_estimate(w, h, k, &n.draws));
+            (held.saturating_add(picture), most.max(drawn))
+        });
+        held.saturating_add(most)
+    }
+
     pub(super) fn handle_after_flush(&self) -> lumit_gpu::GpuContext {
         self.ctx.flush();
-        self.ctx.clone_handle()
+        self.ctx.child_composite()
     }
 }
 
@@ -186,5 +226,5 @@ fn blurs(l: &CompLayerDraw) -> bool {
         || l.temporal_below.as_ref().is_some_and(|tb| inner(&tb.draws))
         || l.accumulation_below
             .as_ref()
-            .is_some_and(|ab| ab.samples.iter().any(|(draws, _)| inner(draws)))
+            .is_some_and(|ab| ab.samples.iter().any(|s| inner(&s.draws)))
 }

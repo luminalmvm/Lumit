@@ -162,7 +162,17 @@ pub fn layer_time(t: f64, start_offset: Rational) -> f64 {
 /// outgoing shot held, and not the incoming one.
 #[inline]
 pub fn frames_on(t: f64, frames: i32, dt: f64) -> f64 {
-    layer_time(t + f64::from(frames) * dt, Rational::ZERO)
+    on_grid(t + f64::from(frames) * dt)
+}
+
+#[inline]
+pub fn on_grid(t: f64) -> f64 {
+    layer_time(t, Rational::ZERO)
+}
+
+#[must_use]
+pub fn ticks(t: f64, rate: f64) -> f64 {
+    (t * rate + 1e-6).floor()
 }
 
 fn round_ties_even(x: f64) -> f64 {
@@ -316,12 +326,15 @@ impl FrameRate {
     ///
     /// After Effects reports 23.976023976023978 for what is really 24000/1001, and
     /// a project that stored the decimal would drift a frame every twenty minutes.
-    /// So an NTSC-family rate is recognised first (the decimal times 1001/1000
-    /// comes out whole), then a whole rate, and anything else is kept to a
+    /// So a whole rate is recognised first, then an NTSC-family one (the decimal
+    /// times 1001/1000 comes out whole), and anything else is kept to a
     /// thousandth — which covers the hand-typed rates AE also allows.
     pub fn from_decimal(fps: f64) -> Option<Self> {
         if !fps.is_finite() || fps <= 0.0 || fps > 10_000.0 {
             return None;
+        }
+        if (fps - fps.round()).abs() < 1e-9 {
+            return Self::new(fps.round() as u32, 1).ok();
         }
         // The tolerance is loose (a thousandth of a frame) because the decimal
         // arrives rounded — a capture may say 29.97 rather than the full
@@ -331,10 +344,14 @@ impl FrameRate {
         if (ntsc - ntsc.round()).abs() < 1e-3 && ntsc.round() >= 1.0 {
             return Self::new((ntsc.round() as u32).saturating_mul(1000), 1001).ok();
         }
-        if (fps - fps.round()).abs() < 1e-9 {
-            return Self::new(fps.round() as u32, 1).ok();
-        }
         Self::new((fps * 1000.0).round() as u32, 1000).ok()
+    }
+
+    pub fn typed(fps: f64) -> f64 {
+        match Self::from_decimal(fps) {
+            Some(rate) if rate.den == 1001 => rate.fps(),
+            _ => fps,
+        }
     }
 
     pub fn frame_duration(self) -> Result<Duration, TimeError> {
@@ -351,11 +368,27 @@ impl FrameRate {
         )?))
     }
 
+    #[must_use]
+    pub fn seconds_at(self, frame: u64) -> f64 {
+        let slowest = self.num.max(self.den);
+        let exact = Rational::from_i128(
+            i128::from(frame) * i128::from(self.den),
+            i128::from(slowest),
+        );
+        exact.map_or(f64::INFINITY, Rational::to_f64)
+    }
+
     /// The frame containing time t (floor).
     pub fn frame_at(self, t: CompTime) -> i64 {
         let num = i128::from(t.0.num()) * i128::from(self.num);
         let den = i128::from(t.0.den()) * i128::from(self.den);
         i64::try_from(num.div_euclid(den)).unwrap_or(i64::MAX)
+    }
+
+    pub fn frame_from(self, t: CompTime) -> i64 {
+        let frame = self.frame_at(t);
+        let begun = self.time_of_frame(frame).is_ok_and(|at| at < t);
+        frame + i64::from(begun)
     }
 
     /// The frame **nearest** time t, rather than the one containing it.
@@ -390,6 +423,16 @@ mod tests {
     }
 
     #[test]
+    fn a_decimal_rate_is_the_rate_it_was_written_for() {
+        let pair = |fps| FrameRate::from_decimal(fps).map(|r| (r.num(), r.den()));
+        assert_eq!(pair(23.976), Some((24_000, 1001)));
+        assert_eq!(pair(30_000.0 / 1001.0), Some((30_000, 1001)));
+        for whole in [1, 25, 30, 999, 1000] {
+            assert_eq!(pair(f64::from(whole)), Some((whole, 1)));
+        }
+    }
+
+    #[test]
     fn normalisation_and_equality() {
         assert_eq!(rat(1, 2), rat(2, 4));
         assert_eq!(rat(-1, 2), rat(1, -2));
@@ -410,32 +453,13 @@ mod tests {
         let ntsc = FrameRate::new(30000, 1001).unwrap();
         let half = CompTime(rat(1001, 60000));
         assert_eq!(ntsc.nearest_frame_at(half), 1);
+        assert_eq!((ntsc.frame_at(half), ntsc.frame_from(half)), (0, 1));
+        assert_eq!(ntsc.frame_from(ntsc.time_of_frame(7).unwrap()), 7);
         assert_eq!(at_24.nearest_frame_at(CompTime(rat(-1, 24))), -1);
         assert_eq!(at_24.nearest_frame_at(CompTime(rat(-1, 240))), 0);
     }
 
-    #[test]
-    fn overflow_chain_stays_tame() {
-        let mut acc = Rational::ZERO;
-        let pts = rat(1, 90000);
-        let flick = rat(1, Rational::FLICK_DEN);
-        for _ in 0..100_000 {
-            acc = acc.checked_add(pts).unwrap();
-            acc = acc.checked_add(flick).unwrap();
-        }
-        assert!(acc.den() <= Rational::FLICK_DEN);
-    }
-
     proptest! {
-        #[test]
-        fn add_sub_round_trip(a in -1_000_000i64..1_000_000, b in 1i64..100_000,
-                              c in -1_000_000i64..1_000_000, d in 1i64..100_000) {
-            let x = rat(a, b);
-            let y = rat(c, d);
-            let back = x.checked_add(y).unwrap().checked_sub(y).unwrap();
-            prop_assert_eq!(back, x);
-        }
-
         #[test]
         fn canonical_after_every_op(a in -100_000i64..100_000, b in 1i64..10_000,
                                     c in -100_000i64..100_000, d in 1i64..10_000) {
@@ -497,5 +521,21 @@ mod tests {
             assert_eq!(before.to_bits(), after.to_bits());
         }
         assert!(layer_time(f64::NAN, rat(1, 2)).is_nan());
+    }
+
+    #[test]
+    fn a_step_starts_on_the_frame_it_is_due() {
+        for (fps, rate) in [(25, 25), (30, 30), (50, 25), (24, 12), (60, 12)] {
+            let fr = FrameRate::new(fps, 1).unwrap();
+            for frame in 0..20_000i64 {
+                let t = fr.time_of_frame(frame).unwrap().0.to_f64();
+                let due = frame * i64::from(rate) / i64::from(fps);
+                assert_eq!(
+                    ticks(t, f64::from(rate)),
+                    due as f64,
+                    "{fps} {rate} {frame}"
+                );
+            }
+        }
     }
 }

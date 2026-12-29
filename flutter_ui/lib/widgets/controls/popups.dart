@@ -79,6 +79,8 @@ void _forgetShutAfter(int pointer) {
 
 const Object popupPressStops = 'popup-press-stops';
 
+const Object popupPressPasses = 'popup-press-passes';
+
 bool _onPopup(Offset at) => _popupChain.any((handle) {
       final box = handle.body.currentContext?.findRenderObject();
       return box is RenderBox && _isOn(box, at);
@@ -87,13 +89,7 @@ bool _onPopup(Offset at) => _popupChain.any((handle) {
 /// **The one chain of open popups, outermost first**.
 ///
 /// Every menu, dropdown, picker and flyout in the application goes through
-/// [showLumitPopup], and each call used to push an overlay entry of its own
-/// with a click-away barrier of its own and no idea the others existed. Move
-/// the pointer quickly across the menu bar, the Add-effect list and a picker
-/// and you could end up with three menus on screen at once, each wanting its
-/// own click to dismiss.
-///
-/// This list is the missing authority. A popup raised from a context *inside*
+/// [showLumitPopup]. A popup raised from a context *inside*
 /// an open popup — a submenu flying out of a menu row — extends the chain;
 /// one raised from anywhere else starts a new chain, which closes whatever was
 /// up. One click on a barrier, or one Escape, takes the whole chain.
@@ -140,6 +136,9 @@ void _truncatePopups(int depth) {
 
 void closeLumitPopups() => _truncatePopups(0);
 
+void closeLumitPopupsOver(BuildContext context) => _truncatePopups(
+    (context.getInheritedWidgetOfExactType<_PopupScope>()?.depth ?? -1) + 1);
+
 bool inLumitPopup(BuildContext context) =>
     context.getInheritedWidgetOfExactType<_PopupScope>() != null;
 
@@ -157,6 +156,11 @@ bool closeLumitFlyout(BuildContext context) {
 /// keyboard, all but the keys a menu walks with (see `menuTakesKey`) — so
 /// this is for tests and for Escape, not for gating commands.
 bool get lumitPopupOpen => _popupChain.isNotEmpty;
+
+int? get lumitPopupView {
+  final body = _popupChain.firstOrNull?.body.currentContext;
+  return body == null ? null : View.maybeOf(body)?.viewId;
+}
 
 final ValueNotifier<bool> lumitPopupUp = ValueNotifier<bool>(false);
 
@@ -190,17 +194,9 @@ class _PopupScope extends InheritedWidget {
 /// A window point in the coordinate space of the overlay that is going to draw
 /// it.
 ///
-/// **In plain terms.** A control says where it is with `localToGlobal`, which
-/// answers in window pixels. A popup is not laid out in the window, though — it
-/// is laid out inside an [Overlay], and the two only agree while nothing
-/// between them moves or resizes the picture. The UI scale does exactly that
-/// (widgets/ui_scale.dart), so at 125% a menu opened halfway down the window
-/// was placed a quarter of the way further down again. Asking the overlay's own
-/// box to convert the point undoes whatever is between the two, at any scale,
-/// and is the identity when there is nothing.
-///
-/// An overlay with no box yet — nothing has laid it out — leaves the point
-/// alone, which is the old behaviour and always right at 1×.
+/// `localToGlobal` answers in window pixels, but a popup is laid out inside an
+/// [Overlay], and the UI scale (widgets/ui_scale.dart) sets the two apart. An
+/// overlay with no box yet leaves the point alone, which is always right at 1×.
 Offset overlayLocal(BuildContext context, Offset windowPoint) {
   final box = Overlay.of(context).context.findRenderObject();
   return box is RenderBox && box.hasSize
@@ -229,6 +225,8 @@ Future<T?> showLumitPopup<T>({
   // submenu row a flyout opened from, so clicking that row leaves the menu
   // open rather than closing the whole chain.
   Rect? keepOpenOn,
+  bool passes = false,
+  bool hangsFromEnd = false,
 }) {
   final opener = context.findRenderObject();
   final from = (opener: opener, position: position);
@@ -239,7 +237,7 @@ Future<T?> showLumitPopup<T>({
   // from a control's left edge hangs from its right edge instead. The popup
   // takes the direction of the panel it opened from.
   final direction = Directionality.maybeOf(context) ?? TextDirection.ltr;
-  final rtl = direction == TextDirection.rtl;
+  final rtl = (direction == TextDirection.rtl) != hangsFromEnd;
   final completer = Completer<T?>();
   final flipped = ValueNotifier<bool>(false);
   final ghost = GlobalKey();
@@ -273,7 +271,11 @@ Future<T?> showLumitPopup<T>({
   // opened at the pointer, never on top of either. A flyout is only pulled
   // up as far as fits, so it stays beside its row.
   double? above;
-  if (rtl && opener is RenderBox && opener.attached && opener.hasSize) {
+  if (rtl &&
+      !hangsFromEnd &&
+      opener is RenderBox &&
+      opener.attached &&
+      opener.hasSize) {
     final at = opener.localToGlobal(Offset.zero);
     if ((position.dx - at.dx).abs() <= 1) {
       anchor = overlayLocal(
@@ -308,9 +310,7 @@ Future<T?> showLumitPopup<T>({
   entry = OverlayEntry(
     // LayoutBuilder, not MediaQuery: what matters is the room the overlay
     // actually has, and the two disagree wherever a MediaQuery has been
-    // overridden. A popup taller than that room would run off the bottom of the
-    // window with its last rows unreachable — so it is capped at the space
-    // below its own top edge, and scrolls inside that if it needs to.
+    // overridden.
     builder: (_) => LayoutBuilder(
       builder: (context, constraints) => Stack(
         children: [
@@ -320,6 +320,7 @@ Future<T?> showLumitPopup<T>({
             // keeps: any other shuts the popup on the way down.
             child: _Barrier(
               keepOpenOn: keepOpenOn,
+              passes: passes,
               child: GestureDetector(
                 behavior: hoverThrough
                     ? HitTestBehavior.translucent
@@ -375,23 +376,28 @@ Future<T?> showLumitPopup<T>({
 /// above everything, so the press is hit tested again without it and given to
 /// what it covered, on the way down so that a drag can still be won.
 class _Barrier extends SingleChildRenderObjectWidget {
-  const _Barrier({this.keepOpenOn, required super.child});
+  const _Barrier(
+      {this.keepOpenOn, required this.passes, required super.child});
 
   final Rect? keepOpenOn;
+  final bool passes;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderBarrier(keepOpenOn);
+      _RenderBarrier(keepOpenOn, passes);
 
   @override
   void updateRenderObject(BuildContext context, _RenderBarrier renderObject) =>
-      renderObject.keepOpenOn = keepOpenOn;
+      renderObject
+        ..keepOpenOn = keepOpenOn
+        ..passes = passes;
 }
 
 class _RenderBarrier extends RenderProxyBox {
-  _RenderBarrier(this.keepOpenOn);
+  _RenderBarrier(this.keepOpenOn, this.passes);
 
   Rect? keepOpenOn;
+  bool passes;
 
   /// Shared by every barrier: a closed popup's barrier stays in the tree
   /// until the next frame, so with two up each would hand the press to the
@@ -410,6 +416,12 @@ class _RenderBarrier extends RenderProxyBox {
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     if (_passing || !size.contains(position)) return false;
     final at = localToGlobal(position);
+    if (passes) {
+      final view = lumitPopupView;
+      if (view != null && _wears(_hitsUnder(at, view), popupPressPasses)) {
+        return false;
+      }
+    }
     _keeps = (keepOpenOn?.contains(at) ?? false) || _onPopup(at);
     _covers = hitTestChildren(_keeps ? result : BoxHitTestResult(),
         position: position);
@@ -430,7 +442,7 @@ class _RenderBarrier extends RenderProxyBox {
   }
 
   void _press(PointerDownEvent event) {
-    final under = _hitsUnder(event);
+    final under = _hitsUnder(event.position, event.viewId);
     if (event.buttons & kSecondaryButton == 0) {
       if (_keeps || event.buttons & kPrimaryButton == 0) return;
       final pressed = under.path
@@ -446,12 +458,7 @@ class _RenderBarrier extends RenderProxyBox {
     }
     closeLumitPopups();
     if (!_covers) return;
-    if (under.path.any((hit) => switch (hit.target) {
-          RenderMetaData(:final metaData) => metaData == popupPressStops,
-          _ => false,
-        })) {
-      return;
-    }
+    if (_wears(under, popupPressStops)) return;
     // What the press reaches anyway (the overlay, the window, the binding)
     // is left out, so nothing hears it twice.
     final reached = <Object>{WidgetsBinding.instance};
@@ -466,12 +473,17 @@ class _RenderBarrier extends RenderProxyBox {
     _deliver(targets, event);
   }
 
-  static HitTestResult _hitsUnder(PointerDownEvent event) {
+  static bool _wears(HitTestResult under, Object tag) =>
+      under.path.any((hit) => switch (hit.target) {
+            RenderMetaData(:final metaData) => metaData == tag,
+            _ => false,
+          });
+
+  static HitTestResult _hitsUnder(Offset at, int view) {
     final under = HitTestResult();
     _passing = true;
     try {
-      WidgetsBinding.instance
-          .hitTestInView(under, event.position, event.viewId);
+      WidgetsBinding.instance.hitTestInView(under, at, view);
     } finally {
       _passing = false;
     }
@@ -527,13 +539,6 @@ class _PopupEntrance extends StatelessWidget {
 
 /// Places a popup at its anchor, then pulls it back on screen if it would hang
 /// off an edge.
-///
-/// Anchoring alone was enough while every popup opened from the top of the
-/// window. A control near the bottom — the Viewer's transport, now that it sits
-/// under the picture — opens a list that would run off the bottom entirely, so
-/// it goes above the control instead, given an [above]. Without one it is
-/// shifted up until it fits. A control near the right edge is shifted
-/// sideways.
 class _PopupLayout extends SingleChildLayoutDelegate {
   final Offset anchor;
 
@@ -556,8 +561,6 @@ class _PopupLayout extends SingleChildLayoutDelegate {
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       BoxConstraints.loose(Size(
         constraints.maxWidth,
-        // Never taller than the room above *or* below the anchor, whichever the
-        // popup ends up using — the larger of the two is the most it can need.
         (constraints.maxHeight - 16).clamp(80.0, double.infinity),
       ));
 
@@ -650,12 +653,8 @@ class _HoverTipState extends State<_HoverTip> {
 
   /// The pending show, so leaving cancels it.
   ///
-  /// Without this a tooltip could appear *after* the pointer had already gone:
-  /// the delay ran to completion regardless, and the `onExit` that should have
-  /// stopped it had come and gone while nothing was showing yet. The tip then
-  /// stuck on screen with no pointer left to leave and dismiss it — hovering
-  /// the control again would clear it, and moving off would bring it back,
-  /// which is the loop this was stuck in.
+  /// Without this a tooltip could appear *after* the pointer had already gone,
+  /// and stick on screen with no pointer left to leave and dismiss it.
   Timer? _pending;
 
   /// The control was pressed: the tip stays away until the pointer leaves,

@@ -1,0 +1,475 @@
+use super::*;
+
+/// Feed what a points stream is made from, at layer time `when`: every row
+/// that can animate on each enabled points effect of `effects` and on each
+/// enabled driver, and the shape of every animated mask.
+///
+/// For an effect that reads its stream at other times than the frame's own.
+/// More than any one wire carries, which costs a needless miss and can never
+/// cause a stale hit.
+pub(super) fn feed_points_rows_at(
+    h: &mut blake3::Hasher,
+    effects: &[lumit_core::model::EffectInstance],
+    drivers: &[lumit_core::model::EffectInstance],
+    masks: &[lumit_core::mask::Mask],
+    when: f64,
+) {
+    use lumit_core::model::EffectValue;
+    let makes_points = |e: &&lumit_core::model::EffectInstance| {
+        lumit_core::fx::catalogue::BUILTIN_DEFS
+            .get(&e.effect.match_name)
+            .is_some_and(|def| lumit_core::fx::points::wants_carriage(def.signature()))
+    };
+    for e in effects
+        .iter()
+        .filter(makes_points)
+        .chain(drivers)
+        .filter(|e| e.enabled)
+    {
+        for p in &e.params {
+            match &p.value {
+                EffectValue::Float(v) => feed_f64(h, v.value_at(when)),
+                EffectValue::Point(x, y) => {
+                    feed_f64(h, x.value_at(when));
+                    feed_f64(h, y.value_at(when));
+                }
+                EffectValue::Colour(c) => {
+                    for ch in c {
+                        feed_f64(h, ch.value_at(when));
+                    }
+                }
+                EffectValue::Seed(_) if p.keyed_seed().is_some() => {
+                    h.update(&p.seed_at(when).unwrap_or(0).to_le_bytes());
+                }
+                _ => {}
+            }
+        }
+    }
+    for mask in masks.iter().filter(|m| m.path_is_animated()) {
+        let path = mask.path_at(when);
+        for v in &path.vertices {
+            for c in [
+                v.pos.0,
+                v.pos.1,
+                v.tan_in.0,
+                v.tan_in.1,
+                v.tan_out.0,
+                v.tan_out.1,
+            ] {
+                feed_f64(h, c);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn feed_layer_clocked(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    layer: &lumit_core::model::Layer,
+    t: f64,
+    lt: f64,
+    quality: Quality,
+    stamper: &dyn SourceStamper,
+    visited: &mut Vec<Uuid>,
+    clocks: &lumit_core::group::retime::GroupClocks<'_>,
+) -> Option<()> {
+    h.update(b"layer/");
+    feed_drawn(h, comp);
+    feed_source(h, doc, comp, layer, lt, t, quality, stamper, visited)?;
+
+    let comp_time = clocks.comp_time(layer.id, t);
+    feed_placement(h, doc, comp, layer, lt, comp_time);
+    // The parent chain's inherited placement: a parented layer is drawn inside
+    // its ancestors' coordinate space, so every ancestor's evaluated transform
+    // is content for THIS layer's pixels.
+    //
+    // **Why it cannot be left to the ancestors' own contributions.** An ancestor
+    // that draws is hashed in its own right, so moving a visible parent already
+    // changed the comp's key. A *hidden* one is not: `feed_comp` skips it, exactly
+    // as the renderer draws nothing for it — while its children still follow it.
+    // Without this the pixels moved and the name did not, so the children served
+    // frames from before the move. A Null is the layer a user hides most readily
+    // (there is nothing to look at), which makes that the common case
+    // rather than a corner.
+    //
+    // Read through the same parent walk the renderer places with
+    // ([`lumit_core::model::parent_placements`]), expressions and all, so a
+    // two-node camera's aim and a 2D ancestor's flattening are content too.
+    // Hashed only for a layer that HAS a parent, so an unparented layer's
+    // contribution is unchanged.
+    if layer.parent.is_some() {
+        h.update(b"parents/");
+        feed_parents(h, doc, comp, layer, t, stamper);
+    }
+    h.update(&[u8::from(layer.switches.three_d)]);
+    h.update(&[blend_tag::blend_tag(layer.blend)]);
+    // Accepts lights only matters where there is a light to accept.
+    // Hashed only when the comp has one and the switch is OFF — the default is
+    // on, so this is the state that departs from what a pre-lighting key
+    // described, and gating it that way keeps every one of those keys valid.
+    if !layer.switches.accepts_lights && comp.layers.iter().any(|l| l.is_light()) {
+        h.update(b"unlit");
+    }
+    let context = lumit_core::model::comp_context(doc, comp, t);
+    let read = lumit_core::model::context_reader(&context, comp_time);
+    material::feed(h, comp, layer, &|p| read(layer, p));
+    // Collapse changes how a Precomp composites (docs/06 §1.4), so it is
+    // content. Hashed only when set, so every pre-collapse key stays valid.
+    if lumit_core::model::collapse_state(doc, comp, layer, lt)
+        == lumit_core::model::CollapseState::Active
+    {
+        h.update(b"collapsed");
+    }
+    if lumit_core::fx::room::wanted(layer) {
+        h.update(b"effect-room");
+    }
+
+    super::motion_blur::feed(h, doc, comp, layer, t, clocks, stamper);
+
+    // The effect stack (docs/08): each live effect's identity, version and
+    // evaluated parameters are content — the version bump is what retires
+    // cached frames when an effect's maths change. Hashed only when
+    // a live stack exists, so every pre-effects key stays valid. A bypassed
+    // effect (or an fx-switched-off layer) contributes nothing, exactly as
+    // it renders nothing.
+    feed_effect_stack(
+        h,
+        layer.switches.fx,
+        &layer.effects,
+        Some((layer, comp_time)),
+        comp,
+        doc,
+        t,
+        lt,
+        quality,
+        stamper,
+        visited,
+        true,
+    )?;
+
+    // The **style stack** and a Model layer's material rows, which draw
+    // whatever the fx switch says, through the same fold. Nothing at all for
+    // an empty list, so every older key is still that layer's.
+    feed_effect_stack(
+        h,
+        layer.switches.fx,
+        &layer.styles,
+        Some((layer, comp_time)),
+        comp,
+        doc,
+        t,
+        lt,
+        quality,
+        stamper,
+        visited,
+        true,
+    )?;
+    let (m, l) = (lumit_core::model_material::stored(layer), Some((layer, t)));
+    let named = lumit_core::model_material::unheld(&m, comp, lt);
+    feed_effect_stack(
+        h, true, &named, l, comp, doc, t, lt, quality, stamper, visited, true,
+    )?;
+    projection::feed_projections(h, doc, comp, &m, (t, lt), quality, stamper, visited)?;
+
+    // A temporal effect (echo) reads the layer's neighbour source frames, which
+    // the parameter hash cannot see: two comp times sharing the current frame
+    // can differ in their neighbours, so their echoes differ. Key the stamped
+    // neighbour frames, exactly the ones the render decodes (same window, same
+    // retime mapping, same comp frame step). Footage layers only, as the render
+    // decodes; a plain layer's key is untouched.
+    // **A time effect that follows the layer's motion** (Echo, Motion blur,
+    // Timewarp, Posterize time) reads the layer as the effects above it leave
+    // it, where it was at each moment it reads, so that layer at each of
+    // those moments is part of this frame's name: a key moved a frame back
+    // changes the trail.
+    if let Some((at, how)) = lumit_core::fx::follow::split(doc, layer) {
+        let above = lumit_core::fx::follow::inner(layer, at, how);
+        h.update(b"follow/");
+        for (i, m) in lumit_core::fx::follow::times(doc, comp, clocks, layer, t, t)
+            .into_iter()
+            .enumerate()
+        {
+            let llt = clocks.local_time_at(layer, &m);
+            h.update(&(i as u32).to_le_bytes());
+            h.update(&[u8::from(clocks.in_span_at(layer, &m))]);
+            let (whole, seen_at) = clocks.seen_then(comp, &m, t);
+            let seen = (&*whole, seen_at);
+            crate::lights::feed_view_then(h, doc, seen, stamper);
+            let comp = &*clocks.on_clock(comp, m.on);
+            feed_layer(h, doc, comp, &above, m.time, llt, quality, stamper, visited)?;
+        }
+    }
+    if lumit_core::fx::temporal::stack_is_temporal(&layer.effects, layer.switches.fx) {
+        let _on = lumit_core::expression::OnLayer::of(layer, lt);
+        if let LayerKind::Footage { item, .. } = &layer.kind {
+            let comp_dt = comp.frame_seconds();
+            h.update(b"temporal/");
+            // Asked at the layer's frame, which is the unit a plugin counts in.
+            for o in lumit_core::fx::temporal::stack_temporal_window(
+                &layer.effects,
+                layer.switches.fx,
+                lt / comp_dt,
+                1.0 / comp_dt,
+            )
+            .into_iter()
+            .filter(|&o| o != 0)
+            {
+                let nlt = lt + f64::from(o) * comp_dt;
+                let nst = layer.source_time_at(nlt);
+                // These neighbours are what the flow field is measured
+                // against, so they follow the same native-decode rule.
+                let native = wants_flow(layer, &layer.interpolation);
+                if let Some((identity, frame)) = stamper.stamp(*item, nst, native) {
+                    h.update(&o.to_le_bytes());
+                    h.update(identity.as_bytes());
+                    h.update(&frame.to_le_bytes());
+                }
+            }
+        }
+        // An adjustment layer and a Precomp have no source frames to stamp.
+        // Their neighbours are their own picture built again a frame away
+        // (`lumit-render`'s `rebuild_offsets`), so that picture is named:
+        // the layers below at the neighbour time, or the nested comp's frame
+        // there. Two times that share this frame and not the one before it
+        // are then two names.
+        let comp_dt = comp.frame_seconds();
+        let window = || {
+            lumit_core::fx::temporal::stack_temporal_window(
+                &layer.effects,
+                layer.switches.fx,
+                lt / comp_dt,
+                1.0 / comp_dt,
+            )
+            .into_iter()
+            .filter(|&o| o != 0)
+        };
+        // And on the frame before a cut, the frame on the other side that
+        // Motion blur is measured against instead.
+        let turned = |crosses: &dyn Fn(i32) -> bool| {
+            lumit_core::fx::temporal::stack_flow_sides(&layer.effects, layer.switches.fx, crosses)
+                .into_iter()
+                .filter(|(o, side)| o != side)
+                .map(|(_, side)| side)
+        };
+        if layer.is_adjustment() {
+            h.update(b"temporal-below/");
+            let any_solo = lumit_core::model::any_picture_solo(comp);
+            let below = comp.layers.iter().skip_while(|l| l.id != layer.id).skip(1);
+            let under = comp
+                .layers
+                .iter()
+                .position(|l| l.id == layer.id)
+                .map_or(&[][..], |i| &comp.layers[i + 1..]);
+            let crosses = |o| {
+                lumit_core::fx::temporal::cut_between(
+                    under,
+                    t,
+                    lumit_core::time::frames_on(t, o, comp_dt),
+                )
+            };
+            for o in window().chain(turned(&crosses)) {
+                let tau = lumit_core::time::frames_on(t, o, comp_dt);
+                h.update(&o.to_le_bytes());
+                crate::lights::feed_view_then(h, doc, (comp, tau), stamper);
+                // The gates `feed_comp` puts in front of a layer, at `tau`.
+                for l in below.clone().filter(|l| {
+                    !l.audio_only
+                        && l.switches.visible
+                        && !l.graph.out_unwired
+                        && clocks.in_span(l, tau)
+                        && !(any_solo && !l.switches.solo)
+                        && !matches!(l.kind, LayerKind::Camera { .. })
+                }) {
+                    let llt = clocks.local_time(l, tau);
+                    let worn = lumit_core::sequence::transition::read_at(doc, l, llt);
+                    let l = worn.as_ref().unwrap_or(l);
+                    feed_layer_clocked(
+                        h, doc, comp, l, tau, llt, quality, stamper, visited, clocks,
+                    )?;
+                }
+            }
+        } else if let LayerKind::Precomp { comp: nested_id } = &layer.kind {
+            if let Some(nested) = doc
+                .comp(*nested_id)
+                .filter(|_| !crate::key_memo::seen(visited, nested_id))
+            {
+                h.update(b"temporal-nested/");
+                let nested_at = |o: i32| {
+                    lumit_core::model::nested_source_time(
+                        layer,
+                        nested,
+                        clocks.local_step(layer, t, o, comp_dt),
+                    )
+                };
+                let crosses = |o| {
+                    lumit_core::fx::temporal::cut_between(
+                        &nested.layers,
+                        nested_at(0),
+                        nested_at(o),
+                    )
+                };
+                for o in window().chain(turned(&crosses)) {
+                    let nt = nested_at(o);
+                    // A template's copy, under the values it has at that
+                    // neighbour's moment.
+                    let at = t + f64::from(o) * comp_dt;
+                    let placed = lumit_core::template::placed::for_layer(
+                        doc,
+                        comp,
+                        layer,
+                        clocks.local_step(layer, t, o, comp_dt),
+                        at,
+                        None,
+                    );
+                    let doc = placed.as_ref().unwrap_or(doc);
+                    let nested = doc.comp(*nested_id).unwrap_or(nested);
+                    visited.push(*nested_id);
+                    let r = comp_key_visited(doc, nested, nt, quality, stamper, visited);
+                    visited.pop();
+                    h.update(&o.to_le_bytes());
+                    h.update(&r?.0.to_le_bytes());
+                }
+            }
+        } else if let LayerKind::Sequence { clips } = &layer.kind {
+            // A Sequence layer's neighbours are whichever clip is live then,
+            // across an edit point too, and a gap is no neighbour. A
+            // neighbour inside a fade or a dissolve adds the gain and the
+            // other clip, and a plain one feeds what it always has.
+            use lumit_core::sequence::{Clip, ClipSource, Shown};
+            h.update(b"temporal-clips/");
+            let native = wants_flow(layer, &lumit_core::retime::Interpolation::Nearest);
+            for o in window() {
+                h.update(&o.to_le_bytes());
+                let at = lumit_core::time::frames_on(lt, o, comp_dt);
+                let feed_clip = |h: &mut blake3::Hasher, clip: &Clip| {
+                    let stamp = match clip.source {
+                        ClipSource::Footage(item) => {
+                            stamper.stamp(item, clip.held_source_time(at), native)
+                        }
+                        ClipSource::Comp(_) | ClipSource::Adjustment => None,
+                        ClipSource::Solid(def) => {
+                            feed_solid(h, doc, def);
+                            return;
+                        }
+                    };
+                    match stamp {
+                        Some((identity, frame)) => {
+                            h.update(identity.as_bytes());
+                            h.update(&frame.to_le_bytes());
+                        }
+                        None => {
+                            h.update(b"gap");
+                        }
+                    }
+                };
+                match lumit_core::sequence::shown_at(clips, at) {
+                    Shown::Nothing => {
+                        h.update(b"gap");
+                    }
+                    Shown::One { clip, gain } => {
+                        feed_clip(h, clip);
+                        if gain < 1.0 {
+                            h.update(b"fade/");
+                            feed_f64(h, gain);
+                        }
+                    }
+                    Shown::Two {
+                        outgoing,
+                        incoming,
+                        gain,
+                        ..
+                    } => {
+                        feed_clip(h, outgoing);
+                        h.update(b"dissolve/");
+                        feed_f64(h, gain);
+                        feed_clip(h, incoming);
+                    }
+                }
+            }
+        }
+    }
+
+    // Paint: strokes are stamped into the layer's own pixels before its masks
+    // gate them, so they are content in exactly the way masks are — a
+    // brush drag must retire the frames that were named before it.
+    //
+    // Hashed only when the layer carries paint, unlike masks above, which feed
+    // a `nomask` marker either way. That is deliberate: an unpainted layer —
+    // which is nearly every layer in nearly every project — has to keep the
+    // name it already had, or adding this would have thrown away every frame
+    // banked by an earlier version.
+    crate::paint_key::feed_painted(h, doc, comp, layer, lt);
+
+    // Puppet: the block warps the layer's own pixels at the same seam paint and
+    // masks act on, so it is content in exactly the way they are — unlike
+    // Volume and Pan, which are sound and stay out of a picture's name
+    // (docs/impl/puppet.md §2.5).
+    //
+    // The pins' **evaluated** values go in beside the serialised block, for the
+    // reason an animated mask's shape does: a keyframed pin serialises
+    // identically at every frame, and this key carries no time of its own, so
+    // the stored keys alone would give every frame of a moving puppet the same
+    // name and the cache would hand back the first one for the whole of
+    // playback. Hashed only when the layer carries a block, so every layer
+    // nobody has pinned — which is nearly all of them — keeps the name it had.
+    puppet_key::feed_puppet(h, layer, lt);
+
+    matte::feed_masks(h, doc, comp, layer, lt);
+
+    // Matte: the matte source's content at this time, plus the mode flags.
+    // The source layer's own visibility is irrelevant (mattes render alone).
+    for (mr, src) in matte::sources(comp, layer) {
+        if !clocks.in_span(src, t) {
+            break;
+        }
+        h.update(b"matte");
+        h.update(&[
+            u8::from(matches!(mr.channel, MatteChannel::Luma)),
+            u8::from(mr.inverted),
+            // The three-way source mode: switching None / Masks /
+            // Effects and masks must retire stale frames, so the mode
+            // discriminant joins the key (replacing the older bool byte).
+            mr.source.key_byte(),
+        ]);
+        let mlt = clocks.local_time(src, t);
+        let src = &*lumit_core::grade::groups::seen_at(doc, src, mlt);
+        feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
+        crate::paint_key::feed_painted(h, doc, comp, src, mlt);
+        puppet_key::feed_puppet(h, src, mlt);
+        if mr.source.applies_masks() {
+            matte::feed_masks(h, doc, comp, src, mlt);
+        }
+        if src.parent.is_some() {
+            feed_parents(h, doc, comp, src, t, stamper);
+        }
+        feed_placement(h, doc, comp, src, mlt, clocks.comp_time(src.id, t));
+        h.update(&[u8::from(src.switches.three_d)]);
+        // Effects-and-masks matte: the matte gates by the
+        // source's *processed* pixels, so the source's own effect stack
+        // is content — fold it into the key at the source's local time,
+        // the same way the source's own draw would. None / Masks leave
+        // the key untouched (a bypassed source stack too).
+        if mr.source.folds_effects() {
+            for stack in [&src.effects, &src.styles] {
+                feed_effect_stack(
+                    h,
+                    src.switches.fx,
+                    stack,
+                    Some((src, clocks.comp_time(src.id, t))),
+                    comp,
+                    doc,
+                    t,
+                    mlt,
+                    quality,
+                    stamper,
+                    visited,
+                    true,
+                )?;
+            }
+        }
+    }
+    h.update(b"nomatte");
+    Some(())
+}

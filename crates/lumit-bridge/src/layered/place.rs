@@ -7,9 +7,10 @@ use lumit_media::ai::AiArtboard;
 use lumit_media::sequence::MediaSource;
 use uuid::Uuid;
 
-use super::{ai_ops, psd_ops, stem, Layered};
+use super::illustrator::ai_ops;
+use super::{psd_ops, stem, AiShapes, Layered};
 use crate::api::composition::BridgeCompSettings;
-use crate::api::project::ProjectReference;
+use crate::api::project::{BridgeAiImport, ProjectReference};
 use crate::api::BridgeError;
 
 struct Made {
@@ -60,6 +61,7 @@ fn artboards(
     path: &Path,
     name: String,
     boards: &[AiArtboard],
+    how: (BridgeAiImport, &AiShapes),
 ) -> Result<(Vec<Op>, u32), BridgeError> {
     let mut ops = Vec::new();
     let mut children = Vec::new();
@@ -77,9 +79,10 @@ fn artboards(
         let more = ai_ops(
             (board, at),
             (path, &named),
+            how,
             made.id,
             made.size,
-            made.out,
+            (made.rate, made.out),
             first,
         );
         children.push(made.id);
@@ -113,18 +116,21 @@ impl Layered {
             Self::Psd(psd) => one(doc, name, (psd.width, psd.height), |made, first| {
                 psd_ops(psd, path, made.id, made.size, made.rate, made.out, first)
             }),
-            Self::Ai(ai) => match ai.artboards.as_slice() {
+            Self::Ai(ai, how, shapes) => match ai.artboards.as_slice() {
                 [board] => one(
                     doc,
                     name.clone(),
                     (board.width, board.height),
                     |made, first| {
                         let board = (board, 0);
-                        let ops = ai_ops(board, (path, &name), made.id, made.size, made.out, first);
+                        let named = (path, name.as_str());
+                        let timing = (made.rate, made.out);
+                        let how = (*how, shapes);
+                        let ops = ai_ops(board, named, how, made.id, made.size, timing, first);
                         (ops, 0)
                     },
                 ),
-                boards => artboards(doc, path, name, boards),
+                boards => artboards(doc, path, name, boards, (*how, shapes)),
             },
         }
     }
@@ -132,13 +138,16 @@ impl Layered {
     pub(crate) fn sources(&self, path: &Path) -> Vec<MediaSource> {
         let boards = match self {
             Self::Psd(_) => 1,
-            Self::Ai(ai) => ai.artboards.len(),
+            Self::Ai(ai, ..) => ai.artboards.len(),
         };
         (0u32..)
             .take(boards)
             .map(|at| MediaSource {
                 path: path.to_path_buf(),
-                source_layer: Some((0, None, false, at)),
+                source_layer: Some(lumit_core::file_layer::FileLayer {
+                    artboard: at,
+                    ..Default::default()
+                }),
                 ..MediaSource::default()
             })
             .collect()

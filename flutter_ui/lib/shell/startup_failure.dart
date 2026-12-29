@@ -1,18 +1,8 @@
 // The screen Lumit shows when it could not start.
 //
-// # In plain terms
-//
 // The Windows window stays invisible until Flutter draws its first frame, and
-// nothing draws a frame until `runApp` is reached. So anything that goes wrong
-// on the way up — the engine library refusing to load, a settings read that
-// throws, a bridge call that fails — used to leave Lumit as a line in Task
-// Manager and nothing at all on screen, with no message anywhere a person
-// could find it. That is the bug this file answers (reported against 0.3.0).
-//
-// It does one thing and no more: put the failure on screen in a window that can
-// be read, copied and closed. Writing it down is `state/faults.dart`'s job
-// already, and `main` calls that recorder on the way here, so both halves of a
-// bad start end up in the same file.
+// nothing draws a frame until `runApp` is reached, so anything that goes wrong
+// before then would leave nothing on screen.
 
 import 'package:flutter/material.dart';
 import 'package:lumit_flutter/l10n/strings.dart';

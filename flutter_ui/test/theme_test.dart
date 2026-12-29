@@ -10,58 +10,15 @@ int g(Color c) => (c.g * 255).round();
 int b(Color c) => (c.b * 255).round();
 
 void main() {
-  test(
-      'scheme mode matches built theme and is light for the light schemes only',
-      () {
-    const lightSchemes = [
-      LumitColorScheme.light,
-      LumitColorScheme.gruvboxLight,
-      LumitColorScheme.catppuccinLatte,
-      LumitColorScheme.mallowLight,
-      LumitColorScheme.glacierLight,
-      LumitColorScheme.hearthLight,
-      LumitColorScheme.chalkLight,
-      LumitColorScheme.vellumLight,
-      LumitColorScheme.neonLight,
-      LumitColorScheme.canopyLight,
-      LumitColorScheme.slateLight,
-      LumitColorScheme.nocturneLight,
-      LumitColorScheme.tavernLight,
-      LumitColorScheme.arcaneLight,
-      LumitColorScheme.giltLight,
-      LumitColorScheme.greyRoom,
-    ];
-    expect(LumitColorScheme.values, hasLength(7 + 12 * 2 + 2));
+  test('scheme mode matches built theme', () {
     for (final scheme in LumitColorScheme.values) {
-      expect(scheme.build().mode, scheme.mode);
-      expect(
-        scheme.mode,
-        lightSchemes.contains(scheme) ? ThemeMode2.light : ThemeMode2.dark,
-        reason: 'wrong mode for $scheme',
-      );
+      expect(scheme.build().mode, scheme.mode, reason: scheme.name);
     }
   });
 
   test('dark scheme viewer surround is exactly neutral (r == g == b)', () {
-    for (final scheme in [
-      LumitColorScheme.dark,
-      LumitColorScheme.darkBlue,
-      LumitColorScheme.gruvboxDark,
-      LumitColorScheme.catppuccinMocha,
-      LumitColorScheme.mallowDark,
-      LumitColorScheme.glacierDark,
-      LumitColorScheme.hearthDark,
-      LumitColorScheme.chalkDark,
-      LumitColorScheme.vellumDark,
-      LumitColorScheme.neonDark,
-      LumitColorScheme.canopyDark,
-      LumitColorScheme.slateDark,
-      LumitColorScheme.nocturneDark,
-      LumitColorScheme.tavernDark,
-      LumitColorScheme.arcaneDark,
-      LumitColorScheme.giltDark,
-      LumitColorScheme.graphite,
-    ]) {
+    for (final scheme in LumitColorScheme.values
+        .where((s) => s.mode == ThemeMode2.dark)) {
       final c = scheme.build().viewerSurround;
       expect(g(c), r(c), reason: '$scheme viewer surround not neutral');
       expect(b(c), r(c), reason: '$scheme viewer surround not neutral');

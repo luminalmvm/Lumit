@@ -15,6 +15,17 @@ It holds an ordered stack of [layers](/use/layers/).
 One project can have multiple compositions. A composition is an asset, so it sits in 
 the Project panel.
 
+In **New composition…**, select **Start in NLE with video and audio tracks** to open
+the composition in NLE with a Video track and an Audio track. Lumit remembers the
+choice. **New composition from selection** and dropping footage on
+**New composition** offer the same choice. In NLE, the selected items start at
+zero and follow one another as clips. Picture and sound stay linked. With the
+option clear, the selected items become layers and you stay in the same workspace,
+or go to Edit from NLE. You can open
+the same composition in any workspace. To edit around it, right-click it in
+Project and choose **Nest in new composition**. The new composition follows the
+length of its contents and holds a live reference to the original.
+
 ## Make a composition
 
 1. Choose **Composition ▸ New composition…**, `Ctrl+N` by default, or **New composition**
@@ -26,8 +37,10 @@ The dialogue opens named *Comp* and a number, with the size, frame rate, duratio
 background, shutter angle and samples of the last composition made with it, and at
 1920 × 1080, 60 fps and 30 seconds the first time. **New node graph…** shares what is
 remembered, and it is kept with the [profile](/use/profiles/).
-Opened from footage, by a double-click on a footage row, a drop on **New composition** in
-the Project panel or **New composition from selection** on a row's menu, it opens at the
+Drop footage on **New composition** in the Project panel or choose **New composition
+from selection** on a row's menu. A double-click on footage opens it in the source
+view when a Viewer is available. In a layout without a Viewer, it opens the
+creation dialogue instead. A composition made from footage opens at the
 footage's size and frame rate, and the footage lands in the new composition as a layer.
 Its length is that of the longest item, or the remembered duration when none has a length
 of its own, as with stills. With several items the size and frame rate are those of the
@@ -38,7 +51,7 @@ what is remembered.
 The new composition is fronted in the Viewer and Timeline, and filed in the project's
 *Compositions* folder.
 
-Each open composition has a tab at the top of the [Timeline](/panels/timeline/#the-header).
+Each open composition has a tab at the top of the [Compositing timeline](/panels/timeline/#the-header).
 
 ## The settings
 
@@ -47,7 +60,7 @@ Each open composition has a tab at the top of the [Timeline](/panels/timeline/#t
 | **Name** | The composition's name. |
 | **Preset** | Sets the size and the frame rate together: HD 1080p at 25, 30 or 60, HD 720p at 25, UHD 4K at 25, Cinema 2K at 24, Vertical 1080 at 30. It reads *Custom* for anything else. |
 | **Size** | Width and height in pixels, each from 16 to 16384. The link between the two keeps the shape while one side is changed, and a click on it unlocks them. The ratio is shown beside them. |
-| **Frame rate** | A typed rate, or one from the list: 23.976, 24, 25, 29.97, 30, 50, 59.94, 60 and 120. 23.976, 29.97 and 59.94 are kept as the exact NTSC rates. |
+| **Frame rate** | A [box with a list](/panels/effect-controls/#a-box-with-a-list), from 0.001 to 10000 fps. The list holds 23.976, 24, 25, 29.97, 30, 50, 59.94, 60 and 120. 23.976, 29.97 and 59.94 are kept as the exact NTSC rates, and a fraction such as `24000/1001` is kept as typed. |
 | **Start timecode** | The time the composition's first frame reads in the Timeline and the Viewer, as timecode at the frame rate above. `00:00:00:00` for a new composition. |
 | **Duration** | Timecode at the frame rate above, with the length in frames and seconds beside it. A duration that cannot be read leaves the length as it was. A shorter one trims the work area to fit. |
 | **Background** | The composition's background colour. Black by default. |
@@ -67,12 +80,27 @@ picture in the [Viewer](/panels/viewer/).
 
 A change shows in the Viewer at once and is written on **Save**. **Cancel** puts it back.
 
-Changing the width or height keeps the picture centred: every layer without a parent moves
-by half the change.
+When you change the width or height, **Scale contents to fit** keeps the entire old frame
+centred and scales it uniformly, including animated positions. Changing the aspect ratio
+can leave space on two sides. Turn it off to keep the picture at its original pixel size
+and crop or extend the canvas evenly around the centre.
 
 Changing the frame rate does not move your layers or keyframes. If they no longer line up
 with composition frames and snapping is enabled, the next time you move them they will
 align with the new frame rate. The playhead stays on the same moment.
+
+## Change several at once
+
+Select the compositions in the Project panel, right-click one and choose **Set
+compositions…**. **Composition ▸ Set compositions…** does the same for the open one.
+
+Only the ticked settings are written, and every composition keeps its own value for the
+rest. Changing a value ticks it. The values start as the first composition's. **Preset**
+fills in and ticks the width, height and frame rate. **Before** shows what the
+compositions have now, and lists each value where they differ.
+
+**Include nested compositions** also changes the compositions used inside them, all the
+way down. The line at the bottom counts what **Apply** will change. It is one undo step.
 
 ## Duplicate a composition
 
@@ -89,8 +117,10 @@ asks whether to **Make separate copies** of them or **Share with the original**.
   composition's tab and of the Timeline's ruler.
 - **Composition ▸ Crop comp to region of interest** makes the composition's frame the
   [region of interest](/panels/viewer/#region-of-interest). Every layer without a parent
-  moves until the picture is where it was, and the region is cleared. It is disabled while
-  no region is set, and a region under a pixel either way is refused.
+  moves until the picture is where it was, and the region is cleared. Where the composition
+  is nested in another, the layers that nest it keep its picture where it was, as they do
+  when its size changes. It is disabled while no region is set, and a region under a pixel
+  either way is refused.
 
 Neither deletes a layer. A layer left outside the shorter length or the smaller frame keeps
 everything it had.
@@ -115,7 +145,7 @@ opens the **Precompose** dialogue.
 | Option | Does |
 | --- | --- |
 | **Name** | The new composition's name. It starts as the first layer's name followed by *Comp*. |
-| **Leave all attributes in '*composition*'** | Moves the one layer in as its bare source, and keeps its transform, effects, layer styles, masks, Retime, blend mode and switches on the Precomp layer. The new composition is the size of the layer's picture. One layer only. |
+| **Leave all attributes in '*composition*'** | Moves the one layer in as its bare source, and keeps its transform, effects, layer styles, masks, paint, puppet pins, Volume, Pan, Retime, blend mode and switches on the Precomp layer. The new composition is the size of the layer's picture, and for text and shapes at least the size of this one. One layer only. |
 | **Move all attributes into the new composition** | Puts the selected layers and everything on them in the new composition. |
 | **Trim to the layers' span** | Makes the new composition as long as the selection instead of the composition. |
 | **Open the new composition** | Opens it once it is made. |
@@ -129,9 +159,9 @@ When a parent or matte links the selected layers to layers left outside, Lumit a
 first, then duplicates the layer at the other end of each link, hidden, so both sides keep
 their links.
 
-**Precompose group**, on a [layer group](/use/layer-groups/)'s header menu in the
-Timeline, precomposes the group's layers. The group's effects move onto the new Precomp
-layer and the group is removed.
+**Precompose group** on a [layer group](/use/layer-groups/#duplicate-and-precompose)'s
+header menu in the Timeline, or `Ctrl+Shift+C` with its header selected, precomposes the
+group with its layers or only its layers.
 
 A Precomp layer supports [Retime](/use/retime/), so the speed of a nested
 composition can be ramped.

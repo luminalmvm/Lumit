@@ -88,15 +88,19 @@ impl Svg<'_> {
         d
     }
 
-    pub(super) fn polyline_d(&self, lines: &[Vec<(f64, f64)>], closed: bool) -> String {
+    pub(super) fn polyline_d(&self, lines: &[Vec<(f64, f64)>]) -> String {
         let mut d = String::new();
         for line in lines {
-            let line = thinned(line, BAKE_TOLERANCE);
+            let mut line = thinned(line, BAKE_TOLERANCE);
+            let ring = line.len() > 3 && line.first() == line.last();
+            if ring {
+                line.pop();
+            }
             for (k, (x, y)) in line.iter().enumerate() {
                 d.push(if k == 0 { 'M' } else { 'L' });
                 d.push_str(&format!("{},{}", self.px(*x), self.px(*y)));
             }
-            if closed && line.len() > 2 {
+            if ring {
                 d.push('Z');
             }
         }
@@ -239,14 +243,8 @@ fn keyed_primitive(p: &ShapePrimitive, shift: f64) -> Option<PathValue> {
         &p.outer_roundness,
         &p.inner_roundness,
     ];
-    if props
-        .iter()
-        .any(|q| matches!(q.animation, lumit_core::anim::Animation::Expression(_)))
-    {
-        return None;
-    }
-    let track =
-        crate::keys::track(&props.iter().map(|q| super::curve(q)).collect::<Vec<_>>()).ok()?;
+    let curves: Option<Vec<_>> = props.iter().map(|q| super::curve(q)).collect();
+    let track = crate::keys::track(&curves?).ok()?;
     let shape = |v: &[f64]| -> BezierPath {
         let mut q = p.clone();
         let fields = [

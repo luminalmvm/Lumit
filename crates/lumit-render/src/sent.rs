@@ -11,7 +11,9 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use lumit_core::model::Document;
+use lumit_core::comp_graph::CompGraph;
+use lumit_core::model::{Document, EffectInstance, Layer, LayerKind, ProjectItem};
+use lumit_core::ops::Op;
 use uuid::Uuid;
 
 use crate::{planes, roto, sidecar, track};
@@ -20,12 +22,16 @@ use crate::{planes, roto, sidecar, track};
 pub fn files(doc: &Document) -> Vec<(Uuid, PathBuf)> {
     let mut out = Vec::new();
     if let Some(dir) = planes::cache_dir() {
-        let jobs = planes::warm_jobs(doc).into_iter();
-        out.extend(jobs.filter_map(|job| Some((job.instance, dir.join(job.key?.file_name())))));
+        out.extend(planes::warm_jobs(doc).into_iter().filter_map(|job| {
+            let key = planes::filed::filed(&dir, &job).or(job.key)?;
+            Some((job.instance, dir.join(key.file_name())))
+        }));
     }
     if let Some(dir) = roto::cache_dir() {
-        let jobs = roto::warm_jobs(doc).into_iter();
-        out.extend(jobs.filter_map(|job| Some((job.instance, dir.join(job.key?.file_name())))));
+        out.extend(roto::warm_jobs(doc).into_iter().filter_map(|job| {
+            let key = roto::filed::filed(&dir, &job).or(job.key)?;
+            Some((job.instance, dir.join(key.file_name())))
+        }));
     }
     if let Some(dir) = track::cache_dir() {
         let jobs = tracks(doc).into_iter();
@@ -112,27 +118,101 @@ fn keep(doc: &Document, id: Uuid, bytes: &[u8]) -> Option<Kept> {
     }
     // A track is named by the shot and its settings alone, the same on every
     // machine, so the file is kept as it came once it says it is that one.
-    let job = track::warm_jobs(doc).into_iter().find(|job| {
-        (job.media == id || named(job) == Some(id))
-            && job.key.is_some_and(|k| track::decode(bytes, k).is_some())
-    })?;
+    let (job, bytes) = track::warm_jobs(doc)
+        .into_iter()
+        .filter(|job| job.media == id || named(job) == Some(id))
+        .find_map(|mut job| {
+            if job.kind == track::JobKind::Bake {
+                job.key = Some(track::AnalysisKey::bake(doc.id, job.media));
+            }
+            let bytes = track::refiled(&job, bytes)?;
+            Some((job, bytes))
+        })?;
     let (dir, key) = (track::cache_dir()?, job.key?);
-    sidecar::write(&dir, &key.file_name(), bytes);
+    sidecar::write(&dir, &key.file_name(), &bytes);
     Some(Kept::Track(job))
 }
 
-/// Read every analysis `doc` has in this machine's sidecar folders into the
-/// stores, on this thread. Opening a project does the same on threads of its
+#[must_use]
+pub fn introduced(op: &Op) -> HashSet<Uuid> {
+    let mut ids = HashSet::new();
+    worn(op, &mut ids);
+    ids.retain(|id| planes::analysed(*id).is_none() && roto::propagated(*id).is_none());
+    ids
+}
+
+fn worn(op: &Op, ids: &mut HashSet<Uuid>) {
+    match op {
+        Op::Batch { ops } => ops.iter().for_each(|op| worn(op, ids)),
+        Op::AddItem { item, .. } => {
+            if let ProjectItem::Composition(comp) = &**item {
+                comp.layers.iter().for_each(|layer| on_layer(layer, ids));
+                comp.graph.iter().for_each(|graph| on_graph(graph, ids));
+            }
+        }
+        Op::AddLayer { layer, .. } => on_layer(layer, ids),
+        Op::SetLayerEffects { effects, .. } => on_stack(effects, ids),
+        Op::SetSequenceClips { clips, .. } => clips.iter().for_each(|c| on_stack(&c.effects, ids)),
+        Op::SetCompGraph { graph, .. } => on_graph(graph, ids),
+        _ => {}
+    }
+}
+
+fn on_layer(layer: &Layer, ids: &mut HashSet<Uuid>) {
+    on_stack(&layer.effects, ids);
+    if let LayerKind::Sequence { clips, .. } = &layer.kind {
+        clips.iter().for_each(|c| on_stack(&c.effects, ids));
+    }
+}
+
+fn on_stack(effects: &[EffectInstance], ids: &mut HashSet<Uuid>) {
+    let planes = lumit_core::planes::analyses(effects);
+    ids.extend(
+        planes
+            .chain(lumit_core::roto::brushes(effects))
+            .map(|e| e.id),
+    );
+}
+
+fn on_graph(graph: &CompGraph, ids: &mut HashSet<Uuid>) {
+    ids.extend(graph.analysis_boxes().map(|(e, _, _)| e.id));
+}
+
+#[must_use]
+pub fn read(doc: &Document, ids: &HashSet<Uuid>) -> bool {
+    let never = AtomicBool::new(false);
+    for job in planes::warm_jobs(doc) {
+        if ids.contains(&job.instance) {
+            planes::run(job, &never);
+        }
+    }
+    for job in roto::warm_jobs(doc) {
+        if ids.contains(&job.instance) {
+            roto::run(job, &never);
+        }
+    }
+    ids.iter()
+        .any(|id| planes::analysed(*id).is_some() || roto::propagated(*id).is_some())
+}
+
+/// Read every analysis `doc` has in this machine's sidecar folders and not
+/// in the stores into them, on this thread. Opening a project does the same on threads of its
 /// own, which an export that starts straight after would race.
 pub fn warm(doc: &Document) {
     let never = AtomicBool::new(false);
     for job in planes::warm_jobs(doc) {
-        planes::run(job, &never);
+        if planes::analysed(job.instance).is_none() {
+            planes::run(job, &never);
+        }
     }
     for job in roto::warm_jobs(doc) {
-        roto::run(job, &never);
+        if roto::propagated(job.instance).is_none() {
+            roto::run(job, &never);
+        }
     }
-    for job in track::warm_jobs(doc) {
+    let mut tracks = track::warm_jobs(doc);
+    tracks.retain(|job| track::progress(job.media).is_none());
+    for job in tracks {
         track::run(job, &never);
     }
 }

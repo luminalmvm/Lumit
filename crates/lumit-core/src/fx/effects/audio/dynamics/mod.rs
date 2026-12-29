@@ -41,3 +41,12 @@ fn frames_of_ms(ms: f64, rate: f64) -> u32 {
     }
     (ms.min(2_000.0) * 0.001 * rate).round() as u32
 }
+
+fn detector<'a>(main: &'a [f32], key: Option<&'a [f32]>) -> Option<impl Iterator<Item = f32> + 'a> {
+    let source = key.unwrap_or(main);
+    (source.len() == main.len()).then(|| {
+        source
+            .chunks_exact(crate::fx::audio_chain::AUDIO_CHANNELS)
+            .map(|channels| channels.iter().copied().map(f32::abs).fold(0.0, f32::max))
+    })
+}

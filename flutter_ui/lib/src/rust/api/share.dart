@@ -5,10 +5,12 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import '../lib.dart';
 import 'composition.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
@@ -638,10 +640,14 @@ sealed class BridgeShareEvent with _$BridgeShareEvent {
   /// For a machine that can only look at a project kept online
   /// ([`BridgeShareOnline::look`]): something the person made on it has
   /// just been taken back, as everything made there is. Without a word
-  /// here that reads as a fault. It comes at the start of a run of such
-  /// edits and not again until they have stopped for two seconds, so
-  /// dragging something says it once.
+  /// here that reads as a fault. It comes once for a run of such edits,
+  /// until they have stopped for two seconds.
   const factory BridgeShareEvent.lookOnly() = BridgeShareEvent_LookOnly;
+
+  /// Edits too large to share, taken back.
+  const factory BridgeShareEvent.dropped({
+    required List<BridgeShareDropped> what,
+  }) = BridgeShareEvent_Dropped;
 
   /// For a project kept online: the invite that can only look is now on
   /// or off ([`BridgeShareOnline::look_on`]). It comes to every machine

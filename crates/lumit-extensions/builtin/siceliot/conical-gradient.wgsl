@@ -48,8 +48,8 @@ struct Params {
     position_5: f32,
 };
 
-// Where along the cone a point sits: x is t, y is 1 when some circle of the
-// cone covers the point and 0 when none does.
+// Where along the cone a point sits: x is t, y how much of its pixel the
+// cone covers.
 fn cg_cone(q: vec2<f32>) -> vec2<f32> {
     let cd = p.end_centre - p.start_centre;
     let pd = q - p.start_centre;
@@ -67,18 +67,23 @@ fn cg_cone(q: vec2<f32>) -> vec2<f32> {
         return vec2<f32>(t, select(0.0, 1.0, r0 + t * dr >= 0.0));
     }
     let disc = b * b - a * c;
-    if (disc < 0.0) {
+    let pixel = 1.0 / max(lumit.comp_scale, 1e-3);
+    let edge = disc / max(length(b * cd - a * pd) * 2.0 * pixel, 1e-6) + 0.5;
+    let cover = select(1.0, clamp(edge, 0.0, 1.0), a > 0.0);
+    if (cover <= 0.0) {
         return vec2<f32>(0.0, 0.0);
     }
-    let s = sqrt(disc);
+    let s = sqrt(max(disc, 0.0));
     let hi = max((b + s) / a, (b - s) / a);
     let lo = min((b + s) / a, (b - s) / a);
-    // The larger t wins, as long as its circle has a radius.
-    if (r0 + hi * dr >= 0.0) {
-        return vec2<f32>(hi, 1.0);
+    // The larger t with a radius wins. A cone under a pixel wide fades out.
+    let far = r0 + hi * dr;
+    if (far >= 0.0) {
+        return vec2<f32>(hi, cover * select(1.0, min(2.0 * far / pixel, 1.0), a > 0.0));
     }
-    if (r0 + lo * dr >= 0.0) {
-        return vec2<f32>(lo, 1.0);
+    let near = r0 + lo * dr;
+    if (near >= 0.0) {
+        return vec2<f32>(lo, cover * select(1.0, min(2.0 * near / pixel, 1.0), a > 0.0));
     }
     return vec2<f32>(0.0, 0.0);
 }
@@ -96,7 +101,7 @@ fn sc_spread(t: f32) -> f32 {
 
 fn sc_paint(uv: vec2<f32>, c: vec4<f32>) -> vec4<f32> {
     if (p.paint == 0u) {
-        return c * lumit_sample(uv).a;
+        return c * lumit_load(vec2<i32>(floor(uv * lumit_size()))).a;
     }
     return c;
 }
@@ -119,61 +124,126 @@ fn sc_scatter(t: f32, q: vec2<f32>) -> f32 {
     return t + (r - 0.5) * p.scatter / 100.0;
 }
 
-// The first Stops colours, sorted by Position, read at t (0 to 1), after
-// Progression has bent t: Quadratic squares it, Easing eases it in and out.
+// Progression bends t: Quadratic squares it, Easing eases it in and out.
+fn sc_bend(t_in: f32) -> f32 {
+    if (p.progression == 0u) {
+        return t_in;
+    }
+    let t = clamp(t_in, 0.0, 1.0);
+    return select(t * t * (3.0 - 2.0 * t), t * t, p.progression == 1u);
+}
+
+// The stops either side of t. Of several in one place, the last counts from above.
+struct ScStops {
+    low: vec4<f32>,
+    high: vec4<f32>,
+    low_at: f32,
+    high_at: f32,
+};
+
+fn sc_stop(s: ScStops, t: f32, position: f32, colour: vec4<f32>) -> ScStops {
+    var o = s;
+    let at = position / 100.0;
+    if (at < t) {
+        if (at >= s.low_at) {
+            o.low = colour;
+            o.low_at = at;
+        }
+    } else if (at < s.high_at) {
+        o.high = colour;
+        o.high_at = at;
+    }
+    return o;
+}
+
+fn sc_stops(t: f32) -> ScStops {
+    var s = ScStops(p.colour_1, p.colour_1, -1e9, 1e9);
+    s = sc_stop(s, t, p.position_1, p.colour_1);
+    s = sc_stop(s, t, p.position_2, p.colour_2);
+    if (p.stops > 2) {
+        s = sc_stop(s, t, p.position_3, p.colour_3);
+    }
+    if (p.stops > 3) {
+        s = sc_stop(s, t, p.position_4, p.colour_4);
+    }
+    if (p.stops > 4) {
+        s = sc_stop(s, t, p.position_5, p.colour_5);
+    }
+    if (s.low_at < -1e8) {
+        s.low = s.high;
+    }
+    if (s.high_at > 1e8) {
+        s.high = s.low;
+    }
+    s.low = lumit_premult(s.low);
+    s.high = lumit_premult(s.high);
+    return s;
+}
+
 // Colours are mixed premultiplied, so a clear stop fades without a fringe.
 fn sc_ramp(t_in: f32) -> vec4<f32> {
-    var t = t_in;
-    if (p.progression != 0u) {
-        t = clamp(t, 0.0, 1.0);
-        if (p.progression == 1u) {
-            t = t * t;
-        } else {
-            t = t * t * (3.0 - 2.0 * t);
-        }
+    let t = sc_bend(t_in);
+    let s = sc_stops(t);
+    if (p.interpolation == 2u) {
+        return s.low;
     }
-    let n = clamp(p.stops, 2, 5);
-    var pos = array<f32, 5>(p.position_1, p.position_2, p.position_3, p.position_4, p.position_5);
-    var col = array<vec4<f32>, 5>(p.colour_1, p.colour_2, p.colour_3, p.colour_4, p.colour_5);
-    for (var i = 0; i < 5; i += 1) {
-        pos[i] = pos[i] / 100.0;
-        col[i] = lumit_premult(col[i]);
+    var f = clamp((t - s.low_at) / max(s.high_at - s.low_at, 1e-6), 0.0, 1.0);
+    if (p.interpolation == 1u) {
+        f = f * f * (3.0 - 2.0 * f);
     }
-    for (var i = 1; i < n; i += 1) {
-        var j = i;
-        loop {
-            if (j <= 0 || pos[j - 1] <= pos[j]) {
-                break;
-            }
-            let tp = pos[j];
-            pos[j] = pos[j - 1];
-            pos[j - 1] = tp;
-            let tc = col[j];
-            col[j] = col[j - 1];
-            col[j - 1] = tc;
-            j -= 1;
-        }
+    return mix(s.low, s.high, f);
+}
+
+fn sc_ramp_over(t: f32, w: f32) -> vec4<f32> {
+    if (p.interpolation != 2u) {
+        return sc_ramp(t);
     }
-    if (t <= pos[0]) {
-        return col[0];
+    let from_t = sc_bend(clamp(t - w * 0.5, 0.0, 1.0));
+    let to_t = sc_bend(clamp(t + w * 0.5, 0.0, 1.0));
+    var end = to_t;
+    var s = sc_stops(end);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < 4 && s.low_at > from_t; i += 1) {
+        sum += s.low * (end - s.low_at);
+        end = s.low_at;
+        s = sc_stops(end);
     }
-    for (var i = 1; i < n; i += 1) {
-        if (t <= pos[i]) {
-            if (p.interpolation == 2u) {
-                return col[i - 1];
-            }
-            var f = (t - pos[i - 1]) / max(pos[i] - pos[i - 1], 1e-6);
-            if (p.interpolation == 1u) {
-                f = f * f * (3.0 - 2.0 * f);
-            }
-            return mix(col[i - 1], col[i], f);
-        }
+    return (sum + s.low * max(end - from_t, 1e-6)) / max(to_t - from_t, 1e-6);
+}
+
+fn sc_mean_when_fine(c: vec4<f32>, w: f32) -> vec4<f32> {
+    let turn = 3.1415927 * w * select(1.0, 0.5, p.spread == 2u);
+    if (p.spread == 0u || turn < 0.43) {
+        return c;
     }
-    return col[n - 1];
+    let n = select(8, 16, p.interpolation == 2u);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < n; i += 1) {
+        sum += sc_ramp((f32(i) + 0.5) / f32(n));
+    }
+    let own = select(min(sin(turn) / turn / 0.97, 1.0), 0.0, turn >= 3.1415927);
+    return mix(sum / f32(n), c, own);
+}
+
+fn sc_repeated(t: f32, w: f32) -> vec4<f32> {
+    let c = sc_ramp_over(sc_spread(t), w);
+    let to_jump = t - round(t);
+    let share = 0.5 - abs(to_jump) / max(w, 1e-6);
+    if (p.spread != 1u || share <= 0.0) {
+        return sc_mean_when_fine(c, w);
+    }
+    return sc_mean_when_fine(mix(c, sc_ramp(select(1e-6, 1.0, to_jump >= 0.0)), min(share, 0.5)), w);
 }
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
-    let hit = cg_cone(lumit_px(uv));
-    let c = select(vec4<f32>(0.0), sc_ramp(sc_spread(sc_scatter(hit.x, lumit_px(uv)))), hit.y > 0.5);
-    return sc_paint(uv, c);
+    let q = lumit_px(uv);
+    let hit = cg_cone(q);
+    if (hit.y <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let slide = p.end_centre - p.start_centre;
+    let out = q - p.start_centre - slide * hit.x;
+    let pace = abs(dot(out, slide) / max(length(out), 1e-6) + p.end_radius - p.start_radius);
+    let w = 1.0 / max(pace * max(lumit.comp_scale, 1e-3), 1e-3);
+    return sc_paint(uv, sc_repeated(sc_scatter(hit.x, q), w) * hit.y);
 }

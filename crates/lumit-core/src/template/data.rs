@@ -357,12 +357,11 @@ pub fn number(cell: &str) -> Option<f64> {
         .chars()
         .filter(|c| !c.is_whitespace())
         .collect();
-    // A comma is the decimal mark when it is the only mark there is. With a
-    // point as well it parts thousands, as in 1,250.5.
-    let plain = if digits.contains('.') {
-        digits.replace(',', "")
-    } else if digits.matches(',').count() == 1 {
-        digits.replace(',', ".")
+    // The mark that comes last is the decimal one, as in 1,250.5 and 1.250,5.
+    // Alone, a comma is the decimal mark, unless there are several.
+    let last_comma = digits.rfind(',') > digits.rfind('.');
+    let plain = if last_comma && digits.matches(',').count() == 1 {
+        digits.replace('.', "").replace(',', ".")
     } else {
         digits.replace(',', "")
     };
@@ -411,9 +410,11 @@ pub fn point(cell: &str) -> Option<[f64; 3]> {
         .trim()
         .trim_start_matches(['(', '['])
         .trim_end_matches([')', ']']);
-    let parted: Vec<&str> = if inner.contains(';') {
-        inner.split(';').collect()
-    } else if inner.contains(',') {
+    if inner.contains(';') {
+        let numbers: Option<Vec<f64>> = inner.split(';').map(number).collect();
+        return three(&numbers?);
+    }
+    let parted: Vec<&str> = if inner.contains(',') {
         inner.split(',').collect()
     } else {
         inner.split_whitespace().collect()
@@ -422,7 +423,11 @@ pub fn point(cell: &str) -> Option<[f64; 3]> {
         .iter()
         .map(|p| p.trim().parse::<f64>().ok())
         .collect();
-    match numbers?.as_slice() {
+    three(&numbers?)
+}
+
+fn three(numbers: &[f64]) -> Option<[f64; 3]> {
+    match numbers {
         [x, y] => Some([*x, *y, 0.0]),
         [x, y, z] => Some([*x, *y, *z]),
         _ => None,
@@ -482,6 +487,7 @@ mod tests {
         assert_eq!(semicolons.rows, [vec!["Ada", "1,5"]]);
         assert_eq!(number("1,5"), Some(1.5));
         assert_eq!(number("1,250.5 px"), Some(1250.5));
+        assert_eq!(number("1.250,5"), Some(1250.5));
     }
 
     #[test]
@@ -497,6 +503,7 @@ mod tests {
             ]
         );
         assert_eq!(point("960, 540"), Some([960.0, 540.0, 0.0]));
+        assert_eq!(point("960,5;540,5"), Some([960.5, 540.5, 0.0]));
         assert_eq!(colour("#f80"), Some([1.0, 136.0 / 255.0, 0.0, 1.0]));
         assert_eq!(tick("Yes"), Some(true));
         assert_eq!(

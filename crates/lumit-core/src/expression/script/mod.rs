@@ -21,13 +21,16 @@
 mod ae;
 mod ae_parts;
 mod essential;
-pub(crate) mod interp;
+mod interp;
 mod lex;
+pub(crate) mod linked;
+mod names;
 pub(crate) mod parse;
+mod path;
 
 use crate::expression::ExpressionContext;
 use interp::{to_number, Interp, Value};
-use parse::Program;
+pub(crate) use parse::Program;
 
 /// The language an expression is written in.
 ///
@@ -108,6 +111,14 @@ impl Slot {
             *to = *from;
         }
         slot
+    }
+
+    #[must_use]
+    pub fn seed_for(place: &str) -> u32 {
+        let hash = place.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+        });
+        hash.max(1)
     }
 
     #[must_use]
@@ -250,23 +261,64 @@ pub(crate) fn run(
     slot: Slot,
     vars: &[(&str, f64)],
 ) -> Result<Answer, String> {
-    let _running = interp::Running::begin();
+    finished(program, context, slot, vars, |interp, value| {
+        Ok(match &value {
+            Value::Array(_) => Answer::List(
+                interp
+                    .vector(&value)
+                    .map_err(|_| "a list holding something that is not a number".to_owned())?,
+            ),
+            Value::Str(text) => Answer::Text(text.to_string()),
+            Value::Num(_) | Value::Bool(_) => Answer::Number(to_number(&value)),
+            Value::Undefined | Value::Null => return Err("the expression came to nothing".into()),
+            _ => return Err("the expression did not come to a value".into()),
+        })
+    })
+}
+
+pub(crate) fn run_words(program: &Program, context: &ExpressionContext) -> Result<String, String> {
+    finished(
+        program,
+        context,
+        Slot::default(),
+        &[],
+        |interp, value| match value {
+            Value::Undefined | Value::Null => Err("the expression came to nothing".into()),
+            Value::Str(_) | Value::Num(_) | Value::Bool(_) | Value::Array(_) => {
+                Ok(interp.text(&value))
+            }
+            _ => Err("the expression did not come to a value".into()),
+        },
+    )
+}
+
+fn finished<T>(
+    program: &Program,
+    context: &ExpressionContext,
+    slot: Slot,
+    vars: &[(&str, f64)],
+    read: impl FnOnce(&mut Interp, Value) -> Result<T, String>,
+) -> Result<T, String> {
+    let _running = super::budget::Running::begin();
     let mut interp = Interp::new(program, ae::Ae::new(context, slot, vars));
     let value = interp.run()?;
     let value = interp.plain(value).map_err(|abort| match abort {
         interp::Abort::Error(why) => why,
         interp::Abort::Throw(_) => "the expression threw".to_owned(),
     })?;
-    Ok(match &value {
-        Value::Array(_) => Answer::List(
-            interp
-                .vector(&value)
-                .map_err(|_| "a list holding something that is not a number".to_owned())?,
-        ),
-        Value::Str(text) => Answer::Text(text.to_string()),
-        Value::Num(_) | Value::Bool(_) => Answer::Number(to_number(&value)),
-        Value::Undefined | Value::Null => return Err("the expression came to nothing".into()),
-        _ => return Err("the expression did not come to a value".into()),
+    read(&mut interp, value)
+}
+
+pub(crate) fn run_path(
+    program: &Program,
+    context: &ExpressionContext,
+) -> Result<crate::mask::BezierPath, String> {
+    let _running = super::budget::Running::begin();
+    let mut interp = Interp::new(program, ae::Ae::new(context, Slot::default(), &[]));
+    let value = interp.run()?;
+    interp.path_of(value).map_err(|abort| match abort {
+        interp::Abort::Error(why) => why,
+        interp::Abort::Throw(_) => "the expression threw".to_owned(),
     })
 }
 
@@ -295,6 +347,8 @@ impl OwnKeys {
 thread_local! {
     static OWN_KEYS: std::cell::RefCell<Option<std::rc::Rc<OwnKeys>>> =
         const { std::cell::RefCell::new(None) };
+    static FOR_ITS_HALF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static READ_ITSELF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Run `work` with `own` as the evaluated property's keys.
@@ -314,5 +368,6 @@ pub(crate) fn with_own_keys<T>(own: Option<OwnKeys>, work: impl FnOnce() -> T) -
 /// The keys of the property being evaluated, if it has any under its
 /// expression.
 pub(crate) fn own_keys() -> Option<std::rc::Rc<OwnKeys>> {
+    READ_ITSELF.set(true);
     OWN_KEYS.with(|k| k.borrow().clone())
 }

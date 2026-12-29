@@ -22,12 +22,18 @@ import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'control_rows.dart' show ControlMark, layerControlRow;
 import 'param_row_menu.dart';
+import 'clip_artwork_binding.dart';
 import 'text_target.dart';
 
+const _usualSizes = [24, 36, 48, 72, 96, 120, 150, 200, 300, 400];
+
 class TextPanelFrb extends StatefulWidget {
-  const TextPanelFrb({super.key, this.section});
+  const TextPanelFrb(
+      {super.key, this.section, this.showClipWords = true, this.artwork});
 
   final Widget Function(List<Widget> rows)? section;
+  final bool showClipWords;
+  final ClipArtworkBinding? artwork;
 
   @override
   State<TextPanelFrb> createState() => _TextPanelFrbState();
@@ -35,14 +41,24 @@ class TextPanelFrb extends StatefulWidget {
 
 class _TextPanelFrbState extends State<TextPanelFrb>
     with TextTargetState<TextPanelFrb> {
+  @override
+  ClipArtworkBinding? get clipArtwork => widget.artwork;
+
   List<String>? _families;
 
   final Map<String, List<String>> _faces = {};
 
   bool _more = false;
 
+  final _features = TextEditingController();
+  final _featureFocus = ControlFocusNode();
+  String _shownFeatures = '';
+
   bool _variableOnly = false;
   List<String>? _variableFamilies;
+  final _artworkWords = TextEditingController();
+  final _wordsFocus = FocusNode();
+  Object? _wordsClip;
 
   @override
   void initState() {
@@ -54,16 +70,30 @@ class _TextPanelFrbState extends State<TextPanelFrb>
   @override
   void dispose() {
     LibraryState.fontsChanged.removeListener(_readFamilies);
+    _artworkWords.dispose();
+    _wordsFocus.dispose();
+    _featureFocus.dispose();
+    _features.dispose();
     super.dispose();
   }
 
   void _readFamilies() {
     _faces.clear();
+    _variableFamilies = null;
+    if (_variableOnly) _readVariableFamilies();
     textFontFamilies().then((families) {
       if (mounted) setState(() => _families = families);
     }).catchError((Object _) {
       // No list is a picker holding the built-in font alone.
       if (mounted) setState(() => _families = const []);
+    });
+  }
+
+  void _readVariableFamilies() {
+    textVariableFontFamilies().then((families) {
+      if (mounted) setState(() => _variableFamilies = families);
+    }).catchError((Object _) {
+      if (mounted) setState(() => _variableFamilies = const []);
     });
   }
 
@@ -85,7 +115,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     return ListenableBuilder(
       listenable: Listenable.merge(
-          [ui.model, ui.selectedLayers, ui.tools, fontAxesArrived]),
+          [ui.model, ui.selectedLayers, ui.tools, ui.cutClip, fontAxesArrived]),
       builder: (context, _) {
         final t = ThemeScope.of(context).theme;
         final target = targetOf(ui);
@@ -96,7 +126,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         // edits what new text is set in, which is no layer's row.
         ControlRow? named(BridgeRowKind kind, String label) {
           final comp = ui.selectedComp;
-          if (comp == null || target.layers.isEmpty) return null;
+          if (comp == null || target.layers.isEmpty || target.artwork != null) return null;
           final rows = [
             for (final layer in target.layers)
               layerControlRow(kind, layer.internallayerId, label),
@@ -106,13 +136,37 @@ class _TextPanelFrbState extends State<TextPanelFrb>
 
         final font = named(BridgeRowKind.font, l10n.textFont);
         final flat = widget.section != null;
+        final wordsClip = target.artwork?.clip;
+        if (_wordsClip != wordsClip || !_wordsFocus.hasFocus) {
+          _wordsClip = wordsClip;
+          if (_artworkWords.text != target.held.text) {
+            _artworkWords.text = target.held.text;
+          }
+        }
         return styleMenu(ui, target, textBody(t, widget.section,
             heading: target.name,
             children: [
+              if (widget.showClipWords && wordsClip != null &&
+                  document.keys == null && document.number == null)
+                ...textRows(flat, [textCell(t, l10n.sourceText,
+                  HouseTextField(
+                    key: ValueKey(wordsClip),
+                    controller: _artworkWords,
+                    focusNode: _wordsFocus,
+                    keepsLines: true,
+                    submitOnLostFocus: true,
+                    onSubmitted: (value) {
+                      if (value != target.held.text) {
+                        commitText(ui, target, (doc) => doc.copyWith(text: value));
+                      }
+                    },
+                  ),
+                )]),
               ...textRows(flat, [
                 // The family and the face are the one font to a control.
                 textCell(t, l10n.textFont,
                     _named(_familyPicker(ui, target), font, mark: true)),
+                textCell(t, l10n.textEmojiStyle, _emojiPicker(ui, target)),
                 textCell(
                     t, l10n.textFace, _named(_facePicker(ui, target), font)),
                 textCell(
@@ -129,6 +183,8 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                     decimals: 1,
                     suffix: ' px',
                     resetTo: plainTextSize,
+                    label: l10n.size,
+                    usual: _usualSizes,
                     change: (v) => (d) => d.copyWith(size: v),
                   ),
                 ),
@@ -203,7 +259,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                         // White, as a new Text layer is set.
                         resetTo: const PickedColour(1, 1, 1),
                         onPicked: (c) =>
-                            commitText(ui, target, (d) => d.copyWith(fill: c)),
+                            commitText(ui, target, (d) => d.copyWith(fill: c.over(d.fill))),
                       ),
                     ],
                   ),
@@ -228,7 +284,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                         resetTo: PickedColour(plainTextStyle.stroke.r,
                             plainTextStyle.stroke.g, plainTextStyle.stroke.b),
                         onPicked: (c) => commitText(
-                            ui, target, restyle((s) => s.copyWith(stroke: c))),
+                            ui, target, restyle((s) => s.copyWith(stroke: c.over(s.stroke)))),
                       ),
                     ],
                   ),
@@ -277,7 +333,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                         resetTo: PickedColour(plainTextStyle.plate.r,
                             plainTextStyle.plate.g, plainTextStyle.plate.b),
                         onPicked: (c) => commitText(
-                            ui, target, restyle((s) => s.copyWith(plate: c))),
+                            ui, target, restyle((s) => s.copyWith(plate: c.over(s.plate)))),
                       ),
                     ],
                   ),
@@ -368,13 +424,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
               value: _variableOnly,
               onChanged: (on) {
                 setState(() => _variableOnly = on);
-                if (on && _variableFamilies == null) {
-                  textVariableFontFamilies().then((families) {
-                    if (mounted) setState(() => _variableFamilies = families);
-                  }).catchError((Object _) {
-                    if (mounted) setState(() => _variableFamilies = const []);
-                  });
-                }
+                if (on && _variableFamilies == null) _readVariableFamilies();
               },
             ),
             const SizedBox(width: 8),
@@ -502,6 +552,11 @@ class _TextPanelFrbState extends State<TextPanelFrb>
 
   List<Widget> _moreRows(LumitTheme t, LumitUiState ui, TextTarget target) {
     final style = target.document.style;
+    final tags = style.features.join(' ');
+    if (tags != _shownFeatures || !_featureFocus.hasFocus) {
+      _shownFeatures = tags;
+      if (_features.text != tags) _features.text = tags;
+    }
     Widget toggle({
       required String keyName,
       required LumitIcon icon,
@@ -528,7 +583,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
       required String keyName,
       required String label,
       required bool on,
-      required BridgeTextStyle Function(BridgeTextStyle, bool) set,
+      required TextChange Function(bool) change,
     }) =>
         SizedBox(
           height: textRowHeight(t, widget.section != null),
@@ -538,8 +593,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
               HouseCheckbox(
                 key: ValueKey<String>(keyName),
                 value: on,
-                onChanged: (v) =>
-                    commitText(ui, target, restyle((s) => set(s, v))),
+                onChanged: (v) => commitText(ui, target, change(v)),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -635,14 +689,14 @@ class _TextPanelFrbState extends State<TextPanelFrb>
               icon: LumitIcon.textFauxBold,
               tip: l10n.tipTextFauxBold,
               on: style.fauxBold,
-              flip: (s) => s.copyWith(fauxBold: !s.fauxBold),
+              flip: (s) => s.copyWith(fauxBold: !style.fauxBold),
             ),
             toggle(
               keyName: 'text-faux-italic',
               icon: LumitIcon.textFauxItalic,
               tip: l10n.tipTextFauxItalic,
               on: style.fauxItalic,
-              flip: (s) => s.copyWith(fauxItalic: !s.fauxItalic),
+              flip: (s) => s.copyWith(fauxItalic: !style.fauxItalic),
             ),
             // The two capitals are one choice, and so are the two scripts:
             // pressing the lit one puts the letters back as typed.
@@ -652,7 +706,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
               tip: l10n.tipTextAllCaps,
               on: style.caps == BridgeCaps.all,
               flip: (s) => s.copyWith(
-                  caps: s.caps == BridgeCaps.all
+                  caps: style.caps == BridgeCaps.all
                       ? BridgeCaps.normal
                       : BridgeCaps.all),
             ),
@@ -662,7 +716,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
               tip: l10n.tipTextSmallCaps,
               on: style.caps == BridgeCaps.small,
               flip: (s) => s.copyWith(
-                  caps: s.caps == BridgeCaps.small
+                  caps: style.caps == BridgeCaps.small
                       ? BridgeCaps.normal
                       : BridgeCaps.small),
             ),
@@ -672,7 +726,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
               tip: l10n.tipTextSuperscript,
               on: style.script == BridgeScript.superscript,
               flip: (s) => s.copyWith(
-                  script: s.script == BridgeScript.superscript
+                  script: style.script == BridgeScript.superscript
                       ? BridgeScript.normal
                       : BridgeScript.superscript),
             ),
@@ -682,7 +736,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
               tip: l10n.tipTextSubscript,
               on: style.script == BridgeScript.subscript,
               flip: (s) => s.copyWith(
-                  script: s.script == BridgeScript.subscript
+                  script: style.script == BridgeScript.subscript
                       ? BridgeScript.normal
                       : BridgeScript.subscript),
             ),
@@ -693,17 +747,57 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         keyName: 'text-ligatures',
         label: l10n.textLigatures,
         on: style.ligatures,
-        set: (s, v) => s.copyWith(ligatures: v),
+        change: (v) => restyle((s) => s.copyWith(ligatures: v)),
       ),
+      for (final (tag, label) in [
+        ('zero', l10n.textSlashedZero),
+        ('tnum', l10n.textTabularFigures),
+      ])
+        tick(
+          keyName: 'text-feature-$tag',
+          label: label,
+          on: style.features.contains(tag),
+          change: (v) => restyle((s) => s.copyWith(features: [
+                for (final f in s.features)
+                  if (f != tag) f,
+                if (v) tag,
+              ])),
+        ),
+      ...textRows(widget.section != null, [
+        textCell(
+          t,
+          l10n.textFeatures,
+          HouseTextField(
+            key: const ValueKey('text-features'),
+            controller: _features,
+            focusNode: _featureFocus,
+            width: 120,
+            submitOnLostFocus: true,
+            onCancelled: () {
+              _features.text = tags;
+              _featureFocus.unfocus();
+            },
+            onSubmitted: (v) {
+              if (v == tags) return;
+              final features = v
+                  .split(RegExp(r'[\s,]+'))
+                  .where((f) => f.isNotEmpty)
+                  .toList();
+              commitText(ui, target, restyle((s) => s.copyWith(features: features)));
+            },
+          ),
+        ),
+      ]),
       tick(
         keyName: 'text-leading-auto',
         label: l10n.textLeadingAuto,
         on: style.leading == null,
         // Unticking keeps the number auto came to, so nothing moves until it
         // is changed.
-        set: (s, v) => v
-            ? s.copyWith(autoLeading: true)
-            : s.copyWith(leading: target.document.size * 1.2),
+        change: (v) => (d) => d.copyWith(
+            style: v
+                ? d.style.copyWith(autoLeading: true)
+                : d.style.copyWith(leading: d.size * 1.2)),
       ),
     ];
   }
@@ -721,10 +815,12 @@ class _TextPanelFrbState extends State<TextPanelFrb>
     String? suffix,
     double? resetTo,
     ControlRow? named,
+    String? label,
+    List<num>? usual,
   }) =>
       _named(
         SizedBox(
-          width: 72,
+          width: valueCellWidth,
           child: DragValueField(
             key: ValueKey<String>(keyName),
             value: value,
@@ -733,6 +829,8 @@ class _TextPanelFrbState extends State<TextPanelFrb>
             decimals: decimals,
             suffix: suffix,
             resetTo: resetTo,
+            name: label,
+            choices: usual?.map(ValueChoice.new).toList(),
             stageLive: false,
             onChangeLive: (v) => previewText(ui, target, change(v.toDouble())),
             onChangeEnd: (v) => commitText(ui, target, change(v.toDouble())),
@@ -794,20 +892,12 @@ class _TextPanelFrbState extends State<TextPanelFrb>
   Widget _swatch({
     required String keyName,
     required BridgeColourRgba colour,
-    required ValueChanged<BridgeColourRgba> onPicked,
+    required ValueChanged<PickedColour> onPicked,
     PickedColour? resetTo,
     ControlRow? named,
   }) {
-    int byte(double f) => (f.clamp(0.0, 1.0) * 255).round();
-    final shown =
-        documentColour(byte(colour.r), byte(colour.g), byte(colour.b), 255);
-    void pick(PickedColour picked) => onPicked(BridgeColourRgba(
-          r: picked.r,
-          g: picked.g,
-          b: picked.b,
-          a: colour.a,
-        ));
-    final now = PickedColour.of(shown);
+    final now = PickedColour(colour.r, colour.g, colour.b);
+    final shown = now.clipped;
     return _named(
       ColourSwatchButton(
         key: ValueKey<String>(keyName),
@@ -815,17 +905,15 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         rowMenu: named != null,
         linear: true,
         colour: shown,
-        onPicked: pick,
+        initial: now,
+        onPicked: onPicked,
       ),
       named,
       mark: true,
-      reset: resetTo == null ? null : () => pick(resetTo),
-      canReset: resetTo == null ||
-          resetTo.r != now.r ||
-          resetTo.g != now.g ||
-          resetTo.b != now.b,
+      reset: resetTo == null ? null : () => onPicked(resetTo),
+      canReset: resetTo == null || resetTo.clipped != shown,
       colour: () => now,
-      pasteColour: pick,
+      pasteColour: onPicked,
     );
   }
 
@@ -870,6 +958,27 @@ class _TextPanelFrbState extends State<TextPanelFrb>
     );
   }
 
+  Widget _emojiPicker(LumitUiState ui, TextTarget target) {
+    final family = target.document.style.emojiFamily ?? '';
+    final choices = <String, String>{
+      '': l10n.emojiAndroid,
+      'Apple Color Emoji': l10n.emojiApple,
+      'Fluent Emoji Flat': l10n.emojiWindows,
+      'Noto Emoji': l10n.emojiMono,
+    };
+    final missing = _families != null && !_families!.contains('Apple Color Emoji');
+    return BareDropdown<String>(
+      key: const ValueKey('text-emoji-style'),
+      value: family,
+      options: choices.keys.toList(),
+      label: (name) => choices[name] ?? name,
+      disabledReason: (name) => name == 'Apple Color Emoji' && missing
+          ? l10n.textFontMissing(name) : null,
+      onChanged: (name) =>
+          commitText(ui, target, restyle((s) => s.copyWith(emojiFamily: name))),
+    );
+  }
+
   /// The face picker. An unnamed face reads as the family's regular, which is
   /// what the engine draws for it.
   Widget _facePicker(LumitUiState ui, TextTarget target) {
@@ -891,4 +1000,9 @@ class _TextPanelFrbState extends State<TextPanelFrb>
               commitText(ui, target, restyle((s) => s.copyWith(face: f))),
     );
   }
+}
+
+extension on PickedColour {
+  BridgeColourRgba over(BridgeColourRgba was) =>
+      BridgeColourRgba(r: r, g: g, b: b, a: was.a);
 }

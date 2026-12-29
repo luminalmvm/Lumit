@@ -1,0 +1,18 @@
+{
+  "urls": {
+    "lumit": "https://github.com/luminalmvm/lumit-ffmpeg/releases/download",
+    "shell": "https://github.com/luminalmvm/lumit-flutter/releases/download"
+  },
+  "files": {
+    "lumit-8fd0288c284b6ce0-libavcodec.so.63": "17def602bd65252618b4fa4114c1f8d605e48b0f2803b3d65cf931f5aa2f1e18",
+    "lumit-8fd0288c284b6ce0-libavutil.so.61": "0de6b12d4f094f5bce77dcd5e4187a597b7b80ec5645c4fec4b9a8328c3aa984",
+    "lumit-8fd0288c284b6ce0-avcodec-63.dll": "9586d7bb59541d164b0f9bf3b042674fb720ea9c9be692072eae933e2559ac69",
+    "lumit-8fd0288c284b6ce0-avutil-61.dll": "cc676f2bdfcb7e0d9f1ac9ebfc9048e99bba009076dc1f073556e9e1eb8e5043",
+    "shell-b4bdc3f729be6342-debug-libflutter_linux_gtk.so": "354981afbfaf14b87d7bc994fc19f52c5315e2f7f7d325e1c580dc3df7764b08",
+    "shell-b4bdc3f729be6342-profile-libflutter_linux_gtk.so": "83df3c60f802a8772f06436dd0417c463ba6dd4a0411ba5d4a132937375c4e7b",
+    "shell-b4bdc3f729be6342-release-libflutter_linux_gtk.so": "6eab440e2a4053698e2338622fef72aa323d5d3441390d6a758ea0a6b24ffd59",
+    "shell-b4bdc3f729be6342-debug-flutter_windows.dll": "15fb37c6867d1237bd94b3a5bbc675da9c03331f6f418a7f73c32e833ed9acbb",
+    "shell-b4bdc3f729be6342-profile-flutter_windows.dll": "5b8a407fe63ff53fa0c9caecd97a77d4b3fe3671fac39ee27002f787ee58e34a",
+    "shell-b4bdc3f729be6342-release-flutter_windows.dll": "2ea5a185ad085097a26292b73a3cf3b98486cfe4ea2bc1f08f7faf449f63939c"
+  }
+}

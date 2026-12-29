@@ -18,6 +18,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
+import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart' show askThemeName;
 import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
@@ -54,13 +55,33 @@ bool pressLensButton({
   return true;
 }
 
-class _Chosen {
+class LensChoice {
   final int? library;
   final BridgeLens? lens;
   final double? fstop;
-  const _Chosen.library(int this.library, this.fstop) : lens = null;
-  const _Chosen.kept(BridgeLens this.lens, this.fstop) : library = null;
+  const LensChoice.library(int this.library, this.fstop) : lens = null;
+  const LensChoice.kept(BridgeLens this.lens, this.fstop) : library = null;
 }
+
+Future<LensChoice?> pickLens({
+  required BuildContext context,
+  required BridgeLens? kept,
+  required int model,
+  required double? fstop,
+  String? keptLabel,
+}) =>
+    showLumitModal<LensChoice>(
+      context: context,
+      id: 'lens-window',
+      builder: (close) => _LensWindow(
+        kept: kept,
+        model: model,
+        fstop: fstop,
+        keptLabel: keptLabel,
+        onUse: close,
+        onCancel: () => close(null),
+      ),
+    );
 
 Future<bool> showLensWindow({
   required BuildContext context,
@@ -88,17 +109,8 @@ Future<bool> showLensWindow({
     found = true;
   }
   if (!found || !context.mounted) return false;
-  final chosen = await showLumitModal<_Chosen>(
-    context: context,
-    id: 'lens-window',
-    builder: (close) => _LensWindow(
-      kept: kept,
-      model: model,
-      fstop: fstop,
-      onUse: close,
-      onCancel: () => close(null),
-    ),
-  );
+  final chosen =
+      await pickLens(context: context, kept: kept, model: model, fstop: fstop);
   if (chosen == null) return false;
   final stack = home.read();
   for (final instance in stack) {
@@ -107,6 +119,12 @@ Future<bool> showLensWindow({
       instance.setValue(
           id: 'lens_model', value: BridgeEffectValue.choice(index));
       instance.setKeptLens(lens: null);
+      if (instance.name() == 'lens_flare') {
+        instance.setValue(
+            id: 'lens_file',
+            value: const BridgeEffectValue.file(
+                BridgeFileParam(paths: [], index: BridgeScalar.static_(0))));
+      }
     } else {
       instance.setKeptLens(lens: chosen.lens);
     }
@@ -130,13 +148,15 @@ class _LensWindow extends StatefulWidget {
 
   /// The effect's F-stop, or null when it is keyed.
   final double? fstop;
-  final ValueChanged<_Chosen> onUse;
+  final String? keptLabel;
+  final ValueChanged<LensChoice> onUse;
   final VoidCallback onCancel;
 
   const _LensWindow({
     required this.kept,
     required this.model,
     required this.fstop,
+    this.keptLabel,
     required this.onUse,
     required this.onCancel,
   });
@@ -207,9 +227,10 @@ class _LensWindowState extends State<_LensWindow> {
 
   Future<void> _openFile(String path) async {
     try {
-      _open('file:$path', await readLens(path: path));
+      final lens = await readLens(path: path);
+      if (mounted) _open('file:$path', lens);
     } catch (_) {
-      setState(() => _said = l10n.lensNotALens);
+      if (mounted) setState(() => _said = l10n.lensNotALens);
     }
   }
 
@@ -296,7 +317,13 @@ class _LensWindowState extends State<_LensWindow> {
           path: path);
       if (!mounted) return;
       setState(() => _yours = userLenses());
-      if (_source == 'file:$path') await _openFile(path);
+      final draft = _draft;
+      if (_source == 'file:$path' && draft != null) {
+        setState(() {
+          _name.text = name.trim();
+          _draft = _named(draft);
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _said = l10n.lensNotSaved);
     }
@@ -304,11 +331,15 @@ class _LensWindowState extends State<_LensWindow> {
 
   /// One of your lenses gone. If it was open, the first built-in takes its
   /// place.
-  Future<void> _deleteFile(String path) async {
+  Future<void> _deleteFile(String path, String name) async {
+    if (!await askBefore(
+        context, l10n.presetDeleteQuestion(name), l10n.delete)) {
+      return;
+    }
     try {
       await File(path).delete();
     } catch (_) {
-      if (mounted) setState(() => _said = l10n.lensNotSaved);
+      if (mounted) setState(() => _said = l10n.libraryNotDeleted(name));
       return;
     }
     if (!mounted) return;
@@ -333,9 +364,9 @@ class _LensWindowState extends State<_LensWindow> {
     final name = _name.text.trim();
     final fstop = _fstopMoved && widget.fstop != null ? _fstop : null;
     if (_source.startsWith('lib:') && !_edited && name == draft.name) {
-      widget.onUse(_Chosen.library(int.parse(_source.substring(4)), fstop));
+      widget.onUse(LensChoice.library(int.parse(_source.substring(4)), fstop));
     } else {
-      widget.onUse(_Chosen.kept(_named(draft), fstop));
+      widget.onUse(LensChoice.kept(_named(draft), fstop));
     }
   }
 
@@ -404,9 +435,11 @@ class _LensWindowState extends State<_LensWindow> {
           // A row that takes this lens opens it first, so the rest of the
           // window is about the lens it's being done to.
           Future<void> opened(VoidCallback then) async {
-            onTap();
-            if (path != null) await _openFile(path);
-            if (mounted) then();
+            if (_source != source) {
+              onTap();
+              if (path != null) await _openFile(path);
+            }
+            if (mounted && _source == source) then();
           }
 
           return [
@@ -423,7 +456,7 @@ class _LensWindowState extends State<_LensWindow> {
                   () => revealInFolder(path: path!), close,
                   id: 'lens-menu-show'),
               const MenuDivider(),
-              viewerRow(l10n.delete, () => _deleteFile(path!), close,
+              viewerRow(l10n.delete, () => _deleteFile(path!, label), close,
                   id: 'lens-menu-delete'),
             ],
           ];
@@ -448,7 +481,7 @@ class _LensWindowState extends State<_LensWindow> {
             child: ListView(
               children: [
                 if (widget.kept case final kept?) ...[
-                  _heading(t, l10n.lensKept),
+                  _heading(t, widget.keptLabel ?? l10n.lensKept),
                   _entry(t, 'kept', kept.name, () => _open('kept', kept)),
                 ],
                 _heading(t, l10n.lensBuiltIn),
@@ -535,7 +568,7 @@ class _LensWindowState extends State<_LensWindow> {
             label: l10n.fxFStop,
             value: _fstop,
             min: _rays?.nativeFstop ?? 0.7,
-            max: 22,
+            max: math.max(22, _rays?.nativeFstop ?? 0.7),
             onChanged: (v) => setState(() {
               _fstop = v;
               _fstopMoved = true;

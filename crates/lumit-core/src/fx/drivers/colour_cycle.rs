@@ -78,8 +78,17 @@ impl EffectDef for ColourCycleDef {
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        super::pace::push_pace(cx, "rate", push);
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
-        let p = ColourCycle::read(cx.params);
+        let mut p = ColourCycle::read(cx.params);
+        p.rate = super::pace::pace(cx.params, p.rate);
         let turns = f64::from(p.phase) + f64::from(p.rate) * cx.lt;
         // Folded into one turn before it becomes degrees: `hsv_to_rgb` wraps its
         // sector anyway, but folding here keeps the number small after an hour

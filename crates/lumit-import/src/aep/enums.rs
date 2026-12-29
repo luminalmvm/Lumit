@@ -55,10 +55,7 @@ pub fn layer_kind(code: u32) -> String {
 /// The run does not stop at 24. The modes After Effects added after version 4
 /// continue from 25 to 38, and the three the older codes name `CLASSIC_` have
 /// their modern counterparts up there — `DIFFERENCE` at 26 beside
-/// `CLASSIC_DIFFERENCE` at 12, and the same for the two burns and dodges. A
-/// table that ended at 24 answered "unknown" for Difference, Vivid Light,
-/// Lighter Color and Subtract, all four of which a real project uses, and every
-/// one of them imported as Normal with a report row.
+/// `CLASSIC_DIFFERENCE` at 12, and the same for the two burns and dodges.
 ///
 /// Code 0 is **reference, not proven**: in the fixture only the camera and the
 /// light carry it, and a rig has no blend mode for the capture to report, so

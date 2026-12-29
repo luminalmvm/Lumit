@@ -1,5 +1,7 @@
 use super::{blur, look, samplers, shadow, MeshFx, COLOUR, INV_W};
 use crate::fx::environment;
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -38,7 +40,7 @@ pub(super) fn uniform_entry(binding: u32, dynamic: bool) -> wgpu::BindGroupLayou
 impl MeshFx {
     pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("mesh"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
@@ -103,7 +105,7 @@ impl MeshFx {
                     multisampled,
                 )],
             );
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            let pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mesh-depth"),
                 layout: Some(&pipeline_layout("mesh-depth", &[&bgl])),
                 vertex: wgpu::VertexState {
@@ -130,7 +132,7 @@ impl MeshFx {
         let depth_many = resolve(3, true, "fs_depth_many");
         let down_layout = layout("mesh-down", &[texture_entry(4, float, false), sampler(5)]);
         let down_pipeline = |format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mesh-down"),
                 layout: Some(&pipeline_layout("mesh-down", &[&down_layout])),
                 vertex: wgpu::VertexState {
@@ -214,7 +216,6 @@ impl MeshFx {
             shared: look::Shared::new(device, &white),
             white,
             models: Mutex::new(Vec::new()),
-            scratch: Mutex::new(None),
         }
     }
 }

@@ -6,7 +6,7 @@
 //! This is the Linux twin of the Windows shared-texture path. Normally the
 //! Viewer's picture makes a slow round trip every frame — drawn on the graphics
 //! card, copied *down* into ordinary memory, handed to Flutter, and uploaded
-//! *back* onto the card. On Windows we skip that with a D3D12 shared handle; on
+//! *back* onto the card. The Vulkan desktop shell samples a mailbox directly. On
 //! Linux the equivalent primitive is a **DMA-BUF**: a file descriptor that names
 //! a piece of graphics memory, which another part of the program (Flutter's GTK
 //! embedder) can import into an OpenGL texture and show without any copy. The
@@ -35,30 +35,16 @@
 //! byte copy, no re-encode).
 //!
 //! We use **linear tiling** (`VK_IMAGE_TILING_LINEAR`) rather than the DRM
-//! format-modifier route. The MIT reference (`flutter_wgpu_texture`) took the
-//! full modifier route (`VK_EXT_image_drm_format_modifier`, querying and
-//! selecting a modifier); linear tiling is the simpler, widely-supported fallback
-//! the task sanctions, and it needs only the external-memory extensions, not the
-//! modifier extension. The DRM fourcc reported is therefore `DRM_FORMAT_ABGR8888`
-//! (memory order R,G,B,A — matching `R8G8B8A8_UNORM` and Flutter's RGBA8888) with
-//! modifier `DRM_FORMAT_MOD_LINEAR` (0). The EGL import side states that modifier
-//! explicitly whenever the driver advertises
+//! format-modifier route. Linear tiling is simpler and widely supported, and it
+//! needs only the external-memory extensions, not the modifier extension
+//! (`VK_EXT_image_drm_format_modifier`). The DRM fourcc reported is therefore
+//! `DRM_FORMAT_ABGR8888` (memory order R,G,B,A — matching `R8G8B8A8_UNORM` and
+//! Flutter's RGBA8888) with modifier `DRM_FORMAT_MOD_LINEAR` (0). The EGL import
+//! side states that modifier explicitly whenever the driver advertises
 //! `EGL_EXT_image_dma_buf_import_modifiers`, and omits the attributes only when it
 //! does not (they are illegal without that extension). Stating them matters:
 //! Nvidia's driver guesses without an explicit modifier and the import then yields
 //! a black texture.
-//!
-//! # Device extensions (the runtime prerequisite)
-//!
-//! DMA-BUF export needs `VK_KHR_external_memory_fd` and
-//! `VK_EXT_external_memory_dma_buf` enabled *at device-creation time*. wgpu 24's
-//! Vulkan backend does not enable them by default (only its Windows sibling
-//! `VK_KHR_external_memory_win32`), so [`crate::GpuContext::headless`] opens the
-//! device itself through wgpu-hal with those extensions appended (see
-//! [`open_device`]). If the adapter cannot enable them the context
-//! falls back to a plain device and this path reports unavailable — the read-back
-//! path still works. Verifying the export actually lands on the collaborator's
-//! GPUs is their runtime gate (docs/GUIDE §9).
 //!
 //! # Two graphics cards
 //!
@@ -102,8 +88,7 @@ use ash::vk;
 /// Flutter's `kFlutterDesktopPixelFormatRGBA8888` / GL `RGBA8`.
 const DRM_FORMAT_ABGR8888: u32 = 0x3432_4241;
 
-/// `DRM_FORMAT_MOD_LINEAR` — the buffer has no vendor tiling, so the EGL import
-/// needs no modifier attributes.
+/// `DRM_FORMAT_MOD_LINEAR` — the buffer has no vendor tiling.
 const DRM_FORMAT_MOD_LINEAR: u64 = 0;
 
 /// The wgpu-side format of the shared texture. `Rgba8Unorm` (not `…Srgb`) so the
@@ -365,7 +350,6 @@ unsafe fn create_exportable_image(
         let stride = layout.row_pitch as u32;
         let offset = layout.offset as u32;
 
-        // 5. Wrap into a wgpu-hal texture whose drop callback frees image + memory.
         let cleanup_device = raw_device.clone();
         let drop_callback: wgpu::hal::DropCallback = Box::new(move || {
             cleanup_device.destroy_image(image, None);
@@ -406,38 +390,6 @@ unsafe fn create_exportable_image(
     }
 }
 
-/// How big the card is, in bytes: the largest **device-local** Vulkan memory
-/// heap this adapter reports, or 0 if it is not a Vulkan adapter.
-///
-/// The number behind [`crate::video_memory_bytes`] on Linux; see it for why the
-/// largest heap and not the sum. Cheap — one `vkGetPhysicalDeviceMemoryProperties`
-/// against an adapter already open — so it is read once at context creation and
-/// stashed, rather than opening a Vulkan instance later just to ask.
-pub(crate) fn device_local_bytes(adapter: &wgpu::Adapter) -> u64 {
-    // SAFETY: the closure only *reads* the adapter's memory properties. It
-    // creates and destroys nothing, and neither the instance nor the physical
-    // device handle outlives the call.
-    unsafe {
-        adapter.as_hal::<wgpu::hal::api::Vulkan, _, _>(|hal_adapter| {
-            let Some(hal_adapter) = hal_adapter else {
-                return 0;
-            };
-            let props = hal_adapter
-                .shared_instance()
-                .raw_instance()
-                .get_physical_device_memory_properties(hal_adapter.raw_physical_device());
-            props
-                .memory_heaps
-                .iter()
-                .take(props.memory_heap_count as usize)
-                .filter(|heap| heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
-                .map(|heap| heap.size)
-                .max()
-                .unwrap_or(0)
-        })
-    }
-}
-
 /// Which card this adapter is, as the kernel names it: the device nodes from
 /// `VkPhysicalDeviceDrmPropertiesEXT` (`VK_EXT_physical_device_drm`).
 ///
@@ -449,7 +401,7 @@ pub(crate) fn device_local_bytes(adapter: &wgpu::Adapter) -> u64 {
 /// before this existed.
 ///
 /// One `vkGetPhysicalDeviceProperties2` against an adapter already open, so it
-/// is read once at context creation and stashed, like [`device_local_bytes`].
+/// is read once at context creation and stashed, like [`crate::device_local_bytes`].
 pub(crate) fn drm_device(adapter: &wgpu::Adapter) -> DrmDevice {
     // SAFETY: the closure only *reads* the adapter's properties. It creates and
     // destroys nothing, and neither the instance nor the physical device handle
@@ -498,8 +450,7 @@ pub(crate) fn drm_device(adapter: &wgpu::Adapter) -> DrmDevice {
 /// opens a plain device and the DMA-BUF path stays unavailable.
 ///
 /// `descriptor` is what a plain device would have been asked for, and this one
-/// asks for the same. It used to ask for no features, which held every Linux
-/// card to 16-bit colour and 4x anti-aliasing.
+/// asks for the same.
 ///
 /// # Safety
 /// Uses the raw Vulkan device/instance underneath wgpu; the returned wgpu device
@@ -509,7 +460,7 @@ pub(crate) fn open_device(
     descriptor: &wgpu::DeviceDescriptor<'_>,
 ) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let features = descriptor.required_features;
-    let memory_hints = wgpu::MemoryHints::default();
+    let memory_hints = descriptor.memory_hints.clone();
     let extra: [&'static std::ffi::CStr; 3] = [
         vk::KHR_EXTERNAL_MEMORY_NAME,
         vk::KHR_EXTERNAL_MEMORY_FD_NAME,
@@ -579,8 +530,7 @@ pub(crate) fn plain_device(
 ) -> Result<(wgpu::Device, wgpu::Queue), crate::GpuError> {
     note!("lumit-gpu: {why}");
     let _ = REFUSED.set(why);
-    pollster::block_on(adapter.request_device(descriptor, None))
-        .map_err(|e| crate::GpuError::Device(e.to_string()))
+    crate::device::request(adapter, descriptor)
 }
 
 /// See [`REFUSED`]. `None` when export works or no context exists yet.

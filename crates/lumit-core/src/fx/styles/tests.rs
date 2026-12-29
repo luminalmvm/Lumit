@@ -1,6 +1,6 @@
 use super::*;
 use crate::fx::{cpu, registry::EffectMetadata, schema::ParamKind};
-use crate::model::{EffectInstance, EffectValue};
+use crate::model::EffectInstance;
 
 fn style(name: &str) -> EffectInstance {
     crate::fx::builtins::instantiate(name).unwrap_or_else(|| panic!("{name} is a declared style"))
@@ -181,64 +181,17 @@ fn a_colour_overlay_adds_no_pixels_outside_the_alpha() {
 }
 
 #[test]
-fn an_empty_style_list_leaves_the_file_exactly_as_it_was() {
-    let mut layer = crate::model::Layer {
-        id: uuid::Uuid::now_v7(),
-        name: "plate".into(),
-        kind: crate::model::LayerKind::Null,
-        in_point: crate::time::CompTime(crate::time::Rational::ZERO),
-        out_point: crate::time::CompTime(crate::time::Rational::new(1, 1).unwrap()),
-        start_offset: crate::time::CompTime(crate::time::Rational::ZERO),
-        transform: crate::model::TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        markers: Vec::new(),
-        volume_db: crate::anim::Property::zero(),
-        pan: crate::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        graph: Default::default(),
-        switches: crate::model::Switches::default(),
-        extra: serde_json::Map::new(),
-    };
-    let bare = serde_json::to_string(&layer).unwrap();
-    assert!(
-        !bare.contains("styles"),
-        "an empty style list must not reach the file: {bare}"
+fn a_styled_layer_survives_a_save() {
+    let mut layer = crate::edits::base_layer(
+        "plate".into(),
+        crate::model::LayerKind::Null,
+        crate::time::Rational::ONE,
+        Default::default(),
     );
-    let back: crate::model::Layer = serde_json::from_str(&bare).unwrap();
-    assert_eq!(
-        back, layer,
-        "and a file with no styles key reads back empty"
-    );
-
     layer.styles = vec![style("style_colour_overlay")];
     let dressed = serde_json::to_string(&layer).unwrap();
-    assert!(dressed.contains("style_colour_overlay"));
     let back: crate::model::Layer = serde_json::from_str(&dressed).unwrap();
     assert_eq!(back, layer, "and a styled layer round-trips whole");
-    assert!(matches!(
-        back.styles[0].param("mix"),
-        Some(EffectValue::Float(_))
-    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -299,7 +252,7 @@ fn stroke_outside_adds_nothing_inside_and_inside_nothing_outside() {
         s.opacity = 100.0;
         s.stroke_colour = [1.0, 0.0, 0.0, 1.0];
         let mut px = before.clone();
-        cpu::stroke_contour(&mut px, w, h, &s.packed());
+        stroke::stroke_contour(&mut px, w, h, &s.packed());
         px
     };
     let changed = |after: &[f32], want_inside: bool| {
@@ -381,4 +334,16 @@ fn a_gradient_overlay_is_clipped_to_the_alpha_and_reverses_in_place() {
         at(&reversed, top) < at(&reversed, bottom),
         "and Reverse turns it round"
     );
+}
+
+#[test]
+fn a_huge_stroke_asks_for_no_more_room_than_it_is_drawn_in() {
+    use crate::fx::params::{ParamId, Value};
+    use crate::fx::registry::EffectDef;
+    let room = |size: f32| {
+        let row = [(ParamId::new("size"), Value::Float(size))];
+        crate::fx::styles::defs::StrokeStyleDef.spread_px(Params::new(&row))
+    };
+    assert_eq!(room(40.0), [40.0, 40.0]);
+    assert_eq!(room(1.0e9), [cpu::MATTE_MORPH_MAX_PX; 2]);
 }

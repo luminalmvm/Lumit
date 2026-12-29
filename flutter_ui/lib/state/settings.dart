@@ -6,10 +6,19 @@
 // reset to the default on every launch. The keymap blob in `Workspace` is the
 // same arrangement: the settings file ferries it, Rust decides what it does.
 
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/icons/icon_style.dart' show IconSet;
 import 'package:lumit_flutter/theme/theme.dart'
     show LabelCase, WireStyle;
+
+const adaptiveResolutionLimits = [0, 1, 2, 4, 8, 16];
+
+String adaptiveResolutionLabel(int divisor) => switch (divisor) {
+      0 => l10n.menuAuto,
+      1 => l10n.settingsDisableAdaptiveResolution,
+      _ => '1/$divisor',
+    };
 
 /// Which of the two playback behaviours the Viewer uses (docs/13 §B5).
 ///
@@ -35,6 +44,8 @@ enum LoopMode {
 
   pingPong,
 }
+
+enum BoxSelect { window, crossing }
 
 enum NewKeyframes { neighbours, linear, bezier, hold }
 
@@ -76,9 +87,8 @@ class PerformanceSettings {
   /// whose machine can afford it, not a better default.
   bool fullResDragPreviews;
 
-  /// The **Adaptive resolution limit**: how coarse a drag may go when its
-  /// frames come slower than 50 ms. 0 is Auto (down to an eighth); 2, 4, 8 or
-  /// 16 cap it there, as After Effects CS6 had it.
+  /// The maximum divisor for adaptive playback, scrubbing and live edits.
+  /// Auto is 0 and 1 keeps the Viewer's chosen resolution.
   int dragResolutionLimit;
 
   /// **Wireframe while dragging**: a drag draws each layer as the outline of
@@ -113,6 +123,7 @@ class PerformanceSettings {
   /// picked, in which case the engine keeps its default rather than pointing
   /// the tier at nothing.
   String? diskCacheFolder;
+  bool previewCacheEnabled;
 
   PerformanceSettings({
     // **Every frame is the shipped default**. Adaptive keeps time by
@@ -127,6 +138,7 @@ class PerformanceSettings {
     this.diskBudgetBytes,
     this.diskCacheLocation,
     this.diskCacheFolder,
+    this.previewCacheEnabled = true,
     this.fullResDragPreviews = false,
     this.dragResolutionLimit = 0,
     this.wireframeDrags = false,
@@ -144,6 +156,7 @@ class PerformanceSettings {
         if (diskBudgetBytes != null) 'disk_budget_bytes': diskBudgetBytes,
         if (diskCacheLocation != null) 'disk_cache_location': diskCacheLocation,
         if (diskCacheFolder != null) 'disk_cache_folder': diskCacheFolder,
+        'preview_cache_enabled': previewCacheEnabled,
         'full_res_drag_previews': fullResDragPreviews,
         'drag_resolution_limit': dragResolutionLimit,
         'wireframe_drags': wireframeDrags,
@@ -161,8 +174,6 @@ class PerformanceSettings {
           (m) => m.name == j['playback'],
           orElse: () => PerformanceSettings().playback,
         ),
-        // An absent key (a file written before loop modes existed) or an
-        // unknown name means the work-area loop, the default.
         loop: LoopMode.values.firstWhere(
           (m) => m.name == j['loop'],
           orElse: () => PerformanceSettings().loop,
@@ -175,11 +186,12 @@ class PerformanceSettings {
         diskBudgetBytes: _positiveInt(j['disk_budget_bytes']),
         diskCacheLocation: _nonEmpty(j['disk_cache_location']),
         diskCacheFolder: _nonEmpty(j['disk_cache_folder']),
+        previewCacheEnabled: j['preview_cache_enabled'] as bool? ?? j['cache_frames'] != false,
         // Absent — a file written before the switch existed — is off, which is
         // the behaviour that file was written under.
         fullResDragPreviews: j['full_res_drag_previews'] == true,
         // Absent, or anything but a limit offered, is Auto.
-        dragResolutionLimit: const [2, 4, 8, 16].contains(j['drag_resolution_limit'])
+        dragResolutionLimit: adaptiveResolutionLimits.contains(j['drag_resolution_limit'])
             ? j['drag_resolution_limit'] as int
             : 0,
         wireframeDrags: j['wireframe_drags'] == true,
@@ -187,7 +199,6 @@ class PerformanceSettings {
         // the old one, which is not a choice anybody made.
         capsLockSuspends: j['caps_lock_suspends_viewer'] != false,
         decodeAtShownSize: j['decode_at_shown_size'] != false,
-        // Absent is on, which is what every file before the switch ran with.
         hardwareDecode: j['hardware_decode'] != false,
         largestPicture: _positiveInt(j['largest_picture']),
       );
@@ -354,15 +365,10 @@ class InterfaceSettings {
   /// sub-frame precision a whole-frame clock face cannot show.
   bool retimeInSeconds;
 
-  /// Whether video footage and image sequences added to a comp arrive as a
-  /// one-clip Sequence layer rather than a Footage layer.
-  ///
-  /// Still images never do: there is nothing to cut in a single frame.
-  bool videoAsSequenceLayer;
-
   /// The Cut timeline's Ripple switch: a delete, a trim and a move carry
   /// everything after them along.
   bool cutAutoRipple;
+  bool cutVegasDrags;
 
   /// The Cut timeline's Crossfade switch: a clip dragged across the end of
   /// another keeps the overlap, which is a dissolve or a crossfade.
@@ -375,6 +381,7 @@ class InterfaceSettings {
   /// What Ctrl+D and a clip dragged across another under Auto crossfade put on
   /// an overlap, by the transition's match name. Null is the dissolve.
   String? cutDefaultTransition;
+  double transitionSeconds;
 
   /// How long Freeze frame holds on a clip, and on a layer, in seconds. The
   /// last length asked for.
@@ -383,6 +390,8 @@ class InterfaceSettings {
 
   /// The Transcript panel's look: a silence shorter than this many
   /// milliseconds is part of the words round it, not a pause of its own.
+  String modelDevice;
+  String speechModel;
   int transcriptPauseMs;
 
   bool transcriptFollow;
@@ -426,10 +435,10 @@ class InterfaceSettings {
 
   /// Mouse drags in the Cut timeline the way Vegas has them: Ctrl drags a
   /// copy or stretches an edge, Alt slips, Ctrl+Alt slides, and Shift holds
-  /// snapping off. Turned on with the Vegas key preset.
-  bool cutVegasDrags;
 
+  SilenceOptions cutSilence;
   double cutHeadWidth;
+  double? cutVideoFraction;
 
   /// The Frames switch on the Cut and Audio timelines: sound moves in whole
   /// frames. Off, a sound clip goes where the pointer puts it.
@@ -443,7 +452,6 @@ class InterfaceSettings {
 
   /// Whether a video placed in the Cut timeline keeps its sound on its
   /// picture clip. Off, the sound goes on a linked clip on a sound track.
-  bool cutSoundWithPicture;
 
   /// Whether the Cut timeline stands its tracks in stack order, sound among
   /// picture, with no dividing line.
@@ -454,9 +462,7 @@ class InterfaceSettings {
   ///
   /// Off by default: playback is a preview of the moment you are working on,
   /// and coming back to a different frame than you left means finding your
-  /// place again after every space bar. On is the After Effects behaviour, and
-  /// what Lumit did before this existed — hence the phrasing as a deviation
-  /// from the default rather than a choice between two equals.
+  /// place again after every space bar. On is the After Effects behaviour.
   bool playheadStaysOnStop;
 
   bool wheelZoomAtPlayhead;
@@ -475,12 +481,6 @@ class InterfaceSettings {
 
   /// Whether a waveform draws as the three-band **multiwave** stack rather
   /// than one plain wave.
-  ///
-  /// On by default: a single wave says how loud a moment is and nothing about
-  /// what is in it, and a mastered track is one solid block whichever
-  /// instrument is playing. The stack splits it into bass, middle and treble,
-  /// so a kick and a hi-hat are told apart at a glance — which is what an edit
-  /// is aimed at. Off gives the plain wave back, unchanged.
   bool multiwaveWaveforms;
 
   /// Whether a style's see-through fills are drawn solid and nothing behind
@@ -497,6 +497,7 @@ class InterfaceSettings {
   /// whole row's height on the half that carries the information. Applies to
   /// the single wave and the stack alike.
   bool waveformsFromBottom;
+  bool combineWaveformChannels;
 
   WaveformScale waveformScale;
 
@@ -520,8 +521,12 @@ class InterfaceSettings {
   /// rather than the edge of the box round them all.
   bool alignToFirstPicked;
 
+  BoxSelect boxSelect;
+
   bool invertOrbitAcross;
   bool invertOrbitUpDown;
+
+  bool hideControlsWhilePlaying;
 
   /// Whether the graph editor's **Easing…** button opens the shape editor as a
   /// popup over the footer, rather than docking the Easing panel.
@@ -537,11 +542,8 @@ class InterfaceSettings {
   /// Whether a layer's name is written along its bar in the Timeline's lane
   /// area.
   ///
-  /// **Off by default**, by the owner's explicit ruling after desktop testing.
-  /// The approved mockups draw the name on every bar and the editor did the
-  /// same; on a real comp the row of names turned the lane area into a second
-  /// copy of the outline, which is already spelling out exactly those names a
-  /// few pixels to the left. Turning it on gives the labels back, unchanged.
+  /// Off by default: on a real comp the row of names turns the lane area into a
+  /// second copy of the outline.
   bool layerNamesOnBars;
 
   /// Whether each composition marker draws a line down through the rows of
@@ -551,6 +553,10 @@ class InterfaceSettings {
   /// the line is what lets a clip's edge be read against that frame without
   /// looking up.
   bool markerLines;
+
+  bool wheelLoopsTabs;
+
+  bool timeInFrames;
 
   /// Whether each footage row in the Project panel carries its poster frame
   /// in place of the type glyph.
@@ -574,12 +580,6 @@ class InterfaceSettings {
   bool compact;
 
   /// How the Viewer's two strips are arranged round the picture.
-  ///
-  /// [ViewerBars.split] by default, because it is what the approved drawing
-  /// draws: the three pickers in a header above the picture, the ways of
-  /// looking and the transport in the bar below it. The other two gather
-  /// everything into one strip at whichever end is asked for — the same
-  /// controls in the same order, on one row instead of two.
   ViewerBars viewerBars;
 
   /// Where the toolbar stands. [ToolBarPosition.top] by default, which is the
@@ -611,18 +611,13 @@ class InterfaceSettings {
   /// Which weight the icon set draws at, or the style's own.
   IconSet iconSet;
 
-  /// Which room Lantern's cards stand in. Day by default, because the light
-  /// room is what the drawing draws. Read only while the shape is Lantern.
+  /// Which room Lantern's cards stand in, by theme by default. Read only while
+  /// the shape is Lantern.
   LanternRoom room;
 
   LabelCase labelCase;
 
   /// What the chrome says: words, or the icon set's glyphs.
-  ///
-  /// [ChromeLabels.icons] by default — see the enum for why that is not Words.
-  /// A settings file written before this field existed adopts it,
-  /// deliberately: the ruling is about what the editor should look like, not
-  /// about who asked first, and Words is one click away.
   ChromeLabels chromeLabels;
 
   /// The interface language, as a BCP-47 tag (`en`, `de`, `zh`), or null to
@@ -643,13 +638,16 @@ class InterfaceSettings {
     this.transformInEffectControls = false,
     this.retimeOpensToSpeed = false,
     this.retimeInSeconds = false,
-    this.videoAsSequenceLayer = false,
     this.cutAutoRipple = false,
+    this.cutVegasDrags = false,
     this.cutAutoCrossfade = false,
     this.cutSpeedLines = false,
     this.cutDefaultTransition,
+    this.transitionSeconds = 1,
     this.cutFreezeSeconds = 2,
     this.retimeHoldSeconds = 1,
+    this.modelDevice = '',
+    this.speechModel = '',
     this.transcriptPauseMs = 500,
     this.transcriptFollow = true,
     this.transcriptShowRemoved = false,
@@ -668,30 +666,35 @@ class InterfaceSettings {
     this.retimeRampInSeconds = false,
     this.retimeRampEase = 'linear',
     this.cutFreezeKeepsSound = false,
-    this.cutVegasDrags = false,
+    this.cutSilence = defaultSilenceOptions,
     this.cutHeadWidth = 180,
+    this.cutVideoFraction,
     this.quantiseSound = true,
     this.peakHoldSeconds = 3,
     this.streamsArrival = StreamsArrival.mixed,
-    this.cutSoundWithPicture = false,
     this.cutTracksAnyOrder = false,
     this.playheadStaysOnStop = false,
     this.wheelZoomAtPlayhead = false,
     this.newKeyframes = NewKeyframes.neighbours,
     this.pasteLayersAtOriginalTime = false,
-    this.multiwaveWaveforms = true,
+    this.multiwaveWaveforms = false,
     this.reduceTransparency = false,
     this.waveformsFromBottom = false,
+    this.combineWaveformChannels = false,
     this.waveformScale = WaveformScale.squareRoot,
     this.showToneMap = false,
     this.viewerGuidesLocked = false,
     this.alignToFirstPicked = false,
     this.viewerRulerPercent = false,
+    this.boxSelect = BoxSelect.window,
     this.invertOrbitAcross = false,
     this.invertOrbitUpDown = false,
+    this.hideControlsWhilePlaying = false,
     this.easingInPopup = false,
     this.layerNamesOnBars = false,
     this.markerLines = true,
+    this.wheelLoopsTabs = false,
+    this.timeInFrames = false,
     this.projectThumbnails = false,
     this.timelineMinimap = false,
     this.compact = false,
@@ -720,13 +723,16 @@ class InterfaceSettings {
         'transform_in_effect_controls': transformInEffectControls,
         'retime_opens_to_speed': retimeOpensToSpeed,
         'retime_in_seconds': retimeInSeconds,
-        'video_as_sequence_layer': videoAsSequenceLayer,
         'cut_auto_ripple': cutAutoRipple,
+        'cut_vegas_drags': cutVegasDrags,
         'cut_auto_crossfade': cutAutoCrossfade,
         'cut_speed_lines': cutSpeedLines,
         'cut_default_transition': cutDefaultTransition,
+        'transition_seconds': transitionSeconds,
         'cut_freeze_seconds': cutFreezeSeconds,
         'retime_hold_seconds': retimeHoldSeconds,
+        'model_device': modelDevice,
+        'speech_model': speechModel,
         'transcript_pause_ms': transcriptPauseMs,
         'transcript_follow': transcriptFollow,
         'transcript_show_removed': transcriptShowRemoved,
@@ -745,12 +751,18 @@ class InterfaceSettings {
         'retime_ramp_in_seconds': retimeRampInSeconds,
         'retime_ramp_ease': retimeRampEase,
         'cut_freeze_keeps_sound': cutFreezeKeepsSound,
-        'cut_vegas_drags': cutVegasDrags,
+        if (cutSilence != defaultSilenceOptions)
+          'cut_silence': {
+            'threshold_db': cutSilence.threshold,
+            'minimum': cutSilence.minimum,
+            'before': cutSilence.before,
+            'after': cutSilence.after,
+          },
         'cut_head_width': cutHeadWidth,
+        if (cutVideoFraction != null) 'cut_video_fraction': cutVideoFraction,
         'quantise_sound': quantiseSound,
         'peak_hold_seconds': peakHoldSeconds,
         'audio_streams_arrival': streamsArrival.name,
-        'cut_sound_with_picture': cutSoundWithPicture,
         'cut_tracks_any_order': cutTracksAnyOrder,
         'playhead_stays_on_stop': playheadStaysOnStop,
         'wheel_zoom_at_playhead': wheelZoomAtPlayhead,
@@ -759,16 +771,21 @@ class InterfaceSettings {
         'multiwave_waveforms': multiwaveWaveforms,
         'reduce_transparency': reduceTransparency,
         'waveforms_from_bottom': waveformsFromBottom,
+        'combine_waveform_channels': combineWaveformChannels,
         'waveform_scale': waveformScale.name,
         'show_tone_map': showToneMap,
         'viewer_guides_locked': viewerGuidesLocked,
         'align_to_first_picked': alignToFirstPicked,
         'viewer_ruler_percent': viewerRulerPercent,
+        'box_select': boxSelect.name,
         'invert_orbit_across': invertOrbitAcross,
         'invert_orbit_up_down': invertOrbitUpDown,
+        'hide_controls_while_playing': hideControlsWhilePlaying,
         'easing_in_popup': easingInPopup,
         'layer_names_on_bars': layerNamesOnBars,
         'marker_lines': markerLines,
+        'wheel_loops_tabs': wheelLoopsTabs,
+        'time_in_frames': timeInFrames,
         'project_thumbnails': projectThumbnails,
         'timeline_minimap': timelineMinimap,
         'compact': compact,
@@ -787,8 +804,6 @@ class InterfaceSettings {
       };
   factory InterfaceSettings.fromJson(Map<String, dynamic> j) =>
       InterfaceSettings(
-        // Absent means "follow the machine", which is what every settings file
-        // written before this field existed was doing.
         language: j['language'] as String?,
         // By name, not by index: a settings file outlives any build, and a
         // reordered enum would otherwise silently change what the chrome
@@ -811,20 +826,21 @@ class InterfaceSettings {
         showTooltips: j['show_tooltips'] as bool? ?? true,
         transformInEffectControls:
             j['transform_in_effect_controls'] as bool? ?? false,
-        // Absent means off, which is the After Effects behaviour Lumit had
-        // before these existed — a settings file written by an older build
-        // must not silently change how the editor works.
         retimeOpensToSpeed: j['retime_opens_to_speed'] as bool? ?? false,
-        // Absent means off: the timecode readout is the new default, so a
-        // settings file written before this field existed adopts it.
         retimeInSeconds: j['retime_in_seconds'] as bool? ?? false,
-        videoAsSequenceLayer: j['video_as_sequence_layer'] as bool? ?? false,
         cutAutoRipple: j['cut_auto_ripple'] as bool? ?? false,
+        cutVegasDrags: j['cut_vegas_drags'] as bool? ?? false,
         cutAutoCrossfade: j['cut_auto_crossfade'] as bool? ?? false,
         cutSpeedLines: j['cut_speed_lines'] as bool? ?? false,
         cutDefaultTransition: j['cut_default_transition'] as String?,
+        transitionSeconds: (j['transition_seconds'] as num?)?.toDouble().clamp(0.01, 60.0) ?? 1,
         cutFreezeSeconds: (j['cut_freeze_seconds'] as num?)?.toDouble() ?? 2,
         retimeHoldSeconds: (j['retime_hold_seconds'] as num?)?.toDouble() ?? 1,
+        modelDevice: j['model_device'] as String? ?? '',
+        speechModel: switch (j['speech_model']) {
+          'nano' => 'nano',
+          _ => '',
+        },
         transcriptPauseMs: (j['transcript_pause_ms'] as num?)?.toInt() ?? 500,
         transcriptFollow: j['transcript_follow'] as bool? ?? true,
         transcriptShowRemoved: j['transcript_show_removed'] as bool? ?? false,
@@ -846,8 +862,9 @@ class InterfaceSettings {
         retimeRampInSeconds: j['retime_ramp_in_seconds'] as bool? ?? false,
         retimeRampEase: j['retime_ramp_ease'] as String? ?? 'linear',
         cutFreezeKeepsSound: j['cut_freeze_keeps_sound'] as bool? ?? false,
-        cutVegasDrags: j['cut_vegas_drags'] as bool? ?? false,
+        cutSilence: _silenceOptions(j['cut_silence']),
         cutHeadWidth: (j['cut_head_width'] as num?)?.toDouble() ?? 180,
+        cutVideoFraction: (j['cut_video_fraction'] as num?)?.toDouble().clamp(0, 1),
         quantiseSound: j['quantise_sound'] as bool? ?? true,
         peakHoldSeconds: j['peak_hold_seconds'] as int? ?? 3,
         // 0.7.0 kept this under `streams_arrival` and wrote the first stream
@@ -859,84 +876,49 @@ class InterfaceSettings {
                 (j['audio_streams_arrival'] ??
                     (j['streams_arrival'] == 'split' ? 'split' : null)),
             orElse: () => StreamsArrival.mixed),
-        cutSoundWithPicture: j['cut_sound_with_picture'] as bool? ?? false,
         cutTracksAnyOrder: j['cut_tracks_any_order'] as bool? ?? false,
-        // Absent means off here too, but for the opposite reason: the returning
-        // playhead is the *new* default, so a settings file written
-        // before this field existed adopts it rather than being pinned to the
-        // old behaviour by its own silence.
         playheadStaysOnStop: j['playhead_stays_on_stop'] as bool? ?? false,
-        wheelZoomAtPlayhead: j['wheel_zoom_at_playhead'] as bool? ?? false,
+        wheelZoomAtPlayhead: j['wheel_zoom_at_playhead'] as bool? ?? j['cut_zoom_on_playhead'] as bool? ?? false,
         newKeyframes: NewKeyframes.values.firstWhere(
             (n) => n.name == j['new_keyframes'],
             orElse: () => NewKeyframes.neighbours),
-        // Absent means off: a paste lands at the playhead, which is what a
-        // settings file written before this field existed already did.
         pasteLayersAtOriginalTime:
             j['paste_layers_at_original_time'] as bool? ?? false,
-        // Absent means on: the multiwave stack is the new default,
-        // and a settings file written before this field existed should get
-        // the better picture rather than be pinned to the old one.
-        multiwaveWaveforms: j['multiwave_waveforms'] as bool? ?? true,
+        multiwaveWaveforms: j['multiwave_waveforms'] as bool? ?? false,
         reduceTransparency: j['reduce_transparency'] as bool? ?? false,
-        // Absent means off: centred is what a settings file written before
-        // this field existed was already drawing.
         waveformsFromBottom: j['waveforms_from_bottom'] as bool? ?? false,
+        combineWaveformChannels: j['combine_waveform_channels'] as bool? ?? false,
         waveformScale: WaveformScale.values.firstWhere(
             (s) => s.name == j['waveform_scale'],
             orElse: () => WaveformScale.squareRoot),
-        // Absent means off: hidden is the new default, and a settings file
-        // written before this field existed adopts it — a comp that stored an
-        // engaged tone map is disengaged with it rather than left stranded.
         showToneMap: j['show_tone_map'] as bool? ?? false,
         viewerGuidesLocked: j['viewer_guides_locked'] as bool? ?? false,
         alignToFirstPicked: j['align_to_first_picked'] as bool? ?? false,
         viewerRulerPercent: j['viewer_ruler_percent'] as bool? ?? false,
+        boxSelect: BoxSelect.values.asNameMap()[j['box_select']] ??
+            BoxSelect.window,
         invertOrbitAcross: j['invert_orbit_across'] as bool? ?? false,
         invertOrbitUpDown: j['invert_orbit_up_down'] as bool? ?? false,
-        // Absent means off: the panel is the default, and the popup
-        // this replaced never shipped in a release, so no settings file can be
-        // asking for it by silence.
+        hideControlsWhilePlaying:
+            j['hide_controls_while_playing'] as bool? ?? false,
         easingInPopup: j['easing_in_popup'] as bool? ?? false,
-        // Absent means off. Every settings file written before this
-        // field existed was written by a build that always drew the names, so
-        // those users lose them — deliberately, because off is the owner's
-        // ruling on what the editor should look like, and the labels are one
-        // click away for anyone who wants them back.
         layerNamesOnBars: j['layer_names_on_bars'] as bool? ?? false,
-        // Absent means on: the lines are the default, and a settings file
-        // written before this field existed adopts them.
         markerLines: j['marker_lines'] as bool? ?? true,
-        // Absent means off: the glyph is what every file written before this
-        // field existed was drawing.
+        wheelLoopsTabs: j['wheel_loops_tabs'] as bool? ?? false,
+        timeInFrames: j['time_in_frames'] as bool? ?? false,
         projectThumbnails: j['project_thumbnails'] as bool? ?? false,
         timelineMinimap: j['timeline_minimap'] as bool? ?? false,
-        // Absent means off, which is the roomy default — and every settings
-        // file written before this field existed was written by a build that
-        // drew the tight rows. Those users get the extra pixel or two back,
-        // deliberately: the mockups' room is the decision, and the
-        // tight set is now something to ask for rather than something to
-        // inherit by silence.
         compact: j['compact'] as bool? ?? false,
-        // By name, not by index: a settings file outlives any build, and a
-        // reordered enum would otherwise silently rearrange the Viewer. An
-        // unknown name — an older file that has none, or a newer build's — is
-        // the split the drawing draws.
         viewerBars: ViewerBars.values.firstWhere(
           (b) => b.name == j['viewer_bars'],
           orElse: () => ViewerBars.split,
         ),
-        // By name, for the same reason. An unknown name, or a file written
-        // before the toolbar could move, is the strip at the top.
         toolBarPosition: ToolBarPosition.values.firstWhere(
           (p) => p.name == j['tool_bar_position'],
           orElse: () => ToolBarPosition.top,
         ),
         toolOptionsBeside: j['tool_options_beside'] as bool? ?? false,
-        // Absent means on: every install before the switch existed drew the
-        // track, and a settings file written then keeps it.
         rangeSliders: j['range_sliders'] as bool? ?? true,
-        // Absent means shown, and a name no build wrote means the style's.
         commandBox: j['command_box'] as bool? ?? true,
         // Absent means the canvas menu: a file that never turned the search
         // on gets the menu, with the search a row down. The keys stay on.
@@ -955,14 +937,28 @@ class InterfaceSettings {
           (s) => s.name == j['icon_set'],
           orElse: () => IconSet.regular,
         ),
-        // By name. An unknown name, or a file written before Lantern had a
-        // room, is the day room the drawing draws.
         room: LanternRoom.values.firstWhere(
           (r) => r.name == j['lantern_room'],
           orElse: () => LanternRoom.auto,
         ),
-        // Absent, or a name no build wrote, means the style's own.
         labelCase: LabelCase.values.asNameMap()[j['label_case']] ??
             LabelCase.sentence,
       );
+}
+
+typedef SilenceOptions = ({double threshold, double minimum, double before, double after});
+const SilenceOptions defaultSilenceOptions = (threshold: -40, minimum: .4, before: .08, after: .12);
+
+SilenceOptions _silenceOptions(Object? value) {
+  if (value is! Map) return defaultSilenceOptions;
+  double read(String key, double low, double high, double fallback) {
+    final n = value[key];
+    return n is num && n.isFinite ? n.toDouble().clamp(low, high) : fallback;
+  }
+  return (
+    threshold: read('threshold_db', -80, -1, defaultSilenceOptions.threshold),
+    minimum: read('minimum', .01, 5, defaultSilenceOptions.minimum),
+    before: read('before', 0, 1, defaultSilenceOptions.before),
+    after: read('after', 0, 1, defaultSilenceOptions.after),
+  );
 }

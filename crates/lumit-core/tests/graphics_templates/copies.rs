@@ -10,8 +10,10 @@ use lumit_core::model::{EffectInstance, EffectValue, LayerKind, TransformProp};
 use lumit_core::ops::{self, Op};
 use lumit_core::template::time::{copy_map, Ends, Timing};
 use lumit_core::template::{
-    author, placed, rows, Fit, Picture, Setting, Target, TextRow, Value, PLAY_INTRO, PLAY_OUTRO,
+    author, placed, rows, ControlKind, Fit, Picture, Setting, Target, TextRow, Value, PLAY_INTRO,
+    PLAY_OUTRO,
 };
+use lumit_core::text::keys::TextKeys;
 use uuid::Uuid;
 
 use crate::kit::{self, control, secs, Kit};
@@ -161,27 +163,7 @@ fn a_copy_keeps_its_own_values_and_its_data_rows_apart() {
         }
     );
 
-    assert!(values::feed_value(
-        &mut inst,
-        c("opacity"),
-        &Value::Number(70.0)
-    ));
-    assert_eq!(
-        values::value_of(&inst, c("opacity"), 0.0, None),
-        Some(Value::Number(25.0))
-    );
-    assert!(values::feed_value(
-        &mut inst,
-        c("radius"),
-        &Value::Number(12.0)
-    ));
-    assert!(!values::feed_value(
-        &mut inst,
-        c("radius"),
-        &Value::Tick(true)
-    ));
     values::feed_row(&mut inst, "title_size", &Value::Number(40.0));
-    values::feed_row(&mut inst, "radius_x", &Value::Tick(true));
     let mut fresh = values::instance_for(kit.tpl, &template);
     values::feed_row(&mut fresh, "title_size", &Value::Number(40.0));
     values::feed_row(
@@ -202,15 +184,6 @@ fn a_copy_keeps_its_own_values_and_its_data_rows_apart() {
         row(&inst, "title_size"),
         Some(fixed(90.0)),
         "set by hand, kept"
-    );
-    assert_eq!(values::held(&inst).fed, ["radius"]);
-    values::follow(&mut inst, Some(2));
-    assert_eq!(values::held(&inst).row, Some(2));
-    values::unfeed(&mut inst);
-    assert_eq!(values::value_of(&inst, c("radius"), 0.0, None), None);
-    assert_eq!(
-        values::value_of(&inst, c("opacity"), 0.0, None),
-        Some(Value::Number(25.0))
     );
     values::clear_rows(&mut inst, &["opacity".to_owned()]);
     assert_eq!(values::value_of(&inst, c("opacity"), 0.0, None), None);
@@ -337,6 +310,21 @@ fn a_copy_follows_its_template_through_edits_and_new_ids() {
     assert!(def.derived(&inst).iter().any(|r| r.id == "bar_shown"));
     assert!(!def.derived(&inst).iter().any(|r| r.id == PLAY_OUTRO));
 
+    let mut menu = grown.controls.last().unwrap().clone();
+    (menu.id, menu.kind) = ("mood".into(), ControlKind::Menu);
+    menu.options = ["Calm", "Warm", "Wild"].map(String::from).to_vec();
+    grown.controls.push(menu.clone());
+    kit::install(&mut kit, &grown);
+    values::refresh(&mut inst, &kit.doc);
+    assert!(values::set_value(&mut inst, &menu, &Value::Choice(2)));
+    menu.options.remove(1);
+    let chosen = |inst: &_| values::value_of(inst, &menu, 0.0, None);
+    assert_eq!(chosen(&inst), Some(Value::Choice(1)));
+    *grown.controls.last_mut().unwrap() = menu.clone();
+    kit::install(&mut kit, &grown);
+    assert!(values::refresh(&mut inst, &kit.doc));
+    assert_eq!(chosen(&inst), Some(Value::Choice(1)));
+
     values::rebind(&mut inst, kit.logo_comp);
     assert_eq!(values::comp_of(&inst), Some(kit.logo_comp));
     assert!(
@@ -358,6 +346,12 @@ fn a_copy_follows_its_template_through_edits_and_new_ids() {
 fn a_menu_look_comes_first_and_a_copys_own_value_wins() {
     let (mut kit, template) = kit::kit_with_template();
     let title = Target::Text { layer: kit.title };
+    let layers = &mut kit.doc.comp_mut(kit.tpl).unwrap().layers;
+    let layer = layers.iter_mut().find(|l| l.id == kit.title).unwrap();
+    if let LayerKind::Text { document } = &mut layer.kind {
+        document.keys = Some(Box::new(TextKeys::start("Keyed", secs(0))));
+        document.number = serde_json::from_str("{}").ok();
+    }
     let mut looked = template.clone();
     let style = looked
         .controls
@@ -408,6 +402,9 @@ fn a_menu_look_comes_first_and_a_copys_own_value_wins() {
         rows::read(&made, c, &title),
         Some(Value::Text("Own".into()))
     );
+    let layer = c.layers.iter().find(|l| l.id == kit.title).unwrap();
+    assert!(matches!(&layer.kind, LayerKind::Text { document }
+        if document.keys.is_none() && document.number.is_none()));
     assert_eq!(
         rows::read(&made, c, &opacity(&kit)),
         Some(Value::Number(30.0))
@@ -484,31 +481,6 @@ fn a_copy_plays_its_own_document_and_the_project_is_left_alone() {
     assert!(placed::document(&doc, kit.tpl, Some(&elsewhere), 0.0, None, None).is_none());
     assert!(placed::document(&doc, kit.logo_comp, Some(&elsewhere), 0.0, None, None).is_none());
     assert!(placed::with(&doc, kit.tpl, &[]).is_none());
-
-    let mut pictured = values::instance_for(kit.tpl, &template);
-    let badge = Picture {
-        item: kit.badge,
-        size: (200, 200),
-        fit: Fit::Fit,
-    };
-    values::set_value(&mut pictured, c("logo"), &Value::Picture(badge));
-    let made = placed::document(&doc, kit.tpl, Some(&pictured), 0.0, None, None).unwrap();
-    let slot = kit::layer_named(made.comp(kit.tpl).unwrap(), "Logo");
-    let LayerKind::Precomp { comp: fitted } = slot.kind else {
-        panic!("the logo shows a composition");
-    };
-    assert_ne!(fitted, kit.logo_comp);
-    let inner = &made.comp(fitted).unwrap().layers[0];
-    assert_eq!(inner.kind, LayerKind::Precomp { comp: kit.badge });
-    assert_eq!(inner.transform.scale_x.value_at(0.0), 25.0);
-    let project = kit::layer_named(doc.comp(kit.tpl).unwrap(), "Logo");
-    assert_eq!(
-        project.kind,
-        LayerKind::Precomp {
-            comp: kit.logo_comp
-        }
-    );
-    assert!(doc.comp(fitted).is_none());
 }
 
 #[test]

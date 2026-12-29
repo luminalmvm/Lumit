@@ -23,35 +23,6 @@ const R_STARS: u32 = 282u;
 // The base ink's colour.
 const R_BASE_INK: u32 = 283u;
 
-// Which table each spectrum reads (x to w for the first four, then the fifth
-// in the next row's x), or -1 for none.
-const R_TABLE_MAP: u32 = 288u;
-// The band colour tables: per table, 10 widths of 96 wavelengths.
-const R_TABLE: u32 = 290u;
-const HG_TABLE_L: u32 = 96u;
-const HG_TABLE_S: u32 = 10u;
-
-// The colour of a band centred at lam nm, sig nm wide, under spectrum
-// `spec`, read off its table: wavelengths from 280 nm every 7, widths from
-// 0.5 nm doubling every 0.9 steps. Exact sums where no table was built.
-fn holo_band_table(lam: f32, sig: f32, spec: u32) -> vec3<f32> {
-    let maps = select(p.b[R_TABLE_MAP], p.b[R_TABLE_MAP + 1u], spec > 3u);
-    let slot = maps[spec % 4u];
-    if (slot < 0.0) {
-        return band(lam, sig, spec);
-    }
-    let x = clamp((lam - 280.0) / 7.0, 0.0, f32(HG_TABLE_L - 1u));
-    let y = clamp(0.9 * log2(max(sig, 0.5) / 0.5), 0.0, f32(HG_TABLE_S - 1u));
-    let i = min(u32(x), HG_TABLE_L - 2u);
-    let j = min(u32(y), HG_TABLE_S - 2u);
-    let fx = x - f32(i);
-    let fy = y - f32(j);
-    let at = R_TABLE + u32(slot) * HG_TABLE_L * HG_TABLE_S + j * HG_TABLE_L + i;
-    let lo = mix(p.b[at].xyz, p.b[at + 1u].xyz, fx);
-    let hi = mix(p.b[at + HG_TABLE_L].xyz, p.b[at + HG_TABLE_L + 1u].xyz, fx);
-    return mix(lo, hi, fy);
-}
-
 // Below this share of the pixel an element joins the mean field.
 const HG_LEAST: f32 = 0.05;
 // Below this share a second element joins it too.
@@ -282,7 +253,7 @@ fn hg_rings(px: Px, q: vec2<f32>, s: vec3<f32>, sn: f32, spec: u32, eta: vec4<f3
             if (lam + 3.0 * sig_l < 360.0 || lam - 3.0 * sig_l > 830.0) {
                 continue;
             }
-            let jm = holo_bessel(m, min(HC_PI * depth * sn / max(lam, 1.0), 5.5));
+            let jm = holo_bessels(m, min(HC_PI * depth * sn / max(lam, 1.0), 5.5)).x;
             let e = eta_at(eta, lam).x;
             acc = acc + (0.25 * n1 * (d / mf) * jm * jm * e) * holo_band_table(lam, sig_l, spec);
         }
@@ -446,7 +417,7 @@ fn hg_flick(o: HgSpot, g: vec2<f32>, inv_d: f32, fam: f32, w: f32, slope: vec2<f
             if (lam + 3.0 * sig_l < 360.0 || lam - 3.0 * sig_l > 830.0) {
                 continue;
             }
-            let jm = holo_bessel(m, min(HC_PI * depth * o.sn / max(lam, 1.0), 5.5));
+            let jm = holo_bessels(m, min(HC_PI * depth * o.sn / max(lam, 1.0), 5.5)).x;
             f = f + (w * n1 * (d / mf) * jm * jm * eta_at(eta, lam).x)
                 * holo_band_table(lam, sig_l, o.spec);
         }
@@ -576,9 +547,32 @@ fn hg_glitter_element(base: Px, k: vec4<f32>, p_mm: vec2<f32>, smm: f32, kt: f32
     return px;
 }
 
+// The mean field: untilted, grooves every way, the tilts and the flakes'
+// curve and aperture spread into the footprint. It also lights the coat,
+// so it is drawn even when no flake is left to it.
+fn hg_field(base: Px) -> Px {
+    let more = p.b[R_GLITTER_MORE];
+    let sn = hg_key(base).y;
+    let tq = sn * p.b[R_GLITTER].w;
+    let iso = (sn * more.x) * (sn * more.x) + more.w;
+    var field = base;
+    field.spx = base.spx + vec3<f32>(tq * tq + iso, 0.0, tq * tq + iso);
+    field.ring = 1.0;
+    field.sig_th = 1.0;
+    field.inv_d = 0.5 * (more.y + more.z);
+    field.sig_f = (more.z - more.y) / (3.4641 * field.inv_d);
+    field.fam = 1.0;
+    // The tilts blur the panel far more than its cells are wide.
+    field.lite = true;
+    // Flakes smaller than the pixel have their glints rolled off as a
+    // display would show them.
+    field.dim = glint_dim(base, iso);
+    return field;
+}
+
 // Glitter at p (mm), footprint smm (mm), on the pixel `base` describes.
 fn holo_glitter(p_mm: vec2<f32>, smm: f32, base: Px, wear: bool,
-                hair: ptr<function, HoloHairlines>) -> Acc {
+                hair: ptr<function, HoloHairlines>, calm: bool, held: Slow) -> Acc {
     let gl = p.b[R_GLITTER];
     let more = p.b[R_GLITTER_MORE];
     let stars = p.b[R_STARS];
@@ -587,20 +581,8 @@ fn holo_glitter(p_mm: vec2<f32>, smm: f32, base: Px, wear: bool,
     let kt = key.x;
     let sn = key.y;
 
-    // The mean field: untilted, grooves every way, the tilts and the flakes'
-    // curve and aperture spread into the footprint. It also lights the coat,
-    // so it is drawn even when no flake is left to it.
-    let tq = sn * gl.w;
     let iso_f = (sn * more.x) * (sn * more.x) + more.w;
-    var field = base;
-    field.spx = base.spx + vec3<f32>(tq * tq + iso_f, 0.0, tq * tq + iso_f);
-    field.ring = 1.0;
-    field.sig_th = 1.0;
-    field.inv_d = 0.5 * (more.y + more.z);
-    field.sig_f = (more.z - more.y) / (3.4641 * field.inv_d);
-    field.fam = 1.0;
-    // The tilts blur the panel far more than its cells are wide.
-    field.lite = true;
+    var field = hg_field(base);
 
     // With many flakes to a pixel, fewer stay lit on their own. Those that
     // join the mean field still add their own flashes from the spots, less
@@ -625,10 +607,7 @@ fn holo_glitter(p_mm: vec2<f32>, smm: f32, base: Px, wear: bool,
             }
         }
     }
-    // Flakes smaller than the pixel have their glints rolled off as a
-    // display would show them.
-    let dim = glint_dim(base, iso_f);
-    field.dim = dim;
+    let dim = field.dim;
     var base_d = base;
     base_d.dim = dim;
     var run = hg_run();
@@ -689,7 +668,7 @@ fn holo_glitter(p_mm: vec2<f32>, smm: f32, base: Px, wear: bool,
             // the rest.
             el.dim = dim * (1.0 - min(w, 1.0));
         }
-        let a = lit(el, wear && last, hair);
+        let a = lit(el, wear && last, hair, calm && last, held);
         acc.lo = acc.lo + w * a.lo;
         acc.lz = acc.lz + w * a.lz;
         if (last) {

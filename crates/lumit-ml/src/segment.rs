@@ -28,7 +28,7 @@ use crate::{
     error::MlError,
     manifest::{Arch, Sam2, Task},
     runtime,
-    session::{Prefer, Session},
+    session::Session,
     store, tensor,
 };
 
@@ -85,8 +85,12 @@ impl Segment {
         let names = names.clone();
         let identity = store::identity(&installed.manifest);
         let pack = installed.manifest.id.clone();
-        let encoder = Session::open(&installed.path, &names.encoder, Prefer::Platform)?;
-        let decoder = Session::open(&installed.path, &names.decoder, Prefer::Platform)?;
+        let (encoder, decoder) = runtime::select(None, |device| {
+            Ok((
+                Session::on_device(&installed.path, &names.encoder, device)?,
+                Session::on_device(&installed.path, &names.decoder, device)?,
+            ))
+        })?;
         Ok(Segment {
             encoder,
             decoder,
@@ -277,7 +281,7 @@ impl Segment {
             let source_y = (y as f32 + 0.5) * down - 0.5;
             for x in 0..frame.width {
                 let source_x = (x as f32 + 0.5) * across - 0.5;
-                let value = sample(chosen, side_width, side_height, source_x, source_y);
+                let value = tensor::sample(chosen, side_width, side_height, source_x, source_y);
                 if let Some(slot) = out.get_mut(y * frame.width + x) {
                     *slot = sigmoid(value);
                 }
@@ -312,22 +316,6 @@ fn best_of(candidates: usize, scores: &[f32]) -> usize {
         }
     }
     best
-}
-
-/// Bilinear read of one candidate, clamped at its edges.
-fn sample(plane: &[f32], width: usize, height: usize, x: f32, y: f32) -> f32 {
-    let x = x.clamp(0.0, (width.saturating_sub(1)) as f32);
-    let y = y.clamp(0.0, (height.saturating_sub(1)) as f32);
-    let x0 = x.floor() as usize;
-    let y0 = y.floor() as usize;
-    let x1 = (x0 + 1).min(width.saturating_sub(1));
-    let y1 = (y0 + 1).min(height.saturating_sub(1));
-    let tx = x - x0 as f32;
-    let ty = y - y0 as f32;
-    let at = |xi: usize, yi: usize| plane.get(yi * width + xi).copied().unwrap_or(0.0);
-    let top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * tx;
-    let bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * tx;
-    top + (bottom - top) * ty
 }
 
 fn sigmoid(value: f32) -> f32 {
@@ -483,53 +471,6 @@ mod tests {
         assert_eq!(
             segment.mask(&frame, &[(1.0, 1.0)], &[1, 0]).unwrap_err(),
             MlError::ShapeMismatch
-        );
-        store::with_dir(None);
-    }
-
-    /// **What a segmentation of a 1080p frame costs**, printed and never gated
-    /// (docs/impl/addons.md §8). It is in no row of 13's table, because a
-    /// segmentation is one frame of one run rather than a per-frame budget.
-    ///
-    /// Ignored, so it runs when somebody asks for it: it needs the runtime and
-    /// the pack. The encoder and the decoder are reported apart, because the
-    /// first is paid once a prompted frame and the second once a tap.
-    #[test]
-    #[ignore = "needs the model runtime and the segmentation pack"]
-    fn what_a_segmentation_costs_at_1080p() {
-        let (Some(runtime_dir), Some((encoder, decoder))) =
-            (crate::test_support::runtime_dir(), real_pack())
-        else {
-            runtime::no_runtime();
-            return;
-        };
-        runtime::load(&runtime_dir).expect("the runtime would not load");
-
-        let _serial = crate::test_support::serially();
-        let root = tempfile::tempdir().unwrap();
-        a_pack(root.path(), &encoder, &decoder);
-
-        let (width, height) = (1920usize, 1080usize);
-        let (rgba, _) = disc(width, height);
-        let taps = [(width as f32 / 2.0, height as f32 / 2.0)];
-        let mut segment = Segment::open().expect("the pack would not open");
-        let warm = segment
-            .embed(&rgba, width as u32, height as u32)
-            .expect("the warm-up frame");
-        segment.mask(&warm, &taps, &[1]).expect("the warm-up tap");
-
-        let started = std::time::Instant::now();
-        let frame = segment
-            .embed(&rgba, width as u32, height as u32)
-            .expect("a frame");
-        let encoded = started.elapsed().as_secs_f64() * 1000.0;
-        let started = std::time::Instant::now();
-        segment.mask(&frame, &taps, &[1]).expect("a tap");
-        let decoded = started.elapsed().as_secs_f64() * 1000.0;
-        eprintln!(
-            "segmentation, {width} by {height}, {}: {encoded:.1} ms a frame, \
-             {decoded:.1} ms a tap",
-            segment.provider()
         );
         store::with_dir(None);
     }

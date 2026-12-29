@@ -8,8 +8,8 @@
 //! and the words it hears land on the item as one op as soon as the file is
 //! done, so stopping keeps every file already finished. What the model heard
 //! is also kept in the cache beside the file's frame index, named by the file,
-//! the stream, the pack and the options, so hearing the same file again costs
-//! nothing.
+//! the stream, the pack and the options, for the first transcription in another
+//! project. Retrying listens to the recording again.
 //!
 //! Voices are told apart across the whole job, so the same person keeps the
 //! same speaker in every file of it.
@@ -20,8 +20,7 @@
 //! Lumit; the call that started it waits for it, as a beat detection waits
 //! for its worker. No project lock is held while a file is decoded or the model
 //! runs: what to hear is read off a snapshot first, and each result is
-//! committed through the store afterwards. Edits commit on the caller's
-//! thread.
+//! committed through the store afterwards.
 
 use std::{
     collections::BTreeMap,
@@ -46,9 +45,9 @@ use crate::{
         footage::FootageReference,
         state::PROJECTS,
         transcript::{
-            BridgeLanguage, BridgeSpeaker, BridgeSpeechReady, BridgeTranscribeEvent,
-            BridgeTranscribeOptions, BridgeTranscribeOutcome, BridgeTranscribeStage,
-            BridgeTranscript, BridgeWord,
+            BridgeLanguage, BridgeSpeaker, BridgeSpeechGroup, BridgeSpeechModel, BridgeSpeechReady,
+            BridgeTranscribeEvent, BridgeTranscribeOptions, BridgeTranscribeOutcome,
+            BridgeTranscribeStage, BridgeTranscript, BridgeWord,
         },
         BridgeError,
     },
@@ -145,7 +144,11 @@ pub(crate) fn read(project: Uuid, item: Uuid) -> Result<Option<BridgeTranscript>
 }
 
 pub(crate) fn has(project: Uuid, item: Uuid) -> bool {
-    document(project).is_ok_and(|doc| doc.transcripts.contains_key(&item))
+    document(project).is_ok_and(|doc| {
+        doc.transcripts
+            .get(&item)
+            .is_some_and(|t| !t.extra.contains_key("resume_sample"))
+    })
 }
 
 pub(crate) fn set(
@@ -328,8 +331,7 @@ pub(crate) fn rename_speaker(
     }
     let speaker = speaker_id(speaker)?;
     let doc = document(project)?;
-    let mut ops = lumit_core::transcript::rename_speaker(&doc, speaker, &name);
-    ops.extend(crate::captioning::edit::renamed(&doc, speaker, &name));
+    let ops = lumit_core::transcript::rename_speaker(&doc, speaker, &name);
     if ops.is_empty() {
         return Ok(());
     }
@@ -351,22 +353,60 @@ pub(crate) fn ready() -> BridgeSpeechReady {
         lumit_ml::runtime::status(),
         lumit_ml::runtime::RuntimeStatus::Missing
     );
-    // With two packs in, English may come from the one that translates.
-    let whisper = |translate: bool| {
-        lumit_ml::speech::pick(translate)
-            .and_then(|p| p.manifest.model)
-            .and_then(|m| match m.arch {
-                lumit_ml::manifest::Arch::Whisper(w) => Some(w),
-                _ => None,
-            })
-    };
-    let first = whisper(false);
+    let first = lumit_ml::speech::pick(false);
     BridgeSpeechReady {
         runtime,
         pack: first.is_some(),
-        speakers: first.as_ref().is_some_and(|w| w.voices.is_some()),
-        translates: whisper(true).is_some_and(|w| w.translates),
+        speakers: first
+            .as_ref()
+            .is_some_and(lumit_ml::speech::supports_speakers),
+        translates: lumit_ml::speech::pick(true).is_some(),
     }
+}
+
+pub(crate) fn model(manifest: &str) -> Option<BridgeSpeechModel> {
+    use lumit_ml::{
+        manifest::{Arch, Task},
+        speech::{languages, routes},
+    };
+    let manifest = lumit_ml::manifest::parse(manifest).ok()?;
+    let arch = &manifest.model.as_ref()?.arch;
+    let group = match arch.task() {
+        Task::Speech => BridgeSpeechGroup::Recognition,
+        Task::Alignment => BridgeSpeechGroup::WordTiming,
+        Task::Diarization => BridgeSpeechGroup::Speakers,
+        _ => return None,
+    };
+    let id = manifest.id.as_str();
+    let hears = |code: &str| match group {
+        BridgeSpeechGroup::Recognition => routes::hears(id, arch, code),
+        BridgeSpeechGroup::WordTiming => routes::aligners(code).contains(&id),
+        BridgeSpeechGroup::Speakers => false,
+    };
+    let known: Vec<&str> = languages()
+        .iter()
+        .map(|(code, _)| *code)
+        .filter(|code| hears(code))
+        .collect();
+    let mut needs = Vec::new();
+    if group == BridgeSpeechGroup::Recognition && !routes::native(id) {
+        for timing in known.iter().flat_map(|code| routes::aligners(code)) {
+            if !needs.iter().any(|id| id == timing) {
+                needs.push((*timing).to_owned());
+            }
+        }
+    }
+    Some(BridgeSpeechModel {
+        name: manifest.name.clone(),
+        group,
+        size: manifest.download_size(),
+        languages: known.into_iter().map(str::to_owned).collect(),
+        installed: lumit_ml::store::pack(id).is_some_and(|p| !p.broken),
+        needs,
+        vocabulary: matches!(arch, Arch::Whisper(_)),
+        translates: matches!(arch, Arch::Whisper(w) if w.translates),
+        id: id.to_owned(),
+    })
 }
 
 /// The one job that may run.
@@ -407,6 +447,7 @@ pub(crate) fn progress(project: Uuid) -> Option<BridgeTranscribeEvent> {
 
 pub(crate) fn forget(project: Uuid) {
     cancel(project);
+    session::unload(Some(project));
     if let Ok(mut watchers) = WATCHERS.lock() {
         watchers.retain(|(p, _)| *p != project);
     }
@@ -425,8 +466,13 @@ fn tell(
     if let Some(own) = own {
         let _ = own.add(event.clone());
     }
+    let mut listeners = match WATCHERS.lock() {
+        Ok(mut w) => std::mem::take(&mut *w),
+        Err(_) => return,
+    };
+    listeners.retain(|(p, sink)| *p != project || sink.add(event.clone()).is_ok());
     if let Ok(mut watchers) = WATCHERS.lock() {
-        watchers.retain(|(p, sink)| *p != project || sink.add(event.clone()).is_ok());
+        watchers.extend(listeners);
     }
 }
 
@@ -440,12 +486,7 @@ impl Drop for Release {
     }
 }
 
-pub(crate) fn transcribe(
-    project: Uuid,
-    items: Vec<FootageReference>,
-    options: BridgeTranscribeOptions,
-    events: Option<StreamSink<BridgeTranscribeEvent>>,
-) -> Result<BridgeTranscribeOutcome, BridgeError> {
+fn begin(project: Uuid) -> Result<(Release, Arc<AtomicBool>), BridgeError> {
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut running = RUNNING.lock().map_err(|_| BridgeError::WriteFailed)?;
@@ -458,24 +499,37 @@ pub(crate) fn transcribe(
             latest: None,
         });
     }
-    let release = Release;
-    let ids: Vec<Uuid> = items.iter().map(FootageReference::id).collect();
-    let (send, receive) = std::sync::mpsc::sync_channel(1);
-    let spawned = std::thread::Builder::new()
-        .name("lumit-speech".into())
-        .spawn(move || {
-            let mut say = |event: BridgeTranscribeEvent| tell(project, events.as_ref(), event);
-            let outcome = job::run(project, &ids, &options, &cancel, &mut say);
-            let _ = send.send(outcome);
-        });
-    if spawned.is_err() {
-        return Err(BridgeError::TranscriptionBusy);
-    }
-    let outcome = receive.recv().map_err(|_| BridgeError::ReadFailed)?;
-    drop(release);
-    outcome
+    Ok((Release, cancel))
 }
 
+pub(crate) fn transcribe(
+    project: Uuid,
+    items: Vec<FootageReference>,
+    options: BridgeTranscribeOptions,
+    events: Option<StreamSink<BridgeTranscribeEvent>>,
+) -> Result<BridgeTranscribeOutcome, BridgeError> {
+    let ids: Vec<Uuid> = items.iter().map(FootageReference::id).collect();
+    session::run(project, move |session, cancel| {
+        let mut say = |event: BridgeTranscribeEvent| tell(project, events.as_ref(), event);
+        let result = job::run(project, &ids, &options, cancel, &mut say, session);
+        if result.is_err() && progress(project).is_some_and(|event| event.fraction < 1.) {
+            say(BridgeTranscribeEvent {
+                item: String::new(),
+                fraction: 1.,
+                stage: BridgeTranscribeStage::Failed,
+                speed: 0.,
+                remaining: 0.,
+            });
+        }
+        result
+    })
+}
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod audio;
+pub(crate) mod correction;
 mod job;
+mod passage;
+pub(crate) mod session;
 
 mod voices;

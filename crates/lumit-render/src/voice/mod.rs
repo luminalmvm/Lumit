@@ -16,9 +16,6 @@
 //! background do. Installing moves the addons folder's generation, so the
 //! next bake finds the pack without a restart.
 //!
-//! [`voices`] is the one call into the model, so it could move to an analysis
-//! step and a sidecar without the effect noticing.
-//!
 //! # Thread role and contract
 //!
 //! The bake's thread: an export's, or the mixer's plan worker. The model is
@@ -84,7 +81,12 @@ struct Model;
 
 impl VoiceModel for Model {
     fn voices(&self, input: &[f32], rate: u32) -> Heard {
-        voices(input, rate)
+        let stop = crate::model::stop_flag().unwrap_or_default();
+        voices(input, rate, &stop)
+    }
+
+    fn voices_until(&self, input: &[f32], rate: u32, stop: &AtomicBool) -> Heard {
+        voices(input, rate, stop)
     }
 }
 
@@ -141,7 +143,7 @@ pub fn addon_missing(fx: &EffectInstance) -> Option<String> {
     installed().is_none().then(|| effect::PACK.to_owned())
 }
 
-fn voices(input: &[f32], rate: u32) -> Heard {
+fn voices(input: &[f32], rate: u32, stop: &AtomicBool) -> Heard {
     let Some(pack) = installed() else {
         return Heard::Missing;
     };
@@ -156,8 +158,7 @@ fn voices(input: &[f32], rate: u32) -> Heard {
     if let Some(found) = found {
         return Heard::Voice(found);
     }
-    let stop = crate::model::stop_flag().unwrap_or_default();
-    match run(input, rate, &stop) {
+    match run(input, rate, stop) {
         Ok(made) => {
             let made = Arc::new(made);
             if let Ok(mut slot) = KEPT.lock() {

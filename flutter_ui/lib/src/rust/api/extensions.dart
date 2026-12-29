@@ -8,7 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'extensions.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `flatten`, `offer_bundles`, `outcome`, `read`, `register_effects`, `release`, `scan_options`
+// These functions are ignored because they are not marked as `pub`: `flatten`, `offer_bundles`, `outcome`, `read`, `register_effects`, `release_when_replaced`, `scan_options`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Every extension installed, by id.
@@ -95,6 +95,8 @@ Future<bool> extensionAddFolder({required String folder}) =>
 Future<bool> extensionRemoveFolder({required String folder}) =>
     BridgeLib.instance.api
         .crateApiExtensionsExtensionRemoveFolder(folder: folder);
+
+void stopPlugins() => BridgeLib.instance.api.crateApiExtensionsStopPlugins();
 
 /// Where the extension `id` keeps what its page stores, which outlives an
 /// update of the extension. `None` when the platform has no home directory.

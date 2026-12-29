@@ -1,9 +1,7 @@
 use super::preset_default_file_name;
 
-/// The suggested file name for `preset` — a faithful port of
-/// `shell::export_default_file_name`: with no (or a blank) template, the preset's
-/// own default file name byte-for-byte; otherwise the template with `{comp}`/
-/// `{preset}`/`{date}` substituted, sanitised, and forced to end in `.mp4`.
+/// The suggested file name for `preset`: with no (or a blank) template, the
+/// preset's own default file name byte-for-byte.
 pub(super) fn export_default_file_name(
     preset: &str,
     comp_name: &str,
@@ -11,7 +9,10 @@ pub(super) fn export_default_file_name(
 ) -> String {
     match template.map(str::trim).filter(|t| !t.is_empty()) {
         Some(t) => {
-            let stem = preset_default_file_name(preset).trim_end_matches(".mp4");
+            let stem = match preset_default_file_name(preset) {
+                "export.mp4" if !preset.trim().is_empty() => preset.trim(),
+                own => own.trim_end_matches(".mp4"),
+            };
             render_filename_template(t, comp_name, stem)
         }
         None => preset_default_file_name(preset).to_string(),
@@ -19,24 +20,26 @@ pub(super) fn export_default_file_name(
 }
 
 /// Substitute `{comp}`/`{preset}`/`{date}` in a filename template,
-/// sanitise against characters Windows forbids, and guarantee a `.mp4` suffix —
-/// a faithful port of `shell::render_filename_template`.
+/// sanitise against characters Windows forbids, and guarantee a `.mp4` suffix.
 fn render_filename_template(template: &str, comp_name: &str, preset_stem: &str) -> String {
-    let date = today_utc_date();
-    let substituted = template
-        .replace("{comp}", comp_name)
-        .replace("{preset}", preset_stem)
-        .replace("{date}", &date);
-    let mut name = sanitise_windows_filename(&substituted);
+    let words = [("comp", comp_name), ("preset", preset_stem)];
+    let mut name = filled(template, &words);
     if !name.to_ascii_lowercase().ends_with(".mp4") {
         name.push_str(".mp4");
     }
     name
 }
 
+pub(crate) fn filled<K: AsRef<str>, V: AsRef<str>>(template: &str, words: &[(K, V)]) -> String {
+    let mut name = template.replace("{date}", &today_utc_date());
+    for (word, value) in words {
+        name = name.replace(&format!("{{{}}}", word.as_ref()), value.as_ref());
+    }
+    sanitise_windows_filename(&name)
+}
+
 /// Replace characters illegal in a Windows file name (and control characters)
-/// with `_`, falling back to `export` if nothing usable remains — a faithful
-/// port of `shell::sanitise_windows_filename`.
+/// with `_`, falling back to `export` if nothing usable remains.
 fn sanitise_windows_filename(raw: &str) -> String {
     const ILLEGAL: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
     let cleaned: String = raw
@@ -55,6 +58,28 @@ fn sanitise_windows_filename(raw: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+const MOST_BYTES: usize = 200;
+
+pub(super) fn writable(stem: &str, after: &str) -> String {
+    let after = cut(after, MOST_BYTES / 2);
+    let name = format!("{}{after}", cut(stem, MOST_BYTES - after.len()));
+    let device = name.split('.').next().unwrap_or_default().to_uppercase();
+    let numbered = |of: &str| {
+        let n = device.strip_prefix(of).and_then(|n| n.parse().ok());
+        n.is_some_and(|n: u8| (1..=9).contains(&n))
+    };
+    let kept = ["CON", "PRN", "AUX", "NUL"].contains(&device.as_str());
+    if kept || numbered("COM") || numbered("LPT") {
+        format!("_{name}")
+    } else {
+        name
+    }
+}
+
+fn cut(text: &str, room: usize) -> &str {
+    text.get(..text.floor_char_boundary(room)).unwrap_or(text)
 }
 
 pub(super) fn today() -> String {

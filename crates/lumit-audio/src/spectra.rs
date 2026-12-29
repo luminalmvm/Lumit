@@ -14,9 +14,6 @@
 //! one bar both answer with a handful of merges per pixel column. Folding
 //! takes the **maximum**, not the mean: a transient is the thing worth seeing,
 //! and averaging it away zoomed out would hide exactly what the lane is for.
-//!
-//! Everything here is pure arithmetic over samples decoded elsewhere, so all
-//! of it is a plain deterministic test.
 
 use realfft::num_complex::Complex;
 use realfft::RealFftPlanner;
@@ -138,8 +135,6 @@ impl Spectrogram {
             }
         }
 
-        // The coarser tiers fold down by maximum, exactly as the peak pyramid
-        // folds its blocks — a transient survives every zoom.
         let mut tiers = vec![Tier {
             seconds_per_col: hop as f64 / f64::from(rate),
             cols: n_frames,

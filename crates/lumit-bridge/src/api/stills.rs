@@ -19,6 +19,7 @@ use crate::api::composition::{colour_view_pair, CompositionReference};
 use crate::api::effect::BridgeEffectInstance;
 use crate::api::grade_shots::{shot_effects, shot_in, shot_name};
 use crate::api::layer::LayerReference;
+use crate::api::presets::same_file;
 use crate::api::BridgeError;
 
 /// The folder in the preset library the albums live in.
@@ -110,7 +111,11 @@ impl CompositionReference {
             original = Some(kept);
         }
         let source = original.as_ref().unwrap_or(&doc);
-        let grade = grade_text(source, self.id, layer, clip)?;
+        let grade = grade_text(
+            source,
+            &LayerReference::new(self.project, self.id, layer),
+            clip,
+        )?;
 
         let start = comp.frame_rate.frame_at(comp.start_timecode());
         let timecode = lumit_core::interpretation::StartTimecode {
@@ -234,13 +239,8 @@ pub fn rename_still(path: String, name: String) -> Result<BridgeStill, BridgeErr
     if to == path {
         // Only the name inside changes. Written beside it and moved over it,
         // so a failed write leaves the old file whole.
-        let part = path.with_extension("part");
-        std::fs::write(&part, text)
-            .and_then(|()| std::fs::rename(&part, &path))
-            .map_err(|_| {
-                let _ = std::fs::remove_file(&part);
-                BridgeError::WriteFailed
-            })?;
+        lumit_ingress::files::write_whole(&path, text.as_bytes())
+            .map_err(|_| BridgeError::WriteFailed)?;
         return info_of(&path, still);
     }
     // The new file first, then the picture, and only then is the old file let
@@ -312,6 +312,7 @@ impl LayerReference {
         self.migrate_in(&mut fresh, &|_, _| false)?;
 
         let comp = self.composition()?;
+        self.fit_preset(&mut fresh, clip)?;
         let (layer, clip) = shot_in(&comp, self.layer_id, clip)?;
         let mut offset = layer.start_offset.0;
         if let Some(clip) = clip {
@@ -343,16 +344,15 @@ impl LayerReference {
 
 /// The shot's Colour effects as the text Copy effects makes of them, wiring
 /// and all for a layer's.
-fn grade_text(
+pub(super) fn grade_text(
     doc: &lumit_core::model::Document,
-    comp: Uuid,
-    layer: Uuid,
+    shot: &LayerReference,
     clip: Option<Uuid>,
 ) -> Result<String, BridgeError> {
-    let comp = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
-    let (shown, clip_shown) = shot_in(comp, layer, clip)?;
+    let comp = doc.comp(shot.comp_id).ok_or(BridgeError::InvalidComp)?;
+    let (shown, clip_shown) = shot_in(comp, shot.layer_id, clip)?;
     let stack = shot_effects(shown, clip_shown);
-    let grade: Vec<_> = stack
+    let mut grade: Vec<_> = stack
         .iter()
         .filter(|e| lumit_render::grade_lut::in_grade(e))
         .cloned()
@@ -361,14 +361,10 @@ fn grade_text(
         .first()
         .map(|e| e.effect.match_name.clone())
         .unwrap_or_default();
-    // A clip has no graph, so nothing is wired to its effects.
-    let wiring = match clip_shown {
-        Some(_) => None,
-        None => {
-            let ids: Vec<Uuid> = grade.iter().map(|e| e.id).collect();
-            lumit_core::preset::wiring_of(&shown.graph, stack, &ids)
-        }
-    };
+    shot.record_preset_size(&mut grade, clip)?;
+    let graph = clip_shown.map_or(Some(&shown.graph), |c| c.graph.as_deref());
+    let ids: Vec<Uuid> = grade.iter().map(|e| e.id).collect();
+    let wiring = graph.and_then(|g| lumit_core::preset::wiring_of(g, stack, &ids));
     lumit_core::preset::to_json_wired(&name, &grade, wiring).map_err(|_| BridgeError::InvalidPreset)
 }
 
@@ -439,7 +435,13 @@ fn read_still(path: &Path) -> Result<StillFile, BridgeError> {
 #[frb(ignore)]
 fn info_of(path: &Path, still: StillFile) -> Result<BridgeStill, BridgeError> {
     let folder = path.parent().ok_or(BridgeError::InvalidItem)?;
-    let (_, png) = still_paths(folder, &stem_of(path)?);
+    let stem = stem_of(path)?;
+    let (_, png) = still_paths(folder, &stem);
+    let number = safe_name(&still.name)
+        .ok()
+        .and_then(|name| stem.strip_prefix(&name).map(str::to_owned))
+        .filter(|rest| rest.trim_start().parse::<u32>().is_ok())
+        .unwrap_or_default();
     Ok(BridgeStill {
         path: path.to_string_lossy().into_owned(),
         png_path: png.to_string_lossy().into_owned(),
@@ -447,7 +449,7 @@ fn info_of(path: &Path, still: StillFile) -> Result<BridgeStill, BridgeError> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        name: still.name,
+        name: still.name + number.as_str(),
         label: still.label,
         project: still.project,
         comp: still.comp,
@@ -506,13 +508,17 @@ fn safe_name(name: &str) -> Result<String, BridgeError> {
 fn free_stem(folder: &Path, base: &str, own: Option<&Path>) -> Result<String, BridgeError> {
     numbered(base, |stem| {
         let (still, png) = still_paths(folder, stem);
-        own.is_some_and(|own| own == still) || (!still.exists() && !png.exists())
+        own.is_some_and(|own| own == still || (still.exists() && same_file(own, &still)))
+            || (!still.exists() && !png.exists())
     })
 }
 
 /// `base`, or `base 2` and on, the first that is no other folder's in `root`.
 fn free_name(root: &Path, base: &str, own: Option<&str>) -> Result<String, BridgeError> {
-    numbered(base, |name| own == Some(name) || !root.join(name).exists())
+    numbered(base, |name| {
+        let there = root.join(name);
+        !there.exists() || own.is_some_and(|own| same_file(&root.join(own), &there))
+    })
 }
 
 fn numbered(base: &str, free: impl Fn(&str) -> bool) -> Result<String, BridgeError> {
@@ -534,7 +540,11 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), BridgeError> {
         .create_new(true)
         .open(path)
         .map_err(|_| BridgeError::WriteFailed)?;
-    if file.write_all(bytes).is_err() {
+    if file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .is_err()
+    {
         drop(file);
         let _ = std::fs::remove_file(path);
         return Err(BridgeError::WriteFailed);

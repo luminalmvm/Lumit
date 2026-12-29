@@ -5,6 +5,7 @@
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'preset_actions.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
@@ -21,9 +22,10 @@ import '../widgets/controls.dart';
 import 'drive_chain.dart';
 import 'effect_param_row_frb.dart' show newExpressionLanguage;
 import 'expression_editor.dart' show expressionTakenOff;
-import 'graph_channels.dart' show graphChannels;
+import 'graph_channels.dart' show GraphChannel, currentGraphChannels;
 import 'keyframe_controls_frb.dart';
 import 'property_link.dart';
+import '../state/comp_time.dart' show timeOfFrame;
 import '../state/expression_language.dart' show PropertyRef;
 import '../state/template_controls.dart' show ControlRow;
 import 'control_rows.dart' show withSelectedControlRows;
@@ -53,7 +55,10 @@ class ParamMenu {
     this.linkTo,
     this.linkFrom,
     this.control,
+    this.colourMixing,
   });
+
+  final (int? Function(), void Function(int))? colourMixing;
 
   /// This row as one a control of the composition's graphics template can
   /// name, for Add to controls. Null on a row the engine cannot name.
@@ -200,12 +205,20 @@ ParamMenu scalarRowMenu(
   List<double>? defaults,
   void Function(BuildContext, Offset, List<Widget> Function(VoidCallback))? host,
   ControlRow? control,
+  LayerReference? layer,
+  double scale = 1,
 }) {
   final scalars = keys.scalars;
   final held = scalars.any((s) => s is BridgeScalar_Expression);
   final path = ParamRowPath.of(context);
-  final playhead =
-      Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+  final ui = Provider.of<LumitUiState>(context, listen: false);
+  final playhead = rowPlayhead(context);
+  layer ??= ui.model.layers
+      .where((e) =>
+          path?.split('/').first == e.layer.internallayerId.toString())
+      .firstOrNull
+      ?.layer;
+  final on = layer;
   return ParamMenu(
     host: host,
     control: control,
@@ -219,12 +232,17 @@ ParamMenu scalarRowMenu(
           for (final (i, s) in scalars.indexed)
             s is! BridgeScalar_Static || (s.field0 - defaults[i]).abs() > 1e-5,
         ].any((differs) => differs),
-    copy: held ? null : () => copiedAxes(keys.valuesAtFrame(playhead.value)),
+    copy: held
+        ? null
+        : () => copiedAxes(
+            [for (final v in keys.valuesAtFrame(playhead.value)) v * scale]),
     paste: held
         ? null
         : (text) {
             final n = pastedAxes(text, scalars.length);
-            if (n != null) keys.writeValuesAt(n, playhead.value);
+            if (n != null) {
+              keys.writeValuesAt([for (final v in n) v / scale], playhead.value);
+            }
           },
     // A press on a row in the fold-out has already picked it, and these work
     // on the picked property, as the Animation menu's own row does.
@@ -239,20 +257,26 @@ ParamMenu scalarRowMenu(
         ? null
         : () => keys.onWrite([
               expressionTakenOff(
-                  scalars.single, keys.valuesAtFrame(playhead.value).first),
+                  scalars.single,
+                  on == null
+                      ? keys.valuesAtFrame(playhead.value).first
+                      : sampleScalarWithContext(
+                          scalar: scalars.single,
+                          time: timeOfFrame(keys.comp, playhead.value),
+                          layer: on)),
             ]),
-    graphPath: held ? null : path,
+    graphPath: path,
   );
 }
 
 MenuRow _row(String key, String label, VoidCallback onPressed,
-        {String? action, bool enabled = true, bool tickColumn = false}) =>
+        {String? action, bool enabled = true}) =>
     MenuRow(
       key: ValueKey<String>(key),
       enabled: enabled,
       onPressed: onPressed,
       child: MenuLabel(label,
-          action: action, enabled: enabled, ticked: tickColumn ? false : null),
+          action: action, enabled: enabled),
     );
 
 /// Copy value and Paste value, for a menu that lays out the row's rows itself.
@@ -260,7 +284,7 @@ MenuRow _row(String key, String label, VoidCallback onPressed,
 /// Paste value greys when the row can't take it.
 List<Widget> paramCopyRows(
     BuildContext context, ParamMenu menu, VoidCallback close,
-    {bool tickColumn = false, String? clip}) {
+    {String? clip}) {
   // A paste on a row with several keys picked moves them all, as typing does.
   final edit = context.getInheritedWidgetOfExactType<ValueEditScope>();
   // Copy value writes one number an axis, so the row's own value counts them.
@@ -271,7 +295,7 @@ List<Widget> paramCopyRows(
       _row('param-menu-copy', l10n.paramMenuCopyValue, () {
         close();
         Clipboard.setData(ClipboardData(text: copy()));
-      }, tickColumn: tickColumn),
+      }),
     if (menu.paste case final paste?)
       _row('param-menu-paste', l10n.paramMenuPasteValue, () async {
         close();
@@ -280,20 +304,18 @@ List<Widget> paramCopyRows(
         // The value the row already has makes no undo step.
         if (text == null || (edit == null && text == menu.copy?.call())) return;
         edit == null ? paste(text) : edit.run(true, () => paste(text));
-      }, enabled: canPaste, tickColumn: tickColumn),
+      }, enabled: canPaste),
   ];
 }
 
 /// Add or remove a key at the playhead and stop animating, for this row's
-/// keyframes. [tickColumn] keeps the words in line with a menu whose other
-/// rows carry a tick.
+/// keyframes.
 List<Widget> paramKeyRows(
-    BuildContext context, ParamMenu menu, VoidCallback close,
-    {bool tickColumn = false}) {
+    BuildContext context, ParamMenu menu, VoidCallback close) {
   final keys = menu.keys;
   if (keys == null) return const [];
   final playhead =
-      Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+      rowPlayhead(context);
   final frame = playhead.value;
   return [
     _row(
@@ -304,19 +326,17 @@ List<Widget> paramKeyRows(
         keys.toggleKeyAt(playhead.value);
       },
       action: 'keyframe.toggle',
-      tickColumn: tickColumn,
     ),
     if (keys.animated)
       _row('param-menu-stop', l10n.tipStopAnimating, () {
         close();
         keys.toggleAnimatedAt(playhead.value);
-      }, tickColumn: tickColumn),
+      }),
   ];
 }
 
 List<Widget> paramLastRows(
-    BuildContext context, ParamMenu menu, VoidCallback close,
-    {bool tickColumn = false}) {
+    BuildContext context, ParamMenu menu, VoidCallback close) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
   return [
     if (menu.setExpression case final set?)
@@ -324,28 +344,28 @@ List<Widget> paramLastRows(
         close();
         noteSetExpression();
         set();
-      }, action: 'expression.add', tickColumn: tickColumn),
+      }, action: 'expression.add'),
     if (menu.editExpression case final edit?)
       _row('param-menu-edit-expression', l10n.expressionEdit, () {
         close();
         edit();
-      }, tickColumn: tickColumn),
+      }),
     if (menu.convertExpression case final convert?)
       _row('param-menu-convert-expression', l10n.expressionConvertToKeyframes,
           () {
         close();
         convert();
-      }, tickColumn: tickColumn),
+      }),
     if (menu.removeExpression case final remove?)
       _row('param-menu-no-expression', l10n.removeExpression, () {
         close();
         remove();
-      }, tickColumn: tickColumn),
+      }),
     if (menu.graphPath case final path?)
       _row('param-menu-graph', l10n.paramMenuRevealInGraph, () {
         close();
         ui.requestRevealInGraph(path);
-      }, tickColumn: tickColumn),
+      }),
   ];
 }
 
@@ -354,8 +374,7 @@ List<Widget> paramLastRows(
 /// and inside a node graph. In the Timeline the entry takes the other
 /// selected rows with it when the row is one of them, as one undo step.
 List<Widget> paramControlRows(
-    BuildContext context, ParamMenu menu, VoidCallback close,
-    {bool tickColumn = false}) {
+    BuildContext context, ParamMenu menu, VoidCallback close) {
   final control = menu.control;
   if (control == null) return const [];
   final ui = Provider.of<LumitUiState>(context, listen: false);
@@ -363,9 +382,10 @@ List<Widget> paramControlRows(
   if (!controls.offers(control.comp)) return const [];
   final isControl = controls.controlFor(control.row) != null;
   // Only the Timeline has rows selected. Elsewhere it is the row pressed.
-  final rows = ParamRowPath.of(context) == null
-      ? [control.row, ...control.also]
-      : withSelectedControlRows(ui, control.row);
+  final inTimeline = ParamRowPath.of(context) != null;
+  final rows = inTimeline
+      ? withSelectedControlRows(ui, control.row)
+      : [control.row, ...control.also];
   return [
     _row(
       'param-menu-control',
@@ -374,8 +394,7 @@ List<Widget> paramControlRows(
         close();
         isControl ? controls.remove(rows) : controls.add(rows);
       },
-      action: isControl ? null : 'template.controls.add',
-      tickColumn: tickColumn,
+      action: isControl || !inTimeline ? null : 'template.controls.add',
     ),
   ];
 }
@@ -566,7 +585,8 @@ Future<void> showParamMenu(
       ? await ColourClipboard.read()
       : null;
   if (!context.mounted) return;
-  List<Widget> rows(VoidCallback close) => _rows(context, menu, close, clip);
+  final mixing = menu.colourMixing?.$1();
+  List<Widget> rows(VoidCallback close) => _rows(context, menu, close, clip, mixing);
   if (menu.host case final host?) {
     host(context, at, rows);
     return;
@@ -579,16 +599,16 @@ Future<void> showParamMenu(
 }
 
 List<Widget> _rows(
-    BuildContext context, ParamMenu menu, VoidCallback done, String? clip) {
+    BuildContext context, ParamMenu menu, VoidCallback done, String? clip, int? mixing) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
-  final playhead = ui.playheadFrame;
+  final playhead = rowPlayhead(context);
   final keys = menu.keys;
   final frame = playhead.value;
   // A row the graph has no curve for can't go there, and the Animation menu's
   // expression row, which works on curves, can't reach it either.
   final path = menu.graphPath;
-  final hasCurve = path != null &&
-      graphChannels(layers: ui.model.layers, selected: [path]).isNotEmpty;
+  final channels = path == null ? <GraphChannel>[] : currentGraphChannels(ui, [path]);
+  final hasCurve = channels.isNotEmpty;
   return menuGroups([
     menu.own?.call(done) ?? const [],
     [
@@ -601,6 +621,16 @@ List<Widget> _rows(
     ],
     [
       ...paramCopyRows(context, menu, done, clip: clip ?? ''),
+      if (presetExpression(channels) case final expression?)
+        _row('param-save-expression', l10n.presetSaveExpression, () {
+          done();
+          saveExpressionPreset(context, ui, expression);
+        }),
+      if(hasCurve && presetChannels(ui,path).isNotEmpty)
+        _row('param-save-preset',l10n.presetBrowserSelection,(){
+          done();
+          savePropertyPreset(context,ui,path);
+        }),
       if (menu.colour case final colour?) ...[
         _row('param-menu-copy-colour', l10n.swatchCopyColour, () {
           done();
@@ -617,6 +647,39 @@ List<Widget> _rows(
           ColourClipboard.copyHex(colour(), linear: true);
         }),
       ],
+      if (menu.colourMixing case (_, final set) when mixing != null)
+        SubmenuRow(
+          key: const ValueKey<String>('param-menu-colour-mixing'),
+          closeParent: done,
+          submenu: (dismiss) {
+            return FloatSurface(
+              child: IntrinsicWidth(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, label) in [
+                      l10n.fxProject,
+                      l10n.fxOklab,
+                      l10n.fxOklch,
+                      l10n.fxRgb,
+                      l10n.fxDisplay,
+                    ].indexed)
+                      MenuRow.option(
+                        key: ValueKey<String>('param-menu-colour-mixing-$i'),
+                        onPressed: () {
+                          dismiss();
+                          set(i);
+                        },
+                        child: MenuLabel(label, ticked: i == mixing),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+          child: MenuLabel(l10n.fxColourMixing),
+        ),
       if (menu.linkTo case final to?)
         _row('param-menu-copy-link', l10n.paramMenuCopyLink, () {
           done();
@@ -707,7 +770,9 @@ class ParamRowMenu extends StatelessWidget {
   const ParamRowMenu({super.key, required this.menu, required this.child});
 
   @override
-  Widget build(BuildContext context) => ValueMenuScope(
+  Widget build(BuildContext context) {
+    final path=menu.graphPath??ParamRowPath.of(context);
+    final content=ValueMenuScope(
         open: (context, at) => showParamMenu(context, at, menu),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -716,4 +781,24 @@ class ParamRowMenu extends StatelessWidget {
           child: child,
         ),
       );
+    if(path==null)return content;
+    return DragTarget<Object>(
+      onWillAcceptWithDetails:(d){
+        final item=switch(d.data){
+          PropertyPresetDrag(:final item)=>item,
+          PresetDrag(:final item) when item.data?['rows']!=null=>item,
+          _=>null,
+        };
+        if(item==null)return false;
+        final channels=currentGraphChannels(Provider.of<LumitUiState>(context,listen:false),[path]);
+        final rows=item.data?['rows'];
+        return channels.isNotEmpty&&channels.every((c)=>!c.isPath&&!c.isWords)&&(rows==null||rows is List&&rows.length==channels.length);
+      },
+      onAcceptWithDetails:(d){
+        final item=d.data is PresetDrag?(d.data as PresetDrag).item:(d.data as PropertyPresetDrag).item;
+        applyLibraryPreset(Provider.of<LumitState>(context,listen:false),Provider.of<LumitUiState>(context,listen:false),item,path:path);
+      },
+      builder:(_,c,__)=>DropZone(lit:c.isNotEmpty,child:content),
+    );
+  }
 }

@@ -64,14 +64,7 @@ impl Remote {
         engine.also.clear();
         // What happens when it lands is this computer's to do.
         engine.when_done = lumit_render::export::WhenDone::Nothing;
-        let frames = if spec.range_end_frame > spec.range_start_frame && spec.range_start_frame >= 0
-        {
-            spec.range_end_frame - spec.range_start_frame
-        } else {
-            found
-                .frame_rate
-                .frame_at(lumit_core::time::CompTime(found.duration.0))
-        };
+        let frames = lumit_render::export::frame_total(found, &engine);
         let other = self.choose(computer, comp.id, revision)?;
         let out = crate::export::with_format_extension(path, &spec.codec);
         // Only the file itself comes back, never captions beside it.
@@ -94,7 +87,7 @@ impl Remote {
             overwrite,
             lands,
             stage: Stage::Checking,
-            total: u64::try_from(frames).unwrap_or(0),
+            total: frames as u64,
             created: job::now(),
             item: self
                 .next_mirror
@@ -175,6 +168,13 @@ impl Remote {
         let _ = std::fs::create_dir_all(&dir);
         let document = dir.join("document.json");
         let manifest = dir.join("manifest.json");
+        if let Snapshot::Job(old) = &from {
+            let old = job::folder(&self.root, *old);
+            if std::fs::copy(old.join("document.json"), &document).is_err() {
+                return self.give_up(id, "failed");
+            }
+            let _ = std::fs::copy(old.join("manifest.json"), &manifest);
+        }
         let (found, needs) = match from {
             Snapshot::Project {
                 doc,
@@ -191,21 +191,9 @@ impl Remote {
                 let found = files::needed(&doc, job.comp, &project_dir, bakes.as_deref());
                 (found, needs::of(&doc, job.comp))
             }
-            Snapshot::Job(old) => {
-                let old = job::folder(&self.root, old);
-                let copied = std::fs::copy(old.join("document.json"), &document).is_ok()
-                    && std::fs::copy(old.join("manifest.json"), &manifest).is_ok();
-                let Some(found) = listed(&manifest).filter(|_| copied) else {
-                    return self.give_up(id, "failed");
-                };
-                (
-                    found,
-                    serde_json::from_value(job.needs.clone()).unwrap_or_default(),
-                )
-            }
             // Only a manifest written whole. One cut short by a crash, or
             // never written, is worked out again.
-            Snapshot::Kept => match listed(&manifest) {
+            Snapshot::Kept | Snapshot::Job(_) => match listed(&manifest) {
                 Some(found) => (
                     found,
                     serde_json::from_value(job.needs.clone()).unwrap_or_default(),
@@ -529,9 +517,7 @@ impl Remote {
                     return;
                 }
                 self.progress(id, |j| {
-                    if stage != Stage::Paused {
-                        j.stage = stage;
-                    }
+                    j.stage = stage;
                     if stage == Stage::Sending {
                         (j.bytes, j.size) = (number("bytes").max(j.bytes), number("size"));
                     }
@@ -600,7 +586,7 @@ impl Remote {
         } else {
             to
         };
-        let moved = std::fs::rename(path, &to).is_ok()
+        let moved = lumit_ingress::files::rename(path, Path::new(&to)).is_ok()
             || (std::fs::copy(path, &to).is_ok() && std::fs::remove_file(path).is_ok());
         if !moved {
             return self.give_up(id, "failed");
@@ -677,6 +663,9 @@ impl Remote {
             moving.remove(&job.job);
         }
         self.update(job.job, |j| {
+            if sequence {
+                j.base.clone_from(&base);
+            }
             j.landing = landing;
             (j.bytes, j.size) = (0, size);
             // Kept apart from a file already there: named as it lands.
@@ -746,7 +735,9 @@ impl Remote {
         };
         let mut key = [0u8; 32];
         getrandom::fill(&mut key).map_err(|_| BridgeError::WriteFailed)?;
-        let path = if old.landed.is_empty() {
+        let path = if !old.base.is_empty() {
+            old.base.clone()
+        } else if old.landed.is_empty() {
             old.path.clone()
         } else {
             old.landed.first().cloned().unwrap_or_default()
@@ -785,6 +776,7 @@ impl Remote {
             fetching: false,
             landing: Vec::new(),
             landed: Vec::new(),
+            base: String::new(),
             paused: false,
             ..job
         };

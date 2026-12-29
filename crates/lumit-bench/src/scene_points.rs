@@ -80,14 +80,13 @@ fn comp(in_scene: bool) -> Result<(Document, Uuid), String> {
         let float = |v: f64| EffectValue::Float(Property::fixed(v));
         p.value = match p.id.as_str() {
             "in_scene" => EffectValue::Bool(in_scene),
-            "shape" => EffectValue::Choice(7),
-            "width" => float(1600.0),
-            "height" => float(900.0),
-            "depth" => float(900.0),
-            "emit_rate" => float(500_000.0),
-            "size" => float(2.0),
-            "life" => float(2.0),
-            "max_particles" => float(1_000_000.0),
+            "emitter_shape" => EffectValue::Choice(2),
+            "emitter_size" => float(1600.0),
+            "box_height" | "box_depth" => float(56.25),
+            "physical_rate" => float(500_000.0),
+            "particle_size" => float(2.0),
+            "particle_life" => float(2.0),
+            "physical_max_particles" => float(1_000_000.0),
             _ => continue,
         };
     }

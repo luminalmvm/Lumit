@@ -533,10 +533,10 @@ fn a_sapphire_dissolve_carries_its_amount_through_the_dissolve_curve() {
         vec![0.0, 50.0, 100.0],
         "each key's value went through the curve"
     );
-    for key in &keys {
+    for (key, speed) in keys.iter().zip([3.0, 6.0, 3.0 * 50.0 / 35.0]) {
         assert!(
-            matches!(key.interp_in, SideInterp::Bezier { speed, .. } if (speed - 3.0).abs() < 1e-9),
-            "the ease is the one After Effects drew, untouched"
+            matches!(key.interp_in, SideInterp::Bezier { speed: got, .. } if (got - speed).abs() < 1e-9),
+            "the ease keeps its shape over the new values"
         );
     }
     assert!(
@@ -560,8 +560,7 @@ fn a_sapphire_dissolve_carries_its_amount_through_the_dissolve_curve() {
 ///
 /// Each row is a claim about the seam end to end rather than about the file:
 /// the match name goes through [`crate::map::effects::map_effect`] exactly as an import
-/// does, and the Lumit effect that comes back is compared. The two deliberate
-/// placeholders are on the list too, as the effects that must NOT map.
+/// does, and the Lumit effect that comes back is compared.
 #[test]
 fn every_mapping_the_table_started_with_still_resolves() {
     const ROWS: &[(&str, &str)] = &[
@@ -639,11 +638,6 @@ fn every_mapping_the_table_started_with_still_resolves() {
 
     for (ae, lumit) in ROWS {
         let ran = run(&effect(ae, ae, Vec::new()));
-        if lumit.is_empty() {
-            assert!(!ran.mapped, "{ae} must stay a placeholder");
-            assert_eq!(ran.inst.effect.namespace, EffectNamespace::Placeholder);
-            continue;
-        }
         assert!(ran.mapped, "{ae} must still map");
         assert_eq!(
             ran.inst.effect.match_name, *lumit,
@@ -752,4 +746,59 @@ fn the_sabre_plugin_maps_its_controls_by_name() {
         ran.inst.param("composite_on_original"),
         Some(&EffectValue::Bool(true))
     );
+}
+
+#[test]
+fn an_audio_spectrum_keeps_its_numbers_and_its_ring() {
+    let named = |name: &str, value: f64| AeProp {
+        name: Some(name.to_string()),
+        ..leaf(name, serde_json::json!(value))
+    };
+    let r = run(&effect(
+        "ADBE AudSpect",
+        "Audio Spectrum",
+        vec![
+            named("Start Frequency", 20.0),
+            named("End Frequency", 2000.0),
+            named("Frequency bands", 64.0),
+            named("Thickness", 3.0),
+            named("Use Polar Path", 1.0),
+            named("Display Options", 1.0),
+        ],
+    ));
+    assert_eq!(r.f("start_frequency"), 20.0);
+    assert_eq!(r.f("end_frequency"), 2000.0);
+    assert_eq!(r.f("bands"), 64.0);
+    assert_eq!(r.f("thickness"), 3.0);
+    assert_eq!(
+        r.choice("shape"),
+        lumit_core::fx::effects::audio_spectrum::SHAPE_RING
+    );
+}
+
+#[test]
+fn a_preset_key_between_frames_keeps_its_time() {
+    let mut params = keyed(
+        "ADBE Gaussian Blur 2-0001",
+        &[(0.0, 5.0, 0.0), (2.0 / 30.0, 9.0, 0.0)],
+    );
+    for key in params.keyframes.iter_mut().flatten() {
+        key.out_interp = Some("HOLD".to_string());
+    }
+    let (made, _) = crate::map::map_preset(
+        "Preset",
+        &[effect(
+            "ADBE Gaussian Blur 2",
+            "Gaussian Blur",
+            vec![params],
+        )],
+        (W, H),
+    );
+    let Some(EffectValue::Float(p)) = made[0].param("radius") else {
+        panic!("no radius");
+    };
+    let Animation::Keyframed(keys) = &p.animation else {
+        panic!("not keyed");
+    };
+    assert!(keys[1].time <= Rational::new(2, 30).unwrap());
 }

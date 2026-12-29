@@ -2,18 +2,15 @@
 
 use crate::fx::presets::{EffectPreset, PresetValue};
 
-/// A reflection hologram in one green over a grid; an embossed rainbow
-/// hologram; a stereogram of stepped views; a security seal with line
-/// patterns; holospot's sticker film, a small dark film with the seal
-/// filling it and the subject a quarter of its width deep; and a subject
-/// near the film over a Backdrop layer far behind it.
 pub const HOLOGRAM_LOOKS: &[EffectPreset] = &[
     EffectPreset {
         name: "Reflection hologram",
+        scope: None,
         values: &[],
     },
     EffectPreset {
         name: "Rainbow hologram",
+        scope: None,
         values: &[
             ("hologram_type", PresetValue::Choice(super::RAINBOW)),
             ("glare", PresetValue::Float(40.0)),
@@ -21,6 +18,7 @@ pub const HOLOGRAM_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Stereogram",
+        scope: None,
         values: &[
             ("recording", PresetValue::Choice(super::STEREOGRAM)),
             ("views", PresetValue::Float(20.0)),
@@ -29,6 +27,7 @@ pub const HOLOGRAM_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Security seal",
+        scope: None,
         values: &[
             ("hologram_type", PresetValue::Choice(super::RAINBOW)),
             ("backdrop", PresetValue::Choice(3)),
@@ -39,6 +38,7 @@ pub const HOLOGRAM_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Sticker",
+        scope: None,
         values: &[
             ("hologram_type", PresetValue::Choice(super::RAINBOW)),
             ("backdrop", PresetValue::Choice(3)),
@@ -55,6 +55,7 @@ pub const HOLOGRAM_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Deep backdrop",
+        scope: None,
         values: &[
             ("backdrop", PresetValue::Choice(0)),
             ("subject_depth", PresetValue::Float(-3.0)),

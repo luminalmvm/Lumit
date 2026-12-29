@@ -8,8 +8,8 @@
 //! footage, one effect on it, one frame out. The same walk the Viewer uses, so
 //! a picture on the website is a picture the application would actually make.
 //!
-//! Output is raw RGBA8 (`<slug>.<w>x<h>.raw`), for the reason `blur_proof.rs`
-//! gives: nothing in the workspace encodes PNG or WebP, and a throwaway encoder
+//! Output is raw RGBA8 (`<slug>.<w>x<h>.raw`), because
+//! nothing in the workspace encodes PNG or WebP, and a throwaway encoder
 //! written for a diagnostic is exactly the code that should not exist. The
 //! runner (`web-docs/scripts/gen-effect-shots.mjs`) makes the source clip with
 //! ffmpeg, calls this, and encodes the results with sharp.
@@ -169,6 +169,13 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("min", f(0.08)),
             ("max_span", f(35.0)),
         ],
+        "film_strip" => vec![
+            ("direction", choice(1)),
+            ("view", f(2.4)),
+            ("step", f(8.0)),
+            ("speed", f(0.0)),
+        ],
+        "kaleidoscope" => vec![("centre_y", f(f64::from(H) * 0.5))],
         // Radial blur's centre is px@comp, and the schema default is the
         // nominal 1080p middle. This plate is 1920x816, so the picture asks
         // for *its* middle — which is what `instantiate_for_raster` would have
@@ -367,19 +374,11 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("centre_y", f(f64::from(H) * 0.5)),
             ("shard_size", f(34.0)),
         ],
-        // Particulate's defaults are a working emitter, not a neutral one, so
-        // this is not a picture that would otherwise be the plate — it is one
-        // that would otherwise be unreadable. A second of a hundred and fifty
-        // four-pixel particles from a four-hundred-pixel emitter is a faint
-        // sprinkle at figure size. Bigger particles, more of them, and a wider
-        // mouth make a picture a reader can name.
         "particulate" => vec![
-            ("emit_rate", f(900.0)),
-            ("size", f(14.0)),
-            ("width", f(900.0)),
-            ("height", f(500.0)),
-            ("initial_speed", f(220.0)),
+            ("emitter_position_x", f(860.0)),
+            ("emitter_position_y", f(640.0)),
         ],
+        "lens_dirt" => vec![("intensity", f(2.0)), ("threshold", f(0.4))],
         "lens_flare" => vec![
             ("source_type", choice(0)),
             ("light_x", f(1420.0)),
@@ -424,6 +423,15 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("colourise", choice(4)),
             ("source_x", f(1120.0)),
             ("source_y", f(-150.0)),
+        ],
+        "tv_signal" => vec![
+            ("shift_across", f(120.0)),
+            ("sort_on", EffectValue::Bool(true)),
+            ("sort_angle", f(90.0)),
+            ("sort_lower", f(35.0)),
+            ("sort_upper", f(85.0)),
+            ("s1_on", EffectValue::Bool(true)),
+            ("split_on", EffectValue::Bool(true)),
         ],
 
         _ => Vec::new(),

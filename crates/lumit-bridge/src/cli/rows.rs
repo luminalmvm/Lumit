@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use lumit_core::model::{Document, ProjectItem};
-use lumit_core::template::feed::{self, Data};
+use lumit_core::template::feed;
 use lumit_core::template::version;
 use lumit_script::Host;
 use uuid::Uuid;
@@ -42,26 +42,9 @@ pub(super) fn export(
         .ok_or_else(|| format!("{name} has no controls for the rows to set."))?;
     // What each column feeds: as the project has it for a column of that
     // name, and otherwise the control of that name.
-    let mut feeds = feed::matched(&template, &table.columns);
-    if let Some(linked) = doc.comp(comp).and_then(|c| c.template_data()) {
-        for (at, column) in table.columns.iter().enumerate() {
-            let was = linked
-                .table
-                .columns
-                .iter()
-                .position(|c| c == column)
-                .and_then(|i| linked.feeds.get(i));
-            if let (Some(was), Some(slot)) = (was, feeds.get_mut(at)) {
-                slot.clone_from(was);
-            }
-        }
-    }
-    let data = Data {
-        file: data_file.to_string_lossy().into_owned(),
-        table,
-        feeds,
-        extra: serde_json::Map::new(),
-    };
+    let before = doc.comp(comp).and_then(|c| c.template_data());
+    let file = data_file.to_string_lossy().into_owned();
+    let data = feed::linked(&template, file, table, before.as_ref());
     let count = data.table.rows.len();
     let (first, last) = match how.rows {
         Some((first, last)) => (first.max(1), last.min(count as u32)),

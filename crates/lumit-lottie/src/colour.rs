@@ -42,6 +42,8 @@ const MIX_TOLERANCE: f64 = 0.5 / 255.0;
 
 const MAX_DEPTH: u32 = 10;
 
+pub(crate) type Mixed<'a> = &'a dyn Fn([[f64; 3]; 2], f64) -> [f64; 3];
+
 const MAX_BETWEEN: usize = 64;
 
 /// Where to put stops between two of a gradient's colours, as fractions of
@@ -52,15 +54,12 @@ const MAX_BETWEEN: usize = 64;
 /// keeps one set of stops. Near black, where the encoding bends most, the
 /// stops crowd in; elsewhere a few do.
 #[must_use]
-pub fn between(pairs: &[([f64; 3], [f64; 3])], display: &dyn Fn([f64; 3]) -> [f64; 3]) -> Vec<f64> {
-    let shown = |a: &[f64; 3], b: &[f64; 3], u: f64| {
-        display(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * u))
-    };
+pub(crate) fn between(pairs: &[[[f64; 3]; 2]], shown: Mixed<'_>) -> Vec<f64> {
     let straight = |u0: f64, u1: f64| {
-        pairs.iter().all(|(a, b)| {
-            let (d0, d1) = (shown(a, b, u0), shown(a, b, u1));
+        pairs.iter().all(|pair| {
+            let (d0, d1) = (shown(*pair, u0), shown(*pair, u1));
             [0.25, 0.5, 0.75].iter().all(|s| {
-                let want = shown(a, b, u0 + (u1 - u0) * s);
+                let want = shown(*pair, u0 + (u1 - u0) * s);
                 (0..3).all(|i| (d0[i] + (d1[i] - d0[i]) * s - want[i]).abs() <= MIX_TOLERANCE)
             })
         })
@@ -83,7 +82,7 @@ pub fn between(pairs: &[([f64; 3], [f64; 3])], display: &dyn Fn([f64; 3]) -> [f6
 /// [`between`] for each span of a gradient: `moments` holds its own stops'
 /// linear colours at each moment written, and every moment is held to it.
 #[must_use]
-pub fn splits(moments: &[Vec<[f64; 3]>], display: &dyn Fn([f64; 3]) -> [f64; 3]) -> Vec<Vec<f64>> {
+pub(crate) fn splits(moments: &[Vec<crate::ramp::Point>], shown: Mixed<'_>) -> Vec<Vec<f64>> {
     let spans = moments
         .iter()
         .map(|m| m.len().saturating_sub(1))
@@ -91,11 +90,11 @@ pub fn splits(moments: &[Vec<[f64; 3]>], display: &dyn Fn([f64; 3]) -> [f64; 3])
         .unwrap_or(0);
     (0..spans)
         .map(|i| {
-            let pairs: Vec<([f64; 3], [f64; 3])> = moments
+            let pairs: Vec<[[f64; 3]; 2]> = moments
                 .iter()
-                .filter_map(|m| Some((*m.get(i)?, *m.get(i + 1)?)))
+                .filter_map(|m| Some([m.get(i)?.1, m.get(i + 1)?.1]))
                 .collect();
-            between(&pairs, display)
+            between(&pairs, shown)
         })
         .collect()
 }

@@ -215,6 +215,7 @@ pub struct RingWaveAt {
 /// One ring: where it starts, how fast it grows, how thick it is, the turn
 /// it gives (a direction offset and how fast that offset spins) and how
 /// much it makes things grow, 0 to 1.
+#[derive(Debug)]
 struct Ring {
     origin: [f32; 2],
     speed: f32,
@@ -233,9 +234,9 @@ fn ring(
     frame: [f32; 2],
     thin: f32,
     thick: f32,
-    cloud: Option<&points::Cloud>,
+    cloud: Option<&points::schedule::Cloud>,
 ) -> Ring {
-    let roll = |n: u32| points::draw(p.seed, k, RING_WAVE_ATTR + n);
+    let roll = |n: u32| points::closed::draw(p.seed, k, RING_WAVE_ATTR + n);
     let [w, h] = frame;
     let origin = match p.origin {
         // A place along the frame's edge, clockwise from the top left.
@@ -254,10 +255,14 @@ fn ring(
         2 => [w * 0.5, h * 0.5],
         3 => {
             let place = |t: u32| [roll(20 + 2 * t) * w, roll(21 + 2 * t) * h];
-            (0..AWAY_TRIES)
-                .map(place)
-                .find(|at| cloud.is_none_or(|c| !c.near(*at, p.clearance)))
-                .unwrap_or_else(|| place(AWAY_TRIES - 1))
+            let clear = |cloud: &points::schedule::Cloud| {
+                (0..AWAY_TRIES)
+                    .map(place)
+                    .find(|at| !cloud.near(*at, p.clearance))
+                    .unwrap_or_else(|| place(AWAY_TRIES - 1))
+            };
+            let name = (k, p.seed, [w, h, p.clearance].map(f32::to_bits));
+            cloud.map_or_else(|| place(0), |c| c.place(name, || clear(c)))
         }
         _ => [roll(0) * w, roll(1) * h],
     };
@@ -269,6 +274,41 @@ fn ring(
         spin_rate: (2.0 * roll(5) - 1.0) * std::f32::consts::FRAC_PI_4,
         grow: (p.grow_min + (p.grow_max - p.grow_min) * roll(6)) / 100.0,
     }
+}
+
+#[derive(Debug)]
+pub(crate) struct Rings {
+    passed: f32,
+    alive: Vec<(Ring, f32)>,
+}
+
+fn rings(p: &RingWave, frame: [f32; 2], lt: f64, cloud: Option<&points::schedule::Cloud>) -> Rings {
+    let interval = f64::from(p.interval.max(0.01));
+    let lt = lt.max(0.0);
+    let thick = p.thickness_max.max(p.thickness_min).max(1.0);
+    let thin = p.thickness_min.min(p.thickness_max).max(1.0);
+    let reach = frame[0].hypot(frame[1]) + thick;
+    let slowest = (p.speed - p.speed_variance).max(1.0);
+    let life = f64::from(reach / slowest);
+    #[allow(clippy::cast_possible_truncation)]
+    let newest = (lt / interval).floor() as i64;
+    #[allow(clippy::cast_possible_truncation)]
+    let oldest = ((lt - life) / interval).ceil().max(0.0) as i64;
+    #[allow(clippy::cast_precision_loss)]
+    let mut passed = oldest as f32;
+    let mut alive = Vec::new();
+    for k in oldest..=newest {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+        let age = (lt - k as f64 * interval) as f32;
+        #[allow(clippy::cast_sign_loss)]
+        let r = ring(p, k as u64, frame, thin, thick, cloud);
+        if age * r.speed > reach {
+            passed += 1.0;
+        } else {
+            alive.push((r, age));
+        }
+    }
+    Rings { passed, alive }
 }
 
 /// Ring wave at `at` (px@comp) on a frame of `frame` px, at layer time `lt`,
@@ -286,32 +326,21 @@ pub fn ring_wave(
     at: [f32; 2],
     frame: [f32; 2],
     lt: f64,
-    cloud: Option<&points::Cloud>,
+    cloud: Option<&points::schedule::Cloud>,
 ) -> RingWaveAt {
-    let interval = f64::from(p.interval.max(0.01));
-    let lt = lt.max(0.0);
-    let thick = p.thickness_max.max(p.thickness_min).max(1.0);
-    let thin = p.thickness_min.min(p.thickness_max).max(1.0);
-    let reach = frame[0].hypot(frame[1]) + thick;
-    let slowest = (p.speed - p.speed_variance).max(1.0);
-    let life = f64::from(reach / slowest);
-    #[allow(clippy::cast_possible_truncation)]
-    let newest = (lt / interval).floor() as i64;
-    #[allow(clippy::cast_possible_truncation)]
-    let oldest = ((lt - life) / interval).ceil().max(0.0) as i64;
-    #[allow(clippy::cast_precision_loss)]
-    let mut passes = oldest as f32;
-    let (mut strength, mut turn, mut grow) = (0.0f32, 0.0f32, 0.0f32);
-    for k in oldest..=newest {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-        let age = (lt - k as f64 * interval) as f32;
-        #[allow(clippy::cast_sign_loss)]
-        let r = ring(p, k as u64, frame, thin, thick, cloud);
-        let radius = age * r.speed;
-        if radius > reach {
-            passes += 1.0;
-            continue;
+    let made = || rings(p, frame, lt, cloud);
+    let own;
+    let rings = match cloud.and_then(|c| c.rings(p, frame, lt, made)) {
+        Some(kept) => kept,
+        None => {
+            own = made();
+            &own
         }
+    };
+    let mut passes = rings.passed;
+    let (mut strength, mut turn, mut grow) = (0.0f32, 0.0f32, 0.0f32);
+    for (r, age) in &rings.alive {
+        let radius = age * r.speed;
         let (dx, dy) = (at[0] - r.origin[0], at[1] - r.origin[1]);
         let d = dx.hypot(dy);
         if radius >= d - 0.2 * r.thickness {
@@ -414,7 +443,7 @@ mod tests {
         let block: Vec<[f32; 2]> = (0..25)
             .flat_map(|x| (0..50).map(move |y| [x as f32 * 20.0, y as f32 * 20.0]))
             .collect();
-        let cloud = points::Cloud::new(block);
+        let cloud = points::schedule::Cloud::new(block.clone());
         let away = RingWave {
             origin: 3,
             clearance: 30.0,
@@ -423,6 +452,19 @@ mod tests {
         for k in 0..64 {
             let r = ring(&away, k, frame, 60.0, 60.0, Some(&cloud));
             assert!(r.origin[0] >= 500.0, "ring {k} starts at {:?}", r.origin);
+        }
+        for (p, lt) in [
+            (away, 2.0),
+            (away, 3.0),
+            (anywhere, 2.0),
+            (added, 2.0),
+            (busy, 2.0),
+        ] {
+            for at in [point, [100.0, 40.0]] {
+                let shared = ring_wave(&p, at, frame, lt, Some(&cloud));
+                let fresh = points::schedule::Cloud::new(block.clone());
+                assert_eq!(shared, ring_wave(&p, at, frame, lt, Some(&fresh)));
+            }
         }
         assert!(cloud.near([105.0, 105.0], 10.0) && !cloud.near([600.0, 100.0], 30.0));
     }

@@ -3,6 +3,7 @@
 //! of (op, inverse) pairs is the undo/redo stack and the crash-recovery log.
 
 use crate::anim::Animation;
+use crate::fx::effects::particulate::systems;
 use crate::model::{
     AxisMode, BlendMode, Document, Layer, LinearColour, MatteRef, ProjectItem, TransformPair,
     TransformProp,
@@ -11,14 +12,23 @@ use crate::time::{CompTime, Duration, FrameRate};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-mod folders;
-mod guards;
-mod locks;
+mod comp_presentation;
+pub mod folders;
+pub(crate) mod groups;
+pub mod keys;
+mod layer_kind;
 mod mixer;
-mod reshape;
+mod removal;
+pub mod reshape;
+mod scope;
+pub mod sequence;
+mod switch;
+mod switches;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum OpError {
+    #[error("a value is not a number that can be saved")]
+    NotFinite,
     #[error("unknown item")]
     UnknownItem,
     #[error("unknown composition")]
@@ -27,12 +37,8 @@ pub enum OpError {
     UnknownLayer,
     #[error("unknown layer group")]
     UnknownGroup,
-    /// [`Op::GroupLayers`] was handed something that cannot be a group:
-    /// layers that are not a contiguous run of the stack, a layer already in a
-    /// group, or a group id this comp already has. A refusal rather than a
-    /// degradation, for [`Self::InvalidGraph`]'s reason: none of the three can
-    /// arise from deleting some other thing.
-    #[error("invalid group: the layers are not an unbroken run, or one is already grouped")]
+    /// The group order contains invalid, repeated or cyclic entries.
+    #[error("invalid layer group order")]
     InvalidGroup,
     #[error("index out of range")]
     BadIndex,
@@ -40,6 +46,8 @@ pub enum OpError {
     InvalidSpan,
     #[error("invalid parent: would form a cycle or self-parent")]
     InvalidParent,
+    #[error("a composition cannot contain itself")]
+    NestingLoop,
     #[error("the layer is locked")]
     LayerLocked,
     /// The driver graph breaks one of §1.5's rules. Refusal rather than
@@ -178,6 +186,11 @@ pub enum Op {
         out_point: CompTime,
         start_offset: CompTime,
     },
+    MoveLayerKeys {
+        comp: Uuid,
+        layer: Uuid,
+        by: crate::time::Rational,
+    },
     RenameLayer {
         comp: Uuid,
         layer: Uuid,
@@ -302,6 +315,11 @@ pub enum Op {
         layer: Uuid,
         clips: Vec<crate::sequence::Clip>,
     },
+    SpliceSequence {
+        comp: Uuid,
+        layer: Uuid,
+        edit: sequence::Splice,
+    },
     /// Flip a layer between **Solid** and **Adjustment** — the one
     /// kind change the document has, and the whole of the Modes column's
     /// adjustment toggle. Also how a Model layer's settings change, its file
@@ -423,7 +441,7 @@ pub enum Op {
     /// **The lock has nothing to say about it.** A group is Timeline
     /// bookkeeping like shy and the label colour: it moves no layer, changes no
     /// timing and touches no pixel, so a locked layer can still be gathered
-    /// into one (`lock_guards` answers `None` for it).
+    /// into one.
     GroupLayers {
         comp: Uuid,
         index: usize,
@@ -434,6 +452,15 @@ pub enum Op {
     UngroupLayers {
         comp: Uuid,
         group: Uuid,
+    },
+    MoveGroupEntries {
+        comp: Uuid,
+        entries: Vec<Uuid>,
+        position: crate::group::GroupPosition,
+    },
+    SetGroupOrder {
+        comp: Uuid,
+        order: Box<crate::group::order::GroupOrder>,
     },
     SetGroupName {
         comp: Uuid,
@@ -458,6 +485,16 @@ pub enum Op {
         comp: Uuid,
         group: Uuid,
         effects: Vec<crate::model::EffectInstance>,
+    },
+    SetGroupPassThrough {
+        comp: Uuid,
+        group: Uuid,
+        enabled: bool,
+    },
+    SetGroupRetime {
+        comp: Uuid,
+        group: Uuid,
+        retime: Option<crate::anim::Property>,
     },
     /// Replace a **node graph composition's** whole graph: its boxes, its
     /// wires, where they sit, which are twirled open and how they are grouped
@@ -494,6 +531,16 @@ pub enum Op {
         comp: Uuid,
         layer: Uuid,
         collapse: bool,
+    },
+    SetLayerEffectRoom {
+        comp: Uuid,
+        layer: Uuid,
+        effect_room: bool,
+    },
+    SetLayerCamera {
+        comp: Uuid,
+        layer: Uuid,
+        camera: Option<Uuid>,
     },
     SetTextDocument {
         comp: Uuid,
@@ -601,7 +648,7 @@ pub enum Op {
     SetCameraSettings {
         comp: Uuid,
         layer: Uuid,
-        settings: crate::model::CameraSettings,
+        settings: crate::camera_options::CameraSettings,
     },
     /// Replace the non-animatable part of a Light layer: its kind, its
     /// falloff, whether it is aimed at its point of interest and whether it
@@ -644,13 +691,14 @@ pub enum Op {
     /// gets it rather than each remembering to. Re-pointing an existing link
     /// keeps the base, because the nudge is still the user's nudge.
     ///
-    /// Trivially invertible: the inverse names the previous link, and applying
-    /// it re-derives the base from a document the earlier inverses have already
-    /// put back.
+    /// Trivially invertible: the inverse names the previous link and carries
+    /// the base it was measured from.
     SetCameraSolveLink {
         comp: Uuid,
         layer: Uuid,
         solve_link: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<Box<crate::model::CameraPose>>,
     },
     /// Replace a layer's audio Volume animation (docs/09 §6; same
     /// coarse-grained shape as SetTransformProperty, for the same
@@ -660,6 +708,8 @@ pub enum Op {
         comp: Uuid,
         layer: Uuid,
         animation: Animation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot: Option<serde_json::Value>,
     },
     /// Replace a layer's **Pan** animation — the constant-power stereo
     /// balance (docs/09 §6). Same coarse-grained shape as
@@ -669,6 +719,8 @@ pub enum Op {
         comp: Uuid,
         layer: Uuid,
         animation: Animation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot: Option<serde_json::Value>,
     },
     /// Replace where a layer's sound goes: its output bus and its sends, as
     /// one value so undo puts the whole routing back.
@@ -691,10 +743,20 @@ pub enum Op {
         layer: Uuid,
         db: f64,
     },
+    SetLayerAudioLayout {
+        comp: Uuid,
+        layer: Uuid,
+        layout: crate::mixer::AudioChannelLayout,
+    },
     SetLayerAutomation {
         comp: Uuid,
         layer: Uuid,
         mode: crate::mixer::AutomationMode,
+    },
+    SetLayerRipple {
+        comp: Uuid,
+        layer: Uuid,
+        excluded: bool,
     },
     SetLayerSoloSafe {
         comp: Uuid,
@@ -955,6 +1017,10 @@ pub enum Op {
         width: u32,
         height: u32,
     },
+    SetAutomaticDuration {
+        comp: Uuid,
+        fixed: Option<Duration>,
+    },
 }
 
 impl Op {
@@ -999,6 +1065,7 @@ impl Op {
             Op::RemoveLayer { .. } => "Delete layer",
             Op::ReorderLayer { .. } => "Move layer",
             Op::SetLayerSpan { .. } => "Trim layer",
+            Op::MoveLayerKeys { .. } => "Move keyframes",
             Op::RenameLayer { .. } => "Rename layer",
             Op::SetLayerMasks { .. } => "Edit masks",
             Op::SetLayerPaint { .. } => "Paint",
@@ -1011,7 +1078,7 @@ impl Op {
             Op::SetLayerGraph { .. } => "Edit drivers",
             Op::SetLayerFx { .. } => "Fx switch",
             Op::SetLayerThreeD { .. } => "3D switch",
-            Op::SetSequenceClips { .. } => "Edit clips",
+            Op::SetSequenceClips { .. } | Op::SpliceSequence { .. } => "Edit clips",
             Op::SetLayerKind { .. } => "Change layer kind",
             Op::SetLayerOrient { .. } => "Set orient",
             Op::SetLayerMotionPath { .. } => "Set motion path",
@@ -1028,14 +1095,19 @@ impl Op {
             Op::SetLayerLabel { .. } => "Set layer colour",
             Op::GroupLayers { .. } => "Group layers",
             Op::UngroupLayers { .. } => "Ungroup layers",
+            Op::MoveGroupEntries { .. } | Op::SetGroupOrder { .. } => "Move layer",
             Op::SetGroupName { .. } => "Rename group",
             Op::SetGroupLabel { .. } => "Set group colour",
             // The same undo label the layer's stack edit wears: what was
             // edited is an effect stack either way, and one string is one
             // translation.
             Op::SetGroupEffects { .. } => "Edit effects",
+            Op::SetGroupPassThrough { .. } => "Change group compositing",
+            Op::SetGroupRetime { .. } => "Edit Retime",
             Op::SetCompGraph { .. } => "Edit node graph",
             Op::SetLayerCollapse { .. } => "Collapse switch",
+            Op::SetLayerEffectRoom { .. } => "Effect room switch",
+            Op::SetLayerCamera { .. } => "Set Precomp camera",
             Op::SetCompMotionBlur { .. } => "Composition motion blur",
             Op::SetCompBackground { .. } => "Composition background",
             Op::SetTextDocument { .. } => "Edit text",
@@ -1062,7 +1134,9 @@ impl Op {
             Op::SetLayerAudioStreams { .. } => "Set audio streams",
             Op::SetMasterVolume { .. } => "Move master fader",
             Op::SetLayerAudioGain { .. } => "Edit gain",
+            Op::SetLayerAudioLayout { .. } => "Change audio channel layout",
             Op::SetLayerAutomation { .. } => "Set automation mode",
+            Op::SetLayerRipple { .. } => "Ripple participation",
             Op::SetLayerSoloSafe { .. } => "Solo safe switch",
             Op::SetLayerDuck { .. } => "Edit lower behind",
             Op::SetMasterAutomation { .. } => "Edit master automation",
@@ -1094,7 +1168,7 @@ impl Op {
             Op::SetCompLighting { .. } => "Set lighting",
             Op::SetCompBlending { .. } => "Set blending",
             Op::SetSolidDef { .. } => "Edit solid",
-            Op::SetCompStart { .. } => "Composition settings",
+            Op::SetCompStart { .. } | Op::SetAutomaticDuration { .. } => "Composition settings",
             Op::SetCompMulticam { .. } => "Set multicam",
             Op::SetCompTemplate { .. } => "Edit controls",
             Op::SetCompTemplateData { .. } => "Link data",
@@ -1114,19 +1188,15 @@ pub enum AutoFolderKind {
     Templates,
 }
 
-#[must_use]
-fn is_node_graph(doc: &Document, comp: Uuid) -> bool {
-    doc.comp(comp).is_some_and(|c| c.graph.is_some())
-}
-
-/// Whether `layer` in `comp` is locked. An unknown comp or layer is not locked:
-/// the op's own arm reports what is actually missing, which is a better error
-/// than "locked".
-#[must_use]
-fn is_locked(doc: &Document, comp: Uuid, layer: Uuid) -> bool {
-    doc.comp(comp)
-        .and_then(|c| c.layers.iter().find(|l| l.id == layer))
-        .is_some_and(|l| l.switches.locked)
+fn put_slot(
+    property: &mut crate::anim::Property,
+    slot: Option<&serde_json::Value>,
+) -> Option<serde_json::Value> {
+    let key = crate::expression::script::SLOT_KEY;
+    match slot {
+        Some(slot) => property.extra.insert(key.to_owned(), slot.clone()),
+        None => property.extra.remove(key),
+    }
 }
 
 fn work_area_within(
@@ -1140,30 +1210,21 @@ fn work_area_within(
 }
 
 pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
-    // **The lock is enforced here, not in the interface**. The Timeline
-    // already refused the *gestures* — the bar, the razor, rename, reorder,
-    // delete — but a locked layer's transform, effect and volume rows went on
-    // editing it, so the switch did not mean what it says. One guard covers
-    // every op, every caller and every op yet to be written; a guard per row
-    // would have to be remembered each time a row is added, and forgetting one
-    // is exactly how this hole opened.
-    //
-    // A `Batch` is guarded by its members: each goes through here on its way
-    // in, and a refusal rolls the whole batch back, so a batch is still all or
-    // nothing.
-    if let Some((comp, layer)) = locks::lock_guards(op) {
-        if is_locked(doc, comp, layer) {
-            return Err(OpError::LayerLocked);
-        }
+    let inverse = apply_member(doc, op)?;
+    let trimmed = comp_presentation::resolve(doc, op);
+    if trimmed.is_empty() {
+        return Ok(inverse);
     }
-    // And a node graph has no layers to edit, by the same road and for the
-    // same reason: one guard here covers every layer op there is and every one
-    // there will be.
-    if let Some(comp) = guards::comp_guards(op) {
-        if is_node_graph(doc, comp) {
-            return Err(OpError::CompIsNodeGraph);
-        }
-    }
+    let mut ops = match inverse {
+        Op::Batch { ops } => ops,
+        one => vec![one],
+    };
+    ops.extend(trimmed);
+    Ok(Op::Batch { ops })
+}
+
+fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
+    op.guard(doc)?;
     // A linked camera's transform and zoom **used** to be refused here.
     // They are not any more: writing them is how a solve is corrected,
     // and the write lands where every other transform write lands. What the
@@ -1327,7 +1388,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             if layer.out_point <= layer.in_point {
                 return Err(OpError::InvalidSpan);
             }
-            c.layers.insert(*index, (**layer).clone());
+            groups::add_layer(c, *index, &systems::settled(layer))?;
             let (comp, id) = (*comp, layer.id);
             let remove = Op::RemoveLayer { comp, layer: id };
             Ok(if layer.switches.locked {
@@ -1350,12 +1411,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 .iter()
                 .position(|l| l.id == *layer)
                 .ok_or(OpError::UnknownLayer)?;
-            let removed = c.layers.remove(index);
-            Ok(Op::AddLayer {
-                comp: *comp,
-                index,
-                layer: Box::new(removed),
-            })
+            groups::remove_layer(c, index)
         }
         Op::ReorderLayer {
             comp,
@@ -1368,14 +1424,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 .iter()
                 .position(|l| l.id == *layer)
                 .ok_or(OpError::UnknownLayer)?;
-            let lifted = c.layers.remove(old);
-            let idx = (*new_index).min(c.layers.len());
-            c.layers.insert(idx, lifted);
-            Ok(Op::ReorderLayer {
-                comp: *comp,
-                layer: *layer,
-                new_index: old,
-            })
+            groups::reorder_layer(c, old, (*new_index).min(c.layers.len() - 1))
         }
         Op::SetLayerSpan {
             comp,
@@ -1404,6 +1453,16 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             l.out_point = *out_point;
             l.start_offset = *start_offset;
             Ok(inverse)
+        }
+        Op::MoveLayerKeys { comp, layer, by } => {
+            keys::moved(mixer::layer_mut(doc, *comp, *layer)?, *by)?;
+            Ok(Op::MoveLayerKeys {
+                comp: *comp,
+                layer: *layer,
+                by: crate::time::Rational::ZERO
+                    .checked_sub(*by)
+                    .map_err(|_| OpError::InvalidSpan)?,
+            })
         }
         Op::SetLayerMasks { comp, layer, masks } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
@@ -1490,37 +1549,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 .iter_mut()
                 .find(|l| l.id == *layer)
                 .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.effects, effects.clone());
-            let inverse = Op::SetLayerEffects {
-                comp: *comp,
-                layer: *layer,
-                effects: previous,
-            };
-            // **The wires go with the box**. Removing an effect is
-            // this op, and the graph's edges, positions and `E` badges may name
-            // it; left behind they would name a box that is not there, and the
-            // next `SetLayerGraph` would be refused for a dangling edge nobody
-            // drew. An empty graph — the overwhelming case — costs nothing to
-            // check and is not cloned.
-            if l.graph.is_empty() {
-                return Ok(inverse);
-            }
-            let restored = l.graph.clone();
-            if !l.graph.prune_to(&l.effects) {
-                return Ok(inverse);
-            }
-            // Still one undo step, and the stack goes back first so the wires
-            // have their boxes again by the time the graph is validated.
-            Ok(Op::Batch {
-                ops: vec![
-                    inverse,
-                    Op::SetLayerGraph {
-                        comp: *comp,
-                        layer: *layer,
-                        graph: Box::new(restored),
-                    },
-                ],
-            })
+            Ok(mixer::replace_effects(*comp, l, effects.clone()))
         }
         Op::SetLayerStyles {
             comp,
@@ -1617,52 +1646,8 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 fx: previous,
             })
         }
-        Op::SetSequenceClips { comp, layer, clips } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let crate::model::LayerKind::Sequence { clips: slot } = &mut l.kind else {
-                return Err(OpError::UnknownLayer);
-            };
-            let previous = std::mem::replace(slot, clips.clone());
-            Ok(Op::SetSequenceClips {
-                comp: *comp,
-                layer: *layer,
-                clips: previous,
-            })
-        }
-        Op::SetLayerKind { comp, layer, kind } => {
-            use crate::model::LayerKind;
-            // Both ends have to be one of the pair, and they are checked before
-            // anything is written: a refused op leaves the document untouched.
-            let convertible =
-                |k: &LayerKind| matches!(k, LayerKind::Solid { .. } | LayerKind::Adjustment);
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let same_model = matches!(
-                (&**kind, &l.kind),
-                (LayerKind::Model { item: a, .. }, LayerKind::Model { item: b, .. }) if a == b
-            );
-            if !same_model
-                && !(convertible(kind) && convertible(&l.kind))
-                && !(kind.has_source() && l.kind.has_source())
-            {
-                return Err(OpError::KindNotConvertible);
-            }
-            let previous = std::mem::replace(&mut l.kind, (**kind).clone());
-            Ok(Op::SetLayerKind {
-                comp: *comp,
-                layer: *layer,
-                kind: Box::new(previous),
-            })
-        }
+        Op::SetSequenceClips { .. } | Op::SpliceSequence { .. } => sequence::apply(doc, op),
+        Op::SetLayerKind { comp, layer, kind } => layer_kind::set(doc, *comp, *layer, kind),
         Op::SetLayerAdjustment {
             comp,
             layer,
@@ -1699,12 +1684,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             follows,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.pitch_follows_speed, *follows);
             Ok(Op::SetLayerPitchFollowsSpeed {
                 comp: *comp,
@@ -1716,56 +1696,55 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             comp,
             layer,
             three_d,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.three_d, *three_d);
-            Ok(Op::SetLayerThreeD {
-                comp: *comp,
-                layer: *layer,
-                three_d: previous,
-            })
-        }
+        } => Ok(Op::SetLayerThreeD {
+            comp: *comp,
+            layer: *layer,
+            three_d: switch::flip(doc, *comp, *layer, |s| &mut s.three_d, *three_d)?,
+        }),
         Op::SetLayerCollapse {
             comp,
             layer,
             collapse,
+        } => Ok(Op::SetLayerCollapse {
+            comp: *comp,
+            layer: *layer,
+            collapse: switch::flip(doc, *comp, *layer, |s| &mut s.collapse, *collapse)?,
+        }),
+        Op::SetLayerEffectRoom {
+            comp,
+            layer,
+            effect_room,
+        } => Ok(Op::SetLayerEffectRoom {
+            comp: *comp,
+            layer: *layer,
+            effect_room: switch::flip(doc, *comp, *layer, |s| &mut s.effect_room, *effect_room)?,
+        }),
+        Op::SetLayerCamera {
+            comp,
+            layer,
+            camera,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.collapse, *collapse);
-            Ok(Op::SetLayerCollapse {
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
+            if !matches!(l.kind, crate::model::LayerKind::Precomp { .. }) {
+                return Err(OpError::KindNotConvertible);
+            }
+            let previous = crate::precomp_camera::selected(l);
+            crate::precomp_camera::set(l, *camera);
+            Ok(Op::SetLayerCamera {
                 comp: *comp,
                 layer: *layer,
-                collapse: previous,
+                camera: previous,
             })
         }
         Op::SetLayerAudible {
             comp,
             layer,
             audible,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.audible, *audible);
-            Ok(Op::SetLayerAudible {
-                comp: *comp,
-                layer: *layer,
-                audible: previous,
-            })
-        }
+        } => Ok(Op::SetLayerAudible {
+            comp: *comp,
+            layer: *layer,
+            audible: switch::flip(doc, *comp, *layer, |s| &mut s.audible, *audible)?,
+        }),
         Op::SetLayerVisible {
             comp,
             layer,
@@ -1784,66 +1763,19 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 visible: previous,
             })
         }
-        Op::SetLayerSolo { comp, layer, solo } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.solo, *solo);
-            Ok(Op::SetLayerSolo {
-                comp: *comp,
-                layer: *layer,
-                solo: previous,
-            })
-        }
-        Op::SetLayerGuide { comp, layer, guide } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.guide, *guide);
-            Ok(Op::SetLayerGuide {
-                comp: *comp,
-                layer: *layer,
-                guide: previous,
-            })
-        }
-        Op::SetLayerShy { comp, layer, shy } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.shy, *shy);
-            Ok(Op::SetLayerShy {
-                comp: *comp,
-                layer: *layer,
-                shy: previous,
-            })
-        }
+        Op::SetLayerSolo { .. }
+        | Op::SetLayerGuide { .. }
+        | Op::SetLayerShy { .. }
+        | Op::SetLayerRipple { .. } => switches::apply(doc, op),
         Op::SetLayerLocked {
             comp,
             layer,
             locked,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.locked, *locked);
-            Ok(Op::SetLayerLocked {
-                comp: *comp,
-                layer: *layer,
-                locked: previous,
-            })
-        }
+        } => Ok(Op::SetLayerLocked {
+            comp: *comp,
+            layer: *layer,
+            locked: switch::flip(doc, *comp, *layer, |s| &mut s.locked, *locked)?,
+        }),
         Op::SetLayerLabel { comp, layer, label } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -1860,42 +1792,23 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
         }
         Op::GroupLayers { comp, index, group } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            if *index > c.groups.len() {
-                return Err(OpError::BadIndex);
-            }
-            let stack: Vec<Uuid> = c.layers.iter().map(|l| l.id).collect();
-            if !crate::group::is_contiguous(&stack, &group.members) {
-                return Err(OpError::InvalidGroup);
-            }
-            if group
-                .members
-                .iter()
-                .any(|m| c.groups.iter().any(|g| g.members.contains(m)))
-            {
-                return Err(OpError::InvalidGroup);
-            }
-            if c.groups.iter().any(|g| g.id == group.id) {
-                return Err(OpError::InvalidGroup);
-            }
-            c.groups.insert(*index, (**group).clone());
-            Ok(Op::UngroupLayers {
-                comp: *comp,
-                group: group.id,
-            })
+            groups::create(c, *index, group)
         }
         Op::UngroupLayers { comp, group } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let index = c
-                .groups
-                .iter()
-                .position(|g| g.id == *group)
-                .ok_or(OpError::UnknownGroup)?;
-            let removed = c.groups.remove(index);
-            Ok(Op::GroupLayers {
-                comp: *comp,
-                index,
-                group: Box::new(removed),
-            })
+            groups::dissolve(c, *group)
+        }
+        Op::MoveGroupEntries {
+            comp,
+            entries,
+            position,
+        } => {
+            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
+            groups::move_entries(c, entries, *position)
+        }
+        Op::SetGroupOrder { comp, order } => {
+            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
+            groups::set_order(c, order)
         }
         Op::SetGroupName { comp, group, name } => {
             let g = doc
@@ -1927,24 +1840,8 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 label: previous,
             })
         }
-        Op::SetGroupEffects {
-            comp,
-            group,
-            effects,
-        } => {
-            let g = doc
-                .comp_mut(*comp)
-                .ok_or(OpError::UnknownComp)?
-                .groups
-                .iter_mut()
-                .find(|g| g.id == *group)
-                .ok_or(OpError::UnknownGroup)?;
-            let previous = std::mem::replace(&mut g.effects, effects.clone());
-            Ok(Op::SetGroupEffects {
-                comp: *comp,
-                group: *group,
-                effects: previous,
-            })
+        Op::SetGroupEffects { .. } | Op::SetGroupPassThrough { .. } | Op::SetGroupRetime { .. } => {
+            groups::update(doc, op)
         }
         Op::SetCompGraph { comp, graph } => {
             // Checked before anything is swapped, exactly as the layer graph's
@@ -1952,7 +1849,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             // an undo would restore a state that was never on screen. The
             // document is passed whole because a Node graph box's sockets are
             // the Inputs of the comp it names.
-            graph.validate(Some(doc))?;
+            graph.validate_where(Some(doc), |edge| graph.crosses(edge))?;
             let c = doc.comp(*comp).ok_or(OpError::UnknownComp)?;
             // §1.1's rule, in both directions: a comp is a layer stack or a
             // node graph. A comp with layers never becomes one, and a comp
@@ -1976,38 +1873,26 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             comp,
             layer,
             motion_blur,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.motion_blur, *motion_blur);
-            Ok(Op::SetLayerMotionBlur {
-                comp: *comp,
-                layer: *layer,
-                motion_blur: previous,
-            })
-        }
+        } => Ok(Op::SetLayerMotionBlur {
+            comp: *comp,
+            layer: *layer,
+            motion_blur: switch::flip(doc, *comp, *layer, |s| &mut s.motion_blur, *motion_blur)?,
+        }),
         Op::SetLayerAcceptsLights {
             comp,
             layer,
             accepts_lights,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.accepts_lights, *accepts_lights);
-            Ok(Op::SetLayerAcceptsLights {
-                comp: *comp,
-                layer: *layer,
-                accepts_lights: previous,
-            })
-        }
+        } => Ok(Op::SetLayerAcceptsLights {
+            comp: *comp,
+            layer: *layer,
+            accepts_lights: switch::flip(
+                doc,
+                *comp,
+                *layer,
+                |s| &mut s.accepts_lights,
+                *accepts_lights,
+            )?,
+        }),
         Op::SetCompMotionBlur { comp, motion_blur } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let previous = std::mem::replace(&mut c.motion_blur, *motion_blur);
@@ -2054,12 +1939,8 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             let crate::model::LayerKind::Text { document: current } = &mut l.kind else {
                 return Err(OpError::UnknownLayer);
             };
-            // Captions stay as they are: only EditCaptions changes them, so a
-            // restyle never carries, or journals, every cue.
-            let captions = current.captions.clone();
-            let mut previous = std::mem::replace(current, document.clone());
-            current.captions = captions;
-            previous.captions = None;
+            let next = crate::captions::titles::edit_text(current, document.clone());
+            let previous = std::mem::replace(current, next);
             Ok(Op::SetTextDocument {
                 comp: *comp,
                 layer: *layer,
@@ -2084,14 +1965,15 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             // simply stop at the edge, since the panel draws what the document
             // says. A span that survives the clamp with nothing left is refused
             // rather than stored empty.
-            let kept = work_area_within(*work_area, c.duration);
+            let length = c.current_length();
+            let kept = work_area_within(*work_area, length);
             if work_area.is_some() && kept.is_none() {
                 return Err(OpError::InvalidSpan);
             }
             let previous = std::mem::replace(&mut c.work_area, kept);
             Ok(Op::SetWorkArea {
                 comp: *comp,
-                work_area: work_area_within(previous, c.duration),
+                work_area: work_area_within(previous, length),
             })
         }
         Op::SetCompMarkers { comp, markers } => {
@@ -2224,11 +2106,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 .find(|l| l.id == *layer)
                 .ok_or(OpError::UnknownLayer)?;
             let property = l.prop_mut(*prop).ok_or(OpError::PropNotOnLayer)?;
-            let key = crate::expression::script::SLOT_KEY;
-            let previous = match slot {
-                Some(slot) => property.extra.insert(key.to_owned(), slot.clone()),
-                None => property.extra.remove(key),
-            };
+            let previous = put_slot(property, slot.as_ref());
             Ok(Op::SetTransformExpressionSlot {
                 comp: *comp,
                 layer: *layer,
@@ -2311,7 +2189,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::PropNotOnLayer);
             };
             let previous = options.settings();
-            options.set_settings(*settings);
+            options.set_settings(settings.clone());
             Ok(Op::SetCameraSettings {
                 comp: *comp,
                 layer: *layer,
@@ -2396,6 +2274,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             comp,
             layer,
             solve_link,
+            base,
         } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -2415,11 +2294,12 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::UnknownLayer);
             };
             let previous = std::mem::replace(slot, *solve_link);
+            let held = correction_base.clone();
             match (slot.is_some(), correction_base.is_some()) {
                 // A link where there was none: the rows stop meaning a pose and
                 // start meaning a difference, so the pose they hold is that
                 // difference's zero.
-                (true, false) => *correction_base = pose.map(Box::new),
+                (true, false) => *correction_base = base.clone().or_else(|| pose.map(Box::new)),
                 (false, _) => *correction_base = None,
                 (true, true) => {}
             }
@@ -2427,12 +2307,14 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 solve_link: previous,
+                base: held,
             })
         }
         Op::SetLayerVolume {
             comp,
             layer,
             animation,
+            slot,
         } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -2445,12 +2327,14 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 animation: previous,
+                slot: put_slot(&mut l.volume_db, slot.as_ref()),
             })
         }
         Op::SetLayerPan {
             comp,
             layer,
             animation,
+            slot,
         } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -2463,6 +2347,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 animation: previous,
+                slot: put_slot(&mut l.pan, slot.as_ref()),
             })
         }
         Op::SetLayerRoutes {
@@ -2525,6 +2410,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             })
         }
         Op::SetLayerAudioGain { .. }
+        | Op::SetLayerAudioLayout { .. }
         | Op::SetLayerAutomation { .. }
         | Op::SetLayerSoloSafe { .. }
         | Op::SetLayerDuck { .. }
@@ -2586,15 +2472,18 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             })
         }
         Op::Batch { ops } => {
+            if let Some(inverse) = groups::tail_batch(doc, ops) {
+                return Ok(inverse);
+            }
             let mut inverses = Vec::with_capacity(ops.len());
             for member in ops {
-                match apply(doc, member) {
+                match apply_member(doc, member) {
                     Ok(inv) => inverses.push(inv),
                     Err(e) => {
                         // Roll back what applied; rollback of a just-applied
                         // inverse cannot fail, but stay panic-free regardless.
                         for inv in inverses.iter().rev() {
-                            let _ = apply(doc, inv);
+                            let _ = apply_member(doc, inv);
                         }
                         return Err(e);
                     }
@@ -2707,54 +2596,15 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 folder: previous,
             })
         }
-        Op::SetCompSettings {
-            comp,
-            name,
-            width,
-            height,
-            frame_rate,
-            duration,
-            background,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let inverse = Op::SetCompSettings {
-                comp: *comp,
-                name: std::mem::replace(&mut c.name, name.clone()),
-                width: std::mem::replace(&mut c.width, *width),
-                height: std::mem::replace(&mut c.height, *height),
-                frame_rate: std::mem::replace(&mut c.frame_rate, *frame_rate),
-                duration: std::mem::replace(&mut c.duration, *duration),
-                background: std::mem::replace(&mut c.background, *background),
-            };
-            let kept = work_area_within(c.work_area, *duration);
-            if kept == c.work_area {
-                return Ok(inverse);
-            }
-            let work_area = std::mem::replace(&mut c.work_area, kept);
-            Ok(Op::Batch {
-                ops: vec![
-                    inverse,
-                    Op::SetWorkArea {
-                        comp: *comp,
-                        work_area,
-                    },
-                ],
-            })
+        Op::SetCompSettings { .. } | Op::SetAutomaticDuration { .. } => {
+            comp_presentation::settings(doc, op)
         }
         // The two composition commands are *built* out of the ops that already
         // exist and applied as one batch. Nothing here mutates a
         // document: the batch's inverse is exact and its all-or-nothing
         // rollback is the one already written, so a command that reshapes a
         // whole comp adds no new way for the document to go wrong.
-        Op::SetCompStart { comp, start } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let previous = c.start_timecode();
-            c.set_start_timecode(*start);
-            Ok(Op::SetCompStart {
-                comp: *comp,
-                start: previous,
-            })
-        }
+        Op::SetCompStart { comp, start } => comp_presentation::set_start(doc, *comp, *start),
         Op::SetCompMulticam { comp, multicam } => crate::multicam::set_mark(doc, *comp, multicam),
         Op::SetCompTemplate { comp, template } => {
             crate::template::set_template(doc, *comp, template)
@@ -2786,6 +2636,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 Some(ProjectItem::Solid(s)) => s,
                 _ => return Err(OpError::UnknownItem),
             };
+            let old_size = (f64::from(s.width), f64::from(s.height));
             let inverse = Op::SetSolidDef {
                 def: *def,
                 name: std::mem::replace(&mut s.name, name.clone()),
@@ -2793,6 +2644,12 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 width: std::mem::replace(&mut s.width, *width),
                 height: std::mem::replace(&mut s.height, *height),
             };
+            crate::sequence::geometry::resize_source(
+                doc,
+                crate::sequence::ClipSource::Solid(*def),
+                old_size,
+                (f64::from(*width), f64::from(*height)),
+            );
             Ok(inverse)
         }
         Op::RenameLayer { comp, layer, name } => {
@@ -2859,8 +2716,7 @@ pub fn new_folder_ops(doc: &Document, name: &str, parent: Option<Uuid>) -> (Uuid
     (id, ops)
 }
 
-/// The ops that file `item` into `folder` — the Project panel's drag onto a
-/// folder row, and its **Move to folder** menu entry (docs/07 §3.1).
+/// The ops that file `item` into `folder` (docs/07 §3.1).
 ///
 /// # In plain terms
 ///
@@ -2886,26 +2742,7 @@ pub fn move_to_folder_ops(doc: &Document, item: Uuid, folder: Uuid) -> Option<Ve
         return None;
     }
 
-    Some(
-        doc.items
-            .iter()
-            .filter_map(|i| match i {
-                ProjectItem::Folder(f) => Some(f),
-                _ => None,
-            })
-            .filter_map(|f| {
-                let mut children: Vec<Uuid> =
-                    f.children.iter().copied().filter(|c| *c != item).collect();
-                if f.id == folder {
-                    children.push(item);
-                }
-                (children != f.children).then_some(Op::SetFolderChildren {
-                    folder: f.id,
-                    children,
-                })
-            })
-            .collect(),
-    )
+    folders::move_items_ops(doc, &[item], Some(folder))
 }
 
 /// The ops that delete `item`: a folder takes everything filed inside it, and
@@ -2916,132 +2753,7 @@ pub fn move_to_folder_ops(doc: &Document, item: Uuid, folder: Uuid) -> Option<Ve
 /// is not in the project.
 #[must_use]
 pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
-    use crate::comp_graph::GraphNode;
-    use crate::fx::effects::template::let_go;
-    use crate::model::{applies_graph, layer_names_item, EffectInstance, LayerKind};
-    use crate::sequence::ClipSource;
-
-    doc.item(item)?;
-    let mut gone = vec![item];
-    let mut next = 0;
-    while next < gone.len() {
-        if let Some(folder) = doc.folder(gone[next]) {
-            for child in &folder.children {
-                if doc.item(*child).is_some() && !gone.contains(child) {
-                    gone.push(*child);
-                }
-            }
-        }
-        next += 1;
-    }
-    let applies = |e: &EffectInstance| gone.iter().any(|id| applies_graph(e, *id));
-    let kept_effects = |effects: &[EffectInstance]| -> Option<Vec<EffectInstance>> {
-        effects
-            .iter()
-            .any(&applies)
-            .then(|| effects.iter().filter(|e| !applies(e)).cloned().collect())
-    };
-
-    let mut ops = Vec::new();
-    for comp in doc.items.iter().filter_map(|i| match i {
-        ProjectItem::Composition(c) if !gone.contains(&c.id) => Some(c),
-        _ => None,
-    }) {
-        for layer in &comp.layers {
-            let removed = if let LayerKind::Sequence { clips } = &layer.kind {
-                let lives = |s: &ClipSource| {
-                    let (ClipSource::Footage(id) | ClipSource::Comp(id) | ClipSource::Solid(id)) =
-                        s;
-                    !gone.contains(id)
-                };
-                // A clip goes with the item it shows; a take of a removed
-                // item just leaves the clip.
-                let kept: Vec<_> = clips
-                    .iter()
-                    .filter(|c| lives(&c.source))
-                    .map(|c| {
-                        let mut c = c.clone();
-                        c.takes.retain(|t| lives(&t.source));
-                        if let Some(inputs) = &mut c.inputs {
-                            let_go(inputs, &gone);
-                        }
-                        c
-                    })
-                    .collect();
-                if !kept.is_empty() && kept != *clips {
-                    ops.push(Op::SetSequenceClips {
-                        comp: comp.id,
-                        layer: layer.id,
-                        clips: kept.clone(),
-                    });
-                }
-                kept.is_empty() && !clips.is_empty()
-            } else {
-                gone.iter().any(|id| layer_names_item(layer, *id))
-            };
-            if removed {
-                ops.push(Op::RemoveLayer {
-                    comp: comp.id,
-                    layer: layer.id,
-                });
-            } else {
-                if let Some(effects) = kept_effects(&layer.effects) {
-                    ops.push(Op::SetLayerEffects {
-                        comp: comp.id,
-                        layer: layer.id,
-                        effects,
-                    });
-                }
-                let mut inputs = layer.graph_inputs.clone();
-                if inputs.as_mut().is_some_and(|i| let_go(i, &gone)) {
-                    ops.push(Op::SetLayerGraphInputs {
-                        comp: comp.id,
-                        layer: layer.id,
-                        inputs: inputs.map(Box::new),
-                    });
-                }
-            }
-        }
-        for group in &comp.groups {
-            if let Some(effects) = kept_effects(&group.effects) {
-                ops.push(Op::SetGroupEffects {
-                    comp: comp.id,
-                    group: group.id,
-                    effects,
-                });
-            }
-        }
-        if let Some(graph) = &comp.graph {
-            let doomed: Vec<Uuid> = graph
-                .nodes
-                .iter()
-                .filter(|n| match n {
-                    GraphNode::Read { item, .. } => gone.contains(item),
-                    GraphNode::Fx(inst) => applies(inst),
-                    _ => false,
-                })
-                .map(GraphNode::id)
-                .collect();
-            if !doomed.is_empty() {
-                let mut graph = graph.clone();
-                graph.nodes.retain(|n| !doomed.contains(&n.id()));
-                graph
-                    .edges
-                    .retain(|e| !doomed.contains(&e.from) && !doomed.contains(&e.to));
-                graph.layout.retain(|(id, _)| !doomed.contains(id));
-                graph.exposed.retain(|id| !doomed.contains(id));
-                for wash in &mut graph.groups {
-                    wash.members.retain(|id| !doomed.contains(id));
-                }
-                ops.push(Op::SetCompGraph {
-                    comp: comp.id,
-                    graph: Box::new(graph),
-                });
-            }
-        }
-    }
-    ops.extend(gone.into_iter().map(|id| Op::RemoveItem { id }));
-    Some(ops)
+    removal::plan(doc, item)
 }
 
 /// The four playhead-relative span edits behind the `[` / `]` / `Alt+[` / `Alt+]`

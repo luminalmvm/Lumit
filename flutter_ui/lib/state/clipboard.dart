@@ -6,26 +6,25 @@
 // until something pastes it.
 //
 // **The tray, and the system clipboard beside it.**
-// The payload is a Lumit document, so this tray holds it whole; but a copy that
-// leaves *no* trace on the system clipboard is a copy the machine cannot see —
-// paste into a text editor and nothing arrives, which reads exactly like Copy
-// having done nothing at all. So every copy is **mirrored to the system
-// clipboard as text**, and a paste that finds this tray empty reads the system
-// clipboard and takes a Lumit document back off it. That is also what makes
-// copying between two running Lumit windows work, which is what this file's
-// note used to say was owed.
+// Every copy is **mirrored to the system clipboard as text**, and a paste that
+// finds this tray empty reads the system clipboard and takes a Lumit document
+// back off it. That is also what makes copying between two running Lumit
+// windows work.
 //
 // The tray still comes first, because it is the exact text this session copied:
 // no round trip, and nothing else on the machine can have overwritten it.
 
+import '../src/rust/api/cut/attributes.dart';
 import 'dart:convert';
 import 'dart:ui' show Offset;
 
 /// What kind of thing is on the clipboard, so Paste knows what to do with the
 /// text rather than guessing from its shape.
-enum ClipboardKind { layer, effects, masks }
+enum ClipboardKind { layer, effects, masks, transition }
 
 class LumitClipboard {
+  AttributeCopy? attributes;
+  BridgeAttributeOptions? lastAttributes;
   ClipboardKind? _kind;
   String? _text;
 
@@ -38,6 +37,7 @@ class LumitClipboard {
   String? get text => _text;
 
   void putLayer(String text) {
+    attributes = null;
     _kind = ClipboardKind.layer;
     _text = text;
   }
@@ -46,16 +46,25 @@ class LumitClipboard {
   /// effect or a whole stack; both are the same `.lumfx` shape, so both paste
   /// the same way.
   void putEffects(String text) {
+    attributes = null;
     _kind = ClipboardKind.effects;
     _text = text;
   }
 
+  void putTransition(String text) {
+    attributes = null;
+    _kind = ClipboardKind.transition;
+    _text = text;
+  }
+
   void putMasks(String text) {
+    attributes = null;
     _kind = ClipboardKind.masks;
     _text = text;
   }
 
   void clear() {
+    attributes = null;
     _kind = null;
     _text = null;
   }
@@ -64,28 +73,6 @@ class LumitClipboard {
   /// top-left corner stood. Kept apart from the tray, since only a canvas
   /// pastes them.
   ({String text, Offset at})? boxes;
-}
-
-/// Several layers as one document: each one's own document, top of the stack
-/// first, so a copy of the whole pick pastes as the whole pick.
-String layersDocument(List<String> layers) => layers.length == 1
-    ? layers.single
-    : jsonEncode({
-        'kind': 'layers',
-        'layers': [for (final l in layers) jsonDecode(l)],
-      });
-
-/// The single-layer documents in a layer document, top of the stack first.
-List<String> layerDocuments(String text) {
-  try {
-    final decoded = jsonDecode(text);
-    if (decoded is Map<String, dynamic> &&
-        decoded['kind'] == 'layers' &&
-        decoded['layers'] is List) {
-      return [for (final l in decoded['layers'] as List) jsonEncode(l)];
-    }
-  } catch (_) {}
-  return [text];
 }
 
 /// What kind of Lumit document [text] is, or null when it is not one.
@@ -102,6 +89,8 @@ ClipboardKind? lumitDocumentKind(String text) {
   try {
     final decoded = jsonDecode(text);
     if (decoded is! Map<String, dynamic>) return null;
+    if (decoded['kind']=='transition' && decoded['match'] is String &&
+        decoded['settings'] is String && decoded['frames'] is int) {return ClipboardKind.transition;}
     if (decoded['kind'] == 'layer' && decoded['layer'] != null) {
       return ClipboardKind.layer;
     }

@@ -10,20 +10,10 @@ import '../l10n/strings.dart';
 
 /// The frame-rate readout in the Debug View.
 ///
-/// **It watches frames; it never asks for them.** The first version measured
-/// the rate by registering a post-frame callback and calling `setState` from
-/// it, then registering another. That works, but it schedules the next frame
-/// from inside the current one, so the interface never goes quiet: it drew at
-/// full rate for ever, whatever the editor was doing, and the meter became a
-/// large part of what it was measuring. It also hung every widget test that
-/// waits for the interface to settle, because settling is exactly the state it
-/// made impossible.
-///
-/// The engine already reports what each frame cost, after the fact, through
-/// [SchedulerBinding.addTimingsCallback]. Reading that costs nothing and
-/// schedules nothing: when the editor is busy the numbers flow, and when
-/// nothing is moving there are no frames, no callbacks, and no readout to
-/// refresh — which is the honest answer rather than a made-up one.
+/// **It watches frames; it never asks for them.** Asking schedules the next
+/// frame from inside the current one, so the interface never goes quiet and a
+/// widget test never settles. [SchedulerBinding.addTimingsCallback] reports
+/// what each frame cost, after the fact, and schedules nothing.
 class PerformanceMonitor extends StatefulWidget {
   const PerformanceMonitor({super.key});
 

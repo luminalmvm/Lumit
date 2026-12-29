@@ -20,6 +20,7 @@ use std::fmt::Write;
 
 use lumit_core::anim::{Animation, Property};
 use lumit_core::model::Layer;
+use lumit_core::shape::ends::{is_default_mitre_limit, StrokeEnds, MITRE, MITRE_LIMIT};
 use lumit_core::shape::modifier::{self, Lowered, ModifierKind, ShapeEntry, ShapeModifier};
 use lumit_core::shape::ShapeItem;
 
@@ -28,6 +29,7 @@ use super::paths::PathValue;
 use super::{Scope, Svg};
 use crate::check::{arg, Place};
 use crate::fit::tolerance;
+use crate::ramp::Ramp;
 use crate::LottieError;
 
 const MAX_BAKE_BYTES: usize = 2 * 1024 * 1024;
@@ -94,6 +96,18 @@ impl Svg<'_> {
                     &at,
                     "taper",
                     String::from("Stroke taper is left out"),
+                    Vec::new(),
+                );
+            }
+            let rounded = item
+                .stroke_ends
+                .as_deref()
+                .is_some_and(StrokeEnds::rounds_corners);
+            if rounded && item.stroke_shown().is_some() {
+                self.report.left_out(
+                    &at,
+                    "cap_roundness",
+                    String::from("Cap roundness is left out"),
                     Vec::new(),
                 );
             }
@@ -208,7 +222,7 @@ impl Svg<'_> {
         if evenodd {
             tag.push_str(" fill-rule=\"evenodd\"");
         }
-        self.paint(scope, layer, item, fill, &mut tag, &mut animations);
+        self.paint(scope, layer, item, place, fill, &mut tag, &mut animations);
         tag.push_str(&extra);
         if animations.is_empty() {
             tag.push_str("/>");
@@ -246,18 +260,20 @@ impl Svg<'_> {
         PathValue::Steps(steps)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn paint(
         &mut self,
         scope: &Scope<'_>,
         layer: &Layer,
         item: &ShapeItem,
+        place: &Place,
         tint: Option<&Value>,
         tag: &mut String,
         animations: &mut String,
     ) {
         let opacity = self
             .value(scope, layer, &[&item.opacity], &[tolerance::PERCENT])
-            .map(|_, v| v.clamp(0.0, 100.0) / 100.0);
+            .bent(&self.span.grid, 1e-4, |v| v.clamp(0.0, 100.0) / 100.0);
         let hex = |v: &[f64]| {
             crate::colour::hex([
                 v.first().copied().unwrap_or(0.0),
@@ -265,17 +281,18 @@ impl Svg<'_> {
                 v.get(2).copied().unwrap_or(0.0),
             ])
         };
+        let fill = Ramp::fill(self.doc, scope.comp, item, &mut self.report, place);
         match item.fill_shown() {
             None => tag.push_str(" fill=\"none\""),
-            Some(_) if item.gradient != 0 => {
-                let id = self.gradient(scope, layer, item);
+            Some(_) if fill.is_some() => {
+                let id = fill.map_or_else(String::new, |r| self.gradient(scope, layer, &r));
                 let _ = write!(tag, " fill=\"url(#{id})\"");
                 self.opacity_attr("fill-opacity", &opacity, tag, animations);
             }
             Some(ch) => {
                 let colour = match tint {
                     Some(t) => t.clone(),
-                    None => self.colour(scope, layer, [&ch[0], &ch[1], &ch[2]]),
+                    None => self.colour(scope, layer, ch),
                 };
                 self.attr(tag, "fill", &colour, &hex);
                 self.animate(animations, "fill", &colour, &[tolerance::CHANNEL; 3], &hex);
@@ -286,20 +303,31 @@ impl Svg<'_> {
         let Some(ch) = item.stroke_shown() else {
             return;
         };
-        let width = self.value(scope, layer, &[&item.stroke_width], &[tolerance::PIXELS]);
+        let width = self
+            .value(scope, layer, &[&item.stroke_width], &[tolerance::PIXELS])
+            .bent(&self.span.grid, tolerance::PIXELS, |v| v.max(0.0));
         if matches!(&width, Value::Still(w) if w.first().is_none_or(|w| *w <= 0.0)) {
             return;
         }
-        let colour = self.colour(scope, layer, [&ch[0], &ch[1], &ch[2]]);
-        self.attr(tag, "stroke", &colour, &hex);
-        self.animate(
-            animations,
-            "stroke",
-            &colour,
-            &[tolerance::CHANNEL; 3],
-            &hex,
-        );
-        let px = |v: &[f64]| self.px(v.first().copied().unwrap_or(0.0).max(0.0));
+        let alpha = match Ramp::outline(self.doc, scope.comp, item, &mut self.report, place) {
+            Some(ramp) => {
+                let id = self.gradient(scope, layer, &ramp);
+                let _ = write!(tag, " stroke=\"url(#{id})\"");
+                opacity
+            }
+            None => {
+                let filled = item.fill.as_ref().is_some_and(|fill| fill == ch);
+                let colour = match tint.filter(|_| filled) {
+                    Some(t) => t.clone(),
+                    None => self.colour(scope, layer, ch),
+                };
+                let tol = [tolerance::CHANNEL; 3];
+                self.attr(tag, "stroke", &colour, &hex);
+                self.animate(animations, "stroke", &colour, &tol, &hex);
+                self.times(scope, layer, &ch[3], &opacity)
+            }
+        };
+        let px = |v: &[f64]| self.px(v.first().copied().unwrap_or(0.0));
         self.attr(tag, "stroke-width", &width, &px);
         self.animate(
             animations,
@@ -308,21 +336,25 @@ impl Svg<'_> {
             &[tolerance::PIXELS],
             &px,
         );
-        let alpha = self.times(scope, layer, &ch[3], &opacity);
         self.opacity_attr("stroke-opacity", &alpha, tag, animations);
-        tag.push_str(" stroke-linejoin=\"round\" stroke-linecap=\"round\"");
+        let ends = item.stroke_ends.as_deref();
+        tag.push_str(&line_ends(ends));
+        if let Some(limit) = mitre_limit(ends) {
+            let limit = self.value(scope, layer, &[limit], &[tolerance::PERCENT]);
+            let ratio = |v: &[f64]| self.px(v.first().copied().unwrap_or(MITRE_LIMIT).max(1.0));
+            self.attr(tag, "stroke-miterlimit", &limit, &ratio);
+            let tol = [tolerance::PERCENT];
+            self.animate(animations, "stroke-miterlimit", &limit, &tol, &ratio);
+        }
         if !item.dashes.is_empty() {
             let mut props: Vec<&Property> = item.dashes.iter().collect();
             if props.len() % 2 == 1 {
                 props.extend(item.dashes.iter());
             }
-            let pattern = self.value(scope, layer, &props, &vec![tolerance::PIXELS; props.len()]);
-            let list = |v: &[f64]| {
-                v.iter()
-                    .map(|d| self.px(d.max(0.0)))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            };
+            let pattern = self
+                .value(scope, layer, &props, &vec![tolerance::PIXELS; props.len()])
+                .bent(&self.span.grid, tolerance::PIXELS, |v| v.max(0.0));
+            let list = |v: &[f64]| v.iter().map(|d| self.px(*d)).collect::<Vec<_>>().join(",");
             let n = props.len();
             self.attr(tag, "stroke-dasharray", &pattern, &list);
             self.animate(
@@ -507,7 +539,7 @@ impl Svg<'_> {
             let line = lumit_core::shape::outline_at(frozen, lt);
             let (x0, y0) =
                 lumit_core::shape::contents_bounds(frozen, lt).map_or((0.0, 0.0), |b| (b.0, b.1));
-            self.polyline_d(&lines(&line, x0, y0), false)
+            self.polyline_d(&lines(&line, x0, y0))
         };
         if !moves {
             return Ok(Some(PathValue::Steps(vec![(
@@ -749,12 +781,8 @@ fn lines(poly: &lumit_core::mask::MaskPolyline, x0: f64, y0: f64) -> Vec<Vec<(f6
     let mut current: Vec<(f64, f64)> = Vec::new();
     for (i, p) in poly.points.iter().enumerate() {
         let here = (f64::from(p[0]) + x0, f64::from(p[1]) + y0);
-        if i > 0 {
-            let jump = poly.arc.get(i) == poly.arc.get(i - 1)
-                && poly.points.get(i - 1).is_some_and(|q| q != p);
-            if jump && !current.is_empty() {
-                out.push(std::mem::take(&mut current));
-            }
+        if poly.starts_path(i) && !current.is_empty() {
+            out.push(std::mem::take(&mut current));
         }
         current.push(here);
     }
@@ -762,4 +790,14 @@ fn lines(poly: &lumit_core::mask::MaskPolyline, x0: f64, y0: f64) -> Vec<Vec<(f6
         out.push(current);
     }
     out
+}
+
+pub(super) fn line_ends(ends: Option<&StrokeEnds>) -> String {
+    let (cap, join) = ends.map_or(("round", "round"), StrokeEnds::svg);
+    format!(" stroke-linejoin=\"{join}\" stroke-linecap=\"{cap}\"")
+}
+
+pub(super) fn mitre_limit(ends: Option<&StrokeEnds>) -> Option<&Property> {
+    ends.filter(|e| e.join == MITRE && !is_default_mitre_limit(&e.mitre_limit))
+        .map(|e| &e.mitre_limit)
 }

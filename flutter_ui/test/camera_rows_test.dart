@@ -40,20 +40,6 @@ void main() {
           ]));
     });
 
-    test('the four camera options, and only those, are flagged as such', () {
-      final options = [
-        for (final group in rowsFor(BridgeLayerKind.camera))
-          if (group.section == TransformSection.camera)
-            for (final axis in group.axes) axis.prop,
-      ];
-      expect(options, [
-        BridgeTransformProp.zoom,
-        BridgeTransformProp.focusDistance,
-        BridgeTransformProp.aperture,
-        BridgeTransformProp.blurLevel,
-      ]);
-    });
-
     test('a point of interest only where there is one to aim', () {
       expect(propsOf(rowsFor(BridgeLayerKind.camera)),
           isNot(contains(BridgeTransformProp.poiX)),

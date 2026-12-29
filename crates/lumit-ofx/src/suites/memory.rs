@@ -35,13 +35,8 @@ const ALIGN: usize = 16;
 
 /// How much memory one plugin may hold through `memoryAlloc` at once.
 ///
-/// # In plain terms
-///
-/// `memoryAlloc` is the host allocating on a plugin's say-so, and until now it
-/// said yes to everything. A plugin in a loop — hostile, or simply wrong about
-/// a size it computed from a frame — could take the machine down, and would
-/// take the *whole* machine down rather than only itself, because a swapping
-/// system is not a system anybody is editing on.
+/// A plugin in a loop — hostile, or simply wrong about a size it computed from
+/// a frame — could take the whole machine down rather than only itself.
 ///
 /// Two gigabytes is far more than any plugin has a use for: the pictures it
 /// works on are the host's arena, not this, so what goes through here is
@@ -50,9 +45,7 @@ const ALIGN: usize = 16;
 /// it.
 ///
 /// A refusal is `kOfxStatErrMemory`, which every OFX plugin is required to
-/// handle because a real allocator can return it too. So the answer to a
-/// plugin that asks for too much is the answer it already has code for, and the
-/// frame renders as an errored placeholder rather than the application dying.
+/// handle because a real allocator can return it too.
 ///
 /// This is per **process**, and a broker process hosts exactly one bundle
 /// (docs/12 §2.3) — so a per-process ceiling is a per-plugin ceiling, which is
@@ -142,11 +135,6 @@ pub fn image_bytes_live() -> usize {
 
 /// How many bytes the plugin holds through `memoryAlloc` right now, which is
 /// what [`MAX_PLUGIN_BYTES`] is measured against.
-///
-/// A running total rather than a sum over the list: a plugin that holds a
-/// hundred thousand small blocks would otherwise pay for the whole list on
-/// every single allocation, which is a quota that costs more than the thing it
-/// is protecting against.
 #[must_use]
 pub fn plugin_bytes_live() -> usize {
     state().allocated_bytes

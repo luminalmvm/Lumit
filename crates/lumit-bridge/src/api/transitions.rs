@@ -3,13 +3,43 @@
 
 use flutter_rust_bridge::frb;
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
-use lumit_core::model::{EffectInstance, EffectValue, Layer, LayerKind};
+use lumit_core::model::{EffectInstance, EffectParam, EffectValue, Layer, LayerKind};
 use lumit_core::ops::Op;
 use lumit_core::sequence::transition::{self, Side, Sweep};
 use lumit_core::time::{CompTime, Rational, TimeError};
 use uuid::Uuid;
 
-use crate::api::{composition::CompositionReference, BridgeError};
+use crate::api::{composition::CompositionReference, effect::BridgeEffectInstance, BridgeError};
+
+impl BridgeEffectInstance {
+    pub fn transition_settings(&self) -> Result<String, BridgeError> {
+        if transition::kind(&self.effect.effect.match_name).is_none()
+            && transition::edge::plugin(&self.effect.effect.match_name).is_none()
+        {
+            return Err(BridgeError::InvalidPreset);
+        }
+        serde_json::to_string(&self.effect.params).map_err(|_| BridgeError::InvalidPreset)
+    }
+}
+
+pub(crate) fn from_settings(
+    mut fresh: EffectInstance,
+    settings: Option<&str>,
+) -> Result<EffectInstance, BridgeError> {
+    if let Some(settings) = settings {
+        let params: Vec<EffectParam> =
+            serde_json::from_str(settings).map_err(|_| BridgeError::InvalidPreset)?;
+        if params.len() != fresh.params.len()
+            || params.iter().zip(&fresh.params).any(|(a, b)| {
+                a.id != b.id || std::mem::discriminant(&a.value) != std::mem::discriminant(&b.value)
+            })
+        {
+            return Err(BridgeError::InvalidPreset);
+        }
+        fresh.params = params;
+    }
+    Ok(fresh)
+}
 
 impl CompositionReference {
     /// Put a transition between two layers that overlap in time, as one undo
@@ -27,18 +57,17 @@ impl CompositionReference {
         second: Uuid,
         kind: String,
         look: Option<u32>,
+        settings: Option<String>,
     ) -> Result<bool, BridgeError> {
         let comp = self.composition()?;
         let place = |id: Uuid| {
             comp.layers
                 .iter()
-                .position(|l| l.id == id)
+                .enumerate()
+                .find(|(_, l)| l.id == id)
                 .ok_or(BridgeError::InvalidLayer)
         };
-        let (a, b) = (place(first)?, place(second)?);
-        let (Some(la), Some(lb)) = (comp.layers.get(a), comp.layers.get(b)) else {
-            return Err(BridgeError::InvalidLayer);
-        };
+        let ((a, la), (b, lb)) = (place(first)?, place(second)?);
         let pictureless = |l: &Layer| {
             l.audio_only
                 || matches!(
@@ -79,6 +108,7 @@ impl CompositionReference {
         // One set of rows for both layers, so a seeded order is the same on each.
         let fresh = transition::fresh(&kind, look.map(|l| l as usize), w, h)
             .ok_or(BridgeError::UnknownEffectName)?;
+        let fresh = from_settings(fresh, settings.as_deref())?;
         let sweep = transition::kind(&kind)
             .ok_or(BridgeError::UnknownEffectName)?
             .sweep;
@@ -95,15 +125,18 @@ impl CompositionReference {
                 .map(|d| d.0)
                 .map_err(|_| BridgeError::InvalidTime)
         };
-        // A transition put here before is one whose keys start where this
-        // one's do, and the new one takes its place.
-        let earlier = |e: &EffectInstance, at: Rational| {
+        // A transition put here before is one whose keys run from where this
+        // one's do to where they end, and the new one takes its place.
+        let earlier = |e: &EffectInstance, (at, to): (Rational, Rational)| {
             transition::kind(&e.effect.match_name).is_some()
                 && e.params.iter().any(|p| match &p.value {
                     EffectValue::Float(Property {
                         animation: Animation::Keyframed(keys),
                         ..
-                    }) => keys.first().is_some_and(|k| k.time == at),
+                    }) => {
+                        keys.first().is_some_and(|k| k.time == at)
+                            && keys.last().is_some_and(|k| k.time == to)
+                    }
                     _ => false,
                 })
         };
@@ -114,7 +147,7 @@ impl CompositionReference {
             let [a, b] = keys.as_slice() else { return None };
             let (from, to) = (local(l, start).ok()?, local(l, end).ok()?);
             let centred = a.time.checked_add(b.time).ok()? == from.checked_add(to).ok()?;
-            let replaced = l.effects.iter().any(|e| earlier(e, from));
+            let replaced = l.effects.iter().any(|e| earlier(e, (from, to)));
             (replaced && centred && a.value.min(b.value) == 0.0).then(|| a.value.max(b.value))
         };
         let full = match &upper.transform.opacity.animation {
@@ -125,7 +158,7 @@ impl CompositionReference {
         let mut add = |l: &Layer, side: Option<Side>| -> Result<(), BridgeError> {
             let span = (local(l, start)?, local(l, end)?);
             let mut effects = l.effects.clone();
-            effects.retain(|e| !earlier(e, span.0));
+            effects.retain(|e| !earlier(e, span));
             if effects.len() == l.effects.len() && side.is_none() {
                 return Ok(());
             }

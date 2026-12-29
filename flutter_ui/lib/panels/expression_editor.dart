@@ -17,6 +17,8 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/expressions.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/widgets/autofill.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -32,6 +34,30 @@ import 'layer_fold_frb.dart' show MaskValue;
 import 'property_link.dart';
 
 const double _minWidth = 460;
+
+enum ExpressionResult { number, text, path }
+
+class ContentExpressionCheck {
+  bool _busy = false;
+  Future<String?> Function()? _pending;
+
+  Future<void> check(
+      Future<String?> Function() read, ValueChanged<String?> report) async {
+    _pending = read;
+    if (_busy) return;
+    _busy = true;
+    try {
+      while (_pending != null) {
+        final next = _pending!;
+        _pending = null;
+        final fault = await next();
+        if (_pending == null) report(fault);
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+}
 
 /// Open the editor over [over], a box in window coordinates.
 ///
@@ -56,11 +82,12 @@ Future<void> showExpressionEditor({
   BridgeScalar? held,
   BridgeExpressionRow? row,
   int decimals = 2,
+  ExpressionResult result = ExpressionResult.number,
   void Function(BridgeScalar_Expression draft)? onConvert,
 }) async {
   final frame =
       Provider.of<LumitUiState>(context, listen: false).playheadFrame.value;
-  final time = timeOfFrame(comp, frame);
+  final time = timeOfFrame(onClock(comp, layer), frame);
   var draft = value;
   var cancelled = false;
   var removed = false;
@@ -85,6 +112,7 @@ Future<void> showExpressionEditor({
       width: math.max(over.width, _minWidth),
       value: value,
       fresh: fresh,
+      result: result,
       decimals: decimals,
       layerId: layer.internallayerId,
       sample: (scalar) => sampleScalarWithContext(
@@ -93,6 +121,11 @@ Future<void> showExpressionEditor({
           layer: layer,
           held: held ?? value,
           row: row),
+      contentFault: (scalar) => contentExpressionFault(
+          expression: scalar.field0,
+          layer: layer,
+          time: time,
+          language: result == ExpressionResult.path ? null : scalar.field1),
       fault: (scalar) => expressionFault(
           expression: scalar.field0,
           language: scalar.field1,
@@ -114,7 +147,7 @@ Future<void> showExpressionEditor({
         close(null);
       },
       // An expression only just seeded with the number has nothing to bake.
-      onConvert: fresh
+      onConvert: fresh || result != ExpressionResult.number
           ? null
           : () {
               converted = true;
@@ -131,6 +164,8 @@ Future<void> showExpressionEditor({
     if (keys != null) onCommit(keys);
   } else if (removed && onRemove != null) {
     onRemove();
+  } else if (removed && held != null && held is! BridgeScalar_Expression) {
+    if (kept != value) onCommit(held);
   } else if (removed) {
     // The number the expression was showing, so the picture does not move.
     onCommit(expressionTakenOff(
@@ -153,11 +188,13 @@ class _ExpressionEditor extends StatefulWidget {
   final double width;
   final BridgeScalar_Expression value;
   final bool fresh;
+  final ExpressionResult result;
   final int decimals;
   final double Function(BridgeScalar_Expression scalar) sample;
 
   /// Why the expression gives no number, or null when it does.
   final String? Function(BridgeScalar_Expression scalar) fault;
+  final Future<String?> Function(BridgeScalar_Expression scalar) contentFault;
   final ValueChanged<BridgeScalar_Expression> onDraft;
   final VoidCallback onDone;
   final VoidCallback onCancel;
@@ -171,10 +208,12 @@ class _ExpressionEditor extends StatefulWidget {
     required this.width,
     required this.value,
     required this.fresh,
+    required this.result,
     required this.decimals,
     required this.layerId,
     required this.sample,
     required this.fault,
+    required this.contentFault,
     required this.onDraft,
     required this.onDone,
     required this.onCancel,
@@ -193,6 +232,25 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
           language: expressionGrammar(widget.value.field1));
   final FocusNode _focus = FocusNode();
   late BridgeScalar_Expression _draft = widget.value;
+  String? _fault;
+  double? _sample;
+
+  final _check = ContentExpressionCheck();
+
+  void _read() {
+    if (widget.result == ExpressionResult.number) {
+      _fault = widget.fault(_draft);
+      _sample = _fault == null ? widget.sample(_draft) : null;
+      return;
+    }
+    final draft = _draft;
+    _check.check(
+        () => !mounted || draft.field0.trim().isEmpty
+            ? Future<String?>.value()
+            : widget.contentFault(draft), (fault) {
+      if (mounted && fault != _fault) setState(() => _fault = fault);
+    });
+  }
 
   @override
   void initState() {
@@ -201,6 +259,7 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
       _text.selection =
           TextSelection(baseOffset: 0, extentOffset: _text.text.length);
     }
+    _read();
     _text.addListener(_changed);
   }
 
@@ -231,7 +290,10 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
 
   void _write(BridgeScalar_Expression next) {
     if (next == _draft) return;
-    setState(() => _draft = next);
+    setState(() {
+      _draft = next;
+      _read();
+    });
     widget.onDraft(next);
   }
 
@@ -242,7 +304,7 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
     // The well grows with what is written, between a few lines and a page.
     final lines = '\n'.allMatches(_text.text).length + 1;
     final lineHeight = (t.mono.fontSize ?? 11) * (t.mono.height ?? 1.4);
-    final fault = widget.fault(_draft);
+    final fault = _fault;
     return FloatSurface(
       width: widget.width,
       // Ctrl+Enter is done, since Enter alone is a new line.
@@ -275,8 +337,12 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
                 indentOnTab: true,
                 topAlign: true,
                 style: t.mono,
-                hint: l10n.expressionHint,
-                autofill: ExpressionAutofillGenerator(),
+                hint: widget.result == ExpressionResult.number
+                    ? l10n.expressionHint
+                    : null,
+                autofill: _draft.field1 == BridgeExpressionLanguage.rhai
+                    ? ExpressionAutofillGenerator()
+                    : null,
                 onCancelled: widget.onCancel,
               ),
             ),
@@ -309,14 +375,16 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             )
-                          : Text(
-                              '= ${widget.sample(_draft).toStringAsFixed(
-                                  widget.decimals)}',
-                              key: const ValueKey('expression-editor-value'),
-                              style: t.mono.copyWith(color: t.textMuted),
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          : _sample == null
+                              ? const SizedBox.shrink()
+                              : Text(
+                                  '= ${fixedText(_sample!, widget.decimals)}',
+                                  key:
+                                      const ValueKey('expression-editor-value'),
+                                  style: t.mono.copyWith(color: t.textMuted),
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                     ),
                     LinkMark(
                       key: const ValueKey('expression-editor-link'),
@@ -344,19 +412,21 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
                       child: word(l10n.removeExpression),
                     ),
                     const SizedBox(width: 6),
-                    SizedBox(
-                      width: 110,
-                      height: 22,
-                      child: ExpressionLanguagePicker(
-                        key: const ValueKey('expression-editor-language'),
-                        value: _draft.field1,
-                        onChanged: (language) {
-                          _write(BridgeScalar_Expression(_text.text, language));
-                          // Back to the text, so Escape still reaches it.
-                          _focus.requestFocus();
-                        },
+                    if (widget.result != ExpressionResult.path)
+                      SizedBox(
+                        width: 110,
+                        height: 22,
+                        child: ExpressionLanguagePicker(
+                          key: const ValueKey('expression-editor-language'),
+                          value: _draft.field1,
+                          onChanged: (language) {
+                            _write(
+                                BridgeScalar_Expression(_text.text, language));
+                            // Back to the text, so Escape still reaches it.
+                            _focus.requestFocus();
+                          },
+                        ),
                       ),
-                    ),
                   ],
                 );
               }),
@@ -371,6 +441,16 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
 /// [expression] as keys, one a frame across [layer]'s span, each holding the
 /// number it comes to there, for Convert to keyframes. Null when the layer is
 /// not in the open composition.
+BridgeScalar? axisAsKeys(BridgeScalar held, BridgeScalar first,
+        BridgeScalar_Expression draft,
+        BridgeScalar? Function(BridgeScalar_Expression expression) keysOf) =>
+    switch (held) {
+      _ when held == first || first is! BridgeScalar_Expression =>
+        keysOf(draft),
+      final BridgeScalar_Expression own => keysOf(own),
+      _ => held,
+    };
+
 BridgeScalar? expressionAsKeys(
   LumitUiState ui, {
   required BridgeScalar_Expression expression,
@@ -382,14 +462,15 @@ BridgeScalar? expressionAsKeys(
   final info = ui.model.byId(layer.internallayerId)?.info;
   if (info == null) return null;
   final last = math.max(info.inFrame, info.outFrame - 1);
+  final own = flatComp(comp);
   try {
     return BridgeScalar.keyframed([
       for (var frame = info.inFrame; frame <= last; frame++)
         BridgeKeyframe(
-          time: timeOfFrame(comp, frame),
+          time: timeOfFrame(own, frame),
           value: sampleScalarWithContext(
               scalar: expression,
-              time: timeOfFrame(comp, frame),
+              time: timeOfFrame(own, frame),
               layer: layer,
               held: held ?? expression,
               row: row),
@@ -427,6 +508,41 @@ int expressionDecimals(GraphChannel channel) {
     _ => 1,
   };
 }
+
+Map<GraphChannel, BridgeScalar> rowWithoutExpression(
+        LumitUiState ui, CompositionReference comp, GraphChannel channel) =>
+    {
+      for (final axis in [channel, ...rowHalvesOf(channel)])
+        axis: switch (axis.scalar) {
+          final BridgeScalar_Expression e => expressionTakenOff(
+              e,
+              sampleScalarWithContext(
+                  scalar: e,
+                  time: ui.timeOn(axis.entry.layer, comp),
+                  layer: axis.entry.layer,
+                  row: axis.expressionRow)),
+          final other => other,
+        },
+    };
+
+Map<GraphChannel, BridgeScalar> rowAsKeys(LumitUiState ui,
+        CompositionReference comp, GraphChannel channel,
+        BridgeScalar_Expression expression) =>
+    {
+      for (final axis in [channel, ...rowHalvesOf(channel)])
+        if (axisAsKeys(
+                axis.scalar,
+                channel.scalar,
+                expression,
+                (e) => expressionAsKeys(ui,
+                    expression: e,
+                    comp: comp,
+                    layer: axis.entry.layer,
+                    held: axis.scalar,
+                    row: axis.expressionRow))
+            case final keys?)
+          axis: keys,
+    };
 
 InlineSpan expressionLine(
         BuildContext context, BridgeScalar_Expression value) =>
@@ -476,6 +592,12 @@ class ExpressionLane extends StatelessWidget {
               ? null
               : () {
                   final box = context.findRenderObject() as RenderBox;
+                  final ui = Provider.of<LumitUiState>(context, listen: false);
+                  void write(Map<GraphChannel, BridgeScalar> edits) {
+                    commitChannelEdits(edits, replace: true);
+                    onChanged();
+                  }
+
                   showExpressionEditor(
                     context: context,
                     over: box.localToGlobal(Offset.zero) & box.size,
@@ -484,10 +606,11 @@ class ExpressionLane extends StatelessWidget {
                     layer: channel.entry.layer,
                     row: channel.expressionRow,
                     decimals: expressionDecimals(channel),
-                    onCommit: (next) {
-                      commitChannelEdits({channel: next}, replace: true);
-                      onChanged();
-                    },
+                    onRemove: () =>
+                        write(rowWithoutExpression(ui, comp, channel)),
+                    onConvert: (draft) =>
+                        write(rowAsKeys(ui, comp, channel, draft)),
+                    onCommit: (next) => write({channel: next}),
                   );
                 },
           child: Container(

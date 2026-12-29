@@ -1,4 +1,6 @@
 use super::{work_texture, FxEngine};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 /// The format one over clip w is laid down in, as Particulate's in the scene.
@@ -54,13 +56,11 @@ pub(super) struct Pipeline {
 }
 
 impl Pipeline {
-    fn new(ctx: &GpuContext) -> Self {
-        let module = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-depth-points"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("../fx_depth_points.wgsl").into()),
-            });
+    pub(super) fn new(ctx: &GpuContext) -> Self {
+        let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-depth-points"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../fx_depth_points.wgsl").into()),
+        });
         let picture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX,
@@ -106,7 +106,7 @@ impl Pipeline {
         };
         let draw = ctx
             .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("fx-depth-points"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {

@@ -408,8 +408,8 @@ const PROCESS_NODES: [&str; 8] = [
 ];
 
 /// Elements that carry information rather than maths, and are skipped. The
-/// last four are the ASC CDL file wrappers.
-const IGNORED: [&str; 10] = [
+/// last six are the ASC CDL file's own.
+const IGNORED: [&str; 12] = [
     "ProcessList",
     "Description",
     "InputDescriptor",
@@ -420,6 +420,8 @@ const IGNORED: [&str; 10] = [
     "ColorDecisionList",
     "ColorDecision",
     "InputDescription",
+    "ViewingDescription",
+    "MediaRef",
 ];
 
 pub fn parse_clf(what: &str, text: &str) -> Result<Chain> {

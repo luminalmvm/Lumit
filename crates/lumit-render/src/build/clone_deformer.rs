@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
+use lumit_core::group::retime::GroupClocks;
 
 use super::points_input_for;
 
@@ -27,19 +28,20 @@ pub(super) fn carriage(
     let Some(e) = effects.get(at) else {
         return (None, None);
     };
+    let clocks = GroupClocks::new(comp);
     let context_of = |l: &lumit_core::model::Layer| {
         Arc::new(ExpressionContext {
             document: doc.clone(),
             comp: Some(comp.id),
             layer: Some(l.id),
-            comp_time: t_comp,
+            comp_time: clocks.comp_time(l.id, t_comp),
             current_depth: 0,
             inputs: None,
         })
     };
     let context = context_of(layer);
     let outline = |l: &lumit_core::model::Layer, t: f64| -> Option<(d::Outline, [f32; 2])> {
-        let llt = lumit_core::time::layer_time(t, l.start_offset.0);
+        let llt = clocks.local_time(l, t);
         let (line, size) = match &l.kind {
             LayerKind::Shape { contents } => {
                 let contents = lumit_core::shape::contents_at(contents, llt, &context_of(l));
@@ -50,7 +52,7 @@ pub(super) fn carriage(
                 )
             }
             _ => {
-                let (w, h) = lumit_core::fx::builtins::picture_size(doc, comp, l);
+                let (w, h) = lumit_text::seed::seed_size(doc, comp, l);
                 (
                     lumit_core::mask::mask_path_at(&l.masks, None, true, llt),
                     [w as f32, h as f32],
@@ -93,7 +95,14 @@ pub(super) fn carriage(
     chain.reverse();
     let markers = lumit_core::fx::markers::MarkerContext::for_comp(comp);
     let diag = (comp.width as f32).hypot(comp.height as f32);
-    let drivers = lumit_core::fx::drivers::ResolvedDrivers::default();
+    let drivers = lumit_core::fx::drivers::resolve_drivers_cloned(
+        &layer.graph,
+        lt,
+        context.clone(),
+        Some(audio),
+        projection,
+        clone,
+    );
     let rows_of = |x: &lumit_core::model::EffectInstance| {
         lumit_core::fx::resolved::resolve_instance(
             x,
@@ -110,15 +119,27 @@ pub(super) fn carriage(
         .filter(|x| x.effect.match_name == "clone_to_points")
         .and_then(|x| {
             let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&x.effect.match_name)?;
-            let mut stream =
-                points_input_for(layer, x, def, lt, 0.0, projection, &context, audio, clone)
-                    .streams
-                    .into_iter()
-                    .next()
-                    .filter(|s| !s.is_empty())?;
+            let mut stream = points_input_for(
+                layer,
+                x,
+                def,
+                lt,
+                0.0,
+                projection,
+                &context,
+                audio,
+                clone,
+                &Default::default(),
+            )
+            .streams
+            .into_iter()
+            .next()
+            .filter(|s| !s.is_empty())?;
             stream.projection = projection;
-            let planned = CloneToPoints::planned(x, doc, comp, t_comp, lt, Some(stream.len()));
-            let (fw, fh) = lumit_core::fx::builtins::picture_size(doc, comp, layer);
+            let (at, points) = ((t_comp, t_comp), Some(stream.len()));
+            let _on = lumit_core::expression::OnLayer::at(context.clone(), lt);
+            let planned = CloneToPoints::planned(x, doc, comp, &clocks, at, lt, points);
+            let (fw, fh) = lumit_text::seed::seed_size(doc, comp, layer);
             let pictures: Vec<(d::Outline, [f32; 2])> = planned
                 .iter()
                 .map(|p| {
@@ -127,7 +148,9 @@ pub(super) fn carriage(
                     if !matches!(l.kind, LayerKind::Shape { .. }) {
                         return None;
                     }
-                    let line = lumit_core::fx::points::layer_path(comp, layer, l, p.time, &context);
+                    let comp = clocks.on_clock(comp, p.at.on);
+                    let line =
+                        lumit_core::fx::points::layer_path(&comp, layer, l, p.at.time, &context);
                     let contours = d::contours_of(&line);
                     (!contours.is_empty()).then_some((contours, [fw as f32, fh as f32]))
                 })
@@ -159,7 +182,7 @@ pub(super) fn carriage(
     let Some(copies) = copies else {
         return (None, boolean);
     };
-    let (fw, fh) = lumit_core::fx::builtins::picture_size(doc, comp, layer);
+    let (fw, fh) = lumit_text::seed::seed_size(doc, comp, layer);
     let frame = [fw as f32, fh as f32];
     let deformer = |x: &lumit_core::model::EffectInstance| {
         let rows = rows_of(x);
@@ -184,3 +207,7 @@ pub(super) fn carriage(
     let result = outline.and_then(|o| deformer(e)?.on_paths(&o, boolean.as_deref(), frame));
     (Some(Arc::new(d::CloneShapes { copies, result })), boolean)
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

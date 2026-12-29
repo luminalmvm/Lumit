@@ -1,10 +1,10 @@
 use super::bend::smoothed;
-use super::geometry::dist;
+use super::geometry::{dist, flatten_fine_within};
 use super::modifier::{self, Deform, ModifierKind, ShapeEntry, Smooth, Twist};
 use super::raster::{Art, Pressed, TAPER_TIP};
 use super::tests::{alpha_at, entries, item, points_of, square, with};
 use super::*;
-use crate::mask::Mask;
+use crate::mask::{Mask, Vertex};
 
 fn circle() -> BezierPath {
     Mask::ellipse(50.0, 50.0, 40.0, 40.0).path
@@ -54,7 +54,10 @@ fn a_twist_of_0_does_nothing_and_a_half_turn_makes_a_circle_a_figure_eight() {
         )
         .unwrap()
     };
-    same(&flatten_fine(&circle()), &turned(0.0, 0.0));
+    same(
+        &flatten_fine_within(&circle(), f64::INFINITY),
+        &turned(0.0, 0.0),
+    );
     same(&turned(180.0, 0.0), &turned(180.0, 360.0));
 
     let eight = drawn(&twisted(180.0, 0.0, (50.0, 50.0)));
@@ -258,6 +261,14 @@ fn the_box_holds_a_twisted_or_deformed_shape() {
         ],
     );
     inside(&both);
+    let turned = with(
+        item(circle()),
+        vec![
+            deform(0, 20.0, 1.0, 0.0, 4.0),
+            twist(0.0, 0.0, 30.0, (50.0, 50.0)),
+        ],
+    );
+    inside(&turned);
 }
 
 /// FNV-1a over `bytes`: a stable name for a buffer, so a picture can be
@@ -296,17 +307,17 @@ fn an_older_files_modifiers_draw_as_they_did() {
         (
             0.0,
             (-1.1630491652392632, 3.5, 194.0, 164.5),
-            17382974129057078523,
-            5266357332587173629,
+            14369019575159561213,
+            12566596860255337139,
         ),
         (
             1.0,
             (-1.1630491652392632, 3.5, 194.0, 163.75),
-            8980961866031931577,
-            13633090624302635690,
+            1708103040678662225,
+            2916719666110050228,
         ),
     ];
-    for (t, bounds, picture, outline) in expected {
+    let drawn = expected.map(|(t, ..)| {
         let settled = contents_at(&contents, t, &context);
         let (x0, y0, x1, y1) = contents_bounds(&settled, t).expect("a box");
         let (w, h) = ((x1 - x0).round() as u32, (y1 - y0).round() as u32);
@@ -320,12 +331,9 @@ fn an_older_files_modifiers_draw_as_they_did() {
         for &c in &line.corners {
             walked.extend_from_slice(&(c as u32).to_le_bytes());
         }
-        assert_eq!(
-            ((x0, y0, x1, y1), fnv(&rgba), fnv(&walked)),
-            (bounds, picture, outline),
-            "at {t} s"
-        );
-    }
+        (t, (x0, y0, x1, y1), fnv(&rgba), fnv(&walked))
+    });
+    assert_eq!(drawn, expected);
 }
 
 #[test]
@@ -354,4 +362,132 @@ fn a_morph_draws_each_shape_exactly_at_its_number_and_keeps_a_turned_square_squa
     let square: Vec<u8> = drawn(&entries(vec![a])).chunks(4).map(|p| p[3]).collect();
     assert!(alpha.iter().zip(&square).all(|(x, y)| x.abs_diff(*y) <= 1));
     assert!(half[(50 * 100 + 50) * 4 + 2] > 0 && half[(50 * 100 + 50) * 4] > 0);
+}
+
+#[test]
+fn every_piece_of_art_keeps_the_modifiers_that_act_on_it() {
+    let art = |combine| {
+        let mut i = item(square(0.0, 0.0, 20.0));
+        i.combine = combine;
+        i
+    };
+    let bend = |own, hidden| {
+        let mut all = with(art(0), vec![twist(1.0, 0.0, 0.0, (0.0, 0.0))]);
+        let mut entry = all.remove(1);
+        if let ShapeEntry::Modifier(m) = &mut entry {
+            (m.own, m.hidden) = (own, hidden);
+        }
+        entry
+    };
+    let group = ShapeEntry::Group(modifier::ShapeGroup {
+        id: uuid::Uuid::nil(),
+        name: String::new(),
+        entries: entries(vec![art(0)]),
+        hidden: false,
+        extra: serde_json::Map::new(),
+    });
+    let kinds = [
+        ShapeEntry::Item(art(0)),
+        ShapeEntry::Item(art(1)),
+        group,
+        bend(false, false),
+        bend(true, false),
+        bend(false, true),
+    ];
+    for n in 0..kinds.len().pow(5) {
+        let list: Vec<ShapeEntry> = (0..5)
+            .map(|p| kinds[n / kinds.len().pow(p) % kinds.len()].clone())
+            .collect();
+        let want: Vec<Vec<*const modifier::ShapeModifier>> = (0..5)
+            .filter(|&i| !matches!(list[i], ShapeEntry::Modifier(_)))
+            .map(|i| {
+                modifier::acting_after(&list[i + 1..])
+                    .into_iter()
+                    .filter(|m| !m.hidden)
+                    .map(std::ptr::from_ref)
+                    .collect()
+            })
+            .collect();
+        let got: Vec<Vec<*const modifier::ShapeModifier>> = modifier::lowered(&list)
+            .iter()
+            .map(|l| l.mods.iter().map(|m| std::ptr::from_ref(*m)).collect())
+            .collect();
+        assert_eq!(got, want, "list {n}");
+    }
+}
+
+#[test]
+fn a_combined_outline_starts_in_one_place_at_every_size() {
+    let shape = |points: &[(f64, f64)]| BezierPath {
+        vertices: points
+            .iter()
+            .map(|&pos| Vertex {
+                pos,
+                tan_in: (0.0, 0.0),
+                tan_out: (0.0, 0.0),
+            })
+            .collect(),
+        closed: true,
+    };
+    let first = item(shape(&[
+        (400.0, 200.0),
+        (1100.0, 250.0),
+        (900.0, 700.0),
+        (450.0, 600.0),
+    ]));
+    let mut cut = item(shape(&[(800.0, 100.0), (1200.0, 400.0), (850.0, 450.0)]));
+    cut.combine = 2;
+    let contents = entries(vec![first, cut]);
+    let items = modifier::lowered(&contents);
+    let starts = |px: Option<f64>| -> Vec<(f64, f64)> {
+        let art = Art::at_within(&items, 0..2, 0.0, px).unwrap();
+        let placed = art.placed(&Affine::IDENTITY);
+        placed.iter().map(|p| p.vertices[0].pos).collect()
+    };
+    let plain = starts(None);
+    assert_eq!(plain.len(), 2);
+    let off = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1);
+    assert!(plain.iter().any(|p| off(*p, (400.0, 200.0)) < 0.01));
+    for px in [0.05, 0.25, 0.5, 1.0, 2.0, 7.0] {
+        for a in starts(Some(px)) {
+            assert!(
+                plain.iter().any(|b| off(a, *b) < 0.01),
+                "{a:?} at {px}, {plain:?} plain"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_combined_outline_starts_in_one_place_on_a_curve_too() {
+    let k = 0.552_284_749_8 * 100.0;
+    let round = |x: f64, y: f64| BezierPath {
+        vertices: [
+            ((x + 100.0, y), (0.0, -k), (0.0, k)),
+            ((x, y + 100.0), (k, 0.0), (-k, 0.0)),
+            ((x - 100.0, y), (0.0, k), (0.0, -k)),
+            ((x, y - 100.0), (-k, 0.0), (k, 0.0)),
+        ]
+        .map(|(pos, tan_in, tan_out)| Vertex {
+            pos,
+            tan_in,
+            tan_out,
+        })
+        .to_vec(),
+        closed: true,
+    };
+    let mut second = item(round(260.0, 217.0));
+    second.combine = 1;
+    let contents = entries(vec![item(round(200.0, 200.0)), second]);
+    let items = modifier::lowered(&contents);
+    let start = |px: Option<f64>| {
+        let art = Art::at_within(&items, 0..2, 0.0, px).unwrap();
+        art.placed(&Affine::IDENTITY)[0].vertices[0].pos
+    };
+    let fine = start(Some(50.0));
+    for px in [None, Some(0.25), Some(0.5), Some(1.0), Some(2.0), Some(7.0)] {
+        let got = start(px);
+        let off = (got.0 - fine.0).hypot(got.1 - fine.1);
+        assert!(off < 0.05, "{got:?} at {px:?}, {fine:?} when fine");
+    }
 }

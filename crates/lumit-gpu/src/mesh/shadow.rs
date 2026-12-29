@@ -8,12 +8,15 @@
 
 use super::setup::uniform_entry;
 use super::{DrawUniform, FrameUniform, MeshFx, DEPTH};
+use crate::fx::cloud::shade::CloudShades;
 use crate::fx::environment;
 use crate::fx::lighting::{
-    caster_set, map_layout, LightingFx, LightingKind, LightingLight, ShadowCasters,
-    DIFFUSION_SPREAD, MAX_LIT_LIGHTS,
+    casters::{self as caster_lists, ShadowCasters},
+    maps::map_layout,
+    LightingFx, LightingKind, LightingLight, DIFFUSION_SPREAD, MAX_LIT_LIGHTS,
 };
 use crate::fx::FxEngine;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use glam::{Mat4, Vec3, Vec4};
 use lumit_scene::ModelScene;
@@ -50,17 +53,50 @@ struct GpuMaps {
 }
 
 #[derive(Clone)]
-pub struct ShadowMaps {
-    pub(crate) texture: wgpu::Texture,
-    pub(crate) uniform: wgpu::Buffer,
+struct ModelMaps {
+    texture: wgpu::Texture,
+    uniform: wgpu::Buffer,
     lights: Vec<LightingLight>,
 }
 
+#[derive(Clone, Default)]
+pub struct ShadowMaps {
+    models: Option<ModelMaps>,
+    clouds: Option<CloudShades>,
+}
+
 impl ShadowMaps {
+    pub fn joined(models: Option<Self>, clouds: Option<CloudShades>) -> Option<Self> {
+        if clouds.is_none() {
+            return models;
+        }
+        Some(Self {
+            models: models.and_then(|m| m.models),
+            clouds,
+        })
+    }
+
+    pub fn cloud_shades(&self) -> Option<&CloudShades> {
+        self.clouds.as_ref()
+    }
+
+    pub(crate) fn models(&self) -> Option<(&wgpu::Texture, &wgpu::Buffer)> {
+        self.models.as_ref().map(|m| (&m.texture, &m.uniform))
+    }
+
+    pub(crate) fn clouds(&self) -> Option<(&wgpu::Texture, &wgpu::Buffer)> {
+        self.clouds.as_ref().map(CloudShades::bound)
+    }
+
+    pub(crate) fn clouded(&self, l: &LightingLight) -> bool {
+        self.clouds.as_ref().is_some_and(|c| c.shades(l))
+    }
+
     /// Which map `l` reads, counted from one, nought when it has none.
     pub(crate) fn slot(&self, l: &LightingLight) -> u32 {
-        self.lights
+        self.models
             .iter()
+            .flat_map(|m| &m.lights)
             .position(|m| m == l)
             .map_or(0, |i| i as u32 + 1)
     }
@@ -136,8 +172,9 @@ pub(super) fn layout() -> Vec<wgpu::BindGroupLayoutEntry> {
             count: None,
         },
     ];
-    entries.extend(map_layout(3, wgpu::ShaderStages::FRAGMENT));
+    entries.extend(map_layout((3, 10), wgpu::ShaderStages::FRAGMENT));
     entries.extend(environment::layout(6, wgpu::ShaderStages::FRAGMENT));
+    entries.extend(caster_lists::layout(12, wgpu::ShaderStages::FRAGMENT));
     entries
 }
 
@@ -256,11 +293,12 @@ impl MeshFx {
         maps: Option<&ShadowMaps>,
         surround: Option<&environment::EnvironmentLight>,
     ) -> wgpu::BindGroup {
+        let [count, page] = ShadowCasters::head(casters);
         let set = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("mesh-casters"),
-                contents: &caster_set(casters),
+                contents: bytemuck::bytes_of(&[count, page, 0.0, 0.0]),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
         let squares = casters.map_or(&lighting.empty, |c| &c.texture).create_view(
@@ -269,7 +307,7 @@ impl MeshFx {
                 ..Default::default()
             },
         );
-        let map_view = lighting.map_view(maps);
+        let map_view = lighting.map_views(maps);
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -284,10 +322,11 @@ impl MeshFx {
                 resource: wgpu::BindingResource::Sampler(&lighting.sampler),
             },
         ];
-        entries.extend(lighting.map_entries(3, &map_view, maps));
+        entries.extend(lighting.map_entries((3, 10), &map_view, maps));
         let own = surround.map(|e| environment::Views::of(ctx, e));
         let views = own.as_ref().unwrap_or(&self.environment.views);
         entries.extend(views.entries(6, &self.environment));
+        entries.extend(caster_lists::entries(12, casters, &lighting.no_casters));
         ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh-shadows"),
             layout: &self.shadows_layout,
@@ -295,10 +334,13 @@ impl MeshFx {
         })
     }
 
-    /// Draws depth alone into a view of a map, made the first time.
     /// What draws a depth: `front` for the faces a model is drawn with, or
     /// both, so an open model casts too.
-    fn shadow_pipeline(&self, device: &wgpu::Device, front: bool) -> &wgpu::RenderPipeline {
+    pub(super) fn shadow_pipeline(
+        &self,
+        device: &wgpu::Device,
+        front: bool,
+    ) -> &wgpu::RenderPipeline {
         self.shadow[usize::from(front)].get_or_init(|| {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("mesh-shadow"),
@@ -313,7 +355,7 @@ impl MeshFx {
                 0 => Float32x3, 1 => Float32x3, 2 => Float32x4,
                 3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
             ];
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mesh-shadow"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
@@ -422,7 +464,10 @@ impl FxEngine {
         for (slot, m) in gpu.views.iter_mut().zip(&views) {
             *slot = m.to_cols_array_2d();
         }
-        Some(fx.draw_maps(ctx, &models, &views, &gpu, (side, side), kept))
+        Some(ShadowMaps {
+            models: Some(fx.draw_maps(ctx, &models, &views, &gpu, (side, side), kept)),
+            clouds: None,
+        })
     }
 }
 
@@ -458,12 +503,13 @@ impl MeshFx {
         gpu: &GpuMaps,
         (width, height): (u32, u32),
         lights: Vec<LightingLight>,
-    ) -> ShadowMaps {
+    ) -> ModelMaps {
+        let _prepare = GpuContext::trace_cpu_phase("shadow maps");
         let layers = views.len() as u32;
         ctx.charge_vram(
             crate::texture_bytes(DEPTH, width, height).saturating_mul(u64::from(layers)),
         );
-        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let texture = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("shadow-maps"),
             size: wgpu::Extent3d {
                 width,
@@ -549,6 +595,7 @@ impl MeshFx {
         let as_drawn = lights
             .is_empty()
             .then(|| self.shadow_pipeline(&ctx.device, true));
+        let _draw = ctx.trace_span("shadow maps");
         let mut encoder = ctx.encoder("shadow-maps");
         for k in 0..layers {
             let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -599,25 +646,25 @@ impl MeshFx {
             });
             pass.set_pipeline(pipeline);
             for (i, (model, at, p, posed)) in parts.iter().enumerate() {
-                let Some((material, _, double, samplers)) = model.materials.get(p.material) else {
+                let Some(surface) = model.materials.get(p.material) else {
                     continue;
                 };
                 // A mirrored part is drawn from both sides, so it hides as both.
                 if let Some(front) = as_drawn {
-                    let both = *double || at.determinant() < 0.0;
+                    let both = surface.double || at.determinant() < 0.0;
                     pass.set_pipeline(if both { pipeline } else { front });
                 }
                 let (vertices, base) = posed.vertices(p, 0);
                 pass.set_vertex_buffer(0, vertices);
                 pass.set_index_buffer(model.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_bind_group(0, &group, &[(stride(draw_size) * i as u64) as u32]);
-                pass.set_bind_group(1, material, &[]);
-                pass.set_bind_group(2, samplers, &[]);
+                pass.set_bind_group(1, &surface.group, &[]);
+                pass.set_bind_group(2, &surface.samplers, &[]);
                 pass.draw_indexed(p.first..p.first + p.count, base, 0..1);
             }
         }
         drop(encoder);
-        ShadowMaps {
+        ModelMaps {
             texture,
             uniform: ctx
                 .device

@@ -5,8 +5,8 @@
 use flutter_rust_bridge::frb;
 use lumit_core::model::{LayerKind, TextDocument};
 use lumit_core::text::keys::TextKeys;
-use lumit_core::text::number::TextNumber;
-use lumit_core::time::Rational;
+use lumit_core::text::number::{NumberFormat, TextNumber};
+use lumit_core::time::{FrameRate, Rational};
 
 use crate::api::{effect::BridgeScalar, layer::LayerReference, BridgeError};
 
@@ -49,11 +49,14 @@ pub(crate) fn write(
     }
     Ok(Some(Box::new(TextKeys {
         words: keys.words,
-        index: lumit_core::anim::Property {
-            animation,
-            extra: serde_json::Map::new(),
-        },
+        index: keys.index.property(animation, offset)?,
     })))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeNumberFormat {
+    Number,
+    Timecode,
 }
 
 #[frb(non_opaque)]
@@ -64,6 +67,9 @@ pub struct BridgeTextNumber {
     pub prefix: String,
     pub suffix: String,
     pub separator: bool,
+    pub format: BridgeNumberFormat,
+    pub rate_num: u32,
+    pub rate_den: u32,
 }
 
 #[frb(ignore)]
@@ -77,36 +83,13 @@ pub(crate) fn read_number(
         prefix: n.prefix.clone(),
         suffix: n.suffix.clone(),
         separator: n.separator,
+        format: match n.format {
+            NumberFormat::Number => BridgeNumberFormat::Number,
+            NumberFormat::Timecode => BridgeNumberFormat::Timecode,
+        },
+        rate_num: n.rate.map_or(0, FrameRate::num),
+        rate_den: n.rate.map_or(0, FrameRate::den),
     })
-}
-
-#[frb(non_opaque)]
-#[derive(Debug, Clone, PartialEq)]
-pub struct BridgeTextSource {
-    pub scalar: BridgeScalar,
-    pub counts: bool,
-    pub decimals: u8,
-    pub text: String,
-    pub driven: bool,
-}
-
-#[frb(ignore)]
-pub(crate) fn source(document: &TextDocument, offset: Rational) -> BridgeTextSource {
-    let scalar = match (&document.number, &document.keys) {
-        (Some(n), _) => BridgeScalar::read_at(&n.value, offset),
-        (None, Some(k)) => BridgeScalar::read_at(&k.index, offset),
-        (None, None) => BridgeScalar::Static(0.0),
-    };
-    BridgeTextSource {
-        scalar,
-        counts: document.number.is_some(),
-        decimals: document.number.as_ref().map_or(0, |n| n.decimals),
-        text: document.text.clone(),
-        driven: document
-            .expression
-            .as_deref()
-            .is_some_and(|e| !e.trim().is_empty()),
-    }
 }
 
 #[frb(ignore)]
@@ -118,14 +101,16 @@ pub(crate) fn write_number(
         return Ok(None);
     };
     Ok(Some(Box::new(TextNumber {
-        value: lumit_core::anim::Property {
-            animation: n.value.animation_at(offset)?,
-            extra: serde_json::Map::new(),
-        },
+        value: n.value.property_at(offset)?,
         decimals: n.decimals.min(10),
         prefix: n.prefix,
         suffix: n.suffix,
         separator: n.separator,
+        format: match n.format {
+            BridgeNumberFormat::Number => NumberFormat::Number,
+            BridgeNumberFormat::Timecode => NumberFormat::Timecode,
+        },
+        rate: FrameRate::new(n.rate_num, n.rate_den).ok(),
     })))
 }
 
@@ -153,7 +138,11 @@ impl LayerReference {
         };
         let lt = comp
             .frame_rate
-            .time_of_frame(frame)
+            .time_of_frame(lumit_core::group::retime::shown_frame(
+                comp,
+                self.layer_id,
+                frame,
+            ))
             .ok()
             .and_then(|t| t.0.checked_sub(layer.start_offset.0).ok())
             .ok_or(BridgeError::InvalidTime)?;
@@ -176,7 +165,7 @@ impl LayerReference {
     pub fn text_at(&self, frame: i64) -> Result<String, BridgeError> {
         let (document, lt) = self.text_at_frame(frame)?;
         Ok(match (&document.number, &document.keys) {
-            (Some(number), _) => number.text_at(lt.to_f64()),
+            (Some(_), _) => self.shown_text_at(frame)?.words,
             (None, Some(keys)) => keys.word_at(lt.to_f64()).to_owned(),
             (None, None) => document.text,
         })
@@ -188,7 +177,13 @@ impl LayerReference {
     pub fn set_text_key_at(&self, frame: i64, text: String) -> Result<(), BridgeError> {
         let (mut document, lt) = self.text_at_frame(frame)?;
         match document.keys.take() {
-            Some(keys) => document.keys = Some(Box::new(keys.with_word_at(lt, &text))),
+            Some(keys) => {
+                document.keys = Some(Box::new(keys.with_word_at(lt, &text)));
+                document.expression = None;
+                document
+                    .extra
+                    .remove(lumit_core::expression::script::SLOT_KEY);
+            }
             None => document.text = text,
         }
         self.put_text_document(document)
@@ -228,12 +223,12 @@ impl LayerReference {
         let LayerKind::Text { document } = &layer.kind else {
             return Err(BridgeError::NotText);
         };
-        let comp_time = comp
-            .frame_rate
-            .time_of_frame(frame)
-            .map_err(|_| BridgeError::InvalidTime)?
-            .0
-            .to_f64();
+        let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+        let comp_time =
+            lumit_core::group::retime::moment_shown(comp, &clocks, self.layer_id, frame)
+                .ok_or(BridgeError::InvalidTime)?
+                .0
+                .to_f64();
         let context = lumit_core::expression::ExpressionContext {
             document: doc.clone(),
             comp: Some(self.comp_id),

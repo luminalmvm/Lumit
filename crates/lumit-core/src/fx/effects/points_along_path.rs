@@ -364,7 +364,7 @@ impl PointsAlongPath {
         for i in 0..n {
             let id = u64::from(i.unsigned_abs());
             let spread = if placement == Placement::Random {
-                (to - from) * points::draw(self.seed, id, ALONG_ATTR)
+                (to - from) * points::closed::draw(self.seed, id, ALONG_ATTR)
             } else {
                 (to - from) * i as f32 / gaps.max(1) as f32
             };

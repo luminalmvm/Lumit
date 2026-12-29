@@ -19,6 +19,8 @@ use rsmpeg::avformat::AVFormatContextOutput;
 use rsmpeg::avutil::{AVDictionary, AVRational};
 use rsmpeg::ffi;
 
+use super::ahead::Ahead;
+use super::sound::Sound;
 use super::{
     at, dict_set, open_audio, open_video, set_container_metadata, AudioSettings, Encoder, Metadata,
     VideoSettings,
@@ -44,7 +46,20 @@ impl Encoder {
         languages: &[String],
         metadata: &Metadata,
     ) -> Result<Self, MediaError> {
-        open(path, video, audio, 0, languages, metadata)
+        open(path, video, audio.into(), languages, metadata)
+    }
+
+    /// As [`Encoder::open_with_subtitles`], with the video encoder already picked.
+    pub fn open_picked(
+        path: &Path,
+        video: &VideoSettings,
+        ahead: Option<Ahead>,
+        audio: Option<&AudioSettings>,
+        languages: &[String],
+        metadata: &Metadata,
+    ) -> Result<Self, MediaError> {
+        let make = |output: &mut _, video: &_, header| open_video(output, video, header, ahead);
+        open_using(path, Some(video), audio.into(), languages, metadata, make)
     }
 
     /// Write one caption to subtitle stream `stream`, counted from nought:
@@ -100,11 +115,27 @@ impl Encoder {
 pub(super) fn open(
     path: &Path,
     video: Option<&VideoSettings>,
-    audio: Option<&AudioSettings>,
-    more_sound: usize,
+    sound: Sound<'_>,
     languages: &[String],
     metadata: &Metadata,
 ) -> Result<Encoder, MediaError> {
+    let make = |output: &mut _, video: &_, header| open_video(output, video, header, None);
+    open_using(path, video, sound, languages, metadata, make)
+}
+
+pub(super) fn open_using(
+    path: &Path,
+    video: Option<&VideoSettings>,
+    sound: Sound<'_>,
+    languages: &[String],
+    metadata: &Metadata,
+    make_video: impl FnOnce(
+        &mut AVFormatContextOutput,
+        &VideoSettings,
+        bool,
+    ) -> Result<super::VideoTrack, MediaError>,
+) -> Result<Encoder, MediaError> {
+    let audio = sound.settings;
     if video.is_none() && audio.is_none() {
         return Err(MediaError::Ffmpeg(
             "an export must carry a video or an audio stream".into(),
@@ -116,7 +147,7 @@ pub(super) fn open(
     let global_header = (output.oformat().flags & ffi::AVFMT_GLOBALHEADER as i32) != 0;
 
     let video_track = match video {
-        Some(v) => Some(open_video(&mut output, v, global_header)?),
+        Some(v) => Some(make_video(&mut output, v, global_header)?),
         None => None,
     };
     let audio_track = match audio {
@@ -125,7 +156,7 @@ pub(super) fn open(
     };
     let mut more_audio = Vec::new();
     if let Some(a) = audio {
-        for _ in 0..more_sound {
+        for _ in 0..sound.more {
             more_audio.push(open_audio(&mut output, a, global_header)?);
         }
     }
@@ -142,16 +173,12 @@ pub(super) fn open(
     // that wants a global header — and a stray option would sit unread in
     // the dictionary rather than being an error, so the guard is honesty
     // rather than necessity.
-    let flags = if metadata.get(super::ALPHA_TAG).is_some()
-        && video.is_some_and(|v| v.codec != super::VideoCodec::Vp9)
-    {
-        "+faststart+use_metadata_tags"
-    } else {
-        "+faststart"
-    };
     let mut header_opts = global_header
-        .then(|| dict_set(None, "movflags", flags))
+        .then(|| dict_set(None, "movflags", "+faststart"))
         .flatten();
+    if sound.past_riff {
+        header_opts = dict_set(header_opts, "rf64", "auto");
+    }
     output
         .write_header(&mut header_opts)
         .map_err(at("writing the header"))?;

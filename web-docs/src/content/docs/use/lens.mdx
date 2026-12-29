@@ -1,0 +1,61 @@
+---
+title: The lens
+description: The lens effects, the order they run in, and the Lens stack preset.
+sidebar:
+  order: 9.3
+---
+
+Nine effects make the look of a camera's lens and sensor. The **Lens stack** preset adds
+all nine to a layer in order, each switched off.
+
+## The Lens stack
+
+1. Choose **Layer ▸ New ▸ Adjustment** (`Ctrl+Alt+Y`), put the layer above everything the
+   lens sees, and select it.
+2. In [Effects & presets](/panels/effects-presets/), open **Lens** under **Saved presets**
+   and double-click **Lens stack**.
+3. In [Effect controls](/panels/effect-controls/), tick the effects to use.
+
+## The order
+
+| | Effect | What it adds |
+| --- | --- | --- |
+| 1 | [Lens distort](/effects/distortion/lens-distort/) | The bend of the glass, and breathing as the focus moves. |
+| 2 | [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/) | The blur of what is nearer or farther than the focus. |
+| 3 | [Lens aberrations](/effects/blur-sharpen/lens-aberrations/) | The softness of what is in focus. |
+| 4 | [Chromatic aberration](/effects/distortion/chromatic-aberration/) | Colour fringes towards the corners. |
+| 5 | [Vignette](/effects/colour/vignette/) | Darker corners. |
+| 6 | [Lens flare](/effects/stylise/lens-flare/) | Ghosts and a starburst from each light. |
+| 7 | [Lens dirt](/effects/stylise/lens-dirt/) | Dirt on the glass, lit by the picture. |
+| 8 | [Lens scatter](/effects/stylise/lens-scatter/) | Glow, haze and streaks from light that strays inside the lens. |
+| 9 | [Camera sensor](/effects/stylise/camera-sensor/) | The sensor's clip, noise and dust. |
+
+A stack runs top to bottom, and this is the order light meets each part of a camera: the
+glass forms the picture, stray light is added to it, and the sensor records the sum.
+
+- Lens distort goes above Depth of field pro.
+- Depth of field pro goes above Lens aberrations.
+- Camera sensor goes below them all.
+
+[Film](/effects/stylise/film/) follows the camera's lens too, and is not in the stack.
+
+:::note[Not built yet]
+Lens distort does not bend the layer Depth of field pro reads its **Depth** from.
+:::
+
+## One lens for every effect
+
+A Camera layer can carry a lens and hand its f-stop, focus, focal length and character to
+every effect in the stack. See [The camera's lens](/use/camera/#the-cameras-lens). Each
+effect's **Ignore camera lens** switch gives it back its own rows. Effects saved before camera
+lenses were introduced open with that switch on. Clear it on each effect you want the
+camera to control.
+
+## Related
+
+- [A lens for the composition](/tutorials/a-lens-for-the-comp/)
+- [Depth of field from a depth pass](/tutorials/depth-of-field-from-a-depth-pass/)
+- [Adding lens scatter](/tutorials/lens-scatter/)
+- [Cameras and 3D](/use/camera/)
+- [Effect presets](/use/presets/)
+- [Effects](/use/effects/)

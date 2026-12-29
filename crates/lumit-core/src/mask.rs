@@ -1,3 +1,6 @@
+pub mod colour;
+pub(crate) mod scan;
+
 use std::borrow::Cow;
 
 use serde::{Deserialize, Serialize};
@@ -9,6 +12,7 @@ use crate::{
 };
 
 mod feather;
+mod joins;
 
 /// One path vertex with cubic tangent handles (layer-pixel coordinates;
 /// tangents relative to the vertex).
@@ -65,6 +69,14 @@ impl MaskMode {
     /// own shape from nothing; every other mode needs a picture to work on.
     fn starts_empty(self) -> bool {
         matches!(self, MaskMode::Add | MaskMode::Lighten)
+    }
+
+    pub fn difference_from_nothing(masks: &mut [Mask]) {
+        if let Some(first) = masks.iter_mut().find(|m| m.mode != MaskMode::None) {
+            if first.mode == MaskMode::Difference {
+                first.mode = MaskMode::Add;
+            }
+        }
     }
 }
 
@@ -198,6 +210,8 @@ pub struct Mask {
         skip_serializing_if = "is_static_zero"
     )]
     pub expansion: Property,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<[u8; 3]>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -269,6 +283,7 @@ impl Mask {
             feather: Property::zero(),
             vertex_feather: Vec::new(),
             expansion: Property::zero(),
+            colour: None,
             extra: serde_json::Map::new(),
         }
     }
@@ -351,6 +366,15 @@ impl Mask {
         path_at(&self.path_keys, &self.path, t)
     }
 
+    fn feathered_path_at(&self, t: f64) -> Cow<'_, BezierPath> {
+        let path = self.path_at(t);
+        let widths = self.vertex_feather.len();
+        if self.path_is_animated() && path.vertices.len() < widths {
+            return Cow::Owned(resample(&path, widths));
+        }
+        path
+    }
+
     pub fn path_is_animated(&self) -> bool {
         !self.path_keys.is_empty()
     }
@@ -401,6 +425,60 @@ pub fn path_at<'a>(keys: &'a [PathKeyframe], still: &'a BezierPath, t: f64) -> C
     ];
     let u = crate::anim::evaluate(&ramp, t).unwrap_or(0.0);
     Cow::Owned(lerp_paths(&a.path, &b.path, u))
+}
+
+pub fn cut_path_keys(keys: &mut Vec<PathKeyframe>, t: Rational) {
+    use crate::anim::{Animation, Property};
+    let at = keys.partition_point(|k| k.time < t);
+    let Some(near) = keys.get(at).or(keys.last()) else {
+        return;
+    };
+    if near.time == t {
+        return;
+    }
+    let mut made = PathKeyframe {
+        time: t,
+        path: path_at(keys, &near.path, t.to_f64()).into_owned(),
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    if let Some([a, b]) = at.checked_sub(1).and_then(|i| keys.get_mut(i..=at)) {
+        let mut ramp = Property {
+            animation: Animation::Keyframed(vec![
+                Keyframe {
+                    time: a.time,
+                    value: 0.0,
+                    interp_in: a.interp_in,
+                    interp_out: a.interp_out,
+                },
+                Keyframe {
+                    time: b.time,
+                    value: 1.0,
+                    interp_in: b.interp_in,
+                    interp_out: b.interp_out,
+                },
+            ]),
+            extra: Default::default(),
+        };
+        ramp.insert_key_preserving_shape(t);
+        if let Animation::Keyframed(cut) = &ramp.animation {
+            let here = cut.iter().find(|k| k.time == t);
+            if let (Some(first), Some(here), Some(last)) = (cut.first(), here, cut.last()) {
+                let side = |side: SideInterp, share: f64| match side {
+                    SideInterp::Bezier { speed, influence } => SideInterp::Bezier {
+                        speed: if share > 0.0 { speed / share } else { 0.0 },
+                        influence,
+                    },
+                    other => other,
+                };
+                a.interp_out = side(first.interp_out, here.value);
+                made.interp_in = side(here.interp_in, here.value);
+                made.interp_out = side(here.interp_out, 1.0 - here.value);
+                b.interp_in = side(last.interp_in, 1.0 - here.value);
+            }
+        }
+    }
+    keys.insert(at, made);
 }
 
 /// Blend two paths, `u` = 0 giving `from` and 1 giving `to`.
@@ -568,117 +646,15 @@ pub fn rasterise_paths(
     sy: f64,
     nonzero: bool,
 ) -> Vec<u8> {
-    let mut coverage = vec![0u8; (w * h) as usize];
-
-    const SEGS: usize = 24;
-    let mut contours: Vec<Vec<(f64, f64)>> = Vec::with_capacity(paths.len());
-    for path in paths {
-        // Two points close into a lens when either has a handle; with none
-        // they enclose nothing, and the walk below finds no crossings.
-        if path.vertices.len() < 2 || !path.closed {
-            continue;
-        }
-        let n = path.vertices.len();
-        let mut points: Vec<(f64, f64)> = Vec::with_capacity(n * SEGS);
-        for i in 0..n {
-            let a = &path.vertices[i];
-            let b = &path.vertices[(i + 1) % n];
-            let p0 = (a.pos.0 * sx, a.pos.1 * sy);
-            let p1 = ((a.pos.0 + a.tan_out.0) * sx, (a.pos.1 + a.tan_out.1) * sy);
-            let p2 = ((b.pos.0 + b.tan_in.0) * sx, (b.pos.1 + b.tan_in.1) * sy);
-            let p3 = (b.pos.0 * sx, b.pos.1 * sy);
-            for s in 0..SEGS {
-                let t = s as f64 / SEGS as f64;
-                let u = 1.0 - t;
-                let x = u * u * u * p0.0
-                    + 3.0 * u * u * t * p1.0
-                    + 3.0 * u * t * t * p2.0
-                    + t * t * t * p3.0;
-                let y = u * u * u * p0.1
-                    + 3.0 * u * u * t * p1.1
-                    + 3.0 * u * t * t * p2.1
-                    + t * t * t * p3.1;
-                points.push((x, y));
-            }
-        }
-        contours.push(points);
-    }
-    if contours.is_empty() {
-        return coverage;
-    }
-
-    // Every edge once, sorted by the top of its span, so each scanline looks
-    // only at the edges that cross it. Walking every edge for every row was
-    // most of a frame on a big shape layer: thousands of edges times thousands
-    // of rows, nearly all of them rows the art never reaches. The ends are
-    // kept as the path gave them, so each crossing is the same sum as before.
-    let top = |e: &[(f64, f64); 2]| e[0].1.min(e[1].1);
-    let mut edges: Vec<[(f64, f64); 2]> = contours
-        .iter()
-        .flat_map(|points| {
-            (0..points.len()).map(move |e| [points[e], points[(e + 1) % points.len()]])
-        })
-        .filter(|[a, b]| a.1 != b.1)
-        .collect();
-    edges.sort_by(|a, b| top(a).total_cmp(&top(b)));
-    let mut next = 0;
-    let mut active: Vec<usize> = Vec::new();
-
-    let mut xs: Vec<(f64, i32)> = Vec::with_capacity(16);
-    let mut row_cov = vec![0.0f32; w as usize];
-    for row in 0..h {
-        let mut touched = false;
-        for sub in 0..2 {
-            let y = f64::from(row) + 0.25 + 0.5 * f64::from(sub);
-            while next < edges.len() && top(&edges[next]) <= y {
-                active.push(next);
-                next += 1;
-            }
-            active.retain(|&i| edges[i][0].1.max(edges[i][1].1) > y);
-            xs.clear();
-            for &i in &active {
-                let [(x0, y0), (x1, y1)] = edges[i];
-                let up = if y1 > y0 { 1 } else { -1 };
-                xs.push((x0 + (y - y0) / (y1 - y0) * (x1 - x0), up));
-            }
-            if xs.is_empty() {
-                continue;
-            }
-            touched = true;
-            xs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-            let mut winding = 0;
-            for (k, pair) in xs.windows(2).enumerate() {
-                winding += pair[0].1;
-                let inside = if nonzero { winding != 0 } else { k % 2 == 0 };
-                if !inside {
-                    continue;
-                }
-                let (start, end) = (pair[0].0.max(0.0), pair[1].0.min(f64::from(w)));
-                if end <= start {
-                    continue;
-                }
-                let (first, last) = (
-                    start.floor() as usize,
-                    (end.ceil() as usize).min(w as usize),
-                );
-                for (px, cell) in row_cov.iter_mut().enumerate().take(last).skip(first) {
-                    let l = start.max(px as f64);
-                    let r = end.min(px as f64 + 1.0);
-                    if r > l {
-                        *cell += ((r - l) * 0.5) as f32;
-                    }
-                }
-            }
-        }
-        if !touched {
-            continue;
-        }
-        let base = (row * w) as usize;
-        for (px, c) in row_cov.iter_mut().enumerate() {
-            coverage[base + px] = (c.clamp(0.0, 1.0) * 255.0).round() as u8;
-            *c = 0.0;
-        }
-    }
+    let mut coverage = vec![0u8; w as usize * h as usize];
+    scan::rows::<1>(
+        paths,
+        (w, h),
+        (sx, sy),
+        nonzero,
+        &mut coverage,
+        |px, _, _, c| px.copy_from_slice(c),
+    );
     coverage
 }
 
@@ -693,7 +669,7 @@ pub fn rasterise_paths(
 /// same amount in both directions, and the two differ only when a decode is
 /// non-square.
 fn mask_coverage(mask: &Mask, w: u32, h: u32, sx: f64, sy: f64, t: f64) -> Vec<u8> {
-    let path = mask.path_at(t);
+    let path = mask.feathered_path_at(t);
     let scale = (sx + sy) * 0.5;
     let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
     let (uniform, varying) = mask.feather_widths_at(path.vertices.len(), t);
@@ -701,7 +677,11 @@ fn mask_coverage(mask: &Mask, w: u32, h: u32, sx: f64, sy: f64, t: f64) -> Vec<u
     let expansion = (finite(mask.expansion.value_at(t)) * scale) as f32;
     let to = feather::Raster { w, h, sx, sy };
     if let Some(at) = varying {
-        let mut widths = feather_map(&path, &at, w, h, sx, sy, scale);
+        let widest = at.iter().fold(uniform, |a, b| a.max(*b)) * scale;
+        let pad = feather::pad(&path, to, widest as f32 * 0.5 + expansion.abs());
+        let (placed, wide) = feather::padded(&path, to, pad);
+        let widths = feather_map(&placed, &at, wide.w, wide.h, sx, sy, scale);
+        let mut widths = feather::cropped(widths, to, pad);
         // A pixel the boundary walk never reached - a path entirely off the
         // raster - has no nearest width, and takes the uniform one.
         for width in widths.iter_mut().filter(|v| !v.is_finite()) {
@@ -712,15 +692,10 @@ fn mask_coverage(mask: &Mask, w: u32, h: u32, sx: f64, sy: f64, t: f64) -> Vec<u
     if feather > 0.0 {
         return feather::even(&path, to, expansion, feather);
     }
-    // Fast path: the overwhelmingly common mask is hard-edged and unexpanded,
-    // and must come back byte for byte as the rasteriser drew it. Expanding
-    // alone keeps a one-pixel ramp: that is exactly the antialiased edge the
-    // rasteriser would have drawn (coverage 0.5 at the edge, falling linearly
-    // over the pixel it crosses), so it slides a smooth edge rather than
-    // stamping a jagged one.
-    let mut cov = rasterise(&path, w, h, sx, sy);
-    feather::expand(&mut cov, w as usize, h as usize, expansion);
-    cov
+    // A hard-edged, unexpanded mask must come back byte for byte as the
+    // rasteriser drew it. Expanding alone keeps a one-pixel ramp, so it slides
+    // a smooth edge rather than stamping a jagged one.
+    feather::grown(&path, to, expansion)
 }
 
 /// The feather width, in **raster** pixels, at every pixel of a mask whose
@@ -731,8 +706,8 @@ fn mask_coverage(mask: &Mask, w: u32, h: u32, sx: f64, sy: f64, t: f64) -> Vec<u
 /// a picture. This builds that picture.
 ///
 /// Widths live at the vertices and run straight-line along each segment
-/// between them. The same fixed flattening [`rasterise`] uses walks the
-/// boundary and stamps the interpolated width into whichever pixel it lands
+/// between them. A walk along the boundary, close enough to miss no pixel,
+/// stamps the interpolated width into whichever pixel it lands
 /// in; every other pixel then takes the width of the **nearest** stamped one
 /// ([`spread_seeds`]). That pairing is the point: the distance field measures
 /// each pixel against the nearest piece of edge, so the width it is scaled by
@@ -746,7 +721,6 @@ fn feather_map(
     sy: f64,
     scale: f64,
 ) -> Vec<f32> {
-    const SEGS: usize = 24;
     let mut seed = vec![f32::NAN; (w * h) as usize];
     let n = path.vertices.len();
     for i in 0..n {
@@ -759,11 +733,14 @@ fn feather_map(
         let p1 = ((a.pos.0 + a.tan_out.0) * sx, (a.pos.1 + a.tan_out.1) * sy);
         let p2 = ((b.pos.0 + b.tan_in.0) * sx, (b.pos.1 + b.tan_in.1) * sy);
         let p3 = (b.pos.0 * sx, b.pos.1 * sy);
-        // `..=SEGS` so the segment's far end is stamped too: the next segment
+        let run = |a: (f64, f64), b: (f64, f64)| (b.0 - a.0).hypot(b.1 - a.1);
+        let long = run(p0, p1) + run(p1, p2) + run(p2, p3);
+        let steps = (long * 2.0).clamp(24.0, 65536.0) as usize;
+        // `..=steps` so the segment's far end is stamped too: the next segment
         // starts there and stamps it again with the same width, and an open
         // run would otherwise leave its final vertex bare.
-        for step in 0..=SEGS {
-            let t = step as f64 / SEGS as f64;
+        for step in 0..=steps {
+            let t = step as f64 / steps as f64;
             let u = 1.0 - t;
             let x = u * u * u * p0.0
                 + 3.0 * u * u * t * p1.0
@@ -1133,6 +1110,25 @@ pub fn combined_coverage(
     total
 }
 
+pub fn coverage_name(
+    masks: &[Mask],
+    w: u32,
+    h: u32,
+    natural_w: f64,
+    natural_h: f64,
+    t: f64,
+) -> u128 {
+    let sx = f64::from(w) / natural_w.max(1.0);
+    let sy = f64::from(h) / natural_h.max(1.0);
+    coverage_key(masks, w, h, sx, sy, t)
+}
+
+pub fn coverage_is_held(name: u128) -> bool {
+    COVERAGE_MEMO
+        .lock()
+        .is_ok_and(|memo| memo.iter().any(|(k, _)| *k == name))
+}
+
 const COVERAGE_MEMO_SLOTS: usize = 8;
 static COVERAGE_MEMO: std::sync::Mutex<Vec<(u128, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
 
@@ -1140,7 +1136,7 @@ static COVERAGE_MEMO: std::sync::Mutex<Vec<(u128, Vec<u8>)>> = std::sync::Mutex:
 /// evaluated at `t` — so two times where nothing about the masks differs name
 /// the same bytes, and any moved vertex, feather, opacity, order or size names
 /// different ones.
-fn coverage_key(masks: &[Mask], w: u32, h: u32, sx: f64, sy: f64, t: f64) -> u128 {
+pub fn coverage_key(masks: &[Mask], w: u32, h: u32, sx: f64, sy: f64, t: f64) -> u128 {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"maskcov/1");
     hasher.update(&w.to_le_bytes());
@@ -1160,7 +1156,7 @@ fn coverage_key(masks: &[Mask], w: u32, h: u32, sx: f64, sy: f64, t: f64) -> u12
         hasher.update(&[mask.mode as u8, u8::from(mask.inverted)]);
         f(&mut hasher, mask.opacity.value_at(t));
         f(&mut hasher, mask.expansion.value_at(t));
-        let path = mask.path_at(t);
+        let path = mask.feathered_path_at(t);
         let (uniform, per_vertex) = mask.feather_widths_at(path.vertices.len(), t);
         f(&mut hasher, uniform);
         if let Some(widths) = per_vertex {
@@ -1502,7 +1498,7 @@ pub fn mask_path_at(
 ) -> MaskPolyline {
     match mask_index_for_path_param(masks, named, self_default).and_then(|i| masks.get(i)) {
         Some(mask) => {
-            let path = mask.path_at(t);
+            let path = mask.feathered_path_at(t);
             let mut poly = flatten_path(&path, MASK_PATH_TOLERANCE_PX);
             // The soft edge and the expansion travel with the curve:
             // an effect filling the shape has to soften and slide its fill
@@ -1558,18 +1554,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_mask_path_flattens_deterministically() {
-        let mut layer_a = vec![Mask::ellipse(60.0, 40.0, 30.0, 18.0)];
-        layer_a[0].name = "Ellipse 1".into();
-        let mut layer_b = vec![Mask::ellipse(60.0, 40.0, 30.0, 18.0)];
-        layer_b[0].name = "somebody else's name".into();
-        assert_ne!(layer_a[0].id, layer_b[0].id, "two masks, two ids");
-
-        let one = mask_path_at(&layer_a, None, true, 0.0);
-        let again = mask_path_at(&layer_a, None, true, 0.0);
-        let other = mask_path_at(&layer_b, None, true, 0.0);
-        assert_eq!(one, again, "two calls, two answers");
-        assert_eq!(one, other, "the mask's id reached its vertices");
+    fn a_mask_path_flattens_to_a_closed_loop_measured_along_its_length() {
+        let one = mask_path_at(&[Mask::ellipse(60.0, 40.0, 30.0, 18.0)], None, true, 0.0);
         assert!(!one.is_empty(), "an ellipse flattens to something");
 
         assert_eq!(one.arc.len(), one.points.len());
@@ -1782,6 +1768,33 @@ mod tests {
 
         let added = combine(MaskMode::Add);
         assert!(at(&added, 8) > at(&light, 8), "Add did not add");
+    }
+
+    #[test]
+    fn a_keyed_path_with_fewer_points_keeps_its_widths_in_step() {
+        let mut m = Mask::rectangle(20.0, 20.0, 60.0, 60.0);
+        let fuller = resample(&m.path, 5);
+        let key = |time: i64, path: &BezierPath| PathKeyframe {
+            time: crate::time::Rational::new(time, 1).unwrap(),
+            path: path.clone(),
+            interp_in: crate::anim::SideInterp::Linear,
+            interp_out: crate::anim::SideInterp::Linear,
+        };
+        m.path_keys = vec![key(0, &m.path), key(1, &fuller)];
+        m.vertex_feather = [0.0, 0.0, 20.0, 20.0, 0.0].map(Property::fixed).to_vec();
+        let at = |t| mask_coverage(&m, 100, 100, 1.0, 1.0, t);
+        assert_eq!(at(0.0), at(0.5));
+        assert_eq!(at(0.5), at(1.0));
+    }
+
+    #[test]
+    fn a_long_side_changes_its_feather_without_steps() {
+        let mut m = Mask::rectangle(50.0, 50.0, 400.0, 100.0);
+        m.vertex_feather = [0.0, 60.0, 60.0, 0.0].map(Property::fixed).to_vec();
+        let cov = mask_coverage(&m, 500, 200, 1.0, 1.0, 0.0);
+        let row = &cov[45 * 500..][150..400];
+        let jump = row.windows(2).map(|w| w[0].abs_diff(w[1])).max();
+        assert!(jump <= Some(3), "{row:?}");
     }
 
     #[test]

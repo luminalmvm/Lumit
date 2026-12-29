@@ -11,32 +11,6 @@
 // selected, because the camera is the thing you are looking through rather than
 // a thing you are editing.
 //
-// **What the camera's numbers mean here.** A camera is an eye, three rotations
-// and a *zoom* (the focal distance, in composition pixels). The layer's
-// position is the eye, and the plane `zoom` in front of it along the camera's
-// own forward axis renders 1:1 and centred. A camera can also be **two-node**:
-// it is aimed at a point of interest rather than by its rotation rows, and the
-// aim is composed into the pose the tools read.
-//
-// The **pivot** is what a drag turns around: the point of interest on a
-// two-node camera, and `eye + zoom · forward` on a one-node one. Both sit dead
-// centre of the frame, which is where the gizmo's mark goes.
-//
-// * **Orbit** swings the eye round the pivot. A one-node camera takes the new
-//   angles and its eye moves to keep the pivot in front at `zoom`; a two-node
-//   camera's eye circles the point of interest at the distance it already had,
-//   and its rotation rows are left alone, because the aim follows the eye.
-// * **Track** slides the eye along its own right and up axes, taking a two-node
-//   camera's point of interest with it, so the framing moves rather than the
-//   aim.
-// * **Dolly** slides the eye along forward. The point of interest stays, so a
-//   dolly changes the distance to it.
-//
-// In a view other than Active camera the same drags move the **view** rather
-// than any layer. The six fixed views track and dolly but never turn: orbiting
-// one carries it into the last custom view and turns that, as After Effects
-// does.
-//
 // The same drags need no tool at all with Alt held in a 3D scene (left
 // orbits, middle tracks, right dollies, the wheel dollies), as in After
 // Effects, and in a 3D viewport with no key: the right button orbits round
@@ -56,23 +30,26 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeWheelAction;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/model.dart' show BridgeModelDisplay;
 import 'package:lumit_flutter/src/rust/api/system.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/preview_throttle.dart';
+import 'package:lumit_flutter/state/scene_layers.dart' show isPlace;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/state/viewer_views.dart' show ViewerSurface;
 import 'package:lumit_flutter/widgets/controls.dart' show ThemeScope;
 import 'package:lumit_flutter/widgets/drag_escape.dart';
 
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'transform_rows_frb.dart' show read, writeTransforms;
-import 'viewer_gizmo.dart' show LayerBox, layerAndDepthAt, layerAtPoint;
+import 'viewer_gizmo.dart' show LayerBox, layerAndDepthAt, layerAtPoint, ridingAlong;
 import 'viewer_gizmo_3d.dart'
     show Vec3, compToParent, eulerYxz, rotationMatching;
 import 'viewer_layer_map.dart' show viewerNear;
@@ -590,18 +567,15 @@ bool cameraFromView(LumitState app, LumitUiState ui) {
   return true;
 }
 
-/// The camera layer the comp looks through at [seconds]: the topmost one
+/// The camera layer the comp looks through at [frame]: the topmost one
 /// that is switched on and live then, as the engine picks it. Off the read
 /// model, so it costs no bridge call.
-BridgeLayerEntry? activeCameraAt(LumitUiState ui, double seconds) {
-  double at(BridgeRational r) =>
-      r.den.toInt() == 0 ? 0 : r.num.toDouble() / r.den.toDouble();
+BridgeLayerEntry? activeCameraAt(LumitUiState ui, int frame) {
   return ui.model.heldLayers
       .where((e) =>
           e.info.kind == BridgeLayerKind.camera &&
           e.info.switches.visible &&
-          seconds >= at(e.info.span.inPoint) &&
-          seconds < at(e.info.span.outPoint))
+          ui.covers(e, frame))
       .firstOrNull;
 }
 
@@ -616,13 +590,7 @@ bool cameraToView(LumitState app, LumitUiState ui) {
     return false;
   }
   final frame = ui.playheadFrame.value;
-  final double rate;
-  try {
-    rate = comp.fps();
-  } catch (_) {
-    return false;
-  }
-  final camera = activeCameraAt(ui, rate <= 0 ? 0.0 : frame / rate);
+  final camera = activeCameraAt(ui, frame);
   if (camera == null) {
     app.postNotice(l10n.noCameraToMove);
     return false;
@@ -641,7 +609,7 @@ bool cameraToView(LumitState app, LumitUiState ui) {
   var wrote = false;
   try {
     asOneUndoStep(app.project, () {
-      wrote = writeCameraPose(
+      wrote = writeCameraPose(ui,
         camera.layer,
         camera.info.transform,
         moved,
@@ -666,9 +634,13 @@ bool cameraToView(LumitState app, LumitUiState ui) {
   } catch (_) {
     return false;
   }
+  if (!wrote) {
+    app.postNotice(l10n.cameraExpressionRefused);
+    return false;
+  }
   app.notifyDocumentChanged();
   ui.model.refresh();
-  return wrote;
+  return true;
 }
 
 /// Which move a mouse button asks the unified tool for: left orbits, middle
@@ -853,6 +825,7 @@ BridgeCameraPose easedPose(
 /// through here, with the pose in the comp's own space. False when the
 /// camera has gone.
 bool writeCameraPose(
+  LumitUiState ui,
   LayerReference layer,
   BridgeTransform tf,
   CameraPose pose,
@@ -860,6 +833,7 @@ bool writeCameraPose(
   required CompositionReference comp,
   required int frame,
 }) {
+  if (props.any((p) => read(tf, p) is BridgeScalar_Expression)) return false;
   try {
     // A parented camera's own values are in its parent's space, so the
     // engine carries the pose back there and that is what is written.
@@ -889,7 +863,8 @@ bool writeCameraPose(
       props: props.toList(),
       values: [
         for (final prop in props)
-          scalarWithValueAt(read(tf, prop), valueOf(prop), comp, frame),
+          viewerValue(ui, '${layer.internallayerId}', read(tf, prop), valueOf(prop),
+              onClock(comp, layer), frame),
       ],
     );
     return true;
@@ -1148,9 +1123,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
   /// Held, because this layer rebuilds on every movement of the pointer — the
   /// drawn pointer has to follow it — and finding the camera is **not** free:
   /// the evaluated pose and the composition's rate are both reads across the
-  /// bridge. Moving the mouse over the picture with a camera tool in hand was
-  /// making both of them, dozens of times a second, to re-answer a question
-  /// only an edit or the playhead can change.
+  /// bridge.
   ({LayerReference layer, CameraPose pose, BridgeTransform transform})? _held;
   int? _heldRevision;
   int? _heldFrame;
@@ -1158,12 +1131,6 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
   /// Whether the active camera was passed over because an expression places
   /// it, which is a different thing to say than there being no camera.
   bool _expression = false;
-
-  /// The comp's rate, held against the revision the walk last crossed the
-  /// bridge at. Only an edit can move it, so a playhead move re-walks the held
-  /// model - which camera is live can change with the frame - without asking
-  /// the engine for the rate again.
-  double? _fps;
 
   /// What a drag moves: the fronted comp's active camera, or the Viewer's own
   /// view. Null when there is nothing to move, which is a comp with no live
@@ -1177,13 +1144,11 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
       // or the playhead moving, and this costs nothing to build.
       return (layer: null, pose: poseOfView(pose));
     }
-    // The **held** revision, not a checked one. Reading the checking
-    // getter asks the engine whether the document has moved — and this runs on
-    // every rebuild, which for a tool that draws its own pointer means every
-    // movement of the mouse. That was the whole of the camera tools' chatter.
+    // The **held** revision, not a checked one. Reading the checking getter
+    // asks the engine whether the document has moved — and this runs on every
+    // movement of the mouse.
     final revision = widget.uiState.model.heldRevision;
     final frame = widget.uiState.playheadFrame.value;
-    if (_heldRevision != revision) _fps = null;
     if (_heldRevision != revision || _heldFrame != frame) {
       _heldRevision = revision;
       _heldFrame = frame;
@@ -1230,7 +1195,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
       final info = entry.info;
       if (info.kind != BridgeLayerKind.camera) continue;
       if (!info.switches.visible) continue;
-      if (!_liveAt(info.span, frame)) continue;
+      if (!widget.uiState.covers(entry, frame)) continue;
       final channels = info.transform.camera;
       if (channels == null) continue;
       final tf = info.transform;
@@ -1276,28 +1241,6 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     return null;
   }
 
-  /// Whether [span] covers [frame]. The span is in seconds as rationals — the
-  /// document's own clock — so the frame is put on that clock rather than the
-  /// span being rounded to frames.
-  bool _liveAt(BridgeSpan span, int frame) {
-    double seconds(BridgeRational r) =>
-        r.den.toInt() == 0 ? 0 : r.num.toDouble() / r.den.toDouble();
-    // The comp's own rate, held against the revision: the walk runs on every
-    // playhead move, and the rate can only change with an edit.
-    var rate = _fps;
-    if (rate == null) {
-      try {
-        rate = widget.comp.fps();
-      } catch (_) {
-        return true;
-      }
-      _fps = rate;
-    }
-    if (rate <= 0) return true;
-    final t = frame / rate;
-    return t >= seconds(span.inPoint) && t < seconds(span.outPoint);
-  }
-
   @override
   Widget build(BuildContext context) {
     // The corner axes turn a viewport's free view, so they show in that,
@@ -1314,11 +1257,17 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
           Positioned.fill(child: widget.active ? _tools() : _navigation()),
           // Asked of the engine once per comp and revision, and frames ask too.
           ListenableBuilder(
-            listenable: Listenable.merge([ui, ui.modelTrouble]),
+            listenable: Listenable.merge([ui, ui.models]),
             builder: (context, _) {
               final models = ui.holdsModels(widget.viewId);
               final display = ui.displayOf(widget.viewId);
-              final trouble = ui.modelTrouble.value;
+              final trouble = switch (ui.models.states.values.firstOrNull) {
+                BridgeBlenderState_Converting() => l10n.projectItemConverting,
+                BridgeBlenderState_NoBlender() => l10n.projectItemNeedsAddon,
+                BridgeBlenderState_Stopped() => l10n.projectItemStopped,
+                null => null,
+                _ => l10n.projectItemUndecodable,
+              };
               final view = ui.viewOf(widget.viewId);
               // Centred at the top, clear of the selection's name on the
               // left and the "at" chip on the right, and naming the view
@@ -2013,7 +1962,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
   ({LayerBox box, bool point})? _surfaceAt(List<LayerBox> boxes, Offset at) {
     final nulls = {
       for (final e in widget.uiState.model.heldLayers)
-        if (e.info.kind == BridgeLayerKind.nullLayer) e.layer.internallayerId,
+        if (isPlace(e.info.kind)) e.layer.internallayerId,
     };
     LayerBox? near;
     var reach = 10.0;
@@ -2054,7 +2003,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     if (w == null || w <= viewerNear) return;
     final on = found.point ? m.toScreen(m.ax, m.ay) : at;
     final point = pointUnder(target.pose, _toPicture(on), widget.compSize, w);
-    final frame = ui.playheadFrame.value;
+    final riders = ridingAlong(selected, ui.model.heldLayers);
     final surface = ui.model.heldLayers
         .where((e) => e.layer.internallayerId == hit.id)
         .firstOrNull
@@ -2063,7 +2012,11 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     try {
       asOneUndoStep(widget.state.project, () {
         for (final box in boxes) {
-          if (!selected.contains(box.id) || !box.map.projected) continue;
+          if (!selected.contains(box.id) ||
+              riders.contains(box.id) ||
+              !box.map.projected) {
+            continue;
+          }
           final entry = ui.model.heldLayers
               .where((e) => e.layer.internallayerId == box.id)
               .firstOrNull;
@@ -2078,20 +2031,24 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             point.$2 - anchor.$2,
             point.$3 - anchor.$3,
           ));
-          if (move == null) continue;
           final tf = entry.info.transform;
+          final driven = [tf.positionX, tf.positionY, tf.positionZ]
+              .any((s) => s is BridgeScalar_Expression);
+          if (move == null || driven) continue;
           final props = [
             BridgeTransformProp.positionX,
             BridgeTransformProp.positionY,
             BridgeTransformProp.positionZ,
           ];
+          final frame = ui.playheadFrame.value;
+          final comp = onClock(widget.comp, entry.layer);
+          final time = comp.timeOfFrame(frame: frame);
           final now = sampleScalars(
-              scalars: [for (final p in props) read(tf, p)],
-              time: widget.comp.timeOfFrame(frame: frame));
+              scalars: [for (final p in props) read(tf, p)], time: time);
           final values = [
             for (var i = 0; i < 3; i++)
-              scalarWithValueAt(read(tf, props[i]),
-                  now[i] + [move.$1, move.$2, move.$3][i], widget.comp, frame),
+              viewerValue(ui, '${entry.layer.internallayerId}', read(tf, props[i]),
+                  now[i] + [move.$1, move.$2, move.$3][i], comp, frame),
           ];
           // Turned to face the way what it lands on faces in the comp, its
           // parents and this layer's own taken into account.
@@ -2100,10 +2057,12 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             BridgeTransformProp.rotationY,
             BridgeTransformProp.rotation,
           ];
-          if (align && surface != null) {
-            final time = widget.comp.timeOfFrame(frame: frame);
+          final turnable =
+              !turns.any((p) => read(tf, p) is BridgeScalar_Expression);
+          if (align && surface != null && turnable) {
             final theirs = sampleScalars(
-                scalars: [for (final p in turns) read(surface, p)], time: time);
+                scalars: [for (final p in turns) read(surface, p)],
+                time: ui.timeOn(hit.layer, widget.comp));
             final mine = sampleScalars(
                 scalars: [for (final p in turns) read(tf, p)], time: time);
             final match = rotationMatching(
@@ -2113,8 +2072,8 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
                 (mine[0], mine[1], mine[2]));
             props.addAll(turns);
             for (var i = 0; i < 3; i++) {
-              values.add(scalarWithValueAt(read(tf, turns[i]),
-                  [match.$1, match.$2, match.$3][i], widget.comp, frame));
+              values.add(viewerValue(ui, '${entry.layer.internallayerId}', read(tf, turns[i]),
+                  [match.$1, match.$2, match.$3][i], comp, frame));
             }
           }
           entry.layer.setTransforms(props: props, values: values);
@@ -2143,13 +2102,10 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     }
     // A press that moved the view is not also the picture's menu.
     if (_navigating) widget.uiState.viewerNavigated = true;
-    // The pointer is pinned where it was pressed for as long as the drag lasts.
-    // Moving a camera is a gesture with no *place* — nothing on the picture is
-    // being aimed at — so a pointer that wanders out of the Viewer, and finally
-    // into the corner of the screen where it stops moving at all, is a drag
-    // that ends before the user does. It reappears where it started when the
-    // button comes up, which is what every 3D application does. [_hold] took
-    // it at the press, and [at] is the press too.
+    // The pointer is pinned where it was pressed for as long as the drag lasts:
+    // one that wanders out of the Viewer, and finally into the corner of the
+    // screen where it stops moving at all, is a drag that ends before the user
+    // does. [_hold] took it at the press, and [at] is the press too.
     _anchor = at;
     // Everything under the pointer is found through the pose the boxes were
     // drawn with, before an orbit carries a fixed view anywhere.
@@ -2320,14 +2276,15 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
       _revertView?.call();
       return;
     }
-    final wrote = _wrote;
-    _closeUndoStep();
-    if (!wrote || widget.state.historyHeld) return;
-    try {
-      widget.state.project?.undo();
-    } catch (_) {
+    if (_wrote && _grouped) {
+      try {
+        widget.state.project?.abandonUndoGroup();
+      } catch (_) {
+      }
+      _grouped = false;
+      widget.onChanged();
     }
-    widget.onChanged();
+    _closeUndoStep();
   }
 
   ToolMode get _activeMove =>
@@ -2438,11 +2395,12 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             widget.compSize, w));
       }
       if (c != null) continue;
-      final s = box.bounds;
-      take(box, 0, 0);
-      take(box, s.width, 0);
-      take(box, 0, s.height);
-      take(box, s.width, s.height);
+      final r = box.frameRect;
+      if (r.isEmpty) continue;
+      take(box, r.left, r.top);
+      take(box, r.right, r.top);
+      take(box, r.left, r.bottom);
+      take(box, r.right, r.bottom);
     }
     return out;
   }
@@ -2683,7 +2641,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
 
   bool _writeCamera(LayerReference layer, BridgeTransform tf, CameraPose pose,
       Set<BridgeTransformProp> props) {
-    final wrote = writeCameraPose(layer, tf, pose, props,
+    final wrote = writeCameraPose(widget.uiState, layer, tf, pose, props,
         comp: widget.comp, frame: widget.uiState.playheadFrame.value);
     if (wrote) widget.onChanged();
     return wrote;

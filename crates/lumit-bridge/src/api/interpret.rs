@@ -251,10 +251,11 @@ fn to_engine(
             (Some(rate) != native).then_some(rate)
         }
     };
+    let asked = FrameRate::new(to.fps_num, to.fps_den).ok();
     let counted_at = f
         .sequence
         .as_ref()
-        .map(|s| s.frame_rate)
+        .map(|s| asked.unwrap_or(s.frame_rate))
         .or(rate)
         .or(native);
     let aspect = (to.pixel_aspect_num, to.pixel_aspect_den);
@@ -305,6 +306,7 @@ fn to_engine(
         },
         preserve_rgb: to.preserve_rgb,
         render_pass: to.render_pass.clone().filter(|p| !p.is_empty()),
+        read_by_lumit: f.interpretation.read_by_lumit,
         extra: f.interpretation.extra.clone(),
     })
 }
@@ -394,8 +396,7 @@ impl FootageReference {
             let video = probe.video.as_ref()?;
             let facts = lumit_media::probe::facts(&raw).unwrap_or_default();
             let seconds =
-                lumit_core::time::Rational::from_f64_on_grid(probe.duration_seconds, 1000)
-                    .unwrap_or(lumit_core::time::Rational::ZERO);
+                crate::probe::duration(&probe).unwrap_or(lumit_core::time::Rational::ZERO);
             file.has_picture = true;
             file.is_still = !probe.runs_as_video();
             file.has_alpha = facts.has_alpha;
@@ -487,13 +488,14 @@ impl FootageReference {
     }
 
     /// Where this item's file is and how it is read, with the lock let go.
-    #[cfg(feature = "media")]
     #[frb(ignore)]
-    fn source(&self) -> Result<Option<lumit_media::sequence::MediaSource>, BridgeError> {
-        let state = self.project()?;
-        let proj = state.read().map_err(|_| BridgeError::ReadFailed)?;
-        match proj.store.snapshot().item(self.id) {
-            Some(ProjectItem::Footage(f)) => Ok(Self::resolve_source(&proj, f)),
+    pub(crate) fn source(&self) -> Result<Option<lumit_media::sequence::MediaSource>, BridgeError> {
+        let (doc, project) = self.snapshot()?;
+        match doc.item(self.id) {
+            Some(ProjectItem::Footage(f)) => {
+                let path = Self::resolve_in(project.as_deref(), f);
+                Ok(path.map(|path| Self::source_file(path, f)))
+            }
             _ => Err(BridgeError::InvalidItem),
         }
     }
@@ -511,8 +513,10 @@ impl FootageReference {
                 _ => return Err(BridgeError::InvalidItem),
             }
         };
-        let path = path.ok_or(BridgeError::MediaPathUnresolved)?;
-        self.relink(path.to_string_lossy().into_owned())
+        let path = path
+            .filter(|path| lumit_ingress::files::exists(path))
+            .ok_or(BridgeError::MediaPathUnresolved)?;
+        crate::relink::relink(self, path.to_string_lossy().into_owned(), false)
     }
 }
 
@@ -695,4 +699,28 @@ pub fn set_interpretation(
         crate::probe::request(src);
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_given_a_new_rate_keeps_the_timecode_as_it_was_typed() {
+        let mut run: FootageItem = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::nil(), "name": "run", "media": { "relative_path": "run_0001.png" },
+        }))
+        .unwrap();
+        run.sequence = Some(lumit_core::model::SequenceRef::default());
+        let mut to = reading_of(&run, None);
+        to.timecode = Some("01:00:00:00".into());
+        (to.fps_num, to.fps_den) = (30, 1);
+        run.interpretation = to_engine(&to, &run, None).unwrap();
+        run.sequence.as_mut().unwrap().frame_rate = FrameRate::new(30, 1).unwrap();
+        assert_eq!(
+            reading_of(&run, None).timecode.as_deref(),
+            Some("01:00:00:00")
+        );
+    }
 }

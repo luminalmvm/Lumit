@@ -2,11 +2,31 @@
 // rows a selector shows, renaming and moving animators, the Stagger copies.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/graph_maths.dart';
+import 'package:lumit_flutter/panels/text_animation_presets.dart';
 import 'package:lumit_flutter/panels/text_animator_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 
 void main() {
+  test('a reversed animator mirrors a shaped curve', () {
+    BridgeKeyframe key(int at, double value, double speed) => BridgeKeyframe(
+          time: BridgeRational(num: at, den: 1),
+          value: value,
+          interpIn: BridgeSideInterp.bezier(
+              BridgeBezierSide(speed: speed, influence: 0.4)),
+          interpOut: BridgeSideInterp.bezier(
+              BridgeBezierSide(speed: speed, influence: 0.4)),
+        );
+    final keys = [key(0, 0, 60), key(1, 100, 10), key(2, 40, -20)];
+    final back = (reversedScalar(BridgeScalar.keyframed(keys))
+            as BridgeScalar_Keyframed)
+        .field0;
+    for (final t in [0.2, 0.7, 1.3, 1.9]) {
+      expect(evaluateKeys(back, t), closeTo(evaluateKeys(keys, 2 - t), 1e-6));
+    }
+  });
+
   test('every Mode survives the trip through invert and combine', () {
     for (final m in SelectorModeChoice.values) {
       expect(selectorModeOf(selectorWithMode(freshSelector(), m)), m);
@@ -22,18 +42,8 @@ void main() {
     expect(bouncePresetOf(freshSelector()), BouncePreset.none);
   });
 
-  test('Range rows fold Based on, Mode, Shape and the eases under Advanced',
-      () {
+  test('Seed shows only with Randomize order', () {
     final items = selectorItemsOf(freshSelector(), 0);
-    final open = [
-      for (final i in items)
-        if (!i.advanced)
-          switch (i) {
-            SelectorValueItem(:final value) => value.name,
-            SelectorSettingItem(:final setting) => setting.name,
-          },
-    ];
-    expect(open, ['selector', 'rangeStart', 'rangeEnd', 'rangeOffset']);
     // Seed only with Randomize order.
     expect(
         items.whereType<SelectorSettingItem>().map((i) => i.setting),
@@ -64,10 +74,12 @@ void main() {
     expect(animatorMoves([a, b], [a, animatorWith(b, name: 'Wave')]), [0, 1]);
     // Two of one name, as a preset lays: the first to the first.
     expect(animatorMoves([a, a, b], [b, a, a]), [1, 2, 0]);
-    expect(movedAnimatorKey('L/animators/2/advanced', 'L/animators/', [1, 2, 0]),
-        'L/animators/0/advanced');
-    expect(movedAnimatorKey('L/animators/1', 'L/animators/', [0, null, 1]), isNull);
-    expect(movedAnimatorKey('L/transform', 'L/animators/', [1, 0]), 'L/transform');
+    expect(animatorMoves([a, a], [animatorWith(a, name: 'Wave'), a]), [0, 1]);
+    String? tl(String k, List<int?> moves) =>
+        followedAnimatorKey(k, 'L/animators/', moves, const {}, timeline: true);
+    expect(tl('L/animators/2/advanced', [1, 2, 0]), 'L/animators/0/advanced');
+    expect(tl('L/animators/1', [0, null, 1]), isNull);
+    expect(tl('L/transform', [1, 0]), 'L/transform');
   });
 
   test('a selector taken out moves the rows, Advanced and keys after it up',

@@ -15,30 +15,34 @@ use crate::{Host, ScriptError};
 
 pub(super) fn comp_list(host: &dyn Host, _: NoArgs) -> Result<Value, ScriptError> {
     let doc = host.store().snapshot();
-    let comps: Vec<Value> = doc
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            ProjectItem::Composition(c) => Some(comp_json(c)),
-            _ => None,
-        })
-        .collect();
+    let comps: Vec<Value> = doc.project_compositions().map(comp_json).collect();
     Ok(json!({ "comps": comps }))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CompArgs {
-    comp: String,
+    pub(super) comp: String,
 }
 
 pub(super) fn comp_get(host: &dyn Host, a: CompArgs) -> Result<Value, ScriptError> {
     let doc = host.store().snapshot();
     let comp = find_comp(&doc, &a.comp)?;
     let mut answer = comp_json(comp);
-    answer["layers"] = comp.layers.iter().map(|l| layer_json(comp, l)).collect();
+    answer["layers"] = comp
+        .layers
+        .iter()
+        .enumerate()
+        .map(|(n, l)| super::layer_json_at(Some(n), l))
+        .collect();
     answer["markers"] = markers_json(&comp.markers, comp.frame_rate, Rational::ZERO);
     answer["comment"] = json!(doc.item_comments.get(&comp.id).map_or("", String::as_str));
+    answer["groups"] = super::groups::groups_json(comp);
+    if let (Value::Object(answer), Value::Object(fields)) =
+        (&mut answer, super::write::comp_fields(comp))
+    {
+        answer.extend(fields.into_iter().filter(|(k, _)| k != "graph"));
+    }
     Ok(answer)
 }
 
@@ -71,6 +75,7 @@ impl Rate {
 #[serde(deny_unknown_fields)]
 pub(super) struct CompSettingsArgs {
     comp: Option<String>,
+    node_graph: Option<bool>,
     name: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
@@ -85,6 +90,13 @@ impl CompSettingsArgs {
     /// `base` with what these arguments change. A duration given in frames is
     /// counted on the rate the comp will have.
     fn over(self, base: edits::CompSettings) -> Result<edits::CompSettings, ScriptError> {
+        if [self.width, self.height]
+            .into_iter()
+            .flatten()
+            .any(|n| !(16..=16384).contains(&n))
+        {
+            return Err(bad("A comp is 16 to 16384 pixels each way."));
+        }
         let frame_rate = match self.frame_rate {
             None => base.frame_rate,
             Some(rate) => rate.checked()?,
@@ -117,8 +129,12 @@ pub(super) fn comp_new(host: &dyn Host, mut a: CompSettingsArgs) -> Result<Value
     let store = host.store();
     let doc = store.snapshot();
     let folder = a.folder.take();
+    let graph = a
+        .node_graph
+        .unwrap_or(false)
+        .then(lumit_core::comp_graph::CompGraph::new_with_output);
     let settings = a.over(edits::CompSettings::default())?;
-    let (id, mut ops) = edits::new_comp_ops(&doc, settings, None);
+    let (id, mut ops) = edits::new_comp_ops(&doc, settings, graph);
     if let Some(folder) = folder {
         // Filed where asked, so of the ops only the comp itself is kept and
         // the Compositions folder is neither made nor used.
@@ -153,6 +169,9 @@ pub(super) fn comp_new(host: &dyn Host, mut a: CompSettingsArgs) -> Result<Value
 }
 
 pub(super) fn comp_set(host: &dyn Host, a: CompSettingsArgs) -> Result<Value, ScriptError> {
+    if a.node_graph.is_some() {
+        return Err(bad("Only comp.new takes node_graph."));
+    }
     let store = host.store();
     let doc = store.snapshot();
     let key = a
@@ -217,7 +236,7 @@ pub(super) fn comp_precompose(host: &dyn Host, a: PrecomposeArgs) -> Result<Valu
                 _ => None,
             })
     };
-    let (ops, id) = edits::precompose_ops(
+    let (mut ops, id) = edits::precompose_ops(
         &doc,
         comp,
         edits::Precompose {
@@ -226,10 +245,12 @@ pub(super) fn comp_precompose(host: &dyn Host, a: PrecomposeArgs) -> Result<Valu
             leave_attributes: a.leave_attributes,
             adjust_duration: false,
             group: None,
+            keep_group: true,
             source_length: &length,
             source_size: &|layer| host.source_size(comp.id, layer),
         },
     )?;
+    host.follow_copies(&doc, comp, &mut ops);
     commit(store, ops)?;
     let doc = store.snapshot();
     let comp = doc
@@ -265,6 +286,11 @@ pub(super) struct FrameArgs {
     comp: String,
     time: Option<Time>,
     scale: Option<f32>,
+    #[serde(default)]
+    format: crate::FrameFormat,
+    colour_space: Option<String>,
+    #[serde(default)]
+    overwrite: bool,
     out: Option<PathBuf>,
 }
 
@@ -286,23 +312,78 @@ pub(super) fn comp_frame(
     if !(scale > 0.0 && scale <= 1.0) {
         return Err(bad("The scale is above 0 and at most 1."));
     }
+    if a.overwrite && (reach.is_some() || a.out.is_none()) {
+        return Err(bad(
+            "Overwriting a frame needs an explicit path on the command line.",
+        ));
+    }
+    let ext = if a.format == crate::FrameFormat::Exr {
+        "exr"
+    } else {
+        "png"
+    };
     let out = a.out.as_deref().map(reach::plain).transpose()?;
     let out = match reach {
-        Some(reach) => reach.frame(host, out)?,
+        Some(reach) => reach.frame(host, out, ext)?,
         None => out.map(|out| {
             let mut out = out.to_path_buf();
             if out.extension().is_none() {
-                out.set_extension("png");
+                out.set_extension(ext);
             }
             out
         }),
     };
     let out = match out {
         Some(out) => out,
-        None => frame_path(host, reach, &comp.name, frame)?,
+        None => frame_path(host, reach, &comp.name, frame, ext)?,
     };
-    let (width, height) = host.render_frame(comp.id, frame, scale, &out)?;
+    if !out.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
+        return Err(bad(format!("This frame needs a .{ext} file.")));
+    }
+    let (width, height) = if a.format == crate::FrameFormat::Png && a.colour_space.is_none() {
+        if a.overwrite {
+            replace_frame(host, comp.id, frame, scale, &out)?
+        } else {
+            host.render_frame(comp.id, frame, scale, &out)?
+        }
+    } else {
+        host.export_frame(
+            comp.id,
+            frame,
+            &out,
+            crate::FrameOptions {
+                format: a.format,
+                scale,
+                colour_space: a.colour_space,
+                overwrite: a.overwrite,
+            },
+        )?
+    };
     Ok(json!({ "path": out, "width": width, "height": height }))
+}
+
+fn replace_frame(
+    host: &dyn Host,
+    comp: uuid::Uuid,
+    frame: u64,
+    scale: f32,
+    out: &Path,
+) -> Result<(u32, u32), ScriptError> {
+    host.may_write_over(comp, out)?;
+    let temporary = out.with_file_name(format!(".{}.png", uuid::Uuid::now_v7()));
+    let written = host
+        .render_frame(comp, frame, scale, &temporary)
+        .and_then(|size| {
+            std::fs::rename(&temporary, out)
+                .map(|()| size)
+                .map_err(|e| {
+                    ScriptError::Failed(format!("{} could not be written: {e}.", out.display()))
+                })
+        });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// A new file for frame `frame` of comp `name`, numbered, beside the project
@@ -312,6 +393,7 @@ fn frame_path(
     reach: Option<&Reach>,
     name: &str,
     frame: u64,
+    ext: &str,
 ) -> Result<PathBuf, ScriptError> {
     let dir = host
         .path()
@@ -331,10 +413,10 @@ fn frame_path(
     let safe = safe.trim().trim_end_matches('.');
     let safe = if safe.is_empty() { "Frame" } else { safe };
     let stem = format!("{safe}_{frame:05}");
-    let mut path = dir.join(format!("{stem}.png"));
+    let mut path = dir.join(format!("{stem}.{ext}"));
     let mut n = 2;
     while path.symlink_metadata().is_ok() {
-        path = dir.join(format!("{stem}_{n}.png"));
+        path = dir.join(format!("{stem}_{n}.{ext}"));
         n += 1;
     }
     Ok(path)

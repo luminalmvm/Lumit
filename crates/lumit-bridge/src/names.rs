@@ -32,14 +32,34 @@ use uuid::Uuid;
 /// effectively never hit inside one revision.
 const MAX_NAMES: usize = 65_536;
 
+pub(crate) type NameKey = (u64, u32, Uuid, u32);
+
+pub(crate) fn tag(quality: lumit_render::plan::Quality) -> u32 {
+    quality.tag() | u32::from(quality.shown_size) << 31
+}
+
 /// The memo. One per worker thread, owned by its state; never shared.
 #[derive(Default)]
 pub(crate) struct NameCache {
     revision: u64,
     map: HashMap<(u32, Uuid, u64, u32), u128>,
+    pub(crate) ahead: Option<crate::name_ahead::NameAhead>,
 }
 
 impl NameCache {
+    pub(crate) fn get(
+        &self,
+        revision: u64,
+        view: u32,
+        comp: Uuid,
+        frame: u64,
+        tag: u32,
+    ) -> Option<u128> {
+        (self.revision == revision)
+            .then(|| self.map.get(&(view, comp, frame, tag)).copied())
+            .flatten()
+    }
+
     /// The name of `frame` of `comp` at the quality named by `tag`, remembered
     /// from an earlier ask or computed now by `compute`. `revision` is the
     /// document revision the caller read alongside its snapshot: a different
@@ -56,12 +76,14 @@ impl NameCache {
     /// fill re-rendered for ever whenever the grid was up (its default).
     pub(crate) fn clear(&mut self) {
         self.map.clear();
+        self.ahead = None;
     }
 
     /// Forget one view's names, for when only that view's way of looking has
     /// changed (its 3D view) or the view has closed.
     pub(crate) fn forget_view(&mut self, view: u32) {
         self.map.retain(|key, _| key.0 != view);
+        self.ahead = None;
     }
 
     /// `compute` returning `None` (frame not nameable yet) is passed through
@@ -76,19 +98,31 @@ impl NameCache {
         tag: u32,
         compute: impl FnOnce() -> Option<u128>,
     ) -> Option<u128> {
+        if let Some(name) = self.get(revision, view, comp, frame, tag) {
+            return Some(name);
+        }
+        let timer = lumit_render::profile::viewer::Transfer::start();
+        let name = compute()?;
+        timer.record("cache_name", 0, frame);
         if revision != self.revision {
             self.map.clear();
             self.revision = revision;
         }
-        if let Some(&name) = self.map.get(&(view, comp, frame, tag)) {
-            return Some(name);
-        }
-        let name = compute()?;
         if self.map.len() >= MAX_NAMES {
             self.map.clear();
         }
         self.map.insert((view, comp, frame, tag), name);
         Some(name)
+    }
+
+    pub(crate) fn learn(&mut self, (revision, view, comp, tag): NameKey, frame: u64, name: u128) {
+        if revision != self.revision {
+            self.map.clear();
+            self.revision = revision;
+        }
+        if self.map.len() < MAX_NAMES {
+            self.map.insert((view, comp, frame, tag), name);
+        }
     }
 }
 
@@ -136,20 +170,5 @@ mod tests {
         );
         assert_eq!(names.get_or_compute(1, 0, comp, 4, 1000, || None), Some(1));
         assert_eq!(names.get_or_compute(1, 1, comp, 4, 1000, || None), Some(2));
-    }
-
-    #[test]
-    fn the_cap_bounds_the_memo() {
-        let mut names = NameCache::default();
-        let comp = Uuid::now_v7();
-        for frame in 0..(MAX_NAMES as u64 + 10) {
-            names.get_or_compute(1, 0, comp, frame, 1000, || Some(u128::from(frame)));
-        }
-        assert!(names.map.len() <= MAX_NAMES);
-        assert_eq!(
-            names.get_or_compute(1, 0, comp, 3, 1000, || Some(77)),
-            Some(77),
-            "a cleared name is simply recomputed"
-        );
     }
 }

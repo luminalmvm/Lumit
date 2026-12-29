@@ -1,12 +1,5 @@
 //! Image pyramids and sampling for the tracker (docs/impl/tracking.md §2).
 //!
-//! In plain terms: a pyramid is the same picture stored several times over, each
-//! copy half the width and half the height of the one before. A patch that moves
-//! forty pixels between two frames moves five pixels in the copy that is eight
-//! times smaller, and five pixels is a distance a local search can cross. So the
-//! tracker answers the question on the small picture first and carries that
-//! answer down to the big one, where it only has to be refined.
-//!
 //! The downsample is the same 2×2 box `lumit-flow` uses for its own pyramid, so
 //! the two crates see the same coarse pictures. It is copied rather than shared
 //! because `lumit-flow`'s is `pub(crate)` and that crate pulls in `wgpu`

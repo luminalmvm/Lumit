@@ -8,10 +8,47 @@ use crate::api::{
     composition::CompositionReference,
     folder::FolderReference,
     footage::FootageReference,
+    project::ProjectReference,
     solid::SolidReference,
     state::{LumitBridgeState, PROJECTS},
     BridgeError,
 };
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeUsedRange {
+    pub item: Uuid,
+    pub start: f64,
+    pub end: f64,
+}
+
+impl ProjectReference {
+    #[frb(ignore)]
+    pub(crate) fn item_snapshot(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
+        let state = self.state()?;
+        let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+        Ok(state.store.snapshot())
+    }
+
+    #[frb(sync)]
+    pub fn used_item_ids(&self) -> Result<Vec<Uuid>, BridgeError> {
+        Ok(self.item_snapshot()?.used_items().into_iter().collect())
+    }
+
+    /// The stretches of each item that compositions show, in seconds of the
+    /// item's own time.
+    pub fn used_ranges(&self) -> Result<Vec<BridgeUsedRange>, BridgeError> {
+        Ok(self
+            .item_snapshot()?
+            .used_ranges()
+            .into_iter()
+            .flat_map(|(item, ranges)| {
+                ranges
+                    .into_iter()
+                    .map(move |(start, end)| BridgeUsedRange { item, start, end })
+            })
+            .collect())
+    }
+}
 
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,7 +162,7 @@ impl ItemReference {
             let doc = p.store.snapshot();
             let mut copier = Copier {
                 doc: &doc,
-                names: doc.items.iter().map(|i| i.name().to_owned()).collect(),
+                names: doc.project_items().map(|i| i.name().to_owned()).collect(),
                 seen: Vec::new(),
                 made: Vec::new(),
                 after: Vec::new(),
@@ -197,7 +234,8 @@ impl ItemReference {
             .filter_map(|op| match op {
                 Op::RemoveLayer { comp, layer }
                 | Op::SetSequenceClips { comp, layer, .. }
-                | Op::SetLayerGraphInputs { comp, layer, .. } => {
+                | Op::SetLayerGraphInputs { comp, layer, .. }
+                | Op::SpliceSequence { comp, layer, .. } => {
                     Some(crate::api::layer::LayerReference::new(project, comp, layer))
                 }
                 _ => None,
@@ -250,8 +288,7 @@ impl ItemReference {
     }
 
     /// File the item into `folder`: out of whatever folder listed it, onto the
-    /// end of that one, as one undo step. The panel's drag onto a folder row
-    /// and its **Move to folder** menu entry both land here.
+    /// end of that one, as one undo step.
     ///
     /// The composition is the engine's ([`lumit_core::ops::move_to_folder_ops`]),
     /// and so are the refusals: an item or folder that no longer exists is
@@ -359,6 +396,13 @@ impl ItemReference {
     }
 }
 
+pub(super) fn leave_the_library(comp: &mut lumit_core::model::Composition) {
+    if let Some(mut template) = comp.template().map(|t| (*t).clone()) {
+        (template.library, template.version, template.saved) = (None, 0, None);
+        comp.set_template(Some(&template));
+    }
+}
+
 /// Builds the copies [`ItemReference::duplicate`] adds, children before the
 /// folder that holds them.
 struct Copier<'a> {
@@ -367,7 +411,7 @@ struct Copier<'a> {
     /// Every item copied so far, so a folder that holds itself stops.
     seen: Vec<Uuid>,
     made: Vec<ProjectItem>,
-    /// The tags and proxies, set once the copies exist.
+    /// What the project keeps beside each item, set once the copies exist.
     after: Vec<lumit_core::ops::Op>,
 }
 
@@ -377,7 +421,11 @@ impl Copier<'_> {
             return None;
         }
         self.seen.push(id);
-        let mut item = self.doc.item(id)?.clone();
+        let mut item = self
+            .doc
+            .item(id)
+            .filter(|i| !i.is_private_artwork())?
+            .clone();
         let copy = Uuid::now_v7();
         match &mut item {
             ProjectItem::Footage(f) => f.id = copy,
@@ -385,6 +433,7 @@ impl Copier<'_> {
             ProjectItem::Composition(c) => {
                 let c = Arc::make_mut(c);
                 c.id = copy;
+                leave_the_library(c);
                 lumit_render::passes::fresh_ids_keeping_parts(self.doc, std::slice::from_mut(c))?;
             }
             ProjectItem::Folder(f) => {
@@ -411,27 +460,34 @@ impl Copier<'_> {
             self.names.push(name.clone());
             item.set_name(name);
         }
-        if let Some(label) = self.doc.item_labels.get(&id) {
-            self.after.push(lumit_core::ops::Op::SetItemLabel {
-                id: copy,
-                label: *label,
-            });
-        }
-        if let Some(proxy) = self.doc.proxies.get(&id) {
-            self.after.push(lumit_core::ops::Op::SetItemProxy {
-                id: copy,
-                proxy: Some(Box::new(proxy.clone())),
-            });
-        }
+        self.after
+            .extend(crate::edits::item_notes(self.doc, id, copy));
         self.made.push(item);
         Some(copy)
     }
 }
 
+impl ProjectReference {
+    #[frb(sync)]
+    pub fn move_items(&self, items: Vec<Uuid>, folder: Option<Uuid>) -> Result<(), BridgeError> {
+        let state = self.state()?;
+        let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
+        let doc = state.store.snapshot();
+        let mut ops = lumit_core::ops::folders::move_items_ops(&doc, &items, folder)
+            .ok_or(BridgeError::InvalidItem)?;
+        let op = match ops.len() {
+            0 => return Ok(()),
+            1 => ops.remove(0),
+            _ => lumit_core::ops::Op::Batch { ops },
+        };
+        state.store.commit(op).map_err(BridgeError::OpError)?;
+        Ok(())
+    }
+}
+
 impl FootageReference {
     /// When the file was last changed, in seconds since 1970, for the Project
-    /// panel's Date column. `None` for a file that is not there, and for a
-    /// numbered run of stills, which is no one file.
+    /// panel's Date column. `None` for a file that is not there.
     pub fn modified(&self) -> Result<Option<i64>, BridgeError> {
         let path = {
             let proj = self.project()?;

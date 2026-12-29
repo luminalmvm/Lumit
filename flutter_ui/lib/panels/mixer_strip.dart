@@ -1,8 +1,3 @@
-// One Mixer strip, a layer's or a bus's: the name, the Gain and Pan pots, the
-// rack, the automation mode, the fader beside its meters, the dB well, the
-// switches and where its sound goes. Every part answers a right-click, and
-// every strip's sections stand the same height, so the faders stay level.
-
 import '../state/os_keys.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
@@ -81,7 +76,6 @@ List<Widget> automationRows(BridgeAutomationMode? current,
     ];
 
 class MixerStrip extends StatefulWidget {
-  final CompositionReference comp;
   final BridgeLayerEntry entry;
 
   final List<BridgeLayerEntry> desk;
@@ -94,7 +88,6 @@ class MixerStrip extends StatefulWidget {
 
   const MixerStrip({
     super.key,
-    required this.comp,
     required this.entry,
     required this.desk,
     required this.width,
@@ -121,7 +114,7 @@ class _MixerStripState extends State<MixerStrip> {
       Provider.of<LumitUiState>(context, listen: false);
 
   BridgeLayerEntry get _entry => widget.entry;
-  CompositionReference get _comp => widget.comp;
+  CompositionReference get _comp => onClock(widget.scope.comp, _entry.layer);
   int get _frame => _ui.playheadFrame.value;
 
   @override
@@ -147,6 +140,7 @@ class _MixerStripState extends State<MixerStrip> {
   }
 
   void _volumeCancel() {
+    if (_dragDb == null) return;
     mixerCancel(_comp, volumeOf(_entry), _fromDb, _ui);
     setState(() => _dragDb = null);
   }
@@ -165,6 +159,7 @@ class _MixerStripState extends State<MixerStrip> {
   }
 
   void _panCancel() {
+    if (_dragPan == null) return;
     mixerCancel(_comp, panOf(_entry), _fromPan, _ui);
     setState(() => _dragPan = null);
   }
@@ -239,6 +234,8 @@ class _MixerStripState extends State<MixerStrip> {
       position: at,
       width: 200,
       rows: (close) => audioLayerRows(
+        revision: _ui.model.heldRevision,
+        hasPicture: _ui.model.media.hasPicture(_entry),
         theme: ThemeScope.of(context).theme,
         comp: _comp,
         app: widget.scope.app,
@@ -352,7 +349,9 @@ class _MixerStripState extends State<MixerStrip> {
       try {
         _entry.layer.setAudioRoutes(output: to, sends: _entry.info.sends);
       } catch (_) {
-        widget.scope.app.postNotice(l10n.audioRouteRefused);
+        if (!_entry.info.switches.locked) {
+          widget.scope.app.postNotice(l10n.audioRouteRefused);
+        }
         return;
       }
       _changed();
@@ -404,7 +403,7 @@ class _MixerStripState extends State<MixerStrip> {
             });
             _changed();
           },
-          child: MenuLabel(l10n.mixerNewBus, ticked: false),
+          child: MenuLabel(l10n.mixerNewBus),
         ),
       ],
     );
@@ -413,7 +412,7 @@ class _MixerStripState extends State<MixerStrip> {
   double _sampled(BridgeScalar scalar, int frame) =>
       scalar is BridgeScalar_Static
           ? scalar.field0
-          : sampledScalar(scalar, timeOfFrame(_comp, frame));
+          : sampledScalar(scalar, timeOfFrame(_comp, frame), on: _entry.layer);
 
   StripPosition? get _placed =>
       widget.feed.positions.value[_entry.layer.internallayerId.toString()];
@@ -466,7 +465,7 @@ class _MixerStripState extends State<MixerStrip> {
             valueListenable: ui.selectedLayers,
             builder: (context, picked, child) {
               final ground =
-                  info.kind == BridgeLayerKind.bus ? t.surface1 : t.surface0;
+                  info.kind == BridgeLayerKind.bus ? t.m.panel : t.m.sunk;
               final on =
                   picked.any((l) => l.internallayerId == layer.internallayerId);
               return AnimatedContainer(
@@ -476,7 +475,7 @@ class _MixerStripState extends State<MixerStrip> {
                   color: on
                       ? Color.alphaBlend(t.m.fill, ground)
                       : ground,
-                  border: Border(right: BorderSide(color: t.hairline)),
+                  border: Border(right: BorderSide(color: t.m.line, width: t.m.edge)),
                 ),
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: child,
@@ -494,9 +493,8 @@ class _MixerStripState extends State<MixerStrip> {
     );
   }
 
-  Widget _dim(Widget child) => AnimatedOpacity(
+  Widget _dim(Widget child) => Opacity(
         opacity: widget.silenced ? 0.45 : 1,
-        duration: ThemeScope.of(context).motion.mark.duration,
         child: child,
       );
 
@@ -671,7 +669,7 @@ class _MixerStripState extends State<MixerStrip> {
                 const SizedBox(width: 5),
                 SwitchGlyph(
                   keyName: 'chain-$id',
-                  icon: LumitIcon.fx,
+                  mark: LumitIcons.effectsSwitch,
                   on: switches.fx,
                   tip: l10n.mixerChain(chain),
                   onTap: () {
@@ -701,7 +699,7 @@ class _MixerStripState extends State<MixerStrip> {
 
   /// A gain in dB as its caption reads while it turns: signed, to a tenth.
   static String _signedDb(double db) =>
-      '${db > 0 ? '+' : ''}${db.toStringAsFixed(1)}';
+      '${db > 0 ? '+' : ''}${fixedText(db, 1)}';
 
   Widget _pot(LumitTheme t, String? caption, String? turning, Widget? pot) =>
       SizedBox(

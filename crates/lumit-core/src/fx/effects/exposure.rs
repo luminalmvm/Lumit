@@ -36,14 +36,10 @@ pub struct Exposure {
 }
 
 impl Exposure {
-    /// The linear gain the kernel multiplies by, and the mix
-    /// (docs/impl/effect-registry.md §2.4). Both render paths read this one
-    /// method, so the CPU reference and the WGSL kernel cannot drift apart.
+    /// The linear gain the kernel multiplies by, and the mix.
     ///
-    /// `2f64.powf` rather than `f64::exp2`, because that is the call the resolve
-    /// arm made before the effect moved to the registry: the two agree to well
-    /// within the §1.6 tolerance, but they are not obliged to agree in the last
-    /// bit, and a migration must not change a single one.
+    /// `2f64.powf` rather than `f64::exp2`: the two agree to well within the
+    /// §1.6 tolerance, but they are not obliged to agree in the last bit.
     pub fn packed(self) -> (f32, f32) {
         (
             2f64.powf(f64::from(self.stops)) as f32,
@@ -62,5 +58,9 @@ impl EffectDef for ExposureDef {
     fn apply_cpu(&self, rgba: &mut [f32], _w: u32, _h: u32, p: Params<'_>) {
         let (factor, mix) = Exposure::read(p).packed();
         cpu::exposure(rgba, factor, mix);
+    }
+
+    fn stays_on_art(&self) -> bool {
+        true
     }
 }

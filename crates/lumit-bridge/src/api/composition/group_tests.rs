@@ -6,6 +6,7 @@ use super::*;
 use crate::api::layer::{BridgeSpan, LayerReference};
 use crate::api::project::ProjectReference;
 use crate::api::state::LumitBridgeState;
+use lumit_core::time::CompTime;
 
 /// A project with one comp holding four Nulls, top of the stack first.
 fn comp_with_four() -> (ProjectReference, CompositionReference, Vec<LayerReference>) {
@@ -149,6 +150,44 @@ fn a_headers_effects_cross_and_edit_through_the_shared_lookup() {
     assert!(comp.get_group_effects(Uuid::now_v7()).is_err());
 }
 
+#[test]
+fn a_headers_effect_copies_saves_resets_and_takes_a_preset() {
+    let (_project, comp, layers) = comp_with_four();
+    let group = comp
+        .group_layers(ids(&layers)[1..3].to_vec(), "Titles".into())
+        .expect("a group");
+    comp.set_group_pass_through(group, false)
+        .expect("a picture of its own");
+    comp.add_group_effect(group, "lens_flare".into())
+        .expect("a flare");
+    let member = &layers[1];
+    let held = comp.get_group_effects(group).expect("handles");
+    let id = held[0].id();
+    let seeded = member.seeded_defaults(id).expect("where it starts");
+    assert!(!seeded.is_empty(), "the group's own picture has a middle");
+    for row in seeded {
+        assert_eq!(held[0].get_value(row.id).expect("a value"), row.value);
+    }
+
+    member.add_effect("cloud".into()).expect("a cloud");
+    let cloud = &member.get_effects().expect("handles")[0];
+    let sun = (member.seeded_defaults(cloud.id()).expect("where it starts"))
+        .into_iter()
+        .find(|row| row.id == "sun_colour")
+        .expect("a colour is put back too");
+    assert_eq!(cloud.get_value(sun.id).expect("a value"), sun.value);
+    member.remove_effect(cloud).expect("removed");
+
+    member.copy_effects(vec![id]).expect("copied");
+    let text = member.save_preset("Move".into(), Some(id)).expect("saved");
+    member
+        .load_preset(text, None, Some(0), Some(group))
+        .expect("loaded");
+    let model = comp.get_model().expect("model");
+    assert_eq!(model.groups[0].effects.len(), 2);
+    assert!(model.layers.iter().all(|e| e.info.effects.is_empty()));
+}
+
 /// A link that would cross the new comp's edge is kept by a hidden copy on
 /// the near side, both ways, and the whole thing is one undo.
 #[test]
@@ -255,12 +294,8 @@ fn duplicating_a_comp_gives_its_layers_fresh_ids() {
     assert!(comp.document().expect("document").comp(copy.id).is_none());
 }
 
-/// *Pre-compose group* carries the header's stack onto the new Precomp
-/// layer — where it means exactly what it meant — and ungroups the emptied
-/// band in the same batch, so one undo restores band, wardrobe and layers
-/// together.
 #[test]
-fn precomposing_a_group_moves_the_headers_stack_onto_the_precomp_layer() {
+fn precomposing_a_group_keeps_the_headers_stack_and_restores_it_on_undo() {
     let (project, comp, layers) = comp_with_four();
     let all = ids(&layers);
     let group = comp
@@ -275,21 +310,27 @@ fn precomposing_a_group_moves_the_headers_stack_onto_the_precomp_layer() {
             "Packed".into(),
             false,
             false,
-            Some(group),
+            Some(BridgePrecomposeGroup {
+                id: group,
+                whole: true,
+            }),
         )
         .expect("precomposed");
-    let model = comp.get_model().expect("model");
-    assert!(model.groups.is_empty(), "the emptied band went with them");
-    let packed = model
+    let before = comp.composition().expect("converted parent");
+    assert!(before.groups.is_empty());
+    let packed = before
         .layers
         .iter()
-        .find(|e| e.layer.layer_id == pre.layer_id)
+        .find(|layer| layer.id == pre.layer_id)
         .expect("the Precomp layer");
-    assert_eq!(packed.info.effects.len(), 1);
-    assert_eq!(
-        packed.info.effects[0].name, "blur",
-        "the header's stack rode across"
-    );
+    let lumit_core::model::LayerKind::Precomp { comp: inner } = packed.kind else {
+        panic!("expected a Precomp");
+    };
+    let doc = comp.document().expect("converted document");
+    let packed_group = &doc.comp(inner).expect("new comp").groups[0];
+    assert_eq!(packed_group.id, group);
+    assert_eq!(packed_group.effects.len(), 1);
+    assert_eq!(packed_group.members, all[1..3]);
 
     // One undo puts the band back, wardrobe included, and the layers too.
     project.undo().expect("undo");
@@ -298,6 +339,9 @@ fn precomposing_a_group_moves_the_headers_stack_onto_the_precomp_layer() {
     assert_eq!(back.groups[0].effects.len(), 1);
     assert_eq!(back.groups[0].members, all[1..3].to_vec());
 
+    project.redo().expect("redo");
+    assert_eq!(*comp.composition().expect("redone"), *before);
+
     // A dangling group id refuses before anything commits.
     assert!(comp
         .precompose(
@@ -305,7 +349,10 @@ fn precomposing_a_group_moves_the_headers_stack_onto_the_precomp_layer() {
             "Packed".into(),
             false,
             false,
-            Some(Uuid::now_v7()),
+            Some(BridgePrecomposeGroup {
+                id: Uuid::now_v7(),
+                whole: true,
+            }),
         )
         .is_err());
 }
@@ -402,6 +449,24 @@ fn a_selection_slide_moves_every_layer_as_one_step_and_clamps_as_a_unit() {
     );
 }
 
+#[test]
+fn a_layer_between_frames_slides_right_to_the_start() {
+    let (_project, comp, layers) = comp_with_four();
+    let at = |num: i64| lumit_core::time::Rational::new(num, 1000).unwrap();
+    layers[0]
+        .commit(lumit_core::ops::Op::SetLayerSpan {
+            comp: comp.id(),
+            layer: layers[0].id(),
+            in_point: CompTime(at(173)),
+            out_point: CompTime(at(2173)),
+            start_offset: CompTime(at(173)),
+        })
+        .unwrap();
+    comp.slide_layers(vec![layers[0].id()], -100, 0).unwrap();
+    let moved = layers[0].item().unwrap();
+    assert_eq!((moved.in_point.0, moved.out_point.0), (at(0), at(2000)));
+}
+
 /// Staggering places each layer a step after the one before it, from the
 /// earliest in point, in one undo step; a step of 0 lines them up; and a
 /// fan holds each layer at comp zero on its own.
@@ -435,8 +500,14 @@ fn a_stagger_places_layers_in_order_and_a_fan_stops_each_at_the_wall() {
     let lined = comp.get_model().expect("model");
     assert_eq!(span(&lined, 1).0, span(&lined, 3).0, "both start together");
 
-    comp.fan_layers(vec![all[0], all[1]], vec![-5, 4])
-        .expect("clamped, not refused");
+    comp.fan_layers(
+        vec![all[0], all[1]],
+        vec![
+            comp.time_of_frame(-5).unwrap(),
+            comp.time_of_frame(4).unwrap(),
+        ],
+    )
+    .expect("clamped, not refused");
     let fanned = comp.get_model().expect("model");
     assert_eq!(span(&fanned, 0).0, 0, "already on the wall, it stays");
     assert_eq!(span(&fanned, 1).0, span(&lined, 1).0 + 4);
@@ -467,7 +538,45 @@ fn a_layer_that_starts_before_the_composition_moves_only_as_far_as_asked() {
     comp.slide_layers(vec![all[0], all[1]], -2, 0)
         .expect("held");
     assert_eq!(ins(), (-7, 3));
-    comp.fan_layers(vec![all[0], all[1]], vec![0, 2])
+    comp.fan_layers(vec![all[0], all[1]], vec![at(0), at(2)])
         .expect("fanned");
     assert_eq!(ins(), (-7, 5));
+}
+
+#[test]
+fn a_new_audio_layer_starts_on_the_audio_label() {
+    let (_project, comp, _layers) = comp_with_four();
+    comp.add_empty_audio_layer(Some(0)).expect("an audio layer");
+    let model = comp.get_model().expect("the model");
+    assert_eq!(model.layers[0].info.label, 1);
+}
+
+#[test]
+fn spans_given_together_are_one_step_and_a_refused_one_changes_nothing() {
+    let (project, comp, layers) = comp_with_four();
+    let all = ids(&layers);
+    let before = comp.get_model().expect("model");
+    let to = |frame: i64| {
+        let mut span = layers[0].get_span().expect("span");
+        span.out_point = comp.time_of_frame(frame).expect("a time");
+        span
+    };
+
+    comp.set_layer_spans(vec![all[0], all[2]], vec![to(12), to(30)])
+        .expect("both are trimmed");
+    let after = comp.get_model().expect("model");
+    assert_eq!(span(&after, 0).1, 12);
+    assert_eq!(span(&after, 2).1, 30);
+    assert_eq!(span(&after, 1), span(&before, 1));
+
+    project.undo().expect("undo");
+    let back = comp.get_model().expect("model");
+    for i in 0..4 {
+        assert_eq!(span(&back, i), span(&before, i));
+    }
+
+    assert!(comp
+        .set_layer_spans(vec![all[0], all[2]], vec![to(12), to(-1)])
+        .is_err());
+    assert_eq!(span(&comp.get_model().expect("model"), 0), span(&before, 0));
 }

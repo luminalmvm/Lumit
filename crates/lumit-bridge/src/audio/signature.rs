@@ -1,17 +1,27 @@
 use lumit_render::mix::jobs::AudioJob;
 
-/// A change-detection fingerprint of a comp's mixed audio — the bridge twin of
-/// the egui side's `audio_jobs_signature`: the ordered contributing sources
-/// with their placements and Volumes, plus the mix length. Any edit that
-/// changes what the comp sounds like changes this; an unchanged mix is a
-/// no-op. Session-only (a `DefaultHasher` is fine here — never persisted).
+/// A change-detection fingerprint of a comp's mixed audio: any edit that changes
+/// what the comp sounds like changes this. Session-only (a `DefaultHasher` is
+/// fine here — never persisted).
 pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     jobs.len().hash(&mut h);
     duration_s.to_bits().hash(&mut h);
     master_db.to_bits().hash(&mut h);
+    let mut placed = std::collections::HashSet::new();
     for j in jobs {
+        if let Some(child) = &j.child {
+            if !placed.insert(std::sync::Arc::as_ptr(child)) {
+                continue;
+            }
+            if let Some(comp) = child.composition() {
+                comp.id.hash(&mut h);
+                jobs_signature(&child.jobs, comp.duration.0.to_f64(), comp.master_volume_db)
+                    .hash(&mut h);
+                desk_signature(comp, &child.jobs).hash(&mut h);
+            }
+        }
         // Which strip it sums into: the same sound moved to another row is
         // another desk.
         j.layer.hash(&mut h);
@@ -33,6 +43,7 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
             // it, so editing that rack changes the mix without touching a
             // keyframe anywhere below.
             c.chain.is_some().hash(&mut h);
+            hash_driven(&mut h, c.driven.as_deref());
             if let Some(chain) = &c.chain {
                 hash_chain(&mut h, chain);
             }
@@ -49,9 +60,7 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
         // touching a keyframe, so the chain — wires and its drivers' values —
         // folds in. Debug text rather than a field-by-field walk: session-only,
         // like the rest of this hash, and a graph is a handful of nodes.
-        if let Some(d) = &j.driven {
-            format!("{:?}", d.graph).hash(&mut h);
-        }
+        hash_driven(&mut h, j.driven.as_deref());
         // A clip's fade: its two lengths and its two shapes. A shape edit
         // moves no clip, so without this a fade the user has just drawn would
         // meet the no-op gate and never be heard. Debug text, like the graph
@@ -82,10 +91,13 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
 /// routing, sends, solo, solo safe, lower behind, Gain, Volume and Pan, a
 /// Bus layer's rack, and the comp's master keys and loudness target. Debug
 /// text where a field is a structure, as the chains are folded.
-pub(crate) fn desk_signature(comp: &lumit_core::model::Composition) -> u64 {
+pub(crate) fn desk_signature(comp: &lumit_core::model::Composition, jobs: &[AudioJob]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    for l in &comp.layers {
+    let active: std::collections::HashSet<_> = jobs.iter().map(|job| job.layer).collect();
+    for l in comp.layers.iter().filter(|layer| {
+        layer.is_bus() || layer.audio_only || !layer.switches.audible || active.contains(&layer.id)
+    }) {
         l.id.hash(&mut h);
         l.is_bus().hash(&mut h);
         (l.switches.audible, l.switches.solo, l.switches.solo_safe).hash(&mut h);
@@ -93,6 +105,9 @@ pub(crate) fn desk_signature(comp: &lumit_core::model::Composition) -> u64 {
         l.audio_gain_db.to_bits().hash(&mut h);
         hash_animation(&mut h, &l.volume_db.animation);
         hash_animation(&mut h, &l.pan.animation);
+        if l.is_bus() {
+            hash_graph(&mut h, &l.graph);
+        }
         if l.is_bus() && !l.effects.is_empty() {
             hash_effects(&mut h, &l.effects);
             format!("{:?}", comp.beat_grid).hash(&mut h);
@@ -119,7 +134,7 @@ fn hash_chain(
     use std::hash::Hash;
     hash_effects(h, &chain.effects);
     format!("{:?}", chain.beat_grid()).hash(h);
-    format!("{:?}", chain.graph).hash(h);
+    hash_graph(h, &chain.graph);
     // Whether each of THIS chain's plugins is switched off folds in too (AP5):
     // flicking the switch changes what the chain opens without touching the
     // document, and the rebake this provokes is what actually silences the
@@ -141,6 +156,18 @@ fn hash_animation(
 ) {
     use std::hash::Hash;
     match a {
+        lumit_core::anim::Animation::Layered(stack) => {
+            hash_animation(h, &stack.base);
+            for lane in stack.lanes.iter().filter(|l| l.enabled) {
+                (lane.blend as u8).hash(h);
+                for curve in [&lane.value, &lane.weight] {
+                    hash_animation(h, &curve.animation);
+                    if !curve.extra.is_empty() {
+                        format!("{:?}", curve.extra).hash(h);
+                    }
+                }
+            }
+        }
         lumit_core::anim::Animation::Static(v) => v.to_bits().hash(h),
         lumit_core::anim::Animation::Keyframed(keys) => {
             keys.len().hash(h);
@@ -154,6 +181,26 @@ fn hash_animation(
             expr.hash(h);
             hash_unseen(h);
         }
+    }
+}
+
+fn hash_driven(
+    h: &mut std::collections::hash_map::DefaultHasher,
+    driven: Option<&lumit_render::mix::jobs::DrivenVolume>,
+) {
+    if let Some(d) = driven {
+        hash_graph(h, &d.graph);
+    }
+}
+
+fn hash_graph(
+    h: &mut std::collections::hash_map::DefaultHasher,
+    graph: &lumit_core::graph::LayerGraph,
+) {
+    use std::hash::Hash;
+    format!("{graph:?}").hash(h);
+    if lumit_render::mix::jobs::expressed(&graph.nodes) {
+        hash_unseen(h);
     }
 }
 

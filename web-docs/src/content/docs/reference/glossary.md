@@ -50,6 +50,7 @@ areas and components of Lumit.
 | **Linked clips** | A picture clip and its sound clip, on two Sequence layers, that move, trim and cut together. |
 | **Precomp layer** | A layer showing another composition. The verb is **precompose**, and the command is **Layer ▸ Precompose…**. |
 | **Solid**, **Text**, **Shape**, **Null** layers | Flat colour, styled text, vector shapes, and a layer with a transform and no picture. |
+| **Particles**, **Smoke and fire**, **Cloud** layers | A layer that is one of these effects in the comp's 3D space, with no picture behind it. |
 | **[Caption layer](/use/captions/)** | A Text layer that shows the words being said, a few at a time. |
 | **Adjustment layer** | A layer that applies its effects to everything below it. |
 | **Layer group** | A header row folding layers together in the Timeline. |
@@ -107,11 +108,6 @@ areas and components of Lumit.
 | **Driver** | A box that makes a value rather than a picture and drives a parameter through a wire. |
 | **Wire**, **port** | A connection on the Node graph panel, and the socket it plugs into. |
 | **Points stream** | The points an effect produces for each frame. Never stored. |
-| **Simulate** | [Particulate](/effects/generate/particulate/) working each frame out from the frame before, on the graphics card. |
-| **Collide with** | The layer whose shapes and masks Particulate's particles hit. |
-| **Flock** | Particulate's particles steering by their neighbours. |
-| **Sparks** | Small particles Particulate throws out as one of its particles dies, hits something or flies. |
-| **Trails** | Particulate drawing each frame's particles over the picture kept from the frame before. |
 | **Shapes** | Paths on a wire. A Read box hands out the paths of the shape layers in the composition it reads. |
 | **Read box** | A box bringing a project item into a node graph. |
 | **Input box** | A box standing for a value or a picture handed into a node graph from outside. |
@@ -178,10 +174,10 @@ areas and components of Lumit.
 | **Source view** | A Viewer view of one footage item, with **In** and **Out** marks. |
 | **[Angle viewer](/use/multicam/#the-angle-viewer)** | The source view showing every angle of a multicam comp at once, in a grid. Clicking an angle cuts to it. |
 | **Timeline** | A composition's layers against time. |
-| **Cut timeline** | The same layers as tracks of clips, for cutting. |
+| **NLE timeline** | The same layers as tracks of clips, for cutting. |
 | **[Audio timeline](/panels/audio/#audio-timeline)** | The layers that make a sound as tracks, each with its wave or spectrogram and its clips. |
 | **[Mixer](/panels/audio/#mixer)** | A strip for each layer that makes a sound, with its fader, pan, meters, mute and solo, then the buses and the Master strip. |
-| **[Transcript panel](/use/editing-by-transcript/)** | What the Cut timeline's composition says, or the source view's footage, as text. Deleting, moving or copying words cuts the composition to match. |
+| **[Transcript panel](/use/editing-by-transcript/)** | What the NLE timeline's composition says, or the source view's footage, as text. Deleting, moving or copying words cuts the composition to match. |
 | **[Filler words](/use/editing-by-transcript/#filler-words)** | Hesitations such as *um*, phrases said only to fill, and words said twice in a row, which the Transcript panel finds and takes out. |
 | **[Pause](/use/editing-by-transcript/#pauses)** | A silence between two words while transcribed speech plays on. A stretch with no transcribed speech under it is a **break**. |
 | **[Captions panel](/use/captions/#edit-captions)** | Lists a caption layer's captions to read, retype, retime, split and join. |
@@ -200,7 +196,6 @@ areas and components of Lumit.
 | **[Gallery](/panels/gallery/)** | Stills in albums, kept in the library, and the project's memories. |
 | **[Look](/use/grading/#looks-and-luts)** | A grade kept as a preset in the library's **Looks** group, picked on the Grade panel's Look page. It takes the place of the grade on every picked shot. |
 | **Easing panel** | One curve shape applied to selected keyframe spans. |
-| **Retime panel** | The selected layer's speed, length, freeze, reverse and in-between frames. |
 | **Text panel**, **Paragraph panel** | A text layer's font, size, spacing and outline, and how its lines are aligned and spaced. |
 | **Expressions panel** | Keeps saved expressions and puts one on the selected properties. |
 | **Flowchart** | A composition drawn between the compositions that place it and the ones it places. |
@@ -211,7 +206,7 @@ areas and components of Lumit.
 | --- | --- |
 | **[Plugin](/use/plugins/)** | An effect from somebody else. Lumit hosts **OFX** effects, and **CLAP** and **VST3** audio plugins. |
 | **[LFX](/make/lfx-effects/)** | An effect an extension carries. |
-| **Addon** | An optional download from Settings: the model runtime and the model packs. |
+| **Addon** | An optional download from Settings: the model runtime, the model packs and Blender import. |
 | **Model pack** | One addon holding one model. |
 | **[Extension](/use/extensions/)** | A folder somebody else made that adds panels or effects. Its panel is shown in the dock. |
 | **[Preset](/use/presets/)** | Saved effects, properties or animation. |
@@ -246,7 +241,7 @@ areas and components of Lumit.
 
 - To **track** something through a shot stays. A track there is one followed feature.
 - To **clip** stays in keying and colour: clip black, clipped highlights.
-- The Audio timeline and the Cut timeline call their rows **tracks**.
+- The Audio timeline and the NLE timeline call their rows **tracks**.
 
 ## Related
 

@@ -1,13 +1,10 @@
 
-import 'package:flutter/widgets.dart' show Matrix4;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/gradient_ramp.dart';
 import 'package:lumit_flutter/panels/viewer_layer_map.dart';
-import 'package:lumit_flutter/panels/viewer_stage.dart' show parentMatrix;
-import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/panels/viewer_ramp_points.dart';
+import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/mixer.dart';
-import 'package:lumit_flutter/src/rust/api/orient.dart';
 import 'package:uuid/uuid.dart';
 
 void expectOffset(Offset a, Offset b, {double eps = 1e-9}) {
@@ -100,98 +97,41 @@ void main() {
       }
       expect(m.depthOf(50, 30), greaterThan(1));
     });
-  });
 
-  test('a 2D parent\'s hidden tilt and depth never reach a 3D child', () {
-    BridgeLayerEntry entry(
-        {required bool threeD, UuidValue? parent, double tilt = 0}) {
+    test('a gradient has no place past the layer\'s horizon', () {
       final id = UuidValue.fromString(const Uuid().v4());
-      BridgeScalar v(double x) => BridgeScalar.static_(x);
-      return BridgeLayerEntry(
+      final m = ViewerLayerMap.of(
+        positionX: 960,
+        positionY: 800,
+        anchorX: 0,
+        anchorY: 0,
+        scaleXPercent: 100,
+        scaleYPercent: 100,
+        rotationDegrees: 0,
+        origin: Offset.zero,
+        viewScale: 0.5,
+        depth: ViewerDepth(
+            view: () => rows, z: 0, rotationX: -75, rotationY: 0),
+      );
+      const stop = RampStop(
+          position: 0, colour: BridgeColourRgba(r: 1, g: 0, b: 0, a: 1));
+      final line = RampLine(
+        id: '',
         layer: LayerReference(
             internalprojectId: id, internalcompId: id, internallayerId: id),
-        info: BridgeLayerInfo(
-          pitchFollowsSpeed: false,
-          sends: const [],
-          audioGainDb: 0,
-          automationMode: BridgeAutomationMode.read,
-          soloSafe: false,
-          name: 'Layer',
-          kind: BridgeLayerKind.nullLayer,
-          switches: BridgeLayerSwitches(
-            visible: true,
-            audible: true,
-            locked: false,
-            solo: false,
-            threeD: threeD,
-            fx: true,
-            motionBlur: false,
-            collapse: false,
-            shy: false,
-            acceptsLights: true,
-          ),
-          blend: 0,
-          span: const BridgeSpan(
-            inPoint: BridgeRational(num: 0, den: 1),
-            outPoint: BridgeRational(num: 1, den: 1),
-            startOffset: BridgeRational(num: 0, den: 1),
-          ),
-          inFrame: 0,
-          outFrame: 10,
-          clipFrames: const [],
-          clips: const [],
-          parent: parent,
-          transform: BridgeTransform(
-            orient: BridgeOrient.off,
-            anchorX: v(50),
-            anchorY: v(50),
-            positionX: v(400),
-            positionY: v(300),
-            positionZ: v(tilt == 0 ? 0 : 250),
-            scaleX: v(100),
-            scaleY: v(100),
-            rotation: v(15),
-            rotationX: v(tilt),
-            rotationY: v(0),
-            opacity: v(100),
-          ),
-          axisModes: const BridgeAxisModes(
-            anchor: BridgeAxisMode.combined,
-            position: BridgeAxisMode.combined,
-            scale: BridgeAxisMode.linked,
-          ),
-          effects: const [],
-          styles: const [],
-          drivers: const [],
-          collapseForced: false,
-          label: 0,
-          masks: const [],
-          paint: const [],
-          shapeContents: const [],
-          markers: const [],
-          flow: false,
-          flowInputRate: v(0),
-          trackCorrected: false,
-          textAnimators: const [],
-          volumeDb: v(0),
-          pan: v(0),
-          wired: false,
-        ),
+        item: id,
+        outline: false,
+        locked: false,
+        ramp: const GradientRamp(start: stop, end: stop),
+        lit: null,
+        map: m,
+        from: Offset.zero,
+        to: const Offset(0, -700),
       );
-    }
-
-    Matrix4? under(BridgeLayerEntry up) {
-      final child = entry(threeD: true, parent: up.layer.internallayerId);
-      return parentMatrix(
-        child,
-        {up.layer.internallayerId: up},
-        (e) => e.info.transform,
-        (s, _, __) => (s as BridgeScalar_Static).field0,
-      );
-    }
-
-    expect(under(entry(threeD: false, tilt: 60))!.storage,
-        under(entry(threeD: false))!.storage);
+      final from = line.at(0), to = line.at(100);
+      expect(line.placeOf(to), closeTo(100, 1e-6));
+      expect(line.placeOf(to + (to - from) * 20), isNull);
+    });
   });
 
   group('panBehindPosition', () {

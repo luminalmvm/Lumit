@@ -1,5 +1,4 @@
-//! Space: the audio effects built on a delay line
-//! (docs/impl/audio-effects.md §4).
+//! Space: the audio effects built on a delay line.
 //!
 //! # In plain terms
 //!

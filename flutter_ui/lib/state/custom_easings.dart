@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'dart:io' hide Platform;
 
 import 'package:lumit_flutter/panels/easing_curve.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
 import 'workspace.dart';
 import 'package:lumit_flutter/state/platform.dart'
@@ -33,16 +34,55 @@ class SavedEasing {
 
   Map<String, dynamic> toJson() => {
         'name': name,
-        'curve': [curve.x1, curve.y1, curve.x2, curve.y2],
+        if (curve case DynamicEasingCurve(:final side))
+          'dynamic': {
+            'kind': side.kind.name,
+            'direction': side.direction.name,
+            'amplitude': side.amplitude,
+            'period': side.period,
+            'damping': side.damping,
+          }
+        else
+          'curve': [curve.x1, curve.y1, curve.x2, curve.y2],
       };
 
-  /// Null for anything that is not a name and four numbers — a hand-edited
-  /// file, or one written by a build that stored something else. One bad entry
-  /// must not cost the user the rest of their collection.
+  static String copyDynamic(DynamicEasingCurve curve) =>
+      jsonEncode(SavedEasing('Lumit', curve).toJson());
+
+  static DynamicEasingCurve? pasteDynamic(String text) {
+    try {
+      final json = jsonDecode(text);
+      if (json is Map<String, dynamic>) {
+        final parsed = fromJson(json)?.curve;
+        if (parsed is DynamicEasingCurve) return parsed;
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
+  }
+
   static SavedEasing? fromJson(Map<String, dynamic> j) {
     final name = j['name'];
     final c = j['curve'];
     if (name is! String || name.isEmpty) return null;
+    if (j['dynamic'] case final Map values) {
+      final kind = BridgeDynamicKind.values.asNameMap()[values['kind']];
+      final direction = BridgeEaseDirection.values.asNameMap()[values['direction']];
+      final amplitude = values['amplitude'];
+      final period = values['period'];
+      final damping = values['damping'];
+      if (kind == null || direction == null ||
+          amplitude is! num || !amplitude.isFinite ||
+          period is! num || !period.isFinite ||
+          damping is! num || !damping.isFinite) {
+        return null;
+      }
+      return SavedEasing(name, DynamicEasingCurve(BridgeDynamicSide(
+        kind: kind, direction: direction, amplitude: amplitude.toDouble(),
+        period: period.toDouble(), damping: damping.toDouble(),
+      )));
+    }
     if (c is! List || c.length != 4 || c.any((n) => n is! num)) return null;
     final n = c.cast<num>();
     return SavedEasing(
@@ -80,12 +120,16 @@ class CustomEasings {
   static void reload() {
     _loaded = true;
     _list = [];
+    _readAgain();
+  }
+
+  static void _readAgain() {
     try {
       final f = storeFile();
       if (!f.existsSync()) return;
       _list = _parse(f.readAsStringSync());
     } catch (_) {
-      // A corrupt file reads as an empty collection — never a crash.
+      setAside(storeFile());
     }
   }
 
@@ -93,6 +137,7 @@ class CustomEasings {
   /// shapes cannot share a name, because the name is all there is to tell them
   /// apart in the row. Returns null when [wanted] is blank.
   static String? add(String wanted, EasingCurve curve) {
+    _readAgain();
     final name = _free(wanted.trim());
     if (name == null) return null;
     _list = [..._list, SavedEasing(name, curve)];
@@ -103,6 +148,7 @@ class CustomEasings {
   /// Rename one, keeping its place in the row. Returns the name it now has, or
   /// null when [from] is not a saved shape or [to] is blank.
   static String? rename(String from, String to) {
+    _readAgain();
     final at = _list.indexWhere((e) => e.name == from);
     if (at < 0) return null;
     final wanted = to.trim();
@@ -116,6 +162,7 @@ class CustomEasings {
   }
 
   static void delete(String name) {
+    _readAgain();
     _list = [..._list.where((e) => e.name != name)];
     _write();
   }
@@ -138,7 +185,7 @@ class CustomEasings {
   /// clashing name numbered. Returns how many came in, none for a file that
   /// is not a collection.
   static int importFrom(String path) {
-    if (!_loaded) reload();
+    _readAgain();
     List<SavedEasing> found;
     try {
       found = _parse(File(path).readAsStringSync());

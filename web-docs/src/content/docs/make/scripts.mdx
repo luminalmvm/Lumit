@@ -115,6 +115,8 @@ are exact seconds, on the comp's clock.
 | --- | --- |
 | `project.info` | `{path, unsaved, items, comps, can_undo, can_redo}`. `path` is `null` before the first save. `unsaved` says whether there are unsaved changes. `items` and `comps` are counts. |
 | `project.save` | `{path}`, where it was saved. |
+| `project.pack` | `{path, files, fonts, missing_fonts}`, where it was packed, how many files and fonts went in, and the fonts that could not. |
+| `project.set` | `{colour_mixing, colour_depth, anti_aliasing, colour_config, working_space, notes}` as they now are. |
 | `comp.list` | `{comps}`, a list of comps. |
 | `comp.get` | The comp, with `layers` as a list of layers, `markers` and `comment`. |
 | `comp.new`, `comp.set` | The comp. |
@@ -126,21 +128,37 @@ are exact seconds, on the comp's clock.
 | `item.list` | `{items}`, a list of items. |
 | `item.set`, `folder.new` | The item. |
 | `layer.add`, `layer.write` | The layer. `warnings` names new fields Lumit keeps but ignores, and any missing font or face. Lumit uses Inter if the family is missing, or another face of the same family if only the face is missing. |
+| `layer.add_many` | `{layers}`, each `{id, warnings}`. |
 | `shape.add`, `layer.set`, `layer.composite`, `layer.keys` | The layer. `shape.add` adds `origin`, the point in the paths' pixels where the layer's own pixels start, and the `anchor` and `position` it set. |
 | `layer.get` | The layer, with `properties` and `markers`. |
 | `layer.read` | The whole layer as a `.lum` file keeps it. |
 | `layer.delete` | `{deleted}`, the layer's id. |
+| `layer.sample` | `{times, values}`, a value for each time. |
+| `layer.place` | `{places}`, each `{time, comp, picture}`, with the points as `[x, y, z]` in the comp and as they are drawn. |
+| `camera.pose` | `{poses}`, each `{time, layer, position, rotation, zoom, depth_of_field}`. `layer` is `null` with no camera. |
+| `group.new`, `group.set` | The group: `{id, name, label, parent, layers, pass_through, retime, effects}`. `effects` is a count. |
+| `group.delete` | `{deleted: true}`. |
+| `clip.list` | `{clips}`, a list of clips. |
+| `clip.add`, `clip.set` | The clip: `{id, item, at, duration, source_in, source_out, gain_db, gain_keys, fade_in, fade_out, transition}`. A fade is `{duration, shape}`. |
+| `clip.delete` | `{id}`, the id of the clip that went. |
 | `markers.set` | `{markers}`, how many were set. |
 | `effect.list` | `{effects}`, a list of effects, top first. |
 | `effect.get`, `effect.add`, `effect.set` | The effect. |
 | `effect.remove` | `{effects}`, the effects left on the layer, top first. |
+| `effect.press` | `{done: true, effect}`, the effect's id. |
+| `effect.catalogue` | `{effects}`, each `{id, name, category, params, presets}`. |
+| `model.info` | `{materials, parts, takes, cameras, lights}`. A material is `{index, name}`, and a part `{index, name, path, depth}`. |
+| `model.set` | The effect that holds the material or part. |
 | `layer.drive` | `{drivers, effect, param}`: the ids of the drivers it made, the effect's id and the row's id. |
 | `footage.import` | `{items}`, each `{id, name}`. |
 | `export.cancel` | `{}`. |
 | `export.start` | `{job}`, a number for `export.status` and `export.cancel`. |
 | `export.status` | `{state, done, total, path, message}`. `state` is `running`, `done`, `failed` or `cancelled`, `done` and `total` count frames, and `message` says why it failed. |
 | `export.vector` | `{file, left_out}`: the file written, and a line for each thing that did not come across. |
+| `export.save_preset` | `{name}`, the preset's name. |
 | `lottie.import` | `{comp, name, left_out}`: the main comp's id and name, and a line for each thing that did not come across. |
+| `svg.import` | The same as `lottie.import`. |
+| `blender.import` | The comp. |
 | `grade.get`, `grade.set` | `{versions, group}`: `versions` as a list of `{id, name, live}`, and the grade group's id, `null` for none. |
 | `grade.groups` | A list of `{id, name, members}`. `members` is a count. |
 | `comp.controls` | `{controls}`, each `{id, label, kind, group, value, options, range}`. `kind` is `number`, `angle`, `point`, `colour`, `checkbox`, `menu`, `text`, `font` or `footage`. |
@@ -166,6 +184,52 @@ In `layer.get`, `properties` holds `anchor`, `position`, `scale`, `rotation`, `r
 `aperture`, each only where the layer has it. A property, and a number, point or colour
 row's `value`, is a number, a list of keys as `{time, value, hold, in, out}`, or
 `{expression}`. One with several values is a list with one of these for each.
+
+In `fields` for `layer.add` or `layer.write`, each clip in `kind.Sequence.clips` takes
+`gain_db` as a number or `{animation: {Keyframed: [{time, value, interp_in, interp_out}]}}`.
+Each `time` is `[num, den]` in seconds from the clip's start.
+
+For a [text layer](/use/text/), `layer.add` and `layer.write` take the text settings in
+`fields.kind.Text.document`. Set `style.features` to a list of OpenType tags such as
+`["zero", "tnum"]` for slashed zeros and tabular figures. An empty `style.face` selects
+Regular where the family has it.
+
+Set `number.format` to `"Timecode"` to show `number.value` as a frame count in
+`HH:MM:SS:FF`. The clock uses the comp's rate unless `number.rate` gives another, such
+as `{num: 25, den: 1}`. Set `number.format` to `"Number"` for a decimal number.
+
+## Expressions on words, paths and shape numbers
+
+`layer.add` and `layer.write` take a Text layer's expression in `fields.kind.Text.document`.
+Leave out `expr` on a new layer for Rhai.
+
+```js
+lumit.layer.add({
+  comp: "Titles", kind: "text", text: "Frame",
+  fields: { kind: { Text: { document: {
+    expression: 'const f = Math.floor(time * 25); "Frame " + f',
+    expr: { language: "javascript" }
+  } } } }
+});
+```
+
+In `shape.add` or `kind.Shape.contents`, give a drawn item a `path_expression` alongside
+its `path`. The expression returns a [JavaScript path](/reference/expressions/#shape-paths).
+
+A number on a shape or its modifiers takes an expression in place of the number.
+
+```js
+stroke_width: {
+  animation: { Expression: "value * 2" },
+  expr: { language: "javascript" }
+}
+```
+
+An expression written over a number or keyframes reads them as `value`. On something new,
+give the number as `expr.value`.
+
+`warnings` names a text, path or shape number expression that fails at the layer's in point,
+and any other property expression Lumit cannot read. The layer keeps the expression.
 
 ## What commands refuse
 
@@ -237,6 +301,53 @@ lumit.effect.get({ ...at, effect: 0 }).params;
 ```
 
 [Blinds](/make/lfx-effects/#your-first-effect) is the first example in LFX effects.
+
+On an adjustment layer, [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/)
+reads the scene below when `depth` names the adjustment layer itself. `max_blur` limits
+the radius in composition pixels. `tilt` and `swing` take degrees, `flat_middle` a
+percentage. `range_edge` starts the blur at the edge of `focus_range`.
+
+```js
+const lens = { comp: "Shot", layer: "Lens", effect: "dof_pro" };
+lumit.effect.add(lens);
+lumit.effect.set({ ...lens, param: "depth", value: lens.layer });
+lumit.effect.set({ ...lens, param: "max_blur", value: 400 });
+lumit.effect.set({ ...lens, param: "tilt", value: 8 });
+lumit.effect.set({ ...lens, param: "ignore_camera", value: true });
+lumit.effect.set({ ...lens, param: "at_focal", value: true });
+lumit.effect.set({ ...lens, param: "focal_mm", value: 38 });
+```
+
+Where two rows have the same label, use their ids. On [Turbiniu](/effects/generate/turbiniu/)
+the two **Softness profile** curves are `mask_1_feather_ramp` and `mask_2_feather_ramp`.
+
+```js
+const lines = { comp: "Lines", layer: "Strokes", effect: "Turbiniu" };
+lumit.effect.set({ ...lines, param: "mask_1_feather_ramp", value: [[0, 0], [1, 1]] });
+lumit.effect.set({ ...lines, param: "edge", value: "Soft" });
+lumit.effect.set({ ...lines, param: "core_width", value: 40 });
+lumit.effect.set({ ...lines, param: "core_colour", value: [1, 1, 1] });
+lumit.effect.set({ ...lines, param: "core_strength", value: 60 });
+lumit.effect.set({ ...lines, param: "blending", value: "Additive" });
+lumit.effect.set({ ...lines, param: "add_up_to", value: 130 });
+lumit.effect.set({ ...lines, effect: "Glow", param: "halo_only", value: true });
+```
+
+For [Hatch](/effects/stylise/hatch/) and [Contours](/effects/stylise/contours/), the
+layer row is `input2`. This draws strokes down the slope of Height and a contour every
+50 metres, with a heavier line every 100 metres. Height holds the elevation in metres.
+
+```js
+const at = { comp: "Print", layer: "Shading" };
+function addLines(name, rows) {
+  const effect = lumit.effect.add({ ...at, effect: name }).index;
+  for (const [param, value] of Object.entries(rows)) {
+    lumit.effect.set({ ...at, effect, param, value });
+  }
+}
+addLines("Hatch", { input2: "Height", direction: "Map slope", angle: 90 });
+addLines("Contours", { input2: "Height", interval: 50, index_every: 2 });
+```
 
 A menu choice that sets other rows sets them from a script as it does in Effect controls:
 a Light rays colouring, an Energy line preset, a plugin's own.

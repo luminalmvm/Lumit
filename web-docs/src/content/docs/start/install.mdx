@@ -15,8 +15,8 @@ If you would prefer to build the project from scratch, find it at [github.com/lu
 
 ## What you need
 
-A GPU which has support for **Vulkan**, **Direct3D 12**, or **Metal** is required to run
-Lumit. This can be either a graphics card or integrated graphics.
+On Windows and Linux, Lumit needs a graphics card with a working **Vulkan** driver.
+On macOS it needs **Metal**. Integrated graphics work too.
 
 When Lumit cannot finish starting, it opens a window headed **Lumit could not start**. See
 [Troubleshooting](/reference/troubleshooting/#the-app-will-not-start).
@@ -51,10 +51,6 @@ The Flatpak reads and writes your home folder and anything mounted under `/media
 ```bash
 flatpak override --user --filesystem=/data io.github.luminalmvm.Lumit
 ```
-
-File associations for `.lum` and `.lumfx` are not created after installing the flatpak.
-If you would like to be able to click on project files to open them directly, then clone
-the repository from GitHub, build it, and run `packaging/linux/install.sh`.
 
 `flatpak uninstall io.github.luminalmvm.Lumit` removes the Flatpak.
 
@@ -123,16 +119,18 @@ running in the background** is on.
 On its first start Lumit opens **Set up Lumit**, once the
 [welcome screen](#the-welcome-screen) is left. The look is applied as it is chosen.
 
-<Shot file="install-first-run.webp" caption="Set up Lumit, before a workspace is picked." eager/>
+<Shot file="first-run-compositing.webp" caption="Set up Lumit, with Compositing picked." eager/>
 
-The **Workspace** cards pick the workspace Lumit opens in. None is picked to begin with, and
-**Continue** waits for one.
+The **Workspace** cards pick the workspace Lumit opens in. **Compositing** is picked to begin
+with.
 
 | Card | Opens |
 | --- | --- |
-| **Edit** | The Project panel, the Viewer, Effects & presets and the Timeline. |
-| **Cut** | The Project panel, the Viewer and the [Cut timeline](/use/cutting/). Footage arrives on Sequence layers. |
-| **Nodes** | The [Node graph](/use/nodes/), the Timeline, the Viewer and the Node panel. |
+| **Compositing** | The Project panel, the Viewer, Effects and the Timeline. |
+| **NLE** | The Project panel, the Viewer and the [NLE timeline](/use/cutting/). Footage arrives on Sequence layers. |
+| **Nodes** | The Graph panel, the Timeline, the Viewer and the Node panel. |
+
+Below the cards, Lumit's own choice in each row is marked **Recommended**.
 
 - **Shortcuts**: **Lumit**, **After Effects** or **Vegas**. **Vegas** also opens the Retime
   graph to speed, and turns on Vegas's clip drags and **Auto crossfade**.
@@ -150,7 +148,7 @@ was, and keeps the two ticks as they are set. **Continue** keeps the choices. Se
 The guided tour runs once after setup, and again from **Help ▸ Lumit tour**. Each step
 dims the window except one part and names it on a card: the Project panel, the Viewer,
 the tools, the Timeline's layers, columns, the buttons that show and hide columns, and
-properties, the graph editor, Effects & presets, Effect controls, the effect menus, the
+properties, the graph editor, Effects, Effect controls, the effect menus, the
 workspaces, the Node graph, its search and the Node panel.
 
 <Shot file="install-tour.webp" caption="The tour's first step, on the Project panel."/>
@@ -238,7 +236,8 @@ updated by Flatpak: the last window offers **Show the file**, and gives the
 
 Lumit keeps the file each update downloads, so the next update downloads only the parts
 that changed. This applies to the Windows `.exe` and the macOS `.app.zip`. Where a patch
-fails, the whole file is downloaded instead. Every download is checked against Lumit's signed
+fails, the whole file is downloaded instead. If the connection drops during that download,
+start the update again and it carries on from where it stopped. Every download is checked against Lumit's signed
 release manifest, and one that does not match is not installed. A Mac running a build
 from before 0.8.0 is offered the `.dmg`.
 

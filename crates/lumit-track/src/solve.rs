@@ -615,6 +615,11 @@ fn one_pass(
     if colinear(&edges, settings.colinear_ratio) {
         notes.push(SolveNote::ColinearBaselines);
     }
+    edges.extend(
+        rels.iter()
+            .filter(|r| r.dir.is_none())
+            .map(|r| (r.i, r.j, [0.0; 3])),
+    );
     let positions = average_positions(views, &edges, settings.position_iterations);
 
     let mut cams: Vec<BundleCamera> = Vec::with_capacity(views);
@@ -1104,7 +1109,7 @@ fn essential_candidates(e: &Mat3) -> Option<Vec<(Mat3, [f64; 3])>> {
 /// The rotation a homography implies for a pair with no translation:
 /// `H = K_to · R · K_from⁻¹`, orthogonalised because noise makes it not quite a
 /// rotation.
-fn rotation_from_homography(
+pub(crate) fn rotation_from_homography(
     h: &Mat3,
     focal_from: f64,
     focal_to: f64,
@@ -1114,7 +1119,9 @@ fn rotation_from_homography(
         return None;
     }
     let ki = invert3(&intrinsics(focal_to, centre))?;
-    closest_rotation(&mul3(&ki, &mul3(h, &intrinsics(focal_from, centre))))
+    let turned = mul3(&ki, &mul3(h, &intrinsics(focal_from, centre)));
+    let sign = geom::det3(&turned).signum();
+    closest_rotation(&turned.map(|row| row.map(|v| v * sign)))
 }
 
 /// The rotation closest to `m` in the least-squares sense: `M·(MᵀM)^(−½)`, with

@@ -47,7 +47,7 @@ pub fn correction_key(
             k.extend_from_slice(&[v; 4]);
         }
         if q.grow_px != 0.0 {
-            cpu::matte_morph(&mut k, w, h, q.grow_px);
+            cpu::matte_morph(&mut k, w, h, q.grow_px, false);
         }
         if q.blur_px > 0.0 {
             cpu::blur_gaussian(&mut k, w, h, q.blur_px, 1, 1.0);

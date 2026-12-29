@@ -1,13 +1,6 @@
 // How big a layer is, in its own pixels — the rectangle the Viewer draws a
 // wireframe round and hit-tests a click against.
 //
-// **In plain terms.** A layer's transform says where it sits, how big it is
-// drawn and which way up. It does not say how big the *thing* is: that comes
-// from what the layer is made of — a clip's video is 1920×1080, a solid is
-// whatever it was made at, a precomp is the size of the comp inside it. Without
-// that, "draw a box round this layer" and "is the pointer over this layer?"
-// have no answer.
-//
 // **Why the answers are cached.** A clip's size is a question about a *file*,
 // and the only honest way to answer it is to open the file and look — which is
 // disk work, and asynchronous. So each footage item is probed once and
@@ -35,6 +28,7 @@ import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:uuid/uuid.dart';
 
+import 'scene_layers.dart';
 import 'text_documents.dart';
 
 const geometryOptionsNames = {
@@ -102,9 +96,11 @@ BridgeTextBlock measuredText(BridgeTextDocument document, {String? text}) {
   );
 }
 
+void forgetMeasuredText() => _blocks.clear();
+
 final Map<(String, double, BridgeTextStyle, BridgeParagraphStyle, bool, bool),
     BridgeTextBlock> _blocks = {};
-const int _maxHeldBlocks = 512;
+const int _maxHeldBlocks = 4096;
 
 bool isVerticalText(BridgeTextDocument document) =>
     document.paragraph.orientation == BridgeTextOrientation.vertical;
@@ -151,6 +147,25 @@ Size textLayerBounds(BridgeTextDocument document) {
         block.lines.first.baseline);
   }
   return Size(block.width, block.height);
+}
+
+typedef CaptionGeometry = ({Size raster, Rect? paragraph});
+
+CaptionGeometry? captionGeometry(BridgeTextDocument? style, String words) {
+  if (style == null) return null;
+  final p = style.paragraph;
+  final w = p.boxWidth, h = p.boxHeight;
+  final boxed = w != null && w > 0 && h != null && h > 0 &&
+      style.path == null && !isVerticalText(style);
+  final text = words.isEmpty ? 'Ag' : words;
+  if (!boxed) {
+    return (raster: textLayerBounds(style.copyWith(text: text)), paragraph: null);
+  }
+  final block = measuredText(style.copyWith(
+      paragraph: p.copyWith(vertical: BridgeVerticalAlign.top)),
+      text: p.shrink ? text : 'Ag');
+  final rect = Rect.fromLTWH(block.left, block.lines.first.baseline - block.ascent, w, h);
+  return (raster: Size(block.width, block.height), paragraph: rect);
 }
 
 /// Whether the engine draws [document] into the bigger box animators get:
@@ -240,9 +255,10 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
           break;
       }
     }
+    final reach = _strokeReach(item.strokeEnds, t);
     final half =
         (item.stroke != null && !item.strokeHidden
-                ? evaluateScalar(item.strokeWidth, t) / 2 : 0.0) +
+                ? evaluateScalar(item.strokeWidth, t) / 2 * reach : 0.0) +
             margin;
     final (ix0, iy0, ix1, iy1) =
         (box.$1 - half, box.$2 - half, box.$3 + half, box.$4 + half);
@@ -266,6 +282,13 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
   }
   if (minX == null || minY == null || maxX == null || maxY == null) return null;
   return Rect.fromLTRB(minX, minY, maxX, maxY);
+}
+
+double _strokeReach(BridgeStrokeEnds? ends, double t) {
+  if (ends == null) return 1;
+  final limit = evaluateScalar(ends.mitreLimit, t);
+  return math.max(ends.cap == 2 ? math.sqrt2 : 1.0,
+      ends.join == 1 ? (limit.isFinite ? math.max(limit, 1.0) : 4.0) : 1.0);
 }
 
 Iterable<(double, double)> _controlPoints(BridgeShapeItem item) => [
@@ -481,21 +504,47 @@ class LayerBoundsCache extends ChangeNotifier {
     _keyedText.clear();
     _textShifts.clear();
     _boxes.clear();
+    _owners.clear();
+  }
+
+  final Map<UuidValue, List<UuidValue>> _owners = {};
+
+  List<UuidValue> boxOwnersOf(BridgeLayerEntry entry,
+      {required int? revision, required int frame}) {
+    _atRevision(revision);
+    return _owners.putIfAbsent(entry.layer.internallayerId, () {
+      try {
+        return entry.layer.getModelBoxOwners(atFrame: frame);
+      } catch (_) {
+        return const [];
+      }
+    });
   }
 
   /// [entry]'s model box at document [revision] and comp [frame]
-  /// (`LayerBox.cube`), or a box of smoke's, or null on any other layer and
-  /// until the model's file has been read. Held for the revision, and asked
-  /// again each frame only on an [outlined] layer whose shape moves with the
-  /// playhead, as a mask's keyed path is. A click meets the model where it is,
-  /// whatever the box says.
+  /// (`LayerBox.cube`), a box of smoke's or a physical particle layer's boxes,
+  /// or null on any other layer and until the model's file has been read.
+  /// Held for the revision, and asked again each frame only on an [outlined]
+  /// layer whose shape moves with the playhead or that has particles. A click
+  /// meets the model where it is, whatever the box says.
   List<double>? modelBoxOf(BridgeLayerEntry entry,
       {required int? revision, required int frame, required bool outlined}) {
     final model = meshKindOf(entry.info) == BridgeLayerKind.model;
-    if (!model && !entry.info.switches.threeD) return null;
+    final drawn = switch (entry.info.kind) {
+      BridgeLayerKind.text ||
+      BridgeLayerKind.shape ||
+      BridgeLayerKind.mesh =>
+        true,
+      _ => entry.info.effects.isNotEmpty ||
+          entry.info.clips.any((c) => c.effects.isNotEmpty),
+    };
+    if (!model && !(entry.info.switches.threeD && drawn)) return null;
     _atRevision(revision);
     final id = entry.layer.internallayerId;
-    final moves = outlined && (entry.info.modelRows?.moves ?? false);
+    final moves = outlined &&
+        ((entry.info.modelRows?.moves ?? false) ||
+            entry.info.clips.any((c) => c.effects.isNotEmpty) ||
+            entry.info.effects.any((fx) => fx.name == 'particulate'));
     final held = _boxes[id];
     if (held != null && (!moves || _boxFrames[id] == frame)) {
       return held.isEmpty ? null : held;
@@ -503,7 +552,7 @@ class LayerBoundsCache extends ChangeNotifier {
     try {
       final box = entry.layer.getModelBox(atFrame: frame);
       _boxFrames[id] = frame;
-      if (box.length == 24) return _boxes[id] = box;
+      if (box.isNotEmpty && box.length % 24 == 0) return _boxes[id] = box;
       if (!model) _boxes[id] = const [];
     } catch (_) {
     }
@@ -522,9 +571,11 @@ class LayerBoundsCache extends ChangeNotifier {
     required int? revision,
     double t = 0,
     int? frame,
+    List<BridgeShapeEntry>? art,
   }) {
     _atRevision(revision);
     final id = entry.layer.internallayerId;
+    if (entry.info.kind == BridgeLayerKind.sequence) return _compSize(compSize);
     // A shape layer is measured fresh every time: its box can move with the
     // *playhead* as well as with the document, and a cache keyed on the
     // revision alone would hand back yesterday's box while a keyed repeater
@@ -532,7 +583,7 @@ class LayerBoundsCache extends ChangeNotifier {
     // cache exists to keep media probes out of, not arithmetic.
     if (entry.info.kind == BridgeLayerKind.shape ||
         _keyedText.contains(id)) {
-      return _measure(entry, compSize, t, frame);
+      return _measure(entry, compSize, t, frame, art);
     }
     final held = _byLayer[id];
     if (held != null) return held;
@@ -546,19 +597,22 @@ class LayerBoundsCache extends ChangeNotifier {
       Size(s.width.toDouble(), s.height.toDouble());
 
   Size _measure(BridgeLayerEntry entry, BridgeCompSize compSize, double t,
-      [int? frame]) {
+      [int? frame, List<BridgeShapeEntry>? art]) {
     // A Null never draws, so its box is the convention above rather than
     // anything read from the document. A Model layer borrows it until its box
     // comes from the model's own bounds.
-    if (entry.info.kind == BridgeLayerKind.nullLayer ||
+    final scene =
+        sceneKinds.contains(entry.info.kind) && entry.info.switches.threeD;
+    if (scene ||
+        entry.info.kind == BridgeLayerKind.nullLayer ||
         entry.info.kind == BridgeLayerKind.model ||
         entry.info.kind == BridgeLayerKind.mesh) {
       return nullLayerBounds;
     }
 
     if (entry.info.kind == BridgeLayerKind.shape) {
-      final art = shapeContentsBounds(entry.info.shapeContents, t: t);
-      return art ?? _compSize(compSize);
+      return shapeContentsBounds(art ?? entry.info.shapeContents, t: t) ??
+          _compSize(compSize);
     }
 
     if (entry.info.kind == BridgeLayerKind.text) {
@@ -602,11 +656,9 @@ class LayerBoundsCache extends ChangeNotifier {
         final item = field0.internalid;
         if (!_probed.contains(item)) _probe(field0, item);
         return _media[item] ?? _compSize(compSize);
-      // Text, Sequence, Adjustment, Camera and anything sourceless: the comp.
-      // An adjustment layer genuinely is comp-sized (it is a container for
-      // effects over everything below it); text has no measured bounds on this
-      // frontend yet, and guessing a smaller box would put the handles
-      // somewhere the glyphs are not.
+      // Sequence, Adjustment, Camera and anything sourceless: the comp. An
+      // adjustment layer genuinely is comp-sized (it is a container for
+      // effects over everything below it).
       case _:
         return _compSize(compSize);
     }

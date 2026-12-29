@@ -23,14 +23,16 @@
 //! Runs on whichever thread asks, never the UI thread: a transcode is as
 //! long as the clip.
 
+use crate::made_ahead::made_ahead;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumit_media::audio::SoundReader;
 use lumit_media::audio::SoundSource;
+use lumit_media::encode::audio_codec::AudioCodec;
 use lumit_media::encode::{
-    AudioCodec, AudioSettings, ColourTags, Encoder, Metadata, VideoCodec, VideoSettings,
+    AudioSettings, ColourTags, Encoder, Metadata, VideoCodec, VideoSettings,
 };
 use lumit_media::probe::STAND_IN_TAG;
 use lumit_media::sequence::MediaSource;
@@ -108,13 +110,13 @@ pub fn ranges(frames: &BTreeSet<usize>, total: usize) -> Vec<(usize, usize)> {
     runs
 }
 
-pub(crate) fn is_see_through(source: &Path) -> bool {
-    lumit_media::probe::facts(&MediaSource::file(source)).is_ok_and(|file| file.has_alpha)
+pub(crate) fn is_see_through(source: &MediaSource) -> bool {
+    lumit_media::probe::facts(source).is_ok_and(|file| file.has_alpha)
 }
 
 #[must_use]
 pub fn extension(source: &Path) -> &'static str {
-    if is_see_through(source) {
+    if is_see_through(&MediaSource::file(source)) {
         VideoCodec::Vp9.extension()
     } else {
         VideoCodec::H264.extension()
@@ -138,7 +140,7 @@ pub fn transcode(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(), String> {
-    let probe = lumit_media::probe::probe(source).map_err(|e| e.to_string())?;
+    let probe = crate::media_index::probe(source).map_err(|e| e.to_string())?;
     let video = probe
         .video
         .as_ref()
@@ -156,13 +158,19 @@ pub fn transcode(
     } else {
         smaller
     };
+    let see_through = is_see_through(&MediaSource::file(source));
+    let odd = !see_through && (video.width | video.height) & 1 == 1;
     // The size a smaller one is made at, even each way as H.264 wants.
     let across = (smaller.size > 1)
         .then(|| (video.width / smaller.size + 1).max(2) & !1)
-        .filter(|w| *w < video.width);
+        .filter(|w| *w < video.width)
+        .or_else(|| (odd && video.width > 2).then(|| (video.width - 1) & !1));
     // The first frame says what size the frames arrive in, which is the size
     // the file is opened at.
-    let first = decoder.frame_rgba(0, across).map_err(|e| e.to_string())?;
+    let first = decoder
+        .frame_rgba(0, across)
+        .map_err(|e| e.to_string())?
+        .narrowed();
     let (width, height) = (first.width, first.height);
     let pictures = fps.max(1.0) / f64::from(smaller.every);
     let pixels = f64::from(width) * f64::from(height) * pictures;
@@ -176,7 +184,6 @@ pub fn transcode(
     let least = (least / fewer).max(SMALLEST_RATE.min(least));
     let rate = (pixels * bits).clamp(least, most) as i64;
     let (fps_num, fps_den) = crate::export::fps_rational(fps);
-    let see_through = is_see_through(source);
     let settings = VideoSettings {
         codec: if see_through {
             VideoCodec::Vp9
@@ -250,64 +257,74 @@ pub fn transcode(
     let black: Vec<u8> = empty.repeat(first.rgba.len() / 4);
     let mut held = first.rgba;
     let mut fed = 0usize;
-    for n in 0..total {
-        if cancel.load(Ordering::Relaxed) {
-            return Ok(());
+    let read = |n: usize| {
+        if n == 0 || !kept(n) || held_over(n) {
+            return None;
         }
-        if !kept(n) {
-            encoder.write_rgba(&black).map_err(|e| e.to_string())?;
-        } else {
-            if n > 0 && !held_over(n) {
-                // A frame that will not decode in passing is asked for once
-                // more from a decoder opened afresh. One that still will not,
-                // as the tail of a recording cut short does not, is the frame
-                // before it again: the file has to have every frame, and a
-                // held one is the least wrong thing to put there.
-                let again = |n: usize| {
-                    let mut fresh =
-                        lumit_media::decode::VideoDecoder::open(source, index.clone()).ok()?;
-                    let frame = fresh.frame_rgba(n, across).ok()?;
-                    Some((fresh, frame))
-                };
-                match decoder.frame_rgba(n, across) {
-                    Ok(frame) => held = frame.rgba,
-                    Err(_) => {
-                        if let Some((fresh, frame)) = again(n) {
-                            decoder = fresh;
-                            held = frame.rgba;
-                        }
+        // A frame that will not decode in passing is asked for once
+        // more from a decoder opened afresh. One that still will not,
+        // as the tail of a recording cut short does not, is the frame
+        // before it again: the file has to have every frame, and a
+        // held one is the least wrong thing to put there.
+        let again = || {
+            let mut fresh = lumit_media::decode::VideoDecoder::open(source, index.clone()).ok()?;
+            let frame = fresh.frame_rgba(n, across).ok()?;
+            Some((fresh, frame))
+        };
+        let frame = match decoder.frame_rgba(n, across) {
+            Ok(frame) => frame,
+            Err(_) => {
+                let (fresh, frame) = again()?;
+                decoder = fresh;
+                frame
+            }
+        };
+        Some(frame.narrowed().rgba)
+    };
+    let whole = made_ahead(total, read, |frames| -> Result<bool, String> {
+        for (n, fresh) in frames.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            if !kept(n) {
+                encoder.write_rgba(&black).map_err(|e| e.to_string())?;
+            } else {
+                held = fresh.unwrap_or(held);
+                if held.len() != black.len() {
+                    return Err(format!("stand-in frame {n} changed size"));
+                }
+                encoder.write_rgba(&held).map_err(|e| e.to_string())?;
+            }
+            if let Some(sound) = &sound {
+                let upto =
+                    (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as usize;
+                let upto = (upto * 2).min(sound.samples.len());
+                if upto > fed {
+                    encoder
+                        .write_audio(&sound.samples[fed..upto])
+                        .map_err(|e| e.to_string())?;
+                    fed = upto;
+                }
+                let upto = (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as u64;
+                for (place, (reader, at)) in more_sound.iter_mut().enumerate() {
+                    let frames = usize::try_from(upto.saturating_sub(*at)).unwrap_or(0);
+                    // A stream that stops decoding is silence from there on, as a
+                    // stream that ends early is.
+                    let (read, _) = reader.read(*at, frames, true).unwrap_or_default();
+                    *at = upto;
+                    if !read.is_empty() {
+                        encoder
+                            .write_audio_stream(place + 1, &read)
+                            .map_err(|e| e.to_string())?;
                     }
                 }
             }
-            if held.len() != black.len() {
-                return Err(format!("stand-in frame {n} changed size"));
-            }
-            encoder.write_rgba(&held).map_err(|e| e.to_string())?;
+            progress(n + 1, total);
         }
-        if let Some(sound) = &sound {
-            let upto = (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as usize;
-            let upto = (upto * 2).min(sound.samples.len());
-            if upto > fed {
-                encoder
-                    .write_audio(&sound.samples[fed..upto])
-                    .map_err(|e| e.to_string())?;
-                fed = upto;
-            }
-            let upto = (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as u64;
-            for (place, (reader, at)) in more_sound.iter_mut().enumerate() {
-                let frames = usize::try_from(upto.saturating_sub(*at)).unwrap_or(0);
-                // A stream that stops decoding is silence from there on, as a
-                // stream that ends early is.
-                let (read, _) = reader.read(*at, frames, true).unwrap_or_default();
-                *at = upto;
-                if !read.is_empty() {
-                    encoder
-                        .write_audio_stream(place + 1, &read)
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-        }
-        progress(n + 1, total);
+        Ok(true)
+    })?;
+    if !whole {
+        return Ok(());
     }
     if let Some(sound) = sound.as_ref().filter(|sound| sound.samples.len() > fed) {
         encoder
@@ -442,6 +459,47 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_reads_at_its_originals_size_whatever_that_is() {
+        for (width, height) in [(321, 241), (498, 280)] {
+            copies_of(width, height);
+        }
+    }
+
+    fn copies_of(width: u32, height: u32) {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("shot.mov");
+        let settings = VideoSettings {
+            codec: VideoCodec::ProRes422,
+            width,
+            height,
+            fps_num: 30,
+            fps_den: 1,
+            bit_rate: None,
+            max_rate: None,
+            cbr: false,
+            colour: ColourTags::default(),
+            depth: lumit_media::encode::BitDepth::Eight,
+        };
+        let mut enc = Encoder::open(&source, Some(&settings), None, &Metadata::new()).unwrap();
+        for _ in 0..20 {
+            enc.write_rgba(&[90u8, 160, 200, 255].repeat((width * height) as usize))
+                .unwrap();
+        }
+        enc.finish().unwrap();
+        for (name, smaller) in [
+            ("whole", Smaller::NOT),
+            ("half", Smaller::new(2, 1)),
+            ("quarter", Smaller::new(4, 1)),
+        ] {
+            let made = dir.path().join(name).with_extension(extension(&source));
+            let go = AtomicBool::new(false);
+            transcode(&source, &made, None, smaller, &go, &mut |_, _| {}).unwrap();
+            let video = lumit_media::probe::probe(&made).unwrap().video.unwrap();
+            assert_eq!((video.width, video.height), (width, height), "{name}");
+        }
+    }
+
+    #[test]
     fn a_see_through_clip_stays_see_through_in_its_copies() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("overlay.mov");
@@ -484,7 +542,7 @@ mod tests {
             assert_eq!(index.frame_count(), 20, "{path:?}");
             let mut decoder = lumit_media::decode::VideoDecoder::open(&path, index).unwrap();
             for n in [3, 10] {
-                let frame = decoder.frame_rgba(n, None).unwrap();
+                let frame = decoder.frame_rgba(n, None).unwrap().narrowed();
                 let row = (frame.height / 2 * frame.width) as usize;
                 let alpha =
                     |across: usize| frame.rgba[(row + frame.width as usize * across / 8) * 4 + 3];

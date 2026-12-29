@@ -186,7 +186,8 @@ class _PortfolioTileState extends State<PortfolioTile> {
   bool _after(Offset global) {
     final box = context.findRenderObject();
     if (box is! RenderBox) return false;
-    return box.globalToLocal(global).dx > box.size.width / 2;
+    return (box.globalToLocal(global).dx > box.size.width / 2) !=
+        (Directionality.of(context) == TextDirection.rtl);
   }
 
   @override
@@ -265,8 +266,8 @@ class _PortfolioTileState extends State<PortfolioTile> {
                 Positioned(
                   top: 12,
                   right: 12,
-                  child: AnimatedOpacity(
-                    opacity: _over ? 1 : 0,
+                  child: MotionVisibility(
+                    visible: _over,
                     duration: (_over
                             ? scope.motion.hoverIn
                             : scope.motion.hoverOut)
@@ -375,6 +376,8 @@ class _PortfolioTileState extends State<PortfolioTile> {
             ),
             alignment: Alignment.center,
             child: AnimatedSwitcher(
+              transitionBuilder: glyphSwap,
+              reverseDuration: Duration.zero,
               duration: ThemeScope.of(context).motion.glyph.duration,
               child: glyph.LumitIcon(mark,
                   key: ValueKey<String>(mark),

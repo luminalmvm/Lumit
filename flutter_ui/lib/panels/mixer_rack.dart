@@ -1,4 +1,5 @@
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -9,6 +10,7 @@ import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../icons/icons.dart';
 import '../state/app_state.dart';
 import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel, panelVisible, setPanelVisible;
@@ -17,6 +19,7 @@ import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import 'audio_routes_frb.dart' show writeSend;
 import 'effect_controls_panel_frb.dart' show showAddEffectMenu;
+import 'effect_commands.dart' show audioSidechainMenu;
 import 'effect_param_row_frb.dart' show effectLabelOf;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'mixer_live.dart';
@@ -34,6 +37,7 @@ class RackScope {
   final void Function(UuidValue bus) showBus;
 
   final ValueListenable<Map<String, StripPosition>> positions;
+  final Map<UuidValue, String> sidechains;
 
   const RackScope({
     required this.ui,
@@ -42,6 +46,7 @@ class RackScope {
     required this.onChanged,
     required this.showBus,
     required this.positions,
+    required this.sidechains,
   });
 
   /// [id]'s entry as the model now holds it, so a popover left open follows
@@ -56,6 +61,13 @@ class RackScope {
   List<BridgeLayerEntry> get buses => [
         for (final e in ui.model.heldLayers)
           if (e.info.kind == BridgeLayerKind.bus) e,
+      ];
+
+  List<BridgeLayerEntry> sendable(BridgeLayerEntry entry) => [
+        for (final bus in buses)
+          if (bus.layer.internallayerId != entry.layer.internallayerId &&
+              !entry.info.sends.any((s) => s.bus == bus.layer.internallayerId))
+            bus,
       ];
 }
 
@@ -85,8 +97,8 @@ class RackSection extends StatelessWidget {
   });
 
   Widget _rows(BridgeLayerEntry e) => sends
-      ? SendRows(scope: scope, entry: e, width: width)
-      : InsertRows(scope: scope, entry: e, width: width);
+      ? SendRows(scope: scope, entry: e)
+      : InsertRows(scope: scope, entry: e);
 
   @override
   Widget build(BuildContext context) {
@@ -101,7 +113,9 @@ class RackSection extends StatelessWidget {
           : _RackRow(
               key: ValueKey<String>('${sends ? 'sends' : 'fx'}-count-$id'),
               empty: count == 0,
-              onTap: (row) {
+              onTap: sends && count == 0 && scope.sendable(entry).isEmpty
+                  ? null
+                  : (row) {
                 final box = row.findRenderObject();
                 if (box is! RenderBox) return;
                 showLumitPopup<void>(
@@ -152,7 +166,7 @@ class _RackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final radius = BorderRadius.circular(t.tokens.rSm);
+    final radius = BorderRadius.circular(t.m.rSm);
     final row = HoverMark(
       cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
       builder: (context, lit) => GestureDetector(
@@ -172,8 +186,8 @@ class _RackRow extends StatelessWidget {
                     color: t.m.over(t.m.sunk, 0.045 * lit),
                     // Strong enough to stand on a picked strip's fill too.
                     border: Border.all(
-                        color: t.hairlineStrong
-                            .withValues(alpha: t.hairlineStrong.a * (0.55 + 0.45 * lit))),
+                        color: t.m.lineStrong
+                            .withValues(alpha: t.m.lineStrong.a * (0.55 + 0.45 * lit))),
                     borderRadius: radius,
                   )
                 : BoxDecoration(
@@ -201,13 +215,8 @@ Widget _addRow(String key, String tip, void Function(BuildContext row) onTap) =>
 class InsertRows extends StatelessWidget {
   final RackScope scope;
   final BridgeLayerEntry entry;
-  final double width;
 
-  const InsertRows(
-      {super.key,
-      required this.scope,
-      required this.entry,
-      required this.width});
+  const InsertRows({super.key, required this.scope, required this.entry});
 
   /// The live handle for [id], read at the moment of the gesture.
   BridgeEffectInstance? _instance(UuidValue id) {
@@ -237,8 +246,20 @@ class InsertRows extends StatelessWidget {
     ui.frontPanel(Panel.effectControls);
   }
 
+  String _tip(BridgeEffectInstanceInfo effect) {
+    final title = effect.customName ?? effectLabelOf(effect.name);
+    final source = scope.sidechains[effect.id];
+    return source == null ? title : '$title\n${l10n.audioSidechain} · $source';
+  }
+
   void _menu(BuildContext context, Offset at, BridgeEffectInstanceInfo effect,
       List<BridgeEffectInstanceInfo> rack) {
+    BridgeSidechainOptions? sidechain;
+    if (!entry.info.switches.locked) {
+      try {
+        sidechain = entry.layer.audioSidechainOptions(effect: effect.id);
+      } catch (_) {}
+    }
     final all = entry.info.effects;
     final i = rack.indexOf(effect);
     int? to(int step) {
@@ -249,21 +270,16 @@ class InsertRows extends StatelessWidget {
 
     final up = to(-1);
     final down = to(1);
-    Widget row(String key, String label, VoidCallback? act, {bool? ticked}) =>
-        MenuRow(
-          key: ValueKey<String>('insert-menu-$key'),
-          enabled: act != null,
-          onPressed: act ?? () {},
-          child:
-              MenuLabel(label, ticked: ticked ?? false, enabled: act != null),
-        );
     showMenuAt<void>(
       context: context,
       position: at,
       width: 160,
       rows: (close) {
+        Widget row(String key, String label, VoidCallback? act,
+                {bool? ticked}) =>
+            commandRow(label, act, () => close(null),
+                id: 'insert-menu-$key', ticked: ticked);
         void run(void Function(BridgeEffectInstance e) write) {
-          close(null);
           final e = _instance(effect.id);
           if (e != null) _edit(() => write(e));
         }
@@ -275,6 +291,12 @@ class InsertRows extends StatelessWidget {
               () => run((e) => entry.layer
                   .setEffectEnabled(effect: e, enabled: !effect.enabled)),
               ticked: effect.enabled),
+          if (sidechain case final options?)
+            audioSidechainMenu(
+              context: context, close: () => close(null), options: options,
+              comp: scope.comp, layer: entry.layer, effect: effect.id,
+              onChanged: scope.onChanged,
+            ),
           row('remove', l10n.mixerInsertRemove,
               () => run((e) => entry.layer.removeEffect(effect: e))),
           const MenuDivider(),
@@ -309,17 +331,23 @@ class InsertRows extends StatelessWidget {
         for (final effect in rack)
           _RackRow(
             key: ValueKey<String>('insert-${effect.id}'),
-            tip: effect.customName ?? effectLabelOf(effect.name),
+            tip: _tip(effect),
             onTap: (_) => _front(effect),
             onMenu: (at) => _menu(context, at, effect, rack),
-            child: Text(
+            child: Row(children: [
+              if (scope.sidechains.containsKey(effect.id)) ...[
+                lumitIcon(LumitIcon.link, size: 12, color: t.m.ink),
+                const SizedBox(width: 3),
+              ],
+              Expanded(child: Text(
               effect.customName ?? effectLabelOf(effect.name),
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
               style: t.caption.copyWith(
                   color: effect.enabled ? t.textSecondary : t.textDisabled),
-            ),
+              )),
+            ]),
           ),
         _addRow(
             'insert-add-$id',
@@ -335,38 +363,32 @@ class InsertRows extends StatelessWidget {
 class SendRows extends StatelessWidget {
   final RackScope scope;
   final BridgeLayerEntry entry;
-  final double width;
 
-  const SendRows(
-      {super.key,
-      required this.scope,
-      required this.entry,
-      required this.width});
+  const SendRows({super.key, required this.scope, required this.entry});
 
   void _routes(List<BridgeSend> sends) {
     try {
       entry.layer.setAudioRoutes(output: entry.info.output, sends: sends);
     } catch (_) {
-      scope.app.postNotice(l10n.audioRouteRefused);
+      if (!entry.info.switches.locked) {
+        scope.app.postNotice(l10n.audioRouteRefused);
+      }
       return;
     }
     scope.onChanged();
   }
 
   void _menu(BuildContext context, Offset at, BridgeSend send) {
-    Widget row(String key, String label, VoidCallback act, {bool? ticked}) =>
-        MenuRow(
-          key: ValueKey<String>('send-menu-$key'),
-          onPressed: act,
-          child: MenuLabel(label, ticked: ticked ?? false),
-        );
     showMenuAt<void>(
       context: context,
       position: at,
       width: 160,
       rows: (close) {
+        Widget row(String key, String label, VoidCallback act,
+                {bool? ticked}) =>
+            commandRow(label, act, () => close(null),
+                id: 'send-menu-$key', ticked: ticked);
         void pre(bool on) {
-          close(null);
           if (send.pre == on) return;
           try {
             writeSend(entry.layer, send.bus, pre: on);
@@ -382,7 +404,6 @@ class SendRows extends StatelessWidget {
               ticked: !send.pre),
           const MenuDivider(),
           row('mute', l10n.audioSendMute, () {
-            close(null);
             try {
               writeSend(entry.layer, send.bus, muted: !send.muted);
             } catch (_) {
@@ -390,17 +411,14 @@ class SendRows extends StatelessWidget {
             }
             scope.onChanged();
           }, ticked: send.muted),
-          row('remove', l10n.mixerSendRemove, () {
-            close(null);
-            _routes([
-              for (final s in entry.info.sends)
-                if (s.bus != send.bus) s,
-            ]);
-          }),
-          row('show', l10n.mixerShowBus, () {
-            close(null);
-            scope.showBus(send.bus);
-          }),
+          row(
+              'remove',
+              l10n.mixerSendRemove,
+              () => _routes([
+                    for (final s in entry.info.sends)
+                      if (s.bus != send.bus) s,
+                  ])),
+          row('show', l10n.mixerShowBus, () => scope.showBus(send.bus)),
         ];
       },
     );
@@ -410,12 +428,7 @@ class SendRows extends StatelessWidget {
     final box = row.findRenderObject();
     if (box is! RenderBox) return;
     final self = entry.layer.internallayerId;
-    final candidates = [
-      for (final bus in scope.buses)
-        if (bus.layer.internallayerId != self &&
-            !entry.info.sends.any((s) => s.bus == bus.layer.internallayerId))
-          bus,
-    ];
+    final candidates = scope.sendable(entry);
     showMenuAt<void>(
       context: row,
       position: box.localToGlobal(Offset(0, box.size.height)),
@@ -465,8 +478,9 @@ class SendRows extends StatelessWidget {
               name: names[send.bus] ?? '',
             ),
           ),
-        _addRow('send-add-${entry.layer.internallayerId}',
-            l10n.audioRouteSendTo, _add),
+        if (scope.sendable(entry).isNotEmpty)
+          _addRow('send-add-${entry.layer.internallayerId}',
+              l10n.audioRouteSendTo, _add),
       ],
     );
   }
@@ -510,7 +524,8 @@ class _SendLineState extends State<_SendLine> {
     final level = widget.send.level;
     if (level is BridgeScalar_Static) return level.field0;
     return sampledScalar(level,
-        timeOfFrame(widget.scope.comp, widget.scope.ui.playheadFrame.value));
+        widget.scope.ui.timeOn(widget.entry.layer, widget.scope.comp),
+        on: widget.entry.layer);
   }
 
   @override
@@ -544,6 +559,7 @@ class _SendLineState extends State<_SendLine> {
           builder: (context, box) => GestureDetector(
             supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
             onHorizontalDragStart: (_) {
               final old = _level();
               _old = old;
@@ -594,7 +610,7 @@ class _SendLineState extends State<_SendLine> {
                   const SizedBox(height: 1),
                   Container(
                     height: 2,
-                    color: t.surface0,
+                    color: t.m.sunk,
                     alignment: Alignment.centerLeft,
                     child: FractionallySizedBox(
                       widthFactor: faderFraction(db),

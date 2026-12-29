@@ -4,6 +4,7 @@
 // Only a part the layer actually has is offered. The ticks are remembered from
 // last time. The engine hands back the text and Dart writes it, as ever.
 
+import '../state/text_documents.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,14 +12,17 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
 import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart' show askThemeName;
 import '../state/file_dialogs.dart';
+import '../state/effect_target.dart';
 import '../state/workspace.dart';
 import '../widgets/controls.dart';
+import 'preset_library.dart' show PresetHistory;
 
 /// Save [layer] as a `.lumfx` in the preset library, asking for a name and,
 /// where there's a choice, which parts. [picker] names a file instead, for a
@@ -29,17 +33,36 @@ Future<bool> saveLayerPreset(
   LayerReference layer, {
   Future<String?> Function(String suggested)? picker,
 }) async {
-  final info = ui.model.byId(layer.internallayerId)?.info;
-  final ids = [
-    for (final e in info?.effects ?? const <BridgeEffectInstanceInfo>[]) e.id,
+  final target = selectedEffectTargets(ui, [layer])
+      .where((t)=>t.layer.internallayerId==layer.internallayerId).firstOrNull;
+  final clipId=layer.graphClip??target?.clip;
+  final owner=layer.forGraph(clipId);
+  final info=ui.model.byId(layer.internallayerId,placement:clipId!=null)?.info;
+  final ids=[
+    if(clipId==null)
+      for(final e in info?.effects??const <BridgeEffectInstanceInfo>[]) e.id
+    else
+      for(final e in owner.graphTarget.appliedInstances()) e.id(),
   ];
   final hasEffects = ids.isNotEmpty;
-  final hasAnimators = info?.textAnimators.isNotEmpty ?? false;
+  final hasAnimators = clipId==null && (info?.textAnimators.isNotEmpty ?? false);
   var hasKeys = false;
-  try {
+  if(clipId!=null){
+    final token=Object();
+    ui.model.showControls(token,{clipId});
+    try{
+      final transform=ui.model.placement(clipId.toString())?.clip.placementTransform?.transform;
+      if(transform!=null){
+        hasKeys=[transform.anchorX,transform.anchorY,transform.positionX,transform.positionY,
+          transform.scaleX,transform.scaleY,transform.rotation,transform.opacity].any((s)=>s is! BridgeScalar_Static);
+      }
+    }finally{
+      ui.model.showControls(token,{});
+    }
+  }else{
     hasKeys = layer.revealGroups(kind: BridgeRevealKind.animated).transform;
-  } catch (_) {
   }
+  if(!hasEffects&&!hasKeys&&!hasAnimators)return false;
   final ws = ui.workspace;
   final choice =
       (hasEffects ? 1 : 0) + (hasKeys ? 1 : 0) + (hasAnimators ? 1 : 0) > 1;
@@ -54,7 +77,7 @@ Future<bool> saveLayerPreset(
     }
     path = await picker('preset.lumfx');
   } else {
-    final asked = await _ask(context, ws, info?.name ?? '',
+    final asked = await _ask(context, ws, clipId==null?info?.name ?? '':ui.graphSourceName(owner),
         hasEffects: hasEffects && choice,
         hasKeys: hasKeys && choice,
         hasAnimators: hasAnimators && choice);
@@ -67,7 +90,7 @@ Future<bool> saveLayerPreset(
   if (path == null) return false;
   final name = path.split(RegExp(r'[/\\]')).last.replaceAll('.lumfx', '');
   try {
-    writeWhole(File(path), layer.savePresetParts(
+    writeWhole(File(path), owner.savePresetParts(
       name: name,
       effects: effects ? ids : const [],
       transformKeys: keys,
@@ -76,6 +99,10 @@ Future<bool> saveLayerPreset(
   } catch (_) {
     // A folder that will not take the file, or a layer that went away under the
     // open dialogue. The document is untouched either way.
+    if (context.mounted) {
+      Provider.of<LumitState>(context, listen: false)
+          .postNotice(l10n.particleSaveFailed, error: true);
+    }
     return false;
   }
   ui.presetsChanged.value++;
@@ -97,9 +124,13 @@ Future<void> renamePreset(
   if (name == null || name == preset.name || !context.mounted) return;
   final from = File(preset.path);
   final stem = name.replaceAll(RegExp(r'[/\\:*?"<>|]'), '-');
-  await renamePresetFile(ui.workspace, preset.path,
+  final app = Provider.of<LumitState>(context, listen: false);
+  final renamed = await renamePresetFile(ui.workspace, preset.path,
       '${from.parent.path}${Platform.pathSeparator}$stem.lumfx',
       from: preset.name, to: name);
+  if (!renamed) {
+    app.postNotice(l10n.libraryNotRenamed(preset.name), error: true);
+  }
   ui.presetsChanged.value++;
 }
 
@@ -122,36 +153,57 @@ Future<bool> renamePresetFile(Workspace workspace, String path, String target,
       writeWhole(File(path), text);
       await File(path).rename(target);
     } else {
-      await File(target).writeAsString(text);
+      writeWhole(File(target), text);
       await File(path).delete();
+    }
+    final picture = presetPicture(path);
+    if (picture.existsSync()) {
+      await picture.rename(presetPicture(target).path);
     }
   } catch (_) {
     return false;
   }
-  if (workspace.isFavouriteEffect('preset:$from')) {
-    workspace.toggleFavouriteEffect('preset:$from');
-    workspace.toggleFavouriteEffect('preset:$to');
+  if (switch (path.substring(path.lastIndexOf('.')).toLowerCase()) {
+    '.lumfx' => 'preset',
+    '.lumgrp' => 'node',
+    '.lumngrp' => 'graph',
+    _ => null,
+  } case final kind?) {
+    workspace.renamedPreset('$kind:$from', '$kind:$to');
   }
   return true;
 }
 
+File presetPicture(String preset) =>
+    File(preset.replaceFirst(RegExp(r'\.[^.\\/]*$'), '.jpg'));
+
 Future<void> deletePreset(
     BuildContext context, LumitUiState ui, BridgePresetInfo preset) async {
+  final app = Provider.of<LumitState>(context, listen: false);
   if (!await askBefore(
       context, l10n.presetDeleteQuestion(preset.name), l10n.delete)) {
+    return;
+  }
+  try {
+    File(preset.path).deleteSync();
+  } catch (_) {
+    app.postNotice(l10n.libraryNotDeleted(preset.name), error: true);
     return;
   }
   if (ui.workspace.isFavouriteEffect('preset:${preset.name}')) {
     ui.workspace.toggleFavouriteEffect('preset:${preset.name}');
   }
   try {
-    File(preset.path).deleteSync();
+    final picture = presetPicture(preset.path);
+    if (picture.existsSync()) picture.deleteSync();
   } catch (_) {}
   ui.presetsChanged.value++;
 }
 
 Widget presetMoveToRow({
-  required BridgePresetInfo preset,
+  BridgePresetInfo? preset,
+  String? currentGroup,
+  VoidCallback? onNewGroup,
   required List<String> groups,
   required VoidCallback closeParent,
   required void Function(String group) onMove,
@@ -169,10 +221,11 @@ Widget presetMoveToRow({
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if(onNewGroup!=null) MenuRow(onPressed:(){dismiss();onNewGroup();},child:MenuLabel(l10n.presetNewGroup)),
                 for (final group in ['', ...groups])
                   MenuRow(
                     key: ValueKey<String>('preset-move-to-$group'),
-                    selected: group == preset.group,
+                    selected: group == (currentGroup ?? preset?.group),
                     onPressed: () {
                       dismiss();
                       onMove(group);
@@ -192,7 +245,7 @@ Widget presetMoveToRow({
           ),
         ),
       ),
-      child: MenuLabel(l10n.presetMoveTo, ticked: false),
+      child: MenuLabel(l10n.presetMoveTo),
     );
 
 /// Where a preset called [name] goes in the library, asking first before one
@@ -331,4 +384,20 @@ Future<(String, bool, bool, bool)?> _ask(
   );
   name.dispose();
   return asked;
+}
+
+Future<void> saveBuiltInTransform(BuildContext context,LayerReference target) async {
+  final ui=context.read<LumitUiState>();
+  final app=context.read<LumitState>();
+  final name=await askPresetName(context,ui.workspace,l10n.transformSection);
+  if(name==null||!context.mounted)return;
+  final path=await presetPathFor(context,name);
+  if(path==null)return;
+  try {
+    final text=target.saveTransformPreset(name:path.split(RegExp(r'[/\\]')).last.replaceAll('.lumfx',''));
+    await File(path).writeAsString(text);
+    ui.presetsChanged.value++;
+  } catch (_) {
+    app.postNotice(l10n.particleSaveFailed,error:true);
+  }
 }

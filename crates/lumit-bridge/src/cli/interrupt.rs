@@ -16,7 +16,8 @@ static STOP: OnceLock<Arc<AtomicBool>> = OnceLock::new();
 
 pub fn stop_flag() -> Arc<AtomicBool> {
     let flag = STOP.get_or_init(Arc::default).clone();
-    install();
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(install);
     flag
 }
 

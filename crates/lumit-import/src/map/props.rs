@@ -1,20 +1,8 @@
 //! Properties and keyframes: the value copy.
 //!
-//! # In plain terms
-//!
 //! Lumit's keyframes are deliberately the same mathematics as After Effects'
 //! (a cubic described by a *speed* and an *influence* on each side of every
-//! key), so nothing here re-computes a curve — it copies one. What this module
-//! actually does is unpick the four ways After Effects can present the same
-//! animation:
-//!
-//! - a plain still value;
-//! - a list of keyframes, where a two- or three-dimensional property packs all
-//!   its axes into one key and Lumit keeps an axis per lane;
-//! - a *separated* property, where the animation is not on the property at all
-//!   but on one follower per axis — read the property itself and you import a
-//!   moving layer as a frozen one;
-//! - an expression, which drives the property instead of its keys.
+//! key), so nothing here re-computes a curve — it copies one.
 //!
 //! Two of AE's per-key flags are deliberately *not* carried, and both for the
 //! same reason: the capture already contains the answer they describe.
@@ -79,8 +67,19 @@ pub(crate) const STARTS_ON: &str = "the value it starts on — Lumit's control i
 /// The number behind a control Lumit does not animate, and whether it was
 /// keyframed. A keyframed one reads its first key.
 pub(crate) fn starting_value(leaf: &Property) -> (Option<f64>, bool) {
-    let keyed = leaf.keyframes.as_deref().is_some_and(|k| !k.is_empty());
-    (first_value(leaf).and_then(|v| axis_of(v, 0)), keyed)
+    (first_value(leaf).and_then(|v| axis_of(v, 0)), moves(leaf))
+}
+
+pub(crate) fn moves(leaf: &Property) -> bool {
+    leaf.keyframes.as_deref().is_some_and(|k| !k.is_empty()) || expressed(leaf)
+}
+
+pub(crate) fn expressed(leaf: &Property) -> bool {
+    leaf.expression_enabled == Some(true)
+        && leaf
+            .expression
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
 }
 
 pub(crate) fn first_value(leaf: &Property) -> Option<&serde_json::Value> {
@@ -95,18 +94,6 @@ pub(crate) fn still(props: &[Property], match_name: &str, axis: usize) -> Option
     match node.separated.as_deref().and_then(|f| f.get(axis)) {
         Some(follower) => first_value(follower).and_then(|v| axis_of(v, 0)),
         None => first_value(node).and_then(|v| axis_of(v, axis)),
-    }
-}
-
-/// A mask path key's side. A path has no value graph, so the ease shapes how
-/// fast the *shape* crosses to the next key rather than how fast a number
-/// does; hold and linear are the two that carry, and an eased path key is
-/// imported as the After Effects "easy ease" its influence describes.
-pub(crate) fn path_side(interp: Option<&str>) -> SideInterp {
-    match interp {
-        Some("HOLD") => SideInterp::Hold,
-        Some("BEZIER") => lumit_core::anim::EASY_EASE,
-        _ => SideInterp::Linear,
     }
 }
 
@@ -226,6 +213,7 @@ pub(crate) fn from_node(
             .collect();
         out.sort_by_key(|k| k.time);
         out.dedup_by(|a, b| a.time == b.time);
+        super::keys::settle_mixed_sides(&mut out, along_path);
         if !out.is_empty() {
             conv.report.imported();
             return LumProperty {
@@ -257,6 +245,7 @@ pub(crate) fn from_node(
 /// sits, which keeps two properties with the same text from wandering in step
 /// and keeps an import the same every time it is run.
 fn slot_of(path: &ItemPath, node: &Property, axis: usize) -> lumit_core::expression::script::Slot {
+    use lumit_core::expression::script::Slot;
     let numbers = |value: &serde_json::Value| -> Vec<f64> {
         match value {
             serde_json::Value::Array(items) => {
@@ -266,13 +255,8 @@ fn slot_of(path: &ItemPath, node: &Property, axis: usize) -> lumit_core::express
         }
     };
     let value = node.value.as_ref().map(numbers).unwrap_or_default();
-    // FNV-1a over the path and the match name.
-    let text = format!("{path:?}{}", match_name_of(node));
-    let seed = text.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-    });
-    lumit_core::expression::script::Slot::new(&value, axis, seed.max(1))
-        .in_language(lumit_core::expression::script::Language::JavaScript)
+    let seed = Slot::seed_for(&format!("{path:?}{}", match_name_of(node)));
+    Slot::new(&value, axis, seed).in_language(lumit_core::expression::script::Language::JavaScript)
 }
 
 /// One capture key, one axis, in the layer's own timebase.

@@ -1,16 +1,9 @@
 //! `#[derive(Effect)]` — one declaration per built-in effect.
 //!
-//! **In plain terms.** An effect used to be written down five times in five
-//! files. This macro is what makes one of those five the source of the rest: you
-//! write a struct whose fields are the effect's controls, with the slider range
-//! and the default written on each field, and the macro produces the catalogue
-//! entry, the compile-time parameter ids, and the reader that pulls the controls
-//! back out of a rendered frame's numbers.
-//!
-//! The generated code is deliberately boring — a `const` struct literal and a
-//! field-by-field constructor — so that what an effect *is* stays readable in the
-//! expansion. See `docs/impl/effect-registry.md` §2.1 for the shape and the full
-//! attribute table.
+//! You write a struct whose fields are the effect's controls, with the slider
+//! range and the default written on each field, and the macro produces the
+//! catalogue entry, the compile-time parameter ids, and the reader that pulls
+//! the controls back out of a rendered frame's numbers.
 //!
 //! Four parameters are **injected** rather than declared: the Matte layer row,
 //! its Invert switch and its Channel choice, which every effect
@@ -47,6 +40,9 @@ use syn::{
     parse_macro_input, spanned::Spanned, Data, DeriveInput, Expr, ExprLit, Fields, Lit, Meta, Token,
 };
 
+mod rows;
+use rows::Piece;
+
 /// Derive an effect's declaration from its parameter struct.
 ///
 /// Generates `impl EffectMetadata`, one `ParamId` associated const per field, and
@@ -73,12 +69,44 @@ use syn::{
         curve,
         shape,
         gradient,
-        action
+        action,
+        rows
     )
 )]
 pub fn derive_effect(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     match expand(input) {
+        Ok(ts) => ts.into(),
+        Err(e) => e.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_derive(
+    Rows,
+    attributes(
+        slider,
+        bounded,
+        counter,
+        dial,
+        toggle,
+        choice,
+        colour,
+        seed,
+        file,
+        colour_name,
+        text,
+        layer,
+        clip,
+        mask_path,
+        curve,
+        shape,
+        gradient,
+        action
+    )
+)]
+pub fn derive_rows(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    match rows::expand(input) {
         Ok(ts) => ts.into(),
         Err(e) => e.to_compile_error().into(),
     }
@@ -193,20 +221,17 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         let Some(name) = field.ident.clone() else {
             continue;
         };
+        if rows::is_rows(field) {
+            let ty = &field.ty;
+            schemas.push(Piece::Rows(ty.clone()));
+            declared.push(String::new());
+            readers.push(quote! { #name: <#ty>::read(p) });
+            continue;
+        }
         let param = parse_param(field, &name)?;
         declared.push(param.id.clone());
         let id = &param.id;
-        let label = &param.label;
-        let kind = &param.kind;
-        let unit = &param.unit;
-        schemas.push(quote! {
-            ::lumit_core::fx::schema::ParamSchema {
-                id: #id,
-                label: #label,
-                kind: #kind,
-                unit: #unit,
-            }
-        });
+        schemas.push(Piece::Row(rows::row(&param)));
         let const_name = format_ident!("{}", name.to_string().to_uppercase());
         id_consts.push(quote! {
             pub const #const_name: ::lumit_core::fx::params::ParamId =
@@ -242,7 +267,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         if !declared.iter().any(|d| d == BLEND_PARAM) {
             schemas.insert(
                 at + 1,
-                quote! {
+                Piece::Row(quote! {
                     ::lumit_core::fx::schema::ParamSchema {
                         id: ::lumit_core::fx::schema::BLEND_PARAM,
                         label: "Blend",
@@ -253,7 +278,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
                         },
                         unit: ::lumit_core::fx::params::Unit::Raw,
                     }
-                },
+                }),
             );
         }
     }
@@ -266,34 +291,27 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
     // not work. There is no field to read back, so `read()` is untouched — the
     // layer binding rides beside the op and the switch is read out of
     // the bag by whoever consumes the matte, not by `read()`.
-    //
-    // **Injected only where it is wanted and missing.** An effect that claims
-    // the matte inside its own maths still takes the generic row (Gaussian blur
-    // and Glow do), so the test is the role's parameter *id*, not whether the
-    // meaning is generic. An effect that owned the idea first already declares
-    // the row itself — the Lens flare's `matte`, Depth of field's `depth` —
-    // and injecting a second one would give it two rows with one id.
     let matte_role = matte.tokens();
     let inject = matte.role() == Some(MATTE_PARAM) && !declared.iter().any(|d| d == MATTE_PARAM);
     if inject {
-        schemas.push(quote! {
+        schemas.push(Piece::Row(quote! {
             ::lumit_core::fx::schema::ParamSchema {
                 id: ::lumit_core::fx::schema::MATTE_PARAM,
                 label: "Matte",
                 kind: ::lumit_core::fx::schema::ParamKind::Layer { self_default: false },
                 unit: ::lumit_core::fx::params::Unit::Raw,
             }
-        });
-        schemas.push(quote! {
+        }));
+        schemas.push(Piece::Row(quote! {
             ::lumit_core::fx::schema::ParamSchema {
                 id: ::lumit_core::fx::schema::MATTE_INVERT_PARAM,
                 label: "Invert",
                 kind: ::lumit_core::fx::schema::ParamKind::Bool { default: false },
                 unit: ::lumit_core::fx::params::Unit::Raw,
             }
-        });
+        }));
         if matte_channel {
-            schemas.push(quote! {
+            schemas.push(Piece::Row(quote! {
                 ::lumit_core::fx::schema::ParamSchema {
                     id: ::lumit_core::fx::schema::MATTE_CHANNEL_PARAM,
                     label: "Channel",
@@ -304,10 +322,11 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
                     },
                     unit: ::lumit_core::fx::params::Unit::Raw,
                 }
-            });
+            }));
         }
     }
 
+    let params = rows::params(&schemas);
     let doc =
         format!("The `{match_name}` effect's declaration, generated from its parameter struct.");
 
@@ -331,7 +350,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
                     seeded: #seeded,
                     beat_input: #beat_input,
                 },
-                params: &[#(#schemas),*],
+                params: #params,
                 groups: #groups,
                 enabled_when: #enabled_when,
                 matte: #matte_role,

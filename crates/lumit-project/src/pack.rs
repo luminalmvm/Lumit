@@ -107,7 +107,7 @@ pub(crate) fn plain_name(name: &str) -> bool {
 }
 
 fn plain_path(name: &str) -> bool {
-    !(name.starts_with('.') && name.ends_with(".lumit-alpha")) && name.split('/').all(plain_name)
+    name.split('/').all(plain_name)
 }
 
 /// The stored media files of an archive, by folder.
@@ -232,7 +232,7 @@ pub fn save_packed(
     sources: &[PackSource],
     progress: Progress<'_>,
 ) -> Result<Packed, ProjectError> {
-    let manifest = Manifest::current();
+    let manifest = Manifest::for_document(doc, &serde_json::to_string(doc)?);
     save_packed_with(
         doc,
         path,
@@ -354,17 +354,20 @@ pub(crate) fn save_packed_with(
         let mut written = doc.clone();
         written.packed.clone_from(&packed);
         zip.start_file("project.json", text)?;
-        zip.write_all(serde_json::to_string_pretty(&written)?.as_bytes())?;
+        zip.write_all(serde_json::to_string(&written)?.as_bytes())?;
         let mut file = zip.finish()?;
         // An entry given up part-way leaves its bytes past the end of the
         // archive when what followed was shorter. They are cut off here.
         let end = file.stream_position()?;
         file.set_len(end)?;
-        file.sync_all()?;
+        crate::on_disk::sync(&file)?;
+        #[cfg(unix)]
+        crate::on_disk::keep_marks(path, &tmp);
         // The old file may be the one being replaced, and Windows will not
         // rename over a file somebody has open.
         drop(zips);
-        fs::rename(&tmp, path)?;
+        manifest.keep_earlier(None, path)?;
+        lumit_ingress::files::rename(&tmp, path)?;
         Ok(Packed {
             packed,
             files: count,
@@ -419,14 +422,14 @@ fn write_out(
                     copy_chunks(&mut from, &mut to, file.size, done, total, progress)?;
                 }
             }
-            to.sync_all()?;
+            crate::on_disk::sync(&to)?;
             Ok(())
         })();
         if let Err(e) = copied {
             let _ = fs::remove_file(&part);
             return Err(e);
         }
-        fs::rename(&part, &out)?;
+        lumit_ingress::files::rename(&part, &out)?;
         written += 1;
     }
     Ok(written)
@@ -704,6 +707,7 @@ pub fn unpack(
         .sum();
     let mut done = 0u64;
     let media_dir = project_dir.join("media");
+    let mut runs = HashSet::new();
     for (folder, name, fingerprint, items) in &folders {
         let keep = |out: &mut Unpacked| {
             for id in items {
@@ -719,7 +723,7 @@ pub fn unpack(
             keep(&mut out);
             continue;
         };
-        let (dest_dir, as_name) = unpack_place(&media_dir, name, fingerprint, files);
+        let (dest_dir, as_name) = unpack_place(&media_dir, name, fingerprint, files, &mut runs);
         // A lone file may have had to take another name to sit beside one
         // already there.
         let renamed: Vec<HeldFile>;
@@ -808,6 +812,7 @@ fn unpack_place(
     name: &str,
     fingerprint: &Fingerprint,
     files: &[HeldFile],
+    runs: &mut HashSet<PathBuf>,
 ) -> (PathBuf, String) {
     let same =
         |path: &Path| fingerprint_path(path).is_ok_and(|fp| fp.likely_same_content(fingerprint));
@@ -826,7 +831,14 @@ fn unpack_place(
         if files.len() > 1 {
             // A run keeps its file names and gets a folder to itself.
             let dir = media_dir.join(&numbered);
-            if !dir.exists() || same(&dir.join(name)) {
+            let ours = || {
+                same(&dir.join(name))
+                    && files.iter().all(|f| {
+                        fs::metadata(dir.join(&f.name)).map_or(true, |m| m.len() == f.size)
+                    })
+            };
+            if !runs.contains(&dir) && (!dir.exists() || ours()) {
+                runs.insert(dir.clone());
                 return (dir, name.to_owned());
             }
         } else {

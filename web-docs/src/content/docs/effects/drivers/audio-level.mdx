@@ -33,7 +33,7 @@ an audio effect, every socket reads 0.
 | --- | --- | --- | --- | --- |
 | **Source** | Dropdown | This comp · Layer · Clip | This comp | - |
 | **Audio** | Layer | Any layer in the composition | None | - |
-| **Clip** | clip | - | - | - |
+| **Clip** | Clip | Any clip of the Audio layer | None | - |
 | **Window** | Slider | 0.01 to 1; down to 0.001 and up to 10 | 0.05 | Seconds |
 
 In the Effect Controls panel:
@@ -48,7 +48,7 @@ In the Effect Controls panel:
 - **Source**: which sound is measured. **This comp** is the composition's mix, at the layers'
   own volumes and through the master, with muted layers silent and solo honoured. **Layer**
   is the part of that mix the **Audio** layer adds, after its volume. **Clip** is one clip
-  of that layer, with its fades.
+  of that layer, with its fades. Both are heard before the master fader.
 - **Audio**: the layer Layer and Clip measure.
 - **Clip**: the clip Clip measures, from the clips of the Audio layer.
 - **Window**: how long a stretch of time the level is measured over.

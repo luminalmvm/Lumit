@@ -7,12 +7,12 @@
 // The weights themselves are the engine's; the curve preview only sketches
 // the same formula so the row can show it without a bridge call per frame.
 
+import '../state/text_documents.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout, kPrimaryButton;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -29,22 +29,22 @@ import '../l10n/strings.dart';
 import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart' show askThemeName;
 import '../widgets/controls.dart';
-import '../widgets/curve_editor.dart' show curveSample, showCurveEditorPopup;
+import '../widgets/curve_editor.dart' show curveSample;
 import '../widgets/layer_picker.dart';
 import 'effect_param_row_frb.dart' show curvePointsOf;
 import 'graph_maths.dart' show evaluateScalar, keysOf, rationalSeconds;
 import '../state/font_axes.dart' show fontAxesReady;
-import '../state/staged_edit.dart';
+import 'easing_curve.dart';
+import 'easing_editor.dart' show showEasingPopup;
 import '../state/workspace.dart' show writeWhole;
 import 'fx_section.dart'
     show FxRenameField, fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
-import 'text_animation_presets.dart' show reversedAnimator, reversedScalar;
+import 'text_animation_presets.dart' show reversedAnimator;
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'timeline_mask_rows_frb.dart' show RowButton;
 import 'layer_fold_frb.dart' show animatorsPath;
 import 'text_animator_rows_frb.dart';
-
-// ---- Selectors ------------------------------------------------------------
+import 'package:lumit_flutter/state/comp_time.dart';
 
 /// A fresh selector of [kind]: every number where it changes nothing.
 BridgeRangeSelector freshSelector(
@@ -54,7 +54,7 @@ BridgeRangeSelector freshSelector(
       end: const BridgeScalar.static_(100),
       offset: const BridgeScalar.static_(0),
       basis: BridgeSelectorBasis.characters,
-      // A Proximity selector starts Smooth, as [animatorWithSelectorKind].
+      // A Proximity selector starts Smooth, as [selectorWithKind].
       shape: kind == BridgeSelectorKind.proximity
           ? BridgeSelectorShape.smooth
           : BridgeSelectorShape.square,
@@ -87,14 +87,12 @@ BridgeRangeSelector freshSelector(
       bounceLast: false,
     );
 
-/// How many selectors [a] has, the first counted.
 int selectorCount(BridgeTextAnimator a) => 1 + a.selectors.length;
 
 /// [a]'s selector [k], the first being 0.
 BridgeRangeSelector selectorAt(BridgeTextAnimator a, int k) =>
     k <= 0 || k > a.selectors.length ? a.selector : a.selectors[k - 1];
 
-/// [a] with its selector [k] replaced.
 BridgeTextAnimator animatorWithSelectorAt(
         BridgeTextAnimator a, int k, BridgeRangeSelector s) =>
     k <= 0
@@ -173,6 +171,11 @@ String selectorBasisLabel(BridgeSelectorBasis b) => switch (b) {
       BridgeSelectorBasis.lines => l10n.textAnimatorBasisLines,
     };
 
+extension CaptionAnimationMode on BridgeSelectorMode {
+  bool get wholeCaption =>
+      this == BridgeSelectorMode.captionIn || this == BridgeSelectorMode.captionOut;
+}
+
 String selectorShapeLabel(BridgeSelectorShape s) => switch (s) {
       BridgeSelectorShape.square => l10n.textAnimatorShapeSquare,
       BridgeSelectorShape.ramp => l10n.textAnimatorShapeRamp,
@@ -201,16 +204,18 @@ List<BridgeSelectorShape> selectorShapesFor(BridgeRangeSelector s) =>
             BridgeSelectorShape.bounce,
             BridgeSelectorShape.custom,
           ]
-        : const [
+        : [
             BridgeSelectorShape.square,
             BridgeSelectorShape.ramp,
             BridgeSelectorShape.smooth,
             BridgeSelectorShape.bounce,
+            if (s.kind == BridgeSelectorKind.range) BridgeSelectorShape.custom,
           ];
 
-List<Float32List> _rawCurve(List<List<double>> points) => [
-      for (final p in points) Float32List.fromList([p[0], p[1]]),
-    ];
+double _customWeight(BridgeRangeSelector selector, double u) =>
+    selector.shapeGraph != null
+        ? evaluateScalar(selector.shapeGraph!, u) / 100
+        : curveSample(curvePointsOf(selector.curve), u);
 
 Widget _shapeMark(
     BuildContext context, BridgeRangeSelector s, BridgeSelectorShape shape) {
@@ -244,8 +249,6 @@ String selectorKindLabel(BridgeSelectorKind k) => switch (k) {
       BridgeSelectorKind.wiggly => l10n.textAnimatorSelectorWiggly,
       BridgeSelectorKind.stagger => l10n.textAnimatorSelectorStagger,
     };
-
-// ---- Bounce presets -------------------------------------------------------
 
 /// A Stagger's bounce in one pick: amplitude, frequency and decay.
 enum BouncePreset {
@@ -298,8 +301,6 @@ BridgeRangeSelector selectorWithBounce(
             bounceFrequency: BridgeScalar.static_(p.frequency),
             bounceDecay: BridgeScalar.static_(p.decay));
 
-// ---- A selector's rows ----------------------------------------------------
-
 /// A text animator's selector choices, which have no curve.
 enum AnimatorSetting {
   selector,
@@ -308,6 +309,7 @@ enum AnimatorSetting {
   mode,
   units,
   basis,
+  captionStagger,
   shape,
   randomize,
   seed,
@@ -326,6 +328,7 @@ String animatorSettingLabel(AnimatorSetting setting) => switch (setting) {
       AnimatorSetting.mode => l10n.textAnimatorMode,
       AnimatorSetting.units => l10n.textAnimatorUnits,
       AnimatorSetting.basis => l10n.textAnimatorBasis,
+      AnimatorSetting.captionStagger => l10n.textAnimatorSelectorStagger,
       AnimatorSetting.shape => l10n.textAnimatorShape,
       AnimatorSetting.randomize => l10n.textAnimatorRandomize,
       AnimatorSetting.seed => l10n.textAnimatorSeed,
@@ -368,6 +371,14 @@ List<SelectorItem> selectorItemsOf(BridgeRangeSelector s, int k) {
     // changes.
     return [
       const SelectorSettingItem(AnimatorSetting.basis),
+      if (s.mode.wholeCaption && s.captionStagger != null) ...[
+        const SelectorSettingItem(AnimatorSetting.captionStagger),
+        if (s.captionStagger != 0) ...[
+          const SelectorSettingItem(AnimatorSetting.order),
+          if (s.order == BridgeStaggerOrder.random)
+            const SelectorSettingItem(AnimatorSetting.seed),
+        ],
+      ],
       const SelectorSettingItem(AnimatorSetting.shape),
       if (k > 0) const SelectorSettingItem(AnimatorSetting.mode),
     ];
@@ -450,7 +461,7 @@ bool selectorItemIdle(BridgeRangeSelector s, SelectorItem item) {
 }
 
 /// The choice control of [setting] on selector [s] (number [k]), writing
-/// through [put]. [fps] turns a Delay shown in frames.
+/// through [put].
 Widget animatorSettingControl(
   BuildContext context, {
   required LayerReference layer,
@@ -467,7 +478,7 @@ Widget animatorSettingControl(
         alignment: Alignment.centerLeft,
         child: HouseCheckbox(key: key, value: value, onChanged: onChanged),
       );
-  Widget seed() => DragValueField(
+  Widget seed() => ValueCell(child: DragValueField(
         key: key,
         value: s.seed,
         min: 0,
@@ -476,7 +487,7 @@ Widget animatorSettingControl(
         decimals: 0,
         onChanged: (v) =>
             put(selectorWith(s, seed: v.round().clamp(0, 99999).toInt())),
-      );
+      ));
   return switch (setting) {
     AnimatorSetting.selector => BareDropdown<BridgeSelectorKind>(
         key: key,
@@ -519,13 +530,29 @@ Widget animatorSettingControl(
         },
         onChanged: (u) => put(selectorWith(s, units: u)),
       ),
-    AnimatorSetting.basis => BareDropdown<BridgeSelectorBasis>(
+    AnimatorSetting.basis => BareDropdown<BridgeSelectorBasis?>(
         key: key,
         dense: dense,
-        value: s.basis,
-        options: BridgeSelectorBasis.values,
-        label: selectorBasisLabel,
-        onChanged: (b) => put(selectorWith(s, basis: b)),
+        value: s.mode.wholeCaption && s.captionStagger == null ? null : s.basis,
+        options: [if (s.mode.wholeCaption) null, ...BridgeSelectorBasis.values],
+        label: (b) => b == null ? l10n.textAnimatorBasisCaption : selectorBasisLabel(b),
+        onChanged: (b) => put(selectorWith(
+          s,
+          basis: b,
+          clearCaptionStagger: b == null,
+          captionStagger: s.mode.wholeCaption ? s.captionStagger ?? 50 : null,
+        )),
+      ),
+    AnimatorSetting.captionStagger => DragValueField(
+        key: key,
+        value: s.captionStagger ?? 50,
+        min: 0,
+        max: 100,
+        decimals: 0,
+        suffix: '%',
+        resetTo: 50,
+        speed: 0.5,
+        onChanged: (v) => put(selectorWith(s, captionStagger: v.round())),
       ),
     AnimatorSetting.shape => Row(
         mainAxisSize: MainAxisSize.min,
@@ -548,15 +575,16 @@ Widget animatorSettingControl(
             layer: layer,
             index: index,
             k: k,
-            onEdit: s.shape == BridgeSelectorShape.custom && _shapedByRange(s)
-                ? put
+            onShape: s.shape == BridgeSelectorShape.custom &&
+                    s.kind == BridgeSelectorKind.range
+                ? (graph) => put(selectorWith(s, shapeGraph: graph))
                 : null,
           ),
         ],
       ),
     AnimatorSetting.randomize =>
       check(s.randomize, (on) => put(selectorWith(s, randomize: on))),
-    AnimatorSetting.seed => dense ? SizedBox(width: 72, child: seed()) : seed(),
+    AnimatorSetting.seed => seed(),
     AnimatorSetting.order => BareDropdown<BridgeStaggerOrder>(
         key: key,
         dense: dense,
@@ -624,7 +652,10 @@ bool animatorSettingChanged(BridgeRangeSelector s, AnimatorSetting setting) =>
       AnimatorSetting.mode =>
         selectorModeOf(s) != SelectorModeChoice.add,
       AnimatorSetting.units => s.units != BridgeSelectorUnits.percentage,
-      AnimatorSetting.basis => s.basis != BridgeSelectorBasis.characters,
+      AnimatorSetting.basis => s.mode.wholeCaption
+          ? s.captionStagger != null
+          : s.basis != BridgeSelectorBasis.characters,
+      AnimatorSetting.captionStagger => (s.captionStagger ?? 50) != 50,
       AnimatorSetting.shape => s.shape != BridgeSelectorShape.square,
       AnimatorSetting.randomize => s.randomize,
       AnimatorSetting.seed => s.seed != 0,
@@ -652,8 +683,6 @@ void toggleAdvanced(String key) {
   advancedOpen.value = next;
 }
 
-// ---- The curve preview ----------------------------------------------------
-
 /// The per-letter curve a selector draws, small, beside its Shape (or a
 /// Stagger's Amount): weight up, the letters (or, for a Stagger, Amount's
 /// keys) along. Drawn at the playhead for a Range, whose window moves.
@@ -662,14 +691,14 @@ class SelectorCurvePreview extends StatelessWidget {
   final LayerReference? layer;
   final int index;
   final int k;
-  final ValueChanged<BridgeRangeSelector>? onEdit;
+  final ValueChanged<BridgeScalar>? onShape;
   const SelectorCurvePreview({
     super.key,
     required this.selector,
     this.layer,
     this.index = 0,
     this.k = 0,
-    this.onEdit,
+    this.onShape,
   });
 
   @override
@@ -677,7 +706,8 @@ class SelectorCurvePreview extends StatelessWidget {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final t = ThemeScope.of(context).theme;
     final layer = this.layer;
-    final edit = onEdit;
+    final write = onShape;
+    final editable = write != null;
     final picture = ListenableBuilder(
       listenable: Listenable.merge([ui.playheadFrame, liveSelector]),
       builder: (context, _) {
@@ -685,7 +715,7 @@ class SelectorCurvePreview extends StatelessWidget {
         final seconds = comp == null
             ? 0.0
             : rationalSeconds(
-                comp.timeOfFrame(frame: ui.playheadFrame.value));
+                timeOfFrame(onClock(comp, layer), ui.playheadFrame.value));
         final live = liveSelector.value;
         final s = live != null &&
                 live.layer == layer?.internallayerId &&
@@ -697,39 +727,41 @@ class SelectorCurvePreview extends StatelessWidget {
           size: const Size(36, 16),
           painter: _CurvePainter(
             weights: selectorPreviewWeights(s, seconds),
-            ink: edit == null ? t.textSecondary : t.textPrimary,
-            ground: edit == null ? t.hairline : t.hairlineStrong,
+            ink: !editable ? t.textSecondary : t.textPrimary,
+            ground: !editable ? t.hairline : t.hairlineStrong,
           ),
         );
       },
     );
-    if (edit == null || layer == null) return picture;
+    if (!editable || layer == null) return picture;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () async {
-          final project =
-              Provider.of<LumitState>(context, listen: false).project;
-          final tick = StagedEdit();
-          BridgeRangeSelector drawn(List<List<double>> p) =>
-              selectorWith(selector, curve: _rawCurve(p));
-          await showCurveEditorPopup(
-            context,
-            points: curvePointsOf(selector.curve),
-            onLive: (p) {
-              final next = drawn(p);
-              showLiveSelector(layer, index, k, next);
-              tick.tick(project, () => edit(next));
-            },
-            onCommit: (p) {
-              liveSelector.value = null;
-              edit(drawn(p));
-              tick.cancel();
+        onTapUp: (details) {
+          final keys = selector.shapeGraph == null
+              ? [
+                  for (final point in curvePointsOf(selector.curve))
+                    BridgeKeyframe(
+                      time: BridgeRational(num: (point.first * 1000000000).round(), den: 1000000000),
+                      value: point.last * 100,
+                      interpIn: const BridgeSideInterp.linear(),
+                      interpOut: const BridgeSideInterp.linear(),
+                    ),
+                ]
+              : [...keysOf(selector.shapeGraph!)];
+          showEasingPopup(
+            context: context,
+            position: details.globalPosition,
+            initial: easingCurveOfSpan(keys, 0),
+            onApply: (curve, sides) {
+              if (!context.mounted) return;
+              for (var i = 0; i + 1 < keys.length; i++) {
+                easeSpan(keys, i, curve, sides);
+              }
+              write(BridgeScalar.keyframed(List.of(keys)));
             },
           );
-          liveSelector.value = null;
-          tick.cancel();
         },
         child: picture,
       ),
@@ -749,15 +781,17 @@ List<double> selectorPreviewWeights(BridgeRangeSelector s, double seconds) {
       BridgeSelectorShape.square => u >= 1 ? 1 : 0,
       BridgeSelectorShape.ramp ||
       BridgeSelectorShape.rampDown ||
-      BridgeSelectorShape.triangle ||
-      BridgeSelectorShape.custom =>
-        u,
+      BridgeSelectorShape.triangle => u,
+      BridgeSelectorShape.custom => _customWeight(s, u),
       BridgeSelectorShape.smooth ||
       BridgeSelectorShape.bell =>
         u * u * (3 - 2 * u),
       BridgeSelectorShape.round => math.sqrt(1 - (1 - u) * (1 - u)),
       BridgeSelectorShape.bounce => () {
           const k = 1.70158;
+          if (s.mode == BridgeSelectorMode.captionOut) {
+            return (k + 1) * u * u * u - k * u * u;
+          }
           final v = u - 1;
           return 1 + (k + 1) * v * v * v + k * v * v;
         }(),
@@ -776,6 +810,9 @@ List<double> selectorPreviewWeights(BridgeRangeSelector s, double seconds) {
         evaluateScalar(s.amount, t0 + (t1 - t0) * i / (n - 1)) / 100,
     ];
   }
+  if (s.kind == BridgeSelectorKind.range && s.mode != BridgeSelectorMode.range) {
+    return [for (var i = 0; i < n; i++) shaped(i / (n - 1))];
+  }
   if (s.kind != BridgeSelectorKind.range) {
     return [for (var i = 0; i < n; i++) shaped(1 - i / (n - 1))];
   }
@@ -787,7 +824,6 @@ List<double> selectorPreviewWeights(BridgeRangeSelector s, double seconds) {
   final high = (at(s.easeHigh) / 100).clamp(-1.0, 1.0);
   final low = (at(s.easeLow) / 100).clamp(-1.0, 1.0);
   final flat = hi <= lo;
-  final points = curvePointsOf(s.curve);
   return [
     for (var i = 0; i < n; i++)
       () {
@@ -803,7 +839,7 @@ List<double> selectorPreviewWeights(BridgeRangeSelector s, double seconds) {
             flat || p < lo || p > hi
                 ? 0.0
                 : shaped(_bend(1 - (2 * t - 1).abs(), high, low)),
-          BridgeSelectorShape.custom => curveSample(points, t),
+          BridgeSelectorShape.custom => _customWeight(s, t),
           BridgeSelectorShape.rampDown =>
             flat ? 1 - t : 1 - _bend(t, high, low),
           _ => flat ? t : shaped(_bend(t, high, low)),
@@ -885,8 +921,6 @@ class _CurvePainter extends CustomPainter {
   }
 }
 
-// ---- The staggered copies in the graph editor -----------------------------
-
 /// The seconds each unit of a Stagger [s] starts after the first, distinct
 /// ones only, for a text of [units] units: the faint copies the graph
 /// editor draws of Amount's curve.
@@ -936,8 +970,6 @@ int unitCount(String text, BridgeSelectorBasis basis) {
   };
 }
 
-// ---- Copy, paste, duplicate, out --------------------------------------------
-
 /// The animators Copy kept, for Paste on any Text layer.
 List<BridgeTextAnimator> copiedAnimators = const [];
 
@@ -951,7 +983,6 @@ String freeAnimatorName(List<BridgeTextAnimator> animators, String name) {
   }
 }
 
-/// [a] with every key moved by [by] seconds' worth of [comp]'s frames.
 BridgeScalar shiftedScalar(BridgeScalar v, BridgeRational Function(BridgeRational) move) =>
     switch (v) {
       BridgeScalar_Keyframed(:final field0) => BridgeScalar.keyframed([
@@ -1020,7 +1051,7 @@ double? firstKeySeconds(List<BridgeTextAnimator> animators) {
 BridgeTextAnimator outAnimator(
     BridgeTextAnimator a, CompositionReference comp, int frame,
     List<BridgeTextAnimator> others) {
-  final reversed = animatorMapped(a, reversedScalar);
+  final reversed = reversedAnimator(a);
   final first = firstKeySeconds([reversed]);
   final at = rationalSeconds(comp.timeOfFrame(frame: frame));
   final by = first == null ? 0.0 : at - first;
@@ -1035,8 +1066,6 @@ BridgeTextAnimator outAnimator(
   return animatorWith(animatorMapped(reversed, (v) => shiftedScalar(v, move)),
       name: freeAnimatorName(others, l10n.textAnimatorOutName(a.name)));
 }
-
-// ---- User presets -----------------------------------------------------------
 
 /// Where the user's text animator presets are kept: a folder of `.json`
 /// files beside the effect presets' folder, not inside it, so the Effects &
@@ -1101,6 +1130,11 @@ Future<bool> saveAnimatorPreset(
     writeWhole(file, json);
     return true;
   } catch (_) {
+    if (context.mounted) {
+      context
+          .read<LumitState>()
+          .postNotice(l10n.particleSaveFailed, error: true);
+    }
     return false;
   }
 }
@@ -1118,8 +1152,6 @@ Future<List<BridgeTextAnimator>> loadAnimatorPreset(
     return const [];
   }
 }
-
-// ---- An animator's heading ---------------------------------------------------
 
 /// Which animator's name is being edited, as `<layer id>/<index>`, shared so
 /// the Timeline and the Effect controls panel agree.
@@ -1279,28 +1311,16 @@ class AnimatorHeading extends StatelessWidget {
     final layerId = layer.internallayerId.toString();
     // The panel's own: a rename opens where it was asked for.
     final renameKey = '$renameScope:${layer.internallayerId}/$index';
-    final name = ValueListenableBuilder<String?>(
-      valueListenable: animatorRenaming,
-      builder: (context, renaming, _) => renaming == renameKey
-          ? FxRenameField(
-              initial: a.name,
-              onDone: (next) {
-                animatorRenaming.value = null;
-                write(animatorsRenamed(animators, index, next));
-              },
-              onCancel: () => animatorRenaming.value = null,
-            )
-          : LumitTooltip(
-              // The whole name, which a narrow column cuts short.
-              message: '${a.name}\n${l10n.textAnimatorRename}',
-              child: DoubleClickListener(
-                key: ValueKey<String>('text-animator-name-$index'),
-                onDoubleClick: () => animatorRenaming.value = renameKey,
-                child: Text(t.kickerCase(a.name),
-                    style: a.enabled ? t.kickerOn : t.kicker,
-                    overflow: TextOverflow.ellipsis),
-              ),
-            ),
+    final name = LumitTooltip(
+      // The whole name, which a narrow column cuts short.
+      message: '${a.name}\n${l10n.textAnimatorRename}',
+      child: DoubleClickListener(
+        key: ValueKey<String>('text-animator-name-$index'),
+        onDoubleClick: () => animatorRenaming.value = renameKey,
+        child: Text(t.kickerCase(a.name),
+            style: a.enabled ? t.kickerOn : t.kicker,
+            overflow: TextOverflow.ellipsis),
+      ),
     );
     final heading = fxTwoColumnRow(
       context: context,
@@ -1619,15 +1639,18 @@ Widget animatorDropTarget(
         onWillAcceptWithDetails: (d) =>
             d.data.layerId == layerId && d.data.index != index,
         onAcceptWithDetails: (d) => onMove(d.data.index),
-        builder: (context, over, _) => over.isEmpty
-            ? child
-            : DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                    border:
-                        Border(top: BorderSide(color: t.m.drop, width: 2))),
-                child: child,
-              ),
+        builder: (context, over, _) {
+          if (over.isEmpty) return child;
+          final line = BorderSide(color: t.m.drop, width: 2);
+          return DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+                border: (over.first?.index ?? index) < index
+                    ? Border(bottom: line)
+                    : Border(top: line)),
+            child: child,
+          );
+        },
       );
     });
 
@@ -1707,6 +1730,7 @@ class _DoubleClickListenerState extends State<DoubleClickListener> {
   Widget build(BuildContext context) => Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (e) {
+          if (e.buttons != kPrimaryButton) return;
           final last = _last;
           if (last != null && e.timeStamp - last < kDoubleTapTimeout) {
             _last = null;
@@ -1720,27 +1744,37 @@ class _DoubleClickListenerState extends State<DoubleClickListener> {
 }
 
 /// Where each of [old]'s animators is in [next], or null for one that is
-/// gone: by name, the n-th of a name to the n-th of it, and those left over
-/// on both sides, when as many are left on each, taken as renamed in order.
+/// gone: unchanged ones at either end stay put, then the other unchanged ones,
+/// then by name, and as many left over on each side are renamed, in order.
 /// The engine moves the Node graph's wires by the same rule.
 List<int?> animatorMoves(
     List<BridgeTextAnimator> old, List<BridgeTextAnimator> next) {
-  int nth(List<BridgeTextAnimator> list, int i) =>
-      list.take(i).where((a) => a.name == list[i].name).length;
   final taken = List<bool>.filled(next.length, false);
-  final out = <int?>[
-    for (var i = 0; i < old.length; i++)
-      () {
-        final n = nth(old, i);
-        for (var j = 0; j < next.length; j++) {
-          if (!taken[j] && next[j].name == old[i].name && nth(next, j) == n) {
-            taken[j] = true;
-            return j;
-          }
-        }
-        return null;
-      }(),
-  ];
+  final out = List<int?>.filled(old.length, null);
+  void pair(bool Function(int i, int j) same) {
+    for (var i = 0; i < old.length; i++) {
+      for (var j = 0; out[i] == null && j < next.length; j++) {
+        if (taken[j] || !same(i, j)) continue;
+        taken[j] = true;
+        out[i] = j;
+      }
+    }
+  }
+
+  var head = 0;
+  while (head < old.length && head < next.length && old[head] == next[head]) {
+    head++;
+  }
+  var tail = 0;
+  while (tail < old.length &&
+      tail < next.length &&
+      old[old.length - 1 - tail] == next[next.length - 1 - tail]) {
+    tail++;
+  }
+  pair((i, j) => i == j && i < head);
+  pair((i, j) => old.length - i == next.length - j && old.length - i <= tail);
+  pair((i, j) => old[i] == next[j]);
+  pair((i, j) => old[i].name == next[j].name);
   final lost = [for (var i = 0; i < old.length; i++) if (out[i] == null) i];
   final fresh = [for (var j = 0; j < next.length; j++) if (!taken[j]) j];
   if (lost.length == fresh.length) {
@@ -1749,20 +1783,6 @@ List<int?> animatorMoves(
     }
   }
   return out;
-}
-
-/// [key] with the animator index right after [stem] moved as [moves] says;
-/// null when that animator is gone. A key about no animator comes back as it
-/// is.
-String? movedAnimatorKey(String key, String stem, List<int?> moves) {
-  if (!key.startsWith(stem)) return key;
-  final rest = key.substring(stem.length);
-  final cut = rest.indexOf('/');
-  final index = int.tryParse(cut < 0 ? rest : rest.substring(0, cut));
-  if (index == null || index >= moves.length) return key;
-  final to = moves[index];
-  if (to == null) return null;
-  return '$stem$to${cut < 0 ? '' : rest.substring(cut)}';
 }
 
 /// Keep what the panels show about [layer]'s animators on the animators
@@ -1983,7 +2003,7 @@ void watchAnimatorOrder(LumitUiState ui) {
     if (busy) return;
     busy = true;
     try {
-      for (final entry in ui.model.layers) {
+      for (final entry in ui.model.heldLayers) {
         final now = entry.info.textAnimators;
         final id = entry.layer.internallayerId.toString();
         final was = _knownAnimators[id];

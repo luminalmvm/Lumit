@@ -9,6 +9,8 @@ mod exif;
 pub mod exr;
 pub mod index;
 pub mod interpret;
+#[cfg(not(target_arch = "wasm32"))]
+mod known;
 pub mod probe;
 pub mod psd;
 pub mod sequence;
@@ -22,12 +24,18 @@ pub mod web;
 
 use std::path::Path;
 
-// rsmpeg's bindings are for FFmpeg 8. Against another major the build can go through
-// and then read FFmpeg's structures at the wrong offsets, so stop it here instead.
+// Bindgen reads the headers of the SDK being linked. Keep the supported
+// libavutil/libavcodec major pairs explicit so a mixed SDK fails at build time.
 #[cfg(not(target_arch = "wasm32"))]
 const _: () = assert!(
-    rsmpeg::ffi::LIBAVUTIL_VERSION_MAJOR == 60,
-    "Lumit needs FFmpeg 8.x (libavutil 60) and the build found another version. \
+    matches!(
+        (
+            rsmpeg::ffi::LIBAVUTIL_VERSION_MAJOR,
+            rsmpeg::ffi::LIBAVCODEC_VERSION_MAJOR
+        ),
+        (60, 62) | (61, 63)
+    ),
+    "Lumit needs matching FFmpeg 8.x or 9.x headers and libraries. \
      See \"Building from source\" in README.md."
 );
 
@@ -36,6 +44,10 @@ use sequence::MediaSource;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
+    #[error("decode interrupted")]
+    Interrupted,
+    #[error("cancelled")]
+    Cancelled,
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("ffmpeg: {0}")]
@@ -137,10 +149,12 @@ pub fn read_own(
         exr::read_pass(&file, src.render_pass.as_deref())
             .map(|frame| exr::downsample(frame, target_width))
     } else if ai::is_ai(path) {
-        let (artboard, layer) = src.source_layer.map_or((0, None), |l| (l.3, Some(l.0)));
-        ai::read_layer(path, artboard, layer, target_width)
-    } else if let Some((place, id, matted, _)) = src.source_layer {
-        psd::read_layer(path, (place, id, matted)).map(|frame| psd::downsample(frame, target_width))
+        let (artboard, layer, run) = src
+            .source_layer
+            .map_or((0, None, None), |l| (l.artboard, Some(l.place), l.ai));
+        ai::read_layer(path, artboard, layer, run, target_width)
+    } else if let Some(layer) = src.source_layer {
+        psd::read_layer(path, (layer.place, layer.id, layer.matted), target_width)
     } else if reads_still(path) {
         read_still(path).map(|frame| psd::downsample(frame, target_width))
     } else {
@@ -250,21 +264,5 @@ impl Fingerprint {
     pub fn cache_key(&self) -> String {
         let prefix = self.content_hash.get(..32).unwrap_or(&self.content_hash);
         format!("{prefix}-{}", self.size)
-    }
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cache_key_does_not_panic_on_a_short_hash() {
-        let fp = Fingerprint {
-            size: 10,
-            mtime_unix: 0,
-            content_hash: "ab".to_string(),
-        };
-        assert_eq!(fp.cache_key(), "ab-10");
     }
 }

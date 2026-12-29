@@ -1,4 +1,5 @@
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -62,6 +63,30 @@ void main() {
     expect(commits.single.$2.length, 3);
   });
 
+  testWidgets('a point pressed off its centre does not jump to the pointer',
+      (tester) async {
+    final commits = <List<List<double>>>[];
+    const points = [
+      [0.0, 0.0],
+      [0.5, 0.5],
+      [1.0, 1.0],
+    ];
+    await tester.pumpWidget(host(
+      CurveEditor(
+          points: points, size: 150, onLive: (_) {}, onCommit: commits.add),
+    ));
+    await tester.pump();
+    final press =
+        tester.getTopLeft(find.byType(CurveEditor)) + const Offset(80, 79);
+    final drag = await tester.startGesture(press);
+    await drag.moveBy(const Offset(40, 0));
+    await drag.moveBy(const Offset(-40, 0));
+    await drag.up();
+    await tester.pump();
+    expect(commits.single[1][0], closeTo(0.5, 1e-6));
+    expect(commits.single[1][1], closeTo(0.5, 1e-6));
+  });
+
   testWidgets('a corner point is caught by the half of its knob past the square',
       (tester) async {
     final commits = <List<List<double>>>[];
@@ -82,6 +107,29 @@ void main() {
     expect(commits, isNotEmpty, reason: 'the drag took hold of the point');
     expect(commits.last.last[1], lessThan(1.0),
         reason: 'the white point came down');
+  });
+
+  testWidgets('Escape drops a point drag', (tester) async {
+    final commits = <List<List<double>>>[], live = <List<List<double>>>[];
+    await tester.pumpWidget(host(
+      CurveEditor(
+        points: curveIdentity,
+        size: 150,
+        onLive: live.add,
+        onCommit: commits.add,
+      ),
+    ));
+    final corner =
+        tester.getTopLeft(find.byType(CurveEditor)) + const Offset(147, 3);
+    final gesture = await tester.startGesture(corner);
+    await gesture.moveBy(const Offset(0, 40));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await gesture.moveBy(const Offset(0, 10));
+    await gesture.up();
+    await tester.pump();
+    expect(commits, isEmpty);
+    expect(live.last, curveIdentity);
   });
 
   testWidgets('a drag redraws the plot while nothing else rebuilds it',

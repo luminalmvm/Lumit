@@ -34,8 +34,10 @@ fn a_card_lost_mid_submit_does_not_hold_the_thread() {
     std::thread::spawn(move || {
         ctx.submit([copies(&ctx)]);
         let work = copies(&ctx);
+        let before = wgpu::core::FAILED_SUBMISSIONS.get();
         wgpu::core::LOSE_NEXT_SUBMIT.set(true);
         ctx.submit([work]);
+        assert_eq!(wgpu::core::FAILED_SUBMISSIONS.get(), before + 1);
         let _ = tell.send(ctx.device_lost());
     });
     assert_eq!(
@@ -47,4 +49,28 @@ fn a_card_lost_mid_submit_does_not_hold_the_thread() {
     ctx.submit([copies(&ctx)]);
     ctx.device.poll(wgpu::Maintain::Wait);
     assert!(!ctx.device_lost(), "a new device works");
+}
+
+#[test]
+fn work_that_outlasts_a_wait_is_waited_for_again() {
+    let Ok(ctx) = GpuContext::headless() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    ctx.submit([copies(&ctx)]);
+    wgpu::core::LATE_WAITS.set(3);
+    let done = ctx.device.poll(wgpu::Maintain::Wait);
+    assert_eq!(
+        wgpu::core::LATE_WAITS.get(),
+        0,
+        "it asked until it was done"
+    );
+    assert!(done.is_queue_empty() && !ctx.device_lost());
+
+    ctx.submit([copies(&ctx)]);
+    wgpu::core::LATE_WAITS.set(u32::MAX);
+    let wait = || ctx.device.poll(wgpu::Maintain::Wait);
+    let gave_up = std::panic::catch_unwind(std::panic::AssertUnwindSafe(wait));
+    wgpu::core::LATE_WAITS.set(0);
+    assert!(gave_up.is_err() && ctx.device_lost(), "and not for ever");
 }

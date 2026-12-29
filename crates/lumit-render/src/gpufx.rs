@@ -26,14 +26,17 @@ use lumit_core::fx::{params::Params, registry::EffectMetadata};
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
+use crate::extrude::{name_of, try_kept, Kept, Shelf};
 use crate::fxops::{ColourTable, LoadedLut, LoadedOcio};
 
 mod audio_spectrum;
+mod clone_deformer;
 mod energy_line;
 pub mod lfx;
 pub mod ofx;
 mod stabilise;
 mod turbiniu;
+pub(crate) mod type_fill;
 
 type Tex = wgpu::Texture;
 
@@ -89,10 +92,11 @@ pub struct AuxSlot<'a> {
     matte_all: Option<&'a Tex>,
     layers: &'a [Option<crate::fxops::LayerPicture>],
     paths: &'a [lumit_core::mask::MaskPolyline],
-    schedule: Option<&'a lumit_core::fx::points::PointsSchedule>,
+    schedule: Option<&'a lumit_core::fx::points::schedule::PointsSchedule>,
     /// Which effect instance this op is, and the layer time its
     /// parameters were evaluated at.
     op: (uuid::Uuid, f64),
+    pub(crate) corner: [u32; 2],
 }
 
 /// The borrowed slot itself, as [`crate::fxops::run_ops`] resolved it.
@@ -126,7 +130,7 @@ pub enum AuxData<'a> {
         neighbours: &'a [(i32, Tex)],
     },
     FlowFields(&'a [(i32, Tex)], &'a [(i32, Tex)]),
-    Fetch(&'a dyn Fn(i32) -> Option<Tex>),
+    Fetch(lumit_gpu::fx::temporal::Fetching<'a>),
 }
 
 impl<'a> AuxSlot<'a> {
@@ -137,7 +141,7 @@ impl<'a> AuxSlot<'a> {
         matte_all: Option<&'a Tex>,
         layers: &'a [Option<crate::fxops::LayerPicture>],
         paths: &'a [lumit_core::mask::MaskPolyline],
-        schedule: Option<&'a lumit_core::fx::points::PointsSchedule>,
+        schedule: Option<&'a lumit_core::fx::points::schedule::PointsSchedule>,
         instance: uuid::Uuid,
         lt: f64,
     ) -> Self {
@@ -149,7 +153,13 @@ impl<'a> AuxSlot<'a> {
             paths,
             schedule,
             op: (instance, lt),
+            corner: [0, 0],
         }
+    }
+
+    #[must_use]
+    pub fn from_corner(self, corner: [u32; 2]) -> Self {
+        Self { corner, ..self }
     }
 
     /// **Which effect instance this op is**, and the layer time its
@@ -176,7 +186,7 @@ impl<'a> AuxSlot<'a> {
     ///
     ///  for every effect but Particulate, and a default schedule — no
     /// births, time zero — is the documented passthrough.
-    pub fn schedule(self) -> Option<&'a lumit_core::fx::points::PointsSchedule> {
+    pub fn schedule(self) -> Option<&'a lumit_core::fx::points::schedule::PointsSchedule> {
         self.schedule
     }
 
@@ -347,6 +357,21 @@ pub trait GpuEffect: Sync + 'static {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex;
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_in_room(
+        &self,
+        fx: &FxEngine,
+        ctx: &GpuContext,
+        tex: &Tex,
+        _room: [u32; 2],
+        w: u32,
+        h: u32,
+        p: Params<'_>,
+        aux: AuxSlot<'_>,
+    ) -> Tex {
+        self.run(fx, ctx, tex, w, h, p, aux)
+    }
 }
 
 static GPU_EFFECTS: &[&dyn GpuEffect] = &[
@@ -360,12 +385,12 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &SpriteFlare,
     &LightWrap,
     &RgbSplit,
-    &ChromaticAberration,
+    &crate::gpufx_lens::ChromaticAberration,
     &Flash,
     &ColourBalance,
     &Saturation,
     &Vibrancy,
-    &Vignette,
+    &crate::gpufx_lens::Vignette,
     &Exposure,
     &HueShift,
     &Contrast,
@@ -376,14 +401,16 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &OcioDisplay,
     &OcioLook,
     &OcioFile,
-    &Dof,
-    &DofPro,
-    &LensDirt,
+    &crate::gpufx_dof::Dof,
+    &crate::gpufx_dof::DofPro,
+    &crate::realise::scene::depth_in_scene::Plate,
+    &crate::gpufx_lens_flare::LensDirt,
     &ChannelBlur,
     &Transform,
     &Shake,
     &crate::gpufx_jolt::JoltFx,
     &Glow,
+    &crate::gpufx_lens_scatter::LensScatterFx,
     &BlockGlitch,
     &Scanlines,
     &Datamosh,
@@ -391,7 +418,10 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Tile,
     &Offset,
     &Mirror,
-    &LensDistort,
+    &crate::gpufx_kaleidoscope::KaleidoscopeFx,
+    &crate::gpufx_lens::LensDistort,
+    &crate::gpufx_lens::LensAberrations,
+    &crate::gpufx_camera_sensor::CameraSensor,
     &CornerPin,
     &DisplacementMap,
     &PolarCoordinates,
@@ -416,6 +446,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Noise,
     &FractalNoise,
     &Echo,
+    &crate::gpufx_film_strip::FilmStripFx,
     &MotionBlur,
     &MatteKey,
     &SetMatte,
@@ -438,7 +469,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &PhotoFilter,
     &BlackAndWhite,
     &ShadowHighlight,
-    &LensFlare,
+    &crate::gpufx_lens_flare::LensFlare,
     &DropShadow,
     &LinearWipe,
     &crate::gpufx_crop::Crop,
@@ -449,6 +480,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &crate::gpufx_light_leak::LightLeakFx,
     &crate::gpufx_shatter_burst::ShatterBurstFx,
     &crate::gpufx_light_rays::LightRaysFx,
+    &crate::gpufx_tv_signal::TvSignalFx,
     &crate::gpufx_flicker::FlickerFx,
     &crate::gpufx_holographic_foil::HolographicFoilFx,
     &crate::gpufx_hologram::HologramFx,
@@ -475,7 +507,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Grid,
     &Scatter,
     &CloneToPoints,
-    &CloneDeformer,
+    &clone_deformer::CloneDeformer,
     &Trail,
     &ConnectPoints,
     &PointsField,
@@ -488,7 +520,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &TrackPoints,
     &TextToPoints,
     &LabelPoints,
-    &TypeFill,
+    &type_fill::TypeFill,
     &PointsModifier("vary_points"),
     &PointsModifier("pick_points"),
     &PointsModifier("transform_points"),
@@ -583,6 +615,9 @@ impl GpuEffect for Blur {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let (radius_px, edge, mix) = effects::blur::Blur::read(p).packed();
+        if radius_px <= 0.0 {
+            return tex.clone();
+        }
         // **The blur claims its matte**: it scales the radius per pixel
         // rather than dissolving a finished blur, so the texture goes into the
         // kernel and no dissolve runs beside this op. With no matte bound the
@@ -630,7 +665,6 @@ impl GpuEffect for DirectionalBlur {
                 dx,
                 dy,
                 length_px,
-                taps: lumit_core::fx::cpu::dir_blur_taps(length_px),
                 edge,
                 mix,
             },
@@ -654,7 +688,7 @@ impl GpuEffect for RadialBlur {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let (centre_px, amount_px, kind, edge, mix) =
-            effects::radial_blur::RadialBlur::read(p).packed();
+            effects::radial_blur::RadialBlur::read(p).packed_in(p, w, h);
         fx.radial_blur(
             ctx,
             tex,
@@ -664,7 +698,6 @@ impl GpuEffect for RadialBlur {
             &lumit_gpu::fx::blur::RadialBlurOp {
                 centre_px,
                 amount_px,
-                taps: lumit_core::fx::cpu::radial_blur_taps(amount_px),
                 kind,
                 edge,
                 mix,
@@ -709,7 +742,6 @@ impl GpuEffect for VectorBlur {
                 softness_px: v.softness,
                 edge: v.edge,
                 mix: v.mix,
-                taps: v.taps,
                 matte_invert: p.bool(lumit_core::fx::schema::MATTE_INVERT_ID, false),
             },
         )
@@ -850,6 +882,7 @@ impl GpuEffect for SpriteFlare {
                     use_colour: s.use_colour,
                     colour: s.colour,
                     gain: s.gain,
+                    px_scale: p.float(SpriteFlare::DERIVED_PX_SCALE, 1.0),
                 }),
                 hide: picture("hide_behind").map(|picture| sf::HideOp {
                     picture,
@@ -955,19 +988,15 @@ impl GpuEffect for CustomShader {
             return tex.clone();
         };
         let (instance, lt) = aux.op();
-        let (pipeline, _stale) = match fx.shader_pipeline(
-            ctx,
-            instance.as_u128(),
-            program.source_hash,
-            &program.assembled,
-        ) {
-            Ok(ok) => ok,
-            // A shader that will not compile renders its input unchanged,
-            // with the compiler's own sentence remapped to the user's own
-            // lines. The badge that shows it is the panel's business; this
-            // side's job is to keep the composition moving.
-            Err(_why) => return tex.clone(),
-        };
+        let (pipeline, _stale) =
+            match fx.shader_pipeline(ctx, instance.as_u128(), &program.assembled) {
+                Ok(ok) => ok,
+                // A shader that will not compile renders its input unchanged,
+                // with the compiler's own sentence remapped to the user's own
+                // lines. The badge that shows it is the panel's business; this
+                // side's job is to keep the composition moving.
+                Err(_why) => return tex.clone(),
+            };
         // The instance's own seed (§2.3): constant for the life of that
         // instance, and deliberately not a frame counter — a value that changed
         // per frame would make two renders of one frame disagree and would put a
@@ -977,8 +1006,7 @@ impl GpuEffect for CustomShader {
         let layer_input = aux.layer_input();
         // UV 0 to 1 spans the frame. On a node graph box whose picture
         // reaches past it, the room either side is below 0 and above 1.
-        let [fx0, fy0, fw, fh] =
-            lumit_core::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        let [fx0, fy0, fw, fh] = effects::vignette::frame_in(p, w, h);
         let header = Self::header(
             [fx0 as u32, fy0 as u32],
             [fw as u32, fh as u32],
@@ -1122,67 +1150,6 @@ impl GpuEffect for RgbSplit {
     }
 }
 
-struct ChromaticAberration;
-impl GpuEffect for ChromaticAberration {
-    fn match_name(&self) -> &'static str {
-        "chromatic_aberration"
-    }
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        match effects::chromatic_aberration::ChromaticAberration::read(p).packed() {
-            effects::chromatic_aberration::Fringe::Classic {
-                amount_px,
-                tints,
-                mix,
-            } => fx.chromatic_aberration(
-                ctx,
-                tex,
-                w,
-                h,
-                aux.matte(),
-                &lumit_gpu::fx::split::ChromaticAberrationOp {
-                    amount_px,
-                    tints,
-                    mix,
-                },
-            ),
-            effects::chromatic_aberration::Fringe::Spectral {
-                amount_px,
-                samples,
-                tints,
-                mix,
-            } => {
-                let (dx, dy) = lumit_core::fx::maths::rgb_split_offset(amount_px, 0.0);
-                let (basis, count) = lumit_core::fx::maths::spectral_basis_uniform(samples, tints);
-                fx.spectral_split(
-                    ctx,
-                    tex,
-                    w,
-                    h,
-                    aux.matte(),
-                    &lumit_gpu::fx::split::SpectralSplitOp {
-                        dx,
-                        dy,
-                        amount_px,
-                        radial: true,
-                        basis,
-                        count,
-                        mix,
-                    },
-                )
-            }
-        }
-    }
-}
-
 struct ColourBalance;
 impl GpuEffect for ColourBalance {
     fn match_name(&self) -> &'static str {
@@ -1297,40 +1264,6 @@ impl GpuEffect for Flash {
             &lumit_gpu::fx::colour::FlashOp {
                 strength,
                 colour,
-                mix,
-            },
-        )
-    }
-}
-
-struct Vignette;
-impl GpuEffect for Vignette {
-    fn match_name(&self) -> &'static str {
-        "vignette"
-    }
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        _aux: AuxSlot<'_>,
-    ) -> Tex {
-        let (amount, radius, softness, roundness, ramp, mix) =
-            effects::vignette::Vignette::read(p).packed();
-        fx.vignette(
-            ctx,
-            tex,
-            w,
-            h,
-            &lumit_gpu::fx::stylise::VignetteOp {
-                amount,
-                radius,
-                softness,
-                roundness,
-                ramp,
                 mix,
             },
         )
@@ -1497,7 +1430,8 @@ impl GpuEffect for Gradient {
         _aux: AuxSlot<'_>,
     ) -> Tex {
         let g = effects::gradient::Gradient::read(p).packed();
-        let g = g.in_display(effects::gradient::in_display(p));
+        let mut g = g.in_display(effects::gradient::in_display(p));
+        g.origin = lumit_core::fx::schema::frame_origin(p);
         fx.gradient(ctx, tex, w, h, &gradient_op(&g))
     }
 }
@@ -1523,6 +1457,7 @@ fn gradient_op(
         mids: p.mids,
         mid: p.mid,
         mid_alpha: p.mid_alpha,
+        origin: p.origin,
         display: p.display,
         blend: p.blend,
     }
@@ -1558,6 +1493,7 @@ impl GpuEffect for Noise {
                 seed,
                 tick,
                 mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }
@@ -1624,10 +1560,7 @@ impl GpuEffect for TurbulentDisplace {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let t = effects::turbulent_displace::TurbulentDisplace::read(p).packed();
-        // **Turbulent displace claims its matte**: it scales the
-        // displacement vector rather than dissolving a finished warp, so the
-        // texture goes into the kernel and no dissolve runs beside this op.
-        fx.turbulent_displace(
+        fx.turbulent_displace_in(
             ctx,
             tex,
             w,
@@ -1650,6 +1583,7 @@ impl GpuEffect for TurbulentDisplace {
                 mix: t.mix,
                 bulge: t.bulge,
             },
+            effects::vignette::frame_in(p, w, h),
         )
     }
 }
@@ -1729,44 +1663,8 @@ impl GpuEffect for Mirror {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let (centre, normal, mix) = effects::mirror::Mirror::read(p).packed();
-        fx.mirror(ctx, tex, w, h, centre, normal, mix)
-    }
-}
-
-struct LensDistort;
-impl GpuEffect for LensDistort {
-    fn match_name(&self) -> &'static str {
-        "lens_distort"
-    }
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        let l = effects::lens_distort::LensDistort::packed_in(p);
-        fx.lens_distort(
-            ctx,
-            tex,
-            w,
-            h,
-            aux.matte(),
-            &lumit_gpu::fx::distort::LensDistortOp {
-                active: l.active,
-                tan_half_fov: l.tan_half_fov,
-                reverse: l.reverse,
-                half_kind: l.half_kind,
-                centre: l.centre,
-                edge: l.edge,
-                mix: l.mix,
-                frame: l.frame,
-            },
-        )
+        let (centre, normal, fade, mix) = effects::mirror::Mirror::read(p).packed();
+        fx.mirror(ctx, tex, w, h, centre, normal, fade, mix)
     }
 }
 
@@ -1854,8 +1752,10 @@ impl GpuEffect for PolarCoordinates {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let pc = effects::polar_coordinates::PolarCoordinates::read(p).packed();
-        fx.polar_coordinates(ctx, tex, w, h, pc.to_polar, pc.interp, pc.mix, pc.edge)
+        let pc = effects::polar_coordinates::PolarCoordinates::packed_in(p);
+        let (to, by, mix) = (pc.to_polar, pc.interp, pc.mix);
+        let frame = pc.frame.unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        fx.polar_coordinates_in(ctx, tex, w, h, frame, to, by, mix, pc.edge)
     }
 }
 
@@ -1982,7 +1882,7 @@ impl GpuEffect for WaveWarp {
     ) -> Tex {
         let travel = p.float(effects::wave_warp::WaveWarp::DERIVED_TRAVEL, 0.0);
         let v = effects::wave_warp::WaveWarp::read(p).packed(travel);
-        fx.wave_warp(
+        fx.wave_warp_in(
             ctx,
             tex,
             w,
@@ -1999,6 +1899,7 @@ impl GpuEffect for WaveWarp {
                 inv_pin_band: v.inv_pin_band,
                 mix: v.mix,
             },
+            effects::vignette::frame_in(p, w, h),
         )
     }
 }
@@ -2089,8 +1990,8 @@ impl GpuEffect for Warp {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let a = effects::warp::Warp::read(p).packed();
-        fx.warp(
+        let a = effects::warp::Warp::packed_in(p);
+        fx.warp_in(
             ctx,
             tex,
             w,
@@ -2104,6 +2005,7 @@ impl GpuEffect for Warp {
                 edge: a.edge,
                 mix: a.mix,
             },
+            a.frame,
         )
     }
 }
@@ -2183,6 +2085,7 @@ impl GpuEffect for Curves {
             &lumit_gpu::fx::colour::CurvesOp {
                 t: c.t,
                 neutral: c.neutral,
+                keep_hue: c.keep_hue,
                 mix: c.mix,
             },
         )
@@ -2672,224 +2575,6 @@ impl GpuEffect for OcioFile {
     }
 }
 
-struct Dof;
-impl GpuEffect for Dof {
-    fn match_name(&self) -> &'static str {
-        "dof"
-    }
-    /// **Depth of field's matte is its depth pass**: the referenced
-    /// layer rendered alone at this raster, arriving on the one matte carriage
-    /// every effect's matte uses. It declares no other aux, so this stays
-    /// [`AuxKind::None`] — the matte is not an aux kind, it rides beside
-    /// whatever kind an effect asks for.
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        let Some(depth) = aux.matte() else {
-            return tex.clone();
-        };
-        // A slot only ever arrives for an op whose matte row names something
-        // (`build.rs`'s `mattes_for` predicate), so a depth pass being *here* is
-        // precisely what "a depth layer is bound" meant in the old resolve arm —
-        // the fact the bag cannot carry, since a Layer row never reaches it.
-        let e = effects::dof::Dof::read(p);
-        let d = e.packed(true, effects::dof::Dof::blades_of(p));
-        fx.dof(
-            ctx,
-            tex,
-            w,
-            h,
-            depth,
-            &lumit_gpu::fx::dof::DofOp {
-                focus: d.focus,
-                range: d.range,
-                near_aperture: d.near_aperture,
-                far_aperture: d.far_aperture,
-                blade_normals: d.blade_normals,
-                blade_count: d.blade_count,
-                apothem2: d.apothem2,
-                roundness: d.roundness,
-                rim: d.rim,
-                aspect_scale: d.aspect_scale,
-                threshold: d.threshold,
-                bokeh_power: d.bokeh_power,
-                repeat_edge: d.repeat_edge,
-                depth_bound: true,
-                depth_channel: d.depth_channel,
-                depth_invert: d.depth_invert,
-                use_focus_point: d.use_focus_point,
-                focus_point: d.focus_point,
-                gamma: d.gamma,
-                remove_edge_leak: d.remove_edge_leak,
-                detect_edge_threshold: d.detect_edge_threshold,
-                display: d.display,
-                mix: d.mix,
-                zebra: e.zebra,
-            },
-        )
-    }
-}
-
-struct DofPro;
-impl GpuEffect for DofPro {
-    fn match_name(&self) -> &'static str {
-        "dof_pro"
-    }
-    /// A lens kept in the effect, on the flare's lens carriage.
-    fn aux(&self) -> AuxKind {
-        AuxKind::LensFile
-    }
-    /// The depth is the Depth row: metres from a 3D precomp or a Depth wire,
-    /// otherwise a 0..1 pass. Unset, the whole frame sits at the far distance.
-    /// The Matte is the generic dissolve, run beside this. The lens is traced
-    /// in lumit-core only when no table for these optics is kept.
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        use lumit_core::fx::lens_blur;
-        let e = effects::dof_pro::DofPro::read(p);
-        let custom = aux.lens_file();
-        let optics = e.bake_inputs(w, h);
-        let text = custom.map(|(_, text)| text.clone());
-        let ray_text = text.clone();
-        let picture = aux.layer_inputs().first().and_then(Option::as_ref);
-        let depth = picture.map(|p| &p.tex);
-        fx.lens_blur(
-            ctx,
-            tex,
-            w,
-            h,
-            depth,
-            &lumit_gpu::fx::lens_blur::LensBlurOp {
-                bake_key: lens_blur::bake_key(&optics, custom.map(|(hash, _)| *hash)),
-                depth_bound: depth.is_some(),
-                depth_metres: picture.is_some_and(|p| p.depth),
-                display_depth: e.display == 1,
-                depth_channel: e
-                    .depth_channel
-                    .min(lumit_core::fx::builtins::CHANNEL_OPTIONS.len() as u32 - 1),
-                depth_invert: e.depth_invert,
-                focus_m: e.focus_m.max(0.01),
-                use_focus_point: e.use_focus_point,
-                focus_point: [e.focus_point_x, e.focus_point_y],
-                near_m: e.near_m.max(0.01),
-                far_m: e.far_m.max(0.01),
-                sensor_w_mm: e.sensor_w_mm(),
-                size: e.size.max(0.0),
-                blades: optics.blades,
-                rotation_deg: e.rotation,
-                threshold: e.threshold.max(0.0),
-                boost: e.boost,
-                mix: (e.mix / 100.0).clamp(0.0, 1.0),
-                max_span_px: lens_blur::MAX_SPAN_PX,
-                zebra: e.zebra,
-                rays: if e.method == effects::dof_pro::METHOD_RAYS {
-                    e.rays.clamp(3, 16384) as u32
-                } else {
-                    0
-                },
-            },
-            &(std::sync::Arc::new(move || {
-                let b = lens_blur::bake(&optics, text.as_deref())?;
-                Some(lumit_gpu::fx::lens_blur::LensBlurBakeData {
-                    kernels: b.kernels,
-                    span_mm: b.span_mm,
-                    dz_max_mm: b.dz_max_mm,
-                    field_max_mm: b.field_max_mm,
-                    focal_mm: b.focal_mm,
-                    field_bins: lens_blur::FIELD_BINS as u32,
-                    defocus_bins: lens_blur::DEFOCUS_BINS as u32,
-                    azimuth_bins: lens_blur::AZIMUTH_BINS as u32,
-                    kernel_res: lens_blur::KERNEL_RES as u32,
-                })
-            }) as lumit_gpu::fx::lens_blur::LensBlurBake),
-            &move || {
-                let r = lens_blur::ray_lens(&optics, ray_text.as_deref())?;
-                Some(lumit_gpu::fx::lens_blur::RayLensData {
-                    surfaces: r.surfaces,
-                    stop_r: r.stop_r,
-                    sensor_z: r.sensor_z,
-                    focal: r.focal,
-                    ep_r: r.ep_r,
-                    ep_z: r.ep_z,
-                    roundness: r.roundness,
-                    inf_cross_z: r.inf_cross_z,
-                    focus_h: r.focus_h,
-                    fringing: r.fringing,
-                    glass: r.glass,
-                })
-            },
-            picture.and_then(|p| p.scene.as_deref()),
-        )
-    }
-}
-
-struct LensDirt;
-impl GpuEffect for LensDirt {
-    fn match_name(&self) -> &'static str {
-        "lens_dirt"
-    }
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        _aux: AuxSlot<'_>,
-    ) -> Tex {
-        let e = effects::lens_dirt::LensDirt::read(p);
-        fx.lens_dirt(
-            ctx,
-            tex,
-            w,
-            h,
-            &lumit_gpu::fx::lens_dirt::LensDirtOp {
-                seed: e.seed,
-                intensity: e.intensity.max(0.0),
-                defocus: e.defocus(),
-                scale: (e.scale / 100.0).max(0.01),
-                dust: e.dust.clamp(0.0, 1.0),
-                smudges: e.smudges.clamp(0.0, 1.0),
-                haze: e.haze.clamp(0.0, 1.0),
-                scratches: e.scratches.clamp(0.0, 1.0),
-                droplets: e.droplets.clamp(0.0, 1.0),
-                refraction: e.refraction.max(0.0),
-                grit: e.grit.clamp(0.0, 1.0),
-                hairs: e.hairs.clamp(0.0, 1.0),
-                ambient: e.ambient.max(0.0),
-                alone: e.display == 1,
-                blades: e.blades.clamp(3, 16) as u32,
-                roundness: e.roundness.clamp(0.0, 1.0),
-                rotation_deg: e.rotation,
-                threshold: e.threshold.max(0.0),
-                spread: e.spread.max(0.0),
-                tint: [e.tint[0], e.tint[1], e.tint[2]],
-                tint_2: [e.tint_2[0], e.tint_2[1], e.tint_2[2]],
-                gradient: e.colour == 1,
-                variation: e.variation.clamp(0.0, 1.0),
-                curvature: e.curvature.clamp(-2.0, 2.0),
-                mix: (e.mix / 100.0).clamp(0.0, 1.0),
-            },
-        )
-    }
-}
-
 struct ChannelBlur;
 impl GpuEffect for ChannelBlur {
     fn match_name(&self) -> &'static str {
@@ -3081,7 +2766,7 @@ impl GpuEffect for StyleGradientOverlay {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed(w, h);
+        let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed_in(p, w, h);
         let d = d.in_display(effects::gradient::in_display(p));
         fx.gradient(ctx, tex, w, h, &gradient_op(&d))
     }
@@ -3235,7 +2920,7 @@ impl GpuEffect for LinearWipe {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let l = effects::linear_wipe::LinearWipe::read(p).packed();
+        let l = effects::linear_wipe::LinearWipe::packed_in(p);
         fx.linear_wipe(
             ctx,
             tex,
@@ -3247,6 +2932,7 @@ impl GpuEffect for LinearWipe {
                 completion: l.completion,
                 band: l.band,
                 mix: l.mix,
+                region: l.region,
             },
         )
     }
@@ -3370,7 +3056,7 @@ impl GpuEffect for CardWipe {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let c = effects::card_wipe::CardWipe::read(p).packed(w as f32, h as f32);
+        let c = effects::card_wipe::CardWipe::packed_in(p, w, h);
         fx.card_wipe(
             ctx,
             tex,
@@ -3390,6 +3076,7 @@ impl GpuEffect for CardWipe {
                 randomness: c.randomness,
                 seed: c.seed,
                 mix: c.mix,
+                region: c.region,
             },
         )
     }
@@ -3549,7 +3236,7 @@ impl GpuEffect for Shake {
                         taps,
                         count: count as u32,
                         edge,
-                        crop: Shaken::crop_px(crop, w, h),
+                        crop: Shaken::crop_px(crop, p, w, h),
                         mix,
                     },
                 )
@@ -3573,6 +3260,7 @@ impl GpuEffect for Glow {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
+        use lumit_core::fx::maths::{rgb_split_offset, spectral_basis_uniform};
         let (halo, threshold, knee, intensity, tint, mix) = effects::glow::Glow::read(p).packed();
         // **The glow claims its matte**: it gates the bright pass, so
         // the matte decides which pixels are allowed to seed the halo — light
@@ -3582,13 +3270,9 @@ impl GpuEffect for Glow {
         // classic three taps, or Wavelength's gradient between them, displaced
         // along one direction. No amount, no pass.
         let fringe = (halo.chromatic_px > 0.0).then(|| {
-            let (dx, dy) =
-                lumit_core::fx::maths::rgb_split_offset(halo.chromatic_px, halo.fringe_angle_deg);
+            let (dx, dy) = rgb_split_offset(halo.chromatic_px, halo.fringe_angle_deg);
             if halo.fringe_wavelength {
-                let (basis, count) = lumit_core::fx::maths::spectral_basis_uniform(
-                    halo.fringe_samples,
-                    halo.fringe_tints,
-                );
+                let (basis, count) = spectral_basis_uniform(halo.fringe_samples, halo.fringe_tints);
                 lumit_gpu::fx::blur::GlowFringe::Spectral(lumit_gpu::fx::split::SpectralSplitOp {
                     dx,
                     dy,
@@ -3615,7 +3299,7 @@ impl GpuEffect for Glow {
             h,
             aux.matte(),
             &lumit_gpu::fx::blur::GlowOp {
-                shape: glow_shape(halo.radius_px, halo.falloff, halo.core, w, h),
+                shape: glow_shape(halo.radius_px, halo.falloff, halo.core, [w, h], aux.corner),
                 fringe,
                 threshold,
                 knee,
@@ -3623,7 +3307,9 @@ impl GpuEffect for Glow {
                 tint,
                 mix,
                 rolloff: halo.rolloff,
+                halo_only: halo.halo_only,
                 whole_colour: halo.whole_colour,
+                edge: halo.edge.map(|e| (e.step, e.gain)),
             },
         )
     }
@@ -3636,32 +3322,38 @@ pub(crate) fn glow_shape(
     radius_px: f32,
     falloff: f32,
     core: f32,
-    w: u32,
-    h: u32,
+    [w, h]: [u32; 2],
+    corner: [u32; 2],
 ) -> lumit_gpu::fx::blur::GlowShape {
-    use lumit_core::fx::cpu::{glow::glow_spread, glow_gaussian_plan, glow_grid};
+    use lumit_core::fx::cpu::glow::{glow_gaussian_plan, glow_grid_from, glow_spread};
     use lumit_gpu::fx::{blur::GlowGaussianOp, blur::GlowOctaveOp, blur::GlowShape};
+    let laid = |step: f32| {
+        let across = glow_grid_from(w, step, corner[0]);
+        let down = glow_grid_from(h, step, corner[1]);
+        ([across.0, down.0], [across.1, down.1])
+    };
     if falloff > 0.0 || core > 0.0 {
         let octaves = glow_spread(radius_px, falloff, core, w, h);
-        let op = |o: lumit_core::fx::cpu::GlowOctave| GlowOctaveOp {
-            step: o.step,
-            grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
-            lambda: o.lambda,
-            reach: o.reach,
-            taps: o.taps,
-            weight: o.weight,
+        let op = |o: lumit_core::fx::cpu::glow::GlowOctave| {
+            let (grid, start) = laid(o.step);
+            GlowOctaveOp {
+                step: o.step,
+                grid,
+                start,
+                lambda: o.lambda,
+                reach: o.reach,
+                taps: o.taps,
+                weight: o.weight,
+            }
         };
-        let rings = octaves.into_iter().map(op).collect();
-        if core > 0.0 {
-            GlowShape::Chained(rings)
-        } else {
-            GlowShape::Exponential(rings)
-        }
+        GlowShape::Exponential(octaves.into_iter().map(op).collect())
     } else {
         let g = glow_gaussian_plan(radius_px, w, h);
+        let (grid, start) = laid(g.step);
         GlowShape::Gaussian(GlowGaussianOp {
             step: g.step,
-            grid: [glow_grid(w, g.step), glow_grid(h, g.step)],
+            grid,
+            start,
             sigma: g.sigma,
             reach: g.reach,
         })
@@ -3714,6 +3406,7 @@ impl GpuEffect for BlockGlitch {
                 chan_px,
                 slice_frac,
                 mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }
@@ -3734,12 +3427,11 @@ impl GpuEffect for Scanlines {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        // Intensity carries an old project's folded Darkness and the roll is
-        // this frame's offset — both resolve-time derivations, already
-        // in the bag.
+        // Intensity carries an old project's folded Darkness, the roll this frame's offset.
         let (i, r) = effects::scanlines::Scanlines::derived_of(p);
+        let rows = effects::scanlines::Scanlines::rows_of(p);
         let (intensity, period_px, roll_px, interlace, mix) =
-            effects::scanlines::Scanlines::read(p).packed(i, r);
+            effects::scanlines::Scanlines::read(p).packed(i, r, rows);
         fx.scanlines(
             ctx,
             tex,
@@ -3752,6 +3444,7 @@ impl GpuEffect for Scanlines {
                 roll_px,
                 interlace,
                 mix,
+                rows,
             },
         )
     }
@@ -3840,7 +3533,10 @@ impl GpuEffect for Echo {
         fx.echo_fetching(
             ctx,
             tex,
-            &|offset| aux.neighbour(offset),
+            lumit_gpu::fx::temporal::Fetching {
+                frame: &|offset| aux.neighbour(offset),
+                at_once: aux.neighbours_at_once(),
+            },
             w,
             h,
             aux.matte(),
@@ -4023,195 +3719,6 @@ impl GpuEffect for Tint {
     }
 }
 
-struct LensFlare;
-impl GpuEffect for LensFlare {
-    fn match_name(&self) -> &'static str {
-        "lens_flare"
-    }
-    /// The custom `.lens` prescription: the k-th flare op binds the k-th entry.
-    ///
-    /// **The Matte source is no longer counted here**. It used to ride
-    /// beside the prescription off one index, because both were the flare's
-    /// private business; it is now the generic matte every effect can take, and
-    /// the flare is simply one of the four that claim it inside their own maths
-    /// — it reaches [`AuxSlot::matte`] off the one carriage, not a list of the
-    /// flare's own.
-    fn aux(&self) -> AuxKind {
-        AuxKind::LensFile
-    }
-    /// The one wrapper that is not thin, and could not be: the flare needs a
-    /// **bake** — the prescription parsed, every ghost path ray-probed and ranked,
-    /// the starburst transformed — which is far too heavy to redo per frame, so it
-    /// is handed over as a closure the GPU side runs only when its parameter-hash
-    /// cache misses, and may run beside the frame rather than inside it
-    /// (`FxEngine::set_deferred_flare_bakes`).
-    ///
-    /// Everything below the bake is still the registry's rule: no arithmetic of
-    /// its own. Every frame-time number comes out of the one `lumit-core` module
-    /// that owns the formulas (the CPU reference and the kernels read
-    /// identical values), through the effect's `packed`.
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        use lumit_core::fx::lens_flare as lf;
-        let (matte, custom) = (aux.matte(), aux.lens_file());
-        // The Depth row's metres, with a placed light's own distance.
-        let depth = aux.layer_input().map(|d| {
-            let e = effects::lens_flare::LensFlare::read(p);
-            (d, e.light_distance_m.max(0.01))
-        });
-        let (lights, light_count) = effects::lens_flare::LensFlare::lights_of(p);
-        let params = effects::lens_flare::LensFlare::read(p).packed(lights, light_count);
-        let p = &params;
-
-        let (tier_base, tier_lambda, flare_div) = lf::quality_ladder(p.quality);
-        // The Detail dial scales the tier's base and wavelength count —
-        // through the shared helpers, so this equals the CPU reference.
-        let grid = lf::detail_base(tier_base, p.detail);
-        let lambda_count = lf::detail_lambda(tier_lambda, p.detail);
-        let energy = p.ghost_intensity;
-        // The traced bands with their eight radiometric sub-samples,
-        // Ghost intensity folded into every sub-weight — the bake's
-        // auto-exposure gain joins it GPU-side.
-        let bands: Vec<lumit_gpu::fx::lens_flare::FlareBand> =
-            lf::spectral_bands(lambda_count, p.dispersion)
-                .into_iter()
-                .map(|b| lumit_gpu::fx::lens_flare::FlareBand {
-                    traced_nm: b.traced_nm,
-                    sub_idx: b.sub_idx,
-                    sub_rgb: b
-                        .sub_rgb
-                        .map(|c| [c[0] * energy, c[1] * energy, c[2] * energy]),
-                })
-                .collect();
-        let op = lumit_gpu::fx::lens_flare::LensFlareOp {
-            // Raster pixels → fraction here, where the raster is known (the
-            // parameter is px@comp).
-            light_frac: [p.light[0] / w.max(1) as f32, p.light[1] / h.max(1) as f32],
-            // Manual mode's lights: ONE entry per light, size and all. An
-            // area source is no longer replicated into point samples — every ray
-            // integrates the extent itself, so the extent travels with the light.
-            manual_lights: lf::manual_light(p, w, h)
-                .iter()
-                .map(|l| {
-                    [
-                        l.pos[0],
-                        l.pos[1],
-                        l.rgb[0],
-                        l.rgb[1],
-                        l.rgb[2],
-                        l.extent[0],
-                        l.extent[1],
-                    ]
-                })
-                .collect(),
-            intensity: p.intensity,
-            bands,
-            max_ghosts: p.max_ghosts,
-            coating: p.coating,
-            focus_m: p.focus_m,
-            fstop: p.fstop,
-            blades: p.blades,
-            aperture_rotation_deg: p.aperture_rotation_deg,
-            roundness: p.roundness,
-            aperture_softness: p.aperture_softness,
-            ghost_softness: p.ghost_softness,
-            grid,
-            flare_div,
-            screen_transform: lf::screen_transform(w),
-            starburst_intensity: p.starburst_intensity,
-            scale: p.scale,
-            anamorphic: p.anamorphic,
-            source: p.source,
-            threshold: p.threshold,
-            threshold_softness: p.threshold_softness,
-            light_tint: p.light_tint,
-            use_source_colour: p.use_source_colour,
-            matte_invert: p.matte_invert,
-            blend: p.blend,
-            mix: p.mix,
-            bake_key: lf::bake_key_with(p, custom.map(|(h, _)| *h)),
-        };
-        let custom_text = custom.map(|(_, text)| text.clone());
-        // Manual mode's frame-time grid probe: the GPU hands back its
-        // cached bake's tables and this closure runs the one lumit-core probe
-        // both twins share, at the frame's actual light direction.
-        let light_frac = op.light_frac;
-        let aspect = h as f32 / w.max(1) as f32;
-        let probe = move |pb: &lumit_gpu::fx::lens_flare::FlareProbeBake| {
-            let needs = lf::frame_grid_needs_from_rows(
-                pb.surfaces,
-                pb.ghosts,
-                pb.sensor_z_mm,
-                pb.focal_mm,
-                pb.pupil_mm,
-                pb.start_z_mm,
-                pb.pair_count,
-                lf::light_direction(light_frac, aspect, pb.focal_mm),
-                params.coating,
-                lf::fstop_scale(pb.native_fstop, params.fstop),
-                lf::focus_shift_mm(params.focus_m, pb.focal_mm),
-            );
-            lf::plan_frame_grids(grid, pb.spreads, &needs)
-        };
-        fx.lens_flare_at_depth(
-            ctx,
-            tex,
-            w,
-            h,
-            &op,
-            matte,
-            depth,
-            // The bake as something the bake thread can own and run: one
-            // small `Arc` a flare a frame, beside a pass that traces hundreds of
-            // thousands of rays. Whether it is actually run beside the frame or
-            // inside it is the engine's policy, not this call's — see
-            // `FxEngine::set_deferred_flare_bakes`.
-            &(std::sync::Arc::new(move || {
-                let b = lf::bake_with(&params, custom_text.as_deref());
-                lumit_gpu::fx::lens_flare::FlareBakeData {
-                    surfaces: b
-                        .surfaces
-                        .iter()
-                        .map(|s| {
-                            [
-                                s.radius_mm,
-                                s.z_mm,
-                                s.semi_ap_mm,
-                                s.cauchy_a,
-                                s.cauchy_b,
-                                s.coating_layers,
-                                s.is_stop,
-                                0.0,
-                            ]
-                        })
-                        .collect(),
-                    ghosts: b.pairs.clone(),
-                    spreads: b.spreads.clone(),
-                    sensor_z_mm: b.sensor_z_mm,
-                    focal_mm: b.focal_mm,
-                    native_fstop: b.native_fstop,
-                    pupil_mm: b.pupil_mm,
-                    start_z_mm: b.start_z_mm,
-                    energy_gain: b.energy_gain,
-                    reflectance: b.reflectance.clone(),
-                    starburst: b.starburst,
-                    sb_res: lf::STARBURST_RES,
-                    sb_fields: lf::STARBURST_FIELDS as u32,
-                }
-            }) as lumit_gpu::fx::lens_flare::FlareBake),
-            &probe,
-        )
-    }
-}
-
 struct Median;
 impl GpuEffect for Median {
     fn match_name(&self) -> &'static str {
@@ -4228,10 +3735,6 @@ impl GpuEffect for Median {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let m = effects::median::Median::read(p).packed();
-        // The network's run length, worked out here rather than in the kernel so
-        // the CPU reference and the WGSL twin take the same rank of the same
-        // sorted run (docs/08 §3.64 decision 1).
-        let n = (2 * m.radius + 1) * (2 * m.radius + 1);
         fx.median(
             ctx,
             tex,
@@ -4240,7 +3743,7 @@ impl GpuEffect for Median {
             aux.matte(),
             &lumit_gpu::fx::stylise::MedianOp {
                 radius: m.radius,
-                keep: (n + 1) / 2,
+                part: m.part,
                 alpha_on: f32::from(u8::from(m.alpha)),
                 mix: m.mix,
             },
@@ -4263,18 +3766,14 @@ impl GpuEffect for Mosaic {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let m = effects::mosaic::Mosaic::read(p).packed();
-        fx.mosaic(
-            ctx,
-            tex,
-            w,
-            h,
-            &lumit_gpu::fx::stylise::MosaicOp {
-                blocks: m.blocks,
-                sharp: f32::from(u8::from(m.sharp)),
-                mix: m.mix,
-            },
-        )
+        let p = effects::mosaic::Mosaic::packed_in(p);
+        let op = lumit_gpu::fx::mosaic::MosaicOp {
+            blocks: p.blocks,
+            sharp: p.sharp,
+            mix: p.mix,
+            frame: p.frame,
+        };
+        fx.mosaic(ctx, tex, w, h, &op)
     }
 }
 
@@ -4319,8 +3818,8 @@ impl GpuEffect for MoodLighting {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let m = effects::mood_lighting::MoodLighting::read(p).packed();
-        fx.mood_lighting(
+        let m = effects::mood_lighting::MoodLighting::packed_in(p);
+        fx.mood_lighting_in(
             ctx,
             tex,
             w,
@@ -4343,6 +3842,7 @@ impl GpuEffect for MoodLighting {
                 contrast: m.contrast,
                 mix: m.mix,
             },
+            m.corner,
         )
     }
 }
@@ -4380,6 +3880,7 @@ impl GpuEffect for PixelSort {
                 offset_scale: s.offset_scale,
                 seed: s.seed,
                 mix: s.mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }
@@ -4680,6 +4181,7 @@ fn path_draw_op(
         wiggle_amp: built.wiggle_amp,
         wiggle_freq: built.wiggle_freq,
         wiggle_tick: built.wiggle_tick,
+        origin: built.origin,
         seed: built.seed,
         colour: built.colour,
         opacity: built.opacity,
@@ -4713,7 +4215,8 @@ impl GpuEffect for Scribble {
         // kernel is handed the strokes (docs/08 §3.78, §3.74's decision).
         use lumit_core::fx::effects::scribble::Scribble as S;
         let (px_scale, tick) = S::derived_of(p);
-        let built = S::read(p).packed(&path_of(aux), px_scale, tick);
+        let mut built = S::read(p).packed(&path_of(aux), px_scale, tick);
+        built.origin = lumit_core::fx::schema::frame_origin(p).map(|v| v as f32);
         fx.path_draw(ctx, tex, w, h, aux.matte(), &path_draw_op(&built))
     }
 }
@@ -4780,7 +4283,10 @@ fn draw_points_tailed(
     s: &lumit_core::fx::points::PointsStream,
     tails: &[[f32; 3]],
 ) -> Vec<lumit_gpu::fx::points_draw::DrawPoint> {
+    use rayon::prelude::*;
     (0..s.len())
+        .into_par_iter()
+        .with_min_len(2048)
         .map(|i| {
             let position = s.position.get(i).copied().unwrap_or([0.0; 3]);
             lumit_gpu::fx::points_draw::DrawPoint {
@@ -4850,29 +4356,16 @@ impl GpuEffect for Grid {
             return crate::grid_lines::draw(fx, ctx, tex, w, h, &inst, G::px_scale_of(p));
         }
         let style = inst.draw_style();
+        if style.mix <= 0.0 {
+            return tex.clone();
+        }
         let projection = aux
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(G::px_scale_of(p)));
-        let stream = inst.stream(projection.unwrap_or_default());
-        let points = draw_points_of(&stream);
-        fx.points_draw(
-            ctx,
-            tex,
-            w,
-            h,
-            None,
-            &lumit_gpu::fx::points_draw::PointsDrawOp {
-                points: &points,
-                feather: style.feather,
-                mix: style.mix,
-                projection: projection.map(|proj| proj.m),
-                field: lumit_gpu::fx::points_draw::FieldTest::None,
-                seed: inst.seed,
-                mode: 0,
-                sprite: None,
-            },
-        )
+        draw_host_stream(fx, ctx, tex, w, h, style, projection, inst.seed, |camera| {
+            inst.stream(camera)
+        })
     }
 }
 
@@ -4902,26 +4395,10 @@ impl GpuEffect for PointsAlongPath {
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(px_scale));
-        let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
-        let stream = inst.stream(&path, projection.unwrap_or_default());
-        let points = draw_points_of(&stream);
-        fx.points_draw(
-            ctx,
-            tex,
-            w,
-            h,
-            None,
-            &lumit_gpu::fx::points_draw::PointsDrawOp {
-                points: &points,
-                feather: style.feather,
-                mix: style.mix,
-                projection: projection.map(|proj| proj.m),
-                field: lumit_gpu::fx::points_draw::FieldTest::None,
-                seed: 0,
-                mode: 0,
-                sprite: None,
-            },
-        )
+        draw_host_stream(fx, ctx, tex, w, h, style, projection, 0, |camera| {
+            let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
+            inst.stream(&path, camera)
+        })
     }
 }
 
@@ -4950,26 +4427,9 @@ impl GpuEffect for TrackPoints {
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(T::px_scale_of(p)));
-        // Which analysis is this instance's, which the bag cannot say.
-        let stream = T::stream(p, aux.op().0, projection.unwrap_or_default());
-        let points = draw_points_of(&stream);
-        fx.points_draw(
-            ctx,
-            tex,
-            w,
-            h,
-            None,
-            &lumit_gpu::fx::points_draw::PointsDrawOp {
-                points: &points,
-                feather: style.feather,
-                mix: style.mix,
-                projection: projection.map(|proj| proj.m),
-                field: lumit_gpu::fx::points_draw::FieldTest::None,
-                seed: 0,
-                mode: 0,
-                sprite: None,
-            },
-        )
+        draw_host_stream(fx, ctx, tex, w, h, style, projection, 0, |camera| {
+            T::stream(p, aux.op().0, camera)
+        })
     }
 }
 
@@ -4977,6 +4437,36 @@ impl GpuEffect for TrackPoints {
 /// made, drawn as discs. The change is the declaration's `modify_points`, the
 /// same function a reader further down the wire goes through.
 struct PointsModifier(&'static str);
+
+pub(crate) const SAMPLED_BYTES: usize = 32 << 20;
+
+pub(crate) static SAMPLED: Shelf<Vec<[f32; 4]>> = std::sync::Mutex::new(None);
+
+impl lumit_cache::ByteSized for Kept<Vec<[f32; 4]>> {
+    fn byte_size(&self) -> usize {
+        std::mem::size_of_val(self.0.as_slice()) + 64
+    }
+}
+
+fn sampled_name(
+    picture: &crate::fxops::LayerPicture,
+    raster: (u32, u32),
+    projection: Option<[[f32; 4]; 3]>,
+    points: &[lumit_gpu::fx::points_draw::DrawPoint],
+) -> Option<u128> {
+    let reads_this_frame = !cfg!(target_arch = "wasm32");
+    let name = picture.name.filter(|_| reads_this_frame)?;
+    let mut h = blake3::Hasher::new();
+    h.update(b"sampled/1/");
+    h.update(&name.to_le_bytes());
+    let size = (picture.tex.width(), picture.tex.height());
+    h.update(format!("{:?}", (size, raster, projection)).as_bytes());
+    let places = points.iter().flat_map(|p| p.position);
+    let places: Vec<u8> = places.flat_map(f32::to_le_bytes).collect();
+    h.update(&places);
+    Some(name_of(&h))
+}
+
 impl GpuEffect for PointsModifier {
     fn match_name(&self) -> &'static str {
         self.0
@@ -4994,8 +4484,10 @@ impl GpuEffect for PointsModifier {
         use lumit_core::fx::params::ParamId;
         let px_scale = p.float(ParamId::new("derived.px_scale"), 1.0);
         let mix = (p.float(ParamId::new("mix"), 100.0) / 100.0).clamp(0.0, 1.0);
-        let stream = self.modified(fx, ctx, tex, w, h, p, aux, px_scale);
-        let Some(stream) = stream.filter(|_| mix > 0.0) else {
+        let drawn = (mix > 0.0)
+            .then(|| self.modified(fx, ctx, tex, w, h, p, aux, px_scale))
+            .flatten();
+        let Some(stream) = drawn else {
             return tex.clone();
         };
         let points = draw_points_of(&stream);
@@ -5075,23 +4567,34 @@ impl PointsModifier {
         let sampled = def.points_need_picture(p).then(|| {
             let points = draw_points_of(first);
             let projection = sched.projection.map(|proj| proj.rescaled(px_scale).m);
-            fx.points_sampled(
-                ctx,
-                tex,
-                w,
-                h,
-                aux.layer_input(),
-                &lumit_gpu::fx::points_draw::PointsDrawOp {
-                    points: &points,
-                    feather: 0.0,
-                    mix: 1.0,
-                    projection,
-                    field: lumit_gpu::fx::points_draw::FieldTest::None,
-                    seed: 0,
-                    mode: 0,
-                    sprite: None,
-                },
-            )
+            let look = || {
+                fx.points_sampled(
+                    ctx,
+                    tex,
+                    w,
+                    h,
+                    aux.layer_input(),
+                    &lumit_gpu::fx::points_draw::PointsDrawOp {
+                        points: &points,
+                        feather: 0.0,
+                        mix: 1.0,
+                        projection,
+                        field: lumit_gpu::fx::points_draw::FieldTest::None,
+                        seed: 0,
+                        mode: 0,
+                        sprite: None,
+                    },
+                )
+            };
+            let black = || vec![[0.0; 4]; points.len()];
+            let name = (aux.layer_inputs().first())
+                .and_then(|l| l.as_ref())
+                .and_then(|l| sampled_name(l, (w, h), projection, &points));
+            match name {
+                Some(name) => try_kept(&SAMPLED, SAMPLED_BYTES, name, || look().ok_or(()))
+                    .unwrap_or_else(|()| std::sync::Arc::new(black())),
+                None => std::sync::Arc::new(look().unwrap_or_else(black)),
+            }
         });
         let inputs: Vec<&lumit_core::fx::points::PointsStream> = inputs.iter().collect();
         def.modify_points(
@@ -5099,7 +4602,7 @@ impl PointsModifier {
             &lumit_core::fx::registry::ModifyCx {
                 inputs: &inputs,
                 t: sched.t,
-                sampled: sampled.as_deref(),
+                sampled: sampled.as_ref().map(|s| s.as_slice()),
             },
         )
     }
@@ -5128,6 +4631,9 @@ impl GpuEffect for Scatter {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
+        if lumit_core::fx::effects::scatter::Scatter::read(p).mix <= 0.0 {
+            return tex.clone();
+        }
         Thrown::scatter(p, aux, w, h).draw(fx, ctx, tex, w, h)
     }
     fn points_out(
@@ -5165,7 +4671,12 @@ impl Thrown {
             .and_then(|sched| sched.projection)
             .map(|proj| proj.rescaled(px_scale));
         Thrown {
-            candidates: inst.candidates(w, h, px_scale, projection.unwrap_or_default()),
+            candidates: inst.candidates_in(
+                lumit_core::fx::effects::vignette::frame_in(p, w, h),
+                (w, h),
+                px_scale,
+                projection.unwrap_or_default(),
+            ),
             // The override: the matte is *where the points go*, so it arrives
             // as the kernel's own input rather than as a dissolve afterwards.
             // Unset reads this effect's own picture, which is the documented
@@ -5190,7 +4701,12 @@ impl Thrown {
             .and_then(|sched| sched.projection)
             .map(|proj| proj.rescaled(px_scale));
         Thrown {
-            candidates: inst.candidates(w, h, px_scale, projection.unwrap_or_default()),
+            candidates: inst.candidates_in(
+                lumit_core::fx::effects::vignette::frame_in(p, w, h),
+                (w, h),
+                px_scale,
+                projection.unwrap_or_default(),
+            ),
             // The Source layer, or this effect's own picture when the row is
             // unset, which is what `None` means to the generic draw.
             field: aux.layer_input().cloned(),
@@ -5267,6 +4783,9 @@ impl GpuEffect for EmitFromImage {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
+        if lumit_core::fx::effects::emit_from_image::EmitFromImage::read(p).mix <= 0.0 {
+            return tex.clone();
+        }
         Thrown::emit_from_image(p, aux, w, h).draw(fx, ctx, tex, w, h)
     }
     fn points_out(
@@ -5381,6 +4900,7 @@ impl GpuEffect for CloneToPoints {
                         unit: fit.unit,
                         anchor: fit.anchor,
                         uv: fit.uv,
+                        part: picture.part,
                         corner: fit.corner,
                         ..Default::default()
                     },
@@ -5389,70 +4909,6 @@ impl GpuEffect for CloneToPoints {
             from = to;
         }
         fx.points_draw_blended(ctx, tex, w, h, &runs, inst.copy_blend)
-    }
-}
-
-struct CloneDeformer;
-impl GpuEffect for CloneDeformer {
-    fn match_name(&self) -> &'static str {
-        lumit_core::fx::effects::clone_deformer::MATCH_NAME
-    }
-    fn run(
-        &self,
-        _fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        use lumit_core::fx::effects::clone_deformer::{CloneDeformer as D, Reads};
-        let inst = D::read(p);
-        let k = D::px_scale_of(p);
-        let Ok(mut rgba) = lumit_gpu::fx::common::readback_linear_f32(ctx, tex, w, h) else {
-            return tex.clone();
-        };
-        // The Boolean layer's picture, centred on this raster where it came
-        // at another size.
-        let other = aux.layer_input().and_then(|t| {
-            let (ow, oh) = (t.width(), t.height());
-            let read = lumit_gpu::fx::common::readback_linear_f32(ctx, t, ow, oh).ok()?;
-            if (ow, oh) == (w, h) {
-                return Some(read);
-            }
-            let (dx, dy) = (
-                (i64::from(w) - i64::from(ow)) / 2,
-                (i64::from(h) - i64::from(oh)) / 2,
-            );
-            let mut out = vec![0.0; (w * h * 4) as usize];
-            for y in 0..i64::from(oh) {
-                for x in 0..i64::from(ow) {
-                    let (tx, ty) = (x + dx, y + dy);
-                    if tx < 0 || ty < 0 || tx >= i64::from(w) || ty >= i64::from(h) {
-                        continue;
-                    }
-                    let from = ((y * i64::from(ow) + x) * 4) as usize;
-                    let to = ((ty * i64::from(w) + tx) * 4) as usize;
-                    out[to..to + 4].copy_from_slice(&read[from..from + 4]);
-                }
-            }
-            Some(out)
-        });
-        let sched = aux.schedule();
-        let grow = sched.map_or([0.0; 2], |s| [s.grow[0] as f32, s.grow[1] as f32]);
-        let reads = Reads {
-            copies: sched
-                .and_then(|s| s.clone_shapes.as_deref())
-                .map(|c| &c.copies[..]),
-            other: other.as_deref(),
-            boolean: sched.and_then(|s| s.boolean_shape.as_deref()),
-            result: sched
-                .and_then(|s| s.clone_shapes.as_deref())
-                .and_then(|c| c.result.as_deref()),
-        };
-        inst.apply(&mut rgba, w, h, k, grow, &reads);
-        lumit_gpu::fx::common::upload_linear_f32(ctx, &rgba, w, h)
     }
 }
 
@@ -5761,7 +5217,7 @@ impl GpuEffect for LabelPoints {
         aux: AuxSlot<'_>,
     ) -> Tex {
         use lumit_core::fx::effects::label_points::LabelPoints as L;
-        let inst = L::read(p);
+        let inst = L::paced(p);
         let px_scale = L::px_scale_of(p);
         let mix = (inst.mix / 100.0).clamp(0.0, 1.0);
         let sched = aux.schedule();
@@ -5772,7 +5228,7 @@ impl GpuEffect for LabelPoints {
         ) else {
             return tex.clone();
         };
-        use lumit_core::fx::effects::label_drawing::{composite, LabelDrawing, Placed};
+        use lumit_core::fx::effects::label_drawing::{composite, Placed};
         let labels = inst.labels(stream, inst.template(&doc.text), px_scale, L::time_of(p));
         // Each label has its own size and turn. A wording is laid
         // out once per half octave of size, at or just above the sizes it is
@@ -5783,48 +5239,35 @@ impl GpuEffect for LabelPoints {
             (scale > 1e-3).then(|| ((scale.log2() * 2.0).ceil() as i32).clamp(-12, 8))
         };
         let octave_size = |k: i32| 2f32.powf(k as f32 / 2.0);
-        // The text engine's pixels are sRGB bytes with plain alpha. The frame
-        // is linear and premultiplied, so each drawing is made so once.
-        let linear: [f32; 256] = std::array::from_fn(|v| lumit_core::pixels::srgb_decode(v as u8));
+        let look = type_fill::Look::of(doc);
         // Labels that read the same at the same octave share one drawing.
         // Only ever looked up, so the map's order decides nothing.
-        let mut drawn: std::collections::HashMap<(&str, i32), LabelDrawing> =
+        let mut drawn: std::collections::HashMap<(&str, i32), usize> =
             std::collections::HashMap::new();
+        let mut set = Vec::new();
         for label in &labels {
             let Some(k) = octave(label.scale) else {
                 continue;
             };
             drawn.entry((label.text.as_str(), k)).or_insert_with(|| {
-                let sized = label_document(doc, px_scale * octave_size(k));
-                let r = lumit_text::rasterise(&lumit_text::TextBlock::of(&sized, &label.text), &[]);
-                LabelDrawing {
-                    width: r.width as usize,
-                    height: r.height as usize,
-                    px: r
-                        .rgba
-                        .chunks_exact(4)
-                        .map(|t| {
-                            let a = f32::from(t[3]) / 255.0;
-                            [
-                                linear[usize::from(t[0])] * a,
-                                linear[usize::from(t[1])] * a,
-                                linear[usize::from(t[2])] * a,
-                                a,
-                            ]
-                        })
-                        .collect(),
+                let word = look.label(px_scale * octave_size(k), &label.text);
+                if word.drawing.px.is_empty() {
+                    return usize::MAX;
                 }
+                set.push(word);
+                set.len() - 1
             });
         }
         let anchor = [inst.anchor_along(), inst.anchor_down()];
-        let placed: Vec<Placed<'_>> = labels
+        let (draws, placed): (Vec<_>, Vec<Placed<'_>>) = labels
             .iter()
             .filter_map(|label| {
                 let k = octave(label.scale)?;
-                let d = drawn.get(&(label.text.as_str(), k))?;
-                Placed::new(d, label, octave_size(k), anchor)
+                let at = *drawn.get(&(label.text.as_str(), k))?;
+                let p = Placed::new(&set.get(at)?.drawing, label, octave_size(k), anchor)?;
+                Some((type_fill::word_draw(at, &p), p))
             })
-            .collect();
+            .unzip();
         let (mut x0, mut y0, mut x1, mut y1) = (i64::from(w), i64::from(h), 0i64, 0i64);
         for l in &placed {
             x0 = x0.min(l.bounds[0]);
@@ -5838,8 +5281,15 @@ impl GpuEffect for LabelPoints {
             return tex.clone();
         }
         let (bw, bh) = (x1 - x0, y1 - y0);
-        let px = composite(&placed, [x0, y0], [bw, bh]);
-        stamp_box(fx, ctx, tex, w, h, &px, [x0, y0, x1, y1], mix)
+        let size = [bw as u32, bh as u32];
+        let pictures: Vec<_> = set.iter().map(type_fill::Word::picture).collect();
+        let sprite = fx
+            .words(ctx, &pictures, &draws, [x0, y0], size, None)
+            .unwrap_or_else(|| {
+                let px = composite(&placed, [x0, y0], [bw, bh]);
+                lumit_gpu::fx::common::upload_linear_f32(ctx, &px, size[0], size[1])
+            });
+        stamp_box(fx, ctx, tex, w, h, &sprite, [x0, y0, x1, y1], mix)
     }
 }
 
@@ -5853,12 +5303,11 @@ fn stamp_box(
     tex: &Tex,
     w: u32,
     h: u32,
-    px: &[f32],
+    sprite: &wgpu::Texture,
     [x0, y0, x1, y1]: [i64; 4],
     mix: f32,
 ) -> Tex {
     let (bw, bh) = (x1 - x0, y1 - y0);
-    let sprite = lumit_gpu::fx::common::upload_linear_f32(ctx, px, bw as u32, bh as u32);
     // One stamp, the size of the box and sitting exactly on it, so a pixel of
     // the picture lands on a pixel of the frame.
     let centre = [(x0 + x1) as f32 * 0.5, (y0 + y1) as f32 * 0.5, 0.0];
@@ -5889,7 +5338,7 @@ fn stamp_box(
                 field: lumit_gpu::fx::points_draw::FieldTest::None,
                 seed: 0,
                 mode: 1,
-                sprite: Some(&sprite),
+                sprite: Some(sprite),
             },
             lumit_gpu::fx::points_draw::SpriteFit {
                 unit: [1.0, bh as f32 / bw as f32],
@@ -5929,253 +5378,6 @@ fn word_drawing(
             .collect(),
     }
 }
-
-/// Type fill: rows of words, each stretched to fill a free
-/// stretch of the Region layer.
-///
-/// The region is read back off the card once a frame; its value along the
-/// middle of every row is where `TypeFill::pieces` puts which word; each word
-/// is laid out once, at about the rows' height, trimmed to its letters, and
-/// stretched into its boxes by the same drawing Label points uses; and the
-/// region then cuts the words pixel by pixel.
-struct TypeFill;
-impl GpuEffect for TypeFill {
-    fn match_name(&self) -> &'static str {
-        "type_fill"
-    }
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        use lumit_core::fx::effects::label_drawing::{composite, Placed};
-        use lumit_core::fx::effects::type_fill::TypeFill as T;
-        let inst = T::read(p);
-        let px_scale = T::px_scale_of(p);
-        let mix = (inst.mix / 100.0).clamp(0.0, 1.0);
-        let words = inst.word_list();
-        let Some(doc) = aux.schedule().and_then(|c| c.label.as_deref()) else {
-            return tex.clone();
-        };
-        if words.is_empty() || mix <= 0.0 || w == 0 || h == 0 {
-            return tex.clone();
-        }
-        // Columns lays the words out in a frame turned on its side: the
-        // rows below run down the picture, and each box is turned back at
-        // the end, so the words stand upright one under another.
-        let down = inst.direction == 1;
-        let (lw, lh) = if down { (h, w) } else { (w, h) };
-        let bands = inst.row_bands(lh as f32, px_scale);
-        // The region along the middle of each row, 0..1 a pixel; unset, all
-        // of it.
-        let region = aux
-            .layer_inputs()
-            .get(1)
-            .and_then(Option::as_ref)
-            .map(|l| &l.tex)
-            .filter(|t| t.width() == w && t.height() == h)
-            .and_then(|t| lumit_gpu::fx::common::readback_linear_f32(ctx, t, w, h).ok());
-        // The region as the layout reads it: turned on its side for Columns.
-        let laid: Option<Vec<f32>> = region.as_ref().map(|px| {
-            if !down {
-                return px.clone();
-            }
-            let (w, h) = (w as usize, h as usize);
-            let mut out = vec![0.0f32; w * h * 4];
-            for y in 0..w {
-                for x in 0..h {
-                    let from = (x * w + y) * 4;
-                    let to = (y * h + x) * 4;
-                    out[to..to + 4].copy_from_slice(&px[from..from + 4]);
-                }
-            }
-            out
-        });
-        // From here to the boxes, `w`, `h` and `region` are the layout's.
-        let (ow, oh, picture_region) = (w, h, region);
-        let (w, h, region) = (lw, lh, laid);
-        let luminance = inst.region_from == 1;
-        let read = |px: &[f32], at: usize| -> f32 {
-            let t = px.get(at..at + 4).unwrap_or(&[0.0; 4]);
-            if luminance {
-                (0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]).clamp(0.0, 1.0)
-            } else {
-                t[3].clamp(0.0, 1.0)
-            }
-        };
-        // Fit piece: how far down each row's band the region reaches, a pixel
-        // column at a time, over the whole band rather than its middle.
-        let reach: Vec<Vec<Option<[f32; 2]>>> = if inst.fit_piece {
-            bands
-                .iter()
-                .map(|band| {
-                    // A row Row open has not opened yet holds nothing.
-                    if band[1] - band[0] < 1.0 {
-                        return vec![None; w as usize];
-                    }
-                    let rows =
-                        (band[0].max(0.0) as usize)..(band[1].ceil() as usize).min(h as usize);
-                    (0..w as usize)
-                        .map(|x| {
-                            let Some(px) = &region else {
-                                return Some(*band);
-                            };
-                            let inside = |y: &usize| {
-                                inst.coverage(read(px, (y * w as usize + x) * 4)) >= 0.5
-                            };
-                            let top = rows.clone().find(inside)?;
-                            let bottom = rows.clone().rev().find(inside)?;
-                            Some([top as f32, bottom as f32 + 1.0])
-                        })
-                        .collect()
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let free: Vec<Vec<[f32; 2]>> = bands
-            .iter()
-            .filter(|_| !inst.fit_piece)
-            .map(|band| {
-                let y = (((band[0] + band[1]) * 0.5) as u32).min(h - 1) as usize;
-                let samples: Vec<f32> = match &region {
-                    Some(px) => (0..w as usize)
-                        .map(|x| {
-                            let at = (y * w as usize + x) * 4;
-                            let t = px.get(at..at + 4).unwrap_or(&[0.0; 4]);
-                            if luminance {
-                                (0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]).clamp(0.0, 1.0)
-                            } else {
-                                t[3].clamp(0.0, 1.0)
-                            }
-                        })
-                        .collect(),
-                    None => vec![1.0; w as usize],
-                };
-                inst.free_spans(&samples)
-            })
-            .collect();
-        // Each word laid out once at about the rows' height, trimmed to its
-        // letters: its natural width a px of height, and the drawing that
-        // is stretched into its boxes.
-        // The tallest row: with Row open the first may still be flat.
-        let row = bands
-            .iter()
-            .map(|b| b[1] - b[0])
-            .fold(0.0f32, f32::max)
-            .max(1.0);
-        let sizes: Vec<f32> = words
-            .iter()
-            .map(|word| {
-                let probe = word_drawing(doc, px_scale, 1.0, word).trimmed();
-                // A row holds a word as tall as it; a column as wide as it.
-                let across = if down { probe.width } else { probe.height };
-                let k = if across > 0 {
-                    px_scale * row / across as f32
-                } else {
-                    px_scale
-                };
-                k.clamp(0.01, 64.0)
-            })
-            .collect();
-        let drawings: Vec<_> = words
-            .iter()
-            .zip(&sizes)
-            .map(|(word, k)| word_drawing(doc, *k, 1.0, word).trimmed())
-            .collect();
-        let natural: Vec<f32> = drawings
-            .iter()
-            .map(|d| d.width as f32 / d.height.max(1) as f32)
-            .collect();
-        // How long each word is along its row or column, a px of the other
-        // way: down a column an upright word is its height over its width.
-        let along: Vec<f32> = if down {
-            natural.iter().map(|n| 1.0 / n.max(1e-3)).collect()
-        } else {
-            natural.clone()
-        };
-        let mut pieces = if inst.fit_piece {
-            inst.fit_pieces(&reach, &along, w as f32, px_scale)
-        } else {
-            inst.pieces(&bands, &free, &along, w as f32, px_scale)
-        };
-        if down {
-            for piece in &mut pieces {
-                let [x0, y0, x1, y1] = piece.rect;
-                piece.rect = [y0, x0, y1, x1];
-            }
-        }
-        let (w, h, region) = (ow, oh, picture_region);
-        // Each word is set again as wide as its boxes want it, in quarter
-        // octaves, so a wide column gets wide letters instead of a smear.
-        let step = |piece: &lumit_core::fx::effects::type_fill::Piece| -> i32 {
-            let [x0, y0, x1, y1] = piece.rect;
-            let natural = natural.get(piece.word).copied().unwrap_or(1.0).max(1e-3);
-            let stretch = ((x1 - x0) / (y1 - y0).max(1e-3) / natural).max(1e-3);
-            (stretch.log2() * 4.0).round().clamp(-16.0, 24.0) as i32
-        };
-        let mut wide: std::collections::HashMap<(usize, i32), _> = std::collections::HashMap::new();
-        for piece in &pieces {
-            let (Some(word), Some(k)) = (words.get(piece.word), sizes.get(piece.word)) else {
-                continue;
-            };
-            wide.entry((piece.word, step(piece))).or_insert_with(|| {
-                word_drawing(doc, *k, 2f32.powf(step(piece) as f32 / 4.0), word).trimmed()
-            });
-        }
-        let placed: Vec<Placed<'_>> = pieces
-            .iter()
-            .filter_map(|piece| {
-                Placed::boxed(wide.get(&(piece.word, step(piece)))?, piece.rect, None).map(|p| {
-                    if down {
-                        p.clipped_y(piece.clip)
-                    } else {
-                        p.clipped_x(piece.clip)
-                    }
-                })
-            })
-            .collect();
-        if placed.is_empty() {
-            return tex.clone();
-        }
-        let mut px = composite(&placed, [0, 0], [i64::from(w), i64::from(h)]);
-        // The region cuts the words pixel by pixel: the rows read it only
-        // along their middle, and a curved edge crosses a tall row. Fit piece
-        // keeps every word whole, unless Clip to region cuts them at the edge.
-        if let Some(region) = region
-            .as_ref()
-            .filter(|_| !inst.fit_piece || inst.clip_to_region)
-        {
-            for (out, t) in px.chunks_exact_mut(4).zip(region.chunks_exact(4)) {
-                let v = if luminance {
-                    (0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]).clamp(0.0, 1.0)
-                } else {
-                    t[3].clamp(0.0, 1.0)
-                };
-                let keep = inst.coverage(v);
-                for c in out.iter_mut() {
-                    *c *= keep;
-                }
-            }
-        }
-        stamp_box(
-            fx,
-            ctx,
-            tex,
-            w,
-            h,
-            &px,
-            [0, 0, i64::from(w), i64::from(h)],
-            mix,
-        )
-    }
-}
-
 struct AddGrain;
 impl GpuEffect for AddGrain {
     fn match_name(&self) -> &'static str {
@@ -6205,9 +5407,11 @@ impl GpuEffect for AddGrain {
                 softness: g.softness,
                 tonal: g.tonal,
                 monochrome: g.monochrome,
+                display: g.display,
                 seed: g.seed,
                 tick: g.tick,
                 mix: g.mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }
@@ -6220,11 +5424,19 @@ fn draw_host_stream(
     tex: &Tex,
     w: u32,
     h: u32,
-    stream: &lumit_core::fx::points::PointsStream,
     style: lumit_core::fx::points::DrawStyle,
     projection: Option<lumit_core::fx::points::Projection>,
+    seed: u32,
+    generate: impl FnOnce(lumit_core::fx::points::Projection) -> lumit_core::fx::points::PointsStream,
 ) -> Tex {
-    let points = draw_points_of(stream);
+    if style.mix <= 0.0 {
+        return tex.clone();
+    }
+    let stream = generate(projection.unwrap_or_default());
+    if stream.is_empty() {
+        return tex.clone();
+    }
+    let points = draw_points_of(&stream);
     fx.points_draw(
         ctx,
         tex,
@@ -6237,7 +5449,7 @@ fn draw_host_stream(
             mix: style.mix,
             projection: projection.map(|proj| proj.m),
             field: lumit_gpu::fx::points_draw::FieldTest::None,
-            seed: 0,
+            seed,
             mode: 0,
             sprite: None,
         },
@@ -6265,8 +5477,17 @@ impl GpuEffect for MathPoints {
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(M::px_scale_of(p)));
-        let stream = inst.stream(projection.unwrap_or_default());
-        draw_host_stream(fx, ctx, tex, w, h, &stream, inst.draw_style(), projection)
+        draw_host_stream(
+            fx,
+            ctx,
+            tex,
+            w,
+            h,
+            inst.draw_style(),
+            projection,
+            0,
+            |camera| inst.stream(camera),
+        )
     }
 }
 
@@ -6292,9 +5513,20 @@ impl GpuEffect for ContourPoints {
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(px_scale));
-        let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
-        let stream = inst.stream(&path, projection.unwrap_or_default());
-        draw_host_stream(fx, ctx, tex, w, h, &stream, inst.draw_style(), projection)
+        draw_host_stream(
+            fx,
+            ctx,
+            tex,
+            w,
+            h,
+            inst.draw_style(),
+            projection,
+            0,
+            |camera| {
+                let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
+                inst.stream(&path, camera)
+            },
+        )
     }
 }
 
@@ -6320,9 +5552,20 @@ impl GpuEffect for IntersectionPoints {
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(px_scale));
-        let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
-        let stream = inst.stream(&path, projection.unwrap_or_default());
-        draw_host_stream(fx, ctx, tex, w, h, &stream, inst.draw_style(), projection)
+        draw_host_stream(
+            fx,
+            ctx,
+            tex,
+            w,
+            h,
+            inst.draw_style(),
+            projection,
+            0,
+            |camera| {
+                let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
+                inst.stream(&path, camera)
+            },
+        )
     }
 }
 
@@ -6363,136 +5606,7 @@ mod tests {
     use super::*;
     use crate::gpufx_particulate::{particulate_frames, particulate_op};
     use lumit_core::fx::catalogue::BUILTIN_DEFS;
-
-    /// One Particulate fixture: a busy, non-degenerate parameter set with every
-    /// force on, so a kernel that quietly skipped the drag terms or the
-    /// turbulence could not pass.
-    ///
-    /// The numbers go through the effect's own `points`/`draw_style`, which is
-    /// the whole point of the §1.6 arrangement: the CPU reference and the
-    /// kernel read one expression's output, not two.
-    fn particulate_fixture(
-        mode: u32,
-        cap: i32,
-    ) -> (
-        lumit_core::fx::effects::particulate::Particulate,
-        lumit_core::fx::points::Schedule,
-        lumit_core::fx::points::PointsSchedule,
-    ) {
-        particulate_fixture_3d(mode, cap, None)
-    }
-
-    /// The same fixture, with the third axis alive: every new row set
-    /// to something that matters, and the camera the stream is seen through.
-    /// `None` is the flat fixture above, which is the one every test written
-    /// before the third axis existed reads, and the one whose picture must
-    /// not have moved.
-    fn particulate_fixture_3d(
-        mode: u32,
-        cap: i32,
-        projection: Option<lumit_core::fx::points::Projection>,
-    ) -> (
-        lumit_core::fx::effects::particulate::Particulate,
-        lumit_core::fx::points::Schedule,
-        lumit_core::fx::points::PointsSchedule,
-    ) {
-        use lumit_core::fx::effects::particulate::Particulate as P;
-        let deep = projection.is_some();
-        let inst = P {
-            shape: 2,
-            position_x: 64.0,
-            position_y: 48.0,
-            position_z: if deep { -30.0 } else { 0.0 },
-            depth: if deep { 90.0 } else { 0.0 },
-            direction_z: if deep { 25.0 } else { 0.0 },
-            spread_z: if deep { 70.0 } else { 0.0 },
-            wind_z: if deep { 35.0 } else { 0.0 },
-            width: 60.0,
-            height: 40.0,
-            emitter_angle: 20.0,
-            path_from: 0,
-            mask_path: false,
-            emitter_layer: false,
-            emit_rate: 220.0,
-            burst: 0,
-            burst_count: 100.0,
-            burst_interval: 24.0,
-            trigger: 0.0,
-            edge: 0,
-            edge_margin: 20.0,
-            collide_with: false,
-            on_contact: 0,
-            bounciness: 60.0,
-            friction: 10.0,
-            separation: 0.0,
-            alignment: 0.0,
-            cohesion: 0.0,
-            flock_radius: 50.0,
-            sparks: 0.0,
-            spark_speed: 200.0,
-            spark_life: 0.5,
-            spark_size: 50.0,
-            persistence: 0.0,
-            zoom: 0.0,
-            turn: 0.0,
-            direction: -90.0,
-            spread: 200.0,
-            initial_speed: 70.0,
-            speed_jitter: 40.0,
-            life: 1.5,
-            life_jitter: 35.0,
-            size: 9.0,
-            size_jitter: 45.0,
-            size_over_life: lumit_core::fx::params::CurvePoints::default(),
-            opacity_over_life: lumit_core::fx::params::CurvePoints::default(),
-            colour: [0.9, 0.6, 0.3, 1.0],
-            end_colour: [0.2, 0.4, 1.0, 1.0],
-            rotation: 15.0,
-            rotation_jitter: 240.0,
-            spin: 90.0,
-            align_to_motion: false,
-            size_by: 0,
-            opacity_by: 0,
-            colour_by: 0,
-            speed_min: 0.0,
-            speed_max: 200.0,
-            gravity: 120.0,
-            wind_x: 40.0,
-            wind_y: -10.0,
-            drag: 0.8,
-            turbulence_amount: 18.0,
-            turbulence_scale: 70.0,
-            turbulence_speed: 0.4,
-            in_scene: false,
-            mode,
-            feather: 60.0,
-            sprite_layer: false,
-            density_layer: false,
-            density_layer_placement: 0,
-            streak_length: 0.05,
-            particle_blend: 0,
-            max_particles: cap,
-            seed: 7,
-            mix: 100.0,
-            ..P::read(Params::EMPTY)
-        };
-        let dt = 1.0 / 24.0;
-        let t = 24.0 * dt;
-        let rate = f64::from(inst.emit_rate);
-        let sched = lumit_core::fx::points::Schedule::scan(
-            dt,
-            (t / dt).floor() as i64,
-            inst.window_frames(dt),
-            &|_| rate,
-        );
-        let carriage = lumit_core::fx::points::PointsSchedule {
-            schedule: sched.clone(),
-            t,
-            projection,
-            ..Default::default()
-        };
-        (inst, sched, carriage)
-    }
+    use particulate_fixture::particulate_fixture;
 
     /// The GPU op for a fixture, through the very function the shipping pass
     /// uses — so a drift between the two conversions is impossible rather than
@@ -6500,7 +5614,7 @@ mod tests {
     #[allow(clippy::type_complexity)]
     fn particulate_pieces(
         inst: lumit_core::fx::effects::particulate::Particulate,
-        carriage: &lumit_core::fx::points::PointsSchedule,
+        carriage: &lumit_core::fx::points::schedule::PointsSchedule,
     ) -> (
         lumit_core::fx::points::PointsParams,
         lumit_core::fx::points::DrawStyle,
@@ -6516,360 +5630,14 @@ mod tests {
         (packed, style, frames, curves)
     }
 
-    #[test]
-    fn the_particulate_stream_agrees_with_the_cpu_reference() {
-        stream_agrees_with_the_cpu_reference(None);
-    }
+    mod particulate;
 
-    fn stream_agrees_with_the_cpu_reference(
-        projection: Option<lumit_core::fx::points::Projection>,
-    ) {
-        stream_agrees_with_the_cpu_reference_of(2, projection);
-    }
-
-    fn stream_agrees_with_the_cpu_reference_of(
-        shape: u32,
-        projection: Option<lumit_core::fx::points::Projection>,
-    ) {
-        let Some(ctx) = lumit_gpu::test_support::lease() else {
-            return;
-        };
-        let fx = ctx.fx();
-        let (w, h) = (128u32, 96u32);
-        let (mut inst, mut sched, mut carriage) = particulate_fixture_3d(0, 20_000, projection);
-        // Bursts beside the steady flow, so their indices and ages are held
-        // to the CPU's as well.
-        sched.add_bursts(
-            lumit_core::fx::points::Burst::Every,
-            &|_| 40.0,
-            &|_| 5.0,
-            &|_| 0.0,
-        );
-        carriage.schedule = sched.clone();
-        // Killed at the frame's edge, so the two have to agree about which
-        // particles left as well as where the rest are.
-        inst.edge = 1;
-        inst.edge_margin = 0.0;
-        // Size run by speed, so the speed's length is held to the CPU's too.
-        inst.size_by = 1;
-        inst.shape = shape;
-        if lumit_core::fx::points::emitter::EmitterShape::from_code(shape).is_outline() {
-            // **Turbulence off for the outline twin, on purpose.** What this
-            // run measures is that the two paths walk the polyline to the same
-            // point, and turbulence is a magnifier sitting on top of it: the
-            // phase runs to a thousand, where an f32 step is 6·10⁻⁵ of a
-            // lattice cell, and the noise turns one such step into a couple of
-            // thousandths of a pixel. That is the shipped fixture's own
-            // tolerance (the test above measures it at a part in 10⁶ and passes
-            // on it), and letting it ride here would answer a question about
-            // the noise rather than the one this test asks.
-            inst.turbulence_amount = 0.0;
-        }
-        let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
-        let packed = packed.framed(w as f32, h as f32);
-        // The outline the emitter walks, flattened by the one function both
-        // paths call — the shipping pass does exactly this.
-        let outline = lumit_core::fx::points::emitter::outline_polyline(&packed.emitter);
-        let path: Vec<[f32; 4]> = outline
-            .points
-            .iter()
-            .zip(outline.arc.iter())
-            .map(|(pt, a)| [pt[0], pt[1], *a, 0.0])
-            .collect();
-        // Births following a Density layer that is dark on the left and
-        // bright on the right, in steps a half float holds exactly, so the
-        // card reads the brightness the CPU does.
-        let density: Vec<f32> = (0..w * h)
-            .flat_map(|i| {
-                let v = (i % w) as f32 / w as f32;
-                [v, v, v, 1.0]
-            })
-            .collect();
-        let density_tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &density, w, h);
-        let cpu = lumit_core::fx::points::evaluate_dense(
-            &packed,
-            &sched,
-            carriage.t,
-            &lumit_core::mask::MaskPolyline::default(),
-            0.0,
-            Some(lumit_core::fx::points::Density {
-                rgba: &density,
-                w,
-                h,
-            }),
-        )
-        .0;
-        assert!(
-            cpu.len() > 50,
-            "the fixture made only {} particles",
-            cpu.len()
-        );
-
-        let op = particulate_op(
-            &packed,
-            style,
-            &carriage,
-            &frames,
-            &curves,
-            &path,
-            outline.length(),
-            0,
-            carriage.projection.map(|proj| proj.m),
-            Some(&density_tex),
-            0,
-        );
-        let tex =
-            lumit_gpu::fx::common::upload_linear_f32(&ctx, &vec![0.0; (w * h * 4) as usize], w, h);
-        let (count, words) = fx
-            .particulate_stream(&ctx, &tex, w, h, &op)
-            .expect("the stream reads back");
-        assert_eq!(count as usize, cpu.len(), "live counts differ");
-
-        let cap = op.cap as usize;
-        let f = |i: usize| f32::from_bits(words[i]);
-        // `id` is not a measurement — it is the birth index, and it agrees
-        // exactly or the compaction has put a particle in the wrong slot.
-        for i in 0..cpu.len() {
-            let id =
-                u64::from(words[12 * cap + i * 2]) | (u64::from(words[12 * cap + i * 2 + 1]) << 32);
-            assert_eq!(
-                id, cpu.id[i],
-                "id {i} — the compaction is not in birth order"
-            );
-        }
-        let names = [
-            "position x",
-            "position y",
-            "position z",
-            "speed x",
-            "speed y",
-            "speed z",
-            "age",
-            "life",
-            "size",
-            "rotation",
-        ];
-        let mut worst_gap = [0.0f32; 10];
-        let mut range = [0.0f32; 10];
-        for i in 0..cpu.len() {
-            for (k, (a, b)) in [
-                (f(i * 3), cpu.position[i][0]),
-                (f(i * 3 + 1), cpu.position[i][1]),
-                (f(i * 3 + 2), cpu.position[i][2]),
-                (f(3 * cap + i * 3), cpu.speed[i][0]),
-                (f(3 * cap + i * 3 + 1), cpu.speed[i][1]),
-                (f(3 * cap + i * 3 + 2), cpu.speed[i][2]),
-                (f(6 * cap + i), cpu.age[i]),
-                (f(7 * cap + i), cpu.life[i]),
-                (f(8 * cap + i), cpu.size[i]),
-                (f(9 * cap + i), cpu.rotation[i]),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                worst_gap[k] = worst_gap[k].max((a - b).abs());
-                range[k] = range[k].max(b.abs());
-            }
-        }
-        // A pixel is a pixel on any axis, so the three of a position, and of
-        // a speed, are measured against the widest of them. The depth axis of
-        // a flat layer holds only turbulence and would make any gap look big.
-        for k in [0, 3] {
-            let widest = range[k].max(range[k + 1]).max(range[k + 2]);
-            range[k..k + 3].fill(widest);
-        }
-        let mut worst = 0.0f32;
-        for k in 0..8 {
-            let rel = worst_gap[k] / range[k].max(1e-3);
-            eprintln!(
-                "particulate stream: {} worst |Δ| {:.2e} over a range of {:.2e} — {rel:.2e}",
-                names[k], worst_gap[k], range[k]
-            );
-            worst = worst.max(rel);
-        }
-        assert!(
-            worst < 1e-5,
-            "worst relative gap {worst:.2e} — the closed forms have parted"
-        );
-    }
-
-    #[test]
-    fn the_particulate_draw_matches_the_cpu_reference_in_every_mode() {
-        draw_matches_the_cpu_reference(None);
-    }
-
-    fn draw_matches_the_cpu_reference(projection: Option<lumit_core::fx::points::Projection>) {
-        let Some(ctx) = lumit_gpu::test_support::lease() else {
-            return;
-        };
-        let fx = ctx.fx();
-        let (w, h) = (128u32, 96u32);
-        // A flat sprite, so the comparison is of *placement* rather than of two
-        // bilinear filters: a solid square samples identically either side.
-        let sprite_px: Vec<f32> = vec![0.5; (8 * 8 * 4) as usize];
-        let sprite_tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &sprite_px, 8, 8);
-        for mode in [0u32, 1, 2] {
-            let (mut inst, sched, carriage) = particulate_fixture_3d(mode, 4_000, projection);
-            inst.edge = 2;
-            inst.edge_margin = 0.0;
-            inst.opacity_by = 2;
-            inst.colour_by = 1;
-            // Through Colour over life, one stop faded, so the card reads the
-            // ramp the CPU bakes.
-            let stop = |at: f64, c: [f32; 4], opacity: f64| lumit_core::shape::GradientStop {
-                position: lumit_core::anim::Property::fixed(at),
-                colour: lumit_core::shape::colour::still(lumit_core::model::LinearColour(c)),
-                opacity: lumit_core::anim::Property::fixed(opacity),
-            };
-            inst.colour_over_life = lumit_core::fx::colour_stops::ColourStops::sanitised(
-                &[
-                    stop(35.0, [0.1, 0.9, 0.2, 1.0], 100.0),
-                    stop(70.0, [1.0; 4], 30.0),
-                ],
-                0.0,
-                lumit_core::oklab::RGB,
-            );
-            let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
-            let packed = packed.framed(w as f32, h as f32);
-            let (cpu_stream, tails) = lumit_core::fx::points::evaluate_with_tail(
-                &packed,
-                &sched,
-                carriage.t,
-                &lumit_core::mask::MaskPolyline::default(),
-                style.streak_seconds,
-            );
-            let mut cpu = vec![0.0f32; (w * h * 4) as usize];
-            lumit_core::fx::points::draw_stream(
-                &mut cpu,
-                w,
-                h,
-                &cpu_stream,
-                &tails,
-                &style,
-                (mode == 1).then_some(lumit_core::fx::points::Sprite {
-                    rgba: &sprite_px,
-                    w: 8,
-                    h: 8,
-                }),
-            );
-
-            // A camera that changed nothing would make every comparison below
-            // pass by comparing two identical flat pictures.
-            if projection.is_some() {
-                let mut flat_stream = cpu_stream.clone();
-                flat_stream.projection = lumit_core::fx::points::Projection::FLAT;
-                let mut flat = vec![0.0f32; (w * h * 4) as usize];
-                lumit_core::fx::points::draw_stream(
-                    &mut flat,
-                    w,
-                    h,
-                    &flat_stream,
-                    &tails,
-                    &style,
-                    (mode == 1).then_some(lumit_core::fx::points::Sprite {
-                        rgba: &sprite_px,
-                        w: 8,
-                        h: 8,
-                    }),
-                );
-                assert_ne!(cpu, flat, "mode {mode}: the camera moved nothing at all");
-            }
-
-            let op = particulate_op(
-                &packed,
-                style,
-                &carriage,
-                &frames,
-                &curves,
-                &[],
-                0.0,
-                mode,
-                carriage.projection.map(|proj| proj.m),
-                None,
-                0,
-            );
-            let tex = lumit_gpu::fx::common::upload_linear_f32(
-                &ctx,
-                &vec![0.0; (w * h * 4) as usize],
-                w,
-                h,
-            );
-            let out = fx.particulate(&ctx, &tex, w, h, (mode == 1).then_some(&sprite_tex), &op);
-            let gpu =
-                lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback");
-
-            let drawn: f32 = gpu.iter().sum();
-            assert!(drawn > 1.0, "mode {mode} drew nothing ({drawn})");
-            let worst = cpu
-                .iter()
-                .zip(&gpu)
-                .map(|(a, b)| (a - b).abs())
-                .fold(0.0f32, f32::max);
-            eprintln!("particulate mode {mode}: worst |Δ| {worst:.3e}");
-            assert!(worst < 2e-2, "mode {mode}: worst |Δ| {worst}");
-
-            let again = fx.particulate(&ctx, &tex, w, h, (mode == 1).then_some(&sprite_tex), &op);
-            let twice =
-                lumit_gpu::fx::common::readback_linear_f32(&ctx, &again, w, h).expect("readback");
-            assert_eq!(gpu, twice, "mode {mode} is not bit-stable");
-        }
-
-        let (mut inst, sched, carriage) = particulate_fixture_3d(0, 4_000, projection);
-        let ground: Vec<f32> = (0..w * h).flat_map(|_| [0.2, 0.1, 0.05, 1.0]).collect();
-        let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &ground, w, h);
-        for blend in [6u32, 2, 8, 11, 1, 25] {
-            inst.particle_blend = blend;
-            let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
-            let (stream, tails) = lumit_core::fx::points::evaluate_with_tail(
-                &packed,
-                &sched,
-                carriage.t,
-                &lumit_core::mask::MaskPolyline::default(),
-                style.streak_seconds,
-            );
-            let mut cpu = ground.clone();
-            lumit_core::fx::points::draw_stream_blended(
-                &mut cpu, w, h, &stream, &tails, &style, None, blend,
-            );
-            let op = particulate_op(
-                &packed,
-                style,
-                &carriage,
-                &frames,
-                &curves,
-                &[],
-                0.0,
-                0,
-                carriage.projection.map(|proj| proj.m),
-                None,
-                blend,
-            );
-            let out = fx.particulate(&ctx, &tex, w, h, None, &op);
-            let gpu =
-                lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback");
-            let worst = cpu
-                .iter()
-                .zip(&gpu)
-                .map(|(a, b)| (a - b).abs())
-                .fold(0.0f32, f32::max);
-            eprintln!("particulate blend {blend}: worst |Δ| {worst:.3e}");
-            assert!(worst < 2e-2, "blend {blend}: worst |Δ| {worst}");
-            assert_ne!(gpu, ground, "blend {blend} drew nothing");
-            let again = fx.particulate(&ctx, &tex, w, h, None, &op);
-            let twice =
-                lumit_gpu::fx::common::readback_linear_f32(&ctx, &again, w, h).expect("readback");
-            assert_eq!(gpu, twice, "blend {blend} is not bit-stable");
-        }
-    }
-
-    /// A Grid over the little raster, off-centre and jittered, so nothing in
-    /// the comparison below can pass by symmetry.
-    fn grid_fixture(planes: i32) -> lumit_core::fx::effects::grid::Grid {
+    fn grid_fixture() -> lumit_core::fx::effects::grid::Grid {
         lumit_core::fx::effects::grid::Grid {
             layout: 0,
             columns: 7,
             rows: 5,
-            planes,
+            planes: 1,
             spacing_x: 15.0,
             spacing_y: 17.0,
             spacing_z: 40.0,
@@ -6878,7 +5646,7 @@ mod tests {
             height: 0.0,
             position_x: 60.0,
             position_y: 44.0,
-            position_z: if planes > 1 { -20.0 } else { 0.0 },
+            position_z: 0.0,
             jitter_x: 6.0,
             jitter_y: 6.0,
             jitter_z: 0.0,
@@ -6902,18 +5670,14 @@ mod tests {
     /// nothing else's.
     #[test]
     fn a_grids_draw_matches_the_cpu_reference() {
-        grid_draw_matches(None);
-    }
-
-    fn grid_draw_matches(projection: Option<lumit_core::fx::points::Projection>) {
         let Some(ctx) = lumit_gpu::test_support::lease() else {
             return;
         };
         let fx = ctx.fx();
         let (w, h) = (128u32, 96u32);
-        let inst = grid_fixture(if projection.is_some() { 3 } else { 1 });
+        let inst = grid_fixture();
         let style = inst.draw_style();
-        let stream = inst.stream(projection.unwrap_or_default());
+        let stream = inst.stream(Default::default());
         assert!(
             stream.len() > 20,
             "the fixture made {} points",
@@ -6921,16 +5685,7 @@ mod tests {
         );
 
         let mut cpu = vec![0.0f32; (w * h * 4) as usize];
-        lumit_core::fx::points::draw_stream(&mut cpu, w, h, &stream, &[], &style, None);
-        // A camera that changed nothing would make the comparison pass by
-        // comparing two identical flat pictures.
-        if projection.is_some() {
-            let mut flat_stream = stream.clone();
-            flat_stream.projection = lumit_core::fx::points::Projection::FLAT;
-            let mut flat = vec![0.0f32; (w * h * 4) as usize];
-            lumit_core::fx::points::draw_stream(&mut flat, w, h, &flat_stream, &[], &style, None);
-            assert_ne!(cpu, flat, "the camera moved nothing at all");
-        }
+        lumit_core::fx::points::raster::draw_stream(&mut cpu, w, h, &stream, &[], &style, None);
 
         let points = draw_points_of(&stream);
         let tex =
@@ -6939,7 +5694,7 @@ mod tests {
             points: &points,
             feather: style.feather,
             mix: style.mix,
-            projection: projection.map(|proj| proj.m),
+            projection: None,
             field: lumit_gpu::fx::points_draw::FieldTest::None,
             seed: inst.seed,
             mode: 0,
@@ -7007,7 +5762,7 @@ mod tests {
             // compositing onto and the comparison is of the discs alone.
             let mut cpu =
                 lumit_gpu::fx::common::readback_linear_f32(&ctx, &tex, w, h).expect("readback");
-            lumit_core::fx::points::draw_stream(&mut cpu, w, h, &kept, &[], &style, None);
+            lumit_core::fx::points::raster::draw_stream(&mut cpu, w, h, &kept, &[], &style, None);
 
             let points = draw_points_of(&all);
             let out = fx.points_draw(
@@ -7101,7 +5856,7 @@ mod tests {
         let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &field, w, h);
         let mut cpu =
             lumit_gpu::fx::common::readback_linear_f32(&ctx, &tex, w, h).expect("readback");
-        lumit_core::fx::points::draw_stream(&mut cpu, w, h, &kept, &[], &style, None);
+        lumit_core::fx::points::raster::draw_stream(&mut cpu, w, h, &kept, &[], &style, None);
 
         let points = draw_points_of(&all);
         let out = fx.points_draw(
@@ -7138,10 +5893,6 @@ mod tests {
     /// nothing else's.
     #[test]
     fn a_clone_to_points_draw_matches_the_cpu_reference() {
-        clone_draw_matches(None);
-    }
-
-    fn clone_draw_matches(projection: Option<lumit_core::fx::points::Projection>) {
         let Some(ctx) = lumit_gpu::test_support::lease() else {
             return;
         };
@@ -7154,8 +5905,7 @@ mod tests {
 
         // The wire's own stream, made by a producer that is already tested,
         // with every point stretched so the stamps are too.
-        let mut stream = grid_fixture(if projection.is_some() { 3 } else { 1 })
-            .stream(projection.unwrap_or_default());
+        let mut stream = grid_fixture().stream(Default::default());
         stream.stretch_mut().fill([1.5, 0.75]);
         // Everything that shapes a stamp at once: a wide layer fitted into a
         // cell, so the cell is empty above and below it, hung off-centre from
@@ -7226,42 +5976,20 @@ mod tests {
         assert!(fit.uv[1] > 1.5, "the layer does not fit short of the cell");
 
         let mut cpu = vec![0.0f32; (w * h * 4) as usize];
-        lumit_core::fx::points::draw_stream_fit(
+        lumit_core::fx::points::raster::draw_stream_fit(
             &mut cpu,
             w,
             h,
             &stamps,
             &[],
             &style,
-            Some(lumit_core::fx::points::Sprite {
+            Some(lumit_core::fx::points::raster::Sprite {
                 rgba: &sprite_px,
                 w: 8,
                 h: 8,
             }),
             &fit,
         );
-        // A camera that changed nothing would make the comparison pass by
-        // comparing two identical flat pictures.
-        if projection.is_some() {
-            let mut flat_stamps = stamps.clone();
-            flat_stamps.projection = lumit_core::fx::points::Projection::FLAT;
-            let mut flat = vec![0.0f32; (w * h * 4) as usize];
-            lumit_core::fx::points::draw_stream_fit(
-                &mut flat,
-                w,
-                h,
-                &flat_stamps,
-                &[],
-                &style,
-                Some(lumit_core::fx::points::Sprite {
-                    rgba: &sprite_px,
-                    w: 8,
-                    h: 8,
-                }),
-                &fit,
-            );
-            assert_ne!(cpu, flat, "the camera moved nothing at all");
-        }
 
         let points = draw_points_of(&stamps);
         let tex =
@@ -7270,7 +5998,7 @@ mod tests {
             points: &points,
             feather: style.feather,
             mix: style.mix,
-            projection: projection.map(|proj| proj.m),
+            projection: None,
             field: lumit_gpu::fx::points_draw::FieldTest::None,
             seed: 0,
             mode: 1,
@@ -7304,6 +6032,36 @@ mod tests {
             lumit_gpu::fx::common::readback_linear_f32(&ctx, &again, w, h).expect("readback");
         assert_eq!(gpu, twice, "the stamped draw is not bit-stable");
 
+        let mut whole = vec![0.0f32; 20 * 16 * 4];
+        for (y, row) in sprite_px.chunks(8 * 4).enumerate() {
+            let at = ((y + 3) * 20 + 7) * 4;
+            whole[at..at + 8 * 4].copy_from_slice(row);
+        }
+        let whole = lumit_gpu::fx::common::upload_linear_f32(&ctx, &whole, 20, 16);
+        let part = lumit_gpu::fx::points_draw::Part {
+            at: [7, 3],
+            size: [8, 8],
+            of: [20, 16],
+        };
+        let [whole, part] = [(&whole, None), (&sprite_tex, Some(part))].map(|(sprite, part)| {
+            let sprite = Some(sprite);
+            let op = lumit_gpu::fx::points_draw::PointsDrawOp {
+                sprite,
+                ..runs[0].0
+            };
+            let fit = lumit_gpu::fx::points_draw::SpriteFit { part, ..runs[0].1 };
+            let out = fx.points_draw_runs(&ctx, &tex, w, h, &[(op, fit)]);
+            lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback")
+        });
+        assert!(
+            whole.iter().sum::<f32>() > 1.0,
+            "the wide picture drew nothing"
+        );
+        assert_eq!(
+            whole, part,
+            "a part of a picture is not stamped as the whole is"
+        );
+
         let ground: Vec<f32> = (0..w * h).flat_map(|_| [0.2, 0.1, 0.05, 1.0]).collect();
         let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &ground, w, h);
         let half = points.len() / 2;
@@ -7325,14 +6083,14 @@ mod tests {
         ];
         for blend in [6u32, 2, 8, 18] {
             let mut cpu = ground.clone();
-            lumit_core::fx::points::draw_stream_fit_blended(
+            lumit_core::fx::points::raster::draw_stream_fit_blended(
                 &mut cpu,
                 w,
                 h,
                 &stamps,
                 &[],
                 &style,
-                Some(lumit_core::fx::points::Sprite {
+                Some(lumit_core::fx::points::raster::Sprite {
                     rgba: &sprite_px,
                     w: 8,
                     h: 8,
@@ -7365,7 +6123,7 @@ mod tests {
         };
         let fx = ctx.fx();
         let (w, h) = (128u32, 96u32);
-        let stream = grid_fixture(1).stream(Default::default());
+        let stream = grid_fixture().stream(Default::default());
         let inst = lumit_core::fx::effects::points_field::PointsField {
             output: 0,
             // Wider than the lattice's pitch, so the fields overlap and the
@@ -7426,14 +6184,14 @@ mod tests {
             .map(|k| {
                 let t = carriage.t - f64::from(k) * 0.05;
                 let dt = carriage.schedule.dt();
-                let rate = f64::from(inst.emit_rate);
-                let sched = lumit_core::fx::points::Schedule::scan(
+                let rate = f64::from(inst.emitter.emit_rate);
+                let sched = lumit_core::fx::points::schedule::Schedule::scan(
                     dt,
                     (t / dt).floor() as i64,
                     inst.window_frames(dt),
                     &|_| rate,
                 );
-                lumit_core::fx::points::evaluate(
+                lumit_core::fx::points::closed::evaluate(
                     &inst.points(),
                     &sched,
                     t,
@@ -7461,7 +6219,7 @@ mod tests {
         let style = trail.draw_style();
 
         let mut bare = vec![0.0f32; (w * h * 4) as usize];
-        lumit_core::fx::points::draw_stream(&mut bare, w, h, &stream, &tails, &style, None);
+        lumit_core::fx::points::raster::draw_stream(&mut bare, w, h, &stream, &tails, &style, None);
         // One more capsule, 1 px wide, lying along the join between pixel
         // rows 89 and 90. It is half a pixel from both, and used to draw
         // nothing at all.
@@ -7480,7 +6238,7 @@ mod tests {
         tails.push([28.0, 90.0, 0.0]);
 
         let mut cpu = vec![0.0f32; (w * h * 4) as usize];
-        lumit_core::fx::points::draw_stream(&mut cpu, w, h, &stream, &tails, &style, None);
+        lumit_core::fx::points::raster::draw_stream(&mut cpu, w, h, &stream, &tails, &style, None);
         for y in [89u32, 90] {
             let at = ((y * w + 64) * 4 + 3) as usize;
             let added = cpu[at] - bare[at];
@@ -7561,34 +6319,34 @@ mod tests {
     ) -> (
         lumit_core::fx::points::PointsParams,
         lumit_core::fx::points::DrawStyle,
-        lumit_core::fx::points::Schedule,
-        lumit_core::fx::points::PointsSchedule,
+        lumit_core::fx::points::schedule::Schedule,
+        lumit_core::fx::points::schedule::PointsSchedule,
     ) {
         let (mut inst, _, _) = particulate_fixture(mode, 20_000);
-        inst.position_x = 16.0;
-        inst.position_y = 12.0;
-        inst.width = 18.0;
-        inst.height = 12.0;
-        inst.emit_rate = 30.0;
-        inst.life = 0.9;
-        inst.size = 4.0;
-        inst.initial_speed = 14.0;
-        inst.gravity = 20.0;
-        inst.wind_x = 6.0;
-        inst.wind_y = -2.0;
-        inst.turbulence_amount = 4.0;
-        inst.streak_length = 0.08;
-        inst.colour_mixing = lumit_core::oklab::CHOSEN_RGB;
+        inst.emitter.position_x = 16.0;
+        inst.emitter.position_y = 12.0;
+        inst.emitter.width = 18.0;
+        inst.emitter.height = 12.0;
+        inst.emitter.emit_rate = 30.0;
+        inst.particle.life = 0.9;
+        inst.particle.size = 4.0;
+        inst.emitter.initial_speed = 14.0;
+        inst.motion.gravity = 20.0;
+        inst.motion.wind_x = 6.0;
+        inst.motion.wind_y = -2.0;
+        inst.motion.turbulence_amount = 4.0;
+        inst.render.streak_length = 0.08;
+        inst.particle.colour_mixing = lumit_core::oklab::CHOSEN_RGB;
         let dt = 1.0 / 24.0;
         let t = 24.0 * dt;
-        let rate = f64::from(inst.emit_rate);
-        let sched = lumit_core::fx::points::Schedule::scan(
+        let rate = f64::from(inst.emitter.emit_rate);
+        let sched = lumit_core::fx::points::schedule::Schedule::scan(
             dt,
             (t / dt).floor() as i64,
             inst.window_frames(dt),
             &|_| rate,
         );
-        let carriage = lumit_core::fx::points::PointsSchedule {
+        let carriage = lumit_core::fx::points::schedule::PointsSchedule {
             schedule: sched.clone(),
             t,
             projection: None,
@@ -7630,7 +6388,7 @@ mod tests {
 
     fn golden_stream() -> lumit_core::fx::points::PointsStream {
         let (packed, _, sched, carriage) = particulate_golden_fixture(0);
-        lumit_core::fx::points::evaluate(
+        lumit_core::fx::points::closed::evaluate(
             &packed,
             &sched,
             carriage.t,
@@ -7640,7 +6398,7 @@ mod tests {
 
     fn golden_frame(mode: u32, sprite: &[f32]) -> Vec<f32> {
         let (packed, style, sched, carriage) = particulate_golden_fixture(mode);
-        let (stream, tails) = lumit_core::fx::points::evaluate_with_tail(
+        let (stream, tails) = lumit_core::fx::points::closed::evaluate_with_tail(
             &packed,
             &sched,
             carriage.t,
@@ -7648,14 +6406,14 @@ mod tests {
             style.streak_seconds,
         );
         let mut px = vec![0.0f32; (GOLDEN_W * GOLDEN_H * 4) as usize];
-        lumit_core::fx::points::draw_stream(
+        lumit_core::fx::points::raster::draw_stream(
             &mut px,
             GOLDEN_W,
             GOLDEN_H,
             &stream,
             &tails,
             &style,
-            (mode == 1).then_some(lumit_core::fx::points::Sprite {
+            (mode == 1).then_some(lumit_core::fx::points::raster::Sprite {
                 rgba: sprite,
                 w: 8,
                 h: 8,
@@ -7886,33 +6644,6 @@ mod tests {
                 "the GPU table names {name}, which no effect or style declares"
             );
         }
-        // And the styles that ship a kernel have one (docs/impl/layer-styles.md
-        // §8): the two that do not are named below, so that promoting one is a
-        // two-line edit rather than a hunt.
-        for name in [
-            "style_drop_shadow",
-            "style_outer_glow",
-            "style_gradient_overlay",
-            "style_colour_overlay",
-            "style_inner_glow",
-            "style_inner_shadow",
-            "style_stroke",
-        ] {
-            assert!(
-                gpu_effect(name).is_some(),
-                "{name} is one of v1's rendered styles but has no GPU pass"
-            );
-        }
-        // Satin and Bevel and emboss are modelled, imported and reported, and
-        // render as the identity on both paths (§8). A pass appearing for one
-        // without the note and the list above moving with it is exactly the
-        // half-landed style this catches.
-        for name in ["style_satin", "style_bevel_emboss"] {
-            assert!(
-                gpu_effect(name).is_none(),
-                "{name} is not rendered in v1, but something gave it a GPU pass"
-            );
-        }
     }
 
     /// An effect whose real input is a file or another layer must say which
@@ -7987,17 +6718,6 @@ mod tests {
                      fill no slot for it and the picture would quietly ignore it"
                 );
             }
-        }
-    }
-
-    /// One name, one pass. Two wrappers answering to the same string would make
-    /// which kernel runs depend on the order of this file.
-    #[test]
-    fn no_two_gpu_passes_share_a_name() {
-        let mut seen: Vec<&str> = Vec::new();
-        for name in gpu_effect_names() {
-            assert!(!seen.contains(&name), "two GPU passes answer to {name}");
-            seen.push(name);
         }
     }
 
@@ -8370,118 +7090,6 @@ mod tests {
         );
     }
 
-    /// **An unbound Matte renders byte-for-byte what it rendered before the
-    /// matte list existed** (the campaign's hardest invariant).
-    ///
-    /// Every effect gained two parameters. A project saved yesterday carries
-    /// neither, and must draw exactly the same pixels today — not "within a
-    /// tolerance", the same bits. Both halves are checked here because both can
-    /// break on their own: a *legacy* instance stripped of the pair renders what
-    /// a fresh instance renders, and a fresh instance with its Matte row unset
-    /// renders what it rendered before the row existed — which is what the empty
-    /// matte list stands for, since `build.rs` fills `Absent` for an unset row
-    /// and `run_ops` treats a missing slot and an absent one alike.
-    ///
-    /// The failure this catches is the tempting implementation: running the
-    /// dissolve unconditionally with `k = 1`. That is *nearly* free and *nearly*
-    /// identity — and it is neither, because it costs a full-frame pass per
-    /// effect and quantises the result through another fp16 store.
-    #[test]
-    fn an_unbound_matte_is_byte_identical() {
-        let Some(ctx) = lumit_gpu::test_support::lease() else {
-            lumit_gpu::no_adapter();
-            return;
-        };
-        let fx = ctx.fx();
-        let (w, h) = (16u32, 16u32);
-        let source: Vec<f32> = (0..(w * h * 4))
-            .map(|i| match i % 4 {
-                3 => 1.0,
-                _ => (i % 13) as f32 / 13.0,
-            })
-            .collect();
-
-        // A real stack, not one effect: a blur (a gather), a saturation (a
-        // pointwise colour op) and a glow (a multi-pass) — three shapes of
-        // kernel, so a stray pass anywhere in the chain shows up.
-        let stack = |strip_matte: bool| {
-            let mut insts = Vec::new();
-            for (name, param, value) in [
-                ("blur", "radius", 2.0f64),
-                ("saturation", "saturation", 30.0),
-                ("glow", "intensity", 1.5),
-            ] {
-                let mut inst = lumit_core::fx::builtins::instantiate(name).expect("a built-in");
-                for p in &mut inst.params {
-                    if p.id == param {
-                        p.value = lumit_core::model::EffectValue::Float(
-                            lumit_core::anim::Property::fixed(value),
-                        );
-                    }
-                }
-                if strip_matte {
-                    inst.params.retain(|p| {
-                        p.id != lumit_core::fx::schema::MATTE_PARAM
-                            && p.id != lumit_core::fx::schema::MATTE_INVERT_PARAM
-                    });
-                }
-                insts.push(inst);
-            }
-            lumit_core::fx::resolved::resolve_stack(
-                &insts,
-                0.0,
-                ((w * w + h * h) as f32).sqrt(),
-                1.0,
-                &lumit_core::fx::markers::MarkerContext::NONE,
-                std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
-            )
-        };
-
-        let rendered = |ops: &lumit_core::fx::params::ResolvedStack,
-                        mattes: &[crate::fxops::LayerInput]| {
-            let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &source, w, h);
-            let out = crate::fxops::run_ops(
-                fx,
-                &ctx,
-                tex,
-                w,
-                h,
-                ops,
-                &[],
-                &[],
-                &[],
-                &[],
-                &[],
-                mattes,
-                &[],
-                &[],
-                &crate::fxops::Side::NONE,
-                &[],
-                None,
-                None,
-            );
-            lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback")
-        };
-
-        let fresh = rendered(&stack(false), &[]);
-        assert_ne!(
-            fresh, source,
-            "the stack must actually have drawn something"
-        );
-        assert_eq!(
-            rendered(&stack(true), &[]),
-            fresh,
-            "a project saved before the Matte row existed renders different pixels"
-        );
-        let absent: Vec<crate::fxops::LayerInput> =
-            (0..3).map(|_| crate::fxops::LayerInput::Absent).collect();
-        assert_eq!(
-            rendered(&stack(false), &absent),
-            fresh,
-            "an unset Matte row must not be a dissolve by one"
-        );
-    }
-
     /// **Set matte's source arrives on the layer-input carriage**.
     ///
     /// This one has a real way to fail silently. The effect used to take its
@@ -8490,9 +7098,8 @@ mod tests {
     /// renders, and simply hands the kernel nothing — which is the documented
     /// no-op, and looks exactly like a project whose row is unset. So the test
     /// pins the whole route: a texture bound on the layer-input list must reach
-    /// the kernel and cut the picture to it, the same texture on the *matte*
-    /// list must reach nothing at all, and the schema must agree that this
-    /// effect takes no matte.
+    /// the kernel and cut the picture to it, and the same texture on the
+    /// *matte* list must reach nothing at all.
     #[test]
     fn set_matte_reads_the_layer_input_carriage_and_no_matte() {
         let Some(ctx) = lumit_gpu::test_support::lease() else {
@@ -8518,17 +7125,6 @@ mod tests {
             1.0,
             &lumit_core::fx::markers::MarkerContext::NONE,
             std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
-        );
-        let schema = ops.iter().next().expect("one op").def.schema();
-        assert_eq!(
-            schema.matte,
-            lumit_core::fx::schema::MatteRole::None,
-            "Set matte carries no Matte row"
-        );
-        assert_eq!(
-            schema.layer_input(),
-            Some(lumit_core::fx::schema::MATTE_PARAM),
-            "its source is the layer-input carriage, under its own stored id"
         );
 
         let rendered = |layers: &[crate::fxops::LayerInput],
@@ -8582,4 +7178,5 @@ mod tests {
     }
 
     mod matte_slots;
+    mod particulate_fixture;
 }

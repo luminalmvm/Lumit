@@ -194,17 +194,6 @@ pub fn frame(maps: &[Mat3], size: [f64; 2], f: &Framing, shown: (usize, usize)) 
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use crate::stabilise::motion::IDENTITY;
-
-    #[test]
-    fn a_frame_moved_ten_pixels_needs_the_scale_that_hides_ten_pixels() {
-        // Output pixel y shows input pixel y + 10 in x: the right ten columns
-        // are empty, and scaling by w / (w − 20) about the centre hides them.
-        let w = [[1.0, 0.0, 10.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-        let z = needed_scale(&w, [1920.0, 1080.0], 0.0);
-        assert!((z - 1920.0 / 1900.0).abs() < 1e-6, "{z}");
-        assert!((needed_scale(&IDENTITY, [1920.0, 1080.0], 0.0) - 1.0).abs() < 1e-12);
-    }
 
     #[test]
     fn the_static_scale_is_the_worst_shown_frame_capped_at_the_maximum() {

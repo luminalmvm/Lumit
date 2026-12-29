@@ -1,5 +1,4 @@
-// The Layer menu's built rows: the commands that were listed and marked "(Not
-// implemented)" while the engine calls behind them already existed.
+// The Layer menu's rows.
 //
 // In plain terms: none of this decides anything. Each row reads what a layer
 // currently holds out of the Dart read model and writes the changed thing back
@@ -12,16 +11,15 @@
 // it, as one undo step. A row whose command needs something that is not
 // there — no mask picked, no layer above to gate with — greys out rather
 // than failing when pressed.
-//
-// They live here rather than in menu_bar_frb.dart because that file is the
-// *tree*: the shape of the bar, and how the two renderers draw it. What a
-// Layer row does is not part of that shape.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart'
+    show FootageReference;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/orient.dart' show BridgeOrient;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:uuid/uuid.dart';
@@ -34,14 +32,16 @@ import '../panels/effect_param_row_frb.dart' show offeredStyles;
 import '../panels/grade_actions.dart';
 import '../state/grade_engine.dart' show GradeNodeKind;
 import '../state/grade_target.dart' show colourWarperName;
-import '../panels/graph_maths.dart' show evaluateKeys;
+import '../panels/graph_maths.dart' show rationalSeconds, evaluateKeys, evaluateScalar;
 import '../panels/layer_fit.dart';
+import '../panels/picture_crop.dart';
+import '../state/layer_bounds.dart' show captionGeometry;
 import '../panels/layer_fold_frb.dart';
 import '../panels/light_rows_frb.dart'
     show LayerSetting, layerSettings, orientChoices, orientLabel;
 import '../panels/shape_entries.dart';
 import '../panels/timeline_mask_rows_frb.dart'
-    show maskModeLabel, maskWith, pickedMasks;
+    show sayIfLocked, maskModeLabel, maskWith, selectedMaskGroups;
 import '../panels/transform_rows_frb.dart'
     show TransformSection, hasThreeDSwitch, read, transformGroups,
         writeTransforms;
@@ -51,6 +51,8 @@ import 'layer_settings_frb.dart';
 import 'light_settings_dialog.dart';
 import 'menu_bar_frb.dart' show MenuEntry, PickListEntry;
 import 'number_dialog_frb.dart';
+import 'settings_window_frb.dart' show showSettingsWindowFrb;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// The engine's blend-mode names, read once and held.
 ///
@@ -69,6 +71,7 @@ List<String> blendModeNames() => _blendModes ??= listBlendModes();
 double scalarValueAt(BridgeScalar scalar, double seconds) => switch (scalar) {
       BridgeScalar_Static(:final field0) => field0,
       BridgeScalar_Keyframed(:final field0) => evaluateKeys(field0, seconds),
+      BridgeScalar_Layered() => evaluateScalar(scalar,seconds),
       BridgeScalar_Expression() => 0,
     };
 
@@ -101,12 +104,17 @@ VoidCallback? onSelection(
   void Function(BridgeLayerEntry) body, {
   bool Function(BridgeLayerEntry)? when,
   String? name,
+  bool parentsFirst = false,
+  List<BridgeLayerEntry>? selected,
 }) {
   final entries = [
-    for (final entry in selectedEntries(ui))
+    for (final entry in selected ?? selectedEntries(ui))
       if (when == null || when(entry)) entry,
   ];
   if (entries.isEmpty) return null;
+  if (parentsFirst && entries.length > 1) {
+    return _inParentOrder(app, ui, entries, body);
+  }
   return () {
     asOneUndoStep(app.project, () {
       for (final entry in entries) {
@@ -122,6 +130,72 @@ VoidCallback? onSelection(
   };
 }
 
+VoidCallback _inParentOrder(LumitState app, LumitUiState ui,
+    List<BridgeLayerEntry> entries, void Function(BridgeLayerEntry) body) {
+  return () {
+    final parentOf = {
+      for (final entry in ui.model.heldLayers)
+        entry.layer.internallayerId: entry.info.parent
+    };
+    int depth(BridgeLayerEntry entry) {
+      final seen = {entry.layer.internallayerId};
+      for (var up = entry.info.parent; up != null && seen.add(up);) {
+        up = parentOf[up];
+      }
+      return seen.length;
+    }
+
+    asOneUndoStep(app.project, () {
+      var held = _reread(ui);
+      final written = <UuidValue>{};
+      for (final entry in [...entries]
+        ..sort((a, b) => depth(a).compareTo(depth(b)))) {
+        final id = entry.layer.internallayerId;
+        if (written.isNotEmpty && _readsOthers(id, held, written)) {
+          held = _reread(ui);
+          written.clear();
+        }
+        final now = held[id];
+        if (now == null) continue;
+        written.add(id);
+        try {
+          body(now);
+        } catch (_) {
+          // The layer went away or refused. The rest still run.
+        }
+      }
+    });
+    app.notifyDocumentChanged();
+  };
+}
+
+Map<UuidValue, BridgeLayerEntry> _reread(LumitUiState ui) {
+  ui.model.refresh();
+  return {
+    for (final entry in ui.model.heldLayers) entry.layer.internallayerId: entry,
+  };
+}
+
+bool _readsOthers(UuidValue id, Map<UuidValue, BridgeLayerEntry> held,
+    Set<UuidValue> written) {
+  final seen = <UuidValue>{};
+  for (UuidValue? up = id; up != null && seen.add(up);) {
+    final entry = held[up];
+    if (entry == null) return false;
+    final tf = entry.info.transform;
+    if (written.contains(up) ||
+        entry.info.kind == BridgeLayerKind.text ||
+        entry.info.kind == BridgeLayerKind.camera ||
+        tf.orient != BridgeOrient.off ||
+        BridgeTransformProp.values
+            .any((prop) => read(tf, prop) is BridgeScalar_Expression)) {
+      return true;
+    }
+    up = entry.info.parent;
+  }
+  return false;
+}
+
 /// The mask a Timeline row has picked, with the layer it sits on — or null
 /// when no mask row is selected.
 ///
@@ -130,18 +204,8 @@ VoidCallback? onSelection(
 /// commands mean" is already answered without the menu inventing a selection of
 /// its own.
 ({LayerReference layer, BridgeMask mask})? pickedMask(LumitUiState ui) {
-  for (final path in ui.selectedProperties.value) {
-    final layerId = layerIdOfPath(path);
-    if (layerId == null) continue;
-    final prefix = '${masksPath(layerId)}/';
-    if (!path.startsWith(prefix)) continue;
-    final id = path.substring(prefix.length).split('/').first;
-    for (final entry in ui.model.layers) {
-      if (entry.layer.internallayerId.toString() != layerId) continue;
-      for (final mask in entry.info.masks) {
-        if (mask.id.toString() == id) return (layer: entry.layer, mask: mask);
-      }
-    }
+  for (final (layer, masks) in selectedMaskGroups(ui, ui.selectedProperties.value, includeValues: true)) {
+    return (layer: layer, mask: masks.first);
   }
   return null;
 }
@@ -169,11 +233,8 @@ VoidCallback? onSelection(
 List<({LayerReference layer, BridgeMask mask})> pickedMaskSet(
     LumitUiState ui) {
   final own = [
-    for (final (layer, ids) in pickedMasks(ui))
-      for (final entry in ui.model.layers)
-        if (entry.layer.internallayerId == layer.internallayerId)
-          for (final mask in entry.info.masks)
-            if (ids.contains(mask.id)) (layer: entry.layer, mask: mask),
+    for (final (layer, masks) in selectedMaskGroups(ui, ui.selectedProperties.value))
+      for (final mask in masks) (layer: layer, mask: mask),
   ];
   if (own.isNotEmpty) return own;
   final one = pickedMask(ui);
@@ -190,21 +251,24 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
   final picked = pickedMaskSet(ui);
   final none = picked.isEmpty;
 
-  void writeAll(BridgeMask? Function(BridgeMask) change) {
+  void writeAll(
+      BridgeMask? Function(BridgeMask mask, LayerReference layer) change) {
     final writes = [
-      for (final p in picked)
-        if (change(p.mask) case final next?) (p.layer, next),
+      for (final p in pickedMaskSet(ui))
+        if (change(p.mask, p.layer) case final next?) (p.layer, next),
     ];
     if (writes.isEmpty) return;
+    final refused = <LayerReference>[];
     asOneUndoStep(app.project, () {
       for (final (layer, next) in writes) {
         try {
           layer.setMask(mask: next);
         } catch (_) {
-          // The mask or its layer went away under the open menu.
+          refused.add(layer);
         }
       }
     });
+    sayIfLocked(app, ui, refused);
     app.notifyDocumentChanged();
   }
 
@@ -214,21 +278,21 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
     required double max,
     required BridgeMask Function(BridgeMask, BridgeScalar) put,
   }) async {
-    if (none) return;
     final comp = ui.selectedComp;
-    final frame = ui.playheadFrame.value;
+    if (none || comp == null) return;
     final asked = await askNumberFrb(
       context: context,
       title: title,
-      value: scalarValueAt(current(picked.first.mask), frame / ui.model.fps),
+      value: scalarValueAt(current(picked.first.mask),
+          rationalSeconds(ui.timeOn(picked.first.layer, comp))),
       min: 0,
       max: max,
     );
-    if (asked == null || comp == null) return;
-    writeAll((m) => put(m, scalarWithValueAt(current(m), asked, comp, frame)));
+    if (asked == null) return;
+    writeAll((m, layer) => put(
+        m, scalarWithValueAt(current(m), asked, onClock(comp, layer), ui.playheadFrame.value)));
   }
 
-  final inverted = !none && picked.every((p) => p.mask.inverted);
   return [
     MenuEntry.submenu(l10n.menuMaskMode, [
       for (final mode in BridgeMaskMode.values)
@@ -238,7 +302,7 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
           none
               ? null
               : () => writeAll(
-                  (m) => m.mode == mode ? null : maskWith(m, mode: mode)),
+                  (m, _) => m.mode == mode ? null : maskWith(m, mode: mode)),
           checked: !none && picked.every((p) => p.mask.mode == mode),
         ),
     ]),
@@ -250,9 +314,11 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
       l10n.tipInverted,
       none
           ? null
-          : () => writeAll((m) => m.inverted == !inverted
-              ? null
-              : maskWith(m, inverted: !inverted)),
+          : () {
+              final to = !pickedMaskSet(ui).every((p) => p.mask.inverted);
+              writeAll(
+                  (m, _) => m.inverted == to ? null : maskWith(m, inverted: to));
+            },
       action: 'mask.invert',
       checked: () {
         final now = pickedMaskSet(ui);
@@ -269,9 +335,11 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
           ? null
           : () => ask(
                 title: l10n.maskFeather,
-                current: (m) => m.feather,
-                max: 10000,
-                put: (m, v) => maskWith(m, feather: v),
+                current: (m) => m.vertexFeather.firstOrNull ?? m.feather,
+                max: 1000,
+                put: (m, v) => maskWith(m,
+                    feather: v,
+                    vertexFeather: [for (final _ in m.vertexFeather) v]),
               ),
       action: 'mask.feather',
     ),
@@ -304,15 +372,23 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
   VoidCallback eachMask(
           void Function(LayerReference layer, BridgeMask mask) run) =>
       () {
+        final refused = <LayerReference>[];
         asOneUndoStep(app.project, () {
           for (final m in masks) {
             try {
               run(m.layer, m.mask);
-            } catch (_) {}
+            } catch (_) {
+              refused.add(m.layer);
+            }
           }
         });
+        sayIfLocked(app, ui, refused);
         app.notifyDocumentChanged();
       };
+
+  // A drawn path can be keyed, opened and closed; a rectangle or a star is
+  // made from its numbers and is always closed.
+  final drawn = shape?.item.primitive == null ? shape : null;
 
   // The playhead's *time* is asked for inside the press, never while the row
   // is drawn: the bar is rebuilt on a selection change, and a composition that
@@ -321,15 +397,29 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
   VoidCallback? toggle() {
     if (comp == null) return null;
     if (masks.isNotEmpty) {
-      return eachMask((layer, mask) => layer.toggleMaskPathKey(
-          id: mask.id, time: comp.timeOfFrame(frame: ui.playheadFrame.value)));
+      return () {
+        BridgeRational timeOf(LayerReference layer) =>
+            ui.timeOn(layer, comp);
+        bool keyed(LayerReference layer, BridgeMask mask) {
+          final time = timeOf(layer);
+          return mask.pathKeys.any(
+              (k) => k.time.num * time.den == time.num * k.time.den);
+        }
+
+        final all = masks.every((m) => keyed(m.layer, m.mask));
+        eachMask((layer, mask) {
+          if (all || !keyed(layer, mask)) {
+            layer.toggleMaskPathKey(id: mask.id, time: timeOf(layer));
+          }
+        })();
+      };
     }
-    if (shape != null) {
+    if (drawn != null) {
       return () {
         try {
-          shape.layer.toggleShapePathKey(
-              id: shape.item.id,
-              time: comp.timeOfFrame(frame: ui.playheadFrame.value));
+          drawn.layer.toggleShapePathKey(
+              id: drawn.item.id,
+              time: ui.timeOn(drawn.layer, comp));
           app.notifyDocumentChanged();
         } catch (_) {}
       };
@@ -337,34 +427,33 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
     return null;
   }
 
-  // A drawn path can be opened and closed; a rectangle or a star is made
-  // from its numbers and is always closed.
-  final drawn = shape?.item.primitive == null ? shape : null;
-  final closed = masks.isNotEmpty
-      ? masks.every((m) => m.mask.closed)
-      : drawn?.item.closed ?? true;
+  bool closed() {
+    final now = pickedMaskSet(ui);
+    return now.isNotEmpty
+        ? now.every((m) => m.mask.closed)
+        : pickedShape(ui)?.item.closed ?? false;
+  }
+
   return [
     MenuEntry(l10n.menuTogglePathKey, toggle()),
     MenuEntry.toggle(
       l10n.menuPathClosed,
       masks.isNotEmpty
-          ? eachMask((layer, mask) =>
-              layer.setPathClosed(id: mask.id, closed: !closed))
+          ? () {
+              final to = !closed();
+              eachMask((layer, mask) =>
+                  layer.setPathClosed(id: mask.id, closed: to))();
+            }
           : drawn == null
               ? null
               : () {
                   try {
                     drawn.layer
-                        .setPathClosed(id: drawn.item.id, closed: !closed);
+                        .setPathClosed(id: drawn.item.id, closed: !closed());
                     app.notifyDocumentChanged();
                   } catch (_) {}
                 },
-      checked: () {
-        final now = pickedMaskSet(ui);
-        return now.isNotEmpty
-            ? now.every((m) => m.mask.closed)
-            : pickedShape(ui)?.item.closed ?? false;
-      },
+      checked: closed,
     ),
   ];
 }
@@ -387,7 +476,7 @@ List<MenuEntry> expandAllCopiesRows(LumitState app, LumitUiState ui) {
       try {
         layer.expandShapeCopies(
           repeater: null,
-          time: comp.timeOfFrame(frame: ui.playheadFrame.value),
+          time: ui.timeOn(layer, comp),
           intoLayers: intoLayers,
         );
         app.notifyDocumentChanged();
@@ -407,6 +496,9 @@ const _placement = {
   BridgeTransformProp.positionX,
   BridgeTransformProp.positionY,
   BridgeTransformProp.positionZ,
+  BridgeTransformProp.poiX,
+  BridgeTransformProp.poiY,
+  BridgeTransformProp.poiZ,
 };
 
 /// What a transform property reads on a fresh layer
@@ -421,6 +513,13 @@ double _transformDefault(BridgeTransformProp prop) => switch (prop) {
       _ => 0,
     };
 
+({Offset shown, Offset stored}) _pictureMiddle(
+    BridgeLayerEntry entry, LumitUiState ui, CompositionReference comp) {
+  final (:size, :shift) = pictureBox(entry, ui, comp);
+  final middle = size.center(Offset.zero);
+  return (shown: middle, stored: middle + shift);
+}
+
 /// What Reset writes to [entry], property by property. Shared with each
 /// transform row's own Reset.
 Map<BridgeTransformProp, double> freshTransform(
@@ -432,14 +531,12 @@ Map<BridgeTransformProp, double> freshTransform(
       entry.info.kind != BridgeLayerKind.camera &&
       entry.info.kind != BridgeLayerKind.light;
   final settings = placed ? comp.getSettings() : null;
-  final middle = placed
-      ? ui.layerBounds
-          .boundsOf(entry,
-              compSize: comp.getSize(),
-              revision: ui.model.heldRevision,
-              t: ui.playheadFrame.value / ui.model.heldFps,
-              frame: ui.playheadFrame.value)
-          .center(Offset.zero)
+  final caption = ui.captionTracks.owns(entry.layer.internalcompId.toString())
+      ? captionGeometry(entry.info.textSource, entry.info.textSource?.text ?? '') : null;
+  final box = placed ? pictureBox(entry, ui, comp) : null;
+  final middle = box != null
+      ? caption?.paragraph?.center ??
+          pictureCentre(entry.info.effects, box.size) + box.shift
       : Offset.zero;
   return {
     // The layer's **own** rows, not every property there is: a camera
@@ -483,7 +580,6 @@ bool _placeable(BridgeLayerEntry e) =>
 /// as typing into the row does.
 List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
   final comp = ui.selectedComp;
-  final frame = ui.playheadFrame.value;
 
   void flip(BridgeLayerEntry entry, bool horizontal) {
     final prop = horizontal
@@ -535,12 +631,12 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                 ],
                 values: [
                   scalarWithValueAt(entry.info.transform.positionX,
-                      middle.dx, comp, frame),
+                      middle.dx, onClock(comp, entry.layer), ui.playheadFrame.value),
                   scalarWithValueAt(entry.info.transform.positionY,
-                      middle.dy, comp, frame),
+                      middle.dy, onClock(comp, entry.layer), ui.playheadFrame.value),
                 ],
               );
-            }, when: _placeable),
+            }, when: _placeable, parentsFirst: true),
       action: 'layer.centre',
     ),
     MenuEntry(
@@ -554,13 +650,8 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                 // The pivot moves to the middle of the content and Position
                 // makes up the difference, so the picture stays put.
                 final tf = entry.info.transform;
-                final anchor = ui.layerBounds
-                    .boundsOf(entry,
-                        compSize: comp.getSize(),
-                        revision: ui.model.heldRevision,
-                        t: frame / ui.model.heldFps,
-                        frame: frame)
-                    .center(Offset.zero);
+                final (shown: anchor, :stored) =
+                    _pictureMiddle(entry, ui, comp);
                 final map = mapInComp(entry, ui, comp);
                 final (x, y, z) = map.inParent(anchor.dx, anchor.dy);
                 writeTransforms(entry.layer, tf,
@@ -572,8 +663,8 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                     if (map.tilted) BridgeTransformProp.positionZ,
                   ],
                   values: [
-                    BridgeScalar.static_(anchor.dx),
-                    BridgeScalar.static_(anchor.dy),
+                    BridgeScalar.static_(stored.dx),
+                    BridgeScalar.static_(stored.dy),
                     BridgeScalar.static_(x),
                     BridgeScalar.static_(y),
                     if (map.tilted) BridgeScalar.static_(z),
@@ -732,9 +823,9 @@ List<MenuEntry> axisModeRows(LumitState app, LumitUiState ui) {
 /// is, but this is a **document edit** and one is enough — the menu that stays
 /// open is for the panel switches, which are used several at a time.
 MenuEntry flowRow(LumitState app, LumitUiState ui) {
-  bool flows(BridgeLayerEntry e) => hasFlow(e.info.kind);
+  bool flows(BridgeLayerEntry e) => hasFlow(e.info);
   final on =
-      selectedEntries(ui).where(flows).firstOrNull?.info.flow ?? false;
+      selectedEntries(ui).where(flows).firstOrNull?.info.flow != null;
   return MenuEntry(
     l10n.menuFlow,
     onSelection(
@@ -873,9 +964,15 @@ MenuEntry modelSettingsRow(BuildContext context, LumitUiState ui) => MenuEntry(
               .firstOrNull),
     );
 
+Future<void> editInBlender(
+    BuildContext context, FootageReference footage) async {
+  if (await footage.editInBlender() || !context.mounted) return;
+  await showSettingsWindowFrb(context, row: l10n.settingsBlender);
+}
+
 /// Layer ▸ Edit in Blender: the picked Model layer's .blend in Blender's own
 /// window, greyed for any other layer. Read as the menu opens.
-MenuEntry editInBlenderRow(LumitUiState ui) {
+MenuEntry editInBlenderRow(BuildContext context, LumitUiState ui) {
   final picked = selectedEntries(ui)
       .where((entry) => entry.info.kind == BridgeLayerKind.model)
       .firstOrNull;
@@ -893,7 +990,7 @@ MenuEntry editInBlenderRow(LumitUiState ui) {
     switch (source) {
       ItemReference_Footage(:final field0)
           when path.toLowerCase().endsWith('.blend') =>
-        () => field0.editInBlender(),
+        () => editInBlender(context, field0),
       _ => null,
     },
   );
@@ -949,7 +1046,6 @@ Future<void> layerSettingsOf(BuildContext context, LumitState app,
 /// its own copy — deleting one never reaches the comp it came from.
 List<MenuEntry> markerRows(LumitState app, LumitUiState ui) {
   final comp = ui.selectedComp;
-  final frame = ui.playheadFrame.value;
   return [
     MenuEntry(
       l10n.addAtPlayhead,
@@ -961,8 +1057,9 @@ List<MenuEntry> markerRows(LumitState app, LumitUiState ui) {
               // same carrying the read model does the other way to say which
               // comp frame a marker lands on. At frame granularity, which is
               // all a cue has.
-              final offset =
-                  comp.frameAtTime(time: entry.layer.getSpan().startOffset);
+              final at = ui.timeOn(entry.layer, comp);
+              final frame = comp.frameAtTime(time: at);
+              final offset = entry.layer.getSpan().startOffset;
               // The comp's own placement rule, applied to the layer's list:
               // markers do not stack, so whatever is already on that frame
               // gives way to the newcomer.
@@ -971,7 +1068,7 @@ List<MenuEntry> markerRows(LumitState app, LumitUiState ui) {
                   if (m.frame.toInt() != frame) m.marker,
                 BridgeMarker(
                   id: UuidValue.fromString(const Uuid().v4()),
-                  time: comp.timeOfFrame(frame: frame - offset),
+                  time: timeLess(at, offset),
                   label: '',
                   isBeat: false,
                 ),
@@ -1209,13 +1306,13 @@ bool selectNeighbourLayer(LumitUiState ui, {required int by}) {
 /// whether anything moved.
 bool shiftSelectedLayers(LumitState app, LumitUiState ui, int frames) {
   final comp = ui.selectedComp;
-  final ids = [
+  final entries = [
     for (final entry in selectedEntries(ui))
-      if (!entry.info.switches.locked) entry.layer.internallayerId,
+      if (!entry.info.switches.locked) entry,
   ];
-  if (comp == null || ids.isEmpty) return false;
+  if (comp == null || entries.isEmpty) return false;
   try {
-    comp.slideLayers(layerIds: ids, delta: frames, nudgeTicks: 0);
+    slideShown(comp, entries, ui.model.fps, frames);
   } catch (_) {
     return false;
   }
@@ -1227,6 +1324,8 @@ bool _gates(BridgeLayerEntry entry) => switch (entry.info.kind) {
       BridgeLayerKind.camera ||
       BridgeLayerKind.light ||
       BridgeLayerKind.nullLayer ||
+      BridgeLayerKind.smoke ||
+      BridgeLayerKind.cloud ||
       BridgeLayerKind.audio ||
       BridgeLayerKind.bus =>
         false,
@@ -1242,8 +1341,11 @@ bool _gates(BridgeLayerEntry entry) => switch (entry.info.kind) {
 /// else the nearest below, so the menu is never a dead end on the top layer.
 List<MenuEntry> matteRows(LumitState app, LumitUiState ui) {
   final all = ui.model.layers;
-  int at(UuidValue id) =>
-      all.indexWhere((e) => e.layer.internallayerId == id);
+  final places = {
+    for (final (i, e) in all.indexed) e.layer.internallayerId: i,
+  };
+  int at(UuidValue id) => places[id] ?? -1;
+  final picked = selectedEntries(ui);
 
   UuidValue? source(BridgeLayerEntry entry) {
     if (entry.info.matte case final matte?) return matte.layer;
@@ -1271,7 +1373,7 @@ List<MenuEntry> matteRows(LumitState app, LumitUiState ui) {
           when: (entry) => source(entry) != null,
         ),
         checked: () {
-          final matte = selectedEntries(ui).firstOrNull?.info.matte;
+          final matte = picked.firstOrNull?.info.matte;
           return matte != null &&
               matte.luma == luma &&
               matte.inverted == inverted;
@@ -1280,7 +1382,7 @@ List<MenuEntry> matteRows(LumitState app, LumitUiState ui) {
 
   String numbered(BridgeLayerEntry e) =>
       '${at(e.layer.internallayerId) + 1}  ${e.info.name}';
-  final first = selectedEntries(ui).firstOrNull;
+  final first = picked.firstOrNull;
   final shownAt = switch (first == null ? null : source(first)) {
     final id? => at(id),
     null => -1,
@@ -1316,6 +1418,7 @@ List<MenuEntry> matteRows(LumitState app, LumitUiState ui) {
               ),
               when: (entry) =>
                   entry.layer.internallayerId != e.layer.internallayerId,
+              selected: picked,
             ),
             checked: first?.info.matte?.layer == e.layer.internallayerId,
           ),

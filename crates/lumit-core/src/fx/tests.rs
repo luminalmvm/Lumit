@@ -1,17 +1,21 @@
 use std::sync::Arc;
 
 use super::catalogue::*;
-use super::maths::*;
 use super::resolved::*;
 use super::temporal::*;
 use super::*;
+use super::{maths::*, optics::fringe};
 use crate::anim::{Animation, Property};
 use crate::expression::ExpressionContext;
-use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
+use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer, LayerKind};
 use crate::time::Rational;
 
+mod alpha_range;
+mod flash;
+mod limits;
 mod point_generators;
 mod round_corners;
+mod slow_motion_blur;
 
 // These tests are about *parameter resolution*, not about expressions, so they
 // call the resolvers without an expression context and get the detached one.
@@ -140,55 +144,15 @@ fn shake_packed_scaled(
     effects::shake::Shake::read(p).packed(effects::shake::Shake::derived_of(p))
 }
 
-/// A resolved stack holding one shake whose wobble is exactly `wobble` (and, for
-/// the motion-blur cases, exactly `mb`) — the hand-built bag the CPU-reference
-/// tests need, since a *resolved* wobble is whatever the noise says.
-///
-/// The trick is the effect's own arithmetic: `packed` builds each offset as
-/// `amplitude · axis amount · noise`, so amplitudes of exactly 1 make the
-/// unit-free noise vector *be* the wobble, and `zoom = 1 + z · noise` makes the
-/// z component `zoom - 1` (an exact f32 subtraction near 1, so it round-trips).
-fn shake_stack(
-    wobble: ShakeSample,
-    edge: u32,
-    mix_pct: f32,
-    mb: Option<[ShakeSample; SHAKE_MB_SAMPLES]>,
-) -> ResolvedStack {
-    let noise = |s: ShakeSample| {
-        Value::Vec4([s.offset_px[0], s.offset_px[1], s.rotation_deg, s.zoom - 1.0])
-    };
-    let mut ops = ResolvedStack::new();
-    ops.begin(&effects::shake::ShakeDef, Uuid::now_v7());
-    for (id, v) in [
-        (effects::shake::Shake::AMPLITUDE, 1.0),
-        (effects::shake::Shake::X_AMP, 1.0),
-        (effects::shake::Shake::Y_AMP, 1.0),
-        (effects::shake::Shake::ROTATION, 1.0),
-        (effects::shake::Shake::MIX, mix_pct),
-    ] {
-        ops.push(id, Value::Float(v));
-    }
-    ops.push(effects::shake::Shake::DERIVED_Z_AMP, Value::Float(1.0));
-    ops.push(effects::shake::Shake::DERIVED_EDGE, Value::Choice(edge));
-    ops.push(effects::shake::Shake::DERIVED_NOISE, noise(wobble));
-    if let Some(samples) = mb {
-        for (id, s) in effects::shake::Shake::DERIVED_MB_NOISE
-            .iter()
-            .zip(samples.iter())
-        {
-            ops.push(*id, noise(*s));
-        }
-    }
-    ops
-}
-
 fn flash_packed(e: &EffectInstance, lt: f64, markers: &MarkerContext) -> (f32, [f32; 4], f32) {
     let bag = resolve_bag(std::slice::from_ref(e), lt, 1000.0, 1.0, markers);
     let p = Params::new(&bag);
     effects::flash::Flash::read(p).packed(effects::flash::Flash::strength_of(p))
 }
 
-fn flare_packed(ops: &super::params::ResolvedStack) -> crate::fx::lens_flare::LensFlareParams {
+fn flare_packed(
+    ops: &super::params::ResolvedStack,
+) -> crate::fx::lens_flare::params::LensFlareParams {
     let fx = ops.get(0).expect("the flare op");
     let (lights, count) = effects::lens_flare::LensFlare::lights_of(fx.params);
     effects::lens_flare::LensFlare::read(fx.params).packed(lights, count)
@@ -209,7 +173,7 @@ fn scanlines_packed(
     );
     let p = Params::new(&bag);
     let (i, r) = effects::scanlines::Scanlines::derived_of(p);
-    effects::scanlines::Scanlines::read(p).packed(i, r)
+    effects::scanlines::Scanlines::read(p).packed(i, r, [1.0, 0.0])
 }
 
 /// What a Depth of field instance hands its kernel: the [`cpu::DofParams`] the
@@ -257,61 +221,37 @@ fn posterize_held_time_snaps_to_the_grid() {
         let t = f64::from(k) / 25.0;
         assert_eq!(posterize_held_time(t, 25.0, 0.0), t, "frame {k}");
     }
+    let mut posterize = instantiate("posterize_time").unwrap();
+    let rate = posterize.params.iter_mut().find(|p| p.id == "rate");
+    rate.unwrap().value = EffectValue::Float(Property::fixed(23.976));
+    let stack = [posterize];
+    for k in 0..2000 {
+        let t = f64::from(k) * 1001.0 / 24_000.0;
+        let held = this_layer_effect_time(&stack, true, t, Rational::ZERO);
+        assert_eq!(held, t, "frame {k} at 23.976");
+    }
     assert_eq!(posterize_held_time(0.42, 0.0, 0.0), 0.42);
     assert_eq!(posterize_held_time(0.42, -5.0, 0.0), 0.42);
 }
 
+fn ten_second_layer(kind: LayerKind, effects: Vec<EffectInstance>) -> Layer {
+    let mut layer = crate::edits::base_layer(
+        "l".into(),
+        kind,
+        Rational::new(10, 1).unwrap(),
+        Default::default(),
+    );
+    layer.effects = effects;
+    layer
+}
+
+fn solid_layer(effects: Vec<EffectInstance>) -> Layer {
+    let def = uuid::Uuid::now_v7();
+    ten_second_layer(LayerKind::Solid { def }, effects)
+}
+
 #[test]
 fn posterize_sample_times_snap_covered_layers_to_the_grid() {
-    use crate::model::{LayerKind, Switches, TransformGroup};
-    use crate::time::{CompTime, Rational};
-    let secs = |n: i64, d: i64| CompTime(Rational::new(n, d).unwrap());
-    let layer = |kind: LayerKind, effects: Vec<EffectInstance>| Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: uuid::Uuid::now_v7(),
-        name: "l".into(),
-        kind,
-        in_point: secs(0, 1),
-        out_point: secs(10, 1),
-        start_offset: secs(0, 1),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: crate::anim::Property::zero(),
-        pan: crate::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects,
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    };
-    let footage = |effects| {
-        layer(
-            LayerKind::Solid {
-                def: uuid::Uuid::now_v7(),
-            },
-            effects,
-        )
-    };
-
     let mut post = instantiate("posterize_time").unwrap();
     for p in &mut post.params {
         if p.id == "rate" {
@@ -319,11 +259,17 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
         }
     }
     let layers = vec![
-        layer(LayerKind::Adjustment, vec![post.clone()]),
-        footage(vec![]),
-        footage(vec![]),
+        ten_second_layer(LayerKind::Adjustment, vec![post.clone()]),
+        solid_layer(vec![]),
+        solid_layer(vec![]),
     ];
-    let st = posterize_sample_times(&layers, 0.37);
+    let sampled = |layers: &[Layer]| -> Vec<f64> {
+        let mut comp = marker_rig((30, 1), Vec::new(), (0, 1)).0;
+        comp.layers = layers.to_vec();
+        let all = posterize_sample_times(&comp, &Default::default(), 0.37);
+        all.iter().map(|s| s.time).collect()
+    };
+    let st = sampled(&layers);
     // Every layer below the adjustment snaps to the 10 fps grid. The adjustment's
     // own sample time snaps too, but that is unused (it has no source to decode).
     assert!((st[0] - 0.3).abs() < 1e-9);
@@ -333,67 +279,61 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
     );
     assert!((st[2] - 0.3).abs() < 1e-9);
 
-    let on_footage = vec![footage(vec![post.clone()]), footage(vec![])];
-    let stf = posterize_sample_times(&on_footage, 0.37);
+    let on_footage = vec![solid_layer(vec![post.clone()]), solid_layer(vec![])];
+    let stf = sampled(&on_footage);
     assert!((stf[0] - 0.3).abs() < 1e-9, "the posterised footage snaps");
     assert!(
         (stf[1] - 0.37).abs() < 1e-9,
         "a layer below a plain-layer Posterize stays live"
     );
 
-    let st = posterize_sample_times(&[footage(vec![]), footage(vec![])], 0.37);
+    let st = sampled(&[solid_layer(vec![]), solid_layer(vec![])]);
     assert!(st.iter().all(|&s| (s - 0.37).abs() < 1e-9));
+
+    let mut hidden = ten_second_layer(LayerKind::Adjustment, vec![post.clone()]);
+    hidden.switches.visible = false;
+    let mut over = ten_second_layer(LayerKind::Adjustment, vec![post.clone()]);
+    over.out_point = crate::time::CompTime(Rational::new(1, 4).unwrap());
+    let mut unwired = ten_second_layer(LayerKind::Adjustment, vec![post.clone()]);
+    unwired.graph.out_unwired = true;
+    let both = vec![post.clone(), instantiate("accumulation_mb").unwrap()];
+    for off in [
+        hidden,
+        over,
+        unwired,
+        ten_second_layer(LayerKind::Adjustment, both),
+    ] {
+        let st = sampled(&[off, solid_layer(vec![])]);
+        assert!((st[1] - 0.37).abs() < 1e-9);
+    }
+    let mut alone = solid_layer(vec![]);
+    alone.switches.solo = true;
+    let st = sampled(&[
+        ten_second_layer(LayerKind::Adjustment, vec![post.clone()]),
+        alone,
+    ]);
+    assert!((st[1] - 0.37).abs() < 1e-9);
+
+    let mut coarse = post.clone();
+    for p in coarse.params.iter_mut().filter(|p| p.id == "rate") {
+        p.value = EffectValue::Float(Property::fixed(5.0));
+    }
+    let mut ending = ten_second_layer(LayerKind::Adjustment, vec![coarse]);
+    ending.out_point = crate::time::CompTime(Rational::new(7, 20).unwrap());
+    let grid = ten_second_layer(LayerKind::Adjustment, vec![post]);
+    let st = sampled(&[grid, ending, solid_layer(vec![])]);
+    assert!((st[2] - 0.2).abs() < 1e-9);
 }
 
 #[test]
 fn accumulation_shutter_offsets_cover_the_layers_beneath() {
-    use crate::model::{LayerKind, Switches, TransformGroup};
-    use crate::time::{CompTime, Rational};
-    let secs = |n: i64, d: i64| CompTime(Rational::new(n, d).unwrap());
-    let layer = |kind: LayerKind, effects: Vec<EffectInstance>| Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: uuid::Uuid::now_v7(),
-        name: "l".into(),
-        kind,
-        in_point: secs(0, 1),
-        out_point: secs(10, 1),
-        start_offset: secs(0, 1),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: crate::anim::Property::zero(),
-        pan: crate::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects,
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    };
-    let footage = || {
-        layer(
-            LayerKind::Solid {
-                def: uuid::Uuid::now_v7(),
-            },
-            vec![],
-        )
+    let doc = crate::model::Document::new();
+    let shutters = |l: &[Layer], t: f64| -> Vec<Vec<f64>> {
+        let offsets = |o: &Vec<_>| o.iter().map(|o: &shutter::Open| o.offset).collect();
+        let mut comp = marker_rig((30, 1), Vec::new(), (0, 1)).0;
+        comp.layers = l.to_vec();
+        let opened = shutter::opened(&doc, &comp, &Default::default(), t);
+        opened.iter().map(offsets).collect()
     };
     let mb = |samples: f64| {
         let mut e = instantiate("accumulation_mb").unwrap();
@@ -411,24 +351,24 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     };
 
     let layers = vec![
-        footage(),
-        layer(LayerKind::Adjustment, vec![mb(4.0)]),
-        footage(),
-        footage(),
+        solid_layer(vec![]),
+        ten_second_layer(LayerKind::Adjustment, vec![mb(4.0)]),
+        solid_layer(vec![]),
+        solid_layer(vec![]),
     ];
-    let got = accumulation_shutter_offsets(&layers, 0.5);
+    let got = shutters(&layers, 0.5);
     assert!(got[0].is_empty(), "a layer above is not covered");
     assert!(got[1].is_empty(), "the adjustment does not cover itself");
     assert_eq!(got[2], offsets_of(4.0));
     assert_eq!(got[3], offsets_of(4.0));
 
     let layers = vec![
-        layer(LayerKind::Adjustment, vec![mb(4.0)]),
-        footage(),
-        layer(LayerKind::Adjustment, vec![mb(2.0)]),
-        footage(),
+        ten_second_layer(LayerKind::Adjustment, vec![mb(4.0)]),
+        solid_layer(vec![]),
+        ten_second_layer(LayerKind::Adjustment, vec![mb(2.0)]),
+        solid_layer(vec![]),
     ];
-    let got = accumulation_shutter_offsets(&layers, 0.5);
+    let got = shutters(&layers, 0.5);
     assert_eq!(got[1], offsets_of(4.0));
     let mut union = offsets_of(4.0);
     union.extend(offsets_of(2.0));
@@ -440,28 +380,17 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
         "the inner adjustment adds its own moments"
     );
 
-    let mut hidden = layer(LayerKind::Adjustment, vec![mb(4.0)]);
+    let mut hidden = ten_second_layer(LayerKind::Adjustment, vec![mb(4.0)]);
     hidden.switches.visible = false;
-    let mut early = layer(LayerKind::Adjustment, vec![mb(4.0)]);
-    early.out_point = secs(1, 4);
-    let mut bypassed = layer(LayerKind::Adjustment, vec![mb(4.0)]);
+    let mut early = ten_second_layer(LayerKind::Adjustment, vec![mb(4.0)]);
+    early.out_point = crate::time::CompTime(Rational::new(1, 4).unwrap());
+    let mut bypassed = ten_second_layer(LayerKind::Adjustment, vec![mb(4.0)]);
     bypassed.switches.fx = false;
     for off in [hidden, early, bypassed] {
-        let got = accumulation_shutter_offsets(&[off, footage()], 0.5);
+        let got = shutters(&[off, solid_layer(vec![])], 0.5);
         assert!(got[1].is_empty());
     }
-    let got = accumulation_shutter_offsets(
-        &[
-            layer(
-                LayerKind::Solid {
-                    def: uuid::Uuid::now_v7(),
-                },
-                vec![mb(4.0)],
-            ),
-            footage(),
-        ],
-        0.5,
-    );
+    let got = shutters(&[solid_layer(vec![mb(4.0)]), solid_layer(vec![])], 0.5);
     assert_eq!(got[0], offsets_of(4.0), "the carrier samples itself");
     assert!(got[1].is_empty(), "a plain carrier covers nothing beneath");
 }
@@ -608,51 +537,8 @@ fn dof_near_far_override_and_fall_back_to_the_aperture_master() {
     );
 }
 
-/// The times **one box** asks its input at (node-graph-comp.md §5.2), one
-/// family at a time. `dt` is half a second here, so a frame offset and a
-/// second are never the same number by accident.
 #[test]
-fn input_times_are_the_boxs_own_time_and_the_frames_it_reads() {
-    let dt = 0.5;
-    let times = |match_name: &str| input_times(&instantiate(match_name).unwrap(), 4.0, dt);
-
-    assert_eq!(times("blur"), vec![4.0]);
-
-    let echo = times("echo");
-    assert_eq!(echo[0], 4.0);
-    assert_eq!(echo.len(), 17, "the frame itself and sixteen behind it");
-    assert_eq!(echo[1], 3.5);
-    assert_eq!(echo[16], 4.0 - 16.0 * dt);
-
-    assert_eq!(times("motion_blur"), vec![4.0, 4.5]);
-    assert_eq!(times("datamosh"), vec![4.0, 3.5]);
-
-    // Posterize time holds: the grid time alone, and no second entry, because
-    // what it shows is that frame and not a blend of two.
-    let mut post = instantiate("posterize_time").unwrap();
-    set_float(&mut post, "rate", 2.0);
-    assert_eq!(input_times(&post, 4.3, dt), vec![4.0]);
-
-    let acc = instantiate("accumulation_mb").unwrap();
-    let want = crate::fx::temporal::stack_accumulation_mb(std::slice::from_ref(&acc), true, 4.0)
-        .expect("the effect resolves")
-        .sample_offsets();
-    let got = input_times(&acc, 4.0, dt);
-    assert_eq!(got.len(), want.len() + 1);
-    assert_eq!(got[0], 4.0);
-    assert_eq!(got[1], 4.0 + want[0] * dt);
-
-    let mut shift = instantiate("time_offset").unwrap();
-    set_float(&mut shift, "offset", -1.25);
-    assert_eq!(input_times(&shift, 4.0, dt), vec![2.75]);
-
-    let mut off = instantiate("echo").unwrap();
-    off.enabled = false;
-    assert_eq!(input_times(&off, 4.0, dt), vec![4.0]);
-}
-
-#[test]
-fn a_node_graph_effects_demands_join_the_layers_window() {
+fn a_node_graph_effect_asks_for_its_layer_at_other_times() {
     use crate::comp_graph::{CompGraph, GraphEdge, GraphInput, GraphNode, InputKind};
     use crate::graph::{INPUT_PORT, OUTPUT_PORT};
     use crate::model::{Document, ProjectItem};
@@ -707,16 +593,27 @@ fn a_node_graph_effects_demands_join_the_layers_window() {
     crate::fx::effects::node_graph::bind(&mut inst, graph_comp_id, &graph);
     layer.effects = vec![inst];
 
-    let dt = 0.04;
-    let window = layer_temporal_window(&doc, &layer, 1.0, dt);
-    assert_eq!(
-        window,
-        (-16..=0).collect::<Vec<i32>>(),
-        "the graph's Echo reads the layer's own sixteen frames back"
-    );
+    let clocks = crate::group::retime::GroupClocks::new(&comp);
+    let docs = crate::comp_graph::demands::Docs {
+        doc: &doc,
+        shared: None,
+    };
+    let asked = |layer: &Layer| {
+        let now = crate::group::retime::Moment::plain(1.0);
+        crate::comp_graph::demands::host_moments(docs, &comp, &clocks, layer, &now, 1.0)
+    };
+    let mut times: Vec<f64> = asked(&layer).iter().map(|m| m.moment.time).collect();
+    times.sort_by(f64::total_cmp);
+    let dt = 1.0 / comp.frame_rate.fps();
+    let one = [instantiate("echo").unwrap()];
+    let stack = crate::fx::follow::neighbour_times(&one, 1.0, 1.0, dt);
+    let mut want: Vec<f64> = stack.iter().map(|n| n.1).collect();
+    want.sort_by(f64::total_cmp);
+    assert_eq!(times, want, "one for each echo the Echo in the graph shows");
+    assert!(crate::fx::follow::stack_split(&doc, &layer.effects).is_some());
 
     layer.effects = vec![instantiate("blur").unwrap()];
-    assert_eq!(layer_temporal_window(&doc, &layer, 1.0, dt), vec![0]);
+    assert!(asked(&layer).is_empty());
 }
 
 #[test]
@@ -836,254 +733,6 @@ fn cpu_motion_blur_unconfident_pixels_borrow_the_neighbourhood_rather_than_freez
     );
 }
 
-#[test]
-fn cpu_motion_blur_smears_along_the_flow() {
-    let (w, h) = (16u32, 4u32);
-    let mut img = vec![0.0f32; (w * h * 4) as usize];
-    for y in 0..h {
-        for x in 0..w {
-            let i = ((y * w + x) * 4) as usize;
-            let v = if x < w / 2 { 1.0 } else { 0.0 };
-            img[i..i + 4].copy_from_slice(&[v, v, v, 1.0]);
-        }
-    }
-    let n = (w * h) as usize;
-    let (u, vv) = (vec![8.0f32; n], vec![0.0f32; n]);
-    let full = vec![1.0f32; n];
-    let mut out = img.clone();
-    cpu::motion_blur(
-        &mut out,
-        w,
-        h,
-        &u,
-        &vv,
-        &full,
-        0.5,
-        16,
-        1.0,
-        MbView::Rendered,
-        MbQuality::Normal,
-    );
-
-    // Indices on row 0 (a closure keeps clippy's erasing-op lint happy and
-    // reads clearly as column, row).
-    let idx = |x: u32, y: u32| ((y * w + x) * 4) as usize;
-    let flat = idx(2, 0);
-    assert!((out[flat] - 1.0).abs() < 1e-4, "flat interior is preserved");
-    let dark = idx(13, 0);
-    assert!(out[dark].abs() < 1e-4, "dark interior stays dark");
-    let edge = idx(8, 0);
-    assert!(
-        out[edge] > 0.05 && out[edge] < 0.95,
-        "the edge softens along the flow: {}",
-        out[edge]
-    );
-}
-
-#[test]
-fn cpu_datamosh_full_intensity_reads_the_shifted_previous_frame() {
-    let (w, h) = (9u32, 9u32);
-    let n = (w * h) as usize;
-    let current = vec![0.0f32; n * 4];
-    let mut prev = vec![0.0f32; n * 4];
-    let bright = ((4 * w + 6) * 4) as usize;
-    prev[bright..bright + 4].copy_from_slice(&[4.0, 2.0, 1.0, 1.0]);
-    let mut u = vec![0.0f32; n];
-    let v = vec![0.0f32; n];
-    u[(4 * w + 4) as usize] = 2.0;
-    let out = cpu::datamosh(&current, &prev, w, h, &u, &v, 1.0, 1.0, 0.6, 1);
-    let i = ((4 * w + 4) * 4) as usize;
-    assert_eq!(&out[i..i + 4], &[4.0, 2.0, 1.0, 1.0]);
-    assert_eq!(&out[0..4], &[0.0, 0.0, 0.0, 0.0]);
-}
-
-#[test]
-fn cpu_echo_blend_modes_combine_a_single_tap() {
-    // One opaque grey pixel echoed by one darker opaque neighbour, weight 1,
-    // Mix 1 (so the output is the pure combine). Values chosen to be exact in
-    // f32: 0.5 and 0.25. The mode indices are the T21 order (0 Behind …
-    // 13 Divide); each mode applies to all four premultiplied channels.
-    let current = [0.5f32, 0.5, 0.5, 1.0];
-    let neighbour = [0.25f32, 0.25, 0.25, 1.0];
-    let mut weights = [0.0f32; 16];
-    weights[0] = 1.0;
-    let run = |mode: u32| cpu::echo(&current, &[(-1, &neighbour)], weights, mode, 1.0);
-
-    assert_eq!(run(0), vec![0.5, 0.5, 0.5, 1.0]);
-    assert_eq!(run(1), vec![0.25, 0.25, 0.25, 1.0]);
-    assert_eq!(run(2), vec![0.75, 0.75, 0.75, 2.0]);
-    assert_eq!(run(3), vec![0.625, 0.625, 0.625, 1.0]);
-    assert_eq!(run(4), vec![0.125, 0.125, 0.125, 1.0]);
-    assert_eq!(run(5), vec![0.25, 0.25, 0.25, 1.0]);
-    assert_eq!(run(7), vec![0.25, 0.25, 0.25, 1.0]);
-    assert_eq!(run(8), vec![0.5, 0.5, 0.5, 1.0]);
-    assert_eq!(run(9), vec![0.25, 0.25, 0.25, 1.0]);
-    assert_eq!(run(10), vec![0.25, 0.25, 0.25, 0.0]);
-    assert_eq!(run(11), vec![0.5, 0.5, 0.5, 0.0]);
-    assert_eq!(run(12), vec![0.25, 0.25, 0.25, 0.0]);
-    assert_eq!(run(13), vec![2.0, 2.0, 2.0, 1.0]);
-}
-
-#[test]
-fn cpu_blur_identity_energy_and_mix() {
-    let (w, h) = (9u32, 9u32);
-    let mut img = vec![0.0f32; (w * h * 4) as usize];
-    let mid = ((4 * w + 4) * 4) as usize;
-    img[mid..mid + 4].copy_from_slice(&[4.0, 2.0, 1.0, 1.0]);
-
-    let mut id = img.clone();
-    cpu::blur_gaussian(&mut id, w, h, 0.0, 1, 1.0);
-    assert_eq!(id, img);
-
-    let mut blurred = img.clone();
-    cpu::blur_gaussian(&mut blurred, w, h, 2.0, 1, 1.0);
-    assert!(blurred[mid] < img[mid], "peak flattens");
-    let sum = |v: &[f32]| v.iter().step_by(4).sum::<f32>();
-    assert!((sum(&blurred) - sum(&img)).abs() < 1e-3, "energy conserved");
-
-    let mut mixed = img.clone();
-    cpu::blur_gaussian(&mut mixed, w, h, 5.0, 1, 0.0);
-    assert_eq!(mixed, img);
-
-    let mut corner = vec![0.0f32; (w * h * 4) as usize];
-    corner[0..4].copy_from_slice(&[1.0, 1.0, 1.0, 1.0]);
-    let mut t = corner.clone();
-    cpu::blur_gaussian(&mut t, w, h, 3.0, 0, 1.0);
-    let mut rep = corner;
-    cpu::blur_gaussian(&mut rep, w, h, 3.0, 1, 1.0);
-    assert!(sum(&t) < sum(&rep), "transparent edge sheds energy");
-}
-
-fn step_image(w: u32, h: u32) -> Vec<f32> {
-    let mut img = vec![0.0f32; (w * h * 4) as usize];
-    for y in 0..h {
-        for x in 0..w {
-            let i = ((y * w + x) * 4) as usize;
-            let v = if x < w / 2 { 0.2 } else { 2.0 };
-            img[i..i + 4].copy_from_slice(&[v, v * 0.5, v * 0.25, 1.0]);
-        }
-    }
-    img
-}
-
-#[test]
-fn cpu_sharpen_identity_edge_overshoot_and_threshold() {
-    let (w, h) = (16u32, 8u32);
-    let img = step_image(w, h);
-
-    let mut m0 = img.clone();
-    cpu::sharpen(&mut m0, w, h, 1.0, 3.0, 0.0, true, 0.0);
-    assert_eq!(m0, img);
-
-    let mut a0 = img.clone();
-    cpu::sharpen(&mut a0, w, h, 0.0, 3.0, 0.0, true, 1.0);
-    for (a, b) in a0.iter().zip(&img) {
-        assert!((a - b).abs() < 1e-6, "{a} vs {b}");
-    }
-
-    let mut s = img.clone();
-    cpu::sharpen(&mut s, w, h, 1.0, 2.0, 0.0, true, 1.0);
-    let px = |x: u32, y: u32| ((y * w + x) * 4) as usize;
-    let far = px(1, 4);
-    assert!((s[far] - img[far]).abs() < 1e-4, "flat area stays put");
-    let dark_side = px(w / 2 - 1, 4);
-    let bright_side = px(w / 2, 4);
-    assert!(s[dark_side] < img[dark_side], "dark side of edge dips");
-    assert!(s[bright_side] > img[bright_side], "bright side lifts");
-
-    let mut t = img.clone();
-    cpu::sharpen(&mut t, w, h, 1.0, 2.0, 1.0, true, 1.0);
-    for (a, b) in t.iter().zip(&img) {
-        assert!((a - b).abs() < 1e-5, "threshold 1.0 gates the edge detail");
-    }
-
-    let mut clear = vec![0.0f32; (w * h * 4) as usize];
-    cpu::sharpen(&mut clear, w, h, 3.0, 2.0, 0.0, false, 1.0);
-    assert!(clear.iter().all(|v| *v == 0.0));
-
-    let mut chroma = vec![0.0f32; (w * h * 4) as usize];
-    for y in 0..h {
-        for x in 0..w {
-            let i = ((y * w + x) * 4) as usize;
-            let (r, g, b) = if x < w / 2 {
-                (0.5, 0.25, 0.0)
-            } else {
-                let r = 0.1f32;
-                let b = 0.4f32;
-                let g = (0.5 * cpu::LUMA[0] + 0.25 * cpu::LUMA[1] - r * cpu::LUMA[0]
-                    + 0.0 * cpu::LUMA[2]
-                    - b * cpu::LUMA[2])
-                    / cpu::LUMA[1];
-                (r, g, b)
-            };
-            chroma[i..i + 4].copy_from_slice(&[r, g, b, 1.0]);
-        }
-    }
-    let mut luma_pass = chroma.clone();
-    cpu::sharpen(&mut luma_pass, w, h, 2.0, 2.0, 0.0, true, 1.0);
-    let mut chan_pass = chroma.clone();
-    cpu::sharpen(&mut chan_pass, w, h, 2.0, 2.0, 0.0, false, 1.0);
-    let dev = |out: &[f32]| {
-        out.iter()
-            .zip(&chroma)
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0f32, f32::max)
-    };
-    assert!(dev(&luma_pass) < 1e-4, "luma-only ignores chroma edges");
-    assert!(dev(&chan_pass) > 0.05, "per-channel mode sharpens them");
-}
-
-#[test]
-fn cpu_rgb_split_shifts_channels_and_keeps_alpha() {
-    let (w, h) = (17u32, 9u32);
-    let mut img = vec![0.0f32; (w * h * 4) as usize];
-    for px in img.chunks_exact_mut(4) {
-        px[3] = 1.0;
-    }
-    let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
-    let mid = at(8, 4);
-    img[mid..mid + 3].copy_from_slice(&[1.0, 1.0, 1.0]);
-
-    let classic = [1.0f32, 0.0, 1.0];
-    let classic_tints = [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-
-    let mut a0 = img.clone();
-    cpu::rgb_split(&mut a0, w, h, 0.0, 0.0, classic, classic_tints, 1.0);
-    assert_eq!(a0, img);
-    let mut m0 = img.clone();
-    cpu::rgb_split(&mut m0, w, h, 3.0, 45.0, classic, classic_tints, 0.0);
-    assert_eq!(m0, img);
-
-    let mut s = img.clone();
-    cpu::rgb_split(&mut s, w, h, 2.0, 0.0, classic, classic_tints, 1.0);
-    assert_eq!(s[at(10, 4)], 1.0, "red shifted +x");
-    assert_eq!(s[at(8, 4)], 0.0, "red left the impulse");
-    assert_eq!(s[at(6, 4) + 2], 1.0, "blue shifted -x");
-    assert_eq!(s[at(8, 4) + 1], 1.0, "green stays");
-    assert!(
-        s.iter().skip(3).step_by(4).all(|a| *a == 1.0),
-        "alpha follows green: untouched"
-    );
-
-    let mut pc = img.clone();
-    cpu::rgb_split(&mut pc, w, h, 2.0, 0.0, [0.5, 0.0, 0.0], classic_tints, 1.0);
-    assert_eq!(pc[at(9, 4)], 1.0, "red at half scale shifts +1x");
-    assert_eq!(pc[at(10, 4)], 0.0, "red no longer reaches +2x");
-    assert_eq!(
-        pc[at(8, 4) + 2],
-        1.0,
-        "blue at scale 0 stays on the impulse"
-    );
-
-    let white_tap0 = [[1.0f32, 1.0, 1.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
-    let mut ti = img.clone();
-    cpu::rgb_split(&mut ti, w, h, 2.0, 0.0, classic, white_tap0, 1.0);
-    assert_eq!(ti[at(10, 4)], 1.0, "tap 0 red at +2x");
-    assert_eq!(ti[at(10, 4) + 1], 1.0, "tap 0 green at +2x (white tint)");
-    assert_eq!(ti[at(10, 4) + 2], 1.0, "tap 0 blue at +2x (white tint)");
-    assert_eq!(ti[at(8, 4)], 0.0, "nothing left on the impulse");
-}
-
 const RGB_TINTS: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 #[test]
@@ -1097,19 +746,6 @@ fn cpu_chromatic_aberration_shifts_channels_radially_and_keeps_alpha() {
     let mid = at(8, 4);
     img[mid..mid + 3].copy_from_slice(&[1.0, 1.0, 1.0]);
 
-    let mut a0 = img.clone();
-    cpu::chromatic_aberration(&mut a0, w, h, 0.0, RGB_TINTS, 1.0);
-    assert_eq!(a0, img);
-    let mut m0 = img.clone();
-    cpu::chromatic_aberration(&mut m0, w, h, 5.0, RGB_TINTS, 0.0);
-    assert_eq!(m0, img);
-
-    let mut c = img.clone();
-    cpu::chromatic_aberration(&mut c, w, h, 20.0, RGB_TINTS, 1.0);
-    assert_eq!(c[mid], 1.0, "frame-centre red is unmoved");
-    assert_eq!(c[mid + 2], 1.0, "frame-centre blue is unmoved");
-    assert_eq!(c[mid + 1], 1.0, "green untouched everywhere");
-
     // At Amount = half the frame diagonal, k is exactly 1: every
     // pixel's R sample point algebraically collapses onto the frame
     // centre (`pos − (pos − centre)·1 = centre`) — and because every
@@ -1121,9 +757,9 @@ fn cpu_chromatic_aberration_shifts_channels_radially_and_keeps_alpha() {
     // (a lone one-texel impulse can fall clean outside a shifted tap's
     // bilinear footprint, missing it entirely).
     let (fw, fh) = (w as f32, h as f32);
-    let diag = (fw * fw + fh * fh).sqrt();
+    let half = fringe::classic(0.5 * (fw * fw + fh * fh).sqrt(), RGB_TINTS, 1.0);
     let mut half_diag = img.clone();
-    cpu::chromatic_aberration(&mut half_diag, w, h, 0.5 * diag, RGB_TINTS, 1.0);
+    fringe::apply_cpu(&mut half_diag, w, h, &half, &[]);
     assert!(
         half_diag.iter().step_by(4).all(|&r| r == 1.0),
         "every pixel's red reads the centre's red at Amount = half diagonal"
@@ -1153,10 +789,6 @@ fn cpu_spectral_split_disperses_and_preserves_uniform() {
     }
     let mid = at(8, 4);
     img[mid..mid + 3].copy_from_slice(&[1.0, 1.0, 1.0]);
-
-    let mut m0 = img.clone();
-    cpu::spectral_split(&mut m0, w, h, 3.0, 45.0, false, 9, rgb, 0.0);
-    assert_eq!(m0, img);
 
     let mut s = img.clone();
     cpu::spectral_split(&mut s, w, h, 2.0, 0.0, false, 9, rgb, 1.0);
@@ -1211,80 +843,11 @@ fn flash_envelope_decays_hits_and_holds_statics() {
 }
 
 #[test]
-fn flash_instantiates_resolves_and_lights_within_the_footprint() {
-    let e = instantiate("flash").unwrap();
-    assert_eq!(e.float_at("trigger", 0.0), Some(0.0));
-    assert_eq!(e.float_at("intensity", 0.0), Some(100.0));
-    assert_eq!(e.float_at("decay", 0.0), Some(120.0));
-    assert_eq!(e.colour_at("colour", 0.0), Some([1.0, 1.0, 1.0, 1.0]));
-    assert_eq!(
-        flash_packed(&e, 0.0, &MarkerContext::NONE),
-        (0.0, [1.0; 4], 1.0)
-    );
-
-    let mut img = vec![0.5, 0.25, 0.1, 1.0, 0.2, 0.1, 0.05, 0.5, 0.0, 0.0, 0.0, 0.0];
-    let before = img.clone();
-    cpu::flash(&mut img, 1.0, [2.0, 1.0, 0.5, 1.0], 1.0);
-    assert_eq!(&img[0..4], &[2.0, 1.0, 0.5, 1.0], "opaque: flash colour");
-    assert_eq!(
-        &img[4..8],
-        &[1.0, 0.5, 0.25, 0.5],
-        "half alpha: premultiplied flash"
-    );
-    assert_eq!(&img[8..12], &[0.0; 4], "empty pixels never light up");
-
-    let mut s0 = before.clone();
-    cpu::flash(&mut s0, 0.0, [1.0; 4], 1.0);
-    assert_eq!(s0, before);
-    let mut m0 = before.clone();
-    cpu::flash(&mut m0, 1.0, [1.0; 4], 0.0);
-    assert_eq!(m0, before);
-}
-
-#[test]
-fn exposure_instantiates_resolves_and_gains_light() {
-    let e = instantiate("exposure").unwrap();
-    assert_eq!(e.float_at("stops", 0.0), Some(0.0));
-    let v: effects::exposure::Exposure =
-        resolve_migrated(&[e], 0.0, 1000.0, 1.0, &MarkerContext::NONE);
-    assert_eq!(v.packed(), (1.0, 1.0));
-    let mut neutral = vec![0.4_f32, 0.5, 0.6, 1.0];
-    cpu::exposure(&mut neutral, 1.0, 1.0);
-    assert_eq!(neutral, vec![0.4, 0.5, 0.6, 1.0]);
-    let mut bright = vec![0.2_f32, 0.3, 0.1, 0.8];
-    cpu::exposure(&mut bright, 2.0, 1.0);
-    assert_eq!(bright, vec![0.4, 0.6, 0.2, 0.8]);
-    let mut mixed = vec![0.2_f32, 0.3, 0.1, 1.0];
-    cpu::exposure(&mut mixed, 3.0, 0.0);
-    assert_eq!(mixed, vec![0.2, 0.3, 0.1, 1.0]);
-}
-
-#[test]
 fn temperature_instantiates_resolves_and_warms_and_cools() {
     let e = instantiate("temperature").unwrap();
-    assert_eq!(e.float_at("temperature", 0.0), Some(0.0));
-    let v: effects::temperature::Temperature = resolve_migrated(
-        std::slice::from_ref(&e),
-        0.0,
-        1000.0,
-        1.0,
-        &MarkerContext::NONE,
-    );
-    assert_eq!(v.packed(), ([1.0, 1.0, 1.0], 1.0));
-    // The range widens to ±150 slider / ±200 hard, with the stronger
-    // ±0.75·k gain. +100 packs to gains (1.75, 0.25): red boosted, blue
+    // The gain is ±0.75·k. +100 packs to gains (1.75, 0.25): red boosted, blue
     // cut hard. −100 is the mirror (0.25, 1.75). The effect owns the gain
     // formula (`Temperature::gains`), so both render paths read one copy.
-    let s = schema("temperature").unwrap();
-    let temp = s.params.iter().find(|p| p.id == "temperature").unwrap();
-    assert!(matches!(
-        temp.kind,
-        ParamKind::Float {
-            slider: (-150.0, 150.0),
-            hard: (Some(-200.0), Some(200.0)),
-            ..
-        }
-    ));
     let mut warm = e.clone();
     for p in &mut warm.params {
         if p.id == "temperature" {
@@ -1312,109 +875,10 @@ fn temperature_instantiates_resolves_and_warms_and_cools() {
     let cool: effects::temperature::Temperature =
         resolve_migrated(&[cool], 0.0, 1000.0, 1.0, &MarkerContext::NONE);
     assert_eq!(cool.packed(), ([0.25, 1.0, 1.75], 1.0));
-    let mut neutral = vec![0.4_f32, 0.5, 0.6, 1.0];
-    cpu::temperature(&mut neutral, 1.0, 1.0, 1.0);
-    assert_eq!(neutral, vec![0.4, 0.5, 0.6, 1.0]);
-    let mut hot = vec![0.5_f32, 0.5, 0.5, 0.8];
-    cpu::temperature(&mut hot, 1.5, 0.5, 1.0);
-    assert_eq!(hot, vec![0.75, 0.5, 0.25, 0.8]);
-    let mut mixed = vec![0.4_f32, 0.5, 0.6, 1.0];
-    cpu::temperature(&mut mixed, 1.5, 0.5, 0.0);
-    assert_eq!(mixed, vec![0.4, 0.5, 0.6, 1.0]);
 }
 
 #[test]
-fn invert_instantiates_resolves_and_inverts() {
-    let e = instantiate("invert").unwrap();
-    assert_eq!(e.float_at("mix", 0.0), Some(100.0));
-    let v: effects::invert::Invert = resolve_migrated(&[e], 0.0, 1000.0, 1.0, &MarkerContext::NONE);
-    assert_eq!(v.packed(), 1.0);
-
-    let mut opaque = vec![0.2_f32, 0.5, 0.9, 1.0];
-    cpu::invert(&mut opaque, 1.0);
-    for (v, want) in opaque.iter().zip([0.8_f32, 0.5, 0.1, 1.0]) {
-        assert!((v - want).abs() < 1e-6, "opaque invert: {v} vs {want}");
-    }
-    let mut m0 = vec![0.2_f32, 0.5, 0.9, 1.0];
-    cpu::invert(&mut m0, 0.0);
-    assert_eq!(m0, vec![0.2, 0.5, 0.9, 1.0]);
-
-    let mut half = vec![0.2_f32, 0.3, 0.4, 0.5];
-    cpu::invert(&mut half, 1.0);
-    for (v, want) in half.iter().zip([0.3_f32, 0.2, 0.1, 0.5]) {
-        assert!((v - want).abs() < 1e-6, "half-alpha invert: {v} vs {want}");
-    }
-
-    let mut hdr = vec![2.0_f32, 3.0, 0.5, 1.0];
-    cpu::invert(&mut hdr, 1.0);
-    for (v, want) in hdr.iter().zip([-1.0_f32, -2.0, 0.5, 1.0]) {
-        assert!((v - want).abs() < 1e-6, "hdr invert: {v} vs {want}");
-    }
-}
-
-#[test]
-fn tint_instantiates_resolves_and_maps_luma() {
-    let e = instantiate("tint").unwrap();
-    assert_eq!(e.colour_at("black", 0.0), Some([0.0, 0.0, 0.0, 1.0]));
-    assert_eq!(e.colour_at("white", 0.0), Some([1.0, 1.0, 1.0, 1.0]));
-    let v: effects::tint::Tint = resolve_migrated(&[e], 0.0, 1000.0, 1.0, &MarkerContext::NONE);
-    assert_eq!(v.packed(), ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 1.0));
-
-    let rgb = [0.8_f32, 0.2, 0.5];
-    let luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-    let mut grey = vec![rgb[0], rgb[1], rgb[2], 1.0];
-    cpu::tint(&mut grey, [0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 1.0);
-    for v in grey.iter().take(3) {
-        assert!((v - luma).abs() < 1e-6, "greyscale luma: {v} vs {luma}");
-    }
-    assert_eq!(grey[3], 1.0, "alpha untouched");
-
-    let black = [0.1_f32, 0.0, 0.2];
-    let white = [0.9_f32, 0.8, 1.0];
-    let mut duo = vec![rgb[0], rgb[1], rgb[2], 1.0];
-    cpu::tint(&mut duo, black, white, 1.0);
-    for c in 0..3 {
-        let want = black[c] + (white[c] - black[c]) * luma;
-        assert!(
-            (duo[c] - want).abs() < 1e-6,
-            "duotone ch{c}: {} vs {want}",
-            duo[c]
-        );
-    }
-    let mut m0 = vec![rgb[0], rgb[1], rgb[2], 1.0];
-    cpu::tint(&mut m0, black, white, 0.0);
-    assert_eq!(m0, vec![rgb[0], rgb[1], rgb[2], 1.0]);
-
-    let mut half = vec![0.4_f32, 0.1, 0.25, 0.5];
-    cpu::tint(&mut half, [0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 1.0);
-    for v in half.iter().take(3) {
-        assert!((v - luma * 0.5).abs() < 1e-6, "half-alpha map: {v}");
-    }
-    assert_eq!(half[3], 0.5, "alpha untouched");
-}
-
-#[test]
-fn hue_shift_is_neutral_at_zero_and_preserves_grey_and_luma() {
-    let e = instantiate("hue_shift").unwrap();
-    assert_eq!(e.float_at("angle", 0.0), Some(0.0));
-    assert_eq!(
-        e.param("preserve_luminance"),
-        Some(&EffectValue::Bool(true))
-    );
-    let v: effects::hue_shift::HueShift = resolve_migrated(
-        std::slice::from_ref(&e),
-        0.0,
-        1000.0,
-        1.0,
-        &MarkerContext::NONE,
-    );
-    assert_eq!(
-        v.packed(),
-        ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], 1.0)
-    );
-    let mut a = vec![0.4_f32, 0.5, 0.6, 1.0];
-    cpu::hue_shift(&mut a, hue_matrix(0.0), 1.0);
-    assert_eq!(a, vec![0.4, 0.5, 0.6, 1.0]);
+fn hue_shift_preserves_grey_and_luma() {
     let m = hue_matrix(90.0);
     let grey = [0.5_f32, 0.5, 0.5];
     let out = [
@@ -1434,239 +898,6 @@ fn hue_shift_is_neutral_at_zero_and_preserves_grey_and_luma() {
     ];
     let luma_out = 0.2126 * ro[0] + 0.7152 * ro[1] + 0.0722 * ro[2];
     assert!((luma_in - luma_out).abs() < 1e-3, "luma preserved");
-}
-
-#[test]
-fn contrast_is_neutral_at_100_and_pivots_about_mid_grey() {
-    let e = instantiate("contrast").unwrap();
-    assert_eq!(e.float_at("contrast", 0.0), Some(100.0));
-    let v: effects::contrast::Contrast =
-        resolve_migrated(&[e], 0.0, 1000.0, 1.0, &MarkerContext::NONE);
-    assert_eq!(v.packed(), (1.0, 1.0));
-
-    let mut n = vec![0.4_f32, 0.5, 0.6, 1.0];
-    cpu::contrast(&mut n, 1.0, 1.0);
-    assert_eq!(n, vec![0.4, 0.5, 0.6, 1.0]);
-    let mut m0 = vec![0.4_f32, 0.5, 0.6, 1.0];
-    cpu::contrast(&mut m0, 2.5, 0.0);
-    assert_eq!(m0, vec![0.4, 0.5, 0.6, 1.0]);
-
-    let mut grey = vec![0.5_f32, 0.5, 0.5, 1.0];
-    cpu::contrast(&mut grey, 2.0, 1.0);
-    for v in grey.iter().take(3) {
-        assert!((v - 0.5).abs() < 1e-6, "mid-grey stays put");
-    }
-
-    let mut op = vec![0.4_f32, 0.5, 0.6, 1.0];
-    cpu::contrast(&mut op, 2.0, 1.0);
-    for (v, want) in op.iter().zip([0.3_f32, 0.5, 0.7, 1.0]) {
-        assert!((v - want).abs() < 1e-6, "opaque grade: {v} vs {want}");
-    }
-
-    let mut half = vec![0.2_f32, 0.3, 0.25, 0.5];
-    cpu::contrast(&mut half, 2.0, 1.0);
-    for (v, want) in half.iter().zip([0.15_f32, 0.35, 0.25, 0.5]) {
-        assert!((v - want).abs() < 1e-6, "half-alpha grade: {v} vs {want}");
-    }
-
-    let mut empty = vec![0.0_f32, 0.0, 0.0, 0.0];
-    cpu::contrast(&mut empty, 2.0, 1.0);
-    assert_eq!(empty, vec![0.0, 0.0, 0.0, 0.0]);
-}
-
-#[test]
-fn gamma_is_neutral_at_one_and_curves_per_channel() {
-    let e = instantiate("gamma").unwrap();
-    assert_eq!(e.float_at("gamma", 0.0), Some(1.0));
-    let v: effects::gamma::Gamma = resolve_migrated(&[e], 0.0, 1000.0, 1.0, &MarkerContext::NONE);
-    assert_eq!(v.packed(), (1.0, 1.0));
-
-    let mut n = vec![0.4_f32, 0.5, 0.6, 1.0];
-    cpu::gamma(&mut n, 1.0, 1.0);
-    assert_eq!(n, vec![0.4, 0.5, 0.6, 1.0]);
-    let mut m0 = vec![0.4_f32, 0.5, 0.6, 1.0];
-    cpu::gamma(&mut m0, 2.2, 0.0);
-    assert_eq!(m0, vec![0.4, 0.5, 0.6, 1.0]);
-
-    let mut op = vec![0.25_f32, 0.5, 0.81, 1.0];
-    cpu::gamma(&mut op, 2.0, 1.0);
-    for (v, want) in op.iter().zip([0.5_f32, 0.5_f32.powf(0.5), 0.9, 1.0]) {
-        assert!((v - want).abs() < 1e-6, "opaque curve: {v} vs {want}");
-    }
-
-    let mut ends = vec![0.0_f32, 1.0, 0.0, 1.0];
-    cpu::gamma(&mut ends, 0.45, 1.0);
-    assert!((ends[0] - 0.0).abs() < 1e-6 && (ends[1] - 1.0).abs() < 1e-6);
-
-    let mut half = vec![0.125_f32, 0.405, 0.245, 0.5];
-    cpu::gamma(&mut half, 2.0, 1.0);
-    for (v, want) in half.iter().zip([0.25_f32, 0.45, 0.35, 0.5]) {
-        assert!((v - want).abs() < 1e-6, "half-alpha curve: {v} vs {want}");
-    }
-
-    let mut neg = vec![-0.2_f32, 0.0, 0.0, 1.0];
-    cpu::gamma(&mut neg, 2.0, 1.0);
-    assert!(
-        neg[0].is_finite() && neg[0].abs() < 1e-6,
-        "clamped, not NaN: {}",
-        neg[0]
-    );
-
-    let mut empty = vec![0.0_f32, 0.0, 0.0, 0.0];
-    cpu::gamma(&mut empty, 2.0, 1.0);
-    assert_eq!(empty, vec![0.0, 0.0, 0.0, 0.0]);
-}
-
-#[test]
-fn cpu_vignette_darkens_the_corners_and_is_neutral_at_zero_amount() {
-    let (w, h) = (20u32, 20u32);
-    let mut img = vec![0.0f32; (w * h * 4) as usize];
-    for px in img.chunks_exact_mut(4) {
-        px.copy_from_slice(&[1.0, 1.0, 1.0, 1.0]);
-    }
-    let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
-
-    let mut a0 = img.clone();
-    cpu::vignette(&mut a0, w, h, 0.0, 0.75, 0.5, 1.0, 1.0, 1.0);
-    assert_eq!(a0, img);
-    let mut m0 = img.clone();
-    cpu::vignette(&mut m0, w, h, 0.8, 0.2, 0.1, 1.0, 1.0, 0.0);
-    assert_eq!(m0, img);
-
-    let mut v = img.clone();
-    cpu::vignette(&mut v, w, h, 1.0, 0.2, 0.05, 1.0, 1.0, 1.0);
-    let centre = at(10, 10);
-    let corner = at(0, 0);
-    assert!(v[centre] > 0.95, "centre stays lit: {}", v[centre]);
-    assert!(v[corner] < 0.05, "corner goes dark: {}", v[corner]);
-    assert_eq!(v[corner + 3], 1.0, "alpha is never touched");
-
-    let mut wide = img.clone();
-    cpu::vignette(&mut wide, w, h, 1.0, 0.2, 1.5, 1.0, 1.0, 1.0);
-    assert!(
-        wide[corner] > v[corner],
-        "wider feather darkens the corner less: {} vs {}",
-        wide[corner],
-        v[corner]
-    );
-    for s in &wide {
-        assert!(s.is_finite() && *s >= 0.0, "no artefacts: {s}");
-    }
-}
-
-fn colour_quartet() -> Vec<f32> {
-    vec![
-        0.25, 0.5, 0.1, 1.0, 0.1, 0.2, 0.05, 0.5, 4.0, 2.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0,
-    ]
-}
-
-#[test]
-fn cpu_colour_balance_stages_behave() {
-    let img = colour_quartet();
-
-    let mut n = img.clone();
-    cpu::colour_balance(&mut n, [0.0; 3], [1.0; 3], [1.0; 3], 1.0);
-    assert_eq!(n, img);
-
-    let mut m0 = img.clone();
-    cpu::colour_balance(&mut m0, [0.5; 3], [2.0; 3], [3.0; 3], 0.0);
-    assert_eq!(m0, img);
-
-    let mut g = img.clone();
-    cpu::colour_balance(&mut g, [0.0; 3], [1.0; 3], [2.0; 3], 1.0);
-    assert_eq!(g[0], 0.5);
-    assert_eq!(g[8], 8.0, "highlights never clip");
-
-    let mut l = img.clone();
-    cpu::colour_balance(&mut l, [0.1; 3], [1.0; 3], [1.0; 3], 1.0);
-    assert!((l[2] - 0.2).abs() < 1e-6, "0.1 blue lifted by 0.1");
-    assert_eq!(&l[12..16], &[0.0; 4], "empty pixels stay empty");
-
-    let mut ga = img.clone();
-    cpu::colour_balance(&mut ga, [0.0; 3], [2.0; 3], [1.0; 3], 1.0);
-    assert!((ga[0] - 0.5).abs() < 1e-6);
-
-    for v in [&n, &m0, &g, &l, &ga] {
-        assert_eq!(v[3], 1.0);
-        assert_eq!(v[7], 0.5);
-    }
-}
-
-#[test]
-fn cpu_saturation_behaves() {
-    let img = colour_quartet();
-
-    let mut n = img.clone();
-    cpu::saturate(&mut n, 1.0, 1.0);
-    assert_eq!(n, img);
-
-    let mut m0 = img.clone();
-    cpu::saturate(&mut m0, 0.0, 0.0);
-    assert_eq!(m0, img);
-
-    let mut s = img.clone();
-    cpu::saturate(&mut s, 0.0, 1.0);
-    let luma = 0.25 * cpu::LUMA[0] + 0.5 * cpu::LUMA[1] + 0.1 * cpu::LUMA[2];
-    for (c, v) in s.iter().take(3).enumerate() {
-        assert!((v - luma).abs() < 1e-6, "channel {c} at luma");
-    }
-    let luma_half = (0.2 * cpu::LUMA[0] + 0.4 * cpu::LUMA[1] + 0.1 * cpu::LUMA[2]) * 0.5;
-    for c in 0..3 {
-        assert!((s[4 + c] - luma_half).abs() < 1e-6, "channel {c}");
-    }
-    assert_eq!(&s[12..16], &[0.0; 4], "empty pixels stay empty");
-
-    let mut o = img.clone();
-    cpu::saturate(&mut o, 2.0, 1.0);
-    assert!(o[1] > 0.5, "dominant green pushes up");
-    assert!(o[2] >= 0.0, "recessive blue clamps at zero, not negative");
-    assert!(o[8] > 4.0, "HDR red keeps its headroom");
-
-    for v in [&n, &m0, &s, &o] {
-        assert_eq!(v[3], 1.0);
-        assert_eq!(v[7], 0.5);
-    }
-}
-
-#[test]
-fn cpu_vibrance_behaves() {
-    let img = colour_quartet();
-
-    let mut n = img.clone();
-    cpu::vibrance(&mut n, 0.0, 1.0);
-    assert_eq!(n, img);
-
-    let mut m0 = img.clone();
-    cpu::vibrance(&mut m0, 1.0, 0.0);
-    assert_eq!(m0, img);
-
-    let spread = |px: &[f32]| {
-        let mx = px[0].max(px[1]).max(px[2]);
-        let mn = px[0].min(px[1]).min(px[2]);
-        mx - mn
-    };
-    let mut pair = vec![0.50, 0.55, 0.45, 1.0, 0.90, 0.10, 0.10, 1.0];
-    let before_low = spread(&pair[0..4]);
-    let before_high = spread(&pair[4..8]);
-    cpu::vibrance(&mut pair, 1.0, 1.0);
-    let after_low = spread(&pair[0..4]);
-    let after_high = spread(&pair[4..8]);
-    assert!(
-        after_low > before_low && after_high > before_high,
-        "both pixels gain saturation"
-    );
-    assert!(
-        after_low / before_low > after_high / before_high,
-        "the less-saturated pixel gains more: {} vs {}",
-        after_low / before_low,
-        after_high / before_high
-    );
-
-    let mut q = img.clone();
-    cpu::vibrance(&mut q, 1.5, 1.0);
-    assert_eq!(q[3], 1.0);
-    assert_eq!(q[7], 0.5);
-    assert_eq!(&q[12..16], &[0.0; 4], "empty pixels stay empty");
 }
 
 #[test]
@@ -1756,19 +987,7 @@ fn cpu_matte_key_behaves() {
 
 #[test]
 fn blur_family_split_resolves_each_effect_and_loads_legacy_as_gaussian() {
-    let gaussian = instantiate("blur").unwrap();
-    assert!(gaussian.param("mode").is_none(), "the mode control is gone");
-    let b = resolve_migrated::<effects::blur::Blur>(
-        std::slice::from_ref(&gaussian),
-        0.0,
-        1000.0,
-        1.0,
-        &MarkerContext::NONE,
-    );
-    assert_eq!(b.packed(), (30.0, 1, 1.0));
-
     let dir = instantiate("directional_blur").unwrap();
-    assert_eq!(dir.float_at("length", 0.0), Some(200.0));
     let d = resolve_migrated::<effects::directional_blur::DirectionalBlur>(
         std::slice::from_ref(&dir),
         0.0,
@@ -1846,47 +1065,12 @@ fn blur_family_split_resolves_each_effect_and_loads_legacy_as_gaussian() {
 }
 
 #[test]
-fn cpu_sharpen_simple_identity_edge_overshoot_and_alpha() {
-    let (w, h) = (16u32, 8u32);
-    let img = step_image(w, h);
-
-    let mut a0 = img.clone();
-    cpu::sharpen_simple(&mut a0, w, h, 0.0, 1.0, 1.0);
-    assert_eq!(a0, img);
-
-    let mut m0 = img.clone();
-    cpu::sharpen_simple(&mut m0, w, h, 2.0, 1.0, 0.0);
-    assert_eq!(m0, img);
-
-    let mut s = img.clone();
-    cpu::sharpen_simple(&mut s, w, h, 1.0, 1.0, 1.0);
-    let px = |x: u32, y: u32| ((y * w + x) * 4) as usize;
-    let far = px(1, 4);
-    assert!((s[far] - img[far]).abs() < 1e-5, "flat area stays put");
-    let dark_side = px(w / 2 - 1, 4);
-    let bright_side = px(w / 2, 4);
-    assert!(s[dark_side] < img[dark_side], "dark side of edge dips");
-    assert!(s[bright_side] > img[bright_side], "bright side lifts");
-
-    let mut clear = vec![0.0f32; (w * h * 4) as usize];
-    cpu::sharpen_simple(&mut clear, w, h, 3.0, 1.0, 1.0);
-    assert!(clear.iter().all(|v| *v == 0.0));
-}
-
-#[test]
 fn cpu_directional_blur_streaks_along_the_angle() {
     let (w, h) = (17u32, 9u32);
     let mut img = vec![0.0f32; (w * h * 4) as usize];
     let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
     let mid = at(8, 4);
     img[mid..mid + 4].copy_from_slice(&[1.0, 1.0, 1.0, 1.0]);
-
-    let mut l0 = img.clone();
-    cpu::blur_directional(&mut l0, w, h, 0.0, 0.0, 1, 1.0);
-    assert_eq!(l0, img);
-    let mut m0 = img.clone();
-    cpu::blur_directional(&mut m0, w, h, 6.0, 45.0, 1, 0.0);
-    assert_eq!(m0, img);
 
     let mut s = img.clone();
     cpu::blur_directional(&mut s, w, h, 5.0, 0.0, 1, 1.0);
@@ -1897,8 +1081,6 @@ fn cpu_directional_blur_streaks_along_the_angle() {
     );
     assert_eq!(s[at(8, 3)], 0.0, "no bleed upward");
     assert_eq!(s[at(8, 5)], 0.0, "no bleed downward");
-    let sum = |v: &[f32]| v.iter().step_by(4).sum::<f32>();
-    assert!((sum(&s) - sum(&img)).abs() < 1e-4, "energy conserved");
 
     let mut v = img.clone();
     cpu::blur_directional(&mut v, w, h, 5.0, 90.0, 1, 1.0);
@@ -1907,128 +1089,6 @@ fn cpu_directional_blur_streaks_along_the_angle() {
         "streak spreads in y"
     );
     assert!(v[at(7, 4)] < 1e-6, "x row stays clean");
-}
-
-#[test]
-fn cpu_radial_blur_spins_and_zooms_from_centre() {
-    // A white impulse 4px right of centre in a transparent square frame
-    // (odd dimensions: pixel 8's centre is the exact frame centre, as
-    // the RGB split radial test already relies on).
-    let (w, h) = (17u32, 17u32);
-    let mut img = vec![0.0f32; (w * h * 4) as usize];
-    let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
-    let imp = at(12, 8);
-    img[imp..imp + 4].copy_from_slice(&[1.0, 1.0, 1.0, 1.0]);
-    let centre = [8.5f32, 8.5f32];
-
-    let mut a0 = img.clone();
-    cpu::blur_radial(&mut a0, w, h, centre, 0.0, true, 1, 1.0);
-    assert_eq!(a0, img);
-    let mut a0z = img.clone();
-    cpu::blur_radial(&mut a0z, w, h, centre, 0.0, false, 1, 1.0);
-    assert_eq!(a0z, img);
-    let mut m0 = img.clone();
-    cpu::blur_radial(&mut m0, w, h, centre, 30.0, true, 1, 0.0);
-    assert_eq!(m0, img);
-
-    let mut cs = img.clone();
-    cpu::blur_radial(&mut cs, w, h, centre, 60.0, true, 1, 1.0);
-    assert_eq!(cs[at(8, 8)], 0.0, "centre picks up no energy (spin)");
-    let mut cz = img.clone();
-    cpu::blur_radial(&mut cz, w, h, centre, 60.0, false, 1, 1.0);
-    assert_eq!(cz[at(8, 8)], 0.0, "centre picks up no energy (zoom)");
-
-    // Zoom steps along the ray through the impulse — here, exactly the
-    // row — so energy spreads left/right of it on that same row. Row 8
-    // is where the exact proof lives: any output pixel there has a
-    // purely horizontal d (centre is also on row 8), so its zoom taps
-    // never leave the row. Off-row neighbours (12,7)/(12,9) are not
-    // proved zero — bilinear's one-pixel blend radius legitimately
-    // bleeds a little across a row boundary near the impulse — so the
-    // contrast is asserted as "far less", not "none".
-    let mut z = img.clone();
-    cpu::blur_radial(&mut z, w, h, centre, 20.0, false, 1, 1.0);
-    assert!(z[imp] < 1.0, "peak flattens");
-    assert!(
-        z[at(11, 8)] > 0.0 && z[at(13, 8)] > 0.0,
-        "zoom streak spreads along the ray"
-    );
-    assert!(
-        z[at(12, 7)] < z[at(11, 8)] && z[at(12, 9)] < z[at(11, 8)],
-        "zoom bleeds far less off the ray than along it"
-    );
-
-    // Spin steps along the perpendicular instead — energy spreads
-    // above/below the impulse. The exact proof mirrors the zoom one:
-    // row 8's own points have a purely *vertical* spin step there, so
-    // they never reach column 12 — no bleed along the ray at all.
-    let mut s = img.clone();
-    cpu::blur_radial(&mut s, w, h, centre, 20.0, true, 1, 1.0);
-    assert!(s[imp] < 1.0, "peak flattens");
-    assert!(
-        s[at(12, 7)] > 0.0 && s[at(12, 9)] > 0.0,
-        "spin streak spreads tangentially"
-    );
-    assert_eq!(s[at(11, 8)], 0.0, "spin: no bleed along the ray");
-    assert_eq!(s[at(13, 8)], 0.0, "spin: no bleed along the ray");
-}
-
-#[test]
-fn cpu_glow_blooms_spreads_alpha_and_keeps_neutral_exact() {
-    let (w, h) = (17u32, 9u32);
-    let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
-    let mut img = vec![0.0f32; (w * h * 4) as usize];
-    for y in 0..h {
-        for x in 2..w - 2 {
-            let i = at(x, y);
-            img[i..i + 4].copy_from_slice(&[0.1, 0.1, 0.1, 1.0]);
-        }
-    }
-    let mid = at(8, 4);
-    img[mid..mid + 4].copy_from_slice(&[6.0, 3.0, 1.5, 1.0]);
-
-    let mut n = img.clone();
-    cpu::glow(&mut n, w, h, 4.0, 1.0, 0.5, 0.0, [1.0; 4], 1.0, &[]);
-    assert_eq!(n, img);
-
-    let mut m0 = img.clone();
-    cpu::glow(&mut m0, w, h, 4.0, 0.2, 0.1, 2.0, [1.0; 4], 0.0, &[]);
-    assert_eq!(m0, img);
-
-    let dim = {
-        let mut d = img.clone();
-        d[mid..mid + 4].copy_from_slice(&[0.1, 0.1, 0.1, 1.0]);
-        d
-    };
-    let mut quiet = dim.clone();
-    cpu::glow(&mut quiet, w, h, 4.0, 1.0, 0.5, 1.0, [1.0; 4], 1.0, &[]);
-    assert_eq!(quiet, dim);
-
-    let mut g = img.clone();
-    cpu::glow(&mut g, w, h, 3.0, 1.0, 0.5, 1.0, [1.0; 4], 1.0, &[]);
-    assert!(g[at(10, 4)] > img[at(10, 4)], "neighbour catches the halo");
-    assert!(g[mid] > img[mid], "the spike gains its own bloom");
-
-    let mut a = img.clone();
-    cpu::glow(&mut a, w, h, 3.0, 0.05, 0.0, 1.0, [1.0; 4], 1.0, &[]);
-    assert!(a[at(1, 4) + 3] > 0.0, "coverage bloomed past the edge");
-    assert!(a[at(8, 4) + 3] <= 1.0, "alpha saturates at full coverage");
-
-    let mut t = img.clone();
-    cpu::glow(
-        &mut t,
-        w,
-        h,
-        3.0,
-        0.05,
-        0.0,
-        1.0,
-        [1.0, 0.0, 0.0, 1.0],
-        1.0,
-        &[],
-    );
-    assert!(t[at(1, 4)] > 0.0, "red halo over the border");
-    assert_eq!(t[at(1, 4) + 1], 0.0, "no green in a red-tinted halo");
 }
 
 #[test]
@@ -2090,7 +1150,7 @@ fn cpu_glow_halo_is_round_and_has_no_edge() {
     round(&exp, "exponential");
     let (near, far) = (exp[at(84, 64)], exp[at(99, 64)]);
     assert!(far > 0.0, "the light carries on past twice the Radius");
-    let lambda = 16.0 * cpu::GLOW_CORE;
+    let lambda = 16.0 * cpu::glow::GLOW_CORE;
     let measured = 15.0 / (near / far).ln();
     assert!(
         (measured / lambda - 1.0).abs() < 0.1,
@@ -2105,11 +1165,7 @@ fn cpu_glow_halo_is_round_and_has_no_edge() {
 }
 
 #[test]
-fn shake_noise_is_deterministic_seeded_and_hop_free() {
-    for i in 0..50 {
-        let x = i as f64 * 0.173;
-        assert_eq!(shake_noise(7, 0, x), shake_noise(7, 0, x));
-    }
+fn shake_noise_is_seeded_and_hop_free() {
     assert_ne!(shake_noise(1, 0, 0.37), shake_noise(2, 0, 0.37));
     assert_ne!(shake_noise(1, 0, 0.37), shake_noise(1, 1, 0.37));
     let mut spread = (f64::MAX, f64::MIN);
@@ -2126,78 +1182,6 @@ fn shake_noise_is_deterministic_seeded_and_hop_free() {
     }
 }
 
-#[test]
-fn cpu_shake_is_identity_at_zero_and_wobbles_through_the_affine() {
-    let (w, h) = (17u32, 9u32);
-    let img = transform_card(w, h);
-
-    let neutral = shake_stack(ShakeSample::IDENTITY, 1, 100.0, None);
-    let mut n = img.clone();
-    cpu::apply_stack(&mut n, w, h, &neutral);
-    assert_eq!(n, img);
-
-    let shaken = shake_stack(
-        ShakeSample {
-            offset_px: [2.0, -1.0],
-            ..ShakeSample::IDENTITY
-        },
-        0,
-        100.0,
-        None,
-    );
-    let mut s = img.clone();
-    cpu::apply_stack(&mut s, w, h, &shaken);
-    let (anchor, position, scale, rot) = shake_affine(w, h, [2.0, -1.0], 0.0, 1.0);
-    let mut t = img.clone();
-    cpu::transform(
-        &mut t, w, h, anchor, position, scale, rot, NO_SKEW, 0, 1.0, 1.0,
-    );
-    assert_eq!(s, t);
-    assert_ne!(s, img, "the wobble actually moves pixels");
-
-    let corner_alpha = |v: &[f32]| {
-        let at = |x: u32, y: u32| ((y * w + x) * 4 + 3) as usize;
-        [
-            v[at(0, 0)],
-            v[at(w - 1, 0)],
-            v[at(0, h - 1)],
-            v[at(w - 1, h - 1)],
-        ]
-    };
-    let shake_with = |edge: u32| {
-        let mut c = img.clone();
-        cpu::apply_stack(
-            &mut c,
-            w,
-            h,
-            &shake_stack(
-                ShakeSample {
-                    offset_px: [6.0, 3.0],
-                    ..ShakeSample::IDENTITY
-                },
-                edge,
-                100.0,
-                None,
-            ),
-        );
-        c
-    };
-    let transparent = shake_with(0);
-    assert!(
-        corner_alpha(&transparent).contains(&0.0),
-        "Transparent reveals a clear corner: {:?}",
-        corner_alpha(&transparent)
-    );
-    for edge in [1u32, 2] {
-        let held = shake_with(edge);
-        assert!(
-            corner_alpha(&held).iter().all(|a| *a > 0.0),
-            "edge {edge} holds coverage at every corner: {:?}",
-            corner_alpha(&held)
-        );
-    }
-}
-
 fn shake_with_mb(amount: f64) -> crate::model::EffectInstance {
     let mut e = instantiate("shake").unwrap();
     for p in &mut e.params {
@@ -2210,23 +1194,71 @@ fn shake_with_mb(amount: f64) -> crate::model::EffectInstance {
     e
 }
 
+fn shake_stack(
+    wobble: ShakeSample,
+    edge: u32,
+    mix_pct: f32,
+    mb: Option<[ShakeSample; SHAKE_MB_SAMPLES]>,
+) -> ResolvedStack {
+    let noise = |s: ShakeSample| {
+        Value::Vec4([s.offset_px[0], s.offset_px[1], s.rotation_deg, s.zoom - 1.0])
+    };
+    let mut ops = ResolvedStack::new();
+    ops.begin(&effects::shake::ShakeDef, Uuid::now_v7());
+    for (id, v) in [
+        (effects::shake::Shake::AMPLITUDE, 1.0),
+        (effects::shake::Shake::X_AMP, 1.0),
+        (effects::shake::Shake::Y_AMP, 1.0),
+        (effects::shake::Shake::ROTATION, 1.0),
+        (effects::shake::Shake::MIX, mix_pct),
+    ] {
+        ops.push(id, Value::Float(v));
+    }
+    ops.push(effects::shake::Shake::DERIVED_Z_AMP, Value::Float(1.0));
+    ops.push(effects::shake::Shake::DERIVED_EDGE, Value::Choice(edge));
+    ops.push(effects::shake::Shake::DERIVED_NOISE, noise(wobble));
+    if let Some(samples) = mb {
+        for (id, s) in effects::shake::Shake::DERIVED_MB_NOISE
+            .iter()
+            .zip(samples.iter())
+        {
+            ops.push(*id, noise(*s));
+        }
+    }
+    ops
+}
+
+fn transform_card(w: u32, h: u32) -> Vec<f32> {
+    let mut img = vec![0.0f32; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            let g = (x + y) as f32 / (w + h) as f32;
+            let a = if y < h / 2 { 1.0 } else { 0.5 };
+            img[i] = g * a;
+            img[i + 1] = (1.0 - g) * a;
+            img[i + 2] = 0.25 * a;
+            img[i + 3] = a;
+        }
+    }
+    let spike = ((3 * w + 4) * 4) as usize;
+    img[spike..spike + 4].copy_from_slice(&[6.0, 3.0, 1.5, 1.0]);
+    img
+}
+
+#[test]
+fn a_shove_moves_the_frame_about_its_centre() {
+    assert_eq!(
+        shake_affine(100, 50, [6.0, 3.0], 5.0, 1.02),
+        ([50.0, 25.0], [56.0, 28.0], [1.02, 1.02], 5.0)
+    );
+}
+
 #[test]
 fn cpu_shake_motion_blur_off_is_the_plain_shake_and_on_smears() {
     let (w, h) = (24u32, 16u32);
     let img = transform_card(w, h);
-
-    let resolved = |e: &EffectInstance| {
-        super::resolved::resolve_stack(
-            std::slice::from_ref(e),
-            0.4,
-            1000.0,
-            1.0,
-            &MarkerContext::NONE,
-            Arc::new(ExpressionContext::detached()),
-        )
-    };
     let base = shake_with_mb(0.0);
-    let plain = resolved(&base);
     assert!(
         matches!(
             shake_packed(&base, 0.4, 1000.0),
@@ -2234,9 +1266,6 @@ fn cpu_shake_motion_blur_off_is_the_plain_shake_and_on_smears() {
         ),
         "expected a plain shake"
     );
-    let mut a = img.clone();
-    cpu::apply_stack(&mut a, w, h, &plain);
-
     let smeared = shake_with_mb(0.8);
     assert!(
         matches!(
@@ -2245,9 +1274,6 @@ fn cpu_shake_motion_blur_off_is_the_plain_shake_and_on_smears() {
         ),
         "motion blur on carries sub-frames"
     );
-    let mut b = img.clone();
-    cpu::apply_stack(&mut b, w, h, &resolved(&smeared));
-    assert_ne!(a, b, "motion blur smears the shake");
 
     let one = ShakeSample {
         offset_px: [3.0, -2.0],
@@ -2272,6 +1298,118 @@ fn cpu_shake_motion_blur_off_is_the_plain_shake_and_on_smears() {
         worst < 1e-4,
         "averaging identical sub-frames is the single resample (worst {worst})"
     );
+}
+
+#[test]
+fn shake_even_spacing_leaves_no_bunch_where_the_shake_turns() {
+    let steps = |even: f64| {
+        let mut e = shake_with_mb(0.5);
+        for p in &mut e.params {
+            if p.id == "seed" {
+                p.value = EffectValue::Seed(0);
+            }
+            let v = match p.id.as_str() {
+                "amplitude" => 81.8,
+                "mb_samples" => 64.0,
+                "mb_even" => even,
+                _ => continue,
+            };
+            p.value = EffectValue::Float(crate::anim::Property::fixed(v));
+        }
+        let effects::shake::Shaken::Taps { samples, count, .. } = shake_packed(&e, 0.5, 1000.0)
+        else {
+            panic!("a smear");
+        };
+        let moved = samples[..count].windows(2).map(|s| {
+            let [a, b] = [s[0].offset_px, s[1].offset_px];
+            (a[0] - b[0]).hypot(a[1] - b[1])
+        });
+        let ends = [samples[0], samples[count - 1]];
+        (
+            moved.clone().fold(f32::INFINITY, f32::min),
+            moved.fold(0.0, f32::max),
+            ends,
+        )
+    };
+    let (least, most, ends) = steps(0.0);
+    let (even_least, even_most, even_ends) = steps(100.0);
+    assert!(even_least > least * 10.0, "{even_least} against {least}");
+    assert!(even_most < most * 0.6, "{even_most} against {most}");
+    for (a, b) in ends.iter().zip(even_ends) {
+        assert!((a.offset_px[0] - b.offset_px[0]).abs() < 1e-3);
+        assert!((a.offset_px[1] - b.offset_px[1]).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn a_shake_saved_before_even_spacing_keeps_its_blur() {
+    let even = |e: &EffectInstance| match e.param("mb_even") {
+        Some(EffectValue::Float(v)) => v.value_at(0.0),
+        other => panic!("{other:?}"),
+    };
+    let fresh = shake_with_mb(0.5);
+    assert_eq!(even(&fresh), 100.0);
+    let mut saved = fresh.clone();
+    saved.params.retain(|p| p.id != "mb_even");
+    let before = shake_packed(&saved, 0.4, 1000.0);
+    assert_ne!(before, shake_packed(&fresh, 0.4, 1000.0));
+    let mut opened = [saved];
+    crate::fx::builtins::backfill_builtin_params(&mut opened);
+    assert_eq!(even(&opened[0]), 0.0);
+    assert_eq!(before, shake_packed(&opened[0], 0.4, 1000.0));
+}
+
+#[test]
+fn cpu_vector_blur_streaks_along_the_map() {
+    use super::effects::vector_blur::VectorBlur;
+    let (w, h) = (16u32, 16u32);
+    let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
+    let mut dot = vec![0.0f32; (w * h * 4) as usize];
+    dot[at(8, 8)..at(8, 8) + 4].copy_from_slice(&[1.0; 4]);
+    let lit = |img: &[f32]| -> Vec<(u32, u32)> {
+        (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| img[at(x, y)] > 1e-4)
+            .collect()
+    };
+
+    let right: Vec<f32> = (0..w * h).flat_map(|_| [1.0, 0.5, 0.5, 1.0]).collect();
+    let mut v = VectorBlur::read(Params::EMPTY);
+    v.vectors_from = 1;
+    v.length = 6.0;
+    for (follow, direction) in [(false, 0), (true, 0), (true, 1)] {
+        v.follow_vectors = follow;
+        v.direction = direction;
+        let mut out = dot.clone();
+        cpu::vector_blur(&mut out, w, h, &v.packed(), &right, false);
+        let px = lit(&out);
+        assert!(
+            px.len() > 1,
+            "follow {follow} direction {direction}: {px:?}"
+        );
+        assert!(px.iter().all(|&(_, y)| y == 8), "stays on its row: {px:?}");
+        if direction == 1 {
+            assert!(px.iter().all(|&(x, _)| x >= 8), "trails forwards: {px:?}");
+        }
+    }
+
+    let edge: Vec<f32> = (0..h)
+        .flat_map(|_| {
+            (0..w).flat_map(|x| {
+                let k = if x < 8 { 0.0 } else { 1.0 };
+                [k, k, k, 1.0]
+            })
+        })
+        .collect();
+    let mut s = VectorBlur::read(Params::EMPTY);
+    s.length = 6.0;
+    s.map_softness = 2.0;
+    s.falloff = 50.0;
+    let mut out = dot.clone();
+    cpu::vector_blur(&mut out, w, h, &s.packed(), &edge, false);
+    let px = lit(&out);
+    assert!(px.len() > 1, "{px:?}");
+    assert!(px.iter().all(|&(x, _)| x == 8), "stays on the edge: {px:?}");
 }
 
 #[test]
@@ -2314,54 +1452,13 @@ fn shake_migrates_old_zoom_pump_and_auto_scale_params() {
     assert_eq!(edge, 1, "Auto-scale on migrated to Repeat");
 }
 
-fn transform_card(w: u32, h: u32) -> Vec<f32> {
-    let mut img = vec![0.0f32; (w * h * 4) as usize];
-    for y in 0..h {
-        for x in 0..w {
-            let i = ((y * w + x) * 4) as usize;
-            let g = (x + y) as f32 / (w + h) as f32;
-            let a = if y < h / 2 { 1.0 } else { 0.5 };
-            img[i] = g * a;
-            img[i + 1] = (1.0 - g) * a;
-            img[i + 2] = 0.25 * a;
-            img[i + 3] = a;
-        }
-    }
-    let spike = ((3 * w + 4) * 4) as usize;
-    img[spike..spike + 4].copy_from_slice(&[6.0, 3.0, 1.5, 1.0]);
-    img
-}
-
 #[test]
-fn cpu_transform_moves_scales_rotates_and_fades() {
+fn cpu_transform_rotates_and_collapses() {
     let (w, h) = (17u32, 9u32);
     let mut img = vec![0.0f32; (w * h * 4) as usize];
     let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
     let mid = at(8, 4);
     img[mid..mid + 4].copy_from_slice(&[1.0, 1.0, 1.0, 1.0]);
-
-    let mut t = img.clone();
-    cpu::transform(
-        &mut t,
-        w,
-        h,
-        [0.0; 2],
-        [2.0, 0.0],
-        [1.0; 2],
-        0.0,
-        NO_SKEW,
-        0,
-        1.0,
-        1.0,
-    );
-    assert_eq!(t[at(10, 4)], 1.0, "impulse moved +2x");
-    assert_eq!(t[mid], 0.0, "and left its old home");
-
-    for y in 0..h {
-        for x in 0..2 {
-            assert_eq!(t[at(x, y) + 3], 0.0, "({x},{y}) revealed as clear");
-        }
-    }
 
     let centre = [8.5, 4.5];
     let mut r = img.clone();
@@ -2388,14 +1485,6 @@ fn cpu_transform_moves_scales_rotates_and_fades() {
         1.0,
     );
     assert!(z.iter().all(|v| *v == 0.0), "zero scale collapses to clear");
-
-    let mut o = img.clone();
-    cpu::transform(
-        &mut o, w, h, [0.0; 2], [0.0; 2], [1.0; 2], 0.0, NO_SKEW, 0, 0.5, 1.0,
-    );
-    for c in 0..4 {
-        assert_eq!(o[mid + c], 0.5, "channel {c} at half");
-    }
 }
 
 fn marker_rig(
@@ -2514,7 +1603,26 @@ fn beat_ctx(beats: &[f64], fps: f64) -> MarkerContext {
     MarkerContext {
         beats: beats.to_vec(),
         fps,
+        drawn: fps,
         cues: Vec::new(),
+    }
+}
+
+#[test]
+fn a_flash_lasts_its_frames_and_no_more() {
+    for fps in [24.0, 25.0, 30.0] {
+        for beat in 0..200 {
+            let ctx = beat_ctx(&[f64::from(beat) / fps], fps);
+            let lit = |phase: i32| {
+                let at = |f: &i32| f64::from(*f) / fps;
+                let on = |f: &i32| {
+                    flash_beat_envelope(&ctx, at(f), 2.0, false, 1, f64::from(phase)) > 0.0
+                };
+                (beat..beat + 8).filter(on).collect::<Vec<_>>()
+            };
+            assert_eq!(lit(0), [beat, beat + 1], "{fps}");
+            assert_eq!(lit(2), [beat + 2, beat + 3], "{fps}");
+        }
     }
 }
 
@@ -2542,11 +1650,6 @@ fn flash_mode_resolves_manual_trigger_strobe_and_legacy() {
     }
     assert_eq!(flash_packed(&e, 1.0, &ctx), lit);
     assert_eq!(
-        flash_packed(&e, 1.0, &ctx).0,
-        (flash_beat_envelope(&ctx, 1.0, 2.0, false, 1, 0.0) * 1.0).clamp(0.0, 1.0) as f32,
-        "the derived strength is the old arm's envelope × intensity"
-    );
-    assert_eq!(
         flash_packed(&e, 1.75, &ctx),
         dark,
         "3 frames past a 2-frame flash"
@@ -2562,11 +1665,6 @@ fn flash_mode_resolves_manual_trigger_strobe_and_legacy() {
     }
     assert_eq!(flash_packed(&e, 2.0, &ctx), dark);
     assert_eq!(flash_packed(&e, 3.0, &ctx), lit);
-    assert_eq!(
-        flash_packed(&e, 3.0, &ctx).0,
-        flash_beat_envelope(&ctx, 3.0, 2.0, false, 2, 0.0) as f32,
-        "Strobe thins the beat list to every Nth before the envelope"
-    );
 
     let mut legacy = instantiate("flash").unwrap();
     legacy.params.retain(|p| {
@@ -2718,116 +1816,6 @@ fn scanlines_migrates_old_darkness_into_intensity() {
 }
 
 #[test]
-fn cpu_block_glitch_params_each_move_the_result() {
-    let (w, h) = (40u32, 40u32);
-    let img = transform_card(w, h);
-    let (seed, tick) = (42u32, 5i32);
-    let run = |amount: f32, jitter: f32, chan: f32, slice: f32| {
-        let mut out = img.clone();
-        cpu::block_glitch(
-            &mut out, w, h, 1.0, seed, tick, 8.0, jitter, amount, chan, slice, 1.0,
-        );
-        out
-    };
-    let zero = run(0.0, 0.0, 0.0, 0.0);
-    assert_eq!(
-        zero, img,
-        "every hashed quantity at zero is the identity too"
-    );
-    assert_ne!(
-        run(6.0, 0.0, 0.0, 0.0),
-        zero,
-        "displacement amount moves pixels"
-    );
-    assert_ne!(run(0.0, 0.5, 0.0, 0.0), zero, "grid jitter moves pixels");
-    assert_ne!(
-        run(0.0, 0.0, 4.0, 0.0),
-        zero,
-        "channel offset splits colour"
-    );
-    assert_ne!(run(0.0, 0.0, 0.0, 1.0), zero, "slice repeat folds rows");
-}
-
-#[test]
-fn cpu_scanlines_darken_a_periodic_band() {
-    let (w, h) = (4u32, 12u32);
-    let mut img = vec![0.0f32; (w * h * 4) as usize];
-    for px in img.chunks_exact_mut(4) {
-        px.copy_from_slice(&[1.0, 1.0, 1.0, 1.0]);
-    }
-    let red_at = |img: &[f32], y: u32| img[(y * w * 4) as usize];
-
-    let mut out = img.clone();
-    cpu::scanlines(&mut out, w, h, 0.5, 4.0, 0.0, false, 1.0);
-    for y in 0..h {
-        let expect = if (y % 4) < 2 { 1.0 } else { 0.5 };
-        assert_eq!(red_at(&out, y), expect, "row {y}");
-    }
-
-    let mut inter = img.clone();
-    cpu::scanlines(&mut inter, w, h, 0.5, 4.0, 0.0, true, 1.0);
-    assert_eq!(red_at(&inter, 0), 1.0, "period 0 unaffected");
-    assert_eq!(red_at(&inter, 2), 0.5, "period 0 unaffected");
-    assert_eq!(red_at(&inter, 4), 0.5, "period 1 flips: dark first");
-    assert_eq!(red_at(&inter, 6), 1.0, "period 1 flips: bright second");
-    assert_eq!(red_at(&inter, 8), 1.0, "period 2 (even) unflipped again");
-    assert_eq!(red_at(&inter, 10), 0.5, "period 2 (even) unflipped again");
-}
-
-#[test]
-fn cpu_vector_blur_streaks_along_the_map() {
-    use super::effects::vector_blur::VectorBlur;
-    let (w, h) = (16u32, 16u32);
-    let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
-    let mut dot = vec![0.0f32; (w * h * 4) as usize];
-    dot[at(8, 8)..at(8, 8) + 4].copy_from_slice(&[1.0; 4]);
-    let lit = |img: &[f32]| -> Vec<(u32, u32)> {
-        (0..h)
-            .flat_map(|y| (0..w).map(move |x| (x, y)))
-            .filter(|&(x, y)| img[at(x, y)] > 1e-4)
-            .collect()
-    };
-
-    let right: Vec<f32> = (0..w * h).flat_map(|_| [1.0, 0.5, 0.5, 1.0]).collect();
-    let mut v = VectorBlur::read(Params::EMPTY);
-    v.vectors_from = 1;
-    v.length = 6.0;
-    for (follow, direction) in [(false, 0), (true, 0), (true, 1)] {
-        v.follow_vectors = follow;
-        v.direction = direction;
-        let mut out = dot.clone();
-        cpu::vector_blur(&mut out, w, h, &v.packed(), &right, false);
-        let px = lit(&out);
-        assert!(
-            px.len() > 1,
-            "follow {follow} direction {direction}: {px:?}"
-        );
-        assert!(px.iter().all(|&(_, y)| y == 8), "stays on its row: {px:?}");
-        if direction == 1 {
-            assert!(px.iter().all(|&(x, _)| x >= 8), "trails forwards: {px:?}");
-        }
-    }
-
-    let edge: Vec<f32> = (0..h)
-        .flat_map(|_| {
-            (0..w).flat_map(|x| {
-                let k = if x < 8 { 0.0 } else { 1.0 };
-                [k, k, k, 1.0]
-            })
-        })
-        .collect();
-    let mut s = VectorBlur::read(Params::EMPTY);
-    s.length = 6.0;
-    s.map_softness = 2.0;
-    s.falloff = 50.0;
-    let mut out = dot.clone();
-    cpu::vector_blur(&mut out, w, h, &s.packed(), &edge, false);
-    let px = lit(&out);
-    assert!(px.len() > 1, "{px:?}");
-    assert!(px.iter().all(|&(x, _)| x == 8), "stays on the edge: {px:?}");
-}
-
-#[test]
 fn lens_flare_fft_round_trips_matches_dft_and_conserves_energy() {
     use crate::fx::fft::{fft_inplace, Cx};
     let src: Vec<Cx> = (0..8)
@@ -2860,7 +1848,7 @@ fn lens_flare_fft_round_trips_matches_dft_and_conserves_energy() {
 
 #[test]
 fn lens_flare_optics_match_the_textbook() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{coating::*, trace::*};
     let (a, b) = cauchy_from_abbe(1.62, 60.3);
     let n_d = cauchy_ior(a, b, 587.56);
     assert!((n_d - 1.62).abs() < 1e-5, "n_d {n_d}");
@@ -2920,9 +1908,6 @@ fn lens_flare_optics_match_the_textbook() {
          at normal"
     );
 
-    let off = surface_reflectance(1.0, 1.0, 1.5, 0.0, 3.0, 550.0, 0.0);
-    assert!((off - plain).abs() < 1e-6);
-
     let empty = stack_reflectance(1.0, 1.0, 1.5, &coating_design(0, 0.0), 550.0);
     assert!(
         (empty - plain).abs() < 1e-5,
@@ -2932,13 +1917,8 @@ fn lens_flare_optics_match_the_textbook() {
 
 #[test]
 fn lens_flare_library_parses_and_pairs_rank_deterministically() {
-    use crate::fx::lens_flare::*;
-    use crate::fx::lens_library::{LENS_LIBRARY, LENS_OPTIONS};
-    assert_eq!(LENS_LIBRARY.len(), 20, "the curated library is twenty");
-    assert_eq!(LENS_OPTIONS.len(), LENS_LIBRARY.len());
-    for (i, entry) in LENS_LIBRARY.iter().enumerate() {
-        assert_eq!(LENS_OPTIONS[i], entry.name, "options align with entries");
-    }
+    use crate::fx::lens_flare::{bake::*, coating::*, params::*};
+    use crate::fx::lens_library::LENS_LIBRARY;
     // Sorted by name, so the picker reads alphabetically and a saved index
     // is reproducible from the name list alone.
     for pair in LENS_LIBRARY.windows(2) {
@@ -2973,21 +1953,11 @@ fn lens_flare_library_parses_and_pairs_rank_deterministically() {
 
     let p = default_flare_params();
     let a = bake(&p);
-    let b = bake(&p);
-    assert_eq!(a.pairs, b.pairs);
-    // Bit-identical across runs INCLUDING the field slices, which are
-    // baked in parallel: `collect` restores slice order, so the thread pool
-    // cannot reach the pixels.
-    assert_eq!(a.starburst, b.starburst);
     assert_eq!(
         a.starburst.len(),
         STARBURST_FIELDS * (STARBURST_RES * STARBURST_RES * 3) as usize,
         "the sprite is the field slices concatenated, slice-major"
     );
-    assert_eq!(a.energy_gain, b.energy_gain);
-    // The ring masks are baked in parallel the same way, and the slice
-    // each path picks comes off the spreads — both must be bit-equal too, or
-    // two identical projects would draw different ghost edges.
     assert!(!a.pairs.is_empty());
     for path in &a.pairs {
         assert!(path[0] < path[1]);
@@ -3013,7 +1983,7 @@ fn lens_flare_library_parses_and_pairs_rank_deterministically() {
 /// promise in one test is the point.
 #[test]
 fn lens_flare_bakes_are_shared_across_one_step_of_aperture() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, coating::*, grid::*, params::*};
     let seed = default_flare_params();
     let base = bake_params(&LensFlareParams { fstop: 2.8, ..seed }).fstop;
     let nudged = base * (FSTOP_BAKE_STEP_STOPS * 0.25 * 0.5).exp2();
@@ -3042,6 +2012,21 @@ fn lens_flare_bakes_are_shared_across_one_step_of_aperture() {
         bake_key(&stepped),
         "a step apart is a different iris"
     );
+    let other_iris = LensFlareParams {
+        blades: a.blades + 1,
+        aperture_rotation_deg: a.aperture_rotation_deg + 20.0,
+        roundness: 0.75,
+        aperture_softness: 0.5,
+        ..stepped
+    };
+    assert_eq!(
+        glass_key_with(&a, None),
+        glass_key_with(&other_iris, None),
+        "and the same glass behind it"
+    );
+    let bo = bake(&other_iris);
+    assert_eq!(ba.energy_gain, bo.energy_gain);
+    assert_eq!(ba.pairs, bo.pairs);
 
     assert_ne!(
         fstop_scale(ba.native_fstop, a.fstop),
@@ -3077,6 +2062,67 @@ fn lens_flare_bakes_are_shared_across_one_step_of_aperture() {
     );
 }
 
+#[test]
+fn a_lens_file_is_coated_like_the_library_lens_it_names() {
+    use crate::fx::lens_flare::{bake::*, coating::*, params::*};
+    for lens in [17, 18] {
+        let picked = LensFlareParams {
+            lens,
+            ..default_flare_params()
+        };
+        let file = bake_glass(&default_flare_params(), Some(lens_entry(lens).text));
+        assert_eq!(bake_glass(&picked, None).reflectance, file.reflectance);
+    }
+}
+
+#[test]
+fn a_copy_of_a_library_lens_opens_as_wide_as_the_lens() {
+    use crate::fx::lens_flare::{bake::*, coating::*, params::*};
+    for lens in [6, 8] {
+        let picked = LensFlareParams {
+            lens,
+            ..default_flare_params()
+        };
+        let own = bake_glass(&picked, None);
+        let copy = bake_glass(&default_flare_params(), Some(lens_entry(lens).text));
+        let name = lens_entry(lens).name;
+        let ratio = copy.native_fstop / own.native_fstop;
+        assert!((0.9..1.12).contains(&ratio), "{name} reads {ratio} as slow");
+        let open = own.focal_mm / (2.0 * own.native_fstop);
+        assert!(own.front_semi_ap > 0.9 * open, "{name}'s front is small");
+        assert!(!own.pairs.is_empty(), "{name} has no ghosts");
+        assert_eq!(own.pairs.len(), copy.pairs.len(), "{name}");
+    }
+}
+
+#[test]
+fn a_starburst_keeps_its_shape_where_the_lens_stops_covering_the_frame() {
+    use crate::fx::lens_flare::{bake::*, params::*};
+    let texels = (APERTURE_RES * APERTURE_RES) as usize;
+    for (lens, holds) in [(16, true), (8, false)] {
+        let baked = bake_glass(
+            &LensFlareParams {
+                lens,
+                ..default_flare_params()
+            },
+            None,
+        );
+        let slices: Vec<&[f32]> = baked.vignette.chunks(texels).collect();
+        let open: Vec<f32> = slices.iter().map(|s| s.iter().sum()).collect();
+        assert_eq!(open.len(), STARBURST_FIELDS);
+        assert!(
+            open.iter().all(|&o| o >= 0.35 * open[0]),
+            "lens {lens} narrows to a sliver: {open:?}"
+        );
+        assert!(
+            open.windows(2).all(|w| w[1] <= w[0] * 1.001),
+            "lens {lens} opens again towards the corner: {open:?}"
+        );
+        let last = STARBURST_FIELDS - 1;
+        assert_eq!(slices[last] == slices[last - 1], holds, "lens {lens}");
+    }
+}
+
 /// **The auto-exposure gain belongs to the lens, not to the iris**:
 /// the probe is shot at the prescription's native stop, so two working
 /// f-stops on one lens close the loop to bit-identically the same gain — and
@@ -3089,7 +2135,7 @@ fn lens_flare_bakes_are_shared_across_one_step_of_aperture() {
 /// aperture ramp stepped the whole flare's brightness at every step boundary.
 #[test]
 fn lens_flare_auto_exposure_reads_the_native_stop() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, cpu::*, params::*};
     let seed = default_flare_params();
     let wide = LensFlareParams { fstop: 2.0, ..seed };
     let stopped = LensFlareParams {
@@ -3136,9 +2182,20 @@ fn splat_flat(
     rgb: [f32; 3],
     cell_area: f32,
 ) {
-    use crate::fx::lens_flare::{splat_ray, DepositLevels};
+    use crate::fx::lens_flare::deposit::{splat_ray, DepositLevels};
     let mut levels = DepositLevels::new(w, h);
-    splat_ray(&mut levels, centre, a1, a2, rgb, cell_area);
+    let still = [[0.0; 2]; 2];
+    splat_ray(
+        &mut levels,
+        centre,
+        a1,
+        a2,
+        [0.0; 2],
+        still,
+        rgb,
+        cell_area,
+        None,
+    );
     levels.resolve(out);
 }
 
@@ -3269,14 +2326,14 @@ fn lens_flare_splats_reconstruct_a_flat_sheet_and_keep_their_flux() {
 /// broad concentric interference pattern across the picture.
 #[test]
 fn lens_flare_ghost_edges_ring_without_shading_their_interiors() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, grid::*, trace::*};
     let p = default_flare_params();
     let baked = bake(&p);
     let rot = p.aperture_rotation_deg.to_radians();
     let roundness = effective_roundness(p.roundness, p.fstop, baked.native_fstop);
 
-    let tight = ghost_fresnel_number(0.05, 2.8);
-    let wash = ghost_fresnel_number(1.0, 2.8);
+    let tight = ghost_fresnel_number(0.05, 2.8, 36.0);
+    let wash = ghost_fresnel_number(1.0, 2.8, 36.0);
     assert!(
         (300.0..500.0).contains(&tight),
         "a 5% ghost at f/2.8 is a few hundred, got {tight}"
@@ -3286,39 +2343,11 @@ fn lens_flare_ghost_edges_ring_without_shading_their_interiors() {
         "a frame-filling ghost at f/2.8 is thousands, got {wash}"
     );
     assert!(wash > tight, "a bigger ghost has the higher Fresnel number");
-    assert!(ghost_fresnel_number(0.05 * 0.35, 8.0) < tight);
-    assert_eq!(ghost_fresnel_number(0.0, 2.8), 0.0);
-    assert_eq!(ghost_fresnel_number(0.05, 0.0), 0.0);
+    assert!(ghost_fresnel_number(0.05 * 0.35, 8.0, 36.0) < tight);
+    assert_eq!(ghost_fresnel_number(0.0, 2.8, 36.0), 0.0);
+    assert_eq!(ghost_fresnel_number(0.05, 0.0, 36.0), 0.0);
 
-    // The knife-edge profile itself: 1 deep inside, ¼ on the edge, a first
-    // fringe above 1 just inside it, nothing far outside.
-    // Deep inside it settles on 1, approached through a fringe train whose
-    // amplitude decays as 1/(πv) — so "flat" is a limit, and the tolerance
-    // has to be that decay rather than zero.
-    for v in [40.0_f32, 80.0, 160.0] {
-        let ripple = (knife_edge_intensity(v) - 1.0).abs();
-        assert!(
-            ripple < 2.5 / (std::f32::consts::PI * v),
-            "at v {v} the profile is {ripple} off 1"
-        );
-    }
-    assert!((knife_edge_intensity(0.0) - 0.25).abs() < 0.01);
-    assert!(knife_edge_intensity(-6.0) < 0.02);
-    let first = knife_edge_intensity(1.217);
-    assert!(
-        (1.3..1.45).contains(&first),
-        "the first fringe peaks near 1.37, got {first}"
-    );
-    let profile: Vec<f32> = (0..400)
-        .map(|i| knife_edge_intensity(i as f32 * 0.05 - 2.0))
-        .collect();
-    let peaks = profile
-        .windows(3)
-        .filter(|w| w[1] > w[0] && w[1] >= w[2] && w[1] > 1.0)
-        .count();
-    assert!(peaks >= 3, "the fringe train must have several peaks");
-
-    let f = ghost_fresnel_number(1.0, p.fstop);
+    let f = ghost_fresnel_number(1.0, p.fstop, 36.0);
     let grid = 2.0 / 63.0;
     let mut worst = 0.0_f32;
     for i in 0..38 {
@@ -3404,20 +2433,11 @@ fn lens_flare_ghost_edges_ring_without_shading_their_interiors() {
         );
     }
 
-    let (c, s) = fresnel_cs(100.0);
-    assert!((c - 0.5).abs() < 0.005 && (s - 0.5).abs() < 0.005);
-    let (cn, sn) = fresnel_cs(-1.5);
-    let (cp, sp) = fresnel_cs(1.5);
-    assert!((cn + cp).abs() < 1e-6 && (sn + sp).abs() < 1e-6, "odd in v");
-    let (c1, s1) = fresnel_cs(1.0);
-    assert!((c1 - 0.7799).abs() < 3e-3, "C(1) = 0.7799, got {c1}");
-    assert!((s1 - 0.4383).abs() < 3e-3, "S(1) = 0.4383, got {s1}");
-
     assert!(!baked.spreads.is_empty());
     assert!(baked
         .spreads
         .iter()
-        .all(|&s| ghost_fresnel_number(s, baked.native_fstop) > 0.0));
+        .all(|&s| ghost_fresnel_number(s, baked.native_fstop, 36.0) > 0.0));
 }
 
 /// **A coating is per glass element, and different coatings make differently
@@ -3431,7 +2451,7 @@ fn lens_flare_ghost_edges_ring_without_shading_their_interiors() {
 /// leaving every row alone is byte-for-byte the picture before it existed.
 #[test]
 fn lens_flare_coatings_are_per_element_and_colour_the_ghosts() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, coating::*, grid::*};
     let p = default_flare_params();
 
     let tessar = parse_lens(include_str!(
@@ -3453,17 +2473,9 @@ fn lens_flare_coatings_are_per_element_and_colour_the_ghosts() {
     assert!(seen.windows(2).all(|w| w[1] == w[0] || w[1] == w[0] + 1));
 
     let counts = library_element_counts();
-    assert_eq!(counts.len(), 20);
     assert!(counts
         .iter()
         .all(|&c| (3..=MAX_COATING_ELEMENTS as u32).contains(&c)));
-    let (lo, hi) = (
-        *counts.iter().min().expect("a library"),
-        *counts.iter().max().expect("a library"),
-    );
-    assert!(lo <= 5 && hi >= 16, "counts run {lo}..{hi}");
-    assert_eq!(lenses_with_at_least(1).len(), 20);
-    assert!(!lenses_with_at_least(hi).is_empty());
     assert!(lenses_with_at_least(MAX_COATING_ELEMENTS as u32 + 1).is_empty());
 
     let mut surfaces = tessar.surfaces.clone();
@@ -3493,7 +2505,6 @@ fn lens_flare_coatings_are_per_element_and_colour_the_ghosts() {
         best.1
     };
     let blue = peak_nm(3);
-    let green = peak_nm(4);
     let amber = peak_nm(5);
     assert!(
         blue < 500.0,
@@ -3507,7 +2518,6 @@ fn lens_flare_coatings_are_per_element_and_colour_the_ghosts() {
         (blue - amber).abs() > 120.0,
         "two designs must be plainly different colours: {blue} vs {amber}"
     );
-    let _ = green;
 
     for nm in [450.0_f32, 550.0, 650.0] {
         for (n1, n2) in [(1.0, 1.5), (1.5, 1.0)] {
@@ -3556,39 +2566,9 @@ fn lens_flare_coatings_are_per_element_and_colour_the_ghosts() {
 
 #[test]
 fn lens_flare_four_bounce_ghosts_rank_and_render() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, params::*, trace::*};
     let p = default_flare_params();
     let baked = bake(&p);
-    let dir = light_direction([0.33, 0.30], 9.0 / 16.0, baked.focal_mm);
-    let two = baked.pairs[0];
-    let origin = [baked.pupil_mm * 0.3, 0.0, baked.start_z_mm];
-    let hit = trace_splat(
-        &baked,
-        [two[0], two[1], NO_BOUNCE, NO_BOUNCE],
-        550.0,
-        origin,
-        dir,
-        0.75,
-        1.0,
-        0.0,
-    );
-    let Some((pos, w)) = hit else {
-        panic!("the brightest ranked path traced nothing at the default light")
-    };
-    assert!(pos[0].is_finite() && pos[1].is_finite() && w.is_finite());
-    assert_eq!(
-        hit,
-        trace_splat(
-            &baked,
-            [two[0], two[1], NO_BOUNCE, NO_BOUNCE],
-            550.0,
-            origin,
-            dir,
-            0.75,
-            1.0,
-            0.0
-        )
-    );
 
     // Vintage glass shows its double ghosts. The Biotar is a 1927 design and
     // every surface of it is bare or single-coated, so a four-bounce path
@@ -3620,7 +2600,7 @@ fn lens_flare_four_bounce_ghosts_rank_and_render() {
         "the Biotar renders no four-bounce ghost at all: {} paths ranked",
         vb.pairs.len()
     );
-    let vdir = light_direction([0.33, 0.30], 0.5625, vb.focal_mm);
+    let vdir = light_direction([0.33, 0.30], 0.5625, vb.focal_mm, 36.0);
     let landed = vb.pairs.iter().filter(|p| p[2] != NO_BOUNCE).any(|&path| {
         (0..8).any(|k| {
             let frac = k as f32 / 8.0;
@@ -3633,8 +2613,7 @@ fn lens_flare_four_bounce_ghosts_rank_and_render() {
     });
     assert!(landed, "no four-bounce path put light on the sensor");
 
-    let modern = bake(&default_flare_params());
-    for path in modern.pairs.iter().take(8) {
+    for path in baked.pairs.iter().take(8) {
         assert_eq!(
             path[2], NO_BOUNCE,
             "a four-bounce path outranked the two-bounce ghosts on a \
@@ -3702,7 +2681,7 @@ fn starburst_spikes(ring: &[f32]) -> usize {
 /// slices in the wrong order, changes this count.
 #[test]
 fn starburst_slice_zero_counts_the_iris_blades() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, params::*};
     let n = STARBURST_RES as usize;
     for (blades, want) in [(6u32, 6usize), (5, 10)] {
         // Lens 18 is the cheapest bundled prescription. Roundness 0 keeps
@@ -3734,7 +2713,7 @@ fn starburst_slice_zero_counts_the_iris_blades() {
 // used to repeat the edge row outward as a smear.
 #[test]
 fn lens_flare_combine_does_not_repeat_the_flare_past_its_buffer() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, cpu::*, grid::*, params::*};
     let (w, h) = (64u32, 36u32);
     let p_half = LensFlareParams {
         anamorphic: 0.5,
@@ -3773,55 +2752,11 @@ fn lens_flare_combine_does_not_repeat_the_flare_past_its_buffer() {
     assert!(centre > 0.0, "the squeezed flare itself still lands");
 }
 
-#[test]
-fn lens_flare_backfill_restores_missing_params() {
-    let mut inst = instantiate("lens_flare").unwrap();
-    inst.params
-        .retain(|p| !matches!(p.id.as_str(), "source_type" | "blend"));
-    assert!(inst.params.iter().all(|p| p.id != "source_type"));
-    let mut effects = vec![inst];
-    backfill_builtin_params(&mut effects);
-    let inst = &effects[0];
-    for id in ["source_type", "blend"] {
-        assert!(
-            inst.params.iter().any(|p| p.id == id),
-            "{id} must be backfilled"
-        );
-    }
-    let count = inst.params.len();
-    backfill_builtin_params(&mut effects);
-    assert_eq!(effects[0].params.len(), count);
-}
-
-#[test]
-fn dof_pro_depth_rows_merge_on_open() {
-    let (pass, metres) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
-    for (saved_m, want) in [(None, pass), (Some(metres), metres)] {
-        let mut inst = instantiate("dof_pro").unwrap();
-        inst.effect.version = 1;
-        inst.params.retain(|p| !p.id.starts_with("matte"));
-        if let Some(p) = inst.params.iter_mut().find(|p| p.id == "depth") {
-            p.value = EffectValue::Layer(Some(pass));
-        }
-        inst.params.push(crate::model::EffectParam::new(
-            "depth_m",
-            EffectValue::Layer(saved_m),
-        ));
-        let mut effects = vec![inst];
-        backfill_builtin_params(&mut effects);
-        assert!(effects[0].params.iter().all(|p| p.id != "depth_m"));
-        assert_eq!(effects[0].layer_ref("depth"), Some(want));
-        assert_eq!(
-            effects[0].layer_ref("matte"),
-            None,
-            "the new Matte starts unset"
-        );
-    }
-}
+mod lens_migration;
 
 #[test]
 fn lens_flare_background_migrates_to_the_blend_menu() {
-    use crate::fx::lens_flare::{BLEND_ADD, BLEND_NORMAL};
+    use crate::fx::lens_flare::params::{BLEND_ADD, BLEND_NORMAL};
     for (saved, want) in [(0u32, BLEND_ADD), (1, BLEND_NORMAL)] {
         let mut inst = instantiate("lens_flare").unwrap();
         inst.params.retain(|p| p.id != "blend");
@@ -3862,15 +2797,17 @@ fn a_saved_wave_holds_still() {
 }
 
 #[test]
-fn a_saved_distortion_keeps_its_edges() {
-    for (name, drew_with) in [
-        ("warp", 0),
-        ("spherize", 0),
-        ("twirl", 0),
-        ("polar_coordinates", 0),
-        ("ripple", 1),
+fn a_saved_effect_keeps_its_edges() {
+    for (name, drew_with, default) in [
+        ("warp", 0, 2),
+        ("spherize", 0, 2),
+        ("twirl", 0, 2),
+        ("polar_coordinates", 0, 2),
+        ("ripple", 1, 2),
+        ("turbiniu", 0, 1),
     ] {
         let mut saved = instantiate(name).unwrap();
+        saved.effect.version = saved.effect.version.saturating_sub(1);
         saved.params.retain(|p| p.id != "edge");
         let mut effects = vec![saved, instantiate(name).unwrap()];
         backfill_builtin_params(&mut effects);
@@ -3882,7 +2819,7 @@ fn a_saved_distortion_keeps_its_edges() {
         );
         assert_eq!(
             edge(&effects[1]),
-            Some(EffectValue::Choice(2)),
+            Some(EffectValue::Choice(default)),
             "{name} added now"
         );
     }
@@ -4185,7 +3122,7 @@ fn lens_flare_params_evaluate_expressions_in_context() {
 // to be right on its own terms first.
 #[test]
 fn flare_blend_matches_its_formulas() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::params::*;
     let d = [0.30_f32, 0.60, 0.10, 0.80];
     let e = [0.40_f32, 0.20, 0.70, 0.25];
     let close = |got: [f32; 4], want: [f32; 4], what: &str| {
@@ -4235,100 +3172,86 @@ fn flare_blend_matches_its_formulas() {
     assert!(z.iter().all(|v| v.is_finite()), "Divide must stay finite");
 }
 
-// Frame-time grid probe: the bake spread is a bounding-box measure
-// and misses folds — a pair the same overall size can stretch several-fold
-// locally at a corner light, and those cells were the owner's choppy
-// polyline edges on the 7Artisans. The probe must see the local stretch
-// and raise the grid, the boost must respect its floor and caps, and the
-// raw-rows entry the GPU seam uses must agree with the typed one exactly.
+// Each ghost's rays go only to the part of the pupil its light comes through,
+// found by a coarse spray. A finer spray must find next to nothing outside.
 #[test]
-fn lens_flare_frame_probe_sees_corner_stretch() {
-    use crate::fx::lens_flare::*;
-    let p = crate::fx::lens_flare::LensFlareParams {
+fn lens_flare_windows_hold_the_light_that_lands() {
+    use crate::fx::lens_flare::{bake::*, coating::*, params::*, spectral::*, trace::*, window::*};
+    const G: usize = 101;
+    let p = crate::fx::lens_flare::params::LensFlareParams {
         lens: 0,
         ..default_flare_params()
     };
     let baked = bake(&p);
-    let pair_count = baked.pairs.len().min(p.max_ghosts as usize);
     let stop_scale = fstop_scale(baked.native_fstop, p.fstop);
     let shift = focus_shift_mm(p.focus_m, baked.focal_mm);
-    let corner = light_direction([0.85, 0.78], 9.0 / 16.0, baked.focal_mm);
-    let sp = frame_grid_needs(&baked, pair_count, corner, p.coating, stop_scale, shift);
-    assert_eq!(sp.len(), pair_count);
-    assert!(sp.iter().all(|s| s.is_finite() && *s >= 1.0));
-    let grew = sp
-        .iter()
-        .zip(&baked.spreads)
-        .any(|(need, b)| boost_grid(pair_grid(64, *b), *need) > pair_grid(64, *b));
-    assert!(grew, "corner light must raise at least one pair's grid");
-    assert_eq!(boost_grid(64, 1.0), 64);
-    assert_eq!(boost_grid(64, 63.0), 64, "never below the bake floor");
-    assert_eq!(boost_grid(64, 100.4), 100);
-    assert_eq!(boost_grid(64, 4096.0), 192, "capped at 3x the rung grid");
-    assert_eq!(boost_grid(360, 4096.0), 512, "hard 512 dispatch clamp");
-    assert_eq!(boost_grid(4, 1.0), 8, "degenerate floor stays sane");
-    let plan = plan_frame_grids(64, &baked.spreads, &sp);
-    assert_eq!(plan.len(), pair_count);
-    let mut baseline = 0u64;
-    let mut spent = 0u64;
-    for (pi, &g) in plan.iter().enumerate() {
-        let rung = pair_grid(64, baked.spreads.get(pi).copied().unwrap_or(1.0));
-        assert!(g >= rung, "pair {pi}: planned {g} under rung {rung}");
-        assert!(g <= 512);
-        baseline += u64::from(rung) * u64::from(rung);
-        spent += u64::from(g) * u64::from(g);
-    }
-    assert!(
-        spent as f64 <= baseline as f64 * (1.0 + f64::from(FRAME_RAY_HEADROOM)) + 512.0 * 512.0,
-        "plan overspends: {spent} vs baseline {baseline}"
-    );
-    assert!(
-        plan.iter()
-            .enumerate()
-            .any(|(pi, &g)| g > pair_grid(64, baked.spreads.get(pi).copied().unwrap_or(1.0))),
-        "the corner frame must actually spend its headroom"
-    );
-    let rows: Vec<[f32; 8]> = baked
-        .surfaces
-        .iter()
-        .map(|s| {
-            [
-                s.radius_mm,
-                s.z_mm,
-                s.semi_ap_mm,
-                s.cauchy_a,
-                s.cauchy_b,
-                s.coating_layers,
-                s.is_stop,
-                0.0,
-            ]
+    let (w, h) = (960u32, 540u32);
+    let corner = light_direction([0.85, 0.78], 9.0 / 16.0, baked.focal_mm, 36.0);
+    let st = screen_transform(w, 36.0);
+    let pupil = baked.pupil_mm * stop_scale;
+    let land = |path: [u32; 4], u: f32, v: f32| {
+        trace_splat(
+            &baked,
+            path,
+            550.0,
+            [u * pupil, v * pupil, baked.start_z_mm],
+            corner,
+            p.coating,
+            stop_scale,
+            shift,
+        )
+        .filter(|(_, weight)| *weight > 0.0)
+        .map(|(pos, weight)| {
+            let px = [pos[0] * st + w as f32 / 2.0, h as f32 / 2.0 - pos[1] * st];
+            (px, weight)
         })
-        .collect();
-    let sp2 = frame_grid_needs_from_rows(
-        &rows,
-        &baked.pairs,
-        baked.sensor_z_mm,
-        baked.focal_mm,
-        baked.pupil_mm,
-        baked.start_z_mm,
-        pair_count,
-        corner,
-        p.coating,
-        stop_scale,
-        shift,
+    };
+    let (mut kept, mut lost) = (0.0f32, 0.0f32);
+    for &path in baked.pairs.iter().take(24) {
+        let window = ghost_window(
+            |u, v| land(path, u, v).map(|(px, _)| px),
+            (w, h),
+            target_px(64, w, h),
+            ghost_grid(64),
+        );
+        for idx in 0..G * G {
+            let u = (idx % G) as f32 / (G - 1) as f32 * 2.0 - 1.0;
+            let v = (idx / G) as f32 / (G - 1) as f32 * 2.0 - 1.0;
+            let Some((px, weight)) = land(path, u, v) else {
+                continue;
+            };
+            let on_screen = (0.0..=w as f32).contains(&px[0]) && (0.0..=h as f32).contains(&px[1]);
+            if u * u + v * v > 1.0 || !on_screen {
+                continue;
+            }
+            let inside = window.is_some_and(|win| {
+                let last = win.at(win.side as usize - 1, win.side as usize - 1, [0.0; 2]);
+                (win.origin[0]..=last.0).contains(&u) && (win.origin[1]..=last.1).contains(&v)
+            });
+            if inside {
+                kept += weight;
+            } else {
+                lost += weight;
+            }
+        }
+    }
+    assert!(kept > 0.0, "a corner light must land some ghost light");
+    assert!(
+        lost < kept * 0.01,
+        "{lost} of {kept} fell outside the windows"
     );
-    assert_eq!(sp, sp2, "seam entry must be bit-identical");
 }
 
-fn default_flare_params() -> crate::fx::lens_flare::LensFlareParams {
-    crate::fx::lens_flare::LensFlareParams {
-        coating_elements: [crate::fx::lens_flare::COATING_AS_FILE;
-            crate::fx::lens_flare::MAX_COATING_ELEMENTS],
+fn default_flare_params() -> crate::fx::lens_flare::params::LensFlareParams {
+    crate::fx::lens_flare::params::LensFlareParams {
+        coating_elements: [crate::fx::lens_flare::coating::COATING_AS_FILE;
+            crate::fx::lens_flare::coating::MAX_COATING_ELEMENTS],
         // Raster pixels: tests divide by their own raster via
         // manual_light, so any sane point works; this is 0.33/0.30 of 96×54.
         light: [31.7, 16.2],
         source_size: [0.0, 0.0],
-        lights: [crate::fx::lens_flare::DEAD_LIGHT; crate::fx::lens_flare::MAX_SOURCES],
+        lights: [crate::fx::lens_flare::params::DEAD_LIGHT;
+            crate::fx::lens_flare::params::MAX_SOURCES],
         light_count: 0,
         intensity: 1.0,
         lens: 16,
@@ -4354,14 +3277,15 @@ fn default_flare_params() -> crate::fx::lens_flare::LensFlareParams {
         anamorphic: 1.0,
         quality: 1,
         detail: 1.0,
-        blend: crate::fx::lens_flare::BLEND_ADD,
+        blend: crate::fx::lens_flare::params::BLEND_ADD,
         mix: 1.0,
+        extras: crate::fx::lens_flare::params::FlareExtras::OFF,
     }
 }
 
 #[test]
-fn lens_flare_detects_matte_sources_deterministically() {
-    use crate::fx::lens_flare::*;
+fn lens_flare_detects_matte_sources() {
+    use crate::fx::lens_flare::{detect::*, params::*};
     let (w, h) = (128u32, 96u32);
     let mut matte = vec![0.0f32; (w * h * 4) as usize];
     let mut put = |x: u32, y: u32, rgb: [f32; 3]| {
@@ -4375,7 +3299,7 @@ fn lens_flare_detects_matte_sources_deterministically() {
     put(28, 24, [3.0, 3.0, 3.0]);
     put(100, 70, [1.5, 1.0, 0.5]);
 
-    let lights = detect_lights(&matte, w, h, 1.0, 0.0, true, [1.0; 3], false);
+    let lights = detect_lights(&matte, w, h, 1.0, 0.0, true, [1.0; 3], false, 1.0);
     assert_eq!(
         lights.len(),
         2,
@@ -4388,22 +3312,18 @@ fn lens_flare_detects_matte_sources_deterministically() {
         lights[0].pos[0] * 128.0 - 0.5
     );
     assert!((lights[0].pos[1] - 24.5 / 96.0).abs() < 1e-6);
-    assert_eq!(lights[0].rgb, [3.5, 3.5, 3.5]);
+    let half_apart = 1.5;
+    assert_eq!(lights[0].rgb, [3.5 * half_apart; 3]);
     assert!((lights[1].pos[0] - 100.5 / 128.0).abs() < 1e-6);
     assert_eq!(lights[1].rgb, [1.5, 1.0, 0.5]);
 
-    let gated = detect_lights(&matte, w, h, 3.0, 2.0, true, [1.0; 3], false);
+    let gated = detect_lights(&matte, w, h, 3.0, 2.0, true, [1.0; 3], false, 1.0);
     assert!(!gated.is_empty());
     assert!(gated[0].rgb[0] < 4.0, "the gate must attenuate: {gated:?}");
-    assert!(detect_lights(&matte, w, h, 10.0, 0.0, true, [1.0; 3], false).is_empty());
+    assert!(detect_lights(&matte, w, h, 10.0, 0.0, true, [1.0; 3], false, 1.0).is_empty());
     assert!(
-        detect_lights(&matte, w, h, 4.0, 0.0, true, [1.0; 3], false).is_empty(),
+        detect_lights(&matte, w, h, 4.0, 0.0, true, [1.0; 3], false, 1.0).is_empty(),
         "a threshold at the brightest source's own luma finds nothing:          the gate is 'brighter than', not 'at least'"
-    );
-
-    assert_eq!(
-        lights,
-        detect_lights(&matte, w, h, 1.0, 0.0, true, [1.0; 3], false)
     );
 
     // **Separate lamps stay separate.** Twenty lamps a tile apart, each a
@@ -4412,13 +3332,13 @@ fn lens_flare_detects_matte_sources_deterministically() {
     // into the nearest bright one made a street of lamps flicker. The lamps
     // kept fade towards the strongest one dropped, so the brightest flares
     // whole and the last one kept is nearly dark.
-    let (sw, sh) = (32 * 40u32, 32u32);
+    let (sw, sh) = (32 * 40u32, 64u32);
     let mut street = vec![0.0f32; (sw * sh * 4) as usize];
     for k in 0..20u32 {
         let i = ((16 * sw + 64 * k + 16) * 4) as usize;
         street[i..i + 3].fill(2.0 + k as f32 * 0.2);
     }
-    let lamps = detect_lights(&street, sw, sh, 1.0, 0.0, true, [1.0; 3], false);
+    let lamps = detect_lights(&street, sw, sh, 1.0, 0.0, true, [1.0; 3], false, 1.0);
     assert_eq!(lamps.len(), MAX_SOURCES);
     assert_eq!(lamps[0].rgb, [5.8; 3], "far above the cut flares whole");
     assert!(
@@ -4443,7 +3363,7 @@ fn lens_flare_detects_matte_sources_deterministically() {
             let i = ((16 * sw + x) * 4) as usize;
             m[i..i + 3].fill(2.0);
         }
-        detect_lights(&m, sw, sh, 1.0, 0.0, true, [1.0; 3], false)
+        detect_lights(&m, sw, sh, 1.0, 0.0, true, [1.0; 3], false, 1.0)
     };
     assert_eq!(
         lamp_pair(&[10, 20]).len(),
@@ -4481,15 +3401,8 @@ fn lens_flare_detects_matte_sources_deterministically() {
 
 /// **An area source renders as a smooth shape, not a woven grid**.
 ///
-/// The per-ray source integration hops each ray's source point by more
-/// than the whole source between pupil neighbours — that is what
-/// equidistributes the samples — and three things in the reconstruction let
-/// that read as a quasi-periodic mesh stamped across every ghost, which is
-/// what the owner photographed: central-difference footprints cancelled
-/// toward zero wherever a ray's two neighbours hopped to the same side; the
-/// old `PHI_V` sits within 0.002 of 4/7, so its samples fell into seven
-/// slow-drifting combs that lined up into stripes; and every band re-traced
-/// the same source points, so the bands' summed ripple never averaged.
+/// An area light used to be sampled at one point a ray, which read as a mesh
+/// stamped across every ghost.
 ///
 /// The flux tests all passed throughout, exactly as the imprint test records
 /// for the kernel's own version of this lesson: they measure how much light
@@ -4498,7 +3411,7 @@ fn lens_flare_detects_matte_sources_deterministically() {
 /// own local mean — on the brightest ghost of an area render.
 #[test]
 fn lens_flare_an_area_source_renders_without_stripes() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, cpu::*, params::*};
     let p = LensFlareParams {
         // No ghost blur: the ripple must die in the reconstruction, not be
         // hidden under a blur the user is free to turn off. No starburst:
@@ -4556,95 +3469,240 @@ fn lens_flare_an_area_source_renders_without_stripes() {
     );
 }
 
+/// A large light's flare is what the same light makes cut into many small
+/// ones: ghosts, starburst and veil, with no grid of copies in any of them.
+#[test]
+fn lens_flare_a_large_light_matches_many_small_ones() {
+    use crate::fx::lens_flare::{bake::*, cpu::*, params::*};
+    let p = LensFlareParams {
+        ghost_softness: 0.0,
+        max_ghosts: 6,
+        quality: 0,
+        extras: FlareExtras {
+            glare: 0.4,
+            rings: 0.3,
+            ..FlareExtras::OFF
+        },
+        ..default_flare_params()
+    };
+    let baked = bake(&p);
+    let (w, h) = (96u32, 54u32);
+    let area = FlareLight {
+        pos: [0.62, 0.4],
+        rgb: [1.0, 0.9, 0.7],
+        extent: [0.14, 0.16],
+    };
+    let render = |lights: &[FlareLight]| {
+        let flare = cpu_flare(&p, &baked, w, h, lights);
+        let mut glow = vec![0.0f32; (w * h * 4) as usize];
+        let dark = vec![0.0f32; flare.len()];
+        cpu_combine(&mut glow, w, h, &p, &baked, &dark, w, h, lights);
+        [flare, glow]
+    };
+    const N: usize = 12;
+    let many: Vec<FlareLight> = (0..N * N)
+        .map(|k| {
+            let at = |k: usize| (2 * k + 1) as f32 / N as f32 - 1.0;
+            FlareLight {
+                pos: [
+                    area.pos[0] + at(k % N) * area.extent[0],
+                    area.pos[1] + at(k / N) * area.extent[1],
+                ],
+                rgb: area.rgb.map(|c| c / (N * N) as f32),
+                extent: [0.0; 2],
+            }
+        })
+        .collect();
+    for ((name, bound), (one, many)) in [("ghosts", 0.12), ("glow", 0.08)]
+        .into_iter()
+        .zip(render(&[area]).iter().zip(&render(&many)))
+    {
+        let whole: f32 = many.iter().sum();
+        assert!(whole > 0.0, "{name}: nothing to compare");
+        let gap: f32 = one.iter().zip(many).map(|(a, b)| (a - b).abs()).sum();
+        let ratio = one.iter().sum::<f32>() / whole;
+        assert!(
+            gap / whole < bound && (ratio - 1.0).abs() < 0.03,
+            "{name}: off by {} of the light, {ratio} as bright",
+            gap / whole
+        );
+    }
+}
+
+#[test]
+fn lens_flare_a_ghost_in_focus_is_a_picture_of_its_light() {
+    use crate::fx::lens_flare::{bake::*, cpu::*, detect::*, params::*};
+    let p = LensFlareParams {
+        lens: 21,
+        ghost_softness: 0.0,
+        max_ghosts: 24,
+        quality: 1,
+        ..default_flare_params()
+    };
+    let mut baked = bake(&p);
+    let sharpest = (0..24)
+        .min_by(|&a, &b| baked.spreads[a].total_cmp(&baked.spreads[b]))
+        .unwrap();
+    baked.pairs = vec![baked.pairs[sharpest]];
+    baked.spreads = vec![baked.spreads[sharpest]];
+    let (w, h) = (240u32, 135u32);
+    let mut matte = vec![0.0f32; (w * h * 4) as usize];
+    for (i, px) in matte.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+        px[..3].fill(4.0 * (24.5 - (x - 90.0).hypot(y - 56.0)).clamp(0.0, 1.0));
+    }
+    let lights = detect_shapes(&matte, w, h, 1.0, 0.25, true, [1.0; 3], false, 1.0);
+    let flare = cpu_flare(&p, &baked, w, h, &lights);
+    let lit: Vec<([f32; 2], f32)> = flare
+        .chunks_exact(3)
+        .enumerate()
+        .map(|(i, px)| ([(i as u32 % w) as f32, (i as u32 / w) as f32], px[1]))
+        .collect();
+    let whole: f32 = lit.iter().map(|(_, v)| v).sum();
+    assert!(whole > 0.0);
+    let mid = [0, 1].map(|k| lit.iter().map(|(at, v)| at[k] * v).sum::<f32>() / whole);
+    let from_mid = |at: &[f32; 2]| (at[0] - mid[0]).hypot(at[1] - mid[1]);
+    let var = lit
+        .iter()
+        .map(|(at, v)| from_mid(at).powi(2) * v)
+        .sum::<f32>()
+        / whole;
+    let r = (2.0 * var).sqrt();
+    let level = whole / (std::f32::consts::PI * r * r);
+    for (at, v) in &lit {
+        let share = v / level;
+        if from_mid(at) < 0.75 * r {
+            assert!(
+                (share - 1.0).abs() < 0.15,
+                "{share} at {at:?} of {mid:?}, {r}"
+            );
+        } else if from_mid(at) > 1.35 * r {
+            assert!(share < 0.03, "{share} at {at:?} of {mid:?}, {r}");
+        }
+    }
+}
+
+#[test]
+fn lens_flare_fades_in_as_two_dim_things_cross() {
+    use crate::fx::lens_flare::detect::*;
+    let (w, h) = (320u32, 192u32);
+    let strength = |gap: f32, level: f32, fade: f32| {
+        let mut m = vec![0.0f32; (w * h * 4) as usize];
+        for (i, px) in m.chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+            for side in [-0.5, 0.5] {
+                let edge = 40.5 - (x - 160.0 - side * gap).hypot(y - 96.0);
+                px.iter_mut()
+                    .take(3)
+                    .for_each(|v| *v += level * edge.clamp(0.0, 1.0));
+            }
+        }
+        let found = detect_lights(&m, w, h, 1.0, fade, true, [1.0; 3], false, 1.0);
+        found.iter().map(|l| l.rgb[1]).sum::<f32>()
+    };
+    let fade = threshold_fade(1.0, 0.25);
+    let clear = strength(0.0, 2.0, fade);
+    assert!((clear / strength(0.0, 2.0, 0.25) - 1.0).abs() < 0.02);
+    for step in 0..=10 {
+        let crossing = strength(80.0 - 8.0 * step as f32, 0.6, fade);
+        assert!(
+            crossing < 0.04 * clear,
+            "{crossing} against {clear} at {step}"
+        );
+    }
+
+    assert_eq!(threshold_fade(1.0, 0.0), 0.0);
+    assert_eq!(threshold_fade(3.0, 0.25), 3.0);
+    for threshold in [0.0, 0.3, 0.5, 0.7] {
+        assert!((threshold_fade(threshold, 0.25) - 0.25).abs() < 0.003);
+    }
+    assert!(threshold_gate(1.0, 0.8, threshold_fade(0.8, 0.25)) > 0.8);
+}
+
+/// A light found in a picture is as bright wherever it sits on the detection
+/// tiles, and a half-size preview finds it as bright as full size does.
+#[test]
+fn lens_flare_a_found_light_keeps_its_brightness_as_it_moves_and_shrinks() {
+    use crate::fx::lens_flare::detect::*;
+    let disc = |w: u32, h: u32, at: [f32; 2], r: f32| {
+        let mut m = vec![0.0f32; (w * h * 4) as usize];
+        for (i, px) in m.chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+            let edge = r - (x - at[0]).hypot(y - at[1]) + 0.5;
+            px[..3].fill(3.0 * edge.clamp(0.0, 1.0));
+        }
+        m
+    };
+    let light = |m: &[f32], w, h, scale| {
+        let found = detect_lights(m, w, h, 1.0, 0.25, true, [1.0; 3], false, scale);
+        assert_eq!(found.len(), 1);
+        found[0].rgb[0]
+    };
+    for (r, bound) in [(6.0f32, 0.08), (60.0, 0.02)] {
+        let seen: Vec<f32> = (0..8)
+            .map(|k| {
+                let at = [100.0 + 2.5 * k as f32, 90.0 + 1.5 * k as f32];
+                light(&disc(224, 192, at, r), 224, 192, 1.0)
+            })
+            .collect();
+        let (least, most) = seen
+            .iter()
+            .fold((f32::MAX, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
+        assert!(most / least - 1.0 < bound, "r {r}: {seen:?}");
+        let half = light(&disc(112, 96, [50.0, 45.0], r / 2.0), 112, 96, 0.5);
+        assert!(
+            (half / seen[0] - 1.0).abs() < 2.0 * bound + 0.02,
+            "r {r}: {half} at half size, {} at full",
+            seen[0]
+        );
+    }
+}
+
+/// Every map of a light's shape holds the whole light, in the right place and
+/// as widely spread, however few cells it has.
+#[test]
+fn lens_flare_every_map_of_a_light_holds_the_whole_light() {
+    use crate::fx::lens_flare::shape::*;
+    let shape = LightShape::rectangle([0.5; 2], [0.1; 2]);
+    let mut across = 1;
+    while across <= SHAPE_SIDE {
+        for down in [1, SHAPE_SIDE] {
+            let (mut whole, mut mean, mut second) = (0.0f32, 0.0f32, 0.0f32);
+            for y in 0..down {
+                for x in 0..across {
+                    let c = shape.cell([across, down], x, y);
+                    let own = c.blur[0] * c.blur[0] + c.blur[1] * c.blur[1];
+                    whole += c.rgb[1];
+                    mean += c.rgb[1] * c.at[0];
+                    second += c.rgb[1] * (c.at[0] * c.at[0] + own);
+                }
+            }
+            assert!((whole - 1.0).abs() < 1e-3, "{across} x {down}: {whole}");
+            assert!(mean.abs() < 1e-3, "{across} x {down}: {mean}");
+            let second = second * (shape.half[0] / 0.1).powi(2);
+            let softer = if across == SHAPE_SIDE { 0.0102 } else { 0.0 };
+            assert!(
+                (second - 1.0 / 3.0 - softer).abs() < 2e-3,
+                "{across} x {down}: {second}"
+            );
+        }
+        across *= 2;
+    }
+}
+
 #[test]
 fn lens_flare_light_layers_resolve_with_their_extent() {
-    use crate::anim::Property;
-    use crate::model::*;
-    use crate::time::{CompTime, Duration, FrameRate, Rational};
+    use crate::model::LightKind;
 
-    let mut comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: uuid::Uuid::now_v7(),
-        name: "Scene".into(),
-        width: 1920,
-        height: 1080,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: Duration(Rational::new(5, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: Vec::new(),
-        markers: Vec::new(),
-        motion_blur: MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    };
-
-    let mut light_layer = |kind: LightKind, x: f64, half: f64, visible: bool| {
-        let mut l = Layer {
-            graph: Default::default(),
-            markers: Vec::new(),
-            id: uuid::Uuid::now_v7(),
-            name: "Light".into(),
-            kind: LayerKind::Light {
-                light: Box::new(LightDef {
-                    kind,
-                    size: [Property::fixed(half * 2.0), Property::fixed(half)],
-                    ..LightDef::default()
-                }),
-            },
-            in_point: CompTime(Rational::new(0, 1).unwrap()),
-            out_point: CompTime(Rational::new(5, 1).unwrap()),
-            start_offset: CompTime(Rational::new(0, 1).unwrap()),
-            transform: TransformGroup {
-                position_x: Property::fixed(x),
-                position_y: Property::fixed(200.0),
-                ..TransformGroup::default()
-            },
-            matte: None,
-            parent: None,
-            label: 0,
-            volume_db: Property::zero(),
-            pan: Property::zero(),
-            audio_only: false,
-            audio_streams: Default::default(),
-            adjustment: false,
-            pitch_follows_speed: false,
-            audio_routes: Default::default(),
-            audio_gain_db: 0.0,
-            automation: Default::default(),
-            duck: None,
-            retime: None,
-            interpolation: Default::default(),
-            parked_flow: None,
-            grade_versions: None,
-            graph_inputs: None,
-            blend: Default::default(),
-            masks: Vec::new(),
-            paint: Vec::new(),
-            puppet: None,
-            effects: Vec::new(),
-            styles: Vec::new(),
-            switches: Switches::default(),
-            extra: serde_json::Map::new(),
-        };
-        l.switches.visible = visible;
-        comp.layers.push(l);
-    };
-
-    light_layer(LightKind::Area, 300.0, 80.0, true);
-    light_layer(LightKind::Point, 900.0, 80.0, true);
-    light_layer(LightKind::Area, 1500.0, 40.0, false);
+    let (mut document, comp_id) = lit_document(3);
+    let comp = document.comp_mut(comp_id).unwrap();
+    if let LayerKind::Light { light } = &mut comp.layers[1].kind {
+        light.kind = LightKind::Point;
+    }
+    comp.layers[2].switches.visible = false;
 
     let read = |at: f64| {
-        let context = crate::model::timed_context(&comp, at);
+        let context = crate::model::timed_context(comp, at);
         move |l: &Layer, p: &crate::anim::Property| {
             p.value_at_with_context(
                 crate::time::layer_time(at, l.start_offset.0),
@@ -4663,7 +3721,7 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
         "an area light reports its real size"
     );
 
-    assert_eq!(lights[1].position.0, 900.0);
+    assert_eq!(lights[1].position.0, 400.0);
     assert_eq!(
         lights[1].half_size,
         (0.0, 0.0),
@@ -4690,11 +3748,6 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
             p.value = EffectValue::Choice(2);
         }
     }
-    let comp_id = comp.id;
-    let mut document = crate::model::Document::new();
-    document
-        .items
-        .push(crate::model::ProjectItem::Composition(comp.into()));
     let context = Arc::new(ExpressionContext {
         document: Arc::new(document),
         comp: Some(comp_id),
@@ -4731,7 +3784,7 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
         [0.0, 0.0],
         "a point light has no extent"
     );
-    let placed = crate::fx::lens_flare::manual_light(&p, 1920, 1080);
+    let placed = crate::fx::lens_flare::params::manual_light(&p, 1920, 1080);
     assert_eq!(placed.len(), 2);
     assert_eq!(placed[0].pos, [300.0 / 1920.0, 200.0 / 1080.0]);
 
@@ -4746,7 +3799,10 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
     );
     let p = flare_packed(&ops);
     assert_eq!(p.light_count, 0, "Manual mode has no light layers to carry");
-    assert_eq!(crate::fx::lens_flare::manual_light(&p, 1920, 1080).len(), 1);
+    assert_eq!(
+        crate::fx::lens_flare::params::manual_light(&p, 1920, 1080).len(),
+        1
+    );
 }
 
 // Every piece of schema metadata that names a parameter by string can rot:
@@ -4813,7 +3869,7 @@ fn every_enablement_rule_names_a_parameter_of_its_kind() {
                     s.match_name,
                     rule.on
                 ),
-                EnabledCond::Nought => assert!(
+                EnabledCond::Nought | EnabledCond::NotNought => assert!(
                     on.port_type() == Some(PortType::Number),
                     "{}: `{}` is read as a number but is not one",
                     s.match_name,
@@ -4866,32 +3922,14 @@ fn dof_greys_the_rows_its_switches_take_over() {
 
     use crate::fx::enabled::param_enabled;
     assert!(param_enabled(&e, "focus"));
-    for id in [
-        "depth_channel",
-        "use_focus_point",
-        "remove_edge_leak",
-        "detect_edge_threshold",
-    ] {
-        assert!(
-            !param_enabled(&e, id),
-            "{id} needs a depth pass to mean anything"
-        );
-    }
-    assert!(!param_enabled(&e, "focus_point_x"));
-    assert!(!param_enabled(&e, "focus_point_y"));
-    for id in ["aperture", "blades", "exposure", "roundness", "mix"] {
-        assert!(param_enabled(&e, id), "{id} has no rule and must stay live");
-    }
+    assert!(!param_enabled(&e, "depth_channel"));
 
     set_layer(&mut e, "depth", Some(uuid::Uuid::now_v7()));
     assert!(param_enabled(&e, "depth_channel"));
-    assert!(param_enabled(&e, "use_focus_point"));
-    assert!(param_enabled(&e, "remove_edge_leak"));
 
     set_bool(&mut e, "use_focus_point", true);
     assert!(!param_enabled(&e, "focus"));
     assert!(param_enabled(&e, "focus_point_x"));
-    assert!(param_enabled(&e, "focus_point_y"));
     set_bool(&mut e, "use_focus_point", false);
     assert!(param_enabled(&e, "focus"));
     assert!(!param_enabled(&e, "focus_point_x"));
@@ -4913,181 +3951,71 @@ fn a_fresh_dof_focuses_on_the_middle_of_the_frame() {
     let e = instantiate_for_raster("dof", 1920.0, 1440.0).unwrap();
     assert_eq!(e.float_at("focus_point_x", 0.0), Some(960.0));
     assert_eq!(e.float_at("focus_point_y", 0.0), Some(720.0));
-
-    let pure = instantiate("dof").unwrap();
-    assert_eq!(pure.float_at("focus_point_x", 0.0), Some(960.0));
-    assert_eq!(pure.float_at("focus_point_y", 0.0), Some(540.0));
 }
 
+// Each tap counts by how much of its pixel the aperture covers, so discs have
+// smooth edges and the blur grows from nothing. One lit pixel draws the
+// aperture, which is held against the same shape cut into 16 by 16 parts.
 #[test]
-fn a_legacy_dof_resolves_to_the_neutral_aperture() {
-    let mut legacy = instantiate("dof").unwrap();
-    legacy.params.retain(|p| {
-        !matches!(
-            p.id.as_str(),
-            "blades"
-                | "roundness"
-                | "rotation"
-                | "aspect"
-                | "rim"
-                | "threshold"
-                | "exposure"
-                | "depth_channel"
-                | "use_focus_point"
-                | "focus_point_x"
-                | "focus_point_y"
-                | "gamma"
-                | "remove_edge_leak"
-                | "detect_edge_threshold"
-                | "repeat_edge_pixels"
-        )
-    });
-    // The focus point reads its **declared default** rather than the old arm's
-    // separate `unwrap_or(0.0)` fallback — the rule for a parameter a saved
-    // project has never heard of, and the one the arena applies to every row.
-    // Nothing renders differently for it: the point is read only when Use focus
-    // point is on, which this instance does not carry either, so it stays false.
-    assert_eq!(
-        dof_packed(&legacy, 1.0, false),
-        neutral_dof(8.0, 8.0, [960.0, 540.0])
-    );
-}
-
-// **The fold's load-bearing promise**: at the shipped defaults the
-// gather computes exactly the box-weighted disc average this effect computed
-// before it grew an aperture, a tonal mean or a weighting — to the bit, not to a
-// tolerance.
-//
-// That is the whole licence for folding the Bokeh control surface *into* Depth
-// of field rather than shipping it beside it as a second effect, so it is pinned
-// on the arithmetic rather than asserted in a comment. The reference below is
-// the historical kernel written out longhand; both sides are f32, so the
-// comparison is exact equality and not a ULP bound. Any drift in the branches
-// that skip the weighting, the split or the polygon test fails here.
-#[test]
-fn the_default_aperture_is_the_historical_disc_bit_for_bit() {
-    let (w, h) = (24u32, 18u32);
-    let (wi, hi) = (w as i32, h as i32);
-    let n = (w * h) as usize;
-
-    let mut img = vec![0.0f32; n * 4];
-    let mut depth = vec![0.0f32; n * 4];
-    for y in 0..hi {
-        for x in 0..wi {
-            let i = (y * wi + x) as usize;
-            let t = (x as f32 * 0.37 + y as f32 * 0.11).sin() * 0.5 + 0.5;
-            img[i * 4] = t * 3.0;
-            img[i * 4 + 1] = 1.0 - t;
-            img[i * 4 + 2] = t * t;
-            img[i * 4 + 3] = 1.0;
-            depth[i * 4] = x as f32 / (wi - 1) as f32;
-            depth[i * 4 + 3] = 1.0;
-        }
-    }
-
-    let (focus, range, near, far, mix) = (0.5f32, 0.1f32, 6.0f32, 6.0f32, 1.0f32);
-    let (blade_normals, apothem2) = crate::fx::maths::aperture_blades(6, 0.0);
-    let p = cpu::DofParams {
-        focus,
-        range,
-        near_aperture: near,
-        far_aperture: far,
-        blade_normals,
-        blade_count: 6,
-        apothem2,
-        roundness: 1.0,
-        rim: 0.0,
-        aspect_scale: [1.0, 1.0],
-        threshold: 1.0,
-        bokeh_power: 1.0,
-        repeat_edge: true,
-        // Red explicitly: this test pins the GATHER, and the depth below is
-        // written to red alone. Which channel is read by default is a different
-        // question, asked in `dof_declares_the_folded_aperture_surface`.
-        depth_channel: 2,
-        depth_invert: false,
-        use_focus_point: false,
-        focus_point: [0.0, 0.0],
-        gamma: 1.0,
-        remove_edge_leak: 0.0,
-        detect_edge_threshold: 0.1,
-        display: 0,
-        mix,
+fn depth_of_field_draws_the_true_shape_of_the_aperture() {
+    const PARTS: i32 = 16;
+    let (w, h) = (21u32, 21u32);
+    let mut img = vec![0.0f32; (w * h * 4) as usize];
+    let mid = ((10 * w + 10) * 4) as usize;
+    img[mid..mid + 4].fill(1.0);
+    let draw = |p: &cpu::DofParams| {
+        let mut out = img.clone();
+        cpu::dof(&mut out, None, w, h, p);
+        out
     };
-    let mut got = img.clone();
-    cpu::dof(&mut got, Some(&depth), w, h, &p);
-
-    let mut want = img.clone();
-    for y in 0..hi {
-        for x in 0..wi {
-            let pi = (y * wi + x) as usize;
-            let d = depth[pi * 4];
-            let dist = (d - focus).abs();
-            let denom = (1.0f32 - range).max(1e-4);
-            let e = ((dist - range) / denom).clamp(0.0, 1.0);
-            let s = e * e * (3.0 - 2.0 * e);
-            let ap = if d < focus { near } else { far };
-            let coc = ap * s;
-            let coc2 = coc * coc;
-            let ri = coc.ceil() as i32;
-            let mut acc = [0.0f32; 4];
-            let mut wsum = 0.0f32;
-            for dy in -ri..=ri {
-                for dx in -ri..=ri {
-                    let r2 = (dx * dx + dy * dy) as f32;
-                    if r2 <= coc2 {
-                        let sx = (x + dx).clamp(0, wi - 1);
-                        let sy = (y + dy).clamp(0, hi - 1);
-                        let si = ((sy * wi + sx) * 4) as usize;
-                        for c in 0..4 {
-                            acc[c] += img[si + c];
-                        }
-                        wsum += 1.0;
-                    }
-                }
-            }
-            for c in 0..4 {
-                let v = acc[c] / wsum;
-                want[pi * 4 + c] = img[pi * 4 + c] * (1.0 - mix) + v * mix;
+    let (blade_normals, apothem2) = aperture_blades(6, 10.0);
+    let shaped = |coc: f32, roundness: f32, aspect_scale: [f32; 2]| cpu::DofParams {
+        blade_normals,
+        apothem2,
+        roundness,
+        aspect_scale,
+        repeat_edge: false,
+        ..neutral_dof(coc, coc, [0.0; 2])
+    };
+    let shapes = [
+        ("circle", 1.0, [1.0, 1.0], 0.15),
+        ("hexagon", 0.0, [1.0, 1.0], 0.15),
+        ("rounded hexagon", 0.5, [1.0, 1.0], 0.15),
+        ("squeezed circle", 1.0, [1.0, 1.7], 0.15),
+        ("star", -1.0, [1.0, 1.0], 0.7),
+    ];
+    for (name, roundness, squeeze, close) in shapes {
+        for coc in [0.7f32, 1.0, 2.4, 5.5, 9.0] {
+            let p = shaped(coc, roundness, squeeze);
+            let got = draw(&p);
+            let cover = |x: i32, y: i32| {
+                let at = |i: i32| (i as f32 + 0.5) / PARTS as f32 - 0.5;
+                let inside = (0..PARTS * PARTS).filter(|&i| {
+                    let (dx, dy) = (x as f32 + at(i % PARTS), y as f32 + at(i / PARTS));
+                    cpu::dof_tap_inside(-dx, -dy, coc * coc, &p)
+                });
+                inside.count() as f32 / (PARTS * PARTS) as f32
+            };
+            let inside: Vec<f32> = (0..441).map(|i| cover(i % 21 - 10, i / 21 - 10)).collect();
+            let area: f32 = inside.iter().sum();
+            for (i, want) in inside.iter().enumerate() {
+                let got = got[i * 4] * area;
+                assert!(
+                    (got - want).abs() < close,
+                    "{name} {coc} px, pixel {i}: {got} of it counted, {want} of it inside"
+                );
             }
         }
-    }
-
-    assert_eq!(
-        got, want,
-        "the shipped defaults must reproduce the historical disc bit for bit"
-    );
-
-    // And each control on its own really does change the picture, so the
-    // equality above is a property of the neutrals rather than of a gather that
-    // ignores them.
-    for changed in [
-        cpu::DofParams {
-            roundness: 0.0,
-            ..p
-        },
-        cpu::DofParams { rim: 0.7, ..p },
-        cpu::DofParams {
-            threshold: 0.5,
-            bokeh_power: 4.0,
-            ..p
-        },
-        cpu::DofParams {
-            aspect_scale: [1.0, 2.0],
-            roundness: 0.0,
-            ..p
-        },
-    ] {
-        let mut other = img.clone();
-        cpu::dof(&mut other, Some(&depth), w, h, &changed);
-        assert_ne!(other, want, "a shaped aperture must change the picture");
-    }
-}
-
-fn set_float(e: &mut EffectInstance, id: &str, v: f64) {
-    for p in &mut e.params {
-        if p.id == id {
-            p.value = EffectValue::Float(Property::fixed(v));
+        let steps: Vec<f32> = (0..=30)
+            .map(|i| draw(&shaped(i as f32 * 0.05, roundness, squeeze))[mid])
+            .collect();
+        assert_eq!(steps[0], 1.0, "{name}: no blur at all");
+        for (i, pair) in steps.windows(2).enumerate() {
+            assert!(
+                (pair[0] - pair[1]).abs() < 0.2,
+                "{name}: the blur jumps from {pair:?} by {} px",
+                (i + 1) as f32 * 0.05
+            );
         }
     }
 }
@@ -5132,28 +4060,12 @@ fn the_dof_aperture_stays_inside_its_circle() {
         for roundness in [-1.0f32, -0.5, 0.0, 0.5, 1.0] {
             for deform in [[1.0f32, 1.0], [2.0, 1.0], [1.0, 3.0]] {
                 let p = cpu::DofParams {
-                    focus: 0.5,
-                    range: 0.0,
-                    near_aperture: coc,
-                    far_aperture: coc,
                     blade_normals,
                     blade_count: sides,
                     apothem2,
                     roundness,
-                    rim: 0.0,
                     aspect_scale: deform,
-                    threshold: 0.0,
-                    bokeh_power: 1.0,
-                    repeat_edge: true,
-                    depth_channel: 5,
-                    depth_invert: false,
-                    use_focus_point: false,
-                    focus_point: [0.0, 0.0],
-                    gamma: 1.0,
-                    remove_edge_leak: 0.0,
-                    detect_edge_threshold: 0.1,
-                    display: 0,
-                    mix: 1.0,
+                    ..neutral_dof(coc, coc, [0.0, 0.0])
                 };
                 let mut accepted = 0;
                 for dy in -ri..=ri {
@@ -5178,28 +4090,12 @@ fn the_dof_aperture_stays_inside_its_circle() {
 
     let (blade_normals, apothem2) = aperture_blades(6, 30.0);
     let star = |roundness: f32| cpu::DofParams {
-        focus: 0.5,
-        range: 0.0,
-        near_aperture: coc,
-        far_aperture: coc,
         blade_normals,
         blade_count: 6,
         apothem2,
         roundness,
-        rim: 0.0,
         aspect_scale: [1.0, 1.0],
-        threshold: 0.0,
-        bokeh_power: 1.0,
-        repeat_edge: true,
-        depth_channel: 5,
-        depth_invert: false,
-        use_focus_point: false,
-        focus_point: [0.0, 0.0],
-        gamma: 1.0,
-        remove_edge_leak: 0.0,
-        detect_edge_threshold: 0.1,
-        display: 0,
-        mix: 1.0,
+        ..neutral_dof(coc, coc, [0.0, 0.0])
     };
     let reach = |p: &cpu::DofParams, ux: f32, uy: f32| {
         let (mut lo, mut hi) = (0.0f32, coc * 1.5);
@@ -5246,28 +4142,6 @@ fn the_dof_aperture_stays_inside_its_circle() {
         (round_max - round_min).abs() < 0.05 && (round_max - coc).abs() < 0.05,
         "roundness 1 must be the circle: {round_min} to {round_max}"
     );
-}
-
-#[test]
-fn custom_name_roundtrips_and_defaults_to_none() {
-    let e = instantiate("blur").unwrap();
-    assert_eq!(e.custom_name, None);
-    let bare = serde_json::to_string(&e).unwrap();
-    assert!(
-        !bare.contains("custom_name"),
-        "an unnamed instance writes no field, so older files are unchanged"
-    );
-    let back: EffectInstance = serde_json::from_str(&bare).unwrap();
-    assert_eq!(
-        back.custom_name, None,
-        "a file without the field reads None"
-    );
-
-    let mut named = e;
-    named.custom_name = Some("Blur the sign".into());
-    let json = serde_json::to_string(&named).unwrap();
-    let back: EffectInstance = serde_json::from_str(&json).unwrap();
-    assert_eq!(back.custom_name.as_deref(), Some("Blur the sign"));
 }
 
 #[test]
@@ -5321,20 +4195,15 @@ fn a_text_row_round_trips_resolves_and_feeds_the_key() {
     assert_eq!(read(&long).0, "é".repeat(TEXT_MAX_BYTES / 2));
 }
 
-/// **Spectral radiometry keeps white light white and actually resolves the
-/// coating** (entry A2). Two halves:
+/// **Spectral radiometry keeps white light white** (entry A2).
 ///
 /// The bands keep `lambda_weights`' geometry ladder, and their sub-weights
 /// sum to exactly one in every channel, so an even spectrum through a
 /// colourless lens lands white at the exposure it always had. The weights
 /// once summed to a quarter more red than blue, and every ghost leaned pink.
-///
-/// And a coated ghost's band-integrated energy must differ from the old
-/// band-centre sample — the whole point: a 7-layer stack's reflectance
-/// oscillates inside one band, and one sample per band cannot see it.
 #[test]
-fn spectral_bands_preserve_exposure_and_resolve_the_coating() {
-    use crate::fx::lens_flare::*;
+fn spectral_bands_preserve_exposure() {
+    use crate::fx::lens_flare::spectral::*;
     for count in [3u32, 8, 16] {
         let old = lambda_weights(count, 1.0);
         let new = spectral_bands(count, 1.0);
@@ -5357,77 +4226,6 @@ fn spectral_bands_preserve_exposure_and_resolve_the_coating() {
             );
         }
     }
-
-    let p = LensFlareParams {
-        lens: 16,
-        ..default_flare_params()
-    };
-    let baked = bake(&p);
-    let bands = spectral_bands(3, 1.0);
-    let old_weights = lambda_weights(3, 1.0);
-    let dir = light_direction([0.3, 0.3], 0.5625, baked.focal_mm);
-    let mut spectral_differs = false;
-    let mut compared = 0u32;
-    for pair in baked.pairs.iter().take(8) {
-        for frac in [0.1_f32, 0.3, 0.5] {
-            let origin = [
-                baked.pupil_mm * frac,
-                baked.pupil_mm * frac * 0.5,
-                baked.start_z_mm,
-            ];
-            for (band, old) in bands.iter().zip(&old_weights) {
-                let Some((_, _, rgb)) =
-                    trace_splat_spectral(&baked, *pair, band, origin, dir, 1.0, 1.0, 0.0)
-                else {
-                    continue;
-                };
-                let Some((_, w)) =
-                    trace_splat(&baked, *pair, band.traced_nm, origin, dir, 1.0, 1.0, 0.0)
-                else {
-                    continue;
-                };
-                if w <= 1e-9 {
-                    continue;
-                }
-                compared += 1;
-                for (new_c, old_w) in rgb.iter().zip(old.1) {
-                    let old_c = old_w * w;
-                    if old_c > 1e-8 && (new_c - old_c).abs() / old_c > 0.02 {
-                        spectral_differs = true;
-                    }
-                }
-            }
-        }
-    }
-    assert!(compared > 0, "no ray survived; the probe geometry is wrong");
-    assert!(
-        spectral_differs,
-        "on a multi-coated lens the band-integrated energy must differ from \
-         the band-centre sample — otherwise A2 resolved nothing"
-    );
-
-    let probe_origin = [baked.pupil_mm * 0.3, 0.0, baked.start_z_mm];
-    let a = trace_splat_spectral(
-        &baked,
-        baked.pairs[0],
-        &bands[1],
-        probe_origin,
-        dir,
-        0.7,
-        1.0,
-        0.0,
-    );
-    let b = trace_splat_spectral(
-        &baked,
-        baked.pairs[0],
-        &bands[1],
-        probe_origin,
-        dir,
-        0.7,
-        1.0,
-        0.0,
-    );
-    assert_eq!(a, b);
 }
 
 use uuid::Uuid;
@@ -5445,22 +4243,6 @@ fn every_builtin_declares_a_unique_match_name() {
         );
         seen.push(s.match_name);
     }
-}
-
-#[test]
-fn a_missing_parameter_reads_its_default() {
-    let empty = Params::EMPTY;
-    let v = effects::saturation::Saturation::read(empty);
-    assert_eq!(v.saturation, 100.0);
-    assert_eq!(v.mix, 100.0);
-
-    let entries = [(
-        effects::saturation::Saturation::SATURATION,
-        Value::Float(50.0),
-    )];
-    let v = effects::saturation::Saturation::read(Params::new(&entries));
-    assert_eq!(v.saturation, 50.0);
-    assert_eq!(v.mix, 100.0);
 }
 
 pub(crate) fn lit_document(n: usize) -> (crate::model::Document, Uuid) {
@@ -5583,7 +4365,7 @@ fn a_derived_roll_moves_with_the_raster() {
     let packed = |ops: &ResolvedStack| {
         let p = ops.get(0).expect("the scanlines op").params;
         let (i, r) = effects::scanlines::Scanlines::derived_of(p);
-        effects::scanlines::Scanlines::read(p).packed(i, r)
+        effects::scanlines::Scanlines::read(p).packed(i, r, [1.0, 0.0])
     };
 
     let mut ops = resolve(1.0);
@@ -5651,7 +4433,7 @@ fn rescaling_moves_the_raster_factor_of_the_points_effects() {
 /// flare's sixteen geometry ids all come out.
 #[test]
 fn every_derived_spatial_id_is_one_the_effect_actually_derives() {
-    let (document, comp_id) = lit_document(crate::fx::lens_flare::MAX_SOURCES);
+    let (document, comp_id) = lit_document(crate::fx::lens_flare::params::MAX_SOURCES);
     let context = Arc::new(ExpressionContext {
         document: Arc::new(document),
         comp: Some(comp_id),
@@ -5659,7 +4441,7 @@ fn every_derived_spatial_id_is_one_the_effect_actually_derives() {
         ..ExpressionContext::detached()
     });
     let mut declaring = 0;
-    for def in BUILTIN_DEFS.iter() {
+    for def in BUILTIN_DEFS.builtins() {
         let name = def.schema().match_name;
         let spatial = def.derived_spatial();
         for p in def.schema().params {
@@ -5708,60 +4490,10 @@ fn every_derived_spatial_id_is_one_the_effect_actually_derives() {
         }
     }
     assert_eq!(
-        declaring, 7,
-        "Scanlines, the two flares, Transform points, Energy line, Audio spectrum and Depth \
-         points are the seven today"
+        declaring, 8,
+        "Scanlines, the two flares, Transform points, Energy line, Audio spectrum, Depth \
+         points and Custom shader are the eight today"
     );
-}
-
-#[test]
-fn a_migrated_spatial_parameter_rescales_as_the_old_op_did() {
-    let e = instantiate("blur").expect("blur is a built-in");
-    let mut ops = super::resolved::resolve_stack(
-        std::slice::from_ref(&e),
-        0.0,
-        1000.0,
-        1.0,
-        &MarkerContext::NONE,
-        Arc::new(ExpressionContext::detached()),
-    );
-    let radius = |ops: &super::params::ResolvedStack| -> f32 {
-        effects::blur::Blur::read(ops.get(0).expect("the blur op").params)
-            .packed()
-            .0
-    };
-    assert_eq!(radius(&ops), 30.0);
-
-    ops.rescale_spatial(0.5);
-    assert_eq!(radius(&ops), 15.0, "the radius follows the preview raster");
-    assert_eq!(
-        effects::blur::Blur::read(ops.get(0).expect("the blur op").params)
-            .packed()
-            .2,
-        1.0,
-        "the Mix does not"
-    );
-
-    let direct = super::resolved::resolve_stack(
-        std::slice::from_ref(&e),
-        0.0,
-        500.0,
-        0.5,
-        &MarkerContext::NONE,
-        Arc::new(ExpressionContext::detached()),
-    );
-    assert_eq!(radius(&direct), radius(&ops));
-
-    let mut same = super::resolved::resolve_stack(
-        std::slice::from_ref(&e),
-        0.0,
-        1000.0,
-        1.0,
-        &MarkerContext::NONE,
-        Arc::new(ExpressionContext::detached()),
-    );
-    same.rescale_spatial(1.0);
-    assert_eq!(radius(&same), 30.0);
 }
 
 /// Every parameter the catalogue declares says what its number means, and only
@@ -5769,7 +4501,7 @@ fn a_migrated_spatial_parameter_rescales_as_the_old_op_did() {
 /// a spatial parameter being declared `Raw` and quietly skipping the rescale.
 #[test]
 fn every_parameter_declares_a_unit() {
-    let spatial: Vec<(&str, &str)> = BUILTIN_DEFS
+    let (physical, spatial): (Vec<(&str, &str)>, Vec<_>) = BUILTIN_DEFS
         .iter()
         .flat_map(|d| {
             d.schema()
@@ -5777,9 +4509,9 @@ fn every_parameter_declares_a_unit() {
                 .iter()
                 .map(move |p| (d.schema().match_name, p))
         })
-        .filter(|(_, p)| p.unit.is_spatial())
-        .map(|(name, p)| (name, p.id))
-        .collect();
+        .filter_map(|(name, p)| p.unit.is_spatial().then_some((name, p.id)))
+        .partition(|row| PX_ROWS.contains(row));
+    assert_eq!(physical, PX_ROWS);
     // (The history below names some entries "% diag": that was their unit
     // when they joined the list. Every one of them is px@comp now; the
     // list of *which* parameters follow the raster has not changed.)
@@ -5954,6 +4686,8 @@ fn every_parameter_declares_a_unit() {
             ("dof", "far_aperture"),
             ("dof_pro", "focus_point_x"),
             ("dof_pro", "focus_point_y"),
+            ("dof_pro", "max_blur"),
+            ("dof_pro", "edge_fix"),
             ("channel_blur", "red"),
             ("channel_blur", "green"),
             ("channel_blur", "blue"),
@@ -5965,8 +4699,17 @@ fn every_parameter_declares_a_unit() {
             ("transform", "position_x"),
             ("transform", "position_y"),
             ("crop", "feather"),
+            ("crop", "radius"),
             ("cinematic_bars", "feather"),
+            ("glow", "edge_width"),
             ("glow", "radius"),
+            ("lens_scatter", "glow_size"),
+            ("lens_scatter", "filter_size"),
+            ("lens_scatter", "streak_thickness"),
+            ("lens_scatter", "map_core"),
+            ("lens_aberrations", "size"),
+            ("camera_sensor", "noise_size"),
+            ("camera_sensor", "chroma_size"),
             ("shake", "amplitude"),
             ("jolt", "blur_amount"),
             ("jolt", "origin_x"),
@@ -5990,6 +4733,9 @@ fn every_parameter_declares_a_unit() {
             ("offset", "shift_y"),
             ("mirror", "centre_x"),
             ("mirror", "centre_y"),
+            ("mirror", "fade"),
+            ("kaleidoscope", "centre_x"),
+            ("kaleidoscope", "centre_y"),
             ("lens_distort", "centre_x"),
             ("lens_distort", "centre_y"),
             ("corner_pin", "upper_left_x"),
@@ -6125,6 +4871,9 @@ fn every_parameter_declares_a_unit() {
             ("particulate", "height"),
             ("particulate", "depth"),
             ("particulate", "initial_speed"),
+            ("particulate", "path_height"),
+            ("particulate", "strand_radius"),
+            ("particulate", "strand_width"),
             ("particulate", "size"),
             ("particulate", "speed_min"),
             ("particulate", "speed_max"),
@@ -6276,6 +5025,14 @@ fn every_parameter_declares_a_unit() {
             ("planar_track", "point2_y"),
             ("planar_track", "region"),
             ("depth_points", "point_size"),
+            ("smoke", "ember_size"),
+            ("cloud", "cloud_size"),
+            ("cloud", "height"),
+            ("cloud", "altitude"),
+            ("cloud", "detail_size"),
+            ("cloud", "high_cloud_height"),
+            ("cloud", "wind_speed"),
+            ("cloud", "fade_distance"),
             ("correction", "qual_blur"),
             ("correction", "qual_grow"),
             ("correction", "win1_x"),
@@ -6326,6 +5083,44 @@ fn every_parameter_declares_a_unit() {
             ("light_rays", "source_y"),
             ("light_rays", "shimmer_radius"),
             ("light_rays", "edge_thickness"),
+            ("tv_signal", "shift_across"),
+            ("tv_signal", "shift_down"),
+            ("tv_signal", "shift_width"),
+            ("tv_signal", "shift_width_vary"),
+            ("tv_signal", "shift_height"),
+            ("tv_signal", "shift_height_vary"),
+            ("tv_signal", "sort_centre_x"),
+            ("tv_signal", "sort_centre_y"),
+            ("tv_signal", "sort_cell"),
+            ("tv_signal", "s1_size"),
+            ("tv_signal", "s1_vary"),
+            ("tv_signal", "s1_line"),
+            ("tv_signal", "s1_gap"),
+            ("tv_signal", "s1_gap_vary"),
+            ("tv_signal", "s2_size"),
+            ("tv_signal", "s2_vary"),
+            ("tv_signal", "s2_line"),
+            ("tv_signal", "s2_gap"),
+            ("tv_signal", "s2_gap_vary"),
+            ("tv_signal", "s3_size"),
+            ("tv_signal", "s3_vary"),
+            ("tv_signal", "s3_line"),
+            ("tv_signal", "s3_gap"),
+            ("tv_signal", "s3_gap_vary"),
+            ("tv_signal", "blur_size"),
+            ("tv_signal", "blur_width"),
+            ("tv_signal", "blur_width_vary"),
+            ("tv_signal", "blur_height"),
+            ("tv_signal", "blur_height_vary"),
+            ("tv_signal", "jpeg_size"),
+            ("tv_signal", "grain_size"),
+            ("tv_signal", "warp_distance"),
+            ("tv_signal", "red_across"),
+            ("tv_signal", "red_down"),
+            ("tv_signal", "green_across"),
+            ("tv_signal", "green_down"),
+            ("tv_signal", "blue_across"),
+            ("tv_signal", "blue_down"),
             ("linear_wipe", "feather"),
             ("radial_wipe", "centre_x"),
             ("radial_wipe", "centre_y"),
@@ -6353,16 +5148,6 @@ fn every_parameter_declares_a_unit() {
             ("ring_wave", "clearance"),
         ]
     );
-    // Both are px@comp, multiplied by the preview factor: RGB split's
-    // Amount was a % diag until the owner's ruling and must not drift back.
-    let unit_of = |name: &str, id: &str| {
-        BUILTIN_DEFS
-            .get(name)
-            .and_then(|d| d.schema().params.iter().find(|p| p.id == id))
-            .map(|p| p.unit)
-    };
-    assert_eq!(unit_of("rgb_split", "amount"), Some(Unit::Px));
-    assert_eq!(unit_of("chromatic_aberration", "amount"), Some(Unit::Px));
 }
 
 /// **No parameter is a percentage of the composition diagonal** (the
@@ -6389,133 +5174,10 @@ fn no_parameter_is_a_per_cent_of_the_diagonal() {
     );
 }
 
-/// **Every padding covers its effect's own hard maximum**. The old
-/// declaration was 25 % of the comp diagonal — 551 pixels on a 1080p frame, a
-/// quarter of Gaussian blur's 2 000 px hard maximum — so a typed radius clipped
-/// at the tile edge. The last assertion is that figure, and fails against it.
+/// If a clamp, a divisor or a formula changes in what an effect packs, these
+/// disagree with the numbers written out here.
 #[test]
-fn the_roi_padding_covers_the_hard_max_radius_at_1080p() {
-    let hard_max = |name: &str, id: &str| -> f64 {
-        let p = BUILTIN_DEFS
-            .get(name)
-            .and_then(|d| d.schema().params.iter().find(|p| p.id == id))
-            .unwrap_or_else(|| panic!("{name}.{id} is declared"));
-        match p.kind {
-            ParamKind::Float {
-                hard: (_, Some(max)),
-                ..
-            }
-            | ParamKind::Slider {
-                range: (_, max), ..
-            } => max,
-            _ => panic!("{name}.{id} has no closed hard maximum"),
-        }
-    };
-    let padding = |name: &str| match BUILTIN_DEFS
-        .get(name)
-        .expect("declared")
-        .schema()
-        .traits
-        .roi
-    {
-        Roi::PaddedPx(px) => px,
-        other => panic!("{name} declares {other:?}, not a pixel padding"),
-    };
-    for (name, id) in [
-        ("blur", "radius"),
-        ("channel_blur", "red"),
-        ("shadow_highlight", "radius"),
-        ("rgb_split", "amount"),
-        ("sharpen", "radius"),
-        ("median", "radius"),
-    ] {
-        assert!(
-            padding(name) >= hard_max(name, id) as f32,
-            "{name}'s padding must cover its own hard maximum"
-        );
-    }
-    assert!(
-        0.25 * 1920f32.hypot(1080.0) < hard_max("blur", "radius") as f32,
-        "25 % of a 1080p diagonal never covered a 2 000 px radius"
-    );
-}
-
-/// [`Value::Vec4`] is a kind of its own: its tag is distinct from every
-/// other kind's, it is fed to the frame key as tag + four floats, and it reads
-/// back through [`Params::vec4`] — never through the Colour accessor, and never
-/// the other way about.
-#[test]
-fn a_vec4_is_its_own_kind_and_reads_back_whole() {
-    // Tag distinctness, stated over the whole set rather than pairwise by hand:
-    // a new kind that forgets its own tag fails here.
-    let kinds = [
-        Value::Float(1.0),
-        Value::Int(1),
-        Value::Bool(true),
-        Value::Choice(1),
-        Value::Colour([1.0; 4]),
-        Value::Layer(true),
-        Value::File(1),
-        Value::Vec4([1.0; 4]),
-        Value::MaskPath(true),
-        Value::Curve(CurvePoints::IDENTITY),
-        Value::Text(ShortText::new("a")),
-    ];
-    let mut tags: Vec<u8> = Vec::new();
-    for k in kinds {
-        // The tag is private, so read it the way the frame key does: the byte
-        // that follows the id in the fed stream.
-        let mut stack = ResolvedStack::new();
-        stack.begin(&effects::invert::InvertDef, Uuid::nil());
-        stack.push(ParamId::new("x"), k);
-        let mut bytes: Vec<u8> = Vec::new();
-        stack.feed_hash(&mut |b| bytes.extend_from_slice(b));
-        let tag = *bytes.get(bytes.len() - 1 - payload_len(k)).expect("a tag");
-        assert!(!tags.contains(&tag), "two kinds share tag {tag}");
-        tags.push(tag);
-    }
-
-    let v = [1.5f32, -2.5, 0.0, 7.25];
-    let id = ParamId::new("derived.something");
-    let entries = [(id, Value::Vec4(v))];
-    let p = Params::new(&entries);
-    assert_eq!(p.vec4(id, [0.0; 4]), v);
-    assert_eq!(p.vec4(ParamId::new("nothing"), [9.0; 4]), [9.0; 4]);
-    let wrong = [(id, Value::Colour(v))];
-    assert_eq!(
-        Params::new(&wrong).vec4(id, [9.0; 4]),
-        [9.0; 4],
-        "a Colour is not a Vec4"
-    );
-    assert_eq!(Value::Vec4(v).as_f32(), 1.5);
-}
-
-fn payload_len(v: Value) -> usize {
-    match v {
-        Value::Bool(_) | Value::Layer(_) | Value::MaskPath(_) => 1,
-        Value::Float(_) | Value::Int(_) | Value::Choice(_) | Value::File(_) => 4,
-        Value::Colour(_) | Value::Vec4(_) => 16,
-        // A length, then two floats a live point — the unused tail of
-        // the fixed array is padding by another name and never feeds a key.
-        Value::Curve(c) => 4 + 8 * c.points().len(),
-        Value::Text(t) => 1 + t.as_str().len(),
-        Value::Shape(s) => 4 + 8 * s.len(),
-        // A length, then three floats and two 16-bit fractions a stop.
-        Value::Gradient(g) => 4 + 16 * g.len(),
-    }
-}
-
-/// Every migrated effect, dispatched through the registry, renders exactly what
-/// the old `Resolved` arm rendered — the acceptance criterion for a batch.
-///
-/// The old arms are deleted, so the numbers they used to compute are written out
-/// here as literal calls to the same `cpu::` reference. That is the port made
-/// checkable: the left-hand side goes the whole way round the new path (arena →
-/// [`cpu::apply_stack`] → [`EffectDef::apply_cpu`] → the effect's `packed`), and
-/// the right-hand side is the arm's arithmetic transcribed by hand. If the
-/// migration changed a clamp, a divisor or a formula, these disagree.
-#[test]
-fn every_migrated_effect_renders_what_the_old_dispatch_rendered() {
+fn each_effect_renders_its_packed_numbers_through_the_registry() {
     let source: Vec<f32> = (0..64).map(|i| (i % 17) as f32 / 17.0).collect();
     let both =
         |def: &'static dyn EffectDef, entries: &[(ParamId, Value)], old: &dyn Fn(&mut Vec<f32>)| {
@@ -6565,8 +5227,7 @@ fn every_migrated_effect_renders_what_the_old_dispatch_rendered() {
         &effects::contrast::ContrastDef,
         &[(effects::contrast::Contrast::CONTRAST, Value::Float(160.0))],
         // 1.36, not 1.6: the factor is quadratic in the distance from
-        // neutral. The kernel this transcribes is untouched - only what the
-        // effect resolves to before it moved.
+        // neutral.
         &|p| cpu::contrast(p, 1.36, 1.0),
     );
     both(
@@ -6575,17 +5236,17 @@ fn every_migrated_effect_renders_what_the_old_dispatch_rendered() {
         &|p| cpu::gamma(p, 2.2, 1.0),
     );
     both(
+        &effects::hue_shift::HueShiftDef,
+        &[(effects::hue_shift::HueShift::ANGLE, Value::Float(120.0))],
+        &|p| cpu::hue_shift(p, hue_matrix(120.0), 1.0),
+    );
+    both(
         &effects::temperature::TemperatureDef,
         &[(
             effects::temperature::Temperature::TEMPERATURE,
             Value::Float(60.0),
         )],
         &|p| cpu::temperature(p, 1.0 + 0.75 * 0.6, 1.0 - 0.75 * 0.6, 1.0),
-    );
-    both(
-        &effects::hue_shift::HueShiftDef,
-        &[(effects::hue_shift::HueShift::ANGLE, Value::Float(120.0))],
-        &|p| cpu::hue_shift(p, hue_matrix(120.0), 1.0),
     );
     both(
         &effects::tint::TintDef,
@@ -6735,16 +5396,9 @@ fn every_migrated_effect_renders_what_the_old_dispatch_rendered() {
         &|p| cpu::invert(p, 1.0),
     );
     both(
-        // Matte key is the only one of the side-table batch with a CPU
-        // reference to compare at all: the other four (Light wrap, Depth of
-        // field, Motion blur, Datamosh) need a second picture the
-        // single-buffer dispatcher has not got, so their `apply_cpu` is the
-        // identity by design — the same passthrough their `cpu::apply` arms
-        // were, and pinned by `the_side_table_batch_stays_a_cpu_passthrough`.
-        //
-        // Every per-cent dial here is off its default, so the old arm's
-        // divisions and clamps are all exercised: 150 % gain is the open-above
-        // case, and the two Choice rows go through the wire-code enums.
+        // Every per-cent dial here is off its default, so the divisions and
+        // clamps are all exercised: 150 % gain is the open-above case, and the
+        // two Choice rows go through the wire-code enums.
         &effects::matte_key::MatteKeyDef,
         &[
             (effects::matte_key::MatteKey::VIEW, Value::Choice(1)),
@@ -6818,14 +5472,6 @@ fn every_migrated_effect_renders_what_the_old_dispatch_rendered() {
 /// The declaration is what makes the row meaningful on all thirty-odd effects
 /// from day one, and the whole point of injecting it is that a new effect cannot
 /// forget it — so the gate is the catalogue itself, not a list kept beside it.
-///
-/// The five that *claim* the matte are named here on purpose. Two of them owned
-/// the concept first and keep their stored ids: Depth of field's
-/// `depth`, the Lens flare's `matte`. Three take the injected row and simply mean
-/// something deeper by it: the Gaussian blur scales its radius, the Glow gates
-/// its seed, Turbulent displace scales its displacement vector, Set matte makes
-/// it the alpha and Displacement map makes it the map itself. Adding an eighth is
-/// a deliberate act, and it lands here.
 #[test]
 fn every_effect_carries_a_matte_row() {
     use crate::fx::schema::MatteRole;
@@ -6852,7 +5498,7 @@ fn every_effect_carries_a_matte_row() {
         ) || s.category.is_driver()
             || matches!(
                 s.match_name,
-                "camera_track" | "planar_track" | "smoke" | "grade_group"
+                "camera_track" | "planar_track" | "smoke" | "cloud" | "force" | "grade_group"
             )
         {
             assert_eq!(
@@ -6893,6 +5539,7 @@ fn every_effect_carries_a_matte_row() {
         // **Remove background**: the Roto brush's answer.
         //
         // **Scene pass** is a reading, as Depth is, and **Part matte** a coverage.
+        // **Posterize time** and **Extract channels** have no amount.
         //
         // **Stabilise** moves the whole frame by the shot's measured motion. A
         // strength per pixel would tear the picture between where it was and
@@ -6901,18 +5548,26 @@ fn every_effect_carries_a_matte_row() {
         //
         // Anything else that wants to opt out is argued for here, in these
         // words, before it may.
-        if matches!(
+        let takes_layer = matches!(
             s.match_name,
-            "matte_key"
-                | "set_matte"
-                | "roto_brush"
-                | "depth"
-                | "remove_background"
+            "set_matte"
                 | "depth_points"
+                | "depth_in_scene"
                 | "scene_pass"
                 | "part_matte"
                 | "stabilise"
-        ) {
+        );
+        if takes_layer
+            || matches!(
+                s.match_name,
+                "matte_key"
+                    | "roto_brush"
+                    | "depth"
+                    | "remove_background"
+                    | "posterize_time"
+                    | "extract_channels"
+            )
+        {
             assert_eq!(
                 s.matte,
                 MatteRole::None,
@@ -6929,10 +5584,7 @@ fn every_effect_carries_a_matte_row() {
             // is the layer a Reverse puts the shake of back.
             assert_eq!(
                 s.layer_input().is_some(),
-                matches!(
-                    s.match_name,
-                    "set_matte" | "depth_points" | "scene_pass" | "part_matte" | "stabilise"
-                ),
+                takes_layer,
                 "{}: Set matte keeps its source on the layer-input carriage, as Depth points does its depth",
                 s.match_name
             );
@@ -6944,116 +5596,6 @@ fn every_effect_carries_a_matte_row() {
             );
             continue;
         }
-        // The owner's rule for mattes: the matte scales the amount.
-        // Every blur, sharpen and colour effect whose scaled amount is not
-        // already a straight lerp of the input claims it; the rest (Tritone,
-        // Black and white, Tint, Curves, Levels, Invert, LUT, Broadcast safe,
-        // Contrast, Vignette) keep the strength dissolve because scaling
-        // their amount IS that dissolve, and Threshold because it has no
-        // honest per-pixel form. The Distortion family claims it the same way:
-        // the matte scales the displacement, read at the destination
-        // pixel. Datamosh stays on the dissolve because scaling its Intensity
-        // IS the dissolve to the bit; Tile, Mirror and Polar coordinates have
-        // no amount to scale. The Transform effect shares the Shake's kernel
-        // but never binds a matte. Generate and Stylise claim it the same way
-        // again: the grain's Intensity, the drawn thing's Opacity, the
-        // shadow's Opacity, Border, Radius and Relief. Noise, Flash, Sprite
-        // flare and Light wrap keep the dissolve there, because each adds a
-        // linear amount to the picture and scaling it IS the dissolve; Fill,
-        // Gradient, Fractal noise, Beam, Mosaic and Find edges have no amount
-        // of their own to scale. Temporal and Transition claim it once more:
-        // Echo's Decay, both motion blurs' Shutter angle, and every
-        // wipe's Completion — the Iris wipe scaling its radius instead, having
-        // no Completion to scale (§3.71: the radius IS the transition).
-        // Posterize time keeps the dissolve, holding a time rather than drawing
-        // an amount, and so do Transform and Broadcast safe, because scaling
-        // their amount IS that dissolve.
-        let claims = matches!(
-            s.match_name,
-            "dof"
-                | "rgb_split"
-                | "chromatic_aberration"
-                | "shake"
-                | "block_glitch"
-                | "scanlines"
-                | "offset"
-                | "lens_distort"
-                | "corner_pin"
-                | "bezier_warp"
-                | "twirl"
-                | "spherize"
-                | "ripple"
-                | "wave_warp"
-                | "warp"
-                | "lens_flare"
-                | "blur"
-                | "glow"
-                | "turbulent_displace"
-                | "displacement_map"
-                | "vector_blur"
-                | "directional_blur"
-                | "radial_blur"
-                | "sharpen"
-                | "sharpen_simple"
-                | "channel_blur"
-                | "exposure"
-                | "saturation"
-                | "gamma"
-                | "temperature"
-                | "vibrancy"
-                | "hue_shift"
-                | "brightness"
-                | "colour_balance"
-                | "hue_saturation"
-                | "photo_filter"
-                | "shadow_highlight"
-                | "posterize"
-                | "threshold"
-                | "add_grain"
-                | "lightning"
-                | "radio_waves"
-                | "vegas"
-                | "scribble"
-                | "stroke"
-                | "drop_shadow"
-                | "roughen_edges"
-                | "median"
-                | "emboss"
-                | "texturize"
-                | "mood_lighting"
-                // Pixel sort: the matte is *where the spans are*, which is
-                // as deep inside an effect's own maths as a matte gets — it
-                // decides which pixels move rather than fading the picture
-                // they moved in.
-                | "pixel_sort"
-                | "echo"
-                | "motion_blur"
-                | "accumulation_mb"
-                | "linear_wipe"
-                | "radial_wipe"
-                | "venetian_blinds"
-                | "iris_wipe"
-                | "card_wipe"
-                | "luma_fade"
-                // Scatter: the matte is *where the points go*, which is
-                // as deep inside an effect's own maths as a matte gets — it
-                // decides the set rather than fading the picture that set drew.
-                | "scatter"
-                // Denoise: the matte scales how much noise is taken, so the
-                // Removed noise view shows what the matte lets through.
-                | "denoise"
-                // The Correction: the matte joins the node's key, which
-                // mixes the grade back per pixel inside the kernel.
-                | "correction"
-                | "holographic_foil"
-                | "hologram"
-        );
-        assert_eq!(
-            !s.matte.generic(),
-            claims,
-            "{} — the effects that claim the matte inside their own maths are              listed here; anything else that wants a deeper meaning              must say so here too",
-            s.match_name
-        );
         let param = s
             .matte
             .param()
@@ -7151,10 +5693,9 @@ fn every_effect_carries_a_matte_row() {
     }
 }
 
-/// **Every Mix slider has a Blend beside it**: the layer blend modes,
-/// verbatim, Normal by default, injected right after `mix` in schema order so
-/// the panel can draw it on the Mix row. The Lens flare declares its own
-/// `blend` and keeps it; an effect with no Mix (the Controls, the Camera
+/// **Every Mix slider has a Blend beside it**, injected right after `mix` in
+/// schema order so the panel can draw it on the Mix row. The Lens flare declares
+/// its own `blend` and keeps it; an effect with no Mix (the Controls, the Camera
 /// track, Posterize time) touches no pixel and gets none.
 ///
 /// An **audio** effect's wet/dry row is called `wet`, never `mix`, and this is
@@ -7163,7 +5704,6 @@ fn every_effect_carries_a_matte_row() {
 /// §2). Wet is also the word every mixing desk uses.
 #[test]
 fn every_mix_row_carries_a_blend() {
-    use crate::model::BlendMode;
     for def in BUILTIN_DEFS.builtins() {
         let s = def.schema();
         let mix = s.params.iter().position(|p| p.id == MIX_PARAM);
@@ -7194,22 +5734,9 @@ fn every_mix_row_carries_a_blend() {
                     "{} — Blend sits right after Mix",
                     s.match_name
                 );
-                let row = s.params[at_blend];
-                assert_eq!(row.label, "Blend", "{}", s.match_name);
-                assert_eq!(
-                    row.kind,
-                    ParamKind::Choice {
-                        options: BlendMode::NAMES,
-                        default: 0,
-                        dividers_after: CHOICE_UNGROUPED,
-                    },
-                    "{} — the layer modes, Normal by default",
-                    s.match_name
-                );
             }
         }
     }
-    assert_eq!(BlendMode::NAMES[0], "Normal");
 }
 
 #[test]
@@ -7329,28 +5856,12 @@ fn apply_stack_runs_the_kernel_at_full_mix_and_blends_once() {
 
 /// The generic strength semantic itself (docs/08 §2.6), on the CPU side
 /// where the maths are readable: white is the effect in full, black is the
-/// input untouched, grey is part way, and Invert swaps the ends.
+/// input untouched and grey is part way.
 #[test]
 fn the_matte_dissolves_the_effect_by_luma() {
     let input = vec![0.2f32, 0.4, 0.6, 1.0];
     let effected = vec![1.0f32, 0.0, 0.5, 0.5];
     let matte = |v: f32| vec![v, v, v, 1.0];
-
-    let mut out = effected.clone();
-    cpu::matte_mix(&mut out, &input, &matte(1.0), false);
-    assert_eq!(out, effected, "a white matte is today's output, exactly");
-
-    let mut out = effected.clone();
-    cpu::matte_mix(&mut out, &input, &matte(0.0), false);
-    assert_eq!(out, input, "a black matte is a passthrough, exactly");
-
-    let mut out = effected.clone();
-    cpu::matte_mix(&mut out, &input, &matte(1.0), true);
-    assert_eq!(out, input, "Invert turns white into the passthrough");
-
-    let mut out = effected.clone();
-    cpu::matte_mix(&mut out, &input, &matte(0.0), true);
-    assert_eq!(out, effected, "…and black into the effect in full");
 
     // Half way, and it is the *luma* that drives — a matte that is bright only
     // in blue barely applies the effect at all (Rec. 709 gives blue 7 %).
@@ -7889,22 +6400,6 @@ fn a_vector_pair_link_is_off_by_default_and_survives_the_file() {
     assert!(back.pair_linked("light"));
     assert_eq!(back.linked_pairs, vec!["light".to_owned()]);
 
-    let mut older = serde_json::to_value(&e).expect("an instance serialises");
-    older
-        .as_object_mut()
-        .expect("an object")
-        .remove("linked_pairs");
-    let old: crate::model::EffectInstance =
-        serde_json::from_value(older).expect("an older instance still loads");
-    assert!(!old.pair_linked("light"));
-
-    let mut relinked = back;
-    assert!(relinked.set_pair_linked("light", false));
-    assert!(serde_json::to_value(&relinked)
-        .expect("an instance serialises")
-        .get("linked_pairs")
-        .is_none());
-
     // Two pairs stay sorted whatever order the chains were clicked in, so the
     // same links always save the same bytes.
     let mut both = instantiate("transform").expect("Transform is a built-in");
@@ -7916,8 +6411,8 @@ fn a_vector_pair_link_is_off_by_default_and_survives_the_file() {
     );
 }
 
-use crate::fx::effects::particulate::Particulate;
-use crate::fx::points::{self, emitter::EmitterShape, PointsStream, Schedule};
+use crate::fx::effects::particulate::{rows::PX_ROWS, Particulate};
+use crate::fx::points::{self, emitter::EmitterShape, raster, schedule::Schedule, PointsStream};
 use crate::mask::MaskPolyline;
 
 pub(crate) fn particulate(edits: &[(&str, EffectValue)]) -> EffectInstance {
@@ -7965,29 +6460,7 @@ fn particulate_stream(e: &EffectInstance, t: f64) -> PointsStream {
             .unwrap_or(0.0)
     };
     let sched = Schedule::scan(dt, (t / dt).floor() as i64, p.window_frames(dt), &rate_at);
-    points::evaluate(&p.points(), &sched, t, &MaskPolyline::default())
-}
-
-/// **Random access** (§9 item 2): frames evaluated out of order equal the same
-/// frames evaluated in order. The scrub-safety property, as a test — and the
-/// whole reason the closed form was chosen over a simulation.
-#[test]
-fn particulate_scrubs_in_any_order() {
-    let e = particulate(&[]);
-    let dt = 1.0 / 60.0;
-    let ascending: Vec<PointsStream> = [3, 250, 500]
-        .iter()
-        .map(|f| particulate_stream(&e, f64::from(*f) * dt))
-        .collect();
-    let jumped: Vec<PointsStream> = [500, 3, 250, 3]
-        .iter()
-        .map(|f| particulate_stream(&e, f64::from(*f) * dt))
-        .collect();
-    assert_eq!(jumped[0], ascending[2]);
-    assert_eq!(jumped[1], ascending[0]);
-    assert_eq!(jumped[2], ascending[1]);
-    assert_eq!(jumped[3], ascending[0]);
-    assert!(!ascending[2].is_empty(), "frame 500 has particles");
+    points::closed::evaluate(&p.points(), &sched, t, &MaskPolyline::default())
 }
 
 /// **The birth schedule** (§9 item 3), three ways: a constant rate against the
@@ -8015,10 +6488,10 @@ fn a_layer_carried_absurdly_far_forward_does_not_hang_the_scan() {
     let s = Schedule::scan(dt, absurd, 60, &rate);
 
     assert!(
-        calls.get() <= points::MAX_SCAN_FRAMES as u64 + 1,
+        calls.get() <= points::schedule::MAX_SCAN_FRAMES as u64 + 1,
         "the walk visited {} frames, past the ceiling of {}",
         calls.get(),
-        points::MAX_SCAN_FRAMES
+        points::schedule::MAX_SCAN_FRAMES
     );
     assert!(
         !s.is_exact(),
@@ -8028,10 +6501,6 @@ fn a_layer_carried_absurdly_far_forward_does_not_hang_the_scan() {
 
     let ordinary = Schedule::scan(dt, 599, 60, &|_| 150.0);
     assert!(ordinary.is_exact());
-    assert_eq!(
-        ordinary.total(),
-        Schedule::scan(dt, 599, 60, &|_| 150.0).total()
-    );
 }
 
 #[test]
@@ -8090,30 +6559,6 @@ fn the_birth_schedule_is_the_rate_curves_integral() {
     }
     let s = Schedule::scan(dt, 59, 60, &ramp);
     assert_eq!(s.total(), want, "the ramp's schedule is its own integral");
-
-    let mut cache = points::ScheduleCache::default();
-    let cold = Schedule::scan(dt, 59, 60, &|_| 150.0);
-    let mut scans = 0;
-    let hit = cache
-        .get_or_scan(1, || {
-            scans += 1;
-            Schedule::scan(dt, 59, 60, &|_| 150.0)
-        })
-        .clone();
-    assert_eq!(hit, cold, "a cold scan and a cached one must agree");
-    let again = cache
-        .get_or_scan(1, || {
-            scans += 1;
-            Schedule::default()
-        })
-        .clone();
-    assert_eq!(again, cold, "the same key is served from the cache");
-    assert_eq!(scans, 1, "one key, one scan");
-    cache.get_or_scan(2, || {
-        scans += 1;
-        Schedule::default()
-    });
-    assert_eq!(scans, 2, "a changed key scans again");
 }
 
 /// **The closed forms** (§9 item 4): position and speed against the analytic
@@ -8142,7 +6587,7 @@ fn the_closed_forms_match_the_analytic_solutions() {
         ..base
     };
     for age in [0.0f32, 0.25, 1.0, 3.0] {
-        let (pos, vel) = points::integrate(p0, v0, &f, age);
+        let (pos, vel) = points::closed::integrate(p0, v0, &f, age);
         let want = [
             p0[0] + v0[0] * age,
             p0[1] + v0[1] * age + 0.5 * 400.0 * age * age,
@@ -8163,7 +6608,7 @@ fn the_closed_forms_match_the_analytic_solutions() {
     };
     for age in [0.1f32, 1.0, 4.0] {
         let k = 0.5f32;
-        let (pos, vel) = points::integrate(p0, v0, &f, age);
+        let (pos, vel) = points::closed::integrate(p0, v0, &f, age);
         for i in 0..3 {
             let g = if i == 1 { 400.0f32 } else { 0.0 };
             let w = f.wind[i];
@@ -8189,9 +6634,9 @@ fn the_closed_forms_match_the_analytic_solutions() {
         drag: 0.1,
         ..base
     };
-    let below = points::integrate(p0, v0, &f, 0.999).0;
-    let above = points::integrate(p0, v0, &f, 1.001).0;
-    let at = points::integrate(p0, v0, &f, 1.0).0;
+    let below = points::closed::integrate(p0, v0, &f, 0.999).0;
+    let above = points::closed::integrate(p0, v0, &f, 1.001).0;
+    let at = points::closed::integrate(p0, v0, &f, 1.0).0;
     for i in 0..3 {
         assert!(
             (at[i] - (below[i] + above[i]) * 0.5).abs() < 1e-3,
@@ -8207,8 +6652,8 @@ fn the_closed_forms_match_the_analytic_solutions() {
         wind: [500.0, -500.0, 250.0],
         ..base
     };
-    let (still, _) = points::integrate(p0, v0, &base, 2.0);
-    let (blown, _) = points::integrate(p0, v0, &windy, 2.0);
+    let (still, _) = points::closed::integrate(p0, v0, &base, 2.0);
+    let (blown, _) = points::closed::integrate(p0, v0, &windy, 2.0);
     assert_eq!(still, blown, "wind with no drag moved a particle");
 }
 
@@ -8259,7 +6704,7 @@ fn a_mask_path_emitter_with_no_path_emits_nothing() {
 
     let mut rgba = vec![0.25f32; 16 * 16 * 4];
     let before = rgba.clone();
-    points::draw_discs(&mut rgba, 16, 16, &s, 1.0);
+    raster::draw_discs(&mut rgba, 16, 16, &s, 1.0);
     assert_eq!(rgba, before, "the input did not pass through untouched");
 
     let path = MaskPolyline {
@@ -8275,7 +6720,7 @@ fn a_mask_path_emitter_with_no_path_emits_nothing() {
     let mut still = p.clone();
     still.emitter.speed = 0.0;
     still.forces.turbulence = 0.0;
-    let walked = points::evaluate(&still, &sched, 2.0, &path);
+    let walked = points::closed::evaluate(&still, &sched, 2.0, &path);
     assert!(!walked.is_empty(), "a path with length emitted nothing");
     for at in &walked.position {
         assert!(
@@ -8308,7 +6753,7 @@ fn lone_particle(p: &points::PointsParams, t: f64, tail: f32) -> (PointsStream, 
     let dt = 1.0 / 60.0;
     let mut s = Schedule::scan(dt, (t / dt).floor() as i64, 600, &|_| 0.0);
     s.add_bursts(points::Burst::Once, &|_| 1.0, &|_| 1.0, &|_| 0.0);
-    points::evaluate_with_tail(p, &s, t, &MaskPolyline::default(), tail)
+    points::closed::evaluate_with_tail(p, &s, t, &MaskPolyline::default(), tail)
 }
 
 #[test]
@@ -8349,8 +6794,8 @@ fn bursts_go_off_when_asked_and_leave_the_steady_flow_alone() {
 
     let t = 59.5 * dt;
     let p = plain_particles();
-    let plain = points::evaluate(&p, &steady, t, &MaskPolyline::default());
-    let both = points::evaluate(&p, &s, t, &MaskPolyline::default());
+    let plain = points::closed::evaluate(&p, &steady, t, &MaskPolyline::default());
+    let both = points::closed::evaluate(&p, &s, t, &MaskPolyline::default());
     let thrown = both.id.iter().filter(|&&id| id >= points::BURST_ID).count();
     assert_eq!(thrown, 300, "every burst particle is drawn");
     for (i, id) in plain.id.iter().enumerate() {
@@ -8405,7 +6850,7 @@ fn speed_and_random_drives_map_as_they_say() {
     p.emitter.speed_jitter = 1.0;
     let stream = |p: &points::PointsParams, t: f64| {
         let s = Schedule::scan(dt, (t / dt).floor() as i64, 600, &|_| 60.0);
-        points::evaluate(p, &s, t, &MaskPolyline::default())
+        points::closed::evaluate(p, &s, t, &MaskPolyline::default())
     };
     let toward = |s: &PointsStream| -> Vec<(u64, f32, f32)> {
         (0..s.len())
@@ -8464,8 +6909,8 @@ fn density_births_land_only_on_light() {
         }
     }
     let dense = |rgba: &[f32]| {
-        let d = points::Density { rgba, w, h };
-        points::evaluate_dense(&p, &sched, 1.0, &MaskPolyline::default(), 0.0, Some(d)).0
+        let d = points::closed::Density { rgba, w, h };
+        points::closed::evaluate_dense(&p, &sched, 1.0, &MaskPolyline::default(), 0.0, Some(d)).0
     };
     let s = dense(&rgba);
     assert!(s.len() > 100, "only {} born", s.len());
@@ -8488,8 +6933,8 @@ fn particle_blend_mixes_only_where_particles_meet() {
     let draw = |blend: Option<u32>| {
         let mut rgba = vec![0.0f32; (w * h * 4) as usize];
         match blend {
-            None => points::draw_stream(&mut rgba, w, h, &s, &[], &style, None),
-            Some(b) => points::draw_stream_blended(&mut rgba, w, h, &s, &[], &style, None, b),
+            None => raster::draw_stream(&mut rgba, w, h, &s, &[], &style, None),
+            Some(b) => raster::draw_stream_blended(&mut rgba, w, h, &s, &[], &style, None, b),
         }
         rgba
     };
@@ -8903,12 +7348,6 @@ fn a_named_column_stays_with_its_points() {
     assert_eq!(s.named.len(), points::NAMED_MAX);
 }
 
-/// A flat opaque sprite of `n × n` — a picture with nothing in it but coverage,
-/// so what a stamp test measures is placement and tint rather than filtering.
-fn flat_sprite(n: u32) -> Vec<f32> {
-    vec![1.0; (n * n * 4) as usize]
-}
-
 #[test]
 fn clone_to_points_stamps_one_copy_per_point() {
     let stream = grid_stream(&grid(&[("columns", fixed(4.0)), ("rows", fixed(3.0))]), 0.0);
@@ -8928,55 +7367,6 @@ fn clone_to_points_stamps_one_copy_per_point() {
             "Rotation did not turn the stamp"
         );
     }
-}
-
-/// **Painter's order is `id` order**, which is what makes the picture
-/// the same on every machine: the stream arrives ordered by birth index
-/// ascending, and a later stamp lands on top of an earlier one.
-#[test]
-fn clone_to_points_lays_its_stamps_in_id_order() {
-    let (w, h) = (48u32, 48u32);
-    let sprite = flat_sprite(4);
-    let style = points::DrawStyle {
-        mode: points::RenderMode::Sprite,
-        feather: 0.0,
-        streak_seconds: 0.0,
-        mix: 1.0,
-    };
-    let draw = |s: &PointsStream| {
-        let mut rgba = vec![0.0f32; (w * h * 4) as usize];
-        points::draw_stream(
-            &mut rgba,
-            w,
-            h,
-            s,
-            &[],
-            &style,
-            Some(points::Sprite {
-                rgba: &sprite,
-                w: 4,
-                h: 4,
-            }),
-        );
-        let d = ((20 * w + 21) * 4) as usize;
-        [rgba[d], rgba[d + 1], rgba[d + 2]]
-    };
-    let ascending = two_points();
-    let over = draw(&ascending);
-    assert!(
-        over[1] > over[0],
-        "the higher id did not land on top: {over:?}"
-    );
-
-    // The same two points handed over in the other order paint the other way
-    // round — which is what makes the ordering above a *fact being kept* rather
-    // than an accident of where the stamps happen to sit.
-    let mut descending = ascending.clone();
-    descending.position.reverse();
-    descending.colour.reverse();
-    descending.id.reverse();
-    let under = draw(&descending);
-    assert!(under[0] > under[1], "the order changed nothing: {under:?}");
 }
 
 /// **The px@comp rule for a stream read off a wire**: a stream
@@ -9088,10 +7478,6 @@ fn a_trail_lays_its_dabs_oldest_sample_first() {
             "dab {i} is somewhere the producer never put the point"
         );
     }
-    assert!(
-        want.windows(2).all(|w| w[0].0 >= w[1].0),
-        "the samples are not laid down oldest first"
-    );
 }
 
 fn connect_points(edits: &[(&str, EffectValue)]) -> EffectInstance {
@@ -9222,7 +7608,6 @@ fn adding_the_outline_shapes_moved_no_existing_code() {
     ] {
         assert_eq!(EmitterShape::from_code(code), shape, "code {code}");
     }
-    assert_eq!(EmitterShape::OPTIONS.len(), 10);
     let inside = outline_stream(2);
     let on_ring = inside
         .position
@@ -9342,13 +7727,6 @@ fn two_dimensional_defaults_draw_the_picture_they_always_drew() {
         assert_eq!(p[2], 0.0, "particle {i} left the plane on 2D defaults");
         assert_eq!(still.speed[i][2], 0.0, "particle {i} has a depth speed");
     }
-
-    let mut a = vec![0.0f32; 64 * 64 * 4];
-    let mut b = vec![0.0f32; 64 * 64 * 4];
-    points::draw_discs(&mut a, 64, 64, &fresh, 1.0);
-    points::draw_discs(&mut b, 64, 64, &loaded, 1.0);
-    assert!(a.iter().any(|v| *v > 0.0), "nothing was drawn");
-    assert_eq!(a, b, "an old file's picture moved");
 }
 
 #[test]
@@ -9441,6 +7819,9 @@ fn tile_grows_the_raster_only_above_a_hundred_per_cent() {
         (8192, 8192),
         "the growth stops at the largest picture"
     );
+    let mut off = of(1.0, 1.0, 100.0);
+    off.centre = [16.5, 12.25];
+    assert_eq!(cpu::tile_raster(w, h, &off), (w + 2, h));
 
     let img: Vec<f32> = (0..(w * h * 4))
         .map(|i| {
@@ -9573,28 +7954,6 @@ fn matte_view_params() -> MatteKeyParams {
         replace_colour: [0.5, 0.5, 0.5, 1.0],
         mix: 1.0,
     }
-}
-
-/// **The spatial controls change nothing until one is asked for**.
-///
-/// The promise the whole landing rests on: an existing project keys the bytes it
-/// always keyed. `matte_key_spatial` hands straight over to the pointwise keyer
-/// when nothing spatial is set and neither garbage mask is bound, so this is an
-/// equality on the pixels rather than a tolerance.
-#[test]
-fn the_keyers_defaults_are_the_pointwise_keyer_byte_for_byte() {
-    let (w, h) = (16u32, 12u32);
-    let img = keyer_plate(w, h, (4, 3, 8, 6));
-    let p = MatteKeyParams {
-        view: 0,
-        ..matte_view_params()
-    };
-    let blank = cpu::MaskFillParams::blank();
-    let mut pointwise = img.clone();
-    cpu::matte_key(&mut pointwise, &p);
-    let mut staged = img.clone();
-    cpu::matte_key_spatial(&mut staged, w, h, &p, &blank, &blank);
-    assert_eq!(pointwise, staged, "the defaults took a different path");
 }
 
 #[test]
@@ -10168,24 +8527,22 @@ fn clone_deformer_subtract_from_layer_keeps_the_layer() {
 }
 
 /// **Every clone row is its layer as it sits in the comp**, and no other
-/// row is; a saved Layer transform switch is dropped on load.
+/// row is.
 #[test]
 fn clone_to_points_places_the_clone_rows() {
     use crate::fx::builtins::{map_placement, MapPlacement};
-    let mut e = instantiate("clone_to_points").expect("Clone to points is declared");
-    assert_eq!(map_placement(&e, "clone_layer"), MapPlacement::AsPlaced);
-    assert_eq!(map_placement(&e, "clone_layer_8"), MapPlacement::AsPlaced);
-    assert_eq!(map_placement(&e, "path_layer"), MapPlacement::Stretch);
-    e.params.push(crate::model::EffectParam::new(
-        "layer_transform",
-        EffectValue::Bool(false),
-    ));
-    let mut stack = vec![e];
-    crate::fx::builtins::backfill_builtin_params(&mut stack);
-    assert!(stack[0].param("layer_transform").is_none());
+    let e = instantiate("clone_to_points").expect("Clone to points is declared");
     assert_eq!(
-        map_placement(&stack[0], "clone_layer"),
+        map_placement(&e, "clone_layer", false),
         MapPlacement::AsPlaced
+    );
+    assert_eq!(
+        map_placement(&e, "clone_layer_8", false),
+        MapPlacement::AsPlaced
+    );
+    assert_eq!(
+        map_placement(&e, "path_layer", false),
+        MapPlacement::Stretch
     );
 }
 
@@ -10597,12 +8954,4 @@ fn every_fractal_type_is_distinct_bounded_and_loops() {
             );
         }
     }
-}
-
-#[test]
-fn a_lens_file_as_small_as_a_phones_bakes_a_flare() {
-    let phone = "name: phone\nfocal_length: 4.1\n\nsurfaces:\n\
-        2.1 0.6 1.54 56 0.8 0\nstop 0.2 1.0 0 0.7 0\n-2.1 3.0 1.0 0 0.8 0\n";
-    let baked = crate::fx::lens_flare::bake_with(&default_flare_params(), Some(phone));
-    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.8));
 }

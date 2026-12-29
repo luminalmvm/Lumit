@@ -15,32 +15,49 @@
 use std::path::{Path, PathBuf};
 
 use lumit_colour::resolve::{all_views, unresolvable};
-use lumit_colour::{config::Config, resolve::LoadedConfig};
+use lumit_colour::{config::Config, error::ColourError, resolve::LoadedConfig};
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/refusals")
 }
 
+fn sentence(e: &ColourError) -> String {
+    let (debug, text) = (format!("{e:?}"), e.to_string());
+    let mut id = String::new();
+    for c in debug.chars().take_while(|c| c.is_alphanumeric()) {
+        if c.is_uppercase() && !id.is_empty() {
+            id.push('_');
+        }
+        id.push(c.to_ascii_lowercase());
+    }
+    assert_eq!(e.key(), id);
+    for (name, value) in e.args() {
+        assert!(debug.contains(&format!("{name}: ")), "{id} has no {name}");
+        assert!(text.contains(&value), "{id} does not say its {name}");
+    }
+    text
+}
+
 fn refusals(dir: &Path, text: &str) -> Vec<String> {
     let config = match Config::parse(dir, text) {
         Ok(config) => config,
-        Err(e) => return vec![e.to_string()],
+        Err(e) => return vec![sentence(&e)],
     };
     let loaded = LoadedConfig::new(config);
     let mut out: Vec<String> = unresolvable(&loaded)
         .into_iter()
-        .map(|(name, e)| format!("{name}: {e}"))
+        .map(|(name, e)| format!("{name}: {}", sentence(&e)))
         .collect();
     // A space may resolve one way and refuse the other, and a view is its own
     // walk, so both directions and every view are asked.
     for name in loaded.config.space_order.clone() {
         if let Err(e) = loaded.from_reference(&name) {
-            out.push(format!("{name}: {e}"));
+            out.push(format!("{name}: {}", sentence(&e)));
         }
     }
     for (display, view) in all_views(&loaded.config) {
         if let Err(e) = loaded.display_view(display, &view.name) {
-            out.push(format!("{display}/{}: {e}", view.name));
+            out.push(format!("{display}/{}: {}", view.name, sentence(&e)));
         }
     }
     out

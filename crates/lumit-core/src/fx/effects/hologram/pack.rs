@@ -107,10 +107,6 @@ pub(super) fn foil_of(h: &Hologram) -> HolographicFoil {
         relief_scale: h.relief_scale,
         relief_on: h.relief_on,
         relief_invert: h.relief_invert,
-        bevel_width: 1.5,
-        bevel_height: 0.0,
-        bevel_profile: 0,
-        bevel_softness: 0.0,
         waviness: h.waviness,
         orange_peel: h.orange_peel,
         lines: h.lines,
@@ -133,8 +129,15 @@ pub(super) fn foil_of(h: &Hologram) -> HolographicFoil {
 
 /// The rows for `h` on a `w` by `hh` raster, posed as `m` says, `foil` being
 /// `foil_of(h)`.
-pub(super) fn blocks(h: &Hologram, foil: &HolographicFoil, w: u32, hh: u32, m: &Motion) -> Blocks {
-    let mut b = pack::blocks(foil, w, hh, m);
+pub(super) fn blocks(
+    h: &Hologram,
+    foil: &HolographicFoil,
+    w: u32,
+    hh: u32,
+    frame: [f32; 2],
+    m: &Motion,
+) -> Blocks {
+    let mut b = pack::blocks(foil, w, hh, frame, m);
     let rainbow = h.hologram_type == RAINBOW;
     put(
         &mut b,

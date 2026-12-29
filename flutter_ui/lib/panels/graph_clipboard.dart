@@ -5,6 +5,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
@@ -26,25 +27,86 @@ class GraphClipChannel {
   final List<BridgeKeyframe> keys;
   final double? staticValue;
 
-  /// A mask path's shapes as they were at the copy, kept by the engine as
+  /// A mask's or a shape's Path as it was at the copy, kept by the engine as
   /// text.
   final String? shapes;
-  const GraphClipChannel(this.source, this.keys,
-      {this.staticValue, this.shapes});
+
+  final List<GraphClipChannel> halves;
+  final CompositionReference on;
+  GraphClipChannel(this.source, this.keys,
+      {this.staticValue, this.shapes, this.halves = const []})
+      : on = source.on;
+
+  double frameOf(BridgeKeyframe key, double fps) => laneKeyFrame(key, fps, on);
+
+  BridgeKeyframe landing(BridgeKeyframe key, double shift, double fps,
+      int fpsNum, int fpsDen, CompositionReference? on) {
+    final (from, at) = shown(key, fps);
+    final frame = onKeyGrid(from + shift);
+    final own = _atRate(at, 1 / slopeOn(on, frame));
+    return BridgeKeyframe(
+        time: timeOfSubframe(frame, fpsNum, fpsDen, on),
+        value: own.value,
+        interpIn: own.interpIn,
+        interpOut: own.interpOut);
+  }
+
+  (double, BridgeKeyframe) shown(BridgeKeyframe key, double fps) {
+    final frame = frameOf(key, fps);
+    return (frame, _atRate(key, slopeOn(on, frame)));
+  }
 }
 
-/// [channel]'s [keys] for the clipboard. A mask path's shapes are taken now,
-/// so an edit to the mask after the copy does not change what pastes.
+BridgeKeyframe _atRate(BridgeKeyframe key, double rate) {
+  if (rate == 1) return key;
+  BridgeSideInterp side(BridgeSideInterp s) => switch (s) {
+        BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
+            BridgeBezierSide(
+                speed: field0.speed * rate, influence: field0.influence)),
+        _ => s,
+      };
+  final (into, out) = rate < 0
+      ? (key.interpOut, key.interpIn)
+      : (key.interpIn, key.interpOut);
+  return BridgeKeyframe(
+      time: key.time,
+      value: key.value,
+      interpIn: side(into),
+      interpOut: side(out));
+}
+
+/// [channel]'s [keys] for the clipboard. A Path's shapes are taken now, so an
+/// edit to it after the copy does not change what pastes.
 GraphClipChannel _clipOf(GraphChannel channel, List<BridgeKeyframe> keys) {
   String? shapes;
-  if (channel.isMaskPath) {
+  if (channel.isPath) {
     try {
-      shapes = channel.entry.layer.copyMaskPathKeys(
-          id: channel.mask!.id, times: [for (final k in keys) k.time]);
+      shapes = channel.entry.layer.copyPathKeys(
+          id: channel.mask?.id ?? channel.shape!.id,
+          times: [for (final k in keys) k.time]);
     } catch (_) {
     }
   }
-  return GraphClipChannel(channel, keys, shapes: shapes);
+  return GraphClipChannel(channel, keys,
+      shapes: shapes, halves: _halvesOf(channel, keys));
+}
+
+List<GraphClipChannel> _halvesOf(
+    GraphChannel channel, List<BridgeKeyframe> keys) {
+  final times = {for (final k in keys) k.time};
+  final out = <GraphClipChannel>[];
+  for (final half in linkedHalvesOf(channel)) {
+    final own = [
+      for (final k in keysOf(halfOnRow(channel, half)))
+        if (times.contains(k.time)) k,
+    ];
+    if (half.scalar case BridgeScalar_Static(:final field0)) {
+      out.add(GraphClipChannel(half, const [], staticValue: field0));
+    } else if (own.isNotEmpty && own.length == keys.length) {
+      out.add(GraphClipChannel(half, own));
+    }
+  }
+  return out;
 }
 
 /// The in-app keyframe clipboard: full fidelity, and the one a paste prefers.
@@ -72,12 +134,8 @@ String lumitVersion() {
 /// *and* easing — so a copied ramp can be scripted, inspected, or carried into
 /// another tool.
 ///
-/// **Returns whether anything was taken**. It used to return nothing
-/// at all, so a caller could not tell a copy that captured a curve from one
-/// that captured nothing — and the Timeline's caller reported success either
-/// way, which swallowed `Ctrl+C` and left the previous copy on the clipboard
-/// for the next Paste to put down. A copy that took nothing says so, and the
-/// chord falls through to whatever else the selection offers.
+/// **Returns whether anything was taken**: a copy that took nothing says so,
+/// and the chord falls through to whatever else the selection offers.
 bool copySelectedKeys({
   required CompositionReference comp,
   required List<GraphChannel> channels,
@@ -102,7 +160,7 @@ bool copySelectedKeys({
   final groups = <LumitClipGroup>[];
   final done = <GraphClipChannel>{};
   for (final clip in copied) {
-    if (done.contains(clip)) continue;
+    if (done.contains(clip) || clip.source.isPath) continue;
     final prop = clip.source.prop;
     if (prop != null) {
       final siblings = [
@@ -115,15 +173,18 @@ bool copySelectedKeys({
       done.add(clip);
       groups.add(LumitClipGroup(
         property: [
-          l10n.workspaceEffects,
-          effectLabelOf(clip.source.effect?.name ?? ''),
-          clip.source.param?.label ?? '',
+          if (clip.source.effect case final effect?) ...[
+            l10n.workspaceEffects,
+            effectLabelOf(effect.name),
+            clip.source.param?.label ?? '',
+          ] else
+            clip.source.label,
         ],
         columns: [l10n.clipboardValueColumn],
         rows: [
-          for (final k in clip.keys)
+          for (final (frame, k) in _inOrder(clip, fps))
             LumitClipRow(
-              frame: keyFrame(k, fps),
+              frame: frame,
               values: [k.value],
               eases: [(k.interpIn, k.interpOut)],
             ),
@@ -147,10 +208,6 @@ bool copySelectedKeys({
 /// of one that has none. What `Ctrl+C` does with property rows selected
 /// and no individual keyframes picked.
 ///
-/// A row that is not animated still has a value, and that value is what a user
-/// selecting the row and pressing Copy is asking for; before this the chord
-/// found no keys, gave up, and quietly copied the whole layer instead.
-///
 /// Returns whether anything was copied.
 bool copyChannels({
   required CompositionReference comp,
@@ -161,7 +218,8 @@ bool copyChannels({
   final full = [
     for (final channel in channels)
       if (channel.scalar case BridgeScalar_Static(:final field0))
-        GraphClipChannel(channel, const [], staticValue: field0)
+        GraphClipChannel(channel, const [],
+            staticValue: field0, halves: _halvesOf(channel, const []))
       else
         _clipOf(channel, channel.keys),
   ];
@@ -195,6 +253,10 @@ bool copyChannels({
   graphKeyClipboard = full;
   return true;
 }
+
+List<(double, BridgeKeyframe)> _inOrder(GraphClipChannel clip, double fps) => [
+      for (final k in clip.keys) clip.shown(k, fps),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
 
 LumitClipGroup _transformClipGroup(
     GraphChannel lead, List<GraphClipChannel> axes, double fps) {
@@ -307,35 +369,34 @@ LumitClipGroup _transformClipGroup(
         l10n.unitPercent
       ),
     BridgeTransformProp.reflection => (l10n.materialReflection, l10n.unitPercent),
+    BridgeTransformProp.grazing => (l10n.materialGrazing, l10n.unitPercent),
+    BridgeTransformProp.grazingColourR ||
+    BridgeTransformProp.grazingColourG ||
+    BridgeTransformProp.grazingColourB =>
+      (l10n.materialGrazingColour, ''),
     BridgeTransformProp.lightTransmission => (
         l10n.materialLightTransmission,
         l10n.unitPercent
       ),
   };
-  // The union of the axes' key frames: an axis with no key on some frame
-  // contributes the value its curve reads there, so every row is complete.
-  final frames = <double>{};
-  for (final axis in axes) {
+  // The key each axis has exactly on a frame, if any — the one whose easing
+  // the row carries. A filled-in value has no key, and so no easing.
+  final shown = [for (final _ in axes) <double, BridgeKeyframe>{}];
+  for (final (i, axis) in axes.indexed) {
     for (final k in axis.keys) {
-      frames.add(keyFrame(k, fps));
+      final (frame, key) = axis.shown(k, fps);
+      shown[i].putIfAbsent(frame, () => key);
     }
   }
-  final sorted = frames.toList()..sort();
+  // The union of the axes' key frames: an axis with no key on some frame
+  // contributes the value its curve reads there, so every row is complete.
+  final sorted = {for (final keys in shown) ...keys.keys}.toList()..sort();
   final columns = axes.length == 1
       ? [unit]
       : [
           for (var i = 0; i < axes.length; i++)
             '${axisLetter(i).toUpperCase()} $unit'
         ];
-
-  /// The key an axis has exactly on `frame`, if any — the one whose easing
-  /// the row carries. A filled-in value has no key, and so no easing.
-  BridgeKeyframe? keyAt(GraphClipChannel axis, double frame) {
-    for (final k in axis.keys) {
-      if ((keyFrame(k, fps) - frame).abs() < 1e-9) return k;
-    }
-    return null;
-  }
 
   return LumitClipGroup(
     property: [l10n.transformSection, name],
@@ -345,13 +406,13 @@ LumitClipGroup _transformClipGroup(
         LumitClipRow(
           frame: f,
           values: [
-            for (final axis in axes)
-              keyAt(axis, f)?.value ??
-                  evaluateKeys(axis.keys, f / (fps <= 0 ? 1 : fps)),
+            for (final (i, axis) in axes.indexed)
+              shown[i][f]?.value ??
+                  evaluateKeys(axis.keys, axis.source.secondsAt(f, fps)),
           ],
           eases: [
-            for (final axis in axes)
-              switch (keyAt(axis, f)) {
+            for (final keys in shown)
+              switch (keys[f]) {
                 final BridgeKeyframe k => (k.interpIn, k.interpOut),
                 _ => (
                     const BridgeSideInterp.linear(),
@@ -371,8 +432,7 @@ LumitClipGroup _transformClipGroup(
 ///
 /// [project] is what makes a paste **one undo step**: a clipboard that
 /// came off three properties on two layers writes one op per layer per kind,
-/// and one press of Ctrl+V is one press. Optional, so a caller with no project
-/// to hand — a widget test — pastes exactly as it always did.
+/// and one press of Ctrl+V is one press.
 ///
 /// [onPasted] hears where the pasted keys ended up, so they can be selected.
 Future<bool> pasteKeysAtPlayhead({
@@ -383,6 +443,7 @@ Future<bool> pasteKeysAtPlayhead({
   required int fpsDen,
   ProjectReference? project,
   void Function(List<PastedKey> pasted)? onPasted,
+  void Function()? onNonKeyText,
 }) async {
   if (channels.isEmpty) return false;
 
@@ -399,14 +460,17 @@ Future<bool> pasteKeysAtPlayhead({
   if (graphKeyClipboard.isNotEmpty) {
     sources = [
       for (final clip in graphKeyClipboard)
-        [for (final k in clip.keys) (keyFrame(k, fps), k)],
+        [for (final k in clip.keys) clip.shown(k, fps)],
     ];
   } else {
     // Windows refuses a read while another program holds the clipboard.
     final text = await Clipboard.getData(Clipboard.kTextPlain)
         .then((data) => data?.text, onError: (Object _) => null);
     final parsed = text == null ? null : parseClipboardText(text);
-    if (parsed == null) return false;
+    if (parsed == null) {
+      onNonKeyText?.call();
+      return false;
+    }
     // The table's frames are in whatever rate it was written at; carry them
     // across as real time rather than as frame numbers.
     for (final group in parsed.groups) {
@@ -458,7 +522,7 @@ typedef PastedKey = ({String path, String id, int index});
 /// of every one of [targets], keeping its timing, the earliest key on the
 /// playhead.
 ///
-/// Masks and shape items are matched by name, then by place. An effect is
+/// Masks and shape items are matched by id, name, then place. An effect is
 /// matched by kind: the one at the same place among the target's effects of
 /// that kind, or else the first. A target with none gets a copy of the effect
 /// the keys came off, settings and all, and the keys go on that. Anything a
@@ -477,7 +541,7 @@ bool pasteKeysOntoLayers({
   final paste = _Paste(
     clips: clips,
     sources: [
-      for (final clip in clips) [for (final k in clip.keys) (keyFrame(k, fps), k)],
+      for (final clip in clips) [for (final k in clip.keys) clip.shown(k, fps)],
     ],
     statics: [for (final clip in clips) clip.staticValue],
     playheadFrame: playheadFrame,
@@ -582,23 +646,35 @@ void _matchOnLayer(
       continue;
     }
     final id = swap(source.id);
-    final channel = graphChannels(layers: [entry], selected: [swap(source.path)])
+    final channel = graphChannels(
+            layers: [entry], selected: [swap(source.path)], stillPaths: true)
         .where((c) => c.id == id)
         .firstOrNull;
-    if (channel == null) continue;
+    if (channel == null) {
+      final prop = source.prop;
+      if (prop == null) continue;
+      final lead = graphChannels(layers: [entry], selected: [swap(source.path)])
+          .firstOrNull;
+      if (lead != null && rowHalvesOf(lead).any((h) => h.prop == prop)) {
+        paste.put(axisHalf(lead, prop), i);
+      }
+      continue;
+    }
     paste.put(channel, i, fresh: fresh.contains('${channel.effect?.id}'));
   }
 }
 
-/// The id in [ours] of the item [id] names in [theirs]: the one with the same
-/// name, or else the one in the same place. Each item is a (name, id) pair.
+/// The id in [ours] of the item [id] names in [theirs]: [id] itself, or the
+/// one of the same name and rank, or else the one in the same place.
 String? _sameItem(
     List<(String, String)> theirs, List<(String, String)> ours, String id) {
   final at = theirs.indexWhere((t) => t.$2 == id);
   if (at < 0) return null;
-  for (final (name, ourId) in ours) {
-    if (name == theirs[at].$1) return ourId;
-  }
+  if (ours.any((o) => o.$2 == id)) return id;
+  final name = theirs[at].$1;
+  final rank = theirs.take(at).where((t) => t.$1 == name).length;
+  final named = [for (final (n, ourId) in ours) if (n == name) ourId];
+  if (rank < named.length) return named[rank];
   return at < ours.length ? ours[at].$2 : null;
 }
 
@@ -650,49 +726,75 @@ class _Paste {
     // A shape is not a number, so it only goes onto another shape.
     final clip = clips?[i];
     if (channel.isPath || (clip?.source.isPath ?? false)) {
-      if (channel.isMaskPath && clip != null && clip.source.isMaskPath) {
-        putPath(channel.entry.layer, channel.path, channel.mask!.id,
-            channel.keys, i);
+      if (channel.isPath && clip != null && clip.source.isPath) {
+        putPath(channel.entry.layer, channel.path,
+            channel.mask?.id ?? channel.shape!.id, channel.keys, i);
       }
       return;
     }
-    final value = i < statics.length ? statics[i] : null;
+    _number(channel, i < statics.length ? statics[i] : null, sources[i],
+        fresh: fresh);
+    final like = channel.prop != null && channel.prop == clip?.source.prop;
+    final onto = like ? const <GraphChannel>[] : linkedHalvesOf(channel);
+    for (final (n, half) in (clip?.halves ?? const []).indexed) {
+      final to = like
+          ? axisHalf(channel, half.source.prop!)
+          : n < onto.length
+              ? onto[n]
+              : null;
+      if (to == null) continue;
+      _number(to, half.staticValue,
+          [for (final k in half.keys) half.shown(k, fps)],
+          fresh: fresh, land: false);
+    }
+  }
+
+  void _number(
+      GraphChannel channel, double? value, List<(double, BridgeKeyframe)> source,
+      {required bool fresh, bool land = true}) {
     if (value != null) {
       final next = channel.isStatic
           ? BridgeScalar.static_(value)
           : BridgeScalar.keyframed(withKeyAt(channel.keys,
-              playheadFrame.toDouble(), value, fps, fpsNum, fpsDen));
+              playheadFrame.toDouble(), value, fps, fpsNum, fpsDen, channel.on));
       _edits[channel] = next;
-      if (!channel.isStatic) {
-        _land(channel.path, channel.id, keysOf(next), {playheadFrame * 1.0});
+      if (!channel.isStatic && land) {
+        _land(channel.path, channel.id, keysOf(next),
+            {_own(channel.on, playheadFrame * 1.0)});
       }
       return;
     }
+    if (source.isEmpty) return;
     // Merge on frames: a pasted key replaces one already at its frame — two
     // keys at one time is not a curve the engine will take.
     final merged = <double, BridgeKeyframe>{
       if (!fresh)
         for (final k in channel.keys) keyFrame(k, fps): k,
     };
-    for (final (frame, key) in sources[i]) {
+    for (final (frame, key) in source) {
       final at = onKeyGrid(frame + shift);
-      merged[at] = BridgeKeyframe(
-        time: timeOfSubframe(at, fpsNum, fpsDen),
-        value: key.value,
-        interpIn: key.interpIn,
-        interpOut: key.interpOut,
+      final placed = _atRate(key, 1 / slopeOn(channel.on, at));
+      merged[_own(channel.on, at)] = BridgeKeyframe(
+        time: timeOfSubframe(at, fpsNum, fpsDen, channel.on),
+        value: placed.value,
+        interpIn: placed.interpIn,
+        interpOut: placed.interpOut,
       );
     }
     final frames = merged.keys.toList()..sort();
     final keys = [for (final f in frames) merged[f]!];
     _edits[channel] = BridgeScalar.keyframed(keys);
+    if (!land) return;
     _land(channel.path, channel.id, keys,
-        {for (final (frame, _) in sources[i]) frame + shift});
+        {for (final (frame, _) in source) _own(channel.on, frame + shift)});
   }
 
-  void putPath(LayerReference layer, String path, UuidValue mask,
+  static double _own(CompositionReference on, double frame) =>
+      onKeyGrid(clockIn(on)?.ownAt(frame) ?? frame);
+
+  void putPath(LayerReference layer, String path, UuidValue id,
           List<BridgeKeyframe> keys, int i) =>
-      _paths.add((layer, path, mask, keys, i));
+      _paths.add((layer, path, id, keys, i));
 
   void _land(
       String path, String id, List<BridgeKeyframe> keys, Set<double> frames) {
@@ -710,20 +812,26 @@ class _Paste {
       void Function(List<PastedKey> pasted)? onPasted,
       {void Function()? before}) {
     var pathed = false;
+    var wrote = false;
     asOneUndoStep(project, () {
       before?.call();
-      if (_edits.isNotEmpty) commitChannelEdits(_edits);
-      for (final (layer, path, mask, had, i) in _paths) {
+      if (_edits.isNotEmpty) {
+        wrote = commitChannelEdits(_edits);
+        if (!wrote) return;
+      }
+      for (final (layer, path, id, had, i) in _paths) {
         final clip = clips![i];
         final shapes = clip.shapes;
         if (shapes == null) continue;
-        final at = [for (final (f, _) in sources[i]) f + shift];
+        final on = onClock(compOfLayer(layer), layer);
+        final to = [for (final (f, _) in sources[i]) f + shift];
+        final at = [for (final f in to) _own(on, f)];
         try {
-          if (!layer.pasteMaskPathKeys(
-            id: mask,
+          if (!layer.pastePathKeys(
+            id: id,
             copied: shapes,
             times: [for (final k in clip.keys) k.time],
-            to: [for (final f in at) timeOfSubframe(f, fpsNum, fpsDen)],
+            to: [for (final f in to) timeOfSubframe(f, fpsNum, fpsDen, on)],
           )) {
             continue;
           }
@@ -744,7 +852,7 @@ class _Paste {
         }
       }
     });
-    if (_edits.isEmpty && !pathed && !added) return false;
+    if (!wrote && (_edits.isNotEmpty || (!pathed && !added))) return false;
     onPasted?.call(_landed);
     return true;
   }
@@ -813,6 +921,7 @@ bool pasteEaseOnSelection({
     edits[channel] = BridgeScalar.keyframed(keysWithCopiedEase(keys, picked));
   }
   if (edits.isEmpty) return false;
-  asOneUndoStep(project, () => commitChannelEdits(edits));
-  return true;
+  var wrote = false;
+  asOneUndoStep(project, () => wrote = commitChannelEdits(edits));
+  return wrote;
 }

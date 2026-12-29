@@ -2,37 +2,9 @@
 //! Schur complement (docs/impl/tracking.md §4) — and the small dense linear
 //! algebra the rest of phase 3 shares.
 //!
-//! # In plain terms
-//!
-//! By the time this file runs there is already an answer: a camera pose for
-//! every keyframe, a focal length for every segment, and a cloud of 3D points.
-//! It is a *good* answer, assembled from pieces that each looked at a fraction
-//! of the shot. It is not the *best* answer, because no step so far has asked
-//! the one question that matters: if all of that were true, would each point
-//! land where the tracker actually saw it?
-//!
-//! That question has a number — the distance in pixels between where a point
-//! ought to appear and where it was seen — and this file nudges every unknown
-//! at once until the total is as small as it can be. The nudging is
-//! Levenberg–Marquardt: work out which direction reduces the error fastest,
-//! take a step, and if the step made things worse take a shorter and more
-//! cautious one next time.
-//!
-//! The catch is size. A shot with fifty keyframes and three thousand points has
-//! more than nine thousand unknowns, and the honest way to find the step is to
-//! solve a nine-thousand-square system of equations. The trick that makes this
-//! tractable is old and exact: every 3D point is seen by only a handful of
-//! cameras, and no point interacts with any other point. So the point unknowns
-//! can be **eliminated algebraically** — folded into the camera equations one
-//! point at a time — leaving a system the size of the cameras alone (a few
-//! hundred), which is small enough to solve outright. Once the cameras have
-//! their step, each point's own step falls out by back-substitution. That
-//! elimination is the Schur complement, and it is the difference between a
-//! solve that takes a second and one that does not finish.
-//!
-//! One last guard: a tracker point that is simply wrong would, left alone, drag
-//! everything towards itself, because its error is large and squaring it makes
-//! it enormous. Errors past a threshold are therefore charged linearly rather
+//! A tracker point that is simply wrong would, left alone, drag everything
+//! towards itself, because its error is large and squaring it makes it
+//! enormous. Errors past a threshold are therefore charged linearly rather
 //! than quadratically (Huber), so a bad point can complain but cannot dictate.
 //!
 //! Everything is `f64`, every loop has a fixed order, and there is no iteration

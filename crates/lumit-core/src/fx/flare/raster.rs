@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 use super::design::Design;
 use super::instances::{self, Instance};
 use super::textures;
-use crate::fx::lens_flare::FlareLight;
+use crate::fx::lens_flare::params::FlareLight;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Light {

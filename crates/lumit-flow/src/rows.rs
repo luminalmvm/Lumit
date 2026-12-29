@@ -11,18 +11,37 @@ use rayon::prelude::*;
 use crate::{sample_scalar, FlowField, Gray, Texel, OCC_ABS, OCC_REL, VALID_DIM};
 
 pub(crate) fn rows<T: Send>(data: &mut [T], len: usize, each: impl Fn(usize, &mut [T]) + Sync) {
-    data.par_chunks_mut(len.max(1))
+    let len = len.max(1);
+    if data.len() < 8192 {
+        for (y, row) in data.chunks_mut(len).enumerate() {
+            each(y, row);
+        }
+        return;
+    }
+    data.par_chunks_mut(len)
+        .with_min_len(4096_usize.div_ceil(len))
         .enumerate()
         .for_each(|(y, row)| each(y, row));
 }
 
+fn encoded(v: f32) -> f32 {
+    let v = if v > 0.0 { v.min(65504.0) } else { 0.0 };
+    if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
+}
+
 pub(crate) fn to_gray_as<T: Texel>(rgba: &[u8], w: usize, h: usize) -> Gray {
     let mut data = vec![0f32; w * h];
-    let scale = if T::BYTES == 4 { 1.0 / 255.0 } else { 1.0 };
+    let floats = T::BYTES == 16;
+    let scale = if floats { 1.0 } else { 1.0 / 255.0 };
+    let seen = |v: f32| if floats { encoded(v) } else { v };
     rows(&mut data, w, |y, row| {
         for (x, px) in row.iter_mut().enumerate() {
             let i = y * w + x;
-            let (r, g, b) = (T::get(rgba, i, 0), T::get(rgba, i, 1), T::get(rgba, i, 2));
+            let [r, g, b] = [0, 1, 2].map(|c| seen(T::get(rgba, i, c)));
             *px = (0.2126 * r + 0.7152 * g + 0.0722 * b) * scale;
         }
     });
@@ -94,4 +113,28 @@ pub(crate) fn agreement(f: &FlowField, g: &FlowField) -> Vec<f32> {
         }
     });
     raw
+}
+
+pub(crate) fn field(
+    w: usize,
+    h: usize,
+    vector: impl Fn(usize, usize) -> [f32; 2] + Sync,
+) -> FlowField {
+    let mut u = vec![0.0; w * h];
+    let mut v = vec![0.0; w * h];
+    u.par_chunks_mut(w)
+        .zip(v.par_chunks_mut(w))
+        .enumerate()
+        .for_each(|(y, (us, vs))| {
+            for (x, (u, v)) in us.iter_mut().zip(vs).enumerate() {
+                [*u, *v] = vector(x, y);
+            }
+        });
+    FlowField {
+        w,
+        h,
+        u,
+        v,
+        valid: vec![1; w * h],
+    }
 }

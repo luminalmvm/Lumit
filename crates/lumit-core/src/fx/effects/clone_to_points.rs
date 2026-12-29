@@ -1,18 +1,6 @@
 //! Clone to points: a layer's picture stamped at every point of a
 //! stream.
 //!
-//! **In plain terms.** Wire a producer's teal Points socket into this effect,
-//! pick a layer, and that layer's picture is stamped once per point — at the
-//! point's place, turned by the point's own rotation, sized by the point's own
-//! size and tinted by its colour. A hundred snowflakes from Particulate, a
-//! lattice of thumbnails from Grid, a logo scattered inside a silhouette: the
-//! rig people build by hand out of repeaters and expressions, as one wire.
-//!
-//! **It is Particulate's Sprite mode, pointed at somebody else's particles.**
-//! Not a second implementation of it — literally the same instanced quad, the
-//! same bilinear tap, the same premultiplied tint, reached through the shared
-//! points draw. What changes is only where the points came from.
-//!
 //! **Painter's order is `id` order**, or furthest first with Depth sort on.
 //! The stream arrives ordered by birth index ascending, which is a fact of the
 //! evaluation rather than an artefact of how it was scheduled (particulate.md
@@ -28,23 +16,6 @@
 //! answer is the identity, not a fallback shape somebody has to notice and
 //! undo.
 //!
-//! **A stamp need not be a square.** Size says what it is: a square of the
-//! point's size, the layer at its own size, or a cell the layer is fitted
-//! into or fills. Anchor says which place on it sits on the point, and Corner
-//! radius rounds it.
-//!
-//! **Up to four layers.** With more than one set, each point takes one of
-//! them: in turn, by its own dice, or by the number it carries. Or every
-//! point takes them all, one on top of the other. The stamps still go down
-//! in one order.
-//!
-//! **A stamp can show another moment.** With Time offset on, the layer is
-//! rendered at several moments and each stamp takes one, so one animated
-//! layer becomes a cascade. Every moment is another render of the layer.
-//!
-//! **A stamp can be its own copy.** A Clone index driver on the layer being
-//! cloned makes the layer render once per stamp, each reading its own number.
-//!
 //! **Never more than 32 pictures.** [`CloneToPoints::pictures`] is the rule
 //! for what gives way, and [`CloneToPoints::picture_of`] chooses a stamp's
 //! picture. The planner, the builder and the draw all go through them.
@@ -52,12 +23,13 @@
 use crate::expression::ExpressionContext;
 use crate::fx::drivers::{clone_index, per_copy};
 use crate::fx::effects::vary_points::{APPLY_GROUP_WHEN, APPLY_THRESHOLD_WHEN};
-use crate::fx::points::{self, Column, PointsStream, SpriteFit};
+use crate::fx::points::{self, raster::SpriteFit, Column, PointsStream};
 use crate::fx::{
     params::ParamId, params::Params, params::ShortText, params::Value, registry::EffectDef,
     registry::EffectMetadata, registry::ResolveCx, registry::Signature, schema::EffectSchema,
     schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup, schema::Port, schema::PortType,
 };
+use crate::group::retime::{GroupClocks, Moment};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer};
 use lumit_fx_macros::Effect;
 use std::sync::Arc;
@@ -161,7 +133,7 @@ pub struct Picture {
 pub struct Planned {
     pub row: &'static str,
     pub layer: Uuid,
-    pub time: f64,
+    pub at: Moment,
     pub clone: Option<(u32, u32)>,
 }
 
@@ -355,7 +327,6 @@ pub struct CloneToPoints {
     )]
     pub dist_rows: i32,
 
-    /// The gap between Grid's columns, px@comp.
     #[slider(
         label = "Spacing x",
         min = 0.0,
@@ -366,7 +337,6 @@ pub struct CloneToPoints {
     )]
     pub dist_spacing_x: f32,
 
-    /// The gap between Grid's rows, px@comp.
     #[slider(
         label = "Spacing y",
         min = 0.0,
@@ -418,7 +388,6 @@ pub struct CloneToPoints {
     #[slider(label = "Position x", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub dist_position_x: f32,
 
-    /// px@comp; see [`dist_position_x`](Self::dist_position_x).
     #[slider(label = "Position y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub dist_position_y: f32,
 
@@ -567,7 +536,6 @@ pub struct CloneToPoints {
     )]
     pub fit: u32,
 
-    /// The cell's width, px@comp.
     #[slider(
         label = "Cell width",
         min = 1.0,
@@ -578,7 +546,6 @@ pub struct CloneToPoints {
     )]
     pub cell_width: f32,
 
-    /// The cell's height, px@comp.
     #[slider(
         label = "Cell height",
         min = 1.0,
@@ -625,7 +592,6 @@ pub struct CloneToPoints {
     #[slider(label = "Offset x", min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
     pub offset_x: f32,
 
-    /// Moves each stamp down from its point, px@comp.
     #[slider(label = "Offset y", min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
     pub offset_y: f32,
 
@@ -808,14 +774,8 @@ pub fn push_off_path(
     }
 }
 
-/// Clone to points' behaviour.
-///
-/// **No CPU reference through the trait**, for the reason every points effect
-/// has one fewer than it looks: what it draws is a stream and a camera, neither
-/// of which is a number in the bag [`apply_cpu`](EffectDef::apply_cpu) is
-/// handed. Both ride the carriage beside the op. The §1.6 oracle is
-/// [`CloneToPoints::stamps`] with [`points::draw_stream`], exercised directly
-/// from the test suite — and it is the very stream the GPU draw is handed.
+/// The §1.6 oracle is [`CloneToPoints::stamps`] with
+/// [`points::raster::draw_stream`], exercised directly from the test suite.
 pub struct CloneToPointsDef;
 
 impl EffectDef for CloneToPointsDef {
@@ -830,8 +790,6 @@ impl EffectDef for CloneToPointsDef {
         }
     }
 
-    /// The raster factor, so a px@comp stream reaches the pixels this frame is
-    /// drawn at.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(CloneToPoints::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
         // What the draw needs to read its list the way the builder laid it

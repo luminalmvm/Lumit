@@ -46,10 +46,12 @@ mod fx_luma_fade;
 mod fx_minimax;
 mod fx_stabilise;
 mod fx_timewarp;
+mod keys;
 mod layers;
 mod masks;
 mod mesh_shapes;
 mod props;
+mod shape_corners;
 mod shape_paths;
 mod shapes;
 mod styles;
@@ -184,7 +186,7 @@ pub fn map_preset(
     let path = ItemPath::item(name);
     let mut conv = Conv {
         report: &mut report,
-        tb: TimeBase::fallback(),
+        tb: TimeBase::between_frames(),
         offset: Rational::ZERO,
         size: (size.0.max(1.0), size.1.max(1.0)),
         solids: false,
@@ -193,6 +195,8 @@ pub fn map_preset(
         masks: Vec::new(),
         self_index: 0,
     };
+    let mut effects = effects.to_vec();
+    keys::settle(&mut effects, 1.0);
     let mapped = effects
         .iter()
         .map(|node| effects::map_effect(&mut conv, &path, node).instance())
@@ -326,6 +330,7 @@ pub fn map_capture(capture: &Capture) -> (Document, ImportReport) {
     // Pass four: Essential Graphics, once every composition a layer can
     // place has its layers and their ids.
     essential::apply(&mut doc, &mut report, capture, &items);
+    shape_corners::settle(&mut doc);
 
     doc.extra = project_extra(&mut report, capture);
     doc.colour = project_colour(&mut report, capture);
@@ -479,6 +484,18 @@ fn item_kind(item: &Item) -> Option<ItemKind> {
     })
 }
 
+fn is_run(item: &Item) -> bool {
+    let picture = |path: &str| {
+        let ext = path.rsplit('.').next().unwrap_or_default();
+        matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "png" | "tif" | "tiff" | "jpg" | "jpeg" | "exr" | "hdr" | "tga" | "dpx" | "bmp"
+        )
+    };
+    item.is_sequence == Some(true)
+        || (item.is_still == Some(false) && item.path.as_deref().is_some_and(picture))
+}
+
 /// A footage item. The path is carried as-is on both sides of the
 /// [`MediaRef`] — relinking is a later phase, and a missing file is a report
 /// row, never a blocked import (docs/11 §2.5).
@@ -521,7 +538,7 @@ fn footage(report: &mut ImportReport, item: &Item, id: Uuid, name: &str) -> Foot
         // the *folder* the run lives in — which is what the alias names —
         // and resolution turns it into the run's first file
         // (`lumit_project::resolve_all_media`).
-        sequence: (item.is_sequence == Some(true)).then(|| SequenceRef {
+        sequence: is_run(item).then(|| SequenceRef {
             frame_rate: item
                 .fps
                 .and_then(FrameRate::from_decimal)
@@ -600,7 +617,7 @@ fn interpretation(item: &Item) -> lumit_core::interpretation::Interpretation {
         // the run.
         frame_rate: item
             .fps_override
-            .filter(|fps| *fps > 0.0 && item.is_sequence != Some(true))
+            .filter(|fps| *fps > 0.0 && !is_run(item))
             .filter(|fps| item.native_fps.is_none_or(|own| (own - fps).abs() > 1e-4))
             .and_then(FrameRate::from_decimal),
         fields,
@@ -781,7 +798,7 @@ fn composition(
     let mut layers: Vec<_> = ae
         .layers
         .iter()
-        .filter_map(|layer| layers::map_layer(&mut conv, &path, layer, items, &ids, &mut origins))
+        .filter_map(|layer| layers::map_layer(&mut conv, &path, layer, items, &mut origins))
         .collect();
     // A layer parented to text or a shape sits in that layer's own space,
     // whose origin moved with its anchor.
@@ -789,6 +806,24 @@ fn composition(
         if let Some(&(x, y)) = layer.parent.and_then(|parent| origins.get(&parent)) {
             layers::shift(&mut layer.transform.position_x, x);
             layers::shift(&mut layer.transform.position_y, y);
+        }
+    }
+    let parents: std::collections::HashSet<_> = layers.iter().filter_map(|l| l.parent).collect();
+    for from in &ae.layers {
+        let id = from.index.and_then(|index| ids.get(&index));
+        let Some(layer) = layers.iter_mut().find(|l| Some(&l.id) == id) else {
+            continue;
+        };
+        if let (Some(&by), Some(position)) = (
+            layer.parent.and_then(|parent| origins.get(&parent)),
+            props::find(&from.properties, "ADBE Position"),
+        ) {
+            layers::moved_origin(&mut conv, &path.layer(&layer.name), position, by);
+        }
+        lumit_core::held_masks::hold_to_a_fixed_point(layer, tb.rate());
+        if !parents.contains(&layer.id) {
+            let size = conv.size;
+            layers::cover(layer, from.source_id.and_then(|id| items.size(id)), size);
         }
     }
     let markers = layers::markers(&mut conv, &ae.markers);
@@ -845,6 +880,7 @@ fn motion_blur(ae: &Comp) -> MotionBlur {
         shutter_phase: mb.shutter_phase.unwrap_or(default.shutter_phase),
         samples: mb.samples.unwrap_or(default.samples).max(2),
         limit: mb.adaptive_limit.unwrap_or(default.limit),
+        ..default
     }
 }
 

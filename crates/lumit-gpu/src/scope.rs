@@ -42,6 +42,8 @@
 //! nothing while costing a second registered texture and its VRAM. See
 //! `docs/archive/flutter-port/06-REMAINING-WORK.md` for the recorded reasoning.
 
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::{GpuContext, GpuError};
 
 /// The trace-texture resolution (columns × value levels for waveforms, the
@@ -162,7 +164,7 @@ struct ScopeUniform {
     width: u32,
     height: u32,
     count_len: u32,
-    _p0: u32,
+    encoded: u32,
     _p1: u32,
     _p2: u32,
     bg: [f32; 4],
@@ -195,9 +197,9 @@ pub fn strides(width: usize, height: usize) -> (usize, usize) {
 }
 
 pub struct ScopeEngine {
-    bin: wgpu::ComputePipeline,
-    peak: wgpu::ComputePipeline,
-    colourise: wgpu::ComputePipeline,
+    bin: crate::OnFirstUse<wgpu::ComputePipeline>,
+    peak: crate::OnFirstUse<wgpu::ComputePipeline>,
+    colourise: crate::OnFirstUse<wgpu::ComputePipeline>,
     bin_layout: wgpu::BindGroupLayout,
     colourise_layout: wgpu::BindGroupLayout,
     counts: wgpu::Buffer,
@@ -206,9 +208,7 @@ pub struct ScopeEngine {
 
 impl ScopeEngine {
     pub fn new(ctx: &GpuContext) -> Self {
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::include_wgsl!("scope.wgsl"));
+        let shader = ctx.device.own_shader(wgpu::include_wgsl!("scope.wgsl"));
 
         // Bin + peak share one layout: src texture (0), counts (1), peak (2),
         // uniform (3). The peak pass ignores `src`, but sharing the layout keeps
@@ -271,16 +271,21 @@ impl ScopeEngine {
                 push_constant_ranges: &[],
             });
 
-        let make = |layout: &wgpu::PipelineLayout, entry: &str, label: &str| {
-            ctx.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let make = |layout: &wgpu::PipelineLayout,
+                    entry: &'static str,
+                    label: &'static str|
+         -> crate::OnFirstUse<wgpu::ComputePipeline> {
+            let (device, layout, shader) = (ctx.device.clone(), layout.clone(), shader.clone());
+            std::sync::LazyLock::new(Box::new(move || {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),
-                    layout: Some(layout),
+                    layout: Some(&layout),
                     module: &shader,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
                     cache: None,
                 })
+            }))
         };
         let bin = make(&bin_pl, "bin", "scope-bin");
         let peak = make(&bin_pl, "peak_reduce", "scope-peak");
@@ -378,18 +383,61 @@ impl ScopeEngine {
         w: u32,
         h: u32,
     ) -> Result<Vec<Vec<u8>>, GpuError> {
+        crate::device::wait_here()?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.start_trace(ctx, kinds, colours, src, (w, h), move |traces| {
+            let _ = tx.send(traces);
+        });
+        ctx.device.poll(wgpu::Maintain::Wait);
+        rx.recv().map_err(|e| GpuError::Readback(e.to_string()))?
+    }
+
+    pub fn start_trace(
+        &self,
+        ctx: &GpuContext,
+        kinds: &[ScopeKind],
+        colours: ScopeColours,
+        src: &wgpu::Texture,
+        (w, h): (u32, u32),
+        then: impl FnOnce(Result<Vec<Vec<u8>>, GpuError>) + Send + 'static,
+    ) {
+        if kinds.is_empty() {
+            then(Ok(Vec::new()));
+            return;
+        }
+        // The picture being measured may still be in the frame batch.
+        ctx.flush();
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
         // The kinds share one counts buffer, which is safe because the queue
         // runs each one's clear, bin and paint in the order they were sent.
         let traces: Vec<wgpu::Texture> = kinds
             .iter()
-            .map(|&kind| self.run(ctx, kind, colours, src, w, h))
+            .map(|&kind| self.record(ctx, &mut encoder, kind, colours, src, w, h))
             .collect();
-        readback_traces(ctx, &traces)
+        read_traces(ctx, encoder, &traces, then);
     }
 
     pub fn run(
         &self,
         ctx: &GpuContext,
+        kind: ScopeKind,
+        colours: ScopeColours,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+    ) -> wgpu::Texture {
+        ctx.flush();
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        let trace = self.record(ctx, &mut encoder, kind, colours, src, w, h);
+        ctx.submit([encoder.finish()]);
+        trace
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &self,
+        ctx: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
         kind: ScopeKind,
         colours: ScopeColours,
         src: &wgpu::Texture,
@@ -413,7 +461,7 @@ impl ScopeEngine {
             width: w,
             height: h,
             count_len,
-            _p0: 0,
+            encoded: u32::from(src.format().is_srgb()),
             _p1: 0,
             _p2: 0,
             bg: colour_slot(colours.bg),
@@ -495,13 +543,6 @@ impl ScopeEngine {
             ],
         });
 
-        // The picture being measured may still be in the frame batch.
-        ctx.flush();
-        let mut encoder = ctx
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("scope"),
-            });
         encoder.clear_buffer(&self.counts, 0, Some((count_len as u64) * 4));
         encoder.clear_buffer(&self.peak_buf, 0, None);
         {
@@ -524,7 +565,6 @@ impl ScopeEngine {
             pass.set_bind_group(0, &colourise_bind, &[]);
             pass.dispatch_workgroups(GRID.div_ceil(8), GRID.div_ceil(8), 1);
         }
-        ctx.submit([encoder.finish()]);
         dst
     }
 }
@@ -564,11 +604,12 @@ fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 /// another in a single buffer and a single map. The row is exactly
 /// `GRID * 4 = 1024` bytes, already a multiple of `COPY_BYTES_PER_ROW_ALIGNMENT`
 /// (256), so no per-row padding is needed.
-fn readback_traces(ctx: &GpuContext, texs: &[wgpu::Texture]) -> Result<Vec<Vec<u8>>, GpuError> {
-    if texs.is_empty() {
-        return Ok(Vec::new());
-    }
-    crate::device::wait_here()?;
+fn read_traces(
+    ctx: &GpuContext,
+    mut encoder: wgpu::CommandEncoder,
+    texs: &[wgpu::Texture],
+    then: impl FnOnce(Result<Vec<Vec<u8>>, GpuError>) + Send + 'static,
+) {
     let row = GRID * 4;
     debug_assert_eq!(row % wgpu::COPY_BYTES_PER_ROW_ALIGNMENT, 0);
     let one = u64::from(row) * u64::from(GRID);
@@ -578,7 +619,6 @@ fn readback_traces(ctx: &GpuContext, texs: &[wgpu::Texture]) -> Result<Vec<Vec<u
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let mut encoder = ctx.device.create_command_encoder(&Default::default());
     for (i, tex) in texs.iter().enumerate() {
         encoder.copy_texture_to_buffer(
             tex.as_image_copy(),
@@ -597,25 +637,26 @@ fn readback_traces(ctx: &GpuContext, texs: &[wgpu::Texture]) -> Result<Vec<Vec<u
             },
         );
     }
-    ctx.submit([encoder.finish()]);
+    ctx.queue.submit([encoder.finish()]);
 
-    let slice = buffer.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    ctx.device.poll(wgpu::Maintain::Wait);
-    rx.recv()
-        .map_err(|e| GpuError::Readback(e.to_string()))?
-        .map_err(|e| GpuError::Readback(e.to_string()))?;
-    let data = slice.get_mapped_range();
-    let out = data
-        .chunks_exact(one as usize)
-        .map(<[u8]>::to_vec)
-        .collect();
-    drop(data);
-    buffer.unmap();
-    Ok(out)
+    let held = buffer.clone();
+    let gpu = ctx.clone_handle();
+    buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |mapped| {
+            then(
+                mapped
+                    .map_err(|e| GpuError::Readback(e.to_string()))
+                    .and_then(|()| gpu.readable())
+                    .map(|()| {
+                        held.slice(..)
+                            .get_mapped_range()
+                            .chunks_exact(one as usize)
+                            .map(<[u8]>::to_vec)
+                            .collect()
+                    }),
+            );
+        });
 }
 
 #[cfg(test)]
@@ -679,7 +720,18 @@ mod tests {
         h: u32,
     ) -> Vec<u32> {
         let src = engine.upload_frame(ctx, rgba, w, h);
-        let _ = engine.run(ctx, kind, STANDARD, &src, w, h);
+        counts_of(engine, ctx, kind, &src, w, h)
+    }
+
+    fn counts_of(
+        engine: &ScopeEngine,
+        ctx: &GpuContext,
+        kind: ScopeKind,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+    ) -> Vec<u32> {
+        let _ = engine.run(ctx, kind, STANDARD, src, w, h);
         let len = kind.count_len() as usize;
         let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("scope-counts-readback"),
@@ -706,6 +758,47 @@ mod tests {
 
     fn ctx() -> Option<crate::test_support::Lease> {
         crate::test_support::lease()
+    }
+
+    #[test]
+    fn an_srgb_texture_traces_its_stored_bytes() {
+        let Some(ctx) = ctx() else {
+            crate::no_adapter();
+            return;
+        };
+        let engine = ctx.scope();
+        let frame: Vec<u8> = (0..=255u8).flat_map(|v| [v, 255 - v, v / 2, 255]).collect();
+        let plain = gpu_counts(engine, &ctx, ScopeKind::Histogram, &frame, 256, 1);
+        let srgb = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 256,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Bgra8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let bgra: Vec<u8> = frame
+            .chunks_exact(4)
+            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+            .collect();
+        ctx.queue.write_texture(
+            srgb.as_image_copy(),
+            &bgra,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(256 * 4),
+                rows_per_image: Some(1),
+            },
+            srgb.size(),
+        );
+        let encoded = counts_of(engine, &ctx, ScopeKind::Histogram, &srgb, 256, 1);
+        assert_eq!(plain, encoded);
     }
 
     #[test]

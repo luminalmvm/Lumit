@@ -24,7 +24,7 @@ Viewer with the tools and the selected layer's gizmo.
 | **Orientation** | A 3D layer's turn, as in After Effects: three angles outside X, Y and Z Rotation, moving between keys by the shortest turn. |
 | **Opacity** | How opaque a layer is, as a percentage. |
 
-**Rotation** is two boxes, whole turns and degrees: `1x +40°` is 400 degrees. Typing past
+**Rotation** is two boxes, whole turns and degrees: `1` and `40°` is 400 degrees. Typing past
 360 in the degrees box carries into the turns.
 
 A layer with the [3D switch](/use/camera/#3d-layers) on gains a z box on **Anchor point**,
@@ -57,7 +57,7 @@ itself. The layer's own Rotation adds to the turn.
 | Choice | What it does |
 | --- | --- |
 | **Off** | No turn. |
-| **Along path** | The layer's x axis follows the way Position is heading at that frame. A camera looks that way. A layer stopped on its path keeps pointing the way it last went. |
+| **Along path** | The layer's x axis follows the way Position is heading at that frame. A camera looks that way, and so does the z axis of a 3D layer from an After Effects project. A layer stopped on its path keeps pointing the way it last went. |
 | **Towards camera** | A 3D layer faces the active camera. |
 
 What is parented to the layer turns with it, and motion blur sees the turn. A light, a
@@ -86,9 +86,9 @@ keyframes, named for the axis: **Anchor point x**, **Anchor point y**. **Combine
 the same menu puts them back, with Scale linked. On one row, a keyframe is moved in time or
 deleted on every axis at once.
 
-Scale's menu also carries **Link axes** and **Unlink axes**:
-linked, one edit scales both by the same factor; unlinked, each box is edited on its own.
-Scale starts linked.
+Scale shows both X and Y. The chain between them starts on. Edit either value to scale
+both by the same factor. Click the chain to edit each axis independently, or use
+**Link axes** and **Unlink axes** in the row menu.
 
 **Animation ▸ Separate dimensions** holds a row for each of the three properties, and
 separates or combines it on every selected layer.
@@ -133,7 +133,7 @@ only for an expression.
 
 ## The gizmo
 
-Select a layer and the Viewer draws its wireframe and a transform gizmo. Drag the handles
+Select **Transform** on the layer or clip to show its gizmo in the Viewer. Drag the handles
 to move, scale, and rotate.
 
 <Shot file="transform-gizmo.webp" caption="A scaled and turned layer selected in the Viewer: its wireframe, the eight squares, the rotation bar and the anchor point." />
@@ -150,8 +150,8 @@ Hold `Shift` to keep a move to one axis, or a scale in proportion, or a rotation
 Viewer](/panels/viewer/#moving-a-layer).
 
 - **Click** a layer to select it. `Shift`-click adds it to the selection, or takes it out.
-- **Drag from empty picture** to sweep a box. Every layer wholly inside it is selected,
-  and `Shift` adds them to the selection.
+- **Drag from empty picture** to sweep a box. Layers are selected as the box touches them.
+  Hold `Shift` to add to the selection. Drag back to leave layers out or press `Esc` to cancel.
 - An unselected layer under the pointer shows its box faintly.
 
 With several layers selected each shows its own box and handles. A drag on one scales or
@@ -179,8 +179,9 @@ on the layer sets a keyframe at the playhead.
 - Drag a keyframe's box to move that keyframe. This and the handles work with any tool
   except the Hand. On a 3D layer the anchor point tool moves the anchor point where the two
   sit together.
-- Drag a handle to bend the path. The keyframe stays where it is. With the Selection
-  tool, `Alt` breaks a smooth keyframe's handles apart. A linear keyframe has no handles.
+- Drag a handle to bend the path. The keyframe stays where it is, and the handle sets the
+  eases of both Position axes, speed included. With the Selection tool, `Alt` breaks a
+  smooth keyframe's handles apart. A linear keyframe has no handles.
 - Right-click a keyframe's box for **Go to keyframe** and **Delete keyframe**.
 
 **Guides ▸ Motion paths** in the Viewer hides the path in that view.
@@ -212,9 +213,11 @@ The Viewer draws a parented layer's outline, handles and motion path through the
 chain. Drags, nudges and **Align** move its Position in the parent's space.
 
 Set the parent in the **Parent** column of the
-[Timeline](/panels/timeline/#the-outline-columns), or under **Parent ▸** on the layer's
+[Compositing timeline](/panels/timeline/#the-outline-columns), or under **Parent ▸** on the layer's
 [row menu](/use/layers/#the-row-menu). The picker lists every other layer in the
-composition, and **None**. A choice that would make a loop is **refused**. A layer whose
+composition, and **None**. Dragging the
+[pick whip](/panels/timeline/#the-outline-columns) beside it onto a layer's row picks that
+layer. A choice that would make a loop is **refused**. A layer whose
 parent is deleted has no parent.
 
 <Shot file="transform-parent.webp" caption="The Parent column's picker, open on the second layer." />

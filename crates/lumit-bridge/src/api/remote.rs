@@ -297,6 +297,8 @@ impl CompositionReference {
         path: String,
         lands: BridgeRemoteLands,
     ) -> Result<String, BridgeError> {
+        let doc = self.document()?;
+        let spec = crate::export::to_target(&doc, self.id, &spec);
         crate::remote::send(self, &computer, &spec, &path, lands)
     }
 }

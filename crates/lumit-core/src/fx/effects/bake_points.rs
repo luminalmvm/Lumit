@@ -72,10 +72,8 @@ pub const BAKE_GROUPS: &[ParamGroup] = &[ParamGroup {
     groups = BAKE_GROUPS,
 )]
 pub struct BakePoints {
-    /// Which stream is handed on. Auto is the bake while it still matches
-    /// what is above this effect, and the live stream otherwise. Read is the
-    /// bake whatever has changed since, and nothing where there is none.
-    /// Bypass is always the live stream.
+    /// Read is the bake whatever has changed since, and nothing where there is
+    /// none.
     #[choice(label = "Mode", options = ["Auto", "Read", "Bypass"], default = 0)]
     pub mode: u32,
 
@@ -642,7 +640,10 @@ pub fn publish(effect: Uuid, baked: Baked) {
 
 #[must_use]
 pub fn baked(effect: Uuid) -> Option<Arc<Baked>> {
-    table().read().ok()?.get(&effect).cloned()
+    crate::analysis::POINTS.read(
+        |points| points.baked.get(&effect).cloned(),
+        || table().read().ok()?.get(&effect).cloned(),
+    )
 }
 
 /// Drop every bake `keep` does not ask for, which is what closing a project
@@ -702,7 +703,7 @@ pub fn fingerprint(
 }
 
 fn fingerprint_of(
-    doc: &Document,
+    doc: &Arc<Document>,
     comp: &Composition,
     layer: &Layer,
     effect: Uuid,
@@ -710,9 +711,15 @@ fn fingerprint_of(
     // The model's own serialisation, straight into the hash. Its maps are
     // ordered, so the same document gives the same bytes on every run.
     fn feed<T: Serialize>(h: &mut blake3::Hasher, value: &T) {
-        let _ = serde_json::to_writer(&mut *h, value);
+        crate::feed_json::feed_json(h, value);
         h.update(&[0]);
     }
+    let held = |l: &&Layer| l.id == layer.id && l.effects.iter().any(|e| e.id == effect);
+    let worn = crate::planes::dressed::around(doc, comp.id, effect);
+    let own = worn.comp(comp.id).filter(|_| !Arc::ptr_eq(&worn, doc));
+    let layer = own
+        .and_then(|c| c.layers.iter().find(held))
+        .unwrap_or(layer);
     let at = layer.effects.iter().position(|e| e.id == effect)?;
     let mut h = blake3::Hasher::new();
     h.update(b"lumit-bake/1/");
@@ -767,13 +774,13 @@ fn fingerprint_of(
     above.graph.exposed.clear();
     above.graph.groups.clear();
     feed(&mut h, &above);
-    let source = match layer.kind {
-        LayerKind::Footage { item } => Some(item),
-        LayerKind::Solid { def } => Some(def),
-        LayerKind::Precomp { comp: nested } => Some(nested),
-        _ => None,
+    let sources = match layer.kind {
+        LayerKind::Footage { item } => vec![item],
+        LayerKind::Solid { def } => vec![def],
+        LayerKind::Precomp { comp: nested } => vec![nested],
+        _ => crate::planes::sources::files(layer),
     };
-    for item in doc.items.iter().filter(|i| Some(i.id()) == source) {
+    for item in doc.items.iter().filter(|i| sources.contains(&i.id())) {
         feed(&mut h, item);
     }
     let named = above

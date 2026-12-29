@@ -17,14 +17,13 @@ static const char kOffloadVariable[] = "__NV_PRIME_RENDER_OFFLOAD";
 // Turns the request off, for a machine where it makes things worse.
 static const char kOptOutVariable[] = "LUMIT_NO_PRIME_OFFLOAD";
 
-// One hexadecimal number from a sysfs file such as "0x10de\n", or |fallback|
+// One hexadecimal number from a sysfs file such as "0x10de\n", or 0
 // when the file can't be read.
-static guint64 ReadHex(const gchar* directory, const gchar* file,
-                       guint64 fallback) {
+static guint64 ReadHex(const gchar* directory, const gchar* file) {
   g_autofree gchar* path = g_build_filename(directory, file, nullptr);
   g_autofree gchar* text = nullptr;
   if (!g_file_get_contents(path, &text, nullptr, nullptr)) {
-    return fallback;
+    return 0;
   }
   return g_ascii_strtoull(text, nullptr, 16);
 }
@@ -46,11 +45,11 @@ static std::vector<LumitPciGpu> ListPciGpus() {
   for (const gchar* name = g_dir_read_name(devices); name != nullptr;
        name = g_dir_read_name(devices)) {
     g_autofree gchar* device = g_build_filename(kRoot, name, nullptr);
-    if ((ReadHex(device, "class", 0) >> 16) != 0x03) {
+    if ((ReadHex(device, "class") >> 16) != 0x03) {
       continue;
     }
     LumitPciGpu gpu;
-    gpu.vendor = static_cast<uint32_t>(ReadHex(device, "vendor", 0));
+    gpu.vendor = static_cast<uint32_t>(ReadHex(device, "vendor"));
     g_autofree gchar* link = g_build_filename(device, "driver", nullptr);
     g_autofree gchar* target = g_file_read_link(link, nullptr);
     if (target != nullptr) {

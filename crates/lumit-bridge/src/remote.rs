@@ -119,8 +119,6 @@ pub(crate) struct Remote {
     links: Mutex<HashMap<Uuid, Arc<lumit_share::remote::Link>>>,
     moving: Mutex<HashMap<Uuid, Moving>>,
     gathering: Mutex<HashMap<Uuid, worker::Gathering>>,
-    /// The sender's files of each job by the item each is asked for as:
-    /// where it is and its size.
     holding: Mutex<HashMap<Uuid, Arc<Holding>>>,
     /// When the sender last asked for a finished export's files, and last
     /// asked how a job stands, by job.
@@ -732,6 +730,7 @@ pub(crate) fn kept_bytes() -> u64 {
     remote.kept.load(Ordering::Relaxed)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn job_document(folder: &Path, schema: &str) -> Option<lumit_core::model::Document> {
     worker::read_job_document(folder, schema)
 }

@@ -1,13 +1,6 @@
 //! Footage interpretation: how a file's frames are read before the engine
 //! sees them (docs/01-GLOSSARY.md: Interpretation).
 //!
-//! In plain terms: the file says one thing and the user knows better. Its
-//! alpha was saved against a colour, it was shot at 60 fps to be played at 24,
-//! it is interlaced, its pixels aren't square, or it should play three times
-//! over. None of that changes the file. It changes which of the file's frames
-//! is "frame 12", how many there are, how fast they run and what the pixels of
-//! one mean.
-//!
 //! Everything here is arithmetic on frame numbers and on decoded pixels, and
 //! opens no file. The probe, the frame index and the decoder apply it, so
 //! whatever asks them about an interpreted [`crate::sequence::MediaSource`] is answered
@@ -271,6 +264,22 @@ trait Sample {
 
 struct Byte;
 struct Float;
+struct Short;
+
+impl Sample for Short {
+    const BYTES: usize = 2;
+    fn read(px: &[u8], channel: usize) -> f32 {
+        px.get(channel * 2..channel * 2 + 2)
+            .and_then(|b| <[u8; 2]>::try_from(b).ok())
+            .map_or(0.0, |b| f32::from(u16::from_le_bytes(b)) / 65535.0)
+    }
+    fn write(px: &mut [u8], channel: usize, value: f32) {
+        if let Some(slot) = px.get_mut(channel * 2..channel * 2 + 2) {
+            let v = (value.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
+            slot.copy_from_slice(&v.to_le_bytes());
+        }
+    }
+}
 
 impl Sample for Byte {
     const BYTES: usize = 1;
@@ -303,6 +312,7 @@ macro_rules! by_format {
         match $format {
             PixelFormat::Srgb8 => $call::<Byte>($($arg),*),
             PixelFormat::LinearF32 => $call::<Float>($($arg),*),
+            PixelFormat::Srgb16 => $call::<Short>($($arg),*),
         }
     };
 }
@@ -329,6 +339,7 @@ pub fn interpret_alpha(frame: &mut DecodedFrame, alpha: Alpha, invert: bool, lin
 fn alpha_pixels<S: Sample>(rgba: &mut [u8], alpha: Alpha, matte: Option<[f32; 3]>, invert: bool) {
     for px in rgba.chunks_exact_mut(S::BYTES * 4) {
         let a = S::read(px, 3);
+        let a = if invert { 1.0 - a } else { a };
         if let Some(matte) = matte {
             // Saved colour is the true colour times alpha plus the matte
             // showing through the rest, so take the matte's share back out.
@@ -338,7 +349,6 @@ fn alpha_pixels<S: Sample>(rgba: &mut [u8], alpha: Alpha, matte: Option<[f32; 3]
                 }
             }
         }
-        let a = if invert { 1.0 - a } else { a };
         S::write(px, 3, if alpha == Alpha::Ignore { 1.0 } else { a });
     }
 }
@@ -357,6 +367,11 @@ pub fn finish(mut frame: DecodedFrame, it: &Interpretation) -> DecodedFrame {
                 .iter()
                 .flat_map(|v| (f32::from(*v) / 255.0).to_le_bytes())
                 .collect(),
+            format: PixelFormat::LinearF32,
+            ..frame
+        },
+        (Some(true), PixelFormat::Srgb16) => DecodedFrame {
+            rgba: crate::decode::depth::f32_codes_of(&frame.rgba),
             format: PixelFormat::LinearF32,
             ..frame
         },
@@ -753,6 +768,16 @@ mod tests {
         let mut f = saved();
         interpret_alpha(&mut f, Alpha::Straight, true, false);
         assert_eq!(f.rgba, [255, 128, 128, 127]);
+    }
+
+    #[test]
+    fn a_matte_comes_out_by_the_alpha_the_picture_was_mixed_with() {
+        let mut upright = frame(1, 1, |_, _| [64, 32, 0, 64]);
+        interpret_alpha(&mut upright, Alpha::Premultiplied([0; 3]), false, false);
+        let mut inverted = frame(1, 1, |_, _| [64, 32, 0, 191]);
+        interpret_alpha(&mut inverted, Alpha::Premultiplied([0; 3]), true, false);
+        assert_eq!(upright.rgba, [255, 128, 0, 64]);
+        assert_eq!(inverted.rgba, upright.rgba);
     }
 
     #[test]

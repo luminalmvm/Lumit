@@ -138,10 +138,6 @@ pub struct Edge {
 }
 
 /// The additive wiring a layer carries beside its effect stack.
-///
-/// Empty by default and **absent from the saved file when empty**, which is
-/// what makes a project saved before graphs existed load unchanged and re-save
-/// byte for byte.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LayerGraph {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -180,14 +176,9 @@ pub struct LayerGraph {
     /// **The Layer out box's image socket is unplugged**: the layer
     /// makes no picture at all.
     ///
-    /// The one piece of this graph that is not presentation. Every other
-    /// disconnection in the panel lowers to a flag that already existed - an
-    /// effect pulled out of the chain is the `enabled` flag its own tick sets -
-    /// but the layer's own output had nothing to lower to, and "a layer that
-    /// draws nothing because it is not wired up" is a state the owner asked
-    /// for by name. It is deliberately *not* the visibility switch: the eye is
-    /// the timeline's control and a user who hid a layer there should not find
-    /// the graph rewired behind their back, nor the reverse.
+    /// It is deliberately *not* the visibility switch: the eye is the
+    /// timeline's control and a user who hid a layer there should not find the
+    /// graph rewired behind their back, nor the reverse.
     ///
     /// It changes the picture, so unlike its neighbours here it reaches the
     /// frame key - by the same road `switches.visible` does, which is that a
@@ -199,18 +190,9 @@ pub struct LayerGraph {
 
 /// A named set of boxes drawn on one tinted wash.
 ///
-/// # In plain terms
-///
-/// A graph of any size grows regions that belong together — the three boxes
-/// that make the music drive the glow, say. A group is a name written on that
-/// region and a colour behind it: the canvas draws a rectangle around whatever
-/// its members happen to be sitting on, so the wash follows the boxes rather
-/// than the boxes being trapped in a box.
-///
 /// **No geometry is stored.** The rectangle is worked out from the members'
-/// own positions every time it is drawn, which is what keeps a group honest
-/// when a member is dragged, and what keeps this out of the way of every other
-/// edit — dragging a box is still one `layout` write.
+/// own positions every time it is drawn, so dragging a box is still one
+/// `layout` write.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeGroup {
     pub name: String,
@@ -328,6 +310,10 @@ pub fn truncated_effects(
     Some(std::sync::Arc::new(copy))
 }
 
+fn fits(from: PortType, to: PortType) -> bool {
+    from == to || (from == PortType::Image && to == PortType::Matte)
+}
+
 /// Whether `edge` obeys the **downstream-only** rule for a stack-to-stack data
 /// wire (points-stream.md §1.2): the producing effect must sit strictly
 /// earlier in `effects` than the consuming one.
@@ -371,6 +357,19 @@ fn flows_down_the_stack(edge: &Edge, effects: &[EffectInstance]) -> bool {
     }
 }
 
+fn lands_on_unread(edge: &Edge, effects: &[EffectInstance]) -> bool {
+    let InputRef::Param {
+        node: NodeRef::Effect(id),
+        ..
+    } = &edge.to
+    else {
+        return false;
+    };
+    effects
+        .iter()
+        .any(|e| e.id == *id && crate::fx::effects::custom_shader::unread(e))
+}
+
 impl LayerGraph {
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -381,6 +380,7 @@ impl LayerGraph {
             && self.exposed.is_empty()
             && self.groups.is_empty()
             && self.notes.is_empty()
+            && self.ties.is_empty()
             && self.looks.is_empty()
             && !self.out_unwired
     }
@@ -406,17 +406,11 @@ impl LayerGraph {
     /// Drop everything that names an effect the stack no longer carries, and
     /// say whether anything went.
     ///
-    /// **Why the graph heals here rather than refusing.** Every other broken
-    /// state in this file is an edit somebody made *to the graph*, so refusing
-    /// it is the honest answer. A removed effect is not: it is an edit to the
-    /// **stack**, which knows nothing of wires and cannot be refused on their
-    /// behalf. Left alone, the wire would name a box that is not there and the
-    /// next `SetLayerGraph` — a box dragged, a wire drawn, anything — would be
-    /// refused for a dangling edge nobody drew. So `SetLayerEffects` prunes,
-    /// and takes the wires with the box exactly as deleting a driver does.
-    ///
-    /// Only `NodeRef::Effect` entries are considered: a driver, the Source and
-    /// the Layer out are not the effect stack's to remove.
+    /// **Why the graph heals here rather than refusing.** A removed effect is an
+    /// edit to the **stack**, which knows nothing of wires and cannot be refused
+    /// on their behalf. Left alone, the wire would name a box that is not there
+    /// and the next `SetLayerGraph` would be refused for a dangling edge nobody
+    /// drew.
     ///
     /// Two things dangle now that a wire can *source* from an effect.
     /// A removed producer takes its outgoing data wires with it, exactly as a
@@ -428,7 +422,12 @@ impl LayerGraph {
     /// inside the same commit and so inside the same undo step.
     pub fn prune_to(&mut self, effects: &[EffectInstance]) -> bool {
         let alive = |id: &Uuid| effects.iter().any(|e| e.id == *id);
-        let gone = |node: &NodeRef| matches!(node, NodeRef::Effect(id) if !alive(id));
+        let driver = |id: &Uuid| self.nodes.iter().any(|node| node.id == *id);
+        let gone = |node: &NodeRef| match node {
+            NodeRef::Effect(id) => !alive(id),
+            NodeRef::Driver(id) => !driver(id),
+            NodeRef::Source | NodeRef::Out => false,
+        };
         // Members rather than groups: a group that merely *lost* one has still
         // changed, and counting the groups alone would call that no change.
         let members = |g: &Self| {
@@ -445,7 +444,8 @@ impl LayerGraph {
         );
         self.edges.retain(|e| {
             let source_stands = match &e.from {
-                OutputRef::Driver { .. } | OutputRef::SourceMatte => true,
+                OutputRef::Driver { node, .. } => driver(node),
+                OutputRef::SourceMatte => true,
                 OutputRef::EffectData { effect, .. }
                 | OutputRef::EffectOutput { effect }
                 | OutputRef::EffectKey { effect } => alive(effect),
@@ -601,17 +601,18 @@ impl LayerGraph {
             if self.edges[..i].iter().any(|e| e.to == edge.to) {
                 return Err(GraphError::InputAlreadyWired);
             }
-            // The downstream-only rule is about where the two *boxes*
-            // sit, not about what their sockets carry, so it is answered before
-            // any port is looked up — a wire drawn back up the stack gets the
-            // loop sentence whether or not its ports would have matched, which
-            // is the honest reading of what such a wire asks for.
+            // Answered before any port is looked up: a wire drawn back up the
+            // stack gets the loop sentence whether or not its ports would have
+            // matched.
             if !flows_down_the_stack(edge, effects) {
                 return Err(GraphError::Cycle);
             }
             let from = self.output_type(&edge.from, effects)?;
-            let to = self.input_type(&edge.to, effects)?;
-            if from != to && !(from == PortType::Image && to == PortType::Matte) {
+            let to = match self.input_type(&edge.to, effects) {
+                Err(_) if lands_on_unread(edge, effects) => continue,
+                to => to?,
+            };
+            if !fits(from, to) {
                 return Err(GraphError::PortTypeMismatch);
             }
         }
@@ -625,10 +626,14 @@ impl LayerGraph {
     pub fn prune_rows(&mut self, effects: &[EffectInstance]) -> bool {
         let before = self.edges.len();
         let edges = std::mem::take(&mut self.edges);
-        let gone = |r: Result<PortType, GraphError>| matches!(r, Err(GraphError::UnknownPort));
         self.edges = (edges.into_iter())
             .filter(|e| {
-                !gone(self.output_type(&e.from, effects)) && !gone(self.input_type(&e.to, effects))
+                let from = self.output_type(&e.from, effects);
+                match (from, self.input_type(&e.to, effects)) {
+                    (Err(GraphError::UnknownPort), _) | (_, Err(GraphError::UnknownPort)) => false,
+                    (Ok(from), Ok(to)) => fits(from, to),
+                    _ => true,
+                }
             })
             .collect();
         self.edges.len() != before
@@ -662,9 +667,6 @@ impl LayerGraph {
                     .output(port)
                     .ok_or(GraphError::UnknownPort)
             }
-            // A stack effect's declared data output — the signature answers for
-            // it exactly as it answers for a driver's, which is why the seam and
-            // the validator read one method whichever kind an entry is.
             OutputRef::EffectData { effect, port } => {
                 let inst = effects
                     .iter()
@@ -727,19 +729,22 @@ impl LayerGraph {
                     NodeRef::Source | NodeRef::Out => None,
                 }
                 .ok_or(GraphError::UnknownNode)?;
-                let def = Self::def_of(inst)?;
-                def.schema()
-                    .params
-                    .iter()
-                    .chain(def.derived(inst))
+                let def = crate::fx::registry::installed::Definition::get(&inst.effect.match_name)
+                    .ok_or(GraphError::UnknownNode)?;
+                let input = def
+                    .rows(inst)
                     .find(|p| p.id == port)
                     .and_then(|p| p.kind.port_type())
                     // A **declared data input** beside the schema's
                     // parameters: wire-only, with no stored value to fall
                     // back on, which is why `InputRef::Param` needs no new arm
                     // to reach it.
-                    .or_else(|| def.signature().input(port))
-                    .ok_or(GraphError::UnknownPort)
+                    .or_else(|| def.fixed()?.signature().input(port));
+                input.ok_or(if crate::fx::effects::custom_shader::unread(inst) {
+                    GraphError::UnknownNode
+                } else {
+                    GraphError::UnknownPort
+                })
             }
         }
     }
@@ -748,15 +753,11 @@ impl LayerGraph {
     /// data** (points-stream.md §1.2).
     ///
     /// Kahn's algorithm; anything left when no node has an unwired input is in
-    /// a loop. Until points wires existed only drivers could close one, because
-    /// an effect was never a wire's *source*. `OutputRef::EffectData` makes a
-    /// genuine loop constructible: Points sample reads Particulate's stream and
-    /// its Count is wired back into Particulate's Emit rate — the stream depends
-    /// on the parameters and the parameters on the stream. So the walk grows
-    /// effect nodes into it, and an effect gets a link in each direction: out of
-    /// it for the data it hands over, into it for a wire onto one of its
-    /// parameters. This is what makes the demand-driven driver walk (§1.3)
-    /// terminate, so it has to be airtight rather than nearly right.
+    /// a loop. `OutputRef::EffectData` makes one through an effect
+    /// constructible: Points sample reads Particulate's stream and its Count is
+    /// wired back into Particulate's Emit rate. This is what makes the
+    /// demand-driven driver walk (§1.3) terminate, so it has to be airtight
+    /// rather than nearly right.
     ///
     /// **The image chain is deliberately not in this link set.** An effect's
     /// *picture* depends on the previous effect's picture, but a stream depends

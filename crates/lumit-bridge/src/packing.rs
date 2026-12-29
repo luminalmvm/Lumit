@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -20,6 +20,72 @@ use uuid::Uuid;
 /// process, because one project is open at a time and these never overlap,
 /// and each job clears it as it starts.
 static CANCEL: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn script_copy(
+    host: &dyn lumit_script::Host,
+    path: &Path,
+    collect: bool,
+    previous: Option<&Path>,
+    allowed: &dyn Fn(&Path) -> Result<(), lumit_script::ScriptError>,
+    stop: &AtomicBool,
+) -> Result<serde_json::Value, lumit_script::ScriptError> {
+    use lumit_script::ScriptError;
+    let target = std::path::absolute(path).map_err(|e| ScriptError::BadArgs(e.to_string()))?;
+    if target.symlink_metadata().is_ok() {
+        return Err(ScriptError::BadArgs(format!(
+            "{} is already there. Give a new file.",
+            target.display()
+        )));
+    }
+    let doc = host.store().snapshot();
+    let dir = target.parent().unwrap_or(Path::new("."));
+    let project = host.path();
+    let from = project.as_deref().and_then(Path::parent).unwrap_or(dir);
+    let footage = doc.items.iter().filter_map(|item| match item {
+        ProjectItem::Footage(f) => Some((f.id, &f.media)),
+        _ => None,
+    });
+    for media in footage
+        .clone()
+        .map(|(_, media)| media)
+        .chain(doc.proxies.values().map(|p| &p.media))
+        .chain(doc.colour.config.iter())
+    {
+        if media.absolute_path.is_empty() {
+            allowed(&from.join(&media.relative_path))?;
+        } else {
+            allowed(Path::new(&media.absolute_path))?;
+        }
+    }
+    for (_, file) in doc.effect_files() {
+        allowed(Path::new(file))?;
+    }
+    let files = sources(&doc, from, true);
+    for file in files.iter().flat_map(|s| &s.files) {
+        allowed(file)?;
+    }
+    if collect {
+        return crate::script_collect::write(&doc, dir, &files, stop);
+    }
+    let copy = lumit_project::rebase_for_save(&doc, dir);
+    let mut shown = None;
+    let packed =
+        lumit_project::pack::save_packed(&copy, &target, previous, &files, &mut |done, total| {
+            let tenth = done.saturating_mul(10).checked_div(total).unwrap_or(0);
+            if shown != Some(tenth) {
+                note!("Packing {}%", tenth * 10);
+                shown = Some(tenth);
+            }
+            !stop.load(Ordering::Relaxed)
+        })
+        .map_err(|e| {
+            ScriptError::Failed(format!("{} could not be packed: {e}.", target.display()))
+        })?;
+    let left_out: Vec<_> = footage
+        .filter_map(|(id, _)| (!packed.packed.contains_key(&id)).then_some(id))
+        .collect();
+    Ok(serde_json::json!({"path":target, "files":packed.files, "left_out":left_out}))
+}
 
 /// The read-out folders this process has taken, by document
 /// (`lumit_project::pack::hold_read_out`). Kept until the process ends and never let
@@ -138,12 +204,16 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
         };
         let first = file(f.id, &f.media)?;
         // A 3D model travels with its .bin, pictures and .mtl.
-        let files = if lumit_scene::is_model(&first) {
-            let rest = lumit_scene::dependants(&first);
-            std::iter::once(first).chain(rest).collect()
+        let mut files: Vec<PathBuf> = if lumit_scene::is_model(&first) {
+            let mut rest = lumit_scene::dependants(&first);
+            if let Some(dir) = first.parent().filter(|dir| read_out(doc, dir)) {
+                rest.retain(|file| lumit_scene::below(dir, file));
+            }
+            std::iter::once(first.clone()).chain(rest).collect()
         } else {
-            run_files(first, f.sequence.is_some())
+            run_files(first.clone(), f.sequence.is_some())
         };
+        files.retain(|file| *file == first || lumit_scene::leads_to_its_kind(file));
         Some(PackSource { item: f.id, files })
     });
     let proxies = doc.proxies.iter().filter_map(|(item, proxy)| {
@@ -162,13 +232,7 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
         let dir = path.parent()?.to_path_buf();
         let tables = lumit_render::colour::config_files(&path)
             .into_iter()
-            .filter(|table| {
-                table.strip_prefix(&dir).is_ok_and(|below| {
-                    below
-                        .components()
-                        .all(|part| matches!(part, Component::Normal(_)))
-                })
-            });
+            .filter(|table| lumit_scene::below(&dir, table));
         Some(PackSource {
             item: id,
             files: std::iter::once(path).chain(tables).collect(),
@@ -192,7 +256,7 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
 /// `first`, followed by the rest of its numbered run when the item is an
 /// image sequence. Working out a run is the decoder crate's job, so a build
 /// without it packs the one file it can name.
-fn run_files(first: PathBuf, sequence: bool) -> Vec<PathBuf> {
+pub(crate) fn run_files(first: PathBuf, sequence: bool) -> Vec<PathBuf> {
     #[cfg(feature = "media")]
     if sequence {
         if let Some(run) = lumit_media::sequence::detect(&first) {
@@ -225,6 +289,11 @@ pub(crate) fn read_out_dir(doc_id: Uuid) -> PathBuf {
     })
 }
 
+fn read_out(doc: &Document, dir: &Path) -> bool {
+    let templates = lumit_project::templates_dir();
+    dir.starts_with(read_out_dir(doc.id)) || templates.is_some_and(|all| dir.starts_with(all))
+}
+
 pub(crate) fn read_here<'a>(
     doc: &Document,
     effects: impl Iterator<Item = &'a mut lumit_core::model::EffectInstance>,
@@ -246,7 +315,13 @@ pub(crate) fn from_template(
     report: impl FnMut(f64),
 ) {
     let template = doc.id;
+    let analyses = lumit_render::sent::files(doc);
     doc.id = Uuid::now_v7();
+    for (id, path) in analyses {
+        if let Ok(bytes) = std::fs::read(path) {
+            let _ = lumit_render::sent::write(doc, id, &bytes);
+        }
+    }
     doc.auto_pack = false;
     if let Some(config) = doc.packed.remove(&packed_id(template)) {
         doc.packed.insert(packed_id(doc.id), config);
@@ -266,6 +341,7 @@ pub(crate) fn restore(
     project_dir: &Path,
     mut report: impl FnMut(f64),
 ) {
+    crate::script_collect::resolve(doc, project_dir);
     let dest = read_out_dir(doc.id);
     // Taken before anything is read out, so no other Lumit clears the folder
     // away under this one. Every open also clears the folders nobody holds

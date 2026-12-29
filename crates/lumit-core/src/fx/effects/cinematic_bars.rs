@@ -216,10 +216,12 @@ impl EffectDef for CinematicBarsDef {
         &[
             EffectPreset {
                 name: "Bars in",
+                scope: Some(&["amount"]),
                 values: &[("amount", PresetValue::KeysOut(&[(0.0, 0.0), (0.5, 100.0)]))],
             },
             EffectPreset {
                 name: "Bars out",
+                scope: Some(&["amount"]),
                 values: &[("amount", PresetValue::KeysOut(&[(0.0, 100.0), (0.5, 0.0)]))],
             },
         ]
