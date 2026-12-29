@@ -33300,6 +33300,10 @@
       }
     }
   },
+  "editTextureNotComp": "The Base colour layer isn't a composition.",
+  "@editTextureNotComp": {
+    "description": "Status-line notice when Edit texture is pressed on a 3D model's material whose Base colour layer is a clip or another layer with no composition to open."
+  },
   "editTextureFailed": "Couldn't make a texture for this material.",
   "@editTextureFailed": {
     "description": "Status-line notice when Edit texture can't write the picture or the model has nowhere to show one."

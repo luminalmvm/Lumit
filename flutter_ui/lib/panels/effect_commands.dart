@@ -328,6 +328,14 @@ class EffectCommands {
     final material =
         instances().where((e) => e.id() == info.id).firstOrNull;
     if (material == null) return;
+    if (material.getValue(id: 'base_colour_layer')
+        case BridgeEffectValue_Layer(:final field0?)) {
+      final kind = ui.model.byId(field0)?.info.kind;
+      if (kind != null && kind != BridgeLayerKind.precomp) {
+        app.postNotice(l10n.editTextureNotComp);
+        return;
+      }
+    }
     final name = info.customName ?? effectLabelOf(info.name);
     final model = (ui.model.byId(layer.internallayerId)?.info.name ?? name)
         .replaceFirst(RegExp(r'\.[A-Za-z0-9]{1,5}$'), '');

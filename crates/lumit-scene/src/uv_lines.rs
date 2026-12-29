@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use crate::{Image, ModelScene};
 
 const EVERY_EDGE: usize = 20_000;
-const FURTHEST: f32 = 64.0;
+const LARGEST_EDGE: u32 = 4096;
+const MOST_STEPS: u64 = 1 << 28;
 
 type Corner = [f32; 2];
 
@@ -13,6 +14,9 @@ pub fn uv_lines(scene: &ModelScene, material: usize, width: u32, height: u32) ->
     if triangles.is_empty() || width == 0 || height == 0 {
         return None;
     }
+    let long = width.max(height).max(LARGEST_EDGE);
+    let [width, height] = [width, height]
+        .map(|v| (u64::from(v) * u64::from(LARGEST_EDGE) / u64::from(long)).max(1) as u32);
     let outline_only = triangles.len() > EVERY_EDGE;
     let mut edges: HashMap<[[u32; 2]; 2], (u32, Corner, Corner)> = HashMap::new();
     for t in &triangles {
@@ -27,9 +31,10 @@ pub fn uv_lines(scene: &ModelScene, material: usize, width: u32, height: u32) ->
         height,
         rgba8: vec![0; width as usize * height as usize * 4],
     };
+    let mut steps = 0;
     for (count, a, b) in edges.into_values() {
-        if !outline_only || count == 1 {
-            line(&mut image, a, b);
+        if steps < MOST_STEPS && (!outline_only || count == 1) {
+            steps += line(&mut image, a, b);
         }
     }
     Some(image)
@@ -53,7 +58,7 @@ fn triangles(scene: &ModelScene, material: usize) -> Vec<[Corner; 3]> {
     };
     let mut found = Vec::new();
     for p in scene.meshes.iter().flat_map(|m| &m.primitives) {
-        if p.material.unwrap_or(0) != material {
+        if p.material.unwrap_or(scene.materials.len()) != material {
             continue;
         }
         let uvs = if second { &p.uv1 } else { &p.uv0 };
@@ -73,29 +78,78 @@ fn triangles(scene: &ModelScene, material: usize) -> Vec<[Corner; 3]> {
     found
 }
 
-fn line(image: &mut Image, a: Corner, b: Corner) {
-    if [a, b].as_flattened().iter().any(|v| v.abs() > FURTHEST) {
-        return;
-    }
-    let (w, h) = (image.width as f32, image.height as f32);
-    let (from, to) = ([a[0] * w, a[1] * h], [b[0] * w, b[1] * h]);
-    let steps = (to[0] - from[0])
-        .abs()
-        .max((to[1] - from[1]).abs())
-        .ceil()
-        .max(1.0) as u32;
-    for i in 0..=steps {
-        let f = i as f32 / steps as f32;
-        let x = from[0] + (to[0] - from[0]) * f;
-        let y = from[1] + (to[1] - from[1]) * f;
-        if x < 0.0 || y < 0.0 || x > w || y > h {
+fn line(image: &mut Image, a: Corner, b: Corner) -> u64 {
+    let size = [image.width, image.height].map(f64::from);
+    let [from, to] = [a, b].map(|p| [0, 1].map(|k| f64::from(p[k]) * size[k]));
+    let (mut start, mut end) = (0.0_f64, 1.0_f64);
+    for k in [0, 1] {
+        let run = to[k] - from[k];
+        if run == 0.0 {
+            if !(0.0..=size[k]).contains(&from[k]) {
+                return 0;
+            }
             continue;
         }
-        let x = (x as u32).min(image.width - 1) as usize;
-        let y = (y as u32).min(image.height - 1) as usize;
+        let (p, q) = (-from[k] / run, (size[k] - from[k]) / run);
+        start = start.max(p.min(q));
+        end = end.min(p.max(q));
+    }
+    if start > end {
+        return 0;
+    }
+    let at = |f: f64| [0, 1].map(|k| from[k] + (to[k] - from[k]) * f);
+    let (from, to) = (at(start), at(end));
+    let run = [to[0] - from[0], to[1] - from[1]];
+    let steps = run[0].abs().max(run[1].abs()).ceil().max(1.0) as u32;
+    for i in 0..=steps {
+        let f = f64::from(i) / f64::from(steps);
+        let x = ((from[0] + run[0] * f) as u32).min(image.width - 1) as usize;
+        let y = ((from[1] + run[1] * f) as u32).min(image.height - 1) as usize;
         let at = (y * image.width as usize + x) * 4;
         if let Some(pixel) = image.rgba8.get_mut(at..at + 4) {
             pixel.copy_from_slice(&[255; 4]);
         }
+    }
+    u64::from(steps)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::{Material, Mesh, Primitive};
+
+    fn scene(uv0: Vec<Corner>, material: Option<usize>) -> ModelScene {
+        ModelScene {
+            materials: vec![Material::default()],
+            meshes: vec![Mesh {
+                primitives: vec![Primitive {
+                    indices: (0..uv0.len() as u32).collect(),
+                    uv0,
+                    material,
+                    ..Primitive::default()
+                }],
+                ..Mesh::default()
+            }],
+            ..ModelScene::default()
+        }
+    }
+
+    #[test]
+    fn lines_stop_at_the_edge_of_the_picture_however_far_they_run() {
+        let far = vec![[0.5, 0.25], [1e9, 0.25], [0.5, 1e9]];
+        let near = vec![[-0.5, 0.25], [1.5, 0.25], [0.5, 9.0]];
+        assert!(uv_lines(&scene(far, Some(0)), 0, 64, 64).is_some());
+        let drawn = uv_lines(&scene(near, Some(0)), 0, 64, 64).unwrap();
+        assert_eq!((drawn.width, drawn.height), (64, 64));
+        assert!(drawn.rgba8.chunks(4).any(|p| p[3] == 255));
+    }
+
+    #[test]
+    fn a_large_picture_gets_smaller_lines_and_bare_faces_get_none() {
+        let faces = vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
+        let drawn = uv_lines(&scene(faces.clone(), Some(0)), 0, 16384, 8192).unwrap();
+        assert_eq!((drawn.width, drawn.height), (4096, 2048));
+        assert!(uv_lines(&scene(faces, None), 0, 64, 64).is_none());
     }
 }

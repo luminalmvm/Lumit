@@ -337,6 +337,9 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
         occlusion = textureSample(occlusion_tex, occlusion_samp, slot_uv(mat.slots[3], in)).r;
         glow = textureSample(emissive_tex, emissive_samp, slot_uv(mat.slots[4], in)).rgb;
         shown = textureSample(opacity_tex, base_samp, seen.xy).rgb;
+        if (!projecting && mat.slots[0].row1.w > 1.5 && mat.mode.x > 0.5) {
+            read = vec4<f32>(read.rgb / max(read.a, 1e-4), read.a);
+        }
     }
     var base = mat.base_colour * in.colour * read;
     // `seen.z` is how much of the picture a point keeps. All of it is shaded as

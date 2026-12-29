@@ -2392,6 +2392,7 @@ fn comp_walk(
 
     match probe {
         Some(Probe::Picture { effect, row, found }) => {
+            on_a_model.set(effect.effect.match_name == lumit_core::model_material::MATCH_NAME);
             *found = layer_slot(effect, row);
             return Vec::new();
         }
