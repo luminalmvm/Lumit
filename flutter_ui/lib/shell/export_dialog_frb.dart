@@ -3045,11 +3045,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       if (!exact) _retypePath();
       _divisor = 1;
       _resize = stored.width > 0 && stored.height > 0;
-      if (_resize) {
-        _resizeWidth = stored.width;
-        _resizeHeight = stored.height;
-        _aspect = stored.width / stored.height;
-      }
+      _resizeWidth = _resize ? stored.width : _compWidth;
+      _resizeHeight = _resize ? stored.height : _compHeight;
+      _aspect = _resizeWidth / _resizeHeight;
       _bitrate = stored.bitrateMbps;
       _peak = stored.peakMbps;
       _autoBitrate = stored.bitrateAuto;
