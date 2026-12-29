@@ -1105,8 +1105,10 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     }
     final seams = (children.length - 1) * _Divider.extentFor(t.tokens.tileGap);
     return _resizable((box, resize) {
-      final weights = _givenWay(
-          split, (horizontal ? box.maxWidth : box.maxHeight) - seams);
+      final room = (horizontal ? box.maxWidth : box.maxHeight) - seams;
+      final weights = _givenWay(split, room);
+      final total = split.shares.reduce((a, b) => a + b);
+      final unit = room > 0 ? total / room : 0.0;
       final slots = <Widget>[];
       for (var i = 0; i < children.length; i++) {
         slots.add(SizedBox(
@@ -1118,12 +1120,11 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
           slots.add(_Divider(
             horizontal: horizontal,
             gap: t.tokens.tileGap,
-            onDrag: (delta, extent) {
-              final px = horizontal ? delta.dx : delta.dy;
-              if (_resize(split, i, i + 1, px, extent)) resize();
+            onDrag: (distance) {
+              if (_resize(split, i, weights, unit, distance)) resize();
             },
             onDragEnd: widget.onLayoutChanged,
-            onReset: (extent) => _equalise(split, i, i + 1, extent),
+            onReset: () => _equalise(split, i, i + 1, room),
           ));
         }
       }
@@ -1182,28 +1183,31 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     return width;
   }
 
-  bool _resize(
-      DockSplit split, int i, int j, double deltaPx, double totalExtent) {
-    if (totalExtent <= 0 || deltaPx == 0) return false;
-    final total = split.shares.reduce((a, b) => a + b);
-    final deltaShare = deltaPx / totalExtent * total;
-    const minShare = 0.05;
-    final a = split.shares[i] + deltaShare;
-    final b = (split.shares[i] + split.shares[j]) - a;
-    if (a < minShare || b < minShare) return false;
-    // **The seam stops at the panels' own minimums.** Every panel declares a
-    // minimum, and the dock will not shrink it past that, so the drag is
-    // refused rather than clamped: a seam that slid on while the panel
-    // underneath stopped moving was how a panel ended up smaller than
-    // anything it could draw. Growing one already under its least is fine.
-    final shrunk = deltaShare > 0 ? j : i;
-    final shrunkPx = (deltaShare > 0 ? b : a) / total * totalExtent;
-    if (shrunkPx < _least(split, split.children[shrunk])) return false;
+  bool _resize(DockSplit split, int i, List<double> widths, double unit,
+      double distance) {
+    if (unit <= 0) return false;
+    final j = i + 1;
+    final delta = _dividerTravel(
+      distance,
+      widths[i],
+      widths[j],
+      max(0.05 / unit, _least(split, split.children[i])),
+      max(0.05 / unit, _least(split, split.children[j])),
+    );
+    final a = (widths[i] + delta) * unit;
+    if ((split.shares[i] - a).abs() < 1e-10) return false;
+    for (var k = 0; k < widths.length; k++) {
+      split.shares[k] = widths[k] * unit;
+    }
     split.shares[i] = a;
-    split.shares[j] = b;
+    split.shares[j] = (widths[i] + widths[j]) * unit - a;
     return true;
   }
 }
+
+double _dividerTravel(double distance, double before, double after,
+        double minBefore, double minAfter) =>
+    distance.clamp(min(0.0, minBefore - before), max(0.0, after - minAfter));
 
 Widget _resizable(Widget Function(BoxConstraints, VoidCallback) build) =>
     StatefulBuilder(
@@ -1695,7 +1699,7 @@ class _HeaderDot extends StatelessWidget {
 class _Divider extends StatefulWidget {
   final bool horizontal;
   final double gap;
-  final void Function(Offset delta, double totalExtent) onDrag;
+  final ValueChanged<double> onDrag;
 
   /// The drag let go, so the new sizes are saved once rather than on every
   /// move.
@@ -1703,7 +1707,7 @@ class _Divider extends StatefulWidget {
 
   /// Give the two sides the same room again: a double-click, or the seam's
   /// one menu row. Told the split's own extent, as [onDrag] is.
-  final void Function(double totalExtent) onReset;
+  final VoidCallback onReset;
 
   const _Divider({
     super.key,
@@ -1796,19 +1800,30 @@ class _DividerState extends State<_Divider> {
     });
   }
 
+  ValueChanged<Offset>? _drag;
+
+  void _hold(Offset origin) {
+    _held = true;
+    _setCorner(_meeting(origin));
+    final seams = [
+      for (final seam in [this, ..._corner]) (seam, seam.widget),
+    ];
+    _drag = (position) {
+      final delta = position - origin;
+      for (final (seam, start) in seams) {
+        if (seam.mounted) start.onDrag(start.horizontal ? delta.dx : delta.dy);
+      }
+    };
+  }
+
   void _letGo() {
     _held = false;
+    _drag = null;
     setState(() => _dragging = false);
     for (final seam in _corner) {
       seam._mark(lit: true, pulled: false);
     }
     if (!_hover) _setCorner(const []);
-  }
-
-  double _extent() {
-    final parent = context.findAncestorRenderObjectOfType<RenderBox>()?.size;
-    if (parent == null) return 0;
-    return widget.horizontal ? parent.width : parent.height;
   }
 
   @override
@@ -1860,7 +1875,7 @@ class _DividerState extends State<_Divider> {
           final again = _lastTap != null &&
               now.difference(_lastTap!) < const Duration(milliseconds: 350);
           _lastTap = again ? null : now;
-          if (again) widget.onReset(_extent());
+          if (again) widget.onReset();
         },
         onSecondaryTapUp: (d) => showLumitPopup<void>(
           context: context,
@@ -1868,15 +1883,12 @@ class _DividerState extends State<_Divider> {
           builder: (close) => FloatSurface(
             child: IntrinsicWidth(
               child: commandRow(l10n.resetSplit,
-                  () => widget.onReset(_extent()), () => close(null),
+                  widget.onReset, () => close(null),
                   id: 'seam-menu-reset'),
             ),
           ),
         ),
-        onPanDown: (d) {
-          _held = true;
-          _setCorner(_meeting(d.globalPosition));
-        },
+        onPanDown: (d) => _hold(d.globalPosition),
         onPanStart: (_) {
           setState(() => _dragging = true);
           for (final seam in _corner) {
@@ -1895,12 +1907,7 @@ class _DividerState extends State<_Divider> {
           }
         },
         onPanCancel: _letGo,
-        onPanUpdate: (d) {
-          widget.onDrag(d.delta, _extent());
-          for (final seam in _corner) {
-            if (seam.mounted) seam.widget.onDrag(d.delta, seam._extent());
-          }
-        },
+        onPanUpdate: (d) => _drag?.call(d.globalPosition),
         child: Container(
           width: widget.horizontal ? hit : null,
           height: widget.horizontal ? null : hit,
@@ -3026,25 +3033,26 @@ class _StackGroup extends StatelessWidget {
             final next = open.indexOf(pane) + 1;
             if (isOpen && next < open.length) {
               final below = open[next];
+              final first = tabs.shareOf(pane);
+              final last = tabs.shareOf(below);
               children.add(_Divider(
                 key: ValueKey<(String, PaneId)>(('stack-seam', pane)),
                 horizontal: false,
                 gap: t.tokens.tileGap,
-                onDrag: (delta, _) {
+                onDrag: (distance) {
                   if (shared <= 0) return;
-                  final move = delta.dy / shared * total;
-                  final a = tabs.shareOf(pane) + move;
-                  final b = tabs.shareOf(below) - move;
                   final least = _stackMinBody / shared * total;
-                  if (a < least || b < least) return;
+                  final move = _dividerTravel(
+                      distance / shared * total, first, last, least, least);
+                  final a = first + move;
+                  if (a == tabs.shareOf(pane)) return;
                   tabs.shares[pane] = a;
-                  tabs.shares[below] = b;
+                  tabs.shares[below] = first + last - a;
                   resize();
                 },
                 onDragEnd: onChanged,
-                onReset: (_) {
-                  final each =
-                      (tabs.shareOf(pane) + tabs.shareOf(below)) / 2;
+                onReset: () {
+                  final each = (first + last) / 2;
                   tabs.shares[pane] = each;
                   tabs.shares[below] = each;
                   onChanged();
