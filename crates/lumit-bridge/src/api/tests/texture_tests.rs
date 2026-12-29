@@ -18,7 +18,9 @@ impl Modelled {
             let state = project.state().expect("state");
             state.write().expect("write").path = Some(file.to_path_buf());
         }
-        let comp = project.new_composition("Scene".into(), None).expect("a comp");
+        let comp = project
+            .new_composition("Scene".into(), None)
+            .expect("a comp");
         let item =
             ProjectReference::footage_from_disk(&model.to_string_lossy()).expect("the model");
         let item: FootageReference = project.file_footage(item).expect("filed");
@@ -61,18 +63,6 @@ impl Modelled {
         reader.next_frame(&mut out).expect("pixels");
         Some(out)
     }
-}
-
-fn without_guides(doc: &Document) -> Arc<Document> {
-    let mut doc = doc.clone();
-    for item in &mut doc.items {
-        if let lumit_core::model::ProjectItem::Composition(c) = item {
-            for layer in &mut Arc::make_mut(c).layers {
-                layer.switches.visible &= !layer.switches.guide;
-            }
-        }
-    }
-    Arc::new(doc)
 }
 
 #[test]
@@ -120,7 +110,7 @@ fn editing_a_texture_starts_from_the_same_picture_in_one_undo_step() {
     assert!(was.chunks(4).any(|p| p[0] > 60 && p[2] < 60));
     m.edit(0);
     m.edit(1);
-    let now = m.frame(&without_guides(&m.doc()), &dir.path().join("after.png"));
+    let now = m.frame(&m.doc(), &dir.path().join("after.png"));
     let now = now.expect("a frame");
     let off = was.iter().zip(&now).filter(|(a, b)| a.abs_diff(**b) > 6);
     assert!(off.count() < was.len() / 200, "the model looks the same");

@@ -267,8 +267,8 @@ Normal layer is read as a normal map saved to a PNG would be.
 **Edit texture** on a material's menu opens its picture as a composition to work in. The
 first time, it makes that composition with the file's picture at the bottom, or a solid in
 the Base colour where there is none, and sets it as the Base colour layer, hidden in the
-comp. **Model lines** above it shows where the model's faces sit. It is a guide layer, so it
-is left out of an export. The pictures are kept in a `.textures` folder next to a saved
+comp. **Model lines** above it shows where the model's faces sit. It is a guide layer, and
+guide layers never show on a model or in an export. The pictures are kept in a `.textures` folder next to a saved
 project, or in Lumit's local textures folder for an unsaved project.
 **Projected from** names a Camera layer, and the Base colour layer is then read where that
 camera saw each point, not on the model's uvs. Where the camera can't see a point, behind it,
