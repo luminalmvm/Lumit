@@ -569,11 +569,11 @@ pub fn recover(
     };
     let older = semver_triple(&manifest.schema_version) < semver_triple(SCHEMA_VERSION);
     let before = older.then(|| doc.clone());
-    bring_up_to_date(&mut doc, &manifest.schema_version);
+    bring_up_to_date(&mut doc, &manifest);
     let mut applied = replay(&mut doc, 0);
     if let Some(mut before) = before.filter(|_| applied < ops.len()) {
         let earlier = replay(&mut before, 0);
-        bring_up_to_date(&mut before, &manifest.schema_version);
+        bring_up_to_date(&mut before, &manifest);
         let further = replay(&mut before, earlier);
         if further > applied {
             applied = further;
@@ -615,12 +615,17 @@ fn read_project<R: Read + Seek>(
     manifest: &Manifest,
 ) -> Result<Document, ProjectError> {
     let mut doc = read_document(zip, manifest)?;
-    bring_up_to_date(&mut doc, &manifest.schema_version);
+    bring_up_to_date(&mut doc, manifest);
     Ok(doc)
 }
 
-fn bring_up_to_date(doc: &mut Document, schema_version: &str) {
-    keep_older_looks(doc, schema_version);
+fn bring_up_to_date(doc: &mut Document, manifest: &Manifest) {
+    keep_older_looks(doc, &manifest.schema_version);
+    let wrote = manifest.written_by.strip_prefix("lumit ");
+    let wrote = wrote.and_then(|v| semver_triple(v.split('-').next()?));
+    if wrote.is_some_and(|v| v < (0, 11, 0)) {
+        lumit_core::fx::builtins::keep_unplaced_copies(doc);
+    }
     lumit_core::captions::titles::upgrade(doc);
 }
 

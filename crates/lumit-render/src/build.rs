@@ -1891,6 +1891,9 @@ fn comp_walk(
                      param: &str,
                      size: [f32; 2]|
      -> Option<Box<crate::draw::MapPlace>> {
+        if lumit_core::fx::builtins::stamps_unplaced(e, param) {
+            return None;
+        }
         // Mid-grey is no push at all, whichever channel steers it, so the
         // frame round a placed map stays still.
         let ground = if matches!(

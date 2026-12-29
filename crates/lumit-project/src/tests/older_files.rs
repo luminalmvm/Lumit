@@ -70,13 +70,20 @@ fn comp(doc: &Document) -> &Composition {
 
 /// `doc` as Lumit 0.12.0 wrote it, at `path`.
 fn written_before(doc: &Document, path: &Path) {
+    written_by("0.12.0", doc, path);
+}
+
+fn written_by(version: &str, doc: &Document, path: &Path) {
     let mut zip = ZipWriter::new(File::create(path).unwrap());
     let opts = SimpleFileOptions::default();
     zip.start_file("manifest.json", opts).unwrap();
-    zip.write_all(
-        br#"{"format":"lumit-project","schema_version":"0.5.0","written_by":"lumit 0.12.0","min_reader":"0.1.0"}"#,
-    )
-    .unwrap();
+    let manifest = serde_json::json!({
+        "format": "lumit-project",
+        "schema_version": "0.5.0",
+        "written_by": format!("lumit {version}"),
+        "min_reader": "0.1.0",
+    });
+    zip.write_all(manifest.to_string().as_bytes()).unwrap();
     zip.start_file("project.json", opts).unwrap();
     zip.write_all(serde_json::to_string(doc).unwrap().as_bytes())
         .unwrap();
@@ -225,4 +232,30 @@ fn letters_of_an_older_file_go_on_turning_about_their_own_middles() {
     assert_eq!(marks(&path), 0);
     written_before(&doc, &path);
     assert_eq!(marks(&path), 1);
+}
+
+#[test]
+fn copies_in_a_file_from_before_they_took_their_layers_place_stay_put() {
+    use lumit_core::fx::builtins::{instantiate, stamps_unplaced};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edit.lum");
+    let mut layer = text_layer(None);
+    layer.effects = vec![instantiate("clone_to_points").unwrap()];
+    let doc = holding(layer);
+    let unplaced = || {
+        let doc = open(&path).unwrap().0;
+        let kept = stamps_unplaced(&comp(&doc).layers[0].effects[0], "clone_layer");
+        (kept, doc)
+    };
+    for version in ["0.11.0", "0.12.2-nightly.20261228.150"] {
+        written_by(version, &doc, &path);
+        assert!(!unplaced().0, "{version}");
+    }
+    for version in ["0.6.0", "0.10.3-nightly.20261106.92"] {
+        written_by(version, &doc, &path);
+        let (kept, doc) = unplaced();
+        assert!(kept, "{version}");
+        save(&doc, &path).unwrap();
+        assert!(unplaced().0, "{version}, saved again");
+    }
 }

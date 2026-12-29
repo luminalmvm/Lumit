@@ -4312,7 +4312,7 @@ impl Document {
         })
     }
 
-    fn all_effects_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
+    pub(crate) fn all_effects_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
         let comps = self.items.iter_mut().filter_map(|item| match item {
             ProjectItem::Composition(c) => Some(Arc::make_mut(c)),
             _ => None,

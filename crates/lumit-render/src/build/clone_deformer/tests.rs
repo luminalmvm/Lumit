@@ -12,7 +12,13 @@ fn number(v: f64) -> EffectValue {
     EffectValue::Float(lumit_core::anim::Property::fixed(v))
 }
 
-fn rounded(radius: f64, wired: Option<f64>) -> lumit_core::fx::effects::clone_deformer::Outline {
+type Outline = lumit_core::fx::effects::clone_deformer::Outline;
+
+fn rounded(radius: f64, wired: Option<f64>) -> Outline {
+    copied(radius, wired, 0.0, false)
+}
+
+fn copied(radius: f64, wired: Option<f64>, art_x: f64, older: bool) -> Outline {
     let mut doc = Document::new();
     let settings = lumit_core::edits::CompSettings::default();
     let (comp, ops) = lumit_core::edits::new_comp_ops(&doc, settings, None);
@@ -31,7 +37,8 @@ fn rounded(radius: f64, wired: Option<f64>) -> lumit_core::fx::effects::clone_de
         };
         lumit_core::edits::base_layer(name.into(), kind, end, Default::default())
     };
-    let art = shape("art");
+    let mut art = shape("art");
+    art.transform.position_x = lumit_core::anim::Property::fixed(art_x);
     let mut owner = shape("owner");
     let mut grid = instantiate("grid").unwrap();
     set(&mut grid, "columns", number(1.0));
@@ -77,6 +84,9 @@ fn rounded(radius: f64, wired: Option<f64>) -> lumit_core::fx::effects::clone_de
         let index = 0;
         apply(&mut doc, &Op::AddLayer { comp, index, layer }).unwrap();
     }
+    if older {
+        lumit_core::fx::builtins::keep_unplaced_copies(&mut doc);
+    }
     let doc = Arc::new(doc);
     let comp = doc.comp(comp).unwrap();
     let owner = comp.layers.iter().find(|l| l.id == id).unwrap();
@@ -98,6 +108,13 @@ impl lumit_core::fx::registry::AudioTap for Silence {
 fn a_wire_into_the_radius_rounds_the_outlines() {
     assert_ne!(rounded(0.0, None), rounded(20.0, None));
     assert_eq!(rounded(0.0, Some(20.0)), rounded(20.0, None));
+}
+
+#[test]
+fn an_older_projects_outlines_stay_where_their_layer_was_not_read() {
+    let at = |x, older| copied(0.0, None, x, older);
+    assert_eq!(at(-5000.0, true), at(0.0, true));
+    assert_ne!(at(-5000.0, false), at(0.0, false));
 }
 
 #[test]
