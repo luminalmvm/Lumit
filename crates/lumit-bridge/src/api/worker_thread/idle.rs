@@ -1,6 +1,7 @@
 use super::*;
 
 pub(super) const REDRAWS: u32 = 3;
+pub(super) const BACKUP_LULL: std::time::Duration = std::time::Duration::from_secs(5);
 const REDRAW_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Composite the frame a tier served while the column was measuring, measured
@@ -128,17 +129,17 @@ pub(super) fn idle_backup(state: &mut WorkerState) {
     // same frames off the card and queued them again and again, each copy a
     // whole frame of memory behind a thread already behind. That is how the
     // application reached tens of gigabytes while sitting idle.
-    let disk = &state.disk;
+    let view = state.view_id();
+    let (disk, names) = (&state.disk, &state.names);
     if state.renderer.demotions_saturated()
         || !state.unparked.is_empty()
         || disk.pending_parks() >= lumit_render::diskio::MAX_PENDING_PARKS
     {
         return;
     }
-    if !state
-        .renderer
-        .start_backup(&|hash| disk.contains(hash) || disk.is_pending(hash))
-    {
+    if !state.renderer.start_backup(&|hash, made| {
+        disk.contains(hash) || disk.is_pending(hash) || names.replaced(view, made, hash)
+    }) {
         state.backup_exhausted = true;
     }
 }

@@ -614,7 +614,7 @@ pub(super) fn one_turn(
                     // the budget lasts, thus "when the fill is finished"
                     // would mean "never" — and never is how long the disk
                     // tier stayed empty.
-                    if !state.backup_exhausted {
+                    if !state.backup_exhausted && rested >= BACKUP_LULL {
                         idle_backup(state);
                     }
                     state.ahead_turn = !state.ahead_turn;

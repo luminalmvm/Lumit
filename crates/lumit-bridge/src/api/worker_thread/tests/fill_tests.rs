@@ -85,6 +85,48 @@ fn a_frame_on_the_card_and_the_disk_is_not_held_in_memory_too() {
 }
 
 #[test]
+fn only_frames_no_edit_has_replaced_are_written_to_disk() {
+    let _cache = crate::framecache::test_guard();
+    let (project, comp) = project_with_turning_solid(4);
+    let Some(mut state) = worker_state(project) else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a folder for the disk tier");
+    let root = Some(dir.path().to_path_buf());
+    state.disk_sent.location.1 = root.clone();
+    assert!(state.disk.set_root(root), "the disk thread");
+    state.renderer.set_frame_texture_budget(64 * 32 * 4 * 20);
+    let document = state.project.state().expect("state");
+    let document = document.read().expect("read").store.snapshot();
+    let (quality, bgra) = (still_quality(1.0), zero_copy_wants_bgra());
+    let mut keys = Vec::new();
+    for frame in 0..4u64 {
+        prepare_frame(&mut state, &document, comp, frame, quality, bgra, true).expect("drawn");
+        let key = state.renderer.frame_key(&document, comp, frame, quality);
+        keys.push(key.expect("nameable"));
+    }
+    let named = (1, state.view_id(), comp, crate::names::tag(quality));
+    state.names.learn(named, 0, keys[0]);
+    state.names.learn(named, 1, keys[1] ^ 1);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let written =
+        |state: &super::super::WorkerState, frame: usize| state.disk.contains(keys[frame]);
+    while !(written(&state, 0) && written(&state, 2) && written(&state, 3))
+        && std::time::Instant::now() < deadline
+    {
+        idle_backup(&mut state);
+        drain_demotions(&mut state);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    if state.renderer.demotions_failed() == 0 {
+        assert_eq!(
+            [0, 1, 2, 3].map(|frame| written(&state, frame)),
+            [true, false, true, true]
+        );
+    }
+}
+
+#[test]
 fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
     exercise_fill(None);
 }

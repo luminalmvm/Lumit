@@ -60,6 +60,17 @@ impl NameCache {
             .flatten()
     }
 
+    pub(crate) fn replaced(
+        &self,
+        view: u32,
+        made: &lumit_render::headless::FrameProvenance,
+        name: u128,
+    ) -> bool {
+        self.map
+            .get(&(view, made.comp, made.frame, tag(made.quality)))
+            .is_some_and(|now| *now != name)
+    }
+
     /// The name of `frame` of `comp` at the quality named by `tag`, remembered
     /// from an earlier ask or computed now by `compute`. `revision` is the
     /// document revision the caller read alongside its snapshot: a different

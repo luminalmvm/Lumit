@@ -5,7 +5,7 @@ impl WorkerState {
     pub(super) fn caches_idle(&self) -> bool {
         (self.fill_exhausted || self.fill_rests())
             && self.ahead_done
-            && self.backup_exhausted
+            && (self.backup_exhausted || self.last_request.elapsed() < idle::BACKUP_LULL)
             && self.disk_wanted.is_empty()
     }
 
@@ -24,6 +24,7 @@ pub(super) fn drain_demotions(state: &mut WorkerState) {
         return;
     }
     let ram = state.renderer.ram_preview();
+    let view = state.view_id();
     while let Some(waiting) = state.unparked.front() {
         let key = waiting.key;
         let settled = state.disk.contains(key) || state.disk.is_pending(key) || {
@@ -53,7 +54,9 @@ pub(super) fn drain_demotions(state: &mut WorkerState) {
             cost_ms: demoted.cost_ms,
             scale_q: demoted.provenance.scale_q,
         };
-        let parked = !state.disk.contains(waiting.key)
+        let replaced = state.names.replaced(view, &demoted.provenance, demoted.key);
+        let parked = !replaced
+            && !state.disk.contains(waiting.key)
             && state.disk.park(
                 waiting.key,
                 waiting.width,
@@ -65,7 +68,7 @@ pub(super) fn drain_demotions(state: &mut WorkerState) {
             );
         let filed =
             parked || state.disk.contains(waiting.key) || state.disk.is_pending(waiting.key);
-        if !filed {
+        if !filed && !replaced {
             if state.unparked.len() >= MAX_UNPARKED {
                 state.unparked.pop_front();
             }
