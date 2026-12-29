@@ -707,12 +707,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         ui.timelineClipIds.value.where(_trackOfClip.containsKey).toSet();
     if (setEquals(_selected, visible)) return;
     final before = _selected;
-    super.setState(() {
-      _cutSelection = null;
-      _gapSelection = null;
-      _selected = visible;
-      _lastPressed = ui.cutClip.value?.clip.toString();
-    });
+    if (_cutSelection != null || _gapSelection != null) {
+      super.setState(() {
+        _cutSelection = null;
+        _gapSelection = null;
+      });
+    }
+    _selected = visible;
+    _lastPressed = ui.cutClip.value?.clip.toString();
     _animatePick(before);
   }
 
@@ -769,12 +771,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       if (clip != null) pick = (layer: _tracks[at!].entry.layer, clip: clip.id);
     }
     if (ui.selectedComp != _tracksComp) return;
-    if (pick != null && ui.selectedLayer.value != pick.layer) {
-      final ids = _selected;
-      ui.setSelection([pick.layer]);
-      _selected = ids;
-    }
-    ui.selectTimelineClips(_selected, primary: pick?.clip.toString(), selectLayer: false,
+    ui.selectTimelineClips(_selected, primary: pick?.clip.toString(), selectLayer: pick != null,
         scope: isolated ? ClipSelectionScope.individual
             : widget.audio ? ClipSelectionScope.audioTracks : ClipSelectionScope.allTracks);
   }
@@ -792,12 +789,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             overlap.layer.internallayerId) {
       ui?.cutOverlap.value = null;
     }
-    final pick = ui?.cutClip.value;
-    if (!mounted || ui == null || pick == null) return;
-    if (ui.selectedLayer.value?.internallayerId == pick.layer.internallayerId) {
-      return;
-    }
-    setState(() => _selected = {});
   }
 
   bool get _quantise => _settings.quantiseSound;
