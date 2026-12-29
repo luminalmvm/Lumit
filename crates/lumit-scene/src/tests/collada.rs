@@ -64,6 +64,9 @@ fn a_dae_file_opens_with_its_picture_and_its_bones_turning() {
 
     assert!(scene.missing.is_empty(), "{:?}", scene.missing);
     assert_eq!(crate::dependants(&path), [beside]);
+    std::fs::write(dir.path().join("notes.txt"), "wood").unwrap();
+    std::fs::write(&path, ARM.replace("wood%20grain.bmp", "notes.txt")).unwrap();
+    assert!(crate::dependants(&path).is_empty());
     let material = &scene.materials[scene.meshes[0].primitives[0].material.unwrap()];
     assert_eq!(
         (&*material.name, material.base_colour),
