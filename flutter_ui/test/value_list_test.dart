@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/comp_settings_frb.dart';
@@ -13,6 +14,7 @@ void main() {
   late List<Object> written;
   late int entered;
   late int shut;
+  late List<bool> typing;
 
   setUp(() {
     rate = (24, 1);
@@ -20,13 +22,18 @@ void main() {
     written = [];
     entered = 0;
     shut = 0;
+    typing = [];
     addTearDown(EscapeLadder.register(EscapeRung.dialog, () {
       shut++;
       return true;
     }));
   });
 
-  Widget host({bool word = false, bool live = false, double max = 10000}) =>
+  Widget host(
+          {bool word = false,
+          bool live = false,
+          bool panel = false,
+          double max = 10000}) =>
       MaterialApp(
         home: ThemeScope(
           theme: LumitTheme.dark(),
@@ -58,7 +65,8 @@ void main() {
                             rate = r;
                             written.add(r);
                           }),
-                          onSubmitted: () => entered++,
+                          onSubmitted: panel ? null : () => entered++,
+                          onTyped: typing.add,
                         ),
                       ),
                       SizedBox(
@@ -255,6 +263,76 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('in a panel the keyboard is let go once a number is in',
+      (tester) async {
+    await tester.pumpWidget(host(panel: true, word: true));
+    void letGo(String after) {
+      expect(find.byType(EditableText), findsNothing, reason: after);
+      expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>(),
+          reason: after);
+    }
+
+    await press(tester, arrowOf(tester));
+    await tester.tap(row('50'));
+    await tester.pumpAndSettle();
+    expect(rate, (50, 1));
+    letGo('a pick');
+
+    await press(tester, numberOf(tester));
+    await key(tester, LogicalKeyboardKey.arrowDown);
+    await key(tester, LogicalKeyboardKey.home);
+    await key(tester, LogicalKeyboardKey.enter);
+    expect(auto, isTrue);
+    letGo('a pick with the keys');
+
+    await type(tester, '20000');
+    await enter(tester);
+    expect(rate, (10000, 1));
+    letGo('Enter');
+
+    await press(tester, arrowOf(tester));
+    await key(tester, LogicalKeyboardKey.escape);
+    letGo('the list shut again');
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a space over the number is not an empty box', (tester) async {
+    await tester.pumpWidget(host(panel: true, word: true));
+    await type(tester, ' ');
+    await press(tester, tester.getCenter(find.byKey(const ValueKey('off'))));
+    expect(written, isEmpty);
+    expect(find.byType(EditableText), findsNothing);
+  });
+
+  testWidgets('typing says how it ended', (tester) async {
+    await tester.pumpWidget(host());
+    await type(tester, '3');
+    await key(tester, LogicalKeyboardKey.escape);
+    expect(typing, [true, false]);
+    typing.clear();
+    await type(tester, 'abc');
+    await key(tester, LogicalKeyboardKey.tab);
+    expect(typing, [true, false]);
+    typing.clear();
+    await type(tester, '30');
+    await key(tester, LogicalKeyboardKey.tab);
+    expect((typing.last, rate), (true, (30, 1)));
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the pointer leaving the list leaves its row lit',
+      (tester) async {
+    await tester.pumpWidget(host());
+    await press(tester, arrowOf(tester));
+    final mouse = TestPointer(7, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(tester.getCenter(row('50'))));
+    await tester.pump();
+    await tester.sendEventToBinding(mouse.hover(const Offset(2, 2)));
+    await tester.pump();
+    await key(tester, LogicalKeyboardKey.enter);
+    expect((rate, entered), ((50, 1), 0));
+  });
+
   testWidgets('left empty, the box goes back to its word', (tester) async {
     await tester.pumpWidget(host(word: true));
     await type(tester, '');
@@ -285,6 +363,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(rate, (24000, 1001));
     expect(shut, 0);
+  });
+
+  testWidgets('a drag past the end turns round at once', (tester) async {
+    await tester.pumpWidget(host(live: true));
+    final drag = await tester.startGesture(numberOf(tester),
+        kind: PointerDeviceKind.mouse);
+    for (var i = 0; i < 10; i++) {
+      await drag.moveBy(const Offset(-40, 0));
+      await tester.pump();
+    }
+    expect(rate, (1, 1));
+    await drag.moveBy(const Offset(12, 0));
+    await tester.pump();
+    expect(rate, (4, 1));
+    await drag.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Escape on a drag from a word writes nothing', (tester) async {
+    auto = true;
+    await tester.pumpWidget(host(word: true));
+    final drag = await tester.startGesture(numberOf(tester),
+        kind: PointerDeviceKind.mouse);
+    for (var i = 0; i < 6; i++) {
+      await drag.moveBy(const Offset(4, 0));
+      await tester.pump();
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(written, isEmpty);
+    expect(auto, isTrue);
   });
 
   testWidgets('the wheel over the box never changes it', (tester) async {
@@ -347,9 +457,65 @@ void main() {
     expect(
         tester.getSemantics(find.bySemanticsLabel('Frame rate')).value,
         '29.97, Composition');
+    final arrow = tester.getSemantics(find.bySemanticsLabel('Frame rate list'));
     expect(
-        tester.getSemantics(find.bySemanticsLabel('Frame rate list')),
+        arrow,
         isSemantics(isButton: true, hasExpandedState: true, hasTapAction: true));
+
+    void tapArrow() => tester.binding.performSemanticsAction(
+        SemanticsActionEvent(
+            type: SemanticsAction.tap,
+            viewId: tester.view.viewId,
+            nodeId: arrow.id));
+    tapArrow();
+    await tester.pumpAndSettle();
+    expect(rows, findsWidgets);
+    tester.takeAnnouncements();
+    await key(tester, LogicalKeyboardKey.arrowDown);
+    expect(tester.takeAnnouncements().map((a) => a.message), ['23.976']);
+    tapArrow();
+    await tester.pumpAndSettle();
+    expect(rows, findsNothing);
     handle.dispose();
+  });
+
+  testWidgets('every text size in the list reads the same way',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: Overlay(initialEntries: [
+          OverlayEntry(
+            builder: (_) => Center(
+              child: SizedBox(
+                width: 84,
+                child: DragValueField(
+                  name: 'Size',
+                  value: 24,
+                  min: 1,
+                  max: 2000,
+                  decimals: 1,
+                  suffix: ' px',
+                  choices: const [
+                    ValueChoice(24),
+                    ValueChoice(96),
+                    ValueChoice(120),
+                    ValueChoice(400),
+                  ],
+                  onChanged: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    ));
+    await tester.tap(find.byType(Caret), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    for (final size in ['24 px', '96 px', '120 px', '400 px']) {
+      expect(row(size), findsOneWidget);
+    }
   });
 }

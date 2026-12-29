@@ -361,6 +361,7 @@ List<Widget> viewerPickers({
           ],
           onChanged: (v) => onZoom(v / 100),
           onChangeLive: (v) => (host?.onZoomLive ?? onZoom)(v / 100),
+          onDragCancel: host == null ? null : () => host.onZoomBack(),
         ),
       ),
       const SizedBox(width: viewerHeaderGap),

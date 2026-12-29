@@ -32,6 +32,8 @@ void main() {
 
     test('a unit, a comma, a fraction and two decimals read too', () {
       expect(parseRate('50 fps'), (50, 1));
+      expect(parseRate('99999999'), isNull);
+      expect(readRate('99999999'), 99999999);
       expect(parseRate('29,97'), (30000, 1001));
       expect(parseRate('23.98'), (24000, 1001));
       expect(parseRate('24000/1001'), (24000, 1001));

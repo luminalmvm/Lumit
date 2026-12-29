@@ -319,7 +319,7 @@ class DragValueField extends StatefulWidget {
   final num? Function(String text)? read;
   final double? detent;
   final bool dense;
-  final VoidCallback? onTyped;
+  final ValueChanged<bool>? onTyped;
 
   final bool autofocus;
 
@@ -379,14 +379,21 @@ class _DragValueFieldState extends State<DragValueField>
     _lastDragValue = null;
     _hideLadder();
     setState(() => _dragging = false);
-    _staged.cancel();
+    final back = _dragWord ?? () => _stage(_dragFrom);
+    _staged.cancel(moved && widget.onDragCancel == null
+        ? () => _edit(false, back)
+        : null);
     if (widget.onDragCancel case final cancel?) {
       cancel();
-    } else if (moved) {
-      _edit(false,
-          _dragWord ?? () => widget.onChangeLive?.call(_dragFrom));
+    } else if (widget.onChangeLive case final live? when moved) {
+      _edit(false, _dragWord ?? () => live(_dragFrom));
     }
     _closeGroup();
+  }
+
+  void _stage(num value) {
+    (widget.onStage ?? widget.onChangeEnd ?? widget.onChanged)(value);
+    widget.onChangeLive?.call(value);
   }
 
   void _closeGroup() {
@@ -401,7 +408,9 @@ class _DragValueFieldState extends State<DragValueField>
 
   late TextEditingController _controller;
   late final FocusNode _focus =
-      ValueEditorFocusNode(leave: _leave, onKeyEvent: _onEditorKey);
+      widget.choices?.any((c) => c.label != null) ?? false
+          ? FocusNode(onKeyEvent: _onEditorKey)
+          : ValueEditorFocusNode(leave: _leave, onKeyEvent: _onEditorKey);
 
   /// The floating [ScrubLadder], up only while a drag runs. An overlay entry
   /// rather than a child of this field: the chip is bigger than the well, and
@@ -490,6 +499,7 @@ class _DragValueFieldState extends State<DragValueField>
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         _editing) {
+      if (_typed) widget.onTyped?.call(false);
       setState(() => _editing = false);
       return KeyEventResult.handled;
     }
@@ -702,10 +712,12 @@ class _DragValueFieldState extends State<DragValueField>
             .firstOrNull;
   }
 
+  bool get _inWindow => widget.onSubmitted != null;
+
   void _leaveListed(bool submitted) {
     _shutList?.call();
     final landed = _take();
-    if (submitted && !landed) {
+    if (submitted && !landed && (_inWindow || _refused)) {
       _focus.requestFocus();
       return;
     }
@@ -717,6 +729,11 @@ class _DragValueFieldState extends State<DragValueField>
     if (!_typed) return true;
     final text = _controller.text.trim();
     setState(() => _typed = false);
+    if (text.isEmpty && _controller.text.isNotEmpty) {
+      widget.onTyped?.call(false);
+      _seed();
+      return true;
+    }
     final named = widget.choices!
         .where((c) => text.isEmpty
             ? c.onPicked != null
@@ -729,7 +746,9 @@ class _DragValueFieldState extends State<DragValueField>
     }
     final read = text.isEmpty ? null : _read(text);
     final kept = read?.clamp(widget.min, widget.max);
-    if (kept != null) _edit(true, () => widget.onChanged(kept));
+    kept == null
+        ? widget.onTyped?.call(false)
+        : _edit(true, () => widget.onChanged(kept));
     _seed();
     if (text.isEmpty || kept != null && kept == read) return true;
     _refuse(held: kept != null);
@@ -745,7 +764,8 @@ class _DragValueFieldState extends State<DragValueField>
   bool _listOpen = false;
   VoidCallback? _shutList;
 
-  Future<void> _openList() async {
+  Future<void> _openList({bool byArrow = false}) async {
+    if (_listOpen) return _shutList?.call();
     if (_typed) {
       _take();
       await WidgetsBinding.instance.endOfFrame;
@@ -768,6 +788,7 @@ class _DragValueFieldState extends State<DragValueField>
     if (!mounted) return;
     setState(() => _listOpen = false);
     if (picked != null) _pick(picked);
+    if (!_inWindow && !_typed && (picked != null || byArrow)) _leave();
   }
 
   Widget _list(double width, void Function(ValueChoice?) close) {
@@ -788,6 +809,7 @@ class _DragValueFieldState extends State<DragValueField>
     return FloatSurface(
       lit: lit,
       fromField: true,
+      onLit: (i) => _announce(_reading(choices[i as int])),
       tickColumn: true,
       child: Builder(builder: (context) {
         final t = ThemeScope.of(context).theme;
@@ -804,7 +826,7 @@ class _DragValueFieldState extends State<DragValueField>
               const Spacer(),
               if (c.value case final value?) ...[
                 const SizedBox(width: 14),
-                Text(_format(value),
+                Text(_format(value, full: true),
                     textDirection: TextDirection.ltr,
                     style: digits.copyWith(
                         color: off != null
@@ -844,21 +866,27 @@ class _DragValueFieldState extends State<DragValueField>
   double get _arrowRoom => _arrowWidth + 3;
 
   void _pressArrow(PointerDeviceKind kind) {
-    if (!_editing) {
+    final fresh = !_editing;
+    if (fresh) {
       kind == PointerDeviceKind.mouse
           ? _beginEdit()
           : FocusManager.instance.primaryFocus?.unfocus();
     }
-    _openList();
+    _openList(byArrow: fresh);
   }
+
+  String _reading(ValueChoice c) => [
+        if (c.value case final value?) _format(value, full: true),
+        if (c.label case final label?) label,
+      ].join(', ');
 
   String get _spoken {
     final now = _now;
-    return [
-      if (now?.value != null || now == null) _format(_shown),
-      if (now?.label case final label?) label,
-    ].join(', ');
+    return now == null ? _format(_shown) : _reading(now);
   }
+
+  void _announce(String text) => SemanticsService.sendAnnouncement(
+      View.of(context), text, Directionality.of(context));
 
   Widget _listed(BuildContext context, Widget field) {
     final t = ThemeScope.of(context).theme;
@@ -959,6 +987,7 @@ class _DragValueFieldState extends State<DragValueField>
         return;
       }
     }
+    if (parsed == null) widget.onTyped?.call(false);
     setState(() => _editing = false);
   }
 
@@ -987,9 +1016,7 @@ class _DragValueFieldState extends State<DragValueField>
     });
     if (widget.choices == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      SemanticsService.sendAnnouncement(
-          View.of(context), _spoken, Directionality.of(context));
+      if (mounted) _announce(_spoken);
     });
   }
 
@@ -1097,7 +1124,12 @@ class _DragValueFieldState extends State<DragValueField>
     if (moved == 0) return _dragFrom;
     final at = _dragFrom / step;
     final whole = moved > 0 ? (at + 1e-9).floor() : (at - 1e-9).ceil();
-    return (math.max(1, whole + moved) * step).clamp(widget.min, widget.max);
+    final to = (whole + moved) * step;
+    final next = math
+        .max(to, moved > 0 ? step : math.min(step, _dragFrom))
+        .clamp(widget.min, widget.max);
+    if (next != to) _dragAccum = (next / step - whole) * step;
+    return next;
   }
 
   void _tickDrag(num next) {
@@ -1109,13 +1141,7 @@ class _DragValueFieldState extends State<DragValueField>
     setState(() {});
     if (live != null) _edit(false, () => live(next));
     if (widget.stageLive) {
-      final commit = widget.onStage ?? widget.onChangeEnd ?? widget.onChanged;
-      _staged.tick(
-          _group,
-          () => _edit(false, () {
-                commit(next);
-                live?.call(next);
-              }));
+      _staged.tick(_group, () => _edit(false, () => _stage(next)));
     }
   }
 
@@ -1169,7 +1195,7 @@ class _DragValueFieldState extends State<DragValueField>
       selectionControls: desktopTextSelectionHandleControls,
       onChanged: (_) {
         _shutList?.call();
-        widget.onTyped?.call();
+        widget.onTyped?.call(true);
         lists && !_typed
             ? setState(() => _typed = true)
             : _typed = true;

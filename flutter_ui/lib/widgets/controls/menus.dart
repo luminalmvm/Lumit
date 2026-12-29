@@ -208,6 +208,8 @@ class _MenuRowState extends State<MenuRow> {
 
   Object get _id => widget.hoverId ?? this;
 
+  bool get _keepsLit => _surface?.widget.fromField ?? false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -248,7 +250,7 @@ class _MenuRowState extends State<MenuRow> {
     final enabled = widget.enabled;
     return MouseRegion(
       onEnter: (e) {
-        _lights.value = enabled ? _id : null;
+        if (enabled || !_keepsLit) _lights.value = enabled ? _id : null;
         // Tell the surface which row the pointer is on, so a submenu that is
         // out can take itself back when the pointer moves to another row. The
         // surface may *hold* the report briefly while the pointer is inside an
@@ -259,7 +261,7 @@ class _MenuRowState extends State<MenuRow> {
       },
       onHover: (e) => surface?._hoverMoved(_id, e.position),
       onExit: (_) {
-        if (_lights.value == _id) _lights.value = null;
+        if (_lights.value == _id && !_keepsLit) _lights.value = null;
       },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -360,6 +362,7 @@ class FloatSurface extends StatefulWidget {
 
   final Object? lit;
   final bool fromField;
+  final ValueChanged<Object>? onLit;
 
   const FloatSurface({
     super.key,
@@ -368,6 +371,7 @@ class FloatSurface extends StatefulWidget {
     this.tickColumn,
     this.lit,
     this.fromField = false,
+    this.onLit,
     this.onLeaveAfterOption,
     this.shadow = true,
   });
@@ -472,6 +476,7 @@ class _FloatSurfaceState extends State<FloatSurface> {
 
   bool _light(_MenuRowState row, bool down) {
     _lit.value = row._id;
+    widget.onLit?.call(row._id);
     Scrollable.ensureVisible(
       row.context,
       alignmentPolicy: down

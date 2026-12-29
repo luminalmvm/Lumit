@@ -1042,14 +1042,9 @@ String formatRate(int num, int den) {
 /// 24000/1001. Anything else is read on the thousandths grid and reduced, so
 /// 12.5 is 25/2 rather than 12500/1000.
 (int, int)? parseRate(String text) {
-  final typed = pointForComma(text
-      .toLowerCase()
-      .replaceAll(l10n.unitFps.toLowerCase(), '')
-      .replaceAll('fps', '')
-      .trim());
+  final typed = _bareRate(text);
   final value = parseNumberField(typed)?.toDouble();
-  if (value == null || value <= 0) return null;
-  if (value > 1000000) return (1000000, 1);
+  if (value == null || value <= 0 || value > maxRate) return null;
   final pair = RegExp(r'^(\d{1,9})\s*/\s*(\d{1,9})$').firstMatch(typed);
   if (pair != null) return lowestTerms(int.parse(pair[1]!), int.parse(pair[2]!));
   final ntsc = value * 1.001;
@@ -1066,11 +1061,22 @@ String formatRate(int num, int den) {
   return lowestTerms(math.max(1, (value * 1000).round()), 1000);
 }
 
+const double maxRate = 10000;
+
+String _bareRate(String text) => pointForComma(text
+    .toLowerCase()
+    .replaceAll(l10n.unitFps.toLowerCase(), '')
+    .replaceAll('fps', '')
+    .trim());
+
 String rateText(num fps) => fixedText(fps, 3).replaceFirst(RegExp(r'\.?0+$'), '');
 
 num? readRate(String text) => switch (parseRate(text)) {
       (final num, final den) => num / den,
-      null => null,
+      null => switch (parseNumberField(_bareRate(text))) {
+          final value? when value > maxRate => value,
+          _ => null,
+        },
     };
 
 class RateField extends StatelessWidget {
@@ -1082,7 +1088,7 @@ class RateField extends StatelessWidget {
   final Color? fill;
   final bool live;
   final VoidCallback? onSubmitted;
-  final VoidCallback? onTyped;
+  final ValueChanged<bool>? onTyped;
 
   const RateField({
     super.key,
@@ -1090,7 +1096,7 @@ class RateField extends StatelessWidget {
     required this.onChanged,
     this.word,
     this.min = 0.001,
-    this.max = 10000,
+    this.max = maxRate,
     this.fill,
     this.live = false,
     this.onSubmitted,

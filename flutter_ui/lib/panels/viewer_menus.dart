@@ -49,6 +49,7 @@ class ViewerMenuHost {
   double? zoom;
   late ValueChanged<double?> onZoom;
   late ValueChanged<double?> onZoomLive;
+  late VoidCallback onZoomBack;
   ViewerChannel channel = ViewerChannel.rgb;
   late ValueChanged<ViewerChannel> onChannel;
   F32Array4? background;

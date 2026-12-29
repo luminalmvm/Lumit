@@ -162,6 +162,7 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
     for (final comp in widget.nested) comp.getSettings()
   ];
   final Set<_Setting> _on = {};
+  final Set<_Setting> _typing = {};
   bool _nested = false;
 
   List<CompositionReference> get _targets =>
@@ -176,14 +177,18 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
   void _set(_Setting setting, VoidCallback change) => setState(() {
         change();
         _on.add(setting);
+        _typing.remove(setting);
       });
+
+  void _typed(_Setting setting, bool typing) => setState(() =>
+      typing ? _typing.add(setting) : _typing.remove(setting));
 
   bool get _readable =>
       !_on.contains(_Setting.duration) ||
       framesOfTimecode(_duration.text, _first.fpsNum, _first.fpsDen) != null ||
       parseDurationHms(_duration.text) != null;
 
-  bool get _ready => _on.isNotEmpty && _readable;
+  bool get _ready => (_on.isNotEmpty || _typing.isNotEmpty) && _readable;
 
   void _apply() {
     takeTyping(context);
@@ -260,7 +265,7 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
                     fill: t.surface0,
                     onChanged: (rate) => _set(_Setting.rate, () => _rate = rate),
                     onSubmitted: _apply,
-                    onTyped: () => _set(_Setting.rate, () {}),
+                    onTyped: (typing) => _typed(_Setting.rate, typing),
                   ),
                 ),
                 Text(l10n.unitFps, style: dialogMono(t)),
@@ -330,7 +335,7 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
   }
 
   Widget _row(_Setting setting, String label, List<Widget> control) {
-    final on = _on.contains(setting);
+    final on = _on.contains(setting) || _typing.contains(setting);
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: compRowHeight),
       child: Row(children: [
@@ -430,7 +435,7 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
           decimals: decimals,
           fill: ThemeScope.of(context).theme.surface0,
           onChanged: onChanged,
-          onTyped: () => _set(setting, () {}),
+          onTyped: (typing) => _typed(setting, typing),
         ),
       );
 

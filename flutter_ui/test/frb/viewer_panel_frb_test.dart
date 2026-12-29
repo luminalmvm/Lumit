@@ -255,6 +255,28 @@ void main() {
           reason: 'a pan moves the picture, it does not resize it');
     });
 
+    testWidgets('Escape on a drag of the zoom puts the pan back too',
+        (tester) async {
+      final p = withLayer();
+      await mount(tester, p);
+      await dragStage(tester, const Offset(40, -30),
+          buttons: kMiddleMouseButton);
+      final before = drawnPicture(tester);
+      final drag = await tester.startGesture(
+          tester.getTopLeft(find.byKey(const ValueKey('viewer-zoom'))) +
+              const Offset(10, 8),
+          kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 8; i++) {
+        await drag.moveBy(const Offset(6, 0));
+        await tester.pump();
+      }
+      expect(drawnPicture(tester).width, greaterThan(before.width + 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(drawnPicture(tester), before);
+    });
+
     /// **A pick is a drag** (docs/07 §6.1). The press writes nothing; it
     /// starts a gesture that stages the sample under the pointer and previews
     /// it, and the release commits **once** — the value where the pointer let

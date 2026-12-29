@@ -6,6 +6,8 @@
 // actually reaches the document, which is what the whole group exists for after
 // two decisions' worth of engine sat with no control surface at all.
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -142,6 +144,41 @@ void main() {
 
       p.state.project!.undo();
       expect((layer.getFlowInputRate() as BridgeScalar_Static).field0, 0.0);
+    });
+
+    testWidgets('Escape on a drag from Auto adds no keyframe', (tester) async {
+      final p = withComp();
+      final layer = footageLayer(p);
+      layer.setFlowEnabled(on_: true);
+      layer.setFlowInputRate(
+          value: BridgeScalar.keyframed([
+        BridgeKeyframe(
+          time: p.comp.timeOfFrame(frame: 0),
+          value: 0,
+          interpIn: const BridgeSideInterp.hold(),
+          interpOut: const BridgeSideInterp.hold(),
+        ),
+      ]));
+      p.uiState.playheadFrame.value = 20;
+      await mount(tester, p);
+
+      final box = find.byKey(const ValueKey('flow-input-rate'));
+      final drag = await tester.startGesture(
+          tester.getTopLeft(box) + const Offset(20, 10),
+          kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 8; i++) {
+        await drag.moveBy(const Offset(6, 0));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.descendant(of: box, matching: find.text('Auto')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect((layer.getFlowInputRate() as BridgeScalar_Keyframed).field0,
+          hasLength(1));
+      p.state.project!.undo();
+      expect(layer.getFlowInputRate(), isA<BridgeScalar_Static>(),
+          reason: 'the last step is still the one that set the keyframe');
     });
 
   }, skip: !engineAvailable);
