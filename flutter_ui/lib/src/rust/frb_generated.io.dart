@@ -48,6 +48,7 @@ import 'api/export/check.dart';
 import 'api/export/finished.dart';
 import 'api/export/preview.dart';
 import 'api/export/session.dart';
+import 'api/export/strip.dart';
 import 'api/expressions.dart';
 import 'api/extensions.dart';
 import 'api/flare.dart';
