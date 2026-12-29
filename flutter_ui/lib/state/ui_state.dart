@@ -2418,7 +2418,11 @@ class LumitUiState extends ChangeNotifier {
   /// The fronted comp as the panels draw it — refreshed by one bridge
   /// call when the engine reports a change, read by everything else for free.
   final CompModel model = CompModel();
-  late final artworkTargets = ArtworkEditTargets((revision) => PropertyScope(_app, model, revision, _stageClipCurves), playheadFrame);
+  late final artworkTargets = ArtworkEditTargets(
+    (revision) => PropertyScope(_app, model, revision, _stageClipCurves),
+    playheadFrame,
+    model.showsControls,
+  );
 
   ArtworkEditTarget? heldArtwork(String clipId) {
     final pick = cutClip.value;
