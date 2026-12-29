@@ -34,6 +34,7 @@ pub mod effect_presets;
 pub mod export;
 pub mod expressions;
 pub mod extensions;
+pub mod film_path;
 pub mod flare;
 pub mod folder;
 pub mod footage;

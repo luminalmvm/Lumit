@@ -36,6 +36,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/copies.dart';
 import '../state/dock.dart' show Panel;
+import '../state/film_draw.dart' show filmFollows;
 import '../state/mask_colour.dart';
 import '../state/motion_paths.dart' show motionPathWith, motionPointAt;
 import '../state/settings.dart' show BoxSelect;
@@ -2767,8 +2768,22 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     _ => false,
   };
 
-  bool _showsMotion(LayerBox box) =>
-      _showsBox(box) || _rowFocus(box) == _ViewerFocus.transform;
+  bool _showsMotion(LayerBox box) {
+    final drawing = widget.uiState.filmDraw.value;
+    if (drawing != null && drawing.layer.internallayerId == box.id) {
+      return drawing.canFinish;
+    }
+    return _showsBox(box) ||
+        _rowFocus(box) == _ViewerFocus.transform ||
+        widget.uiState.selectedEffectTarget?.layer.internallayerId == box.id &&
+            _followed(box, among: widget.uiState.selectedEffects.value);
+  }
+
+  bool _followed(LayerBox box, {List<UuidValue>? among}) =>
+      !box.isClip &&
+      box.motionPath != null &&
+      (widget.uiState.model.byId(box.id)?.info.effects ?? const []).any(
+          (fx) => filmFollows(fx) && (among == null || among.contains(fx.id)));
 
   void _focusTransforms() {
     final ui = widget.uiState;
@@ -4906,6 +4921,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final about = [
       for (final a in turns) outside == null ? a : turned3(outside, a),
     ];
+    if (_followed(box)) {
+      about[0] = headingAt(box.motionPath!, key.frame) ?? about[0];
+    }
     const props = [
       BridgeTransformProp.positionX,
       BridgeTransformProp.positionY,
@@ -4929,7 +4947,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (!_selectionTool ||
         !widget.showMotionPaths ||
         widget.uiState.pickedPart.value != null ||
-        _outlined.any((box) => box.contains(at)) ||
+        _outlined.any((box) => box.contains(at) && !_followed(box)) ||
         _boxHandleAt(_boxedSelection, at) != null ||
         motionGripAt(_motionBoxes, at) != null ||
         (widget.showControls &&

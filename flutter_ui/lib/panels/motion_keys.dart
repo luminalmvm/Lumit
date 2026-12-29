@@ -250,6 +250,16 @@ Vec3 sampleOf(BridgeMotionPath path, int i) => (
       i < path.depths.length ? path.depths[i] : 0,
     );
 
+Vec3? headingAt(BridgeMotionPath path, int frame) {
+  final (at, end) = (frame - path.firstFrame, path.samples.length ~/ 2 - 1);
+  final (a, b) = (
+    sampleOf(path, math.max(at - 1, 0)),
+    sampleOf(path, math.min(at + 1, end)),
+  );
+  final way = (b.$1 - a.$1, b.$2 - a.$2, b.$3 - a.$3);
+  return way == (0.0, 0.0, 0.0) ? null : way;
+}
+
 BridgeMotionKey keyOnPath(BridgeMotionPath path, int frame, BridgeRational time) {
   final (x, y, z) = sampleOf(path, frame - path.firstFrame);
   return BridgeMotionKey(time: time, frame: frame, x: x, y: y, z: z);

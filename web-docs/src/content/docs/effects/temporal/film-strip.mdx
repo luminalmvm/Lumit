@@ -117,6 +117,41 @@ composition, the blur follows the composition's shutter.
 Footage straight under Film strip is quickest. With another effect above it, or on text and
 shapes, the layer is drawn once for each frame in view.
 
+## Film on a path
+
+Set **Follow** to **Motion path** and the film lies along the path of its own layer's
+**Position** keyframes, in 3D. The layer becomes a 3D layer that casts shadows, and the film
+takes the composition's camera, lights and shadows. Light and shadow pass through its holes.
+
+**New path** lays the film along a ready-made path: **Wave**, **Fly-through**, **Coil**,
+**Loop** or **Loop the loop**. It writes the layer's **Position** and **Rotation x** keyframes,
+replacing any that were there, and sets **Direction** to **Horizontal**.
+
+**Draw** starts a path of your own. Click in the Viewer to add points, each at the depth of the
+middle of the composition. Click the first point to join the ends. Click the last point, press
+`Enter` or press **Done** to finish. `Ctrl+Z` or `Backspace` removes the last point, and `Esc`
+puts everything back.
+
+The path stays visible in the Viewer while a film that follows it is selected. Drag its
+keyframes to bend the film.
+
+- **Follow**: with **Off**, the film is flat and fills the layer. With **Motion path**, it
+  follows the keyframes. Under two **Position** keyframes the film stays flat.
+- **Width** sets how wide the film is, in pixels. It takes the place of **Frames in view**. The
+  layer's **Scale** multiplies it.
+- **Film**: **Whole path** fills the path from end to end, and the film runs along it at
+  **Speed**. **Flies along** sends a short length down the path in time with the keyframes.
+- **Length** sets how many frames of film fly along.
+- **Twist** turns the film about its path this many times from one end to the other.
+- **Turn over** puts the film's back where its face was.
+- **Rotation x** on the layer rolls the film where it's keyed. The layer's **Orientation** and
+  other rotations don't change film on a path.
+
+Past 32 frames of film the pictures repeat. A layer whose **Position** ends where it starts joins
+the film into a ring.
+
+**Follow** isn't offered on adjustment layers, clips or groups.
+
 ## Presets
 
 On the effect's menu under **Presets**: **Print**, **Light table**, **Negative**, **Projector**,

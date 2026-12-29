@@ -192,6 +192,9 @@ void main() {
         keys: _path([(5, 0.0, 100.0, 0.0), (9, 160.0, 100.0, 0.0)]),
       ),
     );
+    expect(headingAt(box.motionPath!, 5), (40.0, 0.0, 0.0));
+    expect(headingAt(box.motionPath!, 7), (80.0, 0.0, 0.0));
+    expect(headingAt(box.motionPath!, 9), (40.0, 0.0, 0.0));
     int? at(double x, double y) => motionLineAt([box], Offset(x, y), 6)?.frame;
     expect(at(10 + 42, 70 + 4), 7);
     expect(at(10 + 22, 70), 6);
