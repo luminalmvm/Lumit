@@ -368,6 +368,56 @@ fn effects_that_read_a_placed_videos_file_find_it() {
 }
 
 #[test]
+fn particles_and_channels_on_a_clip_are_edited_there() {
+    let Some(p) = placed() else { return };
+    p.layer
+        .set_switch(crate::api::layer::BridgeLayerSwitch::ThreeD, true)
+        .expect("in 3D");
+    let effect = p.clip_effect("particulate");
+    let wires = p.layer.get_particle_wires(effect, 5, Vec::new());
+    let wires = wires.expect("read").expect("handles");
+    let free = |h: &&crate::api::particle_wires::BridgeParticleHandle| !h.rows.is_empty();
+    let grip = wires.handles.iter().find(free).expect("a handle");
+    let to: Vec<f64> = grip.at.iter().map(|v| v + 40.0).collect();
+    let dragged = p
+        .layer
+        .drag_particle_handle(effect, 5, grip.id, to, Vec::new());
+    let dragged = dragged.expect("dragged").expect("moved");
+    assert!(!dragged.values.is_empty());
+    assert_ne!(dragged.wires, wires);
+    p.layer
+        .add_systems(effect, None, 0)
+        .expect("a second system");
+    assert_eq!(p.clips()[0].effects.len(), 2);
+    assert!(p.row().effects.is_empty());
+
+    let file = lumit_media::index::tests_support::multichannel_exr(p._dir.path());
+    let passes = p
+        .project
+        .import_footage(file.to_string_lossy().into_owned())
+        .expect("imported");
+    let mut clips = p.clips();
+    clips[0].source = ClipSource::Footage(passes.id());
+    p.set_clips(clips);
+    let named = |p: &Placed| {
+        let clips = p.clips();
+        let worn = clips[0].effects.last().expect("worn");
+        let list = &worn.extra[lumit_core::fx::effects::extract_channels::EXTRA_KEY];
+        list["channels"].as_array().map_or(0, Vec::len)
+    };
+    let effect = p.clip_effect("extract_channels");
+    assert_eq!(named(&p), 6);
+    let mut clips = p.clips();
+    let worn = clips[0].effects.last_mut().expect("worn");
+    let key = lumit_core::fx::effects::extract_channels::EXTRA_KEY;
+    worn.extra
+        .insert(key.into(), serde_json::json!({ "channels": [] }));
+    p.set_clips(clips);
+    fire_effect_action(p.layer.clone(), effect, "reload".into(), None).expect("reloaded");
+    assert_eq!(named(&p), 6);
+}
+
+#[test]
 fn project_from_camera_takes_a_placed_video_as_its_picture() {
     let Some(p) = placed() else { return };
     let model = p.comp.add_solid_layer(None).expect("above");

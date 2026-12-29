@@ -7,6 +7,7 @@ use lumit_core::model::{
     Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, ProjectItem,
 };
 use lumit_core::ops::Op;
+use lumit_core::planes::sources::{each_stack_mut, worn};
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
@@ -121,9 +122,7 @@ pub fn fresh_ids_keeping_parts(
     comps: &mut [Composition],
 ) -> Option<lumit_core::edits::identity::Remap> {
     let picks = |c: &Composition| {
-        c.layers
-            .iter()
-            .flat_map(|l| &l.effects)
+        c.effects()
             .any(|e| e.effect.match_name == "part_matte" && e.text("parts").is_some())
     };
     let before = comps
@@ -151,11 +150,7 @@ pub fn fresh_ids_keeping_parts(
         .flatten()
         .zip(comps.iter().flat_map(|c| &c.layers));
     let numbers = numbers_between(doc, pairs);
-    for e in comps
-        .iter_mut()
-        .flat_map(|c| &mut c.layers)
-        .flat_map(|l| &mut l.effects)
-    {
+    for e in comps.iter_mut().flat_map(Composition::effects_mut) {
         renumber(e, &numbers);
     }
     Some(remap)
@@ -181,7 +176,7 @@ pub fn follow_copies(doc: &Document, old: &[Layer], copies: &mut [Layer]) {
             .find(|(old, new)| source == *old || source == *new)
             .map(|(_, new)| *new)
     };
-    let mut effects = copies.iter().flat_map(|c| &c.effects);
+    let mut effects = copies.iter().flat_map(worn);
     if !effects.any(|e| followed(e).is_some()) {
         return;
     }
@@ -198,14 +193,14 @@ pub fn follow_copies(doc: &Document, old: &[Layer], copies: &mut [Layer]) {
 }
 
 pub fn follow_link_copies(doc: &Document, comp: &Composition, ops: &mut [Op]) {
-    let mut effects = comp.layers.iter().flat_map(|l| &l.effects);
+    let mut effects = comp.layers.iter().flat_map(worn);
     if !effects.any(|e| e.effect.match_name == "part_matte") {
         return;
     }
     let mut made = Vec::new();
     each_layer(ops, &mut |layer| made.push(layer.clone()));
     let was = |e: &EffectInstance| {
-        let mut effects = comp.layers.iter().flat_map(|l| &l.effects);
+        let mut effects = comp.layers.iter().flat_map(worn);
         effects.find(|o| o.id == e.id)?.layer_ref("source")
     };
     each_stack(ops, &mut |effects| {
@@ -249,7 +244,7 @@ fn each_stack(ops: &mut [Op], f: &mut dyn FnMut(&mut Vec<EffectInstance>)) {
         match op {
             Op::Batch { ops } => each_stack(ops, f),
             Op::SetLayerEffects { effects, .. } => f(effects),
-            op => each_layer(std::slice::from_mut(op), &mut |l| f(&mut l.effects)),
+            op => each_layer(std::slice::from_mut(op), &mut |l| each_stack_mut(l, f)),
         }
     }
 }

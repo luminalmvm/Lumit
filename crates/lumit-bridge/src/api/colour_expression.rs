@@ -111,7 +111,7 @@ impl LayerReference {
                     .ok_or(BridgeError::InvalidParam)
             })
             .transpose()?;
-        self.with_effects(|all| {
+        self.with_stack_of(effect, |all| {
             let Some(EffectValue::Colour(channels)) = all
                 .iter_mut()
                 .find(|e| e.id == effect)

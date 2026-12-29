@@ -21,7 +21,7 @@ fn float(e: &mut EffectInstance, id: &str, v: f64) {
         EffectValue::Float(Property::fixed(v));
 }
 
-fn project(depth: ColourDepth, seconds: i32) -> (Arc<Document>, Uuid, Uuid, Uuid) {
+pub fn project(depth: ColourDepth, seconds: i32) -> (Arc<Document>, Uuid, Uuid, Uuid) {
     let mut doc = Document::new();
     doc.colour_depth = depth;
     let def = Uuid::now_v7();
@@ -90,7 +90,7 @@ fn project(depth: ColourDepth, seconds: i32) -> (Arc<Document>, Uuid, Uuid, Uuid
     (Arc::new(doc), id, layer_id, effect)
 }
 
-fn walked_alone(doc: &Arc<Document>, comp: Uuid, frame: u64) -> Option<Vec<u8>> {
+pub fn walked_alone(doc: &Arc<Document>, comp: Uuid, frame: u64) -> Option<Vec<u8>> {
     let mut renderer = HeadlessRenderer::new().ok()?;
     renderer
         .render_rgba(doc, comp, frame, 1.0)
