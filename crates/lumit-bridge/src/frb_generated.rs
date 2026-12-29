@@ -52935,6 +52935,7 @@ impl SseDecode for crate::api::export::BridgeFormatCaps {
         let mut var_audio = <bool>::sse_decode(deserializer);
         let mut var_alpha = <bool>::sse_decode(deserializer);
         let mut var_alphaMode = <bool>::sse_decode(deserializer);
+        let mut var_straightAlpha = <bool>::sse_decode(deserializer);
         let mut var_gif = <bool>::sse_decode(deserializer);
         let mut var_depths = <Vec<u32>>::sse_decode(deserializer);
         let mut var_bitRate = <bool>::sse_decode(deserializer);
@@ -52950,6 +52951,7 @@ impl SseDecode for crate::api::export::BridgeFormatCaps {
             audio: var_audio,
             alpha: var_alpha,
             alpha_mode: var_alphaMode,
+            straight_alpha: var_straightAlpha,
             gif: var_gif,
             depths: var_depths,
             bit_rate: var_bitRate,
@@ -74770,6 +74772,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::export::BridgeFormatCaps {
             self.audio.into_into_dart().into_dart(),
             self.alpha.into_into_dart().into_dart(),
             self.alpha_mode.into_into_dart().into_dart(),
+            self.straight_alpha.into_into_dart().into_dart(),
             self.gif.into_into_dart().into_dart(),
             self.depths.into_into_dart().into_dart(),
             self.bit_rate.into_into_dart().into_dart(),
@@ -89148,6 +89151,7 @@ impl SseEncode for crate::api::export::BridgeFormatCaps {
         <bool>::sse_encode(self.audio, serializer);
         <bool>::sse_encode(self.alpha, serializer);
         <bool>::sse_encode(self.alpha_mode, serializer);
+        <bool>::sse_encode(self.straight_alpha, serializer);
         <bool>::sse_encode(self.gif, serializer);
         <Vec<u32>>::sse_encode(self.depths, serializer);
         <bool>::sse_encode(self.bit_rate, serializer);
