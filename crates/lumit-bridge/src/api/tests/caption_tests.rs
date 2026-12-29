@@ -44,6 +44,7 @@ fn seconds(at: Option<BridgeRational>) -> f64 {
 /// something else.
 #[test]
 fn captions_from_a_transcript_edit_and_write_out() {
+    let _correction = correction();
     let project = LumitBridgeState::new_project(None).expect("a new project");
     let comp = project.new_composition("Talk".into(), None).expect("comp");
     let footage = project

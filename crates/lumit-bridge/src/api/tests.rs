@@ -4420,6 +4420,11 @@ fn clipboard() -> std::sync::MutexGuard<'static, ()> {
     ONE.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+fn correction() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// A composition with one picture Sequence layer holding clips of seconds
 /// one to three of a file, end to end: the layer, and a clip's length in
 /// frames.

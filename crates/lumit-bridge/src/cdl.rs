@@ -58,6 +58,7 @@ fn triple(n: roxmltree::Node<'_, '_>, name: &str, fallback: [f32; 3]) -> Option<
 /// `None`. `None` when the text isn't XML, holds none, or its numbers don't
 /// read.
 pub(crate) fn parse(text: &str, id: Option<&str>) -> Option<CdlValues> {
+    lumit_ingress::check_xml_depth(text).ok()?;
     let doc = roxmltree::Document::parse(text).ok()?;
     let cc = doc
         .descendants()
@@ -86,6 +87,7 @@ pub(crate) fn parse(text: &str, id: Option<&str>) -> Option<CdlValues> {
 /// Every `ColorCorrection`'s id in `text`, blank for one without, or `None`
 /// when the text isn't XML.
 pub(crate) fn ids(text: &str) -> Option<Vec<String>> {
+    lumit_ingress::check_xml_depth(text).ok()?;
     let doc = roxmltree::Document::parse(text).ok()?;
     Some(
         doc.descendants()
@@ -162,5 +164,18 @@ mod tests {
         assert_eq!((b.slope, b.saturation), ([1.0; 3], 0.5));
         assert_eq!(parse(ccc, None).unwrap().slope, [2.0; 3]);
         assert_eq!(parse(ccc, Some("c")), None);
+    }
+
+    #[test]
+    fn a_cdl_with_too_many_levels_is_refused() {
+        let within = |levels: usize| {
+            let block = write(&CdlValues::identity(None), false);
+            let block = block.split_once("?>").map_or(&*block, |(_, block)| block);
+            format!("{}{block}{}", "<a>".repeat(levels), "</a>".repeat(levels))
+        };
+        assert!(parse(&within(20), None).is_some());
+        assert_eq!(ids(&within(20)).unwrap().len(), 1);
+        assert_eq!(parse(&within(300), None), None);
+        assert_eq!(ids(&within(300)), None);
     }
 }
