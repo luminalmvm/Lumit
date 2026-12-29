@@ -184,6 +184,7 @@ pub(super) fn open_using(
     }
     if video.is_some() {
         header_opts = dict_set(header_opts, "flush_packets", "1");
+        header_opts = dict_set(header_opts, "cluster_time_limit", "1000");
     }
     output
         .write_header(&mut header_opts)
