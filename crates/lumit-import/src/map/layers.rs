@@ -657,6 +657,7 @@ fn transform(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Transf
         after_effects_order: false,
         z_along_path: false,
         extra: serde_json::Map::new(),
+        own_colour: TransformGroup::default().own_colour,
     }
 }
 

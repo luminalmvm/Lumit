@@ -39,8 +39,10 @@ import '../state/effect_target.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
 import '../state/file_dialogs.dart';
 import '../state/template_library.dart';
+import '../widgets/colour_picker.dart' show PickedColour;
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/twirl_sweep.dart';
 import 'effect_param_row_frb.dart'
     show byEffectLabel, effectHeading, effectMatches, effectSchema;
 import 'expressions_panel_frb.dart' show panelBar;
@@ -558,12 +560,16 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
                 4 + depth * _indent, depth == 0 ? 6 : 2, 10, 2),
             child: Row(
               children: [
-                TwirlTurn(
+                TwirlSweep(
                   open: open,
-                  child: lumitIcon(
-                    open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
-                    size: iconSize,
-                    color: Color.lerp(t.textMuted, t.textPrimary, lit)!,
+                  onToggle: () => _toggle(group),
+                  child: TwirlTurn(
+                    open: open,
+                    child: lumitIcon(
+                      open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
+                      size: iconSize,
+                      color: Color.lerp(t.textMuted, t.textPrimary, lit)!,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 2),

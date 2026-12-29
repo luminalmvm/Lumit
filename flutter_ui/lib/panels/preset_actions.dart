@@ -13,8 +13,10 @@ import '../src/rust/api/cut.dart' show BridgeCutResult;
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/presets.dart';
+import '../src/rust/api/project.dart' show BridgeSwatch;
 import '../state/comp_time.dart' show timeOfFrame;
 import '../state/group_clock.dart' show onClock;
+import '../state/palettes.dart';
 import '../state/text_documents.dart';
 import '../state/workspace.dart' show writeWhole;
 import '../state/effect_target.dart';
@@ -243,6 +245,7 @@ class PropertyPresetDrag {
 }
 
 bool canApplyPreset(LumitUiState ui, LibraryPreset item) {
+  if (item.kind == PresetKind.palettes) return true;
   if (ui.selectedComp == null) return false;
   if (item.kind == PresetKind.generators || item.composition) return true;
   if (item.kind == PresetKind.expressions) return presetChannels(ui).isNotEmpty;
@@ -253,6 +256,7 @@ bool canApplyPreset(LumitUiState ui, LibraryPreset item) {
 
 bool compatiblePreset(
     LumitUiState ui, LibraryPreset item, EffectTarget target) {
+  if (item.kind == PresetKind.palettes) return false;
   final row = ui.model
       .byId(target.layer.internallayerId, placement: target.clip != null);
   if (row == null || row.info.switches.locked) return false;
@@ -416,6 +420,46 @@ bool _applyRows(LumitUiState ui, List<EffectTarget> targets, List rows,
   }
 }
 
+List<BridgeSwatch> presetColours(LibraryPreset item) => [
+      for (final kept in (item.data?['colours'] as List? ?? const []))
+        if (kept case {'colour': [final num r, final num g, final num b, ...]})
+          BridgeSwatch(
+              r: r.toDouble(),
+              g: g.toDouble(),
+              b: b.toDouble(),
+              a: 1,
+              name: kept['name'] is String ? kept['name'] as String : '')
+    ];
+
+Future<bool> addPresetPalette(LumitState app, LibraryPreset item) async {
+  final project = app.project;
+  if (project == null) return false;
+  final colours = presetColours(item);
+  final same = paletteNamed(item.name, palettesIn(project));
+  final answer = same == null
+      ? null
+      : await (app.askSamePalette?.call(item.name) ??
+          Future.value(SamePalette.keepBoth));
+  if (same != null && answer == null || app.project != project) return false;
+  final held = palettesIn(project);
+  try {
+    project.setProjectPalettes(palettes: [
+      for (final p in held)
+        answer == SamePalette.replace && p.key == same!.key
+            ? p.palette.replacedBy(colours)
+            : p.palette,
+      if (answer != SamePalette.replace)
+        freshPalette(
+            same == null ? item.name : nameBeside(item.name, held), colours),
+    ]);
+  } catch (_) {
+    app.postNotice(l10n.paletteNotSaved, error: true);
+    return false;
+  }
+  app.notifyDocumentChanged();
+  return true;
+}
+
 Future<bool> applyLibraryPreset(
   LumitState app,
   LumitUiState ui,
@@ -431,6 +475,13 @@ Future<bool> applyLibraryPreset(
   if (item.template != null) {
     if (preview) return false;
     await placeTemplateAtPlayhead(app, ui, item.template!.path);
+    ui.workspace.usedPreset(item.id);
+    return true;
+  }
+  if (item.kind == PresetKind.palettes) {
+    if (preview || target != null || !await addPresetPalette(app, item)) {
+      return false;
+    }
     ui.workspace.usedPreset(item.id);
     return true;
   }

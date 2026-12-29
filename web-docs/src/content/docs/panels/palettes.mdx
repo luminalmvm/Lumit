@@ -1,0 +1,117 @@
+---
+title: Palettes
+description: Sets of colours, made by hand or taken from a frame or a composition, for one project or for all of them.
+sidebar:
+  order: 8.5
+---
+
+A **palette** is a named set of up to 64 colours. Open the panel from **Window ▸ Panels ▸
+Palettes**.
+
+**Project** lists the palettes saved in the `.lum`, which travel with it. **Library** lists
+the ones every project can use. A new palette goes to whichever is shown.
+
+## Make a palette
+
+| Button | What it makes |
+| --- | --- |
+| **From this frame** | A palette of the colours that stand out in the composition at the playhead. The number beside it sets how many, from 2 to 16. |
+| **From this composition** | A palette of the colours set on the layers shown at the playhead: solids, shape fills and strokes, text, gradients and effect colours, those in precomps included. |
+| **New palette** | An empty palette. |
+
+Drop a picture from a folder on the panel to make a palette of its colours, named after the
+file. The same number sets how many. A video gives the colours of its first frame.
+
+From this frame reads the picture through the Viewer's colour view. It ignores transparent
+areas. The first colour is the most common one, and each one after it is the most different
+from those before, so a small bright detail comes ahead of another shade of a colour it has.
+A frame with few distinct colours gives fewer than the number asked for.
+
+## Edit a palette
+
+- Double-click a palette's name to rename it.
+- Click a colour to change it, or **+** to add one.
+- Drag a colour to reorder it, or onto another palette to copy it there.
+- Right-click a colour for **Copy colour**, **Paste colour**, **Copy hex**, **Rename…** and
+  **Remove colour**. A colour's name shows when the pointer rests on it.
+
+The **More** button, or a right-click on the palette, opens its menu.
+
+| Command | What it does |
+| --- | --- |
+| **Rename…** | Changes its name. |
+| **Duplicate** | Adds a copy beside it. |
+| **Copy to library**, **Copy to project** | Puts a copy in the other list. |
+| **Move to library**, **Move to project** | Takes it to the other list. |
+| **Delete** | Removes it. Lumit asks first for a library palette. |
+
+When the library, or the project a palette is brought into, has one of the same name, Lumit
+asks first. **Replace** puts the new colours in the palette that is there. **Keep both** adds
+a second one with a number after its name.
+
+Each change to a project palette is one undo step, named **Edit palettes**. Changes to the
+library are not undone with the project.
+
+## Use a palette
+
+Press **Use colours**, the dropper at the end of the panel's bar, to work from the palettes
+instead of editing them. The colours fill the panel, each with its hex code.
+
+- Click a colour to give it to the colour property selected in the Timeline. A property with
+  keyframes takes a key at the playhead.
+- With no colour property selected, the click changes the fill of the selected layers: a
+  **Fill** effect, or else the fill of a shape, a text or a solid, or a light's colour.
+- Drag the line between two colours, or the corner where they meet, to resize them.
+  Each colour you resize shows its share of the board.
+- Drag a colour onto a side of another to place it there.
+- With a colour's lane selected, a click sets the colour of the lane.
+- Double-click a colour to [link](#link-colours) the selection to it.
+
+The sizes and places are kept with the palette. Several palettes share the height of the
+panel. The eye beside a palette's name, shown while **Use colours** is off, sets whether the
+palette is listed while it is on. Drag over the eyes to change several.
+
+## Link colours
+
+A linked colour follows its palette. Change the colour in the palette and everything linked
+to it changes with it, in every composition, in one undo step.
+
+1. Turn on **Use colours**.
+2. Select a colour property, or a layer with a fill.
+3. Double-click a colour of the palette. A chain marks the colour the selection is linked to.
+
+The palette sets the base colour. [Lanes](/use/keyframes/#shade-or-light-a-colour) added to
+the property stay on top of it, so a shadow linked to the same colour as its object keeps
+its shade when the palette changes from red to green.
+
+To change to another palette, right-click it and choose **Use for linked colours**. Each
+linked colour takes the one in the same place of that palette.
+
+A linked colour shows a link mark on its swatch in **Effect controls**, the Timeline and the
+**Text** panel.
+
+Right-click the marked colour and choose **Unlink** to let go of it and keep the colour.
+Giving a linked property another base colour, or a keyframe on it, also unlinks it. Linking to a library palette
+adds a copy of it to the project first.
+
+A base colour with keyframes can't be linked, nor can an effect on a clip or a gradient's
+middle stops. Linked colours on a locked layer stay as they are.
+
+A linked solid shared with layers that aren't linked to the same colour becomes a solid of
+its own, so theirs keep their colour.
+
+Every [colour picker](/panels/effect-controls/#the-colour-picker) also lists the palettes of the
+project and the library. Choose one, then click a colour to apply it. The picker opens on
+the same palette next time.
+
+## Keep palettes on every computer
+
+A library palette is a file in the presets folder, named after the palette. Renaming the
+palette renames its file. Library palettes are presets. They show in the [Presets](/use/presets/) panel under the
+type **Palettes**, go into preset packs, and with Lumit Pro they
+[sync](/use/library/) with the rest of your presets.
+
+## Related
+
+- [Presets](/use/presets/)
+- [The Library window](/use/library/)
