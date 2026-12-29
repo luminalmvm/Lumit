@@ -648,8 +648,6 @@ impl ProjectReference {
         earlier_save: bool,
         source: String,
     ) -> Result<Option<Vec<CompositionReference>>, BridgeError> {
-        use lumit_core::model::ProjectItem;
-        use lumit_core::ops::AutoFolderKind;
         use std::path::{Path, PathBuf};
 
         let file = PathBuf::from(path);
@@ -685,38 +683,7 @@ impl ProjectReference {
                 return Ok(None);
             };
             let mut ops = brought.ops;
-            let mut filed = [
-                (AutoFolderKind::Compositions, Vec::new()),
-                (AutoFolderKind::Solids, Vec::new()),
-            ];
-            let mut footage = Vec::new();
-            for op in &ops {
-                let Op::AddItem { item, .. } = op else {
-                    continue;
-                };
-                if item.is_private_artwork() {
-                    continue;
-                }
-                match &**item {
-                    ProjectItem::Composition(comp) => filed[0].1.push(comp.id),
-                    ProjectItem::Solid(solid) => filed[1].1.push(solid.id),
-                    ProjectItem::Footage(f) => footage.push(PathBuf::from(&f.media.absolute_path)),
-                    ProjectItem::Folder(_) => {}
-                }
-            }
-            for (kind, ids) in filed {
-                if ids.is_empty() {
-                    continue;
-                }
-                let (folder, make) = crate::edits::ensure_auto_folder_ops(&doc, kind);
-                ops.extend(make);
-                let mut children = doc
-                    .folder(folder)
-                    .map(|f| f.children.clone())
-                    .unwrap_or_default();
-                children.extend(ids);
-                ops.push(Op::SetFolderChildren { folder, children });
-            }
+            let footage = crate::arrivals::file(&doc, &mut ops);
             state
                 .store
                 .commit(Op::Batch { ops })
