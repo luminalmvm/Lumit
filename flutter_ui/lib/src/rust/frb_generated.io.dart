@@ -102,6 +102,7 @@ import 'api/planes.dart';
 import 'api/plugin_questions.dart';
 import 'api/precomp_camera.dart';
 import 'api/presets.dart';
+import 'api/presets/models.dart';
 import 'api/presets/preview.dart';
 import 'api/project.dart';
 import 'api/project_item.dart';
@@ -2167,6 +2168,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeLibraryFont dco_decode_bridge_library_font(dynamic raw);
 
   @protected
+  BridgeLibraryModel dco_decode_bridge_library_model(dynamic raw);
+
+  @protected
   BridgeLibraryPackItem dco_decode_bridge_library_pack_item(dynamic raw);
 
   @protected
@@ -3511,6 +3515,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeLensRow> dco_decode_list_bridge_lens_row(dynamic raw);
+
+  @protected
+  List<BridgeLibraryModel> dco_decode_list_bridge_library_model(dynamic raw);
 
   @protected
   List<BridgeLibraryPackItem> dco_decode_list_bridge_library_pack_item(
@@ -6895,6 +6902,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeLibraryModel sse_decode_bridge_library_model(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeLibraryPackItem sse_decode_bridge_library_pack_item(
       SseDeserializer deserializer);
 
@@ -8497,6 +8508,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeLensRow> sse_decode_list_bridge_lens_row(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeLibraryModel> sse_decode_list_bridge_library_model(
       SseDeserializer deserializer);
 
   @protected
@@ -12178,6 +12193,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeLibraryFont self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_library_model(
+      BridgeLibraryModel self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_library_pack_item(
       BridgeLibraryPackItem self, SseSerializer serializer);
 
@@ -13907,6 +13926,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_lens_row(
       List<BridgeLensRow> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_library_model(
+      List<BridgeLibraryModel> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_library_pack_item(

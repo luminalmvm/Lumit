@@ -29,7 +29,8 @@ extension PreviewType on LibraryPreset {
             PresetKind.text,
             PresetKind.animation,
             PresetKind.expressions,
-            PresetKind.transitions
+            PresetKind.transitions,
+            PresetKind.models
           }.contains(kind));
   int sampleFrame(double position) {
     final t = template;
@@ -333,6 +334,7 @@ class PresetPreviews extends ChangeNotifier {
         host.playing.value ||
         item.audio ||
         item.composition ||
+        item.kind == PresetKind.models ||
         item.template != null) {
       return;
     }

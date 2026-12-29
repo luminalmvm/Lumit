@@ -522,6 +522,14 @@ fn read_either_way(
     }
 }
 
+pub fn read_here(
+    path: &FilePath,
+    limits: Limits,
+    cancel: &AtomicBool,
+) -> Result<ModelScene, SceneError> {
+    read_native(path, limits, cancel)
+}
+
 fn read_native(
     path: &FilePath,
     limits: Limits,

@@ -247,7 +247,11 @@ class PropertyPresetDrag {
 bool canApplyPreset(LumitUiState ui, LibraryPreset item) {
   if (item.kind == PresetKind.palettes) return true;
   if (ui.selectedComp == null) return false;
-  if (item.kind == PresetKind.generators || item.composition) return true;
+  if (item.kind == PresetKind.generators ||
+      item.kind == PresetKind.models ||
+      item.composition) {
+    return true;
+  }
   if (item.kind == PresetKind.expressions) return presetChannels(ui).isNotEmpty;
 
   return selectedEffectTargets(ui, ui.selectedLayers.value)

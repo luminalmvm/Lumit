@@ -405,6 +405,80 @@ pub fn scene_if_read(doc: &Document, item: Uuid) -> Option<Option<Arc<ModelScene
     None
 }
 
+pub struct Borrowed {
+    key: Option<Key>,
+    pub scene: Arc<ModelScene>,
+}
+
+impl Drop for Borrowed {
+    fn drop(&mut self) {
+        if let (Some(key), Ok(mut held)) = (&self.key, HELD.lock()) {
+            held.get_or_insert_with(HashMap::new).remove(key);
+        }
+    }
+}
+
+const PREVIEW_LIMITS: lumit_ingress::Limits = lumit_ingress::Limits {
+    bytes: 1 << 30,
+    ..lumit_ingress::Limits::MODEL
+};
+
+pub fn borrow(doc: &Document, item: Uuid) -> Option<Borrowed> {
+    let key = key_of(doc, item)?;
+    if let Some(scene) = kept(&key) {
+        return Some(Borrowed {
+            key: None,
+            scene: scene?,
+        });
+    }
+    let stop = AtomicBool::new(false);
+    let scene = Arc::new(lumit_scene::read_here(&key.0, PREVIEW_LIMITS, &stop).ok()?);
+    HELD.lock()
+        .ok()?
+        .get_or_insert_with(HashMap::new)
+        .insert(key.clone(), Arc::clone(&scene));
+    Some(Borrowed {
+        key: Some(key),
+        scene,
+    })
+}
+
+pub struct TurningView {
+    pub scale: f32,
+    pub tilt: f32,
+    pub upright: bool,
+    pub paper: bool,
+}
+
+const LIES_FLAT: f32 = 0.2;
+const PAPER_THIN: f32 = 0.01;
+
+pub fn turning_view(bounds: &Bounds, comp: (f32, f32)) -> TurningView {
+    let size = glam::Vec3::from(bounds.max) - glam::Vec3::from(bounds.min);
+    let least = size.x.min(size.z);
+    let upright = size.y < least * LIES_FLAT;
+    let (across, tall, tilt) = if upright {
+        (size.x.hypot(size.y), size.z, 0.0)
+    } else {
+        let across = size.x.hypot(size.z);
+        let flat = 1.0 - (size.y / (across * 0.5).max(f32::EPSILON)).min(1.0);
+        (across, size.y, 12.0 + 40.0 * flat)
+    };
+    let (sin, cos) = tilt.to_radians().sin_cos();
+    let round = Bounds {
+        min: [0.0; 3],
+        max: [across, tall * cos + across * sin, across * cos + tall * sin],
+    };
+    let now = fitted(UpAxis::Y, bounds, comp).unwrap_or(ModelSettings::default().units as f32);
+    let scale = fitted(UpAxis::Y, &round, comp).map_or(1.0, |round| round / now);
+    TurningView {
+        scale,
+        tilt,
+        upright,
+        paper: size.y < least * PAPER_THIN,
+    }
+}
+
 /// The eight corners of the box model item `item` fills in its layer's
 /// pixels, as `settings` place it in a comp `comp` pixels in size, numbered
 /// by the bits of x, y and z. `None` until its file has been read, which this

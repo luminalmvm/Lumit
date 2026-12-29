@@ -3,6 +3,7 @@
 //! A group is a folder inside the library, so the folders on disk are the
 //! only record of which groups there are and what is in them.
 
+pub mod models;
 pub mod preview;
 
 use std::path::{Component, Path, PathBuf};

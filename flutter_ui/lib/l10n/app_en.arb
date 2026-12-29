@@ -40291,6 +40291,18 @@
   "@effectsLayerStack": {
     "description": "The expanded timeline heading for effects applied across a layer of clips."
   },
+  "presetModels": "3D models",
+  "@presetModels": {
+    "description": "Presets browser category for the 3D model files in the folders the user added."
+  },
+  "presetAddModels": "Add model folder…",
+  "@presetAddModels": {
+    "description": "Choose a folder on disk whose 3D models are listed in the Presets browser."
+  },
+  "presetRemoveModels": "Remove from Presets",
+  "@presetRemoveModels": {
+    "description": "Stop listing a folder of 3D models in the Presets browser. The files stay on disk."
+  },
   "presetGenerators": "Generators",
   "@presetGenerators": {
     "description": "Presets that create content from a saved composition."

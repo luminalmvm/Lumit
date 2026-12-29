@@ -18,6 +18,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/presets.dart';
+import 'package:lumit_flutter/src/rust/api/presets/models.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:lumit_flutter/src/rust/api/template/library.dart';
 import 'package:provider/provider.dart';
@@ -47,6 +48,7 @@ import 'effect_param_row_frb.dart'
     show byEffectLabel, effectHeading, effectMatches, effectSchema;
 import 'expressions_panel_frb.dart' show panelBar;
 import 'graph_groups.dart' show savedGroupsChanged;
+import 'media_placement.dart' show placeLibraryDrop;
 import 'preset_save.dart';
 import 'template_place.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, Segment, SegmentOption, showMenuAt;
@@ -633,6 +635,19 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
         }
 
         return [
+          if (_modelRoot(key) case final folder?) ...[
+            MenuRow(
+              key: const ValueKey('preset-models-reveal'),
+              onPressed: () => run(() => revealInFolder(path: folder)),
+              child: Text(l10n.projectShowInFolder),
+            ),
+            MenuRow(
+              key: const ValueKey('preset-models-remove'),
+              onPressed: () => run(() => _removeModels(folder)),
+              child: Text(l10n.presetRemoveModels),
+            ),
+            const MenuDivider(),
+          ],
           if (library != null) ...[
             if (library.isEmpty || own)
               MenuRow(

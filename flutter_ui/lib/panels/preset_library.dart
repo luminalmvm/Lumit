@@ -4,6 +4,7 @@ import '../src/rust/api/clip_edits.dart';
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/presets.dart';
+import '../src/rust/api/presets/models.dart';
 import '../src/rust/api/template/library.dart';
 import '../state/ui_state.dart';
 import '../state/workspace.dart';
@@ -26,7 +27,8 @@ enum PresetKind {
   transitions,
   colour,
   palettes,
-  audio;
+  audio,
+  models;
 
   String get title => switch (this) {
         effects => l10n.tabEffectsAndPresets,
@@ -39,6 +41,7 @@ enum PresetKind {
         palettes => l10n.panelPalettes,
         audio => l10n.fxAudio,
         generators => l10n.presetGenerators,
+        models => l10n.presetModels,
       };
 
   String get icon => switch (this) {
@@ -52,6 +55,7 @@ enum PresetKind {
         palettes => LumitIcons.colourSpace,
         audio => LumitIcons.audio,
         generators => LumitIcons.composition,
+        models => LumitIcons.threeD,
       };
 }
 
@@ -103,6 +107,31 @@ class LibraryPreset {
 }
 
 extension PresetHistory on Workspace {
+  List<String> get modelFolders =>
+      (presetBrowser['modelFolders'] as List? ?? const [])
+          .whereType<String>()
+          .toList();
+
+  Map<String, String> get modelRoots {
+    final roots = <String, String>{};
+    for (final folder in modelFolders) {
+      final leaf = folder
+          .split(Platform.pathSeparator)
+          .lastWhere((part) => part.isNotEmpty, orElse: () => folder);
+      var name = leaf;
+      for (var i = 2; roots.containsKey(name); i++) {
+        name = '$leaf ($i)';
+      }
+      roots[name] = folder;
+    }
+    return roots;
+  }
+
+  void setModelFolders(List<String> folders) {
+    presetBrowser['modelFolders'] = folders;
+    settingsChanged();
+  }
+
   List<String> get recentPresets =>
       (presetBrowser['recent'] as List? ?? const [])
           .whereType<String>()
@@ -150,12 +179,12 @@ class PresetLibrary {
         held.groups == groups) {
       return held.library;
     }
-    final library = _read();
+    final library = _read(ui.workspace);
     _cache[ui] = (presets: presets, groups: groups, library: library);
     return library;
   }
 
-  static Future<PresetLibrary> _read() async {
+  static Future<PresetLibrary> _read(Workspace ws) async {
     final index = await presetIndex();
     final root = index.root;
     final entries = <LibraryPreset>[];
@@ -240,6 +269,15 @@ class PresetLibrary {
         } on FileSystemException {
           continue;
         }
+      }
+    }
+    for (final MapEntry(key: root, value: folder) in ws.modelRoots.entries) {
+      for (final model in await libraryModels(folder: folder)) {
+        entries.add(LibraryPreset(
+            model.name, 'model:${model.path}', PresetKind.models,
+            group: model.group.isEmpty ? root : '$root/${model.group}',
+            builtIn: true,
+            path: model.path));
       }
     }
     return PresetLibrary(index, entries);
