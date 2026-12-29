@@ -12,6 +12,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../panels/export_strip.dart';
+import '../panels/layer_fold_frb.dart' show isModifiedClick;
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
 import '../state/comp_time.dart' show regionsOf;
 import '../state/export_plan.dart';
@@ -99,7 +100,7 @@ class _ExportFilesState extends State<ExportFiles> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return ListenableBuilder(
-      listenable: Listenable.merge([_list, _session.rows]),
+      listenable: Listenable.merge([_list, _session.rows, _session.beside]),
       builder: (context, _) {
         final rows = _session.rows.value;
         final front = _list.group;
@@ -448,7 +449,7 @@ class _ExportFilesState extends State<ExportFiles> {
     );
     return spec.alphaChannel
         ? picture
-        : ColoredBox(color: const Color(0xFF000000), child: picture);
+        : ColoredBox(color: LumitTheme.opaqueBlack, child: picture);
   }
 
   String _second(ExportGroup of, ExportFile file, bool edited) {
@@ -483,7 +484,8 @@ class _ExportFilesState extends State<ExportFiles> {
 
   Widget _row(LumitTheme t, ExportGroup of, ExportFile file, int middle,
       List<BridgeExportQueueItem> rows) {
-    final on = file == _list.open && _list.files.length > 1;
+    final on = file == _list.open && _list.files.length > 1 ||
+        file == _session.pair?.$2;
     final leaf = (file.lands.firstOrNull ?? _list.wanted(file))
         .split(RegExp(r'[/\\]'))
         .last;
@@ -499,11 +501,13 @@ class _ExportFilesState extends State<ExportFiles> {
       open: (at) => _fileMenu(file, at),
       press: () => _rename(file),
       step: (by) => _step(file, by),
+      stretch: _stretch,
+      back: _single,
       other: (key) => _key(file, key),
       wanted: _stepped == file,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: naming ? null : () => _pick(file),
+        onTap: naming ? null : () => _press(file),
         onDoubleTap: naming ? null : () => _rename(file),
         onSecondaryTapDown: (press) => _fileMenu(file, press.globalPosition),
         child: Semantics(
@@ -574,6 +578,30 @@ class _ExportFilesState extends State<ExportFiles> {
   }
 
   void _pick(ExportFile file) => _session.pickFile(_list, file);
+
+  void _press(ExportFile file) {
+    if (isModifiedClick && file == _list.open) return;
+    if (isModifiedClick && _session.canPair(_list, file)) {
+      _session.pairFile(_list, file);
+    } else {
+      _pick(file);
+    }
+  }
+
+  void _stretch(int by) {
+    final own = _list.group.files;
+    var at = own.indexOf(_session.beside.value ?? _list.open) + by;
+    while (at >= 0 && at < own.length && !_session.canPair(_list, own[at])) {
+      at += by;
+    }
+    if (at >= 0 && at < own.length) _session.pairFile(_list, own[at]);
+  }
+
+  bool _single() {
+    if (_session.pair == null) return false;
+    _session.beside.value = null;
+    return true;
+  }
 
   void _step(ExportFile from, int by) {
     final own = _list.group.files;

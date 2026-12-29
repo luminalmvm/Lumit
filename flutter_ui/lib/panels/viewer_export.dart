@@ -1,14 +1,22 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 import '../src/rust/api/composition.dart';
+import '../shell/export_dialog_frb.dart' show exportFormatName;
+import '../shell/export_queue_frb.dart' show fileSize;
 import '../src/rust/api/export/preview.dart';
+import '../src/rust/api/state.dart' show BridgeRenderedFrame;
+import '../state/export_plan.dart';
 import '../state/export_session.dart';
 import '../state/ui_state.dart';
 import '../widgets/panel_visibility.dart';
 import '../widgets/controls.dart';
 import 'viewer_compare.dart';
+import 'viewer_view_cube.dart' show ViewLookTag;
+
+typedef _Shot = (List<ui.Image> images, int until);
 
 class ExportViewer extends StatefulWidget {
   final LumitUiState ui;
@@ -26,8 +34,9 @@ class ExportViewer extends StatefulWidget {
 }
 
 class _ExportViewerState extends State<ExportViewer> {
-  final _ahead = <int, ui.Image>{};
+  final _ahead = <int, _Shot>{};
   int get _aheadBytes => _ahead.values
+      .expand((shot) => shot.$1)
       .fold<int>(0, (sum, frame) => sum + frame.width * frame.height * 4);
   int _next = 0;
   int _last = -1;
@@ -35,10 +44,14 @@ class _ExportViewerState extends State<ExportViewer> {
   int _lead = 0;
 
   void _clearAhead() {
-    for (final image in _ahead.values) {
+    _ahead.values.forEach(_drop);
+    _ahead.clear();
+  }
+
+  static void _drop(_Shot shot) {
+    for (final image in shot.$1) {
       image.dispose();
     }
-    _ahead.clear();
   }
 
   void _position() {
@@ -55,11 +68,11 @@ class _ExportViewerState extends State<ExportViewer> {
       return;
     }
     _timer?.cancel();
-    for (final old in _ahead.keys.where((key) => key < at).toList()) {
-      _ahead.remove(old)?.dispose();
+    for (final past in _ahead.keys.where((key) => key <= at).toList()..sort()) {
+      final shot = _ahead.remove(past)!;
+      shot.$2 > at ? _replace(shot) : _drop(shot);
     }
-    final ready = _ahead.remove(at);
-    if (ready != null || (moved && _image != null)) _replace(ready);
+    if (moved && _shot.$1.isNotEmpty && _shot.$2 <= at) _replace();
     if (!playing) {
       _refresh(keep: true);
     } else if (!_encoding &&
@@ -73,13 +86,15 @@ class _ExportViewerState extends State<ExportViewer> {
   double _split = .5;
   int _revision = 0;
   bool _encoding = false, _running = false;
-  ui.Image? _image;
+  static const _Shot _none = ([], 0);
+  _Shot _shot = _none;
 
   @override
   void initState() {
     super.initState();
     widget.ui.exportSource.addListener(_refresh);
     widget.ui.exportSession.look.addListener(_refresh);
+    widget.ui.exportSession.beside.addListener(_refresh);
     widget.ui.playing.addListener(_position);
     widget.ui.playheadFrame.addListener(_position);
     _last = widget.ui.playheadFrame.value;
@@ -98,19 +113,20 @@ class _ExportViewerState extends State<ExportViewer> {
   void dispose() {
     widget.ui.exportSource.removeListener(_refresh);
     widget.ui.exportSession.look.removeListener(_refresh);
+    widget.ui.exportSession.beside.removeListener(_refresh);
     widget.ui.playing.removeListener(_position);
     widget.ui.playheadFrame.removeListener(_position);
     _clearAhead();
     _timer?.cancel();
     widget.ui.exportSession.removeListener(_syncMonitor);
     if (_encoding) cancelEncodedPreview();
-    _image?.dispose();
+    _drop(_shot);
     super.dispose();
   }
 
-  void _replace(ui.Image? image) {
-    _image?.dispose();
-    setState(() => _image = image);
+  void _replace([_Shot shot = _none]) {
+    _drop(_shot);
+    setState(() => _shot = shot);
   }
 
   void _refresh({bool keep = false}) {
@@ -121,7 +137,7 @@ class _ExportViewerState extends State<ExportViewer> {
     _timer?.cancel();
     if (_encoding) cancelEncodedPreview();
     if (_running) return;
-    if (!keep && _image != null) _replace(null);
+    if (!keep && _shot.$1.isNotEmpty) _replace();
     if (!widget.ui.playing.value) {
       _timer = Timer(const Duration(milliseconds: 110), _compare);
     }
@@ -133,7 +149,8 @@ class _ExportViewerState extends State<ExportViewer> {
       _timer = Timer(const Duration(milliseconds: 250), _compare);
       return;
     }
-    final source = widget.ui.exportSession.shown;
+    final session = widget.ui.exportSession;
+    final source = session.shown;
     if (source == null || source.comp != widget.comp || _running || _encoding) {
       return;
     }
@@ -141,6 +158,7 @@ class _ExportViewerState extends State<ExportViewer> {
     final at = playback ? (_next > head ? _next : head + _lead) : head;
     final spec = source.sample(at, playback);
     if (spec == null) return;
+    final other = session.shownBeside?.sample(at, playback);
     final generation = _revision;
     _encoding = true;
     if (playback) _next = spec.rangeEndFrame;
@@ -148,23 +166,43 @@ class _ExportViewerState extends State<ExportViewer> {
       final result =
           await source.comp.encodedPreview(spec: spec, playback: playback);
       if (!mounted || generation != _revision || result.isEmpty) return;
-      if (playback) _next = result.last.frame.toInt() + 1;
-      for (final frame in result) {
-        final index = frame.frame.toInt();
-        if (index < widget.ui.playheadFrame.value) continue;
-        final image = await decodeExportFrame(frame);
+      final left = other == null
+          ? null
+          : await source.comp.encodedPreview(spec: other, playback: playback);
+      if (!mounted || generation != _revision) return;
+      final sides = [result, if (left != null) left];
+      if (sides.any((frames) => frames.isEmpty)) return;
+      final stop = sides.map(_stop).reduce(min);
+      if (playback) _next = stop;
+      final marks = {
+        for (final frames in sides)
+          for (final frame in frames) frame.frame.toInt()
+      }.where((index) => index < stop).toList()
+        ..sort();
+      for (final (n, index) in marks.indexed) {
+        final until = n + 1 < marks.length ? marks[n + 1] : stop;
+        if (until <= widget.ui.playheadFrame.value) continue;
+        final frames = [
+          for (final side in sides)
+            ...side.reversed.where((f) => f.frame.toInt() <= index).take(1)
+        ];
+        if (frames.length < sides.length) continue;
+        final shot = (
+          [for (final frame in frames) await decodeExportFrame(frame)],
+          until
+        );
         if (!mounted || generation != _revision) {
-          image.dispose();
+          _drop(shot);
           return;
         }
         final now = widget.ui.playheadFrame.value;
-        if (index == now) {
-          _replace(image);
+        if (index <= now && now < until) {
+          _replace(shot);
         } else if (index > now && playback && _ahead.length < 32) {
-          _ahead.remove(index)?.dispose();
-          _ahead[index] = image;
+          if (_ahead.remove(index) case final old?) _drop(old);
+          _ahead[index] = shot;
         } else {
-          image.dispose();
+          _drop(shot);
         }
       }
       if (!playback && !widget.ui.playing.value) {
@@ -188,15 +226,25 @@ class _ExportViewerState extends State<ExportViewer> {
     }
   }
 
+  static int _stop(List<BridgeRenderedFrame> frames) {
+    final last = frames.last.frame.toInt();
+    return frames.length < 2
+        ? last + 1
+        : 2 * last - frames[frames.length - 2].frame.toInt();
+  }
+
   void _syncMonitor({bool reset = false}) {
     final session = widget.ui.exportSession;
     final active = session.following && session.running == widget.comp;
     if (reset || active != _running) {
       _running = active;
-      _replace(null);
+      _replace();
       _refresh();
     }
-    if (active) _replace(session.image?.clone());
+    if (active) {
+      final image = session.image?.clone();
+      _replace(([if (image != null) image], session.imageFrame + 1));
+    }
   }
 
   @override
@@ -206,17 +254,22 @@ class _ExportViewerState extends State<ExportViewer> {
     final x = _split * rect.width;
     return Stack(fit: StackFit.expand, children: [
       widget.child,
-      if (_image != null && !rect.isEmpty)
+      if (_shot.$1.isNotEmpty && !rect.isEmpty)
         Positioned.fromRect(
             rect: rect,
             child: Stack(fit: StackFit.expand, children: [
-              IgnorePointer(
-                  child: ClipRect(
-                      clipper: ViewerWipeClip(_running ? 0 : x),
-                      child: ColoredBox(
-                          color: t.room,
-                          child:
-                              RawImage(image: _image, fit: BoxFit.contain)))),
+              for (final (n, image) in _shot.$1.indexed)
+                IgnorePointer(
+                    child: ClipRect(
+                        clipper:
+                            ViewerWipeClip(_running ? 0 : x, swapped: n == 1),
+                        child: ColoredBox(
+                            color: t.room,
+                            child:
+                                RawImage(image: image, fit: BoxFit.contain)))),
+              if (_shot.$1.length > 1)
+                if (widget.ui.exportSession.pair case (final list, final file))
+                  _names(list, file, rect.width, x),
               if (!_running)
                 Positioned(
                     left: x - ViewerCompare.grab / 2,
@@ -229,4 +282,39 @@ class _ExportViewerState extends State<ExportViewer> {
             ])),
     ]);
   }
+
+  static const double _gap = 8;
+
+  Widget _names(ExportList list, ExportFile file, double width, double x) =>
+      ListenableBuilder(
+        listenable: list,
+        builder: (context, _) {
+          final formats = [
+            for (final f in [file, list.open]) exportFormatName(f.format)
+          ];
+          final alike = formats.first == formats.last;
+          String name(ExportFile f, String format) => [
+                alike ? list.stemOf(f) : format,
+                if (f.bytes case final bytes?) fileSize(bytes),
+              ].join(' · ');
+          return Stack(children: [
+            Positioned(
+              left: 0,
+              right: width - x + _gap,
+              bottom: _gap,
+              child: Align(
+                  alignment: Alignment.bottomRight,
+                  child: ViewLookTag(look: name(file, formats.first))),
+            ),
+            Positioned(
+              left: x + _gap,
+              right: 0,
+              bottom: _gap,
+              child: Align(
+                  alignment: Alignment.bottomLeft,
+                  child: ViewLookTag(look: name(list.open, formats.last))),
+            ),
+          ]);
+        },
+      );
 }

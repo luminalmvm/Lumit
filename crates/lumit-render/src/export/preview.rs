@@ -280,7 +280,7 @@ pub(super) fn draw(
     );
     renderer.set_colour_output(None);
     renderer.keep_time(None);
-    result.map(|()| span)
+    result.map(|_| span)
 }
 
 #[cfg(test)]

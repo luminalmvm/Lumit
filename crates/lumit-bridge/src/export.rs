@@ -125,8 +125,16 @@ use crate::api::export::BridgeMetadataField;
 
 /// Megabits per second as bits per second, which is what the encoder is set in.
 #[cfg(feature = "media")]
-fn bps(mbps: u32) -> i64 {
-    i64::from(mbps) * 1_000_000
+fn bps(mbps: f64) -> i64 {
+    (mbps * 1e6).round() as i64
+}
+
+pub(crate) fn whole<S: serde::Serializer>(mbps: &f64, to: S) -> Result<S::Ok, S::Error> {
+    if mbps.fract() == 0.0 {
+        to.serialize_i64(*mbps as i64)
+    } else {
+        to.serialize_f64(*mbps)
+    }
 }
 
 /// The crop this spec applies to a `comp_w` × `comp_h` frame — the typed
@@ -181,10 +189,16 @@ pub(crate) fn spec_check(spec: &BridgeExportSpec, colour: &ColourState) -> Strin
 }
 
 /// The video bitrate this spec runs at, or zero when there is none to choose.
-pub(crate) fn resolved_bitrate(spec: &BridgeExportSpec, width: u32, height: u32, fps: f64) -> i64 {
+pub(crate) fn resolved_bitrate(
+    spec: &BridgeExportSpec,
+    size: (u32, u32),
+    fps: f64,
+    frames: u32,
+) -> i64 {
     to_export_spec(spec, 0, 0)
+        .and_then(|s| s.fitted(size, fps, frames as usize))
         .ok()
-        .and_then(|s| s.resolved_bitrate((width, height), fps))
+        .and_then(|s| s.resolved_bitrate(size, fps))
         .map_or(0, |(target, _)| target)
 }
 
@@ -327,13 +341,17 @@ pub(crate) fn to_export_spec(
         format,
         target: (spec.width > 0 && spec.height > 0).then_some((spec.width, spec.height)),
         bitrate: match (spec.bitrate_auto, spec.bitrate_mbps) {
+            _ if spec.max_bytes > 0 => Bitrate::MaxSize {
+                bytes: spec.max_bytes.into(),
+                aim: spec.max_bytes.into(),
+            },
             (true, _) => Bitrate::Auto,
             // A blank field sets no bitrate at all and lets the encoder choose
             // its own quality, which is a different answer from Auto.
-            (false, 0) => Bitrate::EncoderDefault,
+            (false, mbps) if mbps <= 0.0 => Bitrate::EncoderDefault,
             (false, mbps) => Bitrate::Manual {
                 target_bps: bps(mbps),
-                peak_bps: (spec.peak_mbps > 0).then(|| bps(spec.peak_mbps)),
+                peak_bps: (spec.peak_mbps > 0.0).then(|| bps(spec.peak_mbps)),
             },
         },
         rate_control: if spec.constant_bitrate {
@@ -476,15 +494,15 @@ pub(crate) fn from_export_spec(
         AlphaMode, Bitrate, Channels, MotionBlurOverride, RetimeBlendOverride,
     };
     let (bitrate_auto, bitrate_mbps, peak_mbps) = match spec.bitrate {
-        Bitrate::Auto => (true, 0, 0),
-        Bitrate::EncoderDefault => (false, 0, 0),
+        Bitrate::Auto | Bitrate::MaxSize { .. } => (true, 0.0, 0.0),
+        Bitrate::EncoderDefault => (false, 0.0, 0.0),
         Bitrate::Manual {
             target_bps,
             peak_bps,
         } => (
             false,
-            (target_bps / 1_000_000).clamp(0, i64::from(u32::MAX)) as u32,
-            peak_bps.map_or(0, |p| (p / 1_000_000).clamp(0, i64::from(u32::MAX)) as u32),
+            target_bps.max(0) as f64 / 1e6,
+            peak_bps.map_or(0.0, |p| p.max(0) as f64 / 1e6),
         ),
     };
     let (width, height) = spec.target.unwrap_or((0, 0));
@@ -497,6 +515,10 @@ pub(crate) fn from_export_spec(
         height,
         bitrate_mbps,
         peak_mbps,
+        max_bytes: match spec.bitrate {
+            Bitrate::MaxSize { bytes, .. } => u32::try_from(bytes).unwrap_or(u32::MAX),
+            _ => 0,
+        },
         bitrate_auto,
         constant_bitrate: spec.rate_control == lumit_render::export::RateControl::Cbr,
         fps: spec.fps.unwrap_or(0.0),

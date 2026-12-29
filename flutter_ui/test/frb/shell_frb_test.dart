@@ -960,9 +960,9 @@ void main() {
       expect(live('export-depth'), isFalse, reason: 'an mp4 is eight bits');
       expect(
           tester
-              .widget<HouseCheckbox>(
+              .widget<SegmentOption>(
                   find.byKey(const ValueKey('export-bitrate-auto')))
-              .value,
+              .active,
           isTrue,
           reason: 'the bitrate starts on Auto, which is the preset default');
 

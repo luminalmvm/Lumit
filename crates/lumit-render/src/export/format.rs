@@ -324,3 +324,16 @@ impl ExportFormat {
         }
     }
 }
+
+pub(super) fn sound_rate(spec: &super::ExportSpec) -> f64 {
+    let depths = spec.format.caps().audio_depths;
+    match depths.len() {
+        _ if !spec.include_audio => 0.0,
+        0 => 0.0,
+        1 => spec.audio_bit_rate as f64,
+        _ => {
+            let sample = spec.audio_depth.bits() * u32::from(spec.audio_layout.channels());
+            f64::from(spec.audio_rate) * f64::from(sample)
+        }
+    }
+}

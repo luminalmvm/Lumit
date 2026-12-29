@@ -2442,7 +2442,7 @@ fn the_queue_holds_its_items_until_it_is_started() {
     let spec = BridgeExportSpec {
         preset: "YouTube 1080p60".into(),
         bitrate_auto: false,
-        bitrate_mbps: 16,
+        bitrate_mbps: 16.0,
         range_start_frame: 4,
         range_end_frame: 12,
         ..BridgeExportSpec::default()

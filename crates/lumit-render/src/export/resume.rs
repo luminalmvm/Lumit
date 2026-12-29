@@ -433,7 +433,10 @@ pub(super) fn run(
             old = None;
             continue;
         }
-        delivered?;
+        let shares = delivered?;
+        if !pass.changing() {
+            fit::run(&doc, comp_id, &audio, &staged, spec, shares, tx, cancel)?;
+        }
         if stop() {
             return Err("cancelled".into());
         }

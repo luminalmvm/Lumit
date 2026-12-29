@@ -103,8 +103,8 @@ fn a_spec_survives_the_round_trip_through_the_engine_s_own() {
         codec: "tiff".to_owned(),
         width: 1280,
         height: 720,
-        bitrate_mbps: 0,
-        peak_mbps: 0,
+        bitrate_mbps: 0.0,
+        peak_mbps: 0.0,
         bitrate_auto: false,
         fps: 24.0,
         range_start_frame: 5,
@@ -156,6 +156,35 @@ fn a_spec_survives_the_round_trip_through_the_engine_s_own() {
         ["title", "artist"],
         "metadata keeps the order it was given — the order lands in the file"
     );
+}
+
+#[test]
+#[cfg(feature = "media")]
+fn a_part_of_a_megabit_and_a_max_size_come_back_as_they_went() {
+    let of = |bitrate_mbps, max_bytes| BridgeExportSpec {
+        bitrate_mbps,
+        max_bytes,
+        bitrate_auto: max_bytes > 0,
+        ..BridgeExportSpec::default()
+    };
+    for spec in [of(0.4, 0), of(16.0, 0), of(0.0, 10_000_000)] {
+        let back = from_export_spec(&to_export_spec(&spec, 1920, 1080).unwrap()).unwrap();
+        assert_eq!(
+            (back.bitrate_mbps, back.max_bytes, back.bitrate_auto),
+            (spec.bitrate_mbps, spec.max_bytes, spec.bitrate_auto)
+        );
+        let kept = serde_json::to_value(&spec).unwrap();
+        assert_eq!(kept["bitrate_mbps"].is_u64(), spec.bitrate_mbps != 0.4);
+        assert_eq!(
+            serde_json::from_value::<BridgeExportSpec>(kept).unwrap(),
+            spec
+        );
+    }
+    let rate = |spec: &BridgeExportSpec| resolved_bitrate(spec, (1920, 1080), 30.0, 1800);
+    assert_eq!(rate(&of(0.4, 0)), 400_000);
+    let fits = rate(&of(0.0, 10_000_000));
+    assert!((900_000..1_000_000).contains(&fits), "{fits}");
+    assert_eq!(rate(&of(0.0, 100_000)), 0);
 }
 
 /// `export_audio_rates` is one list standing in for every format's, so it is

@@ -426,7 +426,7 @@ impl ExportSpec {
         };
         Some(match self.bitrate {
             Bitrate::EncoderDefault => return None,
-            Bitrate::Auto => {
+            Bitrate::Auto | Bitrate::MaxSize { .. } => {
                 let (w, h) = self.target.unwrap_or(size);
                 let (t, p) = auto_bitrate(w, h, fps, codec);
                 (t, Some(p))
@@ -440,4 +440,43 @@ impl ExportSpec {
             ),
         })
     }
+    pub fn fitted(&self, size: (u32, u32), fps: f64, frames: usize) -> Result<Self, String> {
+        let Bitrate::MaxSize { bytes, aim } = self.bitrate else {
+            return Ok(self.clone());
+        };
+        let seconds = frames.max(1) as f64 / fps.max(1.0);
+        let packets = fps + f64::from(self.audio_rate) / AAC_FRAME;
+        let room = aim as f64 * 8.0 * FOR_THE_PICTURE / seconds - packets * PACKET_BITS;
+        let mut spec = self.clone();
+        spec.rate_control = RateControl::Vbr;
+        let sound = super::format::sound_rate(self);
+        let sound = if spec.format.caps().audio_depths.len() == 1 && sound > 0.0 {
+            let rate = sound.min((room / 2.0).max(LEAST_SOUND));
+            spec.audio_bit_rate = rate as i64;
+            rate
+        } else {
+            sound
+        };
+        if room - sound < LEAST_PICTURE {
+            return Err(too_small(bytes));
+        }
+        let most = spec.resolved_bitrate(size, fps).map(|(auto, _)| auto * 4);
+        let rate = (room - sound) as i64;
+        spec.bitrate = Bitrate::Manual {
+            target_bps: most.map_or(rate, |most| rate.min(most)),
+            peak_bps: None,
+        };
+        Ok(spec)
+    }
+}
+
+const AAC_FRAME: f64 = 1024.0;
+const PACKET_BITS: f64 = 128.0;
+const FOR_THE_PICTURE: f64 = 0.97;
+const LEAST_PICTURE: f64 = 50_000.0;
+const LEAST_SOUND: f64 = 32_000.0;
+
+pub(super) fn too_small(bytes: u64) -> String {
+    let size = format!("{:.1}", bytes as f64 / 1e6);
+    format!("Could not fit in {} MB", size.trim_end_matches(".0"))
 }

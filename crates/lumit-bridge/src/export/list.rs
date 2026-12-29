@@ -73,8 +73,9 @@ pub(crate) fn rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
         let depth = caps.audio_depths.contains(&spec.audio_depth);
         BridgeExportSpec {
             codec,
-            bitrate_mbps: 0,
-            peak_mbps: 0,
+            bitrate_mbps: 0.0,
+            peak_mbps: 0.0,
+            max_bytes: 0,
             bitrate_auto: true,
             constant_bitrate: false,
             alpha_channel: spec.alpha_channel && caps.alpha,
@@ -444,7 +445,7 @@ mod tests {
         assert!(!alike(&of("h264"), &of("wav")));
         let small = BridgeExportSpec {
             bitrate_auto: false,
-            bitrate_mbps: 8,
+            bitrate_mbps: 8.0,
             width: 180,
             height: 320,
             fill: true,

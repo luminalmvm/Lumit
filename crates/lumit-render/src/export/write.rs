@@ -20,6 +20,8 @@ pub(super) struct Out {
     pub(super) path: PathBuf,
     pub(super) subtitles: captions::Embedded,
     pub(super) sink: Sink,
+    pub(super) limit: Option<u64>,
+    cut: Option<usize>,
     pack: frame::Pack,
 }
 
@@ -37,8 +39,36 @@ impl Out {
             path,
             subtitles,
             sink,
+            limit: None,
+            cut: None,
             pack,
         }
+    }
+
+    fn share(&self, total: usize) -> f64 {
+        let Some(limit) = self.limit else {
+            return 0.0;
+        };
+        let size = std::fs::metadata(&self.path).map_or(0, |m| m.len());
+        let share = size as f64 / limit.max(1) as f64;
+        self.cut
+            .map_or(share, |n| share * total as f64 / n.max(1) as f64)
+    }
+}
+
+struct Room<'a> {
+    path: &'a std::path::Path,
+    limit: Option<u64>,
+    cut: &'a mut Option<usize>,
+}
+
+impl Room<'_> {
+    fn full(&mut self, written: usize) -> bool {
+        if self.cut.is_none() && written % 16 == 0 {
+            let over = |limit| std::fs::metadata(self.path).is_ok_and(|m| m.len() > limit);
+            *self.cut = self.limit.is_some_and(over).then_some(written);
+        }
+        self.cut.is_some()
     }
 }
 
@@ -99,13 +129,13 @@ pub(super) fn frames(
     cancel: &AtomicBool,
     monitor: bool,
     #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut super::resume::Pass<'_>>,
-) -> Result<(), String> {
+) -> Result<Vec<f64>, String> {
     let _session = monitor.then(|| super::preview::Session::start(comp_id));
     for out in outs.iter_mut() {
         out.pack.drawn_by(renderer);
     }
     let Some(first) = outs.first() else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let (out_fps, total) = (span.out_fps, span.total);
     renderer.keep_time(span.clock);
@@ -159,7 +189,12 @@ pub(super) fn frames(
         .iter_mut()
         .map(|out| {
             let sound = frame::carries_sound(&out.spec);
-            (&out.pack, (&mut out.sink, &mut out.subtitles, sound))
+            let room = Room {
+                path: &out.path,
+                limit: out.limit,
+                cut: &mut out.cut,
+            };
+            (&out.pack, (&mut out.sink, &mut out.subtitles, sound, room))
         })
         .unzip();
 
@@ -204,9 +239,12 @@ pub(super) fn frames(
                         _ => {}
                     }
                     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
-                    for (n, ((sink, subtitles, _), rgba)) in
+                    for (n, ((sink, subtitles, _, room), rgba)) in
                         writers.iter_mut().zip(packed).enumerate()
                     {
+                        if room.full(frame_n) {
+                            continue;
+                        }
                         match rgba {
                             #[cfg(not(target_arch = "wasm32"))]
                             Picture::Reuse => {
@@ -243,6 +281,9 @@ pub(super) fn frames(
                         }
                         subtitles.feed(sink, (frame_n + 1) as f64 / out_fps)?;
                     }
+                    if writers.iter().all(|(_, _, _, room)| room.cut.is_some()) {
+                        break;
+                    }
                     if let Some(mix) = &mut audio_mix {
                         let through = if frame_n + 1 == total {
                             usize::MAX
@@ -250,8 +291,9 @@ pub(super) fn frames(
                             audio_samples_through(frame_n + 1, out_fps, rate)
                         };
                         mix.through(through, cancel, |block, _| {
-                            for (sink, _, sound) in &mut writers {
-                                if let (true, Sink::Video { encoder, .. }) = (*sound, &mut **sink) {
+                            for (sink, _, sound, room) in &mut writers {
+                                let sounds = *sound && room.cut.is_none();
+                                if let (true, Sink::Video { encoder, .. }) = (sounds, &mut **sink) {
                                     encoder.write_audio(block).map_err(|e| e.to_string())?;
                                 }
                             }
@@ -725,7 +767,7 @@ pub(super) fn frames(
     // A run that stops here leaves the tidying to the caller, which removes
     // what every file began.
     if cancel.load(Ordering::Relaxed) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let count = written?;
     #[cfg(not(target_arch = "wasm32"))]
@@ -741,7 +783,7 @@ pub(super) fn frames(
         }
         out.sink.finish()?;
     }
-    Ok(())
+    Ok(outs.iter().map(|out| out.share(total)).collect())
 }
 
 /// How many more times a frame the card could not draw is tried before the
