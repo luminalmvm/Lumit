@@ -67,9 +67,11 @@ export is running.
 **Export** on the [Timeline](/panels/timeline/)'s top line opens it too, and so does
 **Export…** on a composition's right-click menu in the [Project panel](/panels/project/).
 
-When the file is already there, or the first frame of a sequence is, Lumit asks
-first: **Overwrite**, **Keep both**, which writes `name_2`, `name_3` and so on, or
-**Cancel**. It asks too for a caption file or an **Also write** file that is already there.
+When the file is already there, or the first frame of a sequence is, the export is given
+a number instead: `name_2`, `name_3` and so on. A line above the buttons says so, and
+**Overwrite** on it replaces the file when the export starts. **Keep both** goes back to the
+number. A caption file, a stem or an **Also write** file that is already there counts too. A name
+you agreed to replace in the save window is replaced.
 
 An export never writes over footage the composition uses. It stops and names the file.
 
@@ -104,6 +106,26 @@ Changing the export span leaves the composition and its work area untouched.
 The footer states what pressing the button would produce: frames, length, size, rate, and
 an estimate of the file where its bit rate is known. When a setting is one the format
 cannot carry, the footer says so, and both buttons go quiet until it is fixed.
+
+Lines above the buttons say what may go wrong, each with a button that puts it right. You can
+export anyway. With three or more, the first shows and **2 more** opens the rest.
+
+| Line | Its button |
+| --- | --- |
+| **Needs 4.2 GB, 1.1 GB free** | **Change folder** |
+| **clip.mov is missing** | **Relink…** |
+| **Solo leaves out 3 layers** | **Ignore solo** |
+| **Half quality** | **Full** |
+| **Effects are off** | **Turn on** |
+| **One frame long** | **Whole composition** |
+| **Nothing shows before** or **after** a time | **Start there** or **End there** |
+| **Every sound layer is muted** | **Unmute** |
+| **Transparency turns black** | **Keep alpha**, or **Use ProRes 4444** when the format has none. **Alpha** is set to *Straight*, or *Premultiplied* for OpenEXR |
+| **film.mp4 is already there** | **Overwrite** |
+| **Black bars** | None. The size is another shape than the composition. |
+
+Room on the drive is checked when the format's bit rate is known. Layers left out by Solo are
+counted in nested compositions too.
 
 An export that needs an addon the computer does not have is refused, and **Open addons**
 in the footer opens **Settings ▸ Addons**.
