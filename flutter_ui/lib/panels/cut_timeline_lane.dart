@@ -1130,14 +1130,14 @@ class CutTrackPainter extends CustomPainter {
 }
 
 class CutFlightOverlay extends CustomPainter {
-  CutFlightOverlay(this.pane, this.travel, this.edits, this.drag)
+  CutFlightOverlay(this.pane, this.travel, this.edits, this.drag, this.rows)
       : super(repaint: Listenable.merge([travel.clock, edits.clock, drag]));
 
   final CutTrackPane pane;
   final CutDragMotion travel;
   final CutEditMotion edits;
   final ValueListenable<CutDrag?> drag;
-  final rows = <int, Set<CutTrackPainter>>{};
+  final Map<int, Set<CutTrackPainter>> rows;
 
   @override
   void paint(Canvas canvas, Size size) {
