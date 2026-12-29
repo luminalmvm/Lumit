@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use super::*;
 use crate::{
-    anim::Animation,
     expression::ExpressionContext,
     graph::NodeRef,
     model::{EffectInstance, EffectNamespace, EffectValue},
@@ -532,7 +531,7 @@ pub(super) fn resolve_into_arena(
     let float_of = |id: &str| -> Option<(f64, bool)> {
         match rows.value(id)? {
             EffectValue::Float(p) => {
-                let written = matches!(p.animation, Animation::Expression(_));
+                let written = p.animation.has_expression();
                 Some((p.value_in(lt, &context), written))
             }
             _ => None,

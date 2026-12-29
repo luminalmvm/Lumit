@@ -625,7 +625,7 @@ pub(super) fn feed_effect_stack(
             match &p.value {
                 EffectValue::Float(v) => {
                     feed_f64(h, at(v));
-                    if let Some(travelled) = lumit_core::anim::travelled(e, p, lt) {
+                    if let Some(travelled) = lumit_core::anim::travelled(e, p, lt, &context) {
                         h.update(b"travelled/");
                         feed_f64(h, travelled);
                     }
@@ -636,7 +636,7 @@ pub(super) fn feed_effect_stack(
                 }
                 EffectValue::Colour(c) => {
                     let mut v = c.each_ref().map(at);
-                    lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing);
+                    lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing, &at);
                     for ch in v {
                         feed_f64(h, ch);
                     }

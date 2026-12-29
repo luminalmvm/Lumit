@@ -112,3 +112,72 @@ fn an_svg_grows_the_hole_of_an_inverted_mask() {
     assert_eq!(operator(false), "dilate");
     assert_eq!(operator(true), "erode");
 }
+
+#[test]
+fn an_animated_svg_moves_what_has_a_lane() {
+    use lumit_core::anim::lanes::{Blend, Lane, Stack};
+    let written = |lane: bool| {
+        let on = |p: Property| {
+            let stack = Stack {
+                base: p.animation.clone(),
+                lanes: vec![Lane {
+                    id: Uuid::nil(),
+                    name: String::new(),
+                    enabled: true,
+                    linked: false,
+                    blend: Blend::Additive,
+                    value: Property::zero(),
+                    weight: Property::fixed(100.0),
+                }],
+            };
+            let animation = Animation::Layered(Box::new(stack));
+            if lane {
+                Property { animation, ..p }
+            } else {
+                p
+            }
+        };
+        let linear = |t: f64, v: f64| key(t, v, SideInterp::Linear, SideInterp::Linear);
+        let moving = |a: f64, b: f64| on(keyed(vec![linear(0.0, a), linear(1.0, b)]));
+        let mut card = ShapeItem::filled(
+            "Card",
+            Mask::rectangle(0.0, 0.0, 100.0, 100.0).path,
+            LinearColour([1.0; 4]),
+        );
+        card.primitive = Some(ShapePrimitive {
+            width: moving(20.0, 60.0),
+            height: Property::fixed(50.0),
+            ..ball_layer_primitive()
+        });
+        let contents = vec![ShapeEntry::Item(card)];
+        let tr = TransformGroup {
+            position_x: moving(0.0, 120.0),
+            opacity: moving(0.0, 100.0),
+            rotation: moving(0.0, 90.0),
+            ..at(0.0, 50.0)
+        };
+        let card = base_layer("Card".into(), LayerKind::Shape { contents }, r(1.0), tr);
+        let main = comp("Main", 200, 200, 1, vec![card]);
+        let id = main.id;
+        let mut doc = Document::new();
+        doc.items.push(ProjectItem::Composition(main.into()));
+        let settings = Settings {
+            format: Format::Svg,
+            ..Settings::default()
+        };
+        let out = crate::export(&Arc::new(doc), id, &settings, &Stills).unwrap();
+        assert!(!out.issues.iter().any(|i| i.reason == "expression_baked"));
+        String::from_utf8(out.bytes).unwrap()
+    };
+    let moves = |svg: &str| {
+        ["translate", "rotate", "opacity", "attributeName=\"d\""].map(|kind| {
+            svg.split("<animate")
+                .skip(1)
+                .filter(|tag| tag.split('>').next().is_some_and(|tag| tag.contains(kind)))
+                .count()
+        })
+    };
+    let plain = moves(&written(false));
+    assert!(plain.iter().all(|n| *n > 0), "{plain:?}");
+    assert_eq!(moves(&written(true)), plain);
+}
