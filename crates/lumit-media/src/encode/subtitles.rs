@@ -2,10 +2,10 @@
 //!
 //! # In plain terms
 //!
-//! An mp4 or a mov can hold timed text beside its picture and sound, which
+//! An mp4, a mov or an mkv can hold timed text beside its picture and sound, which
 //! players show as subtitles that can be switched on and off. Each caption is
-//! encoded as `mov_text` and written to its own stream as its time comes,
-//! with the stream's language set so a player can name it.
+//! encoded as `mov_text`, or SubRip in an mkv, and written to its own stream
+//! as its time comes, with the stream's language set so a player can name it.
 //!
 //! # Thread role
 //!
@@ -37,8 +37,8 @@ pub(super) struct SubtitleStream {
 impl Encoder {
     /// As [`Encoder::open`], with a subtitle stream after the picture and
     /// sound for each of `languages`, each named by its language code (`en`
-    /// or `eng`; anything else is written as undetermined). Only the mp4 and
-    /// mov family can carry one.
+    /// or `eng`; anything else is written as undetermined). Only an mp4, a mov
+    /// and an mkv can carry one.
     pub fn open_with_subtitles(
         path: &Path,
         video: Option<&VideoSettings>,
@@ -198,8 +198,12 @@ fn open_subtitle(
     language: &str,
     global_header: bool,
 ) -> Result<SubtitleStream, MediaError> {
-    let codec = AVCodec::find_encoder(ffi::AV_CODEC_ID_MOV_TEXT)
-        .ok_or_else(|| MediaError::Ffmpeg("no mov_text encoder linked".into()))?;
+    let id = match output.oformat().name().to_bytes() {
+        b"matroska" => ffi::AV_CODEC_ID_SUBRIP,
+        _ => ffi::AV_CODEC_ID_MOV_TEXT,
+    };
+    let codec = AVCodec::find_encoder(id)
+        .ok_or_else(|| MediaError::Ffmpeg("no subtitle encoder linked".into()))?;
     let mut ctx = AVCodecContext::new(&codec);
     ctx.set_time_base(MILLISECONDS);
     set_header(&mut ctx)?;
@@ -388,7 +392,19 @@ mod tests {
     #[test]
     fn a_caption_comes_back_out_of_the_file_it_was_embedded_in() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("captions.mp4");
+        for (name, id, line) in [
+            ("captions.mp4", ffi::AV_CODEC_ID_MOV_TEXT, "\n"),
+            ("captions.mkv", ffi::AV_CODEC_ID_SUBRIP, "\r\n"),
+        ] {
+            let said = come_back(&dir.path().join(name), id);
+            let text = format!("Hello (you){line}C:\\\u{2060}new");
+            assert_eq!(said, Some((200, 600, text)), "{name}");
+        }
+        assert_eq!(iso639_2("de-AT"), Some("deu"));
+        assert_eq!(iso639_2("ger"), Some("deu"));
+    }
+
+    fn come_back(path: &Path, id: ffi::AVCodecID) -> Option<(i64, i64, String)> {
         let video = VideoSettings {
             codec: super::super::VideoCodec::H264,
             width: 64,
@@ -402,7 +418,7 @@ mod tests {
             depth: super::super::BitDepth::Eight,
         };
         let mut encoder = Encoder::open_with_subtitles(
-            &path,
+            path,
             Some(&video),
             None,
             &["en".to_owned()],
@@ -426,7 +442,7 @@ mod tests {
             .streams()
             .iter()
             .enumerate()
-            .find(|(_, s)| s.codecpar().codec_id == ffi::AV_CODEC_ID_MOV_TEXT)
+            .find(|(_, s)| s.codecpar().codec_id == id)
             .expect("a subtitle stream");
         let language = stream.metadata().and_then(|m| {
             m.get(c"language", None, 0)
@@ -442,20 +458,19 @@ mod tests {
                 let bytes =
                     unsafe { std::slice::from_raw_parts(packet.data, packet.size as usize) };
                 let ms = |t: i64| t * 1000 * i64::from(tb.num) / i64::from(tb.den);
-                // A sample is the text's length in two bytes, then the text.
-                let len = usize::from(u16::from_be_bytes([bytes[0], bytes[1]]));
+                // A mov_text sample is the text's length in two bytes, then the text.
+                let text = if id == ffi::AV_CODEC_ID_MOV_TEXT {
+                    &bytes[2..2 + usize::from(u16::from_be_bytes([bytes[0], bytes[1]]))]
+                } else {
+                    bytes
+                };
                 found = Some((
                     ms(packet.pts),
                     ms(packet.duration),
-                    String::from_utf8_lossy(&bytes[2..2 + len]).into_owned(),
+                    String::from_utf8_lossy(text).into_owned(),
                 ));
             }
         }
-        assert_eq!(
-            found,
-            Some((200, 600, "Hello (you)\nC:\\\u{2060}new".to_owned()))
-        );
-        assert_eq!(iso639_2("de-AT"), Some("deu"));
-        assert_eq!(iso639_2("ger"), Some("deu"));
+        found
     }
 }
