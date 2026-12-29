@@ -7,7 +7,6 @@
 //! is. The outgoing one comes along beside the incoming one instead, filed under
 //! a moment nothing else asks for (`lumit_core::sequence::transition`).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
@@ -233,37 +232,6 @@ pub(crate) fn source(layer: &Layer, lp: &CompLayerPixels, lt: f64) -> Option<Arc
 fn across(lp: &CompLayerPixels) -> Option<&CompLayerPixels> {
     let moment = lp.shutter.iter().find(|(at, _)| *at == ACROSS);
     moment.and_then(|(_, picture)| picture.as_deref())
-}
-
-pub(crate) fn alone<'a>(
-    doc: &Document,
-    comp: &Composition,
-    lt: impl Fn(&Layer) -> f64,
-    pixels: &HashMap<Uuid, &'a CompLayerPixels>,
-) -> Option<HashMap<Uuid, &'a CompLayerPixels>> {
-    let row = doc.comp(comp.id)?;
-    let mut out = None;
-    for layer in &comp.layers {
-        let LayerKind::Sequence { clips } = &layer.kind else {
-            continue;
-        };
-        let stored = row.layers.iter().find(|l| l.id == layer.id);
-        let Some(LayerKind::Sequence { clips: all }) = stored.map(|l| &l.kind) else {
-            continue;
-        };
-        let (Shown::One { clip, .. }, Shown::Two { outgoing, .. }) = (
-            lumit_core::sequence::shown_at(clips, lt(layer)),
-            lumit_core::sequence::shown_at(all, lt(layer)),
-        ) else {
-            continue;
-        };
-        let under = pixels.get(&layer.id).copied().and_then(across);
-        if let Some(under) = under.filter(|_| clip.id == outgoing.id) {
-            let out = out.get_or_insert_with(|| pixels.clone());
-            out.insert(layer.id, under);
-        }
-    }
-    out
 }
 
 pub(crate) fn pixels_of(

@@ -843,22 +843,24 @@ fn a_read_layer_is_named_with_its_hidden_parent() {
     assert_ne!(key(&doc, &comp, 1.0), key(&doc, &moved, 1.0));
 }
 
+fn keyed(keys: &[(i64, f64)]) -> lumit_core::anim::Property {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp::Linear};
+    let keys = keys.iter().map(|&(at, value)| Keyframe {
+        time: Rational::new(at, 24).unwrap(),
+        value,
+        interp_in: Linear,
+        interp_out: Linear,
+    });
+    Property {
+        animation: Animation::Keyframed(keys.collect()),
+        extra: serde_json::Map::new(),
+    }
+}
+
 #[test]
 fn a_film_strip_is_named_by_where_it_sits() {
-    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp::Linear};
+    use lumit_core::anim::Property;
     use lumit_core::model::EffectValue;
-    let keyed = |keys: &[(i64, f64)]| {
-        let keys = keys.iter().map(|&(at, value)| Keyframe {
-            time: Rational::new(at, 24).unwrap(),
-            value,
-            interp_in: Linear,
-            interp_out: Linear,
-        });
-        Property {
-            animation: Animation::Keyframed(keys.collect()),
-            extra: serde_json::Map::new(),
-        }
-    };
     let fresh = lumit_core::fx::builtins::instantiate("film_strip").unwrap();
     let shown = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
     let named = |rows: &[(&str, Property)], from: i64| {
@@ -888,4 +890,28 @@ fn a_film_strip_is_named_by_where_it_sits() {
     let blurred =
         [1.0, 1.1].map(|next| named(&[("position", places(next)), ("speed", still(0.0))], 0));
     assert_ne!(blurred[0], blurred[1], "the next Position key");
+}
+
+#[test]
+fn a_film_strip_is_named_by_the_frames_its_cells_are_cleaned_with() {
+    let fresh = |name| lumit_core::fx::builtins::instantiate(name).unwrap();
+    let mut strip = fresh("film_strip");
+    for p in strip.params.iter_mut().filter(|p| p.id == "shows") {
+        p.value = lumit_core::model::EffectValue::Choice(1);
+    }
+    let mut over = text_layer("over", 0.0, 10.0, 0.0);
+    over.kind = LayerKind::Adjustment;
+    over.effects = vec![fresh("denoise"), strip];
+    let mut shown = comp_with(vec![over, text_layer("x", 0.0, 10.0, 0.0)]);
+    shown.frame_rate = FrameRate::new(24, 1).unwrap();
+    let named = |moved: f64| {
+        let mut comp = shown.clone();
+        comp.layers[1].transform.position_x = keyed(&[(76, 0.0), (77, moved), (78, 0.0)]);
+        let mut doc = Document::new();
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        key(&doc, &comp, 3.0)
+    };
+    assert_eq!(named(0.0), named(0.0));
+    assert_ne!(named(0.0), named(40.0));
 }

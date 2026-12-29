@@ -37,6 +37,7 @@ mod animator_tests;
 mod beat_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
+mod film_strip_tests;
 mod group_clock_tests;
 mod held_keys_tests;
 mod item_tests;

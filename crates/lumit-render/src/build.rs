@@ -692,6 +692,7 @@ fn comp_walk(
         t_comp,
     )
     .rebuilt(comp.id, frame_t, moment);
+    let unsettled = comp;
     let comp = &*lumit_core::expression::content::settled(doc, comp, t_comp);
     // The frame's own pixels, for a probe at another moment to find its clip in.
     let frame_pixels = pixels_by_layer;
@@ -750,13 +751,6 @@ fn comp_walk(
     let fetched = pixels_by_layer;
     let shown = without_gaps(comp, fetched);
     let pixels_by_layer = shown.as_ref().unwrap_or(fetched);
-    let alone = (with.strips > 0)
-        .then(|| {
-            let lt = |l: &lumit_core::model::Layer| clocks.local_time(l, t_comp);
-            crate::overlap::alone(doc, comp, lt, pixels_by_layer)
-        })
-        .flatten();
-    let pixels_by_layer = alone.as_ref().unwrap_or(pixels_by_layer);
     let in_span = |l: &lumit_core::model::Layer| clocks.in_span(l, t_comp);
     // Occlusion cull (docs/06 §1.1): the same question the decode
     // planner asks, so a layer skipped here was never decoded either.
@@ -1973,7 +1967,7 @@ fn comp_walk(
                 (t_comp, filed_t),
                 frame_pixels,
                 &visited_path,
-                (clone_number, with.on, with.magnified, with.sampled),
+                (with.copied(), with.sampled),
             )),
             (false, _) => None,
         };
@@ -1988,7 +1982,9 @@ fn comp_walk(
                 src,
                 match upto {
                     None => Default::default(),
-                    Some(_) if film_strip::on(src) => lumit_core::model::LayerInputSource::Masks,
+                    Some(id) if film_strip::prints(src, id) => {
+                        lumit_core::model::LayerInputSource::Masks
+                    }
                     Some(_) => lumit_core::model::LayerInputSource::None,
                 },
             ),
@@ -2239,26 +2235,42 @@ fn comp_walk(
                         && (def.schema().layer_input().is_none() || def.wants_own_moments(e, owner))
                     {
                         let strip = film_strip::live(e);
-                        let within = with.strips + u8::from(strip);
-                        if strip && (gating.get() || within > film_strip::DEEPEST) {
+                        if strip && (gating.get() || with.strips >= film_strip::DEEPEST) {
                             return LayerInputDraw::ThisLayer;
                         }
                         if gating.get() {
                             return LayerInputDraw::Absent;
                         }
+                        let times = (t_comp, filed_t);
+                        let from = (&visited_path[..], rebuild_keys);
+                        let wrapped = on_comp.get().is_some();
+                        let seat = |d: &mut DofInputDraw, at: room::Seat| {
+                            at.put(d, wrapped, current_raster.get());
+                        };
+                        if strip {
+                            let by = moments::For {
+                                strips: with.strips + 1,
+                                ..by
+                            };
+                            let which = (owner, e, wrapped, &seat as moments::Seating<'_>);
+                            return cells::pictures(
+                                doc,
+                                unsettled,
+                                times,
+                                frame_pixels,
+                                from,
+                                by,
+                                which,
+                            );
+                        }
                         return moments::own_moments_pictures(
                             doc,
                             comp,
-                            (t_comp, filed_t),
+                            times,
                             frame_pixels,
-                            (&visited_path, rebuild_keys),
-                            moments::For {
-                                strips: within,
-                                ..by
-                            },
-                            (owner, e, on_comp.get().is_some(), &|d, at| {
-                                at.put(d, on_comp.get().is_some(), current_raster.get());
-                            }),
+                            from,
+                            by,
+                            (owner, e, &seat),
                         );
                     }
                     // A backdrop effect on a layer with a picture takes that
@@ -2388,7 +2400,10 @@ fn comp_walk(
             *found = own_picture(*owner, Some(*upto)).map(|mut d| {
                 let stored = comp.layers.iter().find(|l| l.id == *owner);
                 let seen = stored.map(|l| groups::seen_at(doc, l, clocks.local_time(l, t_comp)));
-                if let Some((stored, seen)) = stored.zip(seen).filter(|(_, l)| film_strip::on(l)) {
+                if let Some((stored, seen)) = stored
+                    .zip(seen)
+                    .filter(|(_, l)| film_strip::prints(l, *upto))
+                {
                     let above = &seen.effects[..moments::index_of(*upto, &seen, stored)];
                     d.dof_inputs = dof_inputs_for(*owner, above, None);
                     d.mattes = mattes_for(*owner, above, &seen.graph);
@@ -3499,7 +3514,7 @@ fn comp_walk(
                     filed_t,
                     frame_pixels,
                     visited,
-                    (clone_number, with.on, with.magnified),
+                    with.copied(),
                     with.sampled,
                 );
                 // Accumulation motion blur everything-below (docs/08 §3.26): N
@@ -3516,7 +3531,7 @@ fn comp_walk(
                             (t_comp, filed_t),
                             fetched,
                             visited,
-                            (clone_number, with.on, with.magnified),
+                            with.copied(),
                         )
                     })
                     .flatten()
@@ -3680,7 +3695,7 @@ fn comp_walk(
                             filed_t,
                             fetched,
                             visited,
-                            (clone_number, with.on, with.magnified),
+                            with.copied(),
                             keys,
                         )
                     },
@@ -4348,7 +4363,7 @@ pub fn below_draws_at(
         force_mb,
         pixels_by_layer,
         visited,
-        (lumit_core::fx::drivers::NO_CLONE, None, 1.0),
+        Walk::PLAIN.copied(),
         None,
         false,
     )
@@ -4366,7 +4381,7 @@ fn below_draws_cloned(
     force_mb: Option<lumit_core::model::MotionBlur>,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    (clone, on, magnified): ((u32, u32), Option<On>, f32),
+    (clone, on, magnified, strips): walk::Copied,
     keys: Option<&dyn crate::cache::NestedKeyer>,
     sampled: bool,
 ) -> (Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>) {
@@ -4407,6 +4422,7 @@ fn below_draws_cloned(
             sampled,
             on,
             magnified,
+            strips,
             ..Walk::PLAIN
         },
         None,
@@ -4448,7 +4464,7 @@ pub fn posterize_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: ((u32, u32), Option<On>, f32),
+    clone: walk::Copied,
     sampled: bool,
 ) -> Option<TemporalBelow> {
     let lt = GroupClocks::new(comp).local_time(layer, t_comp);
@@ -4481,6 +4497,7 @@ pub fn posterize_below(
 
 pub(crate) mod audio_spectrum_levels;
 mod blending;
+mod cells;
 mod energy_line_path;
 pub(crate) mod follow;
 pub(crate) mod graph_boxes;

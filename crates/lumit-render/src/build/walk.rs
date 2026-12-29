@@ -3,6 +3,8 @@
 
 use lumit_core::group::retime::On;
 
+pub(super) type Copied = ((u32, u32), Option<On>, f32, u8);
+
 /// What a walk carries beyond the frame, handed on to every comp it walks
 /// into.
 #[derive(Clone, Copy)]
@@ -38,6 +40,12 @@ pub(super) struct Walk<'a> {
     pub(super) shadow_sides: Option<[u32; 2]>,
     pub(super) host: Option<super::room::Host>,
     pub(super) strips: u8,
+}
+
+impl Walk<'_> {
+    pub(super) fn copied(&self) -> Copied {
+        (self.clone, self.on, self.magnified, self.strips)
+    }
 }
 
 impl Walk<'static> {

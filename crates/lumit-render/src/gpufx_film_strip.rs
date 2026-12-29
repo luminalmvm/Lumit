@@ -96,7 +96,8 @@ impl GpuEffect for FilmStripFx {
         let reel = Reel::read(p);
         let built = aux.layer_inputs();
         let offsets = reel.offsets();
-        let handed = match built.len() == offsets.len() {
+        let none = offsets == [0] && matches!(built, [None]);
+        let handed = match built.len() == offsets.len() && !none {
             true => offsets.clone(),
             false => reel.other_offsets(),
         };

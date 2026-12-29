@@ -77,6 +77,7 @@ fn builds_below_again(doc: &Document, comp: &Composition, layer: &Layer, t: f64)
         || temporal::stack_accumulation_mb(fx, on, lt).is_some()
         || temporal::stack_is_temporal(fx, on)
         || moments::stack_own_moments(seen.id, fx, on, lt, &markers).is_some()
+        || lumit_core::fx::effects::film_strip::on(seen)
 }
 
 fn read_by_others(comp: &Composition, t: f64) -> HashSet<Uuid> {

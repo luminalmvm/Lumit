@@ -259,6 +259,12 @@ pub fn on(layer: &Layer) -> bool {
     layer.switches.fx && layer.effects.iter().any(live)
 }
 
+#[must_use]
+pub fn prints(layer: &Layer, upto: uuid::Uuid) -> bool {
+    let ends = |e: &EffectInstance| e.id == upto && e.effect.match_name == MATCH_NAME;
+    on(layer) || layer.effects.iter().any(ends)
+}
+
 pub struct FilmStripDef;
 
 impl EffectDef for FilmStripDef {

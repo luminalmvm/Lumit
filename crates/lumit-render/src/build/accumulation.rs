@@ -1,13 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use lumit_core::fx::effects::film_strip;
 use lumit_core::fx::moments::own_moments_at;
 use lumit_core::fx::schema::MATTE_PARAM;
 use lumit_core::fx::temporal::{
     held_in, layer_shutter, stack_accumulation_mb, AccumulationMbParams,
 };
-use lumit_core::group::retime::{GroupClocks, Moment, On};
+use lumit_core::group::retime::{GroupClocks, Moment};
 use lumit_core::model::{
     CameraPose, Composition, Document, EffectInstance, EffectNamespace, Layer, LayerKind,
     MotionBlur,
@@ -31,7 +30,7 @@ pub(super) fn below(
     (t_comp, frame_t): (f64, f64),
     pixels_by_layer: &HashMap<Uuid, &CompLayerPixels>,
     visited: &mut Vec<Uuid>,
-    clone: ((u32, u32), Option<On>, f32),
+    clone: super::walk::Copied,
 ) -> Option<AccumulationBelow> {
     let clocks = GroupClocks::new(comp);
     let lt = clocks.local_time(layer, t_comp);
@@ -56,22 +55,15 @@ pub(super) fn below(
                 let clocks = &clocks;
                 !own_moments_at(doc, comp, clocks, l, &at, frame_t).is_empty()
             };
-            let printed = below
+            let warped: Vec<Uuid> = below.iter().filter(warped).map(|l| l.id).collect();
+            for (id, lp) in pixels_by_layer
                 .iter()
-                .position(|l| l.is_adjustment() && l.switches.visible && film_strip::on(l))
-                .map_or(&[][..], |strip| &below[strip + 1..]);
-            let warped: Vec<Uuid> = (below.iter().filter(warped))
-                .chain(printed)
-                .map(|l| l.id)
-                .collect();
-            for lp in pixels_by_layer
-                .values()
-                .filter(|lp| comp.layers.iter().any(|l| l.id == lp.layer))
-                .filter(|lp| !warped.contains(&lp.layer))
+                .filter(|(id, _)| comp.layers.iter().any(|l| l.id == **id))
+                .filter(|(id, _)| !warped.contains(id))
             {
                 match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
-                    Some((_, Some(moment))) => at_moment_by_layer.insert(lp.layer, &**moment),
-                    Some((_, None)) => at_moment_by_layer.remove(&lp.layer),
+                    Some((_, Some(moment))) => at_moment_by_layer.insert(*id, &**moment),
+                    Some((_, None)) => at_moment_by_layer.remove(id),
                     None => None,
                 };
             }

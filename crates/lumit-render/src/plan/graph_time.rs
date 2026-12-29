@@ -371,13 +371,7 @@ pub(super) fn under_adjustments(
             true => idx + 1..comp.layers.len(),
             false => idx..idx + 1,
         };
-        let strip = lumit_core::fx::effects::film_strip::on(layer);
-        let printed = times.iter().copied().filter(|_| strip).flat_map(|at| {
-            let at = Moment::plain(at);
-            let own = own_moments_at(ctx.doc, comp, clocks, layer, &at, t);
-            own.into_iter().chain([at])
-        });
-        for moment in hosted.own.into_iter().chain(printed) {
+        for moment in hosted.own {
             shows.clone().for_each(|at| add(at, moment));
         }
         for (id, moment) in read_elsewhen(ctx, comp, clocks, layer, (t, &times), between) {

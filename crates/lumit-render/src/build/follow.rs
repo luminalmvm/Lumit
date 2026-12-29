@@ -221,46 +221,6 @@ fn inner(comp: &Composition, layer: &Layer, (at, how): (usize, Follow)) -> Compo
     inner
 }
 
-pub(super) fn trails(doc: &Document, layer: &Layer, upto: usize) -> bool {
-    let above = follow::inner(layer, upto, Follow::Neighbours);
-    split(doc, &above).is_some()
-}
-
-pub(super) fn trail_at(
-    doc: &Arc<Document>,
-    comp: &Composition,
-    (layer, upto): (&Layer, usize),
-    (tau, frame_t): (Moment, f64),
-    pixels: &Pixels<'_>,
-    visited: &[Uuid],
-    by: moments::For,
-) -> Option<crate::draw::DofInputDraw> {
-    let alone = inner(comp, layer, (upto, Follow::Neighbours));
-    let clocks = GroupClocks::new(comp);
-    let within = moments::reaching(clocks.on_clock(&alone, tau.on), layer.id, tau.time);
-    let draws = comp_walk(
-        doc,
-        &within,
-        tau.time,
-        frame_t,
-        pixels,
-        &mut visited.to_vec(),
-        None,
-        false,
-        Walk {
-            rebuild: false,
-            ..by.walk(&tau, frame_t)
-        },
-        None,
-    );
-    let (seen, at) = clocks.seen_then(comp, &tau, frame_t);
-    let camera = Some(crate::track::camera_pose(doc, &seen, at));
-    (!draws.is_empty()).then(|| crate::draw::DofInputDraw {
-        moment: true,
-        ..picture_of(&seen, draws, camera, at)
-    })
-}
-
 fn placed_in(
     draws: &[CompLayerDraw],
     layer: Uuid,
@@ -313,10 +273,6 @@ pub(super) fn wrap(
         t,
         with.on.map_or(frame_t, |on| on.frame),
     );
-    let own = match with.strips > 0 {
-        true => planned,
-        false => pixels_by_layer,
-    };
     let dt = comp.frame_seconds();
     let held = times.first().filter(|_| how == Follow::Hold).map(|held| {
         let on = held.on.or(with.on);
@@ -335,7 +291,7 @@ pub(super) fn wrap(
                 &within,
                 tau.time,
                 frame_t,
-                held.as_ref().unwrap_or(own),
+                held.as_ref().unwrap_or(pixels_by_layer),
                 visited,
                 None,
                 false,

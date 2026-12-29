@@ -140,6 +140,19 @@ fn adjustment(e: EffectInstance) -> lumit_core::model::Layer {
     layer
 }
 
+fn shared(doc: &mut Document, e: EffectInstance) -> lumit_core::model::Layer {
+    let node = lumit_core::grade::groups::GradeGroup {
+        id: Uuid::now_v7(),
+        name: "Shared".into(),
+        pre: vec![e],
+        post: Vec::new(),
+        shared: true,
+    };
+    let reference = lumit_core::fx::effects::grade_group::shared_reference(node.id).unwrap();
+    doc.grade_groups.push(node);
+    adjustment(reference)
+}
+
 #[test]
 fn every_cell_of_a_film_strip_shows_its_own_frame_wherever_the_playhead_is() {
     let Some(mut s) = Scene::new() else {
@@ -193,19 +206,24 @@ fn a_film_strip_of_footage_is_still_under_motion_blur() {
             layer.start_offset = CompTime(Rational::new(late, 90).unwrap());
             layer.effects = vec![film.clone()];
             let over = adjustment(film.clone());
+            let shared = shared(&mut s.doc, film.clone());
             let mut stacked = layer.clone();
             stacked.effects.push(blur.clone());
+            let mut under = bare.clone();
+            under.start_offset = layer.start_offset;
+            under.effects = vec![blur.clone()];
             let cases = [
                 ("above", vec![&layer], vec![&above, &layer]),
                 ("over", vec![&over, &bare], vec![&above, &over, &bare]),
-                ("in the stack", vec![&layer], vec![&stacked]),
+                ("shared", vec![&over, &bare], vec![&above, &shared, &bare]),
+                ("in the stack", vec![&over, &under], vec![&stacked]),
             ];
             for (name, sharp, blurred) in cases {
                 let (sharp, blurred) = (s.draw(&sharp, frame), s.draw(&blurred, frame));
                 let (seen, got) = (cells(&sharp, 1), cells(&blurred, 1));
                 let far = sharp.iter().zip(&blurred);
                 let far = far.filter(|(a, b)| a.abs_diff(**b) > 2).count();
-                if far > 0 || !rises(seen) {
+                if far > 0 || seen[0] + 4.0 > seen[2] {
                     wrong.push((kind, name, late, frame, far, got, seen));
                 }
             }
@@ -224,6 +242,14 @@ fn a_film_strip_has_its_frames_at_every_moment_a_time_effect_shows() {
     let hold = effect("posterize_time", &[("rate", 3.75)], &[]);
     let back = [("echoes", 1.0), ("decay", 1.0), ("echo_time", -4.0 / 30.0)];
     let echo = effect("echo", &back, &[("mode", 1)]);
+    let noise = [
+        ("luma_noise", 50.0),
+        ("chroma_noise", 50.0),
+        ("temporal", 200.0),
+        ("luma", 0.0),
+        ("chroma", 0.0),
+    ];
+    let denoise = effect("denoise", &noise, &[]);
     let mut wrong = Vec::new();
     for (kind, layer) in s.sources() {
         let with = |effects: &[&EffectInstance]| {
@@ -240,9 +266,27 @@ fn a_film_strip_has_its_frames_at_every_moment_a_time_effect_shows() {
         let above = adjustment(hold.clone());
         let over = adjustment(playing.clone());
         let bare = with(&[]);
+        let shared = shared(&mut s.doc, strip(&[], PLAYS));
+        let mut trailing = over.clone();
+        trailing.effects.insert(0, echo.clone());
+        let mut echoed = s.grey.clone();
+        let within = push_comp(&mut s.doc, "Echoed", WIDE as u32, HIGH as u32);
+        s.doc.comp_mut(within).unwrap().layers = vec![with(&[&echo])];
+        echoed.kind = LayerKind::Precomp { comp: within };
+        echoed.effects = vec![playing.clone()];
+        let one = with(&[&denoise, &strip(&[("step", 0.0)], PLAYS)]);
+        let clean = [8, 12, 16].map(|frame| cells(&s.draw(&[&one], frame), 1)[1]);
+        let uncut = kind != "precomp";
+        assert_eq!(!same(clean, at[1]), uncut, "{kind} {clean:?} {at:?}");
         let cases = [
             ("held above", vec![above.clone(), alone.clone()], 11, at[1]),
-            ("held, on an adjustment", vec![above, over, bare], 11, at[1]),
+            (
+                "held, on an adjustment",
+                vec![above.clone(), over.clone(), bare.clone()],
+                11,
+                at[1],
+            ),
+            ("held, shared", vec![above, shared, bare.clone()], 11, at[1]),
             (
                 "held in the stack",
                 vec![with(&[&playing, &hold])],
@@ -253,6 +297,25 @@ fn a_film_strip_has_its_frames_at_every_moment_a_time_effect_shows() {
             ("retimed before", vec![with(&[&warp, &playing])], 8, slow),
             ("echoed after", vec![with(&[&playing, &echo])], 8, at[0]),
             ("echoed before", vec![with(&[&echo, &playing])], 8, at[0]),
+            ("echoed inside a Precomp", vec![echoed], 8, at[0]),
+            (
+                "echoed on an adjustment layer",
+                vec![trailing, bare],
+                8,
+                at[0],
+            ),
+            (
+                "echoed under an adjustment layer",
+                vec![over, with(&[&echo])],
+                8,
+                at[0],
+            ),
+            (
+                "denoised before",
+                vec![with(&[&denoise, &playing])],
+                8,
+                clean,
+            ),
         ];
         for (name, layers, frame, want) in cases {
             let layers: Vec<_> = layers.iter().collect();

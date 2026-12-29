@@ -19,7 +19,7 @@ pub(super) fn below_picture(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    (clone, on, magnified, sampled): ((u32, u32), Option<On>, f32, bool),
+    (clone, sampled): (super::walk::Copied, bool),
 ) -> DofInputDraw {
     let below = comp.layers.get(idx + 1..).unwrap_or(&[]);
     let (draws, camera) = below_draws_cloned(
@@ -31,7 +31,7 @@ pub(super) fn below_picture(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        (clone, on, magnified),
+        clone,
         None,
         sampled,
     );
@@ -258,7 +258,7 @@ pub(super) fn model_pass(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        (by.clone, by.on, 1.0),
+        (by.clone, by.on, 1.0, by.strips),
         None,
         by.sampled,
     );
@@ -298,7 +298,7 @@ pub(super) fn index_of(id: Uuid, seen: &Layer, stored: &Layer) -> usize {
         .unwrap_or(seen.effects.len())
 }
 
-type Seating<'a> = &'a dyn Fn(&mut DofInputDraw, super::room::Seat);
+pub(super) type Seating<'a> = &'a dyn Fn(&mut DofInputDraw, super::room::Seat);
 
 pub(super) fn own_picture_at(
     doc: &Arc<Document>,
@@ -346,17 +346,8 @@ pub(super) fn own_moments_pictures(
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
-    (owner, e, wrapped, seat): (Uuid, &EffectInstance, bool, Seating<'_>),
+    (owner, e, seat): (Uuid, &EffectInstance, Seating<'_>),
 ) -> LayerInputDraw {
-    let strip = lumit_core::fx::effects::film_strip::live(e);
-    let mut comp = Cow::Borrowed(comp);
-    if let Some(at) = comp.layers.iter().position(|l| l.id == owner && strip) {
-        let worn = lumit_core::planes::sources::only_wearing(&comp.layers[at], e.id);
-        if let Some(worn) = worn {
-            comp.to_mut().layers[at] = worn;
-        }
-    }
-    let comp = &*comp;
     let Some(layer) = comp.layers.iter().find(|l| l.id == owner) else {
         return LayerInputDraw::Absent;
     };
@@ -364,14 +355,16 @@ pub(super) fn own_moments_pictures(
     let lt = clocks.local_time(layer, t);
     let layer = &*lumit_core::grade::groups::seen_at(doc, layer, lt);
     let _on = lumit_core::expression::OnLayer::of(layer, lt);
-    let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, layer);
-    let at_index = layer.effects.iter().position(|x| x.id == e.id);
-    let at_index = at_index.unwrap_or(layer.effects.len());
-    let Some(moments) = lumit_core::fx::moments::effect_own_moments(layer, at_index, lt, &markers)
-    else {
+    let Some((_, moments)) = lumit_core::fx::moments::stack_own_moments(
+        owner,
+        &layer.effects,
+        layer.switches.fx,
+        lt,
+        &lumit_core::fx::markers::MarkerContext::for_layer(comp, layer),
+    )
+    .filter(|(i, _)| layer.effects.get(*i).is_some_and(|x| x.id == e.id)) else {
         return LayerInputDraw::Absent;
     };
-    let trails = wrapped && strip && super::follow::trails(doc, layer, at_index);
     let start = layer.start_offset.0.to_f64();
     let on = clocks.on(owner, by.on.map_or(frame_t, |on| on.frame));
     let picture = |at: f64| -> LayerInputDraw {
@@ -383,12 +376,6 @@ pub(super) fn own_moments_pictures(
             rebuild: true,
             ..by
         };
-        if trails {
-            let who = (layer, at_index);
-            let times = (at, frame_t);
-            let trail = super::follow::trail_at(doc, comp, who, times, frame_pixels, visited, by);
-            return trail.map_or(LayerInputDraw::Absent, LayerInputDraw::Layer);
-        }
         let from = (visited, keys);
         own_picture_at(
             doc,

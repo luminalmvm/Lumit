@@ -172,7 +172,7 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn stack_raster(&self, effect: Uuid) -> Result<(f64, f64), BridgeError> {
+    pub(crate) fn stack_raster(&self, effect: Uuid) -> Result<(f64, f64), BridgeError> {
         let holds = |effects: &[EffectInstance]| effects.iter().any(|e| e.id == effect);
         let comp = self.composition()?;
         let layer = self.item()?;
