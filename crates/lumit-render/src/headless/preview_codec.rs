@@ -164,9 +164,6 @@ pub(super) struct Codec {
 
 impl Codec {
     pub(super) fn new(gpu: &GpuContext) -> Option<Self> {
-        if cfg!(target_arch = "wasm32") {
-            return None;
-        }
         let shader = gpu
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
