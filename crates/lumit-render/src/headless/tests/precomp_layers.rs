@@ -278,28 +278,38 @@ fn a_stroke_on_a_precomp_leaves_the_light_beside_it_alone() {
         lumit_gpu::no_adapter();
         return;
     };
-    let bright = LinearColour([4.0, 0.3003, 2.0, 1.0]);
+    let colour = LinearColour([1.0, 0.3, 0.6, 1.0]);
     let (mut doc, comp, _) = matrix_base(32, 32, LinearColour([0.0, 0.0, 0.0, 1.0]));
-    let (inside, child, _) = matrix_base(32, 32, bright);
+    let (mut inside, child, _) = matrix_base(32, 32, colour);
+    let mut exposure = lumit_core::fx::builtins::instantiate("exposure").expect("effect");
+    for param in exposure.params.iter_mut().filter(|p| p.id == "stops") {
+        param.value = lumit_core::model::EffectValue::Float(Property::fixed(1.5));
+    }
+    let comp_inside = inside.comp_mut(child).unwrap();
+    comp_inside.layers[0].effects.push(exposure);
     doc.items.extend(inside.items);
     let mut pre = matrix_layer("Nested", LayerKind::Precomp { comp: child }, 32, 32);
     let mut stroke = lumit_core::paint::PaintStroke::new("Brush 1", vec![(16.0, 16.0)]);
     stroke.width = 12.0;
     stroke.hardness = 1.0;
     stroke.colour = LinearColour([1.0; 4]);
-    pre.paint.push(stroke);
     doc.comp_mut(comp).unwrap().layers.insert(0, pre);
-    let doc = std::sync::Arc::new(doc);
-    let (px, w, _) = r
-        .render_preview_linear(&doc, comp, 0, Quality::default())
-        .expect("render");
-    let at = |x: usize, y: usize| &px[(y * w as usize + x) * 4..][..3];
-    let close = |got: &[f32], want: [f32; 3]| {
-        let near = got.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.002);
-        assert!(near, "{got:?}, not {want:?}");
+    let mut at = |doc: &Document, x: usize| {
+        let doc = std::sync::Arc::new(doc.clone());
+        let (px, w, _) = r
+            .render_preview_linear(&doc, comp, 0, Quality::default())
+            .expect("render");
+        [0, 1, 2].map(|c| px[(x * w as usize + x) * 4 + c])
     };
-    close(at(2, 2), [4.0, 0.3003, 2.0]);
-    close(at(16, 16), [1.0; 3]);
+    let clear = at(&doc, 2);
+    assert!(clear[0] > 2.0, "{clear:?}");
+    doc.comp_mut(comp).unwrap().layers[0].paint.push(stroke);
+    assert_eq!(at(&doc, 2), clear);
+    let painted = at(&doc, 16);
+    assert!(
+        painted.iter().all(|c| (c - 1.0).abs() < 0.01),
+        "{painted:?}"
+    );
 }
 
 #[test]

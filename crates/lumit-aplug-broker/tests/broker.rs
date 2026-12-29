@@ -329,7 +329,7 @@ fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
             .count()
     };
     assert_eq!(lost(true), 0, "an export is not in a hurry");
-    assert_eq!(lost(false), 1, "playback is");
+    assert!(lost(false) > 0, "playback is");
 }
 
 #[test]

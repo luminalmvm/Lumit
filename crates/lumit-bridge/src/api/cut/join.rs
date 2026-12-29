@@ -78,9 +78,18 @@ fn joined_map((left, a): (&Clip, &Property), (right, b): (&Clip, &Property)) -> 
     };
     let whole = of([&before[..before.len() - 1], &[seam], &rest].concat());
     let plain = of([&before[..before.len() - 1], &rest].concat());
-    let mut again = plain.clone();
-    again.cut_preserving_shape(at);
-    Some(if again == whole { plain } else { whole })
+    let spare = before
+        .iter()
+        .nth_back(1)
+        .zip(after.get(1))
+        .is_some_and(|(from, to)| {
+            let (from, to) = (from.time.to_f64(), at.to_f64() + to.time.to_f64());
+            (1..32).all(|i| {
+                let t = from + (to - from) * f64::from(i) / 32.0;
+                (plain.value_at(t) - whole.value_at(t)).abs() < 1e-9
+            })
+        });
+    Some(if spare { plain } else { whole })
 }
 
 impl Edit<'_> {
@@ -220,7 +229,7 @@ mod tests {
             let at = whole.place_duration.checked_div(r(3)).unwrap();
             let (a, mut b) = whole.cut(at).unwrap();
             let again = joined(&a, &b).unwrap();
-            assert!(!same || again.retime == whole.retime);
+            assert_eq!(again.ramp_view().is_some(), same);
             for step in 0..=24 {
                 let t = whole.place_duration.to_f64() * f64::from(step) / 24.0;
                 let (was, now) = (whole.source_time(t), again.source_time(t));
