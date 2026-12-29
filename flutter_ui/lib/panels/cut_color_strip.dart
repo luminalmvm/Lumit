@@ -542,21 +542,21 @@ class _StripDrawing {
 class CutColorStrips {
   final CutColorStore store;
   final TimelineAssets assets;
-  final VoidCallback refresh, _repaint;
-  int _revision = 0;
+  final VoidCallback refresh, repaint;
 
-  int? previewOf(String id) =>
-      _arrivals.isEmpty && _visible.contains(id) ? _revision : null;
-
-  void repaint() {
-    _revision++;
-    _repaint();
+  CutFrameColors? previewOf(String id) {
+    final span = _visible[id];
+    if (span == null || _arrivals.isNotEmpty) return null;
+    final source = span.source;
+    final start = source._runs.lastKeyBefore(span.first + 1);
+    return start != null && source._runs[start]! >= span.last ? source : null;
   }
+
   final _media = <FootageReference, _Media>{};
   final _angles = <LayerReference, _AngleMedia>{};
   bool _angleChanged = false;
   int _clockVersion = 0;
-  final _visible = <String>{};
+  final _visible = <String, _Span?>{};
   final _spans = <_Span>[];
   final _warm = <_Span>{};
   final _cursor = <_Span, int>{};
@@ -573,7 +573,7 @@ class CutColorStrips {
   final _resting = <CutFrameColors>{};
   bool _busy = false, _paused = false, _disposed = false;
 
-  CutColorStrips(this.store, this.assets, this.refresh, this._repaint,
+  CutColorStrips(this.store, this.assets, this.refresh, this.repaint,
       TickerProvider vsync) {
     _ticker = vsync.createTicker((elapsed) {
       _now = _started + elapsed.inMicroseconds / 1000;
@@ -702,7 +702,6 @@ class CutColorStrips {
     } else {
       return;
     }
-    _visible.add(id);
     void warm(CutFrameColors src, (double, double) used) {
       final (a, b) = used;
       _warm.add((
@@ -716,13 +715,17 @@ class CutColorStrips {
     final whole = (origin, origin + rationalSeconds(clip.placeDuration));
     if (direct != null && !clip.retimed) {
       warm(direct, whole);
-      _spans.add((
+      final a = direct.frame(origin + from);
+      final b = direct.frame(origin + to);
+      _spans.add((source: direct, first: a ~/ _frames, last: b ~/ _frames));
+      _visible[id] = (
         source: direct,
-        first: direct.frame(origin + from) ~/ _frames,
-        last: direct.frame(origin + to) ~/ _frames
-      ));
+        first: math.max(0, a - 1) ~/ _frames,
+        last: math.min(direct.length - 1, b + 1) ~/ _frames
+      );
       return;
     }
+    _visible[id] = null;
     final clock=assets.clocks.visible(clip,from,to,width);
     if(clock==null) return;
     final (low, high) = clip.retimed ? clock.sourceBounds : whole;
@@ -755,7 +758,7 @@ class CutColorStrips {
       repaint();
     }
     _pictures.removeWhere((id, cached) {
-      if (_visible.contains(id)) return false;
+      if (_visible.containsKey(id)) return false;
       cached.dispose();
       return true;
     });
