@@ -1109,13 +1109,19 @@ void main() {
 
     testWidgets('a preset saves, applies and is forgotten again',
         (tester) async {
+      Future<void> press(String key) async {
+        final at = find.byKey(ValueKey(key));
+        await tester.ensureVisible(at);
+        await tester.pumpAndSettle();
+        await tester.tap(at);
+        await tester.pumpAndSettle();
+      }
+
       final target = '${Directory.systemTemp.path}/kept.mp4';
       await open(tester, picker: () async => target);
-      await tester.tap(find.byKey(const ValueKey('export-choose')));
-      await tester.pumpAndSettle();
+      await press('export-choose');
 
-      await tester.tap(find.byKey(const ValueKey('export-preset-more')));
-      await tester.pumpAndSettle();
+      await press('export-preset-more');
       expect(
           tester
               .widget<MenuRow>(find.byKey(const ValueKey('export-preset-edit')))
@@ -1125,19 +1131,14 @@ void main() {
       await tester.pumpAndSettle();
 
       await pickIn(tester, 'container', 'Image sequence');
-      await tester.ensureVisible(
-          find.byKey(const ValueKey('export-preset-save-as')));
-      await tester.tap(find.byKey(const ValueKey('export-preset-save-as')));
-      await tester.pumpAndSettle();
+      await press('export-preset-save-as');
       await tester.enterText(
           find.byKey(const ValueKey('export-preset-name')), 'Test stills');
-      await tester.tap(find.byKey(const ValueKey('export-preset-save')));
-      await tester.pumpAndSettle();
+      await press('export-preset-save');
 
       await pickIn(tester, 'container', 'MP4');
       expect(find.text('H.264'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('export-preset')));
-      await tester.pumpAndSettle();
+      await press('export-preset');
       await tester.tap(find.text('Test stills').last);
       await tester.pumpAndSettle();
       expect(find.text('PNG'), findsOneWidget,
@@ -1145,16 +1146,12 @@ void main() {
       expect(find.text('kept.png'), findsOneWidget,
           reason: 'and the file is named for it');
 
-      await tester.tap(find.byKey(const ValueKey('export-preset-more')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-preset-edit')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-preset-delete')));
-      await tester.pumpAndSettle();
+      await press('export-preset-more');
+      await press('export-preset-edit');
+      await press('export-preset-delete');
       expect(exportPresetList().any((p) => p.name == 'Test stills'), isFalse);
 
-      await tester.tap(find.byKey(const ValueKey('export-close')));
-      await tester.pumpAndSettle();
+      await press('export-close');
     });
 
     testWidgets('a preset with no size or rate of its own takes the comp\'s',

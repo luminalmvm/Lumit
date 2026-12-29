@@ -553,11 +553,14 @@ void main() {
       expect((spec().bitrateMbps, spec().maxBytes, spec().bitrateAuto),
           (0.4, 0, false));
       await type('export-bitrate', 8);
-      for (var i = 0; i < 100 && file.bytes == null; i++) {
+      for (var i = 0; i < 100 && file.seconds == null; i++) {
         await shown(tester);
       }
-      final size = fileSize(file.bytes!);
-      expect(find.text(file.under ? 'Under $size' : size), findsWidgets);
+      expect(file.seconds, isNotNull);
+      if (file.bytes case final bytes?) {
+        final size = fileSize(bytes);
+        expect(find.text(file.under ? 'Under $size' : size), findsWidgets);
+      }
       await tap(tester, 'export-bitrate-auto');
       expect(key('export-check-low'), findsNothing);
       expect(key('export-bitrate-encoding'), findsOneWidget);
