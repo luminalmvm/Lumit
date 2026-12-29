@@ -100,7 +100,7 @@
   "crates/lumit-bridge/src/api/cut/editing.rs": 5,
   "crates/lumit-bridge/src/api/cut/fold.rs": 32,
   "crates/lumit-bridge/src/api/cut/freeze.rs": 11,
-  "crates/lumit-bridge/src/api/cut/join.rs": 23,
+  "crates/lumit-bridge/src/api/cut/join.rs": 21,
   "crates/lumit-bridge/src/api/cut/multicam.rs": 84,
   "crates/lumit-bridge/src/api/cut/multicam/tests.rs": 21,
   "crates/lumit-bridge/src/api/cut/paste.rs": 13,
