@@ -251,6 +251,6 @@ fn drawn(layer: &Layer) -> Option<(Rational, Rational)> {
     (from < to).then_some((from, to))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "media"))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

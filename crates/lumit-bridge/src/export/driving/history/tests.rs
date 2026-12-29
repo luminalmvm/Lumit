@@ -76,6 +76,7 @@ fn store(dir: &Path) -> Store {
     }
 }
 
+#[cfg(feature = "media")]
 fn names(run: &Run) -> Vec<&str> {
     run.queue.iter().map(|i| i.comp_name.as_str()).collect()
 }
@@ -91,6 +92,7 @@ fn snapshots(dir: &Path) -> usize {
 }
 
 #[test]
+#[cfg(feature = "media")]
 fn a_saved_queue_comes_back_without_its_broken_items() {
     let dir = tempfile::tempdir().unwrap();
     let (doc, comp) = project();

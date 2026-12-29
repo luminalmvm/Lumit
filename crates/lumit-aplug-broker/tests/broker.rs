@@ -309,7 +309,7 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
 #[test]
 fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
     let root = tempfile::tempdir().expect("a folder");
-    let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "300")], &nothing_disabled()) else {
+    let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "1000")], &nothing_disabled()) else {
         return skipped("an_export_waits_for_a_block_that_playback_would_give_up_on");
     };
     let broker = Arc::new(Exclusive::new(broker));

@@ -18,7 +18,6 @@ fn solid() -> Layer {
     })
 }
 
-#[cfg(feature = "media")]
 fn sound(item: Uuid) -> Layer {
     let mut sound = layer(LayerKind::Footage { item });
     sound.audio_only = true;
@@ -70,7 +69,6 @@ fn footage(file: &Path) -> ProjectItem {
     })
 }
 
-#[cfg(feature = "media")]
 fn tone(file: &Path) {
     let samples = [0u8, 16].repeat(4800);
     let mut wav = b"RIFF".to_vec();
@@ -213,7 +211,6 @@ fn the_frames_where_nothing_shows_are_left_out() {
 }
 
 #[test]
-#[cfg(feature = "media")]
 fn sound_that_is_all_muted_is_said() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("music.wav");
@@ -229,7 +226,6 @@ fn sound_that_is_all_muted_is_said() {
 }
 
 #[test]
-#[cfg(feature = "media")]
 fn a_file_in_the_way_is_named_and_left_alone() {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
@@ -251,7 +247,6 @@ fn a_file_in_the_way_is_named_and_left_alone() {
 }
 
 #[test]
-#[cfg(feature = "media")]
 fn a_stem_in_the_way_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
