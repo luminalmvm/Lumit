@@ -19259,11 +19259,11 @@
   },
   "exportTypeVideo": "Video",
   "@exportTypeVideo": {
-    "description": "Export dialog: output type: a single video file."
+    "description": "The file type shown in the system Save dialogue for MP4, MOV, MKV and WebM together."
   },
   "exportTypeImageSequence": "Image sequence",
   "@exportTypeImageSequence": {
-    "description": "Export dialog: output type: one numbered still image per frame."
+    "description": "Export panel, Format row, first box: one numbered still image per frame."
   },
   "exportWhenDone": "When done",
   "@exportWhenDone": {
@@ -19373,13 +19373,17 @@
   "@exportStillAtPlayhead": {
     "description": "Export settings, Add a file menu: one image of the frame the playhead is on."
   },
+  "exportNoBuses": "No buses",
+  "@exportNoBuses": {
+    "description": "Export settings, Add a file menu: beside the greyed Stems row and as its tooltip, when the composition has no mixer bus."
+  },
+  "exportNoCaptions": "No captions",
+  "@exportNoCaptions": {
+    "description": "Export settings, Add a file menu: beside the greyed Captions row and as its tooltip, when the composition has no caption layer of its own."
+  },
   "exportStemsFile": "Stems, a file for each bus",
   "@exportStemsFile": {
     "description": "Export settings, Add a file menu: a sound file for each mixer bus."
-  },
-  "exportTypeStill": "Still",
-  "@exportTypeStill": {
-    "description": "Export settings: the kind of file that is one image."
   },
   "exportUsePlayhead": "Use playhead",
   "@exportUsePlayhead": {
@@ -20060,9 +20064,49 @@
   "@exportGroupMetadata": {
     "description": "Export dialog: the Metadata section's name, in its tab and notched into the section's own top edge. Sentence case; shown in capitals."
   },
-  "exportTypeAudioOnly": "Audio only",
+  "exportTypeAudioOnly": "Sound only",
   "@exportTypeAudioOnly": {
-    "description": "Export dialog, Type row: the output that writes the composition's sound with no picture. One of three chips beside Video and Image sequence."
+    "description": "Export panel, Format row, first box: a file of the composition's sound with no picture. Beside MP4, MOV, Animated image and Image sequence."
+  },
+  "exportTypeAnimatedImage": "Animated image",
+  "@exportTypeAnimatedImage": {
+    "description": "Export panel, Format row, first box: a GIF or an animated WebP. Beside MP4, MOV, Image sequence and Sound only."
+  },
+  "exportMixed": "Mixed",
+  "@exportMixed": {
+    "description": "Export panel, Format row: shown in a box when several files are picked and they don't share one format."
+  },
+  "exportCodecNeeds": "needs {containers}",
+  "@exportCodecNeeds": {
+    "description": "Export panel, read out by a screen reader after the name of a codec the chosen file type can't hold, for example: HAP Alpha, needs MOV.",
+    "placeholders": {
+      "containers": {
+        "type": "String",
+        "example": "WebM or MKV"
+      }
+    }
+  },
+  "exportCodecEither": "{first} or {second}",
+  "@exportCodecEither": {
+    "description": "Export panel: joins file types in exportCodecNeeds, for example: WebM or MKV.",
+    "placeholders": {
+      "first": {
+        "type": "String",
+        "example": "WebM"
+      },
+      "second": {
+        "type": "String",
+        "example": "MKV"
+      }
+    }
+  },
+  "exportCodecKeepsTransparency": "keeps transparency",
+  "@exportCodecKeepsTransparency": {
+    "description": "Export panel, read out by a screen reader after the name of a codec whose file can be see-through."
+  },
+  "exportAudioCodec": "Codec",
+  "@exportAudioCodec": {
+    "description": "Export panel, Sound section: how the sound is stored in the file, one of AAC, PCM and Opus."
   },
   "formatM4a": "M4A (AAC)",
   "@formatM4a": {

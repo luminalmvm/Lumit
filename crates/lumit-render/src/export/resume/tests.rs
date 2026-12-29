@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::*;
+use crate::export::container::{Container, Sound};
 use crate::export::tests::{solid_doc, spec};
 use lumit_core::time::{CompTime, Rational};
 use lumit_media::encode::{ImageFormat, VideoCodec};
@@ -23,6 +24,10 @@ fn revised_export_keeps_the_prefix_and_replaces_the_changed_frames() {
         (ProRes4444Xq, "mov"),
     ] {
         check(ExportFormat::Video(codec), extension);
+    }
+    for codec in [H264, Hevc, Vp9, ProRes422] {
+        let mkv = ExportFormat::video(codec, Container::Mkv, Sound::usual(codec)).unwrap();
+        check(mkv, "mkv");
     }
     for format in [ImageFormat::Png, ImageFormat::Tiff, ImageFormat::Exr] {
         check(ExportFormat::Images(format), format.extension());
@@ -85,8 +90,8 @@ fn check(format: ExportFormat, ext: &str) {
     parent.layers[0].kind = LayerKind::Precomp { comp: child };
     let dir = tempfile::tempdir().unwrap();
     let sound = matches!(
-        format,
-        ExportFormat::Video(VideoCodec::H264 | VideoCodec::Vp9 | VideoCodec::ProRes422)
+        format.video_codec(),
+        Some(VideoCodec::H264 | VideoCodec::Vp9 | VideoCodec::ProRes422)
     );
     if sound {
         let file = lumit_media::index::tests_support::tone(dir.path()).unwrap();

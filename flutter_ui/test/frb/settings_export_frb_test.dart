@@ -108,7 +108,8 @@ void main() {
       await tester.tap(find.text('GIF'));
       await tester.pumpAndSettle();
       expect(face(tester, 'export-preset'), 'GIF');
-      expect(find.text('GIF (.gif)'), findsOneWidget);
+      expect(face(tester, 'export-container'), 'Animated image');
+      expect(face(tester, 'export-codec'), 'GIF');
     });
 
     testWidgets('it opens on what was last queued', (tester) async {

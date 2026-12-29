@@ -135,7 +135,8 @@ extension _Checks on _ExportDialogState {
     final video = _format.type == ExportOutputType.video;
     final opaque = _picture && live && _seeThrough && !_alphaChannel;
     final keeps = _format.key.startsWith('hap') ? 'hap_alpha' : 'prores_4444';
-    final carrier = _formats.where((f) => f.key == keeps).firstOrNull;
+    final carrier = _formatOf(
+        exportFormatKey(keeps, exportContainerOf(_format.key)) ?? keeps);
     _Check line(_Tone tone, String id, String text,
             [String? fix, VoidCallback? mend]) =>
         (tone: tone, id: id, text: text, fix: fix, mend: mend);

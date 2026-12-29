@@ -3,6 +3,7 @@ import 'dart:io' show Directory, File;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/panels_frb.dart';
 import 'package:lumit_flutter/shell/export_controls.dart';
@@ -78,10 +79,13 @@ void main() {
 
   Future<void> add(WidgetTester tester, String kind) async {
     await tap(tester, 'export-add-file');
-    final row = find.byKey(ValueKey('export-add-$kind'));
+    final row = find.descendant(
+        of: find.byType(MenuRow), matching: find.text(kind));
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
-    await tap(tester, 'export-add-$kind');
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await shown(tester);
   }
 
   Future<void> rename(WidgetTester tester, int at, String to) async {
@@ -153,7 +157,7 @@ void main() {
       expect(names(), ['Titles.mp4']);
 
       ui.scrubTo(30);
-      await add(tester, 'still');
+      await add(tester, l10n.exportStillAtPlayhead);
       expect(names(), hasLength(2));
       expect(names().last, matches(RegExp(r'^Titles - [\d.]+\.png$')));
       final still = list().open.draft!.spec;
@@ -167,7 +171,7 @@ void main() {
       expect(names().first, 'Titles.webm');
       expect(list().files.first.format, 'vp9');
 
-      await add(tester, 'preset-Sound only');
+      await add(tester, 'Sound only');
       expect(names().last, 'Titles.wav');
       await tap(tester, 'export-file-more-2');
       await tap(tester, 'export-file-duplicate');
@@ -185,8 +189,20 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    check('a file to add is found by typing', (tester) async {
+      await tap(tester, 'export-add-file');
+      expect(find.text(l10n.exportNoBuses), findsOneWidget);
+      tester.testTextInput.enterText('tiktok');
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await shown(tester);
+      expect(names(), ['Titles.mp4', 'Titles Vertical.mp4']);
+      expect(list().open.draft!.spec.height, 1920);
+    });
+
     check('each file has its own format and shares the rest', (tester) async {
-      await add(tester, 'preset-Sound only');
+      await add(tester, 'Sound only');
       expect(list().open.format, 'wav');
       await tap(tester, 'export-make-a-noise');
       expect(list().files.map((f) => f.draft!.spec.makeANoise), [true, true]);
@@ -205,9 +221,9 @@ void main() {
     });
 
     check('two videos are compared, and nothing else is', (tester) async {
-      await add(tester, 'preset-Master');
+      await add(tester, 'Master');
       ui.scrubTo(10);
-      await add(tester, 'still');
+      await add(tester, l10n.exportStillAtPlayhead);
       final [first, second, _] = list().files;
       final session = ui.exportSession;
       Future<void> join(int at) async {
@@ -282,7 +298,7 @@ void main() {
     });
 
     check('a sent file is only sent again once it has changed', (tester) async {
-      await add(tester, 'preset-Sound only');
+      await add(tester, 'Sound only');
       await tap(tester, 'export-add-to-queue');
       expect(rows().fold(0, (sum, r) => sum + 1 + r.also.length), 2);
       ExportStanding? standing(ExportFile file) =>
@@ -308,7 +324,7 @@ void main() {
     check('adding a file leaves the one already sent alone', (tester) async {
       await tap(tester, 'export-add-to-queue');
       expect(rows(), hasLength(1));
-      await add(tester, 'still');
+      await add(tester, l10n.exportStillAtPlayhead);
       expect(names().first, 'Titles.mp4');
       await tap(tester, 'export-add-to-queue');
       expect(rows().map((r) => r.codec), ['hevc', 'png_still']);
@@ -333,8 +349,8 @@ void main() {
         expect(next.exportOpening()?.spec.preset, preset);
       }
 
-      await add(tester, 'preset-GIF');
-      await add(tester, 'preset-Sound only');
+      await add(tester, 'GIF');
+      await add(tester, 'Sound only');
       await tester.tap(find.byKey(const ValueKey('export-file-1')));
       await shown(tester);
       await tap(tester, 'export-add-to-queue');
@@ -342,7 +358,7 @@ void main() {
 
       await tester.runAsync(
           () => rememberPreset(next, presetFor(next, 'YouTube')!));
-      await add(tester, 'still');
+      await add(tester, l10n.exportStillAtPlayhead);
       await tap(tester, 'export-add-to-queue');
       await opensOn('YouTube');
 
@@ -368,7 +384,7 @@ void main() {
     check('Overwrite never puts one file of the list over another',
         (tester) async {
       list().overwrite(list().open, true);
-      await add(tester, 'preset-Master');
+      await add(tester, 'Master');
       await rename(tester, 1, 'Titles');
       expect(names(), ['Titles.mp4', 'Titles_2.mp4']);
       await tap(tester, 'export-add-to-queue');
@@ -436,7 +452,7 @@ void main() {
     });
 
     check('Fill takes the black bars out of one file', (tester) async {
-      await add(tester, 'preset-Master');
+      await add(tester, 'Master');
       final [wide, tall] = list().files;
       Finder key(String id) => find.byKey(ValueKey(id));
       await tap(tester, 'export-file-0');
@@ -477,7 +493,7 @@ void main() {
     });
 
     check('files that share a render are timed together', (tester) async {
-      await add(tester, 'preset-Master');
+      await add(tester, 'Master');
       final jobs = (await tester.runAsync(() => list().jobsFor(list().files)))!;
       expect(jobs.single.files, list().files);
       await settleFrb(tester,
@@ -488,7 +504,7 @@ void main() {
 
     check('a file is held to a size and a low bit rate offers a smaller one',
         (tester) async {
-      await add(tester, 'preset-Master');
+      await add(tester, 'Master');
       final file = list().files.first;
       Finder key(String id) => find.byKey(ValueKey(id));
       await tap(tester, 'export-file-0');
@@ -576,7 +592,7 @@ void main() {
     });
 
     check('the keys move, name and take away files', (tester) async {
-      await add(tester, 'preset-Sound only');
+      await add(tester, 'Sound only');
       focusRow(tester, 1);
       await shown(tester);
       Future<void> press(LogicalKeyboardKey key) async {
@@ -599,7 +615,7 @@ void main() {
     });
 
     check('a narrow panel holds four files', (tester) async {
-      for (final kind in ['still', 'preset-Sound only', 'preset-Sound only']) {
+      for (final kind in [l10n.exportStillAtPlayhead, 'Sound only', 'Sound only']) {
         await add(tester, kind);
       }
       expect(find.byType(ExportFiles), findsOneWidget);
@@ -613,7 +629,7 @@ void main() {
 
     check('Command and Return export, and Export again repeats it all',
         (tester) async {
-      await add(tester, 'preset-Sound only');
+      await add(tester, 'Sound only');
       final context = tester.element(find.byType(ExportFiles));
       for (final down in [true, false]) {
         await (down ? tester.sendKeyDownEvent : tester.sendKeyUpEvent)(

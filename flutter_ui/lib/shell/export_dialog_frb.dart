@@ -100,6 +100,7 @@ import 'status_line_frb.dart';
 
 part 'export_rows.dart';
 part 'export_formats.dart';
+part 'export_format_boxes.dart';
 part 'export_also.dart';
 part 'export_checks.dart';
 part 'export_footer.dart';
@@ -1070,6 +1071,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   bool get _still => _format.type == ExportOutputType.still;
   bool get _lone => exportIsLone(_format.key);
+  bool get _videoFile => _videoContainers.contains(_format.extension);
 
   bool get _images => _format.type == ExportOutputType.imageSequence;
 
@@ -1135,6 +1137,33 @@ class _ExportDialogState extends State<ExportSettingsBody>
         : _audioSampleRate * _audioDepth * _audioChannels;
     final bits = (_caps.video ? _bitrateBps : 0) + (_sounds ? sound : 0);
     return bits * (end - start).clamp(0, 1 << 30) / _compFps / 8;
+  }
+
+  double? _bytesAs(String codec) {
+    if (_compFps <= 0) return null;
+    final caps = _capsOf(codec);
+    final (start, end) = _range;
+    final seconds = (end - start).clamp(0, 1 << 30) / _compFps;
+    final (width, height) = _outputSize;
+    final rate = caps.maxFps > 0 ? min(_rate, caps.maxFps.toDouble()) : _rate;
+    final sound = !caps.audio || caps.video && !_audio
+        ? 0
+        : caps.audioBitRate
+            ? _audioRate / 8
+            : _audioSampleRate * _audioChannels * max(_audioDepth, 16) / 8;
+    if (exportContainerOf(codec) == _soundOnly) return sound * seconds;
+    final perPixel = exportPixelBytes(codec, _depth);
+    final picture = perPixel != null
+        ? perPixel * width * height * rate
+        : exportResolvedBitrate(
+                    spec: _settings(codec: codec),
+                    width: width,
+                    height: height,
+                    fps: rate,
+                    frames: (seconds * rate).round())
+                .toInt() /
+            8;
+    return picture <= 0 ? null : (picture + sound) * seconds;
   }
 
   String get _summary {
@@ -1276,13 +1305,14 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   BridgeExportSpec get _spec => _settings();
 
-  BridgeExportSpec _settings({(int, int)? sample,bool asPreset=false}) {
+  BridgeExportSpec _settings(
+      {(int, int)? sample, bool asPreset = false, String? codec}) {
     final (start, end) = sample ?? (_range == _unsaidRange ? (-1, -1) : _range);
     final (width, height) = _outputSize;
     final own = !_resize && _divisor == 1;
     return BridgeExportSpec(
       preset: _preset,
-      codec: _format.key,
+      codec: codec ?? _format.key,
       // Zero means "the composition's own size", which is what the engine
       // would work out anyway — sending it back only when it differs keeps a
       // preset's own size from being overwritten by this dialog's arithmetic.
@@ -1611,6 +1641,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
       ExportSection.colour => [_colourSpaceLabel(_colourSpace)],
       ExportSection.audio => _sounds
           ? [
+              if (exportSoundOf(_format.key) case final sound?)
+                _soundName(sound),
               _sampleRateLabel(_audioSampleRate),
               _audioChannels == 1 ? l10n.exportAudioMono : l10n.exportAudioStereo,
               if (_caps.audioBitRate)
@@ -1706,38 +1738,23 @@ class _ExportDialogState extends State<ExportSettingsBody>
             _row(
               t,
               l10n.exportFormat,
-              Row(children: [
-                if (_lone)
-                  const SizedBox.shrink()
-                else if (widget.host != null)
-                  Expanded(
-                    child: dialogDropdown<ExportOutputType>(
+              _lone
+                  ? dialogDropdown<_Format>(
                       t,
-                      id: 'export-output-type',
-                      value: _format.type,
-                      options: _formats.map((f) => f.type).toSet().toList(),
-                      label: _typeName,
-                      onChanged: (type) => _setFormat(
-                          _formats.firstWhere((f) => f.type == type)),
+                      id: 'export-format',
+                      value: _format,
+                      options: _loneFormats
+                          .where((f) => f.type == _format.type)
+                          .toList(),
+                      label: (f) => f.label,
+                      onChanged: _setFormat,
+                    )
+                  : ExportFormatBoxes(
+                      keys: [_format.key],
+                      clear: _seeThrough || _alphaChannel,
+                      bytes: _bytesAs,
+                      onChanged: (keys) => _setFormat(_formatOf(keys.single)!),
                     ),
-                  )
-                else
-                  for (final type in ExportOutputType.values)
-                    if (_formats.any((f) => f.type == type)) _typeChip(t, type),
-                if (!_lone) const SizedBox(width: 6),
-                Expanded(
-                  child: dialogDropdown<_Format>(
-                    t,
-                    id: 'export-format',
-                    value: _format,
-                    options: [...(_lone ? _loneFormats : _formats)]
-                        .where((f) => f.type == _format.type)
-                        .toList(),
-                    label: (f) => f.label,
-                    onChanged: _setFormat,
-                  ),
-                ),
-              ]),
             ),
             if (_still) _frameRow(t),
             if (widget.list == null) ...[
@@ -2745,6 +2762,33 @@ class _ExportDialogState extends State<ExportSettingsBody>
           ]),
           dimmed: dim,
         ),
+        if (exportSoundsOf(_format.key) case final sounds
+            when sounds.length > 1)
+          _row(
+            t,
+            l10n.exportAudioCodec,
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _why(
+                off,
+                dialogDropdown<String>(
+                  t,
+                  id: 'export-audio-codec',
+                  width: exportAudioSourceWidth,
+                  value: exportSoundOf(_format.key)!,
+                  options: sounds,
+                  label: _soundName,
+                  onChanged: live
+                      ? (sound) => _setFormat(_formatOf(exportFormatKey(
+                          exportCodecOf(_format.key),
+                          exportContainerOf(_format.key),
+                          sound)!)!)
+                      : null,
+                ),
+              ),
+            ),
+            dimmed: dim,
+          ),
         _columns(
           _row(
             t,
@@ -3393,47 +3437,6 @@ class _ExportDialogState extends State<ExportSettingsBody>
         child: Text(text, key: key, style: t.small),
       );
 
-  /// One of the output types, as the drawing's chip: the chosen one outlined
-  /// and bright, the rest bare and quiet — no accent, which §3.1 keeps for the
-  /// filled action in the footer.
-  String _typeName(ExportOutputType type) => switch (type) {
-        ExportOutputType.video => l10n.exportTypeVideo,
-        ExportOutputType.imageSequence => l10n.exportTypeImageSequence,
-        ExportOutputType.audioOnly => l10n.exportTypeAudioOnly,
-        ExportOutputType.still => l10n.exportTypeStill,
-        ExportOutputType.stems => l10n.exportStems,
-        ExportOutputType.captions => l10n.exportCaptions,
-      };
-
-  Widget _typeChip(LumitTheme t, ExportOutputType type) {
-    final on = _format.type == type;
-    return HoverMark(
-      builder: (context, lit) => GestureDetector(
-        key: ValueKey<String>('export-type-${type.name}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: on
-            ? null
-            : () => _setFormat(_formats.firstWhere((f) => f.type == type)),
-        child: Container(
-          margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(t.tokens.rMd),
-            border: Border.all(
-                color: on ? t.hairlineStrong : const Color(0x00000000)),
-          ),
-          child: Text(
-            t.kickerCase(_typeName(type)),
-            style: on
-                ? t.kickerOn
-                : t.kicker.copyWith(
-                    color: Color.lerp(t.kicker.color, t.textPrimary, lit)),
-          ),
-        ),
-      ),
-    );
-  }
-
   /// A sample rate in the drawing's own face — three fixed readings rather
   /// than a formatted number, so the list reads as one column of kHz.
   String _sampleRateLabel(int hz) => switch (hz) {
@@ -3458,7 +3461,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   void _fit() {
     final caps = exportFormatCaps(codec: _format.key);
     if (!caps.alpha) _alphaChannel = false;
-    if (_format.key == 'hap_alpha') _alphaChannel = true;
+    if (exportCodecOf(_format.key) == 'hap_alpha') _alphaChannel = true;
     if (caps.straightAlpha != _caps.straightAlpha) {
       _straightAlpha = caps.straightAlpha;
     }
@@ -3598,6 +3601,11 @@ class _ExportDialogState extends State<ExportSettingsBody>
   @override
   void ending(String extension) {
     if (extension == _format.extension) return;
+    if (_videoFile && _videoContainers.contains(extension)) {
+      _setFormat(_formatOf(exportInContainer(_format.key, extension,
+          clear: _seeThrough || _alphaChannel))!);
+      return;
+    }
     final offered = _lone ? _loneFormats : _formats;
     final to = offered
         .where((f) =>
@@ -3784,11 +3792,20 @@ class _ExportDialogState extends State<ExportSettingsBody>
         : await pickExportSaveLocation(
             'export.${_format.extension}',
             extension: _format.extension,
-            label: _format.pickerLabel,
+            label: _videoFile ? l10n.exportTypeVideo : _format.pickerLabel,
+            also: _videoFile ? _videoContainers : const [],
             numbered: _format.type == ExportOutputType.imageSequence,
           );
     if (path == null) return;
+    final typed = path.split('.').last.toLowerCase();
     _edit(() {
+      if (_videoFile &&
+          typed != _format.extension &&
+          exportContainers.contains(typed)) {
+        _format = _formatOf(exportInContainer(_format.key, typed,
+            clear: _seeThrough || _alphaChannel))!;
+        _fit();
+      }
       _path = path;
       _over = !_images &&
               !_captionsBeside &&

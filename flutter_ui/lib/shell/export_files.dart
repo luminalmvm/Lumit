@@ -45,6 +45,8 @@ String exportSpanLabel(ExportSpan span, (int, int)? work) => switch (span) {
       ExportSpan.custom => l10n.custom,
     };
 
+typedef _Kind = ({String? preset, String? codec});
+
 class ExportFiles extends StatefulWidget {
   const ExportFiles(
       {super.key, required this.list, required this.ui, this.read});
@@ -800,7 +802,7 @@ class _ExportFilesState extends State<ExportFiles> {
 
   Widget _adds(LumitTheme t, ExportGroup front) {
     Widget add(String key, String label,
-            List<Widget> Function(VoidCallback close) rows) =>
+            void Function(BuildContext context) open) =>
         Flexible(
           child: Builder(
             builder: (context) => HouseButton(
@@ -808,7 +810,7 @@ class _ExportFilesState extends State<ExportFiles> {
               small: true,
               frameless: true,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              onPressed: _list.busy ? null : () => _menu(context, rows),
+              onPressed: _list.busy ? null : () => open(context),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text('+', style: t.body.copyWith(color: t.textMuted)),
                 const SizedBox(width: 6),
@@ -829,64 +831,75 @@ class _ExportFilesState extends State<ExportFiles> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Row(children: [
-          add('export-add-file', l10n.exportAlsoAdd, (close) => _kinds(close, front)),
+          add('export-add-file', l10n.exportAlsoAdd,
+              (context) => _addFile(context, front)),
           if (others.isNotEmpty)
             add(
                 'export-add-comp',
                 l10n.exportPickAdd,
-                (close) => _comps(close, others,
-                    (comp) => _session.addComp(_list, comp))),
+                (context) => _menu(
+                    context,
+                    (close) => _comps(close, others,
+                        (comp) => _session.addComp(_list, comp)))),
         ]),
       ),
     );
   }
 
-  List<Widget> _kinds(VoidCallback close, ExportGroup front) {
-    MenuRow row(String key, String label, ExportFile Function() file,
-            {bool on = true}) =>
-        MenuRow(
-          key: ValueKey('export-add-$key'),
-          enabled: on,
-          onPressed: () {
-            close();
-            final next = file();
-            if (next.name.isEmpty && next.preset != null) {
-              final made = exportPresetGet(name: next.preset!, comp: front.comp);
-              if (made != null) {
-                next.name = _list.nameFor(exportEnding(made.codec));
-              }
-            }
-            _list.add(next);
-          },
-          child: MenuLabel(label, enabled: on),
-        );
+  void _addFile(BuildContext context, ExportGroup front) {
     final comp = front.comp;
-    final buses = ExportGroup.busesOf(comp);
+    final buses = ExportGroup.busesOf(comp).length;
+    final captions = comp.hasCaptions();
     final presets = exportPresetList(comp: comp);
-    return [
-      for (final (i, preset) in presets.indexed) ...[
-        if (i == 0 || presets[i - 1].group != preset.group)
-          MenuHeading(presets.heading(preset.name)!, top: i == 0 ? 6 : 10),
-        if (presets.reason(preset.name) case final why?)
-          LumitTooltip(
-            message: why,
-            child: row('preset-${preset.name}', preset.name,
-                () => ExportFile(preset: preset.name), on: false),
-          )
-        else
-          row('preset-${preset.name}', preset.name,
-              () => ExportFile(preset: preset.name)),
+    String? lacks(_Kind kind) => switch (kind.codec) {
+          'wav_stems' when buses == 0 => l10n.exportNoBuses,
+          'srt' when !captions => l10n.exportNoCaptions,
+          _ => presets.reason(kind.preset),
+        };
+    BareDropdown<_Kind>(
+      value: (preset: null, codec: null),
+      options: [
+        for (final preset in presets) (preset: preset.name, codec: null),
+        for (final codec in const ['png_still', 'wav_stems', 'srt'])
+          (preset: null, codec: codec),
       ],
-      const MenuDivider(),
-      row(
-          'still',
-          l10n.exportStillAtPlayhead,
-          () => ExportFile(
-              codec: 'png_still', at: widget.ui.playheadFrame.value)),
-      row('stems', l10n.exportStemsFile, () => ExportFile(codec: 'wav_stems'),
-          on: buses.isNotEmpty),
-      row('captions', l10n.exportCaptions, () => ExportFile(codec: 'srt'),
-          on: comp.hasCaptions()),
-    ];
+      label: (kind) => switch (kind.codec) {
+        'png_still' => l10n.exportStillAtPlayhead,
+        'wav_stems' => l10n.exportStemsFile,
+        'srt' => l10n.exportCaptions,
+        _ => kind.preset!,
+      },
+      group: (kind) => presets.heading(kind.preset),
+      section: (kind) => kind.preset != null,
+      aside: (kind) =>
+          lacks(kind) ??
+          switch (kind.codec) {
+            'png_still' => 'PNG',
+            'wav_stems' => l10n.templateRowsFiles(buses),
+            'srt' => 'SRT',
+            _ => presets.beside(kind.preset),
+          },
+      words: (kind) => switch (kind.codec) {
+        'png_still' => 'png image frame',
+        'wav_stems' => 'wav audio',
+        'srt' => 'srt subtitles',
+        _ => presets.words(kind.preset),
+      },
+      disabledReason: lacks,
+      onChanged: (kind) {
+        final next = ExportFile(
+          preset: kind.preset,
+          codec: kind.codec,
+          at: kind.codec == 'png_still' ? widget.ui.playheadFrame.value : null,
+        );
+        if (kind.preset case final name?) {
+          final made = exportPresetGet(name: name, comp: comp);
+          if (made != null) {
+            next.name = _list.nameFor(exportEnding(made.codec));
+          }
+        }
+        _list.add(next);
+      },
+    ).open(context);
   }
 }

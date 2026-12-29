@@ -200,7 +200,7 @@ pub fn sample(
     path: &std::path::Path,
     cancel: &AtomicBool,
 ) -> Result<Vec<u64>, String> {
-    if !matches!(spec.format, ExportFormat::Video(_)) || !spec.also.is_empty() {
+    if spec.format.video_codec().is_none() || !spec.also.is_empty() {
         return Err("unsupported sample format".into());
     }
     let (tx, _) = std::sync::mpsc::channel();

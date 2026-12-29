@@ -40,9 +40,7 @@ fn video_settings(
     comp: &lumit_core::model::Composition,
     out_fps: f64,
 ) -> Option<VideoSettings> {
-    let ExportFormat::Video(codec) = spec.format else {
-        return None;
-    };
+    let codec = spec.format.video_codec()?;
     let (fps_num, fps_den) = fps_rational(out_fps);
     let delivered = frame::delivered(spec, comp);
     // Encoded frame dimensions must be even for 4:2:0 H.264/HEVC.
@@ -91,7 +89,7 @@ pub(super) fn open(
 
     let delivered = frame::delivered(spec, comp);
     let sink = match spec.format {
-        ExportFormat::Video(_) => {
+        ExportFormat::Video(_) | ExportFormat::VideoIn(_) => {
             let settings = video_settings(spec, comp, out_fps).ok_or("not a video export")?;
             let audio_settings = has_audio.then(|| lumit_media::encode::AudioSettings {
                 rate,

@@ -1,10 +1,12 @@
 use super::caps::format_caps;
 use super::driving::finished::to_be_written;
+use super::export_format;
 use super::names::{filled, writable};
 use super::taken::{free_beside, Writes};
 use super::with_format_extension;
 use crate::api::export::files::{BridgeExportFile, BridgeExportList, BridgeExportName};
 use crate::api::export::{BridgeCaptionsOut, BridgeExportSpec};
+use lumit_render::export::format::AudioDepth;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use uuid::Uuid;
@@ -103,7 +105,8 @@ pub(crate) fn rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
         })
         .collect();
     if spec.stems {
-        let pcm = spec.codec == "wav" || spec.codec.starts_with("prores");
+        let pcm =
+            export_format(&spec.codec).is_ok_and(|f| f.audio_codec(AudioDepth::default()).is_pcm());
         let codec = if pcm { "wav_stems" } else { "m4a_stems" };
         rows.push((String::new(), own(codec.to_owned())));
     }

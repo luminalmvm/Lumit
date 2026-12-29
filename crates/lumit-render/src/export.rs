@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 pub mod captions;
 mod colour;
+pub mod container;
 mod deliver;
 mod earlier;
 #[cfg(not(target_arch = "wasm32"))]
