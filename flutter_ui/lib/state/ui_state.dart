@@ -121,6 +121,7 @@ import 'package:lumit_flutter/state/addons.dart';
 import 'package:lumit_flutter/state/extensions.dart';
 import 'package:lumit_flutter/state/addons_engine.dart';
 import 'package:lumit_flutter/state/comp_model.dart';
+import 'package:lumit_flutter/state/model_watch.dart';
 import 'package:lumit_flutter/state/control_surfaces.dart';
 import 'package:lumit_flutter/state/grade_target.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
@@ -4264,6 +4265,7 @@ class LumitUiState extends ChangeNotifier {
     model.dispose();
     cacheChanged.dispose();
     solveLanded.dispose();
+    models.dispose();
     previewTier.dispose();
     viewerFrameid.dispose();
     selectedLayer.removeListener(_syncSelection);
@@ -6511,7 +6513,7 @@ class LumitUiState extends ChangeNotifier {
   /// so moving the same thing again starts as a draft.
   final Map<int, (String?, int?, BridgeModelDisplay)> _slowMove = {};
 
-  final ValueNotifier<String?> modelTrouble = ValueNotifier(null);
+  late final ModelWatch models = ModelWatch(requestFrame);
 
   void _moved() {
     final draft = draftView.value;
