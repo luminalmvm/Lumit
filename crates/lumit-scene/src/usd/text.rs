@@ -533,11 +533,8 @@ impl<'a> Text<'a, '_, '_> {
         }
         if self.eat(b'(')? {
             while let Some((_, name, entry)) = self.entry()? {
-                match (name, entry.value) {
-                    ("interpolation", Some(Value::Words(w))) => {
-                        found.spread = w.first().cloned().unwrap_or_default();
-                    }
-                    _ => {}
+                if let ("interpolation", Some(Value::Words(w))) = (name, entry.value) {
+                    found.spread = w.first().cloned().unwrap_or_default();
                 }
             }
         }
