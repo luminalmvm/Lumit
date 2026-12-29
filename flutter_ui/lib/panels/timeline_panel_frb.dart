@@ -2995,6 +2995,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             _deleteSelectedShapeEntries() ||
             _deleteSelectedAnimators() ||
             _deleteSelectedEffects() ||
+            _pickedOnLockedLayer() ||
             deletePickedCaptions() ||
             _deleteSequenceClip());
     return deleted;
@@ -3886,6 +3887,35 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         ..clear()
         ..addAll({for (final k in pasted) k.path});
     });
+  }
+
+  bool _pickedOnLockedLayer() {
+    final ui = _ui;
+    if (!mounted || ui == null) return false;
+    bool locked(String path) {
+      final parts = path.split('/');
+      final takes = path.contains('/lane/') ||
+          effectIdOfPath(path) != null ||
+          styleIdOfPath(path) != null ||
+          switch (parts) {
+            [_, 'masks'] || [_, 'masks', _] || [_, 'contents', _] => true,
+            [_, 'animators', ...] => parts.length <= 4,
+            _ => false,
+          };
+      if (!takes) return false;
+      final owner = parts.first;
+      final entry = owner.startsWith('c:')
+          ? ui.model.placement(owner.substring(2))?.entry
+          : ui.model.layers
+              .where((e) => '${e.layer.internallayerId}' == owner)
+              .firstOrNull;
+      return entry?.info.switches.locked ?? false;
+    }
+
+    if (!_selectedProperties.any(locked)) return false;
+    Provider.of<LumitState>(context, listen: false)
+        .postNotice(l10n.layerIsLocked);
+    return true;
   }
 
   bool _deleteSelectedLanes() {
