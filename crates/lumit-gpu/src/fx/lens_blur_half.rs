@@ -1,10 +1,15 @@
 use crate::GpuContext;
 
-use super::lens_blur::{LensBlurFx, GATHER_MAX_SAMPLES, GATHER_SAMPLES_PER_SUBMIT, TILE};
+use super::lens_blur::{
+    LensBlurFx, LensBlurOp, ARGS_BYTES, GATHER_MAX_SAMPLES, GATHER_SAMPLES_PER_SUBMIT,
+    SPRITES_PER_SUBMIT, SPRITE_LEVELS, TILE,
+};
 use super::work_texture_as;
 
 const LEVELS: u32 = 5;
 const MASK_TILE: u32 = 32;
+const LISTED: u32 = 6;
+const ROWS_AT: u32 = 8;
 
 fn pyramid(
     ctx: &GpuContext,
@@ -98,14 +103,23 @@ pub(super) fn reduced(
     [src, info]
 }
 
+pub(super) struct Highlights {
+    pub mask: wgpu::Texture,
+    pub blocks: wgpu::Buffer,
+    pub args: wgpu::Buffer,
+    pub draws: u32,
+}
+
 pub(super) fn highlights(
     fx: &LensBlurFx,
     ctx: &GpuContext,
     (w, h): (u32, u32),
+    op: &LensBlurOp,
     full: &wgpu::Buffer,
     [v_src, v_info]: [&wgpu::TextureView; 2],
     bind: &super::lens_blur_rays::Bind<'_>,
-) -> wgpu::Texture {
+) -> Highlights {
+    use wgpu::util::DeviceExt;
     use wgpu::BindingResource::TextureView as T;
     let (mw, mh) = (w.div_ceil(MASK_TILE), h.div_ceil(MASK_TILE));
     let mask = work_texture_as(
@@ -115,13 +129,61 @@ pub(super) fn highlights(
         wgpu::TextureFormat::R32Float,
         "fx-lens-blur-sprite-mask",
     );
+    let v_mask = mask.create_view(&Default::default());
     let group = bind(
         &fx.sprite_mask.0,
         &[
             (0, T(v_src)),
             (4, T(v_info)),
-            (43, T(&mask.create_view(&Default::default()))),
+            (43, T(&v_mask)),
             (3, full.as_entire_binding()),
+        ],
+    );
+    let most: u32 = (0..SPRITE_LEVELS)
+        .take_while(|&l| l == 0 || (8 << l) as f32 <= op.max_span_px.ceil())
+        .map(|l| match MASK_TILE >> l {
+            _ if l >= LISTED => w.div_ceil(1 << l) * h.div_ceil(1 << l),
+            side => mw * mh * side * side,
+        })
+        .sum();
+    let draws = most.div_ceil(SPRITES_PER_SUBMIT);
+    let buffer = |label, size: u64, usage| {
+        ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size,
+            usage: wgpu::BufferUsages::STORAGE | usage,
+            mapped_at_creation: false,
+        })
+    };
+    let blocks = buffer(
+        "fx-lens-blur-sprite-blocks",
+        u64::from(ROWS_AT + LISTED * (mh + 1 + mw * mh)) * 4,
+        wgpu::BufferUsages::empty(),
+    );
+    let args = buffer(
+        "fx-lens-blur-sprite-args",
+        u64::from(draws) * ARGS_BYTES,
+        wgpu::BufferUsages::INDIRECT,
+    );
+    let each = ctx
+        .device
+        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("fx-lens-blur-part"),
+            contents: bytemuck::cast_slice(&[SPRITES_PER_SUBMIT, 0u32, 0, 0]),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+    let rows = bind(
+        &fx.sprite_rows.0,
+        &[(42, T(&v_mask)), (51, blocks.as_entire_binding())],
+    );
+    let count = bind(
+        &fx.sprite_count.0,
+        &[
+            (3, full.as_entire_binding()),
+            (12, each.as_entire_binding()),
+            (42, T(&v_mask)),
+            (51, blocks.as_entire_binding()),
+            (52, args.as_entire_binding()),
         ],
     );
     let mut enc = ctx.encoder("fx-lens-blur-sprite-mask");
@@ -132,9 +194,20 @@ pub(super) fn highlights(
     pass.set_pipeline(&fx.sprite_mask.1);
     pass.set_bind_group(0, &group, &[]);
     pass.dispatch_workgroups(mw, mh, 1);
+    pass.set_pipeline(&fx.sprite_rows.1);
+    pass.set_bind_group(0, &rows, &[]);
+    pass.dispatch_workgroups(mh, 1, 1);
+    pass.set_pipeline(&fx.sprite_count.1);
+    pass.set_bind_group(0, &count, &[]);
+    pass.dispatch_workgroups(1, 1, 1);
     drop(pass);
     drop(enc);
-    mask
+    Highlights {
+        mask,
+        blocks,
+        args,
+        draws,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
