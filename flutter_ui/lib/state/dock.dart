@@ -234,8 +234,11 @@ sealed class DockNode {
     final children = <DockPane>[];
     final open = <PaneId>{};
     final shares = <PaneId, double>{};
+    var front = j['active'] as int? ?? 0;
+    final fronted = front;
     for (var i = 0; i < raw.length; i++) {
       final pane = _read(raw[i] as Map<String, dynamic>);
+      if (pane is! DockPane && i < fronted) front--;
       if (pane is! DockPane) continue;
       children.add(pane);
       if (wasOpen.contains(i)) open.add(pane.id);
@@ -247,7 +250,8 @@ sealed class DockNode {
     if (children.isEmpty) return null;
     // Clamped, because the tab that was fronted may be one of the dropped
     // ones — and a group opening on a tab that is not there is a blank panel.
-    final active = (j['active'] as int? ?? 0).clamp(0, children.length - 1);
+    final active = front.clamp(0, children.length - 1);
+    if (wasOpen.isNotEmpty && open.isEmpty) open.add(children[active].id);
     return DockTabs(
       children,
       active: active,
