@@ -399,6 +399,7 @@ void main() {
       final draft = tall.draft!;
       list().take(tall, (
         spec: exportSpecElsewhere(spec: draft.spec, width: 360, height: 640),
+        base: draft.base,
         path: draft.path,
         over: draft.over,
         span: draft.span,
