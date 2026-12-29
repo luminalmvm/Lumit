@@ -1,5 +1,5 @@
 use super::*;
-use crate::anim::{Keyframe, Property, SideInterp};
+use crate::anim::{Animation, Keyframe, Property, SideInterp};
 use crate::time::Rational;
 
 fn jolt(rate: Property) -> EffectInstance {

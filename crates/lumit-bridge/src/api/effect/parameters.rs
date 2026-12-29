@@ -279,12 +279,11 @@ pub(super) fn derived_params_of(effect: &EffectInstance) -> Vec<BridgeParamInfo>
 /// with it.
 #[frb(ignore)]
 pub(super) fn animation_of(param: &EffectParam) -> (bool, bool) {
-    use lumit_core::anim::Animation;
     let mut keyframed = false;
     let mut expression = false;
     param.for_each_property(|p| {
         keyframed |= p.is_animated();
-        expression |= matches!(p.animation, Animation::Expression(_));
+        expression |= p.animation.has_expression();
     });
     (keyframed, expression)
 }
