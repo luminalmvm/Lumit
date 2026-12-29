@@ -266,6 +266,7 @@ fn words_copy_paste_and_drag() -> Result<(), BridgeError> {
 /// media is not touched by either, and each is one undo step.
 #[test]
 fn pauses_shorten_and_corrections_keep_the_media() -> Result<(), BridgeError> {
+    let _correction = correction();
     let (project, comp, row, footage) = spoken_pair()?;
     let tokens = comp.cut_transcript(LOOK).expect("read").tokens;
     let pause = tokens
@@ -375,6 +376,7 @@ fn pauses_shorten_and_corrections_keep_the_media() -> Result<(), BridgeError> {
 
 #[test]
 fn a_correction_leaves_the_words_around_it_alone() -> Result<(), BridgeError> {
+    let _correction = correction();
     let (project, comp, _, footage) = spoken_row();
     let said = || -> Result<Vec<Word>, BridgeError> {
         Ok(comp.document()?.transcripts[&footage.id()].words.clone())
