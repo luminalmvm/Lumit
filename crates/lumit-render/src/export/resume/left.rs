@@ -101,6 +101,7 @@ impl Completed {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+    use crate::export::container::{Container::*, Sound};
     use crate::export::tests::{solid_doc, spec};
     use lumit_core::time::{CompTime, Rational};
     use lumit_media::encode::{ImageFormat, VideoCodec};
@@ -219,15 +220,20 @@ mod tests {
     #[test]
     fn a_stopped_export_carries_on_from_the_frames_it_kept() {
         use VideoCodec::*;
-        for (codec, ext) in [
-            (H264, "mp4"),
-            (Hevc, "mp4"),
-            (Vp9, "webm"),
-            (HapQ, "mov"),
-            (ProRes422, "mov"),
+        for (codec, container) in [
+            (H264, Mp4),
+            (H264, Mov),
+            (H264, Mkv),
+            (Hevc, Mp4),
+            (Vp9, WebM),
+            (Vp9, Mkv),
+            (HapQ, Mov),
+            (ProRes422, Mov),
+            (ProRes422, Mkv),
         ] {
+            let format = ExportFormat::video(codec, container, Sound::usual(codec)).unwrap();
             for crashed in [false, true] {
-                carries_on(ExportFormat::Video(codec), ext, crashed);
+                carries_on(format, container.extension(), crashed);
             }
         }
     }

@@ -116,7 +116,7 @@ impl Prefix {
         settings: &Settings,
         limit: usize,
         stop: &dyn Fn() -> bool,
-    ) -> Result<Vec<usize>, MediaError> {
+    ) -> Vec<usize> {
         let mut points = Vec::new();
         let clock = AVRational {
             num: settings.rate.0,
@@ -128,7 +128,7 @@ impl Prefix {
             if stop() {
                 break;
             }
-            let Some(p) = self.next(clock)? else {
+            let Ok(Some(p)) = self.next(clock) else {
                 break;
             };
             let Ok(n) = usize::try_from(p.pts) else {
@@ -151,7 +151,7 @@ impl Prefix {
                 break;
             }
         }
-        Ok(points)
+        points
     }
 
     pub fn copy_one(&mut self, encoder: &mut Encoder) -> Result<(), MediaError> {

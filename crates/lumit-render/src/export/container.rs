@@ -1,4 +1,4 @@
-use super::format::{AudioDepth, AudioFormat, ExportFormat, FormatCaps};
+use super::format::{AudioDepth, ExportFormat, FormatCaps};
 use lumit_media::encode::{audio_codec::AudioCodec, VideoCodec};
 use serde::{Deserialize, Serialize};
 
@@ -180,7 +180,7 @@ impl ExportFormat {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
     use lumit_media::encode::{AudioSettings, BitDepth, ColourTags, Encoder, Metadata};

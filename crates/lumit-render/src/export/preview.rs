@@ -1,4 +1,4 @@
-use super::{captions, frame, sink, write, ExportFormat, ExportSpec};
+use super::{captions, frame, sink, write, ExportSpec};
 use crate::headless::HeadlessRenderer;
 #[cfg(not(target_arch = "wasm32"))]
 use glam::{Mat3, Vec3};

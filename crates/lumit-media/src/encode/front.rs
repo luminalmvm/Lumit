@@ -138,8 +138,8 @@ mod tests {
             std::fs::copy(&path, &cut).unwrap();
             let kept = |path| {
                 Prefix::open(path, &settings)
-                    .and_then(|p| p.checkpoints(&settings, 600, &|| false))
                     .unwrap()
+                    .checkpoints(&settings, 600, &|| false)
                     .last()
                     .copied()
             };

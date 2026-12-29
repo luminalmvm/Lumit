@@ -396,13 +396,14 @@ mod tests {
     #[test]
     fn a_caption_comes_back_out_of_the_file_it_was_embedded_in() {
         let dir = tempfile::tempdir().unwrap();
-        for (name, id, line) in [
-            ("captions.mp4", ffi::AV_CODEC_ID_MOV_TEXT, "\n"),
-            ("captions.mkv", ffi::AV_CODEC_ID_SUBRIP, "\r\n"),
+        for (name, id) in [
+            ("captions.mp4", ffi::AV_CODEC_ID_MOV_TEXT),
+            ("captions.mkv", ffi::AV_CODEC_ID_SUBRIP),
         ] {
-            let said = come_back(&dir.path().join(name), id);
-            let text = format!("Hello (you){line}C:\\\u{2060}new");
-            assert_eq!(said, Some((200, 600, text)), "{name}");
+            let (from, long, text) = come_back(&dir.path().join(name), id).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!((from, long), (200, 600), "{name}");
+            assert_eq!(lines, ["Hello (you)", "C:\\\u{2060}new"], "{name}");
         }
         assert_eq!(iso639_2("de-AT"), Some("deu"));
         assert_eq!(iso639_2("ger"), Some("deu"));

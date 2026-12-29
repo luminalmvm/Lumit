@@ -245,11 +245,10 @@ impl Completed {
         let mut common: Option<Vec<usize>> = None;
         for (file, settings) in self.paths.iter().zip(&self.settings) {
             if let Some(settings) = settings {
-                let Ok(points) =
-                    Prefix::open(file, settings).and_then(|p| p.checkpoints(settings, fed, stop))
-                else {
+                let Ok(prefix) = Prefix::open(file, settings) else {
                     return 0;
                 };
+                let points = prefix.checkpoints(settings, fed, stop);
                 if let Some(existing) = common.as_mut() {
                     existing.retain(|i| points.binary_search(i).is_ok());
                 } else {
