@@ -399,6 +399,16 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
         }
         s
     };
+    let bevel = |shape: u32, technique: u32, direction: u32| {
+        let mut s = style(
+            "style_bevel_emboss",
+            &[("size", 4.0), ("softness", f64::from(shape))],
+        );
+        choose(&mut s, "bevel_style", shape);
+        choose(&mut s, "technique", technique);
+        choose(&mut s, "direction", direction);
+        s
+    };
     let stroke_centre = {
         let mut s = style("style_stroke", &[("size", 3.5), ("opacity", 80.0)]);
         choose(&mut s, "position", 2);
@@ -434,6 +444,10 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
         vec![satin_inverted],
         vec![style("style_stroke", &[("size", 3.0)])],
         vec![stroke_centre],
+        vec![bevel(0, 1, 0)],
+        vec![bevel(1, 0, 0)],
+        vec![bevel(2, 2, 1)],
+        vec![bevel(3, 1, 0)],
     ] {
         let name = styles[0].effect.match_name.clone();
         let gpu = gpu_agreeing_with_cpu(&ctx, &source, (w, h), &styles, &name);

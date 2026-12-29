@@ -205,7 +205,7 @@ fn a_styled_layer_survives_a_save() {
 // ---------------------------------------------------------------------------
 
 use crate::fx::params::Params;
-use crate::fx::styles::defs::{GradientOverlay, InnerShadow, StrokeStyle};
+use crate::fx::styles::defs::{BevelEmboss, GradientOverlay, InnerShadow, StrokeStyle};
 
 #[test]
 fn an_inner_shadow_leaves_no_pixel_outside_the_shape() {
@@ -347,4 +347,39 @@ fn a_huge_stroke_asks_for_no_more_room_than_it_is_drawn_in() {
     };
     assert_eq!(room(40.0), [40.0, 40.0]);
     assert_eq!(room(1.0e9), [cpu::MATTE_MORPH_MAX_PX; 2]);
+}
+
+#[test]
+fn a_bevel_is_lit_from_above_left_and_stays_on_its_side_of_the_edge() {
+    let (w, h) = (32u32, 32u32);
+    let before: Vec<f32> = square(w, h, 1.0)
+        .chunks_exact(4)
+        .flat_map(|q| [q[0] * 0.5, q[1] * 0.5, q[2] * 0.5, q[3]])
+        .collect();
+    for technique in [0, 1, 2] {
+        for bevel_style in [0, 1] {
+            let mut bevel = BevelEmboss::read(Params::EMPTY);
+            bevel.technique = technique;
+            bevel.bevel_style = bevel_style;
+            bevel.size = 4.0;
+            let mut after = before.clone();
+            super::bevel::bevel_emboss(&mut after, w, h, &bevel.packed());
+            for (a, b) in before.chunks_exact(4).zip(after.chunks_exact(4)) {
+                let own_side = (a[3] > 0.0) == (bevel_style == 1);
+                assert!(own_side || a == b, "technique {technique} {bevel_style}");
+            }
+            let at = |x: u32, y: u32| after[((y * w + x) * 4) as usize];
+            let (near, far) = if bevel_style == 1 {
+                (w / 4 + 1, 3 * w / 4 - 2)
+            } else {
+                (w / 4 - 2, 3 * w / 4 + 1)
+            };
+            assert!(
+                at(near, h / 2) > at(far, h / 2) + 0.1,
+                "technique {technique} {bevel_style}: {} against {}",
+                at(near, h / 2),
+                at(far, h / 2)
+            );
+        }
+    }
 }

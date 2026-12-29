@@ -537,6 +537,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &StyleInnerGlow,
     &StyleInnerShadow,
     &StyleStroke,
+    &StyleBevelEmboss,
 ];
 
 /// The passes registered while the program runs — an OFX plugin's,
@@ -2774,6 +2775,47 @@ impl GpuEffect for StyleGradientOverlay {
         let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed_in(p, w, h);
         let d = d.in_display(effects::gradient::in_display(p));
         fx.gradient(ctx, tex, w, h, &gradient_op(&d))
+    }
+}
+
+struct StyleBevelEmboss;
+impl GpuEffect for StyleBevelEmboss {
+    fn match_name(&self) -> &'static str {
+        "style_bevel_emboss"
+    }
+    fn run(
+        &self,
+        fx: &FxEngine,
+        ctx: &GpuContext,
+        tex: &Tex,
+        w: u32,
+        h: u32,
+        p: Params<'_>,
+        _aux: AuxSlot<'_>,
+    ) -> Tex {
+        let d = lumit_core::fx::styles::defs::BevelEmboss::read(p).packed();
+        fx.bevel_emboss(
+            ctx,
+            tex,
+            w,
+            h,
+            &lumit_gpu::fx::bevel::BevelOp {
+                light: d.light,
+                gain: d.gain,
+                highlight: d.highlight,
+                shadow: d.shadow,
+                reach: d.reach,
+                ramp: d.ramp,
+                bias: d.bias,
+                height_blur_px: d.height_blur_px,
+                chisel: d.chisel,
+                pillow: d.pillow,
+                inside: d.inside,
+                outside: d.outside,
+                softness_px: d.softness_px,
+                mix: d.mix,
+            },
+        )
     }
 }
 

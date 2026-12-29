@@ -16,6 +16,7 @@ use crate::GpuContext;
 pub mod audio_spectrum;
 mod bake_aside;
 mod baker;
+pub mod bevel;
 pub mod blur;
 pub mod camera_sensor;
 pub mod clone_cover;
@@ -202,6 +203,10 @@ pub struct FxEngine {
     matte_despot: EffectPipeline,
     stroke_morph: EffectPipeline,
     stroke_combine: EffectPipeline,
+    bevel_nearest: EffectPipeline,
+    bevel_ramp: EffectPipeline,
+    bevel_shade: EffectPipeline,
+    bevel_combine: EffectPipeline,
     matte_mask: EffectPipeline,
     vignette: EffectPipeline,
     exposure: EffectPipeline,
