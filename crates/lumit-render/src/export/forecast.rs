@@ -257,8 +257,8 @@ mod tests {
         let never = AtomicBool::new(false);
         for (format, fps, longer) in [
             (ExportFormat::Images(ImageFormat::Png), 200.0, false),
-            (ExportFormat::Gif, 10.0, false),
-            (ExportFormat::Video(VideoCodec::ProRes422), 10.0, false),
+            (ExportFormat::Gif, 2.0, false),
+            (ExportFormat::Video(VideoCodec::ProRes422), 2.0, false),
             (ExportFormat::Video(VideoCodec::H264), 25.0, true),
         ] {
             let mut asked = spec(format, 64, 36);
