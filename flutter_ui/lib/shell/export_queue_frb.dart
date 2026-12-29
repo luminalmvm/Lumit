@@ -1080,7 +1080,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                   ].join(' · '));
     final line = Text(second,
         key: ValueKey<String>('export-queue-line-$id'),
-        maxLines: failure == null ? 1 : 2,
+        maxLines: failure == null ? 1 : 3,
         overflow: TextOverflow.ellipsis,
         style: t.small.copyWith(
             color: failure != null || done && item.facts.missing
