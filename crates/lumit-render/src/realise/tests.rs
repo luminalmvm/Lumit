@@ -438,6 +438,8 @@ fn slowed_frames_share_the_two_moments_they_are_made_from() {
             graph_fx: Vec::new(),
             points_schedules: Vec::new(),
             mask_paths: Vec::new(),
+            dof_inputs: Vec::new(),
+            mattes: Vec::new(),
             moment: true,
         })
     };

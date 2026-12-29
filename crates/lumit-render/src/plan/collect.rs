@@ -95,8 +95,10 @@ pub(super) fn walk(
         && !comp.groups.iter().any(lumit_core::group::header_live);
     let mut layer_moments = Vec::with_capacity(comp.layers.len());
     let mut under = Vec::with_capacity(comp.layers.len());
+    let mut hosted_on: Vec<Vec<Moment>> = Vec::with_capacity(comp.layers.len());
     for (idx, l) in comp.layers.iter().enumerate() {
         under.push(rebuilt.len());
+        hosted_on.push(Vec::new());
         let worn = lumit_core::grade::groups::worn_at(doc, l, clocks.local_time(l, t));
         let dressed = worn.as_ref().unwrap_or(l);
         flat &= !(l.is_3d() || l.switches.collapse || l.is_adjustment());
@@ -110,6 +112,9 @@ pub(super) fn walk(
             let at = std::iter::once(Moment::plain(t)).chain(rebuilt.iter().copied());
             let hosted = graph_time::hosted(ctx, comp, &clocks, l, (at.clone(), t));
             between.extend(hosted.between);
+            if !l.is_adjustment() {
+                hosted_on[idx].clone_from(&hosted.own);
+            }
             let own = |at| lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, l, &at, t);
             at.flat_map(own).chain(hosted.own).collect()
         } else {
@@ -186,6 +191,18 @@ pub(super) fn walk(
         between: &between,
         ..*ctx
     };
+    for (idx, l) in comp.layers.iter().enumerate() {
+        if !lumit_core::occlusion::shown(comp, l) || occluder.is_some_and(|o| idx > o) {
+            continue;
+        }
+        let drawn = opened[idx].iter().map(|open| open.time);
+        let drawn = [t, sample_times[idx]].into_iter().chain(drawn);
+        let rebuilt = [under[idx], &across[idx], &hosted_on[idx]];
+        let drawn = drawn
+            .map(Moment::plain)
+            .chain(rebuilt.into_iter().flatten().copied());
+        cells::plan(ctx, (comp, &clocks), l, drawn, jobs, visited);
+    }
     // A layer out of its span now may be in it at one of those moments: a
     // clone at a moment a stamp shows, or the next shot on the frame before a
     // cut, which is the neighbour a temporal effect above the two reads. It

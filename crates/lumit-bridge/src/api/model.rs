@@ -505,6 +505,10 @@ impl LayerReference {
             let before = list.clone();
             edit(list)?;
             crate::plugin_answers::settle(&before, list);
+            lumit_core::fx::settle::fit(&before, list, &|| {
+                let raster = before.first().map(|e| self.stack_raster(e.id));
+                raster.and_then(Result::ok).unwrap_or((1.0, 1.0))
+            });
             Ok(())
         };
         let op = match home {

@@ -27,6 +27,7 @@ use crate::placement::{drawn, own_placement, parent_world_placement, world_place
 use crate::realise::Realiser;
 use lens_files::flare_lens_files;
 use lumit_core::expression::ExpressionContext;
+use lumit_core::fx::effects::film_strip;
 use lumit_core::fx::laid::Laid;
 use lumit_core::grade::groups;
 use lumit_core::group::retime::{GroupClocks, Moment, On};
@@ -691,6 +692,7 @@ fn comp_walk(
         t_comp,
     )
     .rebuilt(comp.id, frame_t, moment);
+    let unsettled = comp;
     let comp = &*lumit_core::expression::content::settled(doc, comp, t_comp);
     // The frame's own pixels, for a probe at another moment to find its clip in.
     let frame_pixels = pixels_by_layer;
@@ -720,6 +722,7 @@ fn comp_walk(
         through: None,
         on: None,
         host: None,
+        strips: 0,
         ..with
     };
     // A nested frame's name says nothing of which copy it is, so a numbered
@@ -1212,6 +1215,8 @@ fn comp_walk(
             place: None,
             points_schedules: Vec::new(),
             mask_paths: Vec::new(),
+            dof_inputs: Vec::new(),
+            mattes: Vec::new(),
             moment: false,
         })
     };
@@ -1770,6 +1775,8 @@ fn comp_walk(
                 place: None,
                 points_schedules,
                 mask_paths,
+                dof_inputs: Vec::new(),
+                mattes: Vec::new(),
                 moment: false,
             })
         };
@@ -1957,7 +1964,7 @@ fn comp_walk(
                 (t_comp, filed_t),
                 frame_pixels,
                 &visited_path,
-                (clone_number, with.on, with.magnified, with.sampled),
+                (with.copied(), with.sampled),
             )),
             (false, _) => None,
         };
@@ -1970,10 +1977,12 @@ fn comp_walk(
             below,
             nested_input_for(
                 src,
-                if upto.is_none() {
-                    Default::default()
-                } else {
-                    lumit_core::model::LayerInputSource::None
+                match upto {
+                    None => Default::default(),
+                    Some(id) if film_strip::prints(src, id) => {
+                        lumit_core::model::LayerInputSource::Masks
+                    }
+                    Some(_) => lumit_core::model::LayerInputSource::None,
                 },
             ),
         ) {
@@ -2191,53 +2200,6 @@ fn comp_walk(
             )
         };
 
-    match probe {
-        Some(Probe::Picture { effect, row, found }) => {
-            *found = layer_slot(effect, row);
-            return Vec::new();
-        }
-        Some(Probe::Own { owner, upto, found }) => {
-            *found = own_picture(*owner, Some(*upto)).map(|mut d| {
-                let seat = comp.layers.iter().find(|l| l.id == *owner).and_then(|l| {
-                    if l.is_adjustment() || matches!(l.kind, LayerKind::Sequence { .. }) {
-                        return None;
-                    }
-                    let (at, size) = (picture_place(l), (d.tex_w, d.tex_h));
-                    let art = matches!(l.kind, LayerKind::Shape { .. } | LayerKind::Text { .. });
-                    let natural = (d.natural[0], d.natural[1]);
-                    let room = room::of(comp, l, (size, d.rgba.margin()), natural, at);
-                    if let Some(room) = room.filter(|_| art) {
-                        d.fx.set_room(room.texels);
-                    }
-                    let origin = origin_of(l.id, clocks.local_time(l, t_comp)).unwrap_or_default();
-                    let to_comp = at;
-                    Some(room::Seat { origin, to_comp })
-                });
-                (d, seat)
-            });
-            return Vec::new();
-        }
-        Some(Probe::Clones {
-            owner,
-            effect,
-            points,
-            found,
-        }) => {
-            let instance = comp
-                .layers
-                .iter()
-                .find(|l| l.id == *owner)
-                .and_then(|l| l.effects.iter().find(|e| e.id == *effect));
-            if let Some(LayerInputDraw::Several(list)) =
-                instance.map(|e| clone_pictures(*owner, e, Some(*points)))
-            {
-                *found = list;
-            }
-            return Vec::new();
-        }
-        None => {}
-    }
-
     // **The auxiliary-layer inputs** (docs/impl/layer-input.md §2): one
     // slot per enabled built-in whose declaration names a Layer row that is not
     // its matte — Light wrap's Background, Texturize's Texture, Fast motion
@@ -2269,19 +2231,43 @@ fn comp_walk(
                     if def.shows_own_moments()
                         && (def.schema().layer_input().is_none() || def.wants_own_moments(e, owner))
                     {
+                        let strip = film_strip::live(e);
+                        if strip && (gating.get() || with.strips >= film_strip::DEEPEST) {
+                            return LayerInputDraw::ThisLayer;
+                        }
                         if gating.get() {
                             return LayerInputDraw::Absent;
+                        }
+                        let times = (t_comp, filed_t);
+                        let from = (&visited_path[..], rebuild_keys);
+                        let wrapped = on_comp.get().is_some();
+                        let seat = |d: &mut DofInputDraw, at: room::Seat| {
+                            at.put(d, wrapped, current_raster.get());
+                        };
+                        if strip {
+                            let by = moments::For {
+                                strips: with.strips + 1,
+                                ..by
+                            };
+                            let which = (owner, e, wrapped, &seat as moments::Seating<'_>);
+                            return cells::pictures(
+                                doc,
+                                unsettled,
+                                times,
+                                frame_pixels,
+                                from,
+                                by,
+                                which,
+                            );
                         }
                         return moments::own_moments_pictures(
                             doc,
                             comp,
-                            (t_comp, filed_t),
+                            times,
                             frame_pixels,
-                            (&visited_path, rebuild_keys),
+                            from,
                             by,
-                            (owner, e, &|d, at| {
-                                at.put(d, on_comp.get().is_some(), current_raster.get());
-                            }),
+                            (owner, e, &seat),
                         );
                     }
                     // A backdrop effect on a layer with a picture takes that
@@ -2401,6 +2387,63 @@ fn comp_walk(
     let mattes_for = |owner, effects: &[lumit_core::model::EffectInstance], graph: &_| {
         matte_inputs::build(owner, effects, graph, map_place, layer_slot)
     };
+
+    match probe {
+        Some(Probe::Picture { effect, row, found }) => {
+            *found = layer_slot(effect, row);
+            return Vec::new();
+        }
+        Some(Probe::Own { owner, upto, found }) => {
+            *found = own_picture(*owner, Some(*upto)).map(|mut d| {
+                let stored = comp.layers.iter().find(|l| l.id == *owner);
+                let seen = stored.map(|l| groups::seen_at(doc, l, clocks.local_time(l, t_comp)));
+                if let Some((stored, seen)) = stored
+                    .zip(seen)
+                    .filter(|(_, l)| film_strip::prints(l, *upto))
+                {
+                    let above = &seen.effects[..moments::index_of(*upto, &seen, stored)];
+                    d.dof_inputs = dof_inputs_for(*owner, above, None);
+                    d.mattes = mattes_for(*owner, above, &seen.graph);
+                }
+                let seat = comp.layers.iter().find(|l| l.id == *owner).and_then(|l| {
+                    if l.is_adjustment() || matches!(l.kind, LayerKind::Sequence { .. }) {
+                        return None;
+                    }
+                    let (at, size) = (picture_place(l), (d.tex_w, d.tex_h));
+                    let art = matches!(l.kind, LayerKind::Shape { .. } | LayerKind::Text { .. });
+                    let natural = (d.natural[0], d.natural[1]);
+                    let room = room::of(comp, l, (size, d.rgba.margin()), natural, at);
+                    if let Some(room) = room.filter(|_| art) {
+                        d.fx.set_room(room.texels);
+                    }
+                    let origin = origin_of(l.id, clocks.local_time(l, t_comp)).unwrap_or_default();
+                    let to_comp = at;
+                    Some(room::Seat { origin, to_comp })
+                });
+                (d, seat)
+            });
+            return Vec::new();
+        }
+        Some(Probe::Clones {
+            owner,
+            effect,
+            points,
+            found,
+        }) => {
+            let instance = comp
+                .layers
+                .iter()
+                .find(|l| l.id == *owner)
+                .and_then(|l| l.effects.iter().find(|e| e.id == *effect));
+            if let Some(LayerInputDraw::Several(list)) =
+                instance.map(|e| clone_pictures(*owner, e, Some(*points)))
+            {
+                *found = list;
+            }
+            return Vec::new();
+        }
+        None => {}
+    }
 
     // **A node graph composition** (§2.3). Its whole draw list is one draw at
     // identity placement, so the Precomp layer arm, the matte arm and the
@@ -3469,7 +3512,7 @@ fn comp_walk(
                     filed_t,
                     frame_pixels,
                     visited,
-                    (clone_number, with.on, with.magnified),
+                    with.copied(),
                     with.sampled,
                 );
                 // Accumulation motion blur everything-below (docs/08 §3.26): N
@@ -3486,7 +3529,7 @@ fn comp_walk(
                             (t_comp, filed_t),
                             fetched,
                             visited,
-                            (clone_number, with.on, with.magnified),
+                            with.copied(),
                         )
                     })
                     .flatten()
@@ -3650,7 +3693,7 @@ fn comp_walk(
                             filed_t,
                             fetched,
                             visited,
-                            (clone_number, with.on, with.magnified),
+                            with.copied(),
                             keys,
                         )
                     },
@@ -4318,7 +4361,7 @@ pub fn below_draws_at(
         force_mb,
         pixels_by_layer,
         visited,
-        (lumit_core::fx::drivers::NO_CLONE, None, 1.0),
+        Walk::PLAIN.copied(),
         None,
         false,
     )
@@ -4336,7 +4379,7 @@ fn below_draws_cloned(
     force_mb: Option<lumit_core::model::MotionBlur>,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    (clone, on, magnified): ((u32, u32), Option<On>, f32),
+    (clone, on, magnified, strips): walk::Copied,
     keys: Option<&dyn crate::cache::NestedKeyer>,
     sampled: bool,
 ) -> (Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>) {
@@ -4377,6 +4420,7 @@ fn below_draws_cloned(
             sampled,
             on,
             magnified,
+            strips,
             ..Walk::PLAIN
         },
         None,
@@ -4418,7 +4462,7 @@ pub fn posterize_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: ((u32, u32), Option<On>, f32),
+    clone: walk::Copied,
     sampled: bool,
 ) -> Option<TemporalBelow> {
     let lt = GroupClocks::new(comp).local_time(layer, t_comp);
@@ -4451,6 +4495,7 @@ pub fn posterize_below(
 
 pub(crate) mod audio_spectrum_levels;
 mod blending;
+mod cells;
 mod energy_line_path;
 pub(crate) mod follow;
 pub(crate) mod graph_boxes;

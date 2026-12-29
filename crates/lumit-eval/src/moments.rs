@@ -41,6 +41,7 @@ pub(crate) fn feed_own_moments(
             h.update(&between_key(doc, comp, tau, stamper).to_le_bytes());
         }
     }
+    feed_cells(h, doc, comp, layer, t, quality, stamper, visited)?;
     if times.is_empty() {
         return Some(());
     }
@@ -60,6 +61,47 @@ pub(crate) fn feed_own_moments(
             continue;
         }
         feed_below(h, doc, comp, below, tau, quality, stamper, visited)?;
+    }
+    Some(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn feed_cells(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    layer: &Layer,
+    t: f64,
+    quality: Quality,
+    stamper: &dyn SourceStamper,
+    visited: &mut Vec<Uuid>,
+) -> Option<()> {
+    use lumit_core::fx::{cells, effects::film_strip::DEEPEST};
+    let within = visited.iter().rev().take_while(|id| id.is_max()).count();
+    if within >= usize::from(DEEPEST) || !cells::wears(doc, layer) {
+        return Some(());
+    }
+    let clocks = GroupClocks::new(comp);
+    let (own, t_own) = cells::on_own_clock(comp, &clocks, layer.id, &Moment::plain(t));
+    let on = clocks.on(layer.id, t);
+    let mut named = Vec::new();
+    for (strip, at) in cells::drawn(doc, &own, layer, t_own) {
+        for cell in cells::of(doc, &own, layer, strip, at) {
+            if named.contains(&cell) {
+                continue;
+            }
+            h.update(b"cell/");
+            visited.push(Uuid::max());
+            let seen = cell.seen(doc, &own);
+            let name = super::comp_key_visited(doc, &seen, cell.at, quality, stamper, visited);
+            visited.pop();
+            h.update(&name?.0.to_le_bytes());
+            if on.is_some() {
+                let (view, then) = clocks.seen_then(comp, &Moment { time: cell.at, on }, t);
+                crate::lights::feed_view_then(h, doc, (&view, then), stamper);
+            }
+            named.push(cell);
+        }
     }
     Some(())
 }
