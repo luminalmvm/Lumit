@@ -122,6 +122,7 @@ class MeasuredList extends ListView {
     required IndexedWidgetBuilder itemBuilder,
     required this.rows,
   }) : super.custom(
+          scrollCacheExtent: const ScrollCacheExtent.pixels(30),
           childrenDelegate: ViewportItems(itemBuilder, rows.length),
           semanticChildCount: rows.length,
         );
