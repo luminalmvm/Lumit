@@ -9,6 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::held_file::HeldFile;
+
 /// Ask where to write, every time — the answer that cannot put a file
 /// somewhere the user did not look at.
 pub const DESTINATION_ASK: &str = "ask";
@@ -52,6 +54,14 @@ impl Start {
         }
     }
 }
+
+static HELD: HeldFile<ExportDefaults> = HeldFile::new(
+    || default_path().map_or_else(ExportDefaults::default, |p| ExportDefaults::load(&p)),
+    |defaults| match default_path() {
+        Some(path) => defaults.save(&path),
+        None => Err("this machine has no place to keep export defaults".to_owned()),
+    },
+);
 
 /// Every empty answer means "nothing has been said", which is what makes
 /// [`Default`] the same thing as an absent file.
@@ -117,7 +127,17 @@ impl ExportDefaults {
     }
 
     pub fn load_default() -> Self {
-        default_path().map(|p| Self::load(&p)).unwrap_or_default()
+        HELD.get()
+    }
+
+    pub fn refresh_default() {
+        HELD.refresh();
+    }
+
+    pub fn change_default(
+        edit: impl FnOnce(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        HELD.change(edit)
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -128,13 +148,6 @@ impl ExportDefaults {
             serde_json::to_string_pretty(self).map_err(|e| format!("export defaults: {e}"))?;
         lumit_ingress::files::write_whole(path, text.as_bytes())
             .map_err(|e| format!("export defaults: {e}"))
-    }
-
-    pub fn save_default(&self) -> Result<(), String> {
-        match default_path() {
-            Some(path) => self.save(&path),
-            None => Err("this machine has no place to keep export defaults".to_owned()),
-        }
     }
 }
 

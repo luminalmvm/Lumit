@@ -371,14 +371,14 @@ void main() {
         (tester) async {
       exportDefaultsSet(defaults: nothingSaid);
       final comp = freshProject().state.project!.newComposition(name: 'Titles');
-      comp.exportRemember(
-        opening: BridgeExportOpening(
-          spec: exportPresetGet(name: 'GIF', comp: comp)!,
-          base: 'YouTube',
-          resolution: 1,
-        ),
-        asDefault: true,
-      );
+      await tester.runAsync(() => comp.exportRemember(
+            opening: BridgeExportOpening(
+              spec: exportPresetGet(name: 'GIF', comp: comp)!,
+              base: 'YouTube',
+              resolution: 1,
+            ),
+            asDefault: true,
+          ));
 
       await open(tester);
       expect(face(tester, 'settings-export-preset'), l10n.custom);

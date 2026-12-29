@@ -18,6 +18,7 @@
 
 use crate::export::format::{AudioDepth, AudioFormat, ExportFormat, ExportLoudness};
 use crate::export::{Bitrate, Channels, ExportSpec};
+use crate::held_file::HeldFile;
 use lumit_core::model::Composition;
 use lumit_core::pixels::Resample;
 use lumit_media::encode::{BitDepth, ImageFormat, VideoCodec};
@@ -295,6 +296,14 @@ pub struct PresetLibrary {
     unread: Vec<serde_json::Value>,
 }
 
+static HELD: HeldFile<PresetLibrary> = HeldFile::new(
+    || default_path().map_or_else(PresetLibrary::default, |p| PresetLibrary::load(&p)),
+    |library| match default_path() {
+        Some(path) => library.save(&path),
+        None => Err("this machine has no place to keep presets".to_owned()),
+    },
+);
+
 impl PresetLibrary {
     /// Read the user's presets from `path`. An absent file is an empty
     /// library; so is a damaged one, because a preset file is a convenience
@@ -318,7 +327,17 @@ impl PresetLibrary {
     }
 
     pub fn load_default() -> Self {
-        default_path().map(|p| Self::load(&p)).unwrap_or_default()
+        HELD.get()
+    }
+
+    pub fn refresh_default() {
+        HELD.refresh();
+    }
+
+    pub fn change_default(
+        edit: impl FnOnce(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        HELD.change(edit)
     }
 
     /// Write the user's presets to `path`, creating the directory. Built-ins
@@ -337,13 +356,6 @@ impl PresetLibrary {
             .map_err(|e| format!("export presets: {e}"))?;
         lumit_ingress::files::write_whole(path, text.as_bytes())
             .map_err(|e| format!("export presets: {e}"))
-    }
-
-    pub fn save_default(&self) -> Result<(), String> {
-        match default_path() {
-            Some(path) => self.save(&path),
-            None => Err("this machine has no place to keep presets".to_owned()),
-        }
     }
 
     fn has_own(&self, name: &str) -> bool {

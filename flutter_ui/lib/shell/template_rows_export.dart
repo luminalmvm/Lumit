@@ -257,7 +257,7 @@ class _RowsExportState extends State<_RowsExport> {
       return;
     }
     _queued = true;
-    rememberPreset(widget.comp, spec);
+    unawaited(rememberPreset(widget.comp, spec));
     // Wake the status line, which polls only while an export is live.
     statusLineExportStarted.value++;
     widget.onClose();

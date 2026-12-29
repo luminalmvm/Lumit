@@ -1,11 +1,11 @@
 use flutter_rust_bridge::frb;
+use lumit_render::export_defaults::ExportDefaults;
 use lumit_render::export_presets::PresetLibrary;
-use lumit_render::headless::AudioJobsBuilder;
 
 use super::BridgeExportSpec;
 use crate::api::colour::with_colour;
 use crate::api::{composition::CompositionReference, BridgeError};
-use crate::export::opens::{stored, used, Opens};
+use crate::export::opens::{change_stored, silent, stored, used, Opens};
 
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
@@ -19,10 +19,6 @@ impl CompositionReference {
     fn opens<T>(&self, read: impl FnOnce(Opens) -> T) -> Result<T, BridgeError> {
         let doc = self.document()?;
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
-        let silent = || {
-            let mut sound = AudioJobsBuilder::new();
-            !comp.layers.iter().any(|l| sound.layer_has_audio(&doc, l))
-        };
         let state = self.project()?;
         let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
         with_colour(&state, |colour| {
@@ -30,7 +26,7 @@ impl CompositionReference {
                 library: PresetLibrary::load_default(),
                 comp: Some(comp),
                 colour: Some(colour),
-                silent: &silent,
+                silent: &|| silent(&doc, comp),
             })
         })
     }
@@ -42,6 +38,15 @@ impl CompositionReference {
     }
 
     #[frb(sync)]
+    pub fn export_is_default(&self, opening: BridgeExportOpening) -> bool {
+        self.opens(|opens| {
+            let chosen = stored(&opens.library).chosen;
+            let now = opens.comp.map(|comp| used(&opens.library, &opening, comp));
+            chosen.is_set() && now == Some(Ok(chosen))
+        })
+        .unwrap_or_default()
+    }
+
     pub fn export_remember(
         &self,
         opening: BridgeExportOpening,
@@ -49,15 +54,21 @@ impl CompositionReference {
     ) -> Result<(), BridgeError> {
         let doc = self.document()?;
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
-        let library = PresetLibrary::load_default();
-        let mut kept = stored(&library);
-        let start = used(&library, &opening, comp).map_err(BridgeError::ExportFailed)?;
-        match as_default {
-            true => kept.chosen = start,
-            false => kept.last = start,
-        }
-        kept.save_default().map_err(BridgeError::ExportFailed)
+        change_stored(|library, kept| {
+            let start = used(library, &opening, comp)?;
+            match as_default {
+                true => kept.chosen = start,
+                false => kept.last = start,
+            }
+            Ok(())
+        })
+        .map_err(BridgeError::ExportFailed)
     }
+}
+
+pub fn export_settings_refresh() {
+    PresetLibrary::refresh_default();
+    ExportDefaults::refresh_default();
 }
 
 #[frb(sync)]

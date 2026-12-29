@@ -173,19 +173,13 @@ pub(crate) fn preset_get(name: &str, comp: Option<&Composition>) -> Option<Bridg
 }
 
 /// Save these settings under `name` (replacing a preset of that name in its own
-/// row). The library is read and written whole each time: it is a handful of
-/// rows in one small file, and a store held in memory would be a second copy to
-/// keep in step with the one on disk for no gain.
+/// row).
 pub(crate) fn preset_save(name: &str, spec: &BridgeExportSpec) -> Result<(), String> {
     let resolved = to_export_spec(spec, 0, 0)?;
-    let mut library = PresetLibrary::load_default();
-    library.put(name, resolved)?;
-    library.save_default()
+    PresetLibrary::change_default(|library| library.put(name, resolved))
 }
 
-/// What the export dialogue opens on. Read whole each time, for the
-/// reason [`preset_save`] gives: five short strings in one small file, and a
-/// copy held in memory would be a second thing to keep in step.
+/// What the export dialogue opens on.
 pub(crate) fn defaults_get() -> BridgeExportDefaults {
     let stored = opens::stored(&PresetLibrary::load_default());
     BridgeExportDefaults {
@@ -200,20 +194,19 @@ pub(crate) fn defaults_get() -> BridgeExportDefaults {
 }
 
 pub(crate) fn defaults_set(defaults: &BridgeExportDefaults) -> Result<(), String> {
-    let mut stored = opens::stored(&PresetLibrary::load_default());
-    if !defaults.changed {
-        stored.chosen = Start::preset(&defaults.preset);
-    }
-    stored.filename_template = defaults.filename_template.clone();
-    stored.destination = defaults.destination.clone();
-    stored.folder = defaults.folder.clone();
-    stored.save_default()
+    opens::change_stored(|_, stored| {
+        if !defaults.changed {
+            stored.chosen = Start::preset(&defaults.preset);
+        }
+        stored.filename_template = defaults.filename_template.clone();
+        stored.destination = defaults.destination.clone();
+        stored.folder = defaults.folder.clone();
+        Ok(())
+    })
 }
 
 pub(crate) fn preset_delete(name: &str) -> Result<(), String> {
-    let mut library = PresetLibrary::load_default();
-    library.delete(name)?;
-    library.save_default()
+    PresetLibrary::change_default(|library| library.delete(name))
 }
 
 fn export_format(codec: &str) -> Result<lumit_render::export::format::ExportFormat, String> {

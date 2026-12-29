@@ -4,9 +4,17 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/opens.dart';
 
-void rememberPreset(CompositionReference comp, BridgeExportSpec spec) {
+Future<void> readExportSettings() async {
   try {
-    comp.exportRemember(
+    await exportSettingsRefresh();
+  } catch (_) {
+  }
+}
+
+Future<void> rememberPreset(
+    CompositionReference comp, BridgeExportSpec spec) async {
+  try {
+    await comp.exportRemember(
       opening: BridgeExportOpening(
           spec: spec, base: spec.preset, resolution: 1),
       asDefault: false,

@@ -526,7 +526,7 @@ class PhoneLine extends ChangeNotifier {
     } catch (_) {
       return 'failed';
     }
-    rememberPreset(comp, stored);
+    unawaited(rememberPreset(comp, stored));
     statusLineExportStarted.value++;
     app.postNotice(l10n.phoneQueuedExport(settings.name));
     // A preview is its own export, made and sent the way Send as a preview

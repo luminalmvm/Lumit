@@ -11,6 +11,8 @@
 // The document is read once as the window opens and nothing in `build`
 // crosses the bridge: the file names are worked out whenever a row changes.
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
@@ -499,7 +501,7 @@ class _ExportPickState extends State<_ExportPick> {
       }
     }
     if (used case final row?) {
-      rememberPreset(widget.comps[row.comp].$1, specs[row]!);
+      unawaited(rememberPreset(widget.comps[row.comp].$1, specs[row]!));
     }
     if (start && queued.isNotEmpty) {
       // Wake the status line, which polls only while an export is live.

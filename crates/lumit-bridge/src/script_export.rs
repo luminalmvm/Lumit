@@ -157,16 +157,21 @@ pub(crate) fn frame(
 }
 
 pub(crate) fn save(name: &str, value: Value) -> Result<(), ScriptError> {
-    let mut library = PresetLibrary::load_default();
-    if library.get(name.trim(), None).is_some() {
-        return Err(ScriptError::BadArgs(
-            "That preset name is already taken.".into(),
-        ));
-    }
     let spec = decode(value).map_err(ScriptError::BadArgs)?;
     spec.check().map_err(ScriptError::BadArgs)?;
-    library.put(name, spec).map_err(ScriptError::BadArgs)?;
-    library.save_default().map_err(ScriptError::Failed)
+    let mut added = false;
+    let saved = PresetLibrary::change_default(|library| {
+        if library.get(name.trim(), None).is_some() {
+            return Err("That preset name is already taken.".into());
+        }
+        library.put(name, spec)?;
+        added = true;
+        Ok(())
+    });
+    saved.map_err(match added {
+        true => ScriptError::Failed,
+        false => ScriptError::BadArgs,
+    })
 }
 
 #[cfg(test)]

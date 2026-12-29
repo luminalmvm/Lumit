@@ -29,6 +29,8 @@ import 'package:lumit_flutter/state/bridge_trace.dart';
 import 'package:lumit_flutter/state/faults.dart';
 import 'package:lumit_flutter/state/files.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/files_web.dart';
+import 'package:lumit_flutter/state/preset_export.dart'
+    show readExportSettings;
 import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/updates.dart' show versionFromBootLine;
 import 'package:lumit_flutter/theme/theme.dart' show AnimationLevel;
@@ -146,6 +148,7 @@ Future<void> _start(List<String> args) async {
   // missing because the scan had not reached it yet.
   final scan = _scanPlugins();
   unawaited(showSplash());
+  unawaited(readExportSettings());
   if (!kIsWeb && probeProjectPath.isEmpty) unawaited(exportQueueRestore());
   await Future.wait([
     scan,

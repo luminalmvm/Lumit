@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use serde_json::{Map, Value};
 
-use lumit_core::model::Composition;
+use lumit_core::model::{Composition, Document};
 use lumit_media::encode::VideoCodec;
 use lumit_render::colour::ColourState;
 use lumit_render::export::format::{ExportFormat, ExportLoudness};
@@ -8,6 +10,7 @@ use lumit_render::export::outputs::{spec_for, AlsoWrite};
 use lumit_render::export::{Channels, ExportSpec, WhenDone};
 use lumit_render::export_defaults::{ExportDefaults, Start};
 use lumit_render::export_presets::PresetLibrary;
+use lumit_render::headless::AudioJobsBuilder;
 
 use super::{caps, export_format, format_key, from_export_spec, spec_check, to_export_spec};
 use crate::api::export::opens::BridgeExportOpening;
@@ -25,6 +28,21 @@ pub(crate) struct Opens<'a> {
 
 pub(crate) fn stored(library: &PresetLibrary) -> ExportDefaults {
     carried_over(library, ExportDefaults::load_default())
+}
+
+pub(crate) fn change_stored(
+    edit: impl FnOnce(&PresetLibrary, &mut ExportDefaults) -> Result<(), String>,
+) -> Result<(), String> {
+    let library = PresetLibrary::load_default();
+    ExportDefaults::change_default(|kept| {
+        *kept = carried_over(&library, std::mem::take(kept));
+        edit(&library, kept)
+    })
+}
+
+pub(crate) fn silent(doc: &Arc<Document>, comp: &Composition) -> bool {
+    let mut sound = AudioJobsBuilder::from_memory();
+    !(comp.layers.iter()).any(|l| sound.layer_has_audio(doc, l))
 }
 
 fn carried_over(library: &PresetLibrary, mut stored: ExportDefaults) -> ExportDefaults {
