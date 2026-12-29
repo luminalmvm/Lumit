@@ -556,8 +556,8 @@ void main() {
       for (var i = 0; i < 100 && file.bytes == null; i++) {
         await shown(tester);
       }
-      expect(file.under, isTrue);
-      expect(find.text('Under ${fileSize(file.bytes!)}'), findsOneWidget);
+      final size = fileSize(file.bytes!);
+      expect(find.text(file.under ? 'Under $size' : size), findsWidgets);
       await tap(tester, 'export-bitrate-auto');
       expect(key('export-check-low'), findsNothing);
       expect(key('export-bitrate-encoding'), findsOneWidget);

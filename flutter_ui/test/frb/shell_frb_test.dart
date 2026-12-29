@@ -1125,6 +1125,8 @@ void main() {
       await tester.pumpAndSettle();
 
       await pickIn(tester, 'container', 'Image sequence');
+      await tester.ensureVisible(
+          find.byKey(const ValueKey('export-preset-save-as')));
       await tester.tap(find.byKey(const ValueKey('export-preset-save-as')));
       await tester.pumpAndSettle();
       await tester.enterText(
