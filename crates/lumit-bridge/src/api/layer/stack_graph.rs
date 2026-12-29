@@ -263,7 +263,7 @@ impl LayerReference {
         } else {
             lumit_core::ops::Op::Batch {
                 ops: vec![
-                    lumit_core::fx::effects::particulate::rows::set_effects(
+                    lumit_core::fx::effects::film_strip::ways::set_effects(
                         self.comp_id,
                         &layer,
                         effects,

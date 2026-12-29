@@ -284,7 +284,7 @@ void main() {
         // and Remove is drawn depends on what the machine running the suite has
         // installed, and `settings_addons_frb_test` asserts that pair instead.
         'addons': [
-          'settings-addon-check',
+          'settings-addons',
           'settings-addon-install-from-file',
           'settings-addon-show-folder',
         ],

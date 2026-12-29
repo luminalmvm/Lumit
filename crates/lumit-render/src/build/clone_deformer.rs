@@ -148,6 +148,9 @@ pub(super) fn carriage(
                     if !matches!(l.kind, LayerKind::Shape { .. }) {
                         return None;
                     }
+                    if lumit_core::fx::builtins::stamps_unplaced(x, "clone_layer") {
+                        return outline(l, p.at.time);
+                    }
                     let comp = clocks.on_clock(comp, p.at.on);
                     let line =
                         lumit_core::fx::points::layer_path(&comp, layer, l, p.at.time, &context);

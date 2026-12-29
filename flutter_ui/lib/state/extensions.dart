@@ -29,7 +29,7 @@ class ExtensionService extends ChangeNotifier {
   Iterable<BridgeExtension> get panels => installed.where((e) => e.panel);
 
   BridgeExtensionFolders scanFolders =
-      const BridgeExtensionFolders(machine: [], extra: []);
+      const BridgeExtensionFolders(extra: []);
 
   bool busy = false;
 
@@ -134,32 +134,6 @@ class ExtensionService extends ChangeNotifier {
   void setFolders(String id, Set<String> folders) =>
       _workspace.setExtensionFolders(id, folders.toList());
 
-  /// What the extension in [folder] says about itself and asks to be
-  /// allowed. Nothing is installed.
-  Future<BridgeExtensionOutcome> inspect(String folder) async {
-    try {
-      return await extensionInspect(folder: folder);
-    } catch (_) {
-      return const BridgeExtensionOutcome.failed();
-    }
-  }
-
-  Future<BridgeExtensionOutcome> install(String folder) async {
-    if (busy) return const BridgeExtensionOutcome.busy();
-    busy = true;
-    notifyListeners();
-    BridgeExtensionOutcome outcome;
-    try {
-      outcome = await extensionInstall(folder: folder);
-    } catch (_) {
-      outcome = const BridgeExtensionOutcome.failed();
-    }
-    busy = false;
-    if (outcome is BridgeExtensionOutcome_Ready) generation++;
-    await _effectsChanged();
-    return outcome;
-  }
-
   /// What the `.lfx` package at [path] holds and asks to be allowed.
   /// Nothing is unpacked.
   Future<BridgeExtensionOutcome> inspectPackage(String path) async {
@@ -170,34 +144,18 @@ class ExtensionService extends ChangeNotifier {
     }
   }
 
-  Future<BridgeExtensionOutcome> installPackage(String path,
-      {String? folder}) async {
+  Future<BridgeExtensionOutcome> installPackage(String path) async {
     if (busy) return const BridgeExtensionOutcome.busy();
     busy = true;
     notifyListeners();
     BridgeExtensionOutcome outcome;
     try {
-      outcome = await extensionInstallPackage(path: path, folder: folder);
+      outcome = await extensionInstallPackage(path: path);
     } catch (_) {
       outcome = const BridgeExtensionOutcome.failed();
     }
     busy = false;
     if (outcome is BridgeExtensionOutcome_Ready) generation++;
-    await _effectsChanged();
-    return outcome;
-  }
-
-  Future<BridgeExtensionOutcome> makePackage(String folder, String out) async {
-    if (busy) return const BridgeExtensionOutcome.busy();
-    busy = true;
-    notifyListeners();
-    BridgeExtensionOutcome outcome;
-    try {
-      outcome = await extensionMakePackage(folder: folder, out: out);
-    } catch (_) {
-      outcome = const BridgeExtensionOutcome.failed();
-    }
-    busy = false;
     await _effectsChanged();
     return outcome;
   }
@@ -211,16 +169,6 @@ class ExtensionService extends ChangeNotifier {
       // No engine to ask, as in a widget test.
     }
     await _effectsChanged();
-  }
-
-  Future<bool> addFolder(String folder) async {
-    var added = false;
-    try {
-      added = await extensionAddFolder(folder: folder);
-    } catch (_) {
-    }
-    await _effectsChanged();
-    return added;
   }
 
   /// Stop scanning a folder the person added. Nothing in it is deleted.

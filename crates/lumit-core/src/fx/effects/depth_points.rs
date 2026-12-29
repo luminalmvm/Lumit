@@ -265,7 +265,7 @@ pub fn set_effects(
             .and_then(|e| e.layer_ref("camera"))
     };
     let (was, now) = (camera(&layer.effects), camera(&effects));
-    let set = super::particulate::rows::set_effects(comp.id, layer, effects);
+    let set = super::film_strip::ways::set_effects(comp.id, layer, effects);
     if was == now {
         return set;
     }

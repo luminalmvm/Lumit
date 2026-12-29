@@ -248,6 +248,7 @@ pub(crate) struct Look {
     pub textures: bool,
     pub projector: Option<crate::projection::Projector>,
     pub plate_from: Option<usize>,
+    pub film: Option<crate::build::film_path::Film>,
 }
 
 pub(crate) fn looks(
@@ -288,6 +289,7 @@ pub(crate) fn looks_of(
                     textures: true,
                     projector: None,
                     plate_from: None,
+                    film: None,
                 });
             }
             continue;
@@ -339,6 +341,7 @@ pub(crate) fn looks_of(
             textures: !matches!(rows.param("textures"), Some(EffectValue::Bool(false))),
             projector: None,
             plate_from: None,
+            film: None,
         });
     }
     out

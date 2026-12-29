@@ -54,6 +54,7 @@ import 'api/export/session.dart';
 import 'api/export/strip.dart';
 import 'api/expressions.dart';
 import 'api/extensions.dart';
+import 'api/film_path.dart';
 import 'api/flare.dart';
 import 'api/folder.dart';
 import 'api/footage.dart';
@@ -2324,6 +2325,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeMulticamSync dco_decode_bridge_multicam_sync(dynamic raw);
+
+  @protected
+  BridgeNewPath dco_decode_bridge_new_path(dynamic raw);
 
   @protected
   BridgeNodeColour dco_decode_bridge_node_colour(dynamic raw);
@@ -7102,6 +7106,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeMulticamSync sse_decode_bridge_multicam_sync(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeNewPath sse_decode_bridge_new_path(SseDeserializer deserializer);
 
   @protected
   BridgeNodeColour sse_decode_bridge_node_colour(SseDeserializer deserializer);
@@ -12429,6 +12436,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_multicam_sync(
       BridgeMulticamSync self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_new_path(BridgeNewPath self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_node_colour(

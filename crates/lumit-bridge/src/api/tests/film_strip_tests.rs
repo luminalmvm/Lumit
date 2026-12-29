@@ -46,3 +46,63 @@ fn a_strip_on_a_group_header_or_in_a_shared_grade_keeps_its_holes_in_frame() {
         }
     }
 }
+
+#[test]
+fn a_new_path_is_one_step_and_only_a_picture_layer_is_offered_one() {
+    use crate::api::film_path::BridgeNewPath;
+    let (project, layer) = project_with_layer();
+    let rows = |layer: &LayerReference| layer.get_effects().expect("the stack")[0].get_info();
+    layer.add_effect("film_strip".into()).expect("a strip");
+    let hidden = rows(&layer).hidden_rows;
+    assert!(hidden.contains(&"follow".into()) && !hidden.contains(&"view".into()));
+
+    let comp = CompositionReference::new(layer.project_id, layer.comp_id);
+    let layer = comp.add_solid_layer(None).expect("a solid");
+    layer.add_effect("film_strip".into()).expect("a strip");
+    let info = rows(&layer);
+    assert_eq!(info.hidden_rows, ["width"]);
+    let before = layer.item().expect("the layer");
+    layer
+        .lay_film(info.id, BridgeNewPath::Coil)
+        .expect("a coil laid");
+    assert_eq!(rows(&layer).hidden_rows, ["view"]);
+    let path = layer.motion_path().expect("read").expect("a path");
+    assert_eq!(path.keys.len(), 13);
+    assert_eq!(path.depths.len(), path.samples.len() / 2);
+    project.undo().expect("undone");
+    let after = layer.item().expect("the layer");
+    assert_eq!(after.transform, before.transform);
+    assert_eq!(after.effects, before.effects);
+    assert!(!after.switches.three_d);
+
+    let points = vec![100.0, 100.0, 0.0, 900.0, 300.0, 200.0, 1500.0, 200.0, -50.0];
+    layer.lay_drawn_film(info.id, points).expect("drawn");
+    let path = layer.motion_path().expect("read").expect("a path");
+    let end = path.keys.last().map(|k| [k.x, k.y, k.z]);
+    assert_eq!(end, Some([1500.0, 200.0, -50.0]));
+    assert!(layer.lay_drawn_film(info.id, vec![f64::NAN; 6]).is_err());
+
+    let still = layer.item().expect("the layer").transform;
+    let anchor = [&still.anchor_x, &still.anchor_y].map(|a| a.value_at(0.0));
+    let met = |x: f64, y: f64| {
+        let from = vec![x - 100.0 + anchor[0], y - 100.0 + anchor[1], -5000.0];
+        layer.get_model_hit(from, vec![0.0, 0.0, 1.0], 0)
+    };
+    let on = met(900.0, 300.0).expect("asked").expect("on the film");
+    assert!((on - 5200.0).abs() < 60.0, "{on}");
+    assert_eq!(met(900.0, 900.0).expect("asked"), None);
+    let corners = layer.get_model_box(0).expect("a box");
+    let across: Vec<f64> = corners
+        .chunks(3)
+        .map(|p| p[0] - anchor[0] + 100.0)
+        .collect();
+    let ends = |v: &[f64]| {
+        v.iter()
+            .fold((f64::MAX, f64::MIN), |e, x| (e.0.min(*x), e.1.max(*x)))
+    };
+    let (from, to) = ends(&across);
+    assert!(
+        (from - 100.0).abs() < 80.0 && (to - 1500.0).abs() < 80.0,
+        "{from} {to}"
+    );
+}

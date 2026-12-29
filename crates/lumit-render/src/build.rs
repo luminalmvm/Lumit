@@ -1891,6 +1891,9 @@ fn comp_walk(
                      param: &str,
                      size: [f32; 2]|
      -> Option<Box<crate::draw::MapPlace>> {
+        if lumit_core::fx::builtins::stamps_unplaced(e, param) {
+            return None;
+        }
         // Mid-grey is no push at all, whichever channel steers it, so the
         // frame round a placed map stays still.
         let ground = if matches!(
@@ -2237,7 +2240,11 @@ fn comp_walk(
                         if gating.get() {
                             return LayerInputDraw::Absent;
                         }
-                        let times = (t_comp, filed_t);
+                        let own = comp.layers.iter().find(|l| strip && l.id == owner);
+                        let back = own.map_or(0.0, |l| {
+                            lumit_core::fx::cells::held_back(doc, l, &clocks, t_comp)
+                        });
+                        let times = (t_comp + back, filed_t + back);
                         let from = (&visited_path[..], rebuild_keys);
                         let wrapped = on_comp.get().is_some();
                         let seat = |d: &mut DofInputDraw, at: room::Seat| {
@@ -2848,6 +2855,61 @@ fn comp_walk(
                     draws.push(CompLayerDraw { matte, ..d });
                     continue;
                 }
+            }
+        }
+        let reach = !adjusts && !gating.get() && with.strips < film_strip::DEEPEST;
+        let laid = reach.then(|| film_path::bed(doc, layer, effect_lt, &context));
+        if let Some((at, bed)) = laid.flatten() {
+            let (strip, rest) = film_path::apart(layer, at);
+            let shot = film_path::Shot {
+                comp,
+                layer,
+                t: t_comp,
+                lt,
+                context: &context,
+                seen: &seen,
+            };
+            let cells = dof_inputs_for(layer.id, &strip.effects, None);
+            let made = film_path::draw(&shot, &bed, &resolve(&strip, effect_lt, &[]).1, cells);
+            if let Some(model) = made {
+                on_comp.set(Some(None));
+                let at = (effect_lt, frame_lt);
+                let frame = (source_frame, plane_blend(pixels_by_layer, layer.id));
+                let mut fed = extras(&rest, at, Some(layer), frame);
+                for group in shared_at(layer.id) {
+                    let (id, effects) = (group.group.id, &group.group.effects);
+                    fed.mattes.extend(mattes_for(id, effects, &group_graph));
+                }
+                on_comp.set(None);
+                let swept =
+                    || motion_blur::swept(comp, layer, t_comp, &context, &clocks, with.through);
+                let mut draw = CompLayerDraw {
+                    opacity: model.opacity,
+                    three_d: true,
+                    matte,
+                    blend: shown_blend(layer),
+                    fx_ref_width: Some(comp.width as f32),
+                    lights: shading::shading_lights(comp, layer, t_comp, &context),
+                    material: lumit_gpu::fx::lighting::LightingMaterial {
+                        shadow_sides,
+                        ..shading::shading_material(comp, layer, t_comp, &context)
+                    },
+                    in_scene: crate::realise::scene::carried(
+                        doc,
+                        comp,
+                        &rest,
+                        t_comp,
+                        source_frame,
+                        (0.0, 0.0),
+                        swept,
+                    ),
+                    position: (0.0, 0.0),
+                    anchor: (0.0, 0.0),
+                    ..read_draw(layer, DrawSource::Model(Box::new(model)), (1.0, 1.0))
+                };
+                fed.onto(&mut draw, resolve(&rest, effect_lt, shared_at(layer.id)));
+                draws.push(crate::trails::with_sprites(draw));
+                continue;
             }
         }
         let clip_shutter = (!adjusts && !with.rebuild && !with.shifted)
@@ -3930,16 +3992,7 @@ fn comp_walk(
             // A layer showing only its shadows multiplies them into what is
             // under it, so a coloured one tints it and never brightens it.
             display_blend: false,
-            blend: match layer.blend {
-                lumit_core::model::BlendMode::Normal
-                    if layer.switches.three_d
-                        && layer.transform.material.accepts_shadows
-                            == lumit_core::model::ShadowMode::Only =>
-                {
-                    lumit_gpu::composite::Blend::Multiply
-                }
-                b => blend_of(b),
-            },
+            blend: shown_blend(layer),
             mask_cov: match &layer.kind {
                 _ if picture.inner.is_some() => (!canvas_masks.is_empty())
                     .then(|| kept_raster::coverage(canvas_masks, (comp.width, comp.height), lt)),
@@ -4221,6 +4274,19 @@ fn plane_of(
     })
 }
 
+fn shown_blend(layer: &lumit_core::model::Layer) -> lumit_gpu::composite::Blend {
+    match layer.blend {
+        lumit_core::model::BlendMode::Normal
+            if layer.switches.three_d
+                && layer.transform.material.accepts_shadows
+                    == lumit_core::model::ShadowMode::Only =>
+        {
+            lumit_gpu::composite::Blend::Multiply
+        }
+        b => blend_of(b),
+    }
+}
+
 /// One Read box's draw: the synthetic layer's placement, no effects, and every
 /// carriage empty. What it draws is a picture at default placement, which is
 /// the whole of what a Read box means.
@@ -4496,6 +4562,7 @@ pub(crate) mod audio_spectrum_levels;
 mod blending;
 mod cells;
 mod energy_line_path;
+pub(crate) mod film_path;
 pub(crate) mod follow;
 pub(crate) mod graph_boxes;
 mod matte_inputs;
