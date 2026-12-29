@@ -26,7 +26,7 @@
   "crates/lumit-aplug/src/vst3/processing.rs": 21,
   "crates/lumit-aplug/src/vst3/state.rs": 31,
   "crates/lumit-aplug/src/vst3_units.rs": 6,
-  "crates/lumit-audio/src/beat.rs": 92,
+  "crates/lumit-audio/src/beat.rs": 91,
   "crates/lumit-audio/src/block.rs": 67,
   "crates/lumit-audio/src/block/tests.rs": 11,
   "crates/lumit-audio/src/duck.rs": 25,
