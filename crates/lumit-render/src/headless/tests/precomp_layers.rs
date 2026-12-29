@@ -288,7 +288,7 @@ fn a_stroke_on_a_precomp_leaves_the_light_beside_it_alone() {
     let comp_inside = inside.comp_mut(child).unwrap();
     comp_inside.layers[0].effects.push(exposure);
     doc.items.extend(inside.items);
-    let mut pre = matrix_layer("Nested", LayerKind::Precomp { comp: child }, 32, 32);
+    let pre = matrix_layer("Nested", LayerKind::Precomp { comp: child }, 32, 32);
     let mut stroke = lumit_core::paint::PaintStroke::new("Brush 1", vec![(16.0, 16.0)]);
     stroke.width = 12.0;
     stroke.hardness = 1.0;
