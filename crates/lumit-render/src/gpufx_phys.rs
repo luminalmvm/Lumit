@@ -336,6 +336,13 @@ pub(crate) fn draw(
     draw_with(fx, ctx, input, (w, h), &rows, aux, src, walked, t)
 }
 
+pub(crate) fn into_step(src: &Source<'_>, t: f64) -> f64 {
+    src.comp.motion_blur.drawn.map_or(0.0, |_| {
+        let frames = t / src.dt;
+        (frames - (frames + 1e-6).floor()).max(0.0)
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_with(
     fx: &FxEngine,
@@ -384,14 +391,20 @@ pub(crate) fn draw_with(
     let speed = f64::from(s.sim_speed.max(0.0));
     let at = walked.time();
     let blur = src.comp.motion_blur;
+    let share = blur
+        .drawn
+        .map_or(1.0, |_| src.comp.frame_seconds() / src.dt);
+    let part = into_step(src, t);
+    let ahead = part * fd * speed;
+    let (angle, phase) = (blur.shutter_angle * share, blur.shutter_phase * share);
     let show = inst.physical_lens.display;
-    let moving = (show == SHOW_MOTION || blur.enabled && src.layer.switches.motion_blur)
-        && blur.shutter_angle > 0.0;
+    let moving =
+        (show == SHOW_MOTION || blur.enabled && src.layer.switches.motion_blur) && angle > 0.0;
     let (open, close, still, gain) = if moving {
-        let open = (blur.shutter_phase - timing.phase) / 360.0 * fd * speed;
-        let close = open + blur.shutter_angle / 360.0 * fd * speed;
+        let open = (phase - timing.phase) / 360.0 * fd * speed + ahead;
+        let close = open + angle / 360.0 * fd * speed;
         let keep = f64::from(s.real_time_blur);
-        let open = close - timeline::window(fd, speed, blur.shutter_angle, keep);
+        let open = close - timeline::window(fd, speed, angle, keep);
         let gain = exposure_gain(
             s.ev,
             s.all_brightness,
@@ -410,7 +423,7 @@ pub(crate) fn draw_with(
             0.0,
             0.0,
         );
-        (0.0, 0.0, STILL_SHUTTER, gain)
+        (ahead as f32, ahead as f32, STILL_SHUTTER, gain)
     };
 
     if s.carried != 0 {
@@ -570,7 +583,9 @@ pub(crate) fn draw_with(
                 close,
                 still,
                 converge: s.homing,
-                eye: [pose.pos[0], pose.pos[1], pose.pos[2], 0.0],
+                into_step: part as f32,
+                eye: pose.pos,
+                ahead: ahead as f32,
                 ..StatePick::default()
             };
             let occluder = scene.as_ref().and_then(|sc| sc.occluder.as_ref());
@@ -671,7 +686,7 @@ pub(crate) fn draw_with(
                 let shutter = if moving {
                     [at + f64::from(open), at + f64::from(close)]
                 } else {
-                    [at - half, at + half]
+                    [at + ahead - half, at + ahead + half]
                 };
                 let frame = [at, at + fd * speed];
                 let arcs = {

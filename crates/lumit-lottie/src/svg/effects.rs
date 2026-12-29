@@ -492,10 +492,10 @@ fn mix(e: &EffectInstance) -> Option<f64> {
 
 fn still(e: &EffectInstance, id: &str) -> Option<f64> {
     match e.param(id) {
-        Some(EffectValue::Float(p)) => match p.animation {
-            lumit_core::anim::Animation::Static(v) => Some(v),
-            _ => None,
-        },
+        Some(EffectValue::Float(p)) => {
+            let moves = p.animation.is_keyed() || p.animation.has_expression();
+            (!moves).then(|| p.value_at(0.0))
+        }
         _ => None,
     }
 }

@@ -1,4 +1,4 @@
-use lumit_core::anim::{Animation, Property};
+use lumit_core::anim::Property;
 use lumit_core::fx::registry::installed::Definition;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -634,8 +634,7 @@ pub(crate) fn moves(property: &Property) -> bool {
 /// scope at mixed-timeline time `t`, with the context a picture row's
 /// expression gets, so `time` and the layer and comp it reads are its own.
 pub(super) fn read(property: &Property, lt: f64, t: f64, scope: Option<&ExpressionScope>) -> f64 {
-    let Some(scope) = scope.filter(|_| matches!(property.animation, Animation::Expression(_)))
-    else {
+    let Some(scope) = scope.filter(|_| property.animation.has_expression()) else {
         return property.value_at(lt);
     };
     let context = Arc::new(lumit_core::expression::ExpressionContext {

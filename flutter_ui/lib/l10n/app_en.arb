@@ -19952,7 +19952,7 @@
   },
   "exportPresetMore": "More",
   "@exportPresetMore": {
-    "description": "Tooltip on the three dots beside the Export window's preset list, which open Edit and Set as default."
+    "description": "Tooltip on the three dots beside the Export window's preset list, which open Edit and Set as default, and on a finished row of the Export queue, which open its menu."
   },
   "exportPresetEdit": "Edit…",
   "@exportPresetEdit": {
@@ -24738,6 +24738,164 @@
   "exportAddonMissing": "An addon this project needs is not installed",
   "@exportAddonMissing": {
     "description": "Export dialogue footer, in place of the summary: a layer asks for a model engine this machine cannot run, so the export is refused rather than written with something else."
+  },
+  "exportChecks": "Before exporting",
+  "@exportChecks": {
+    "description": "Export panel: what a screen reader calls the lines above the Export button that say what may go wrong with the export."
+  },
+  "exportCheckMissing": "{count, plural, =1{{name} is missing} other{{count} files are missing}}",
+  "@exportCheckMissing": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: files the composition uses that can't be found. The button beside it is relinkEllipsis.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckSolo": "{count, plural, =1{Solo leaves out 1 layer} other{Solo leaves out {count} layers}}",
+  "@exportCheckSolo": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: layers that won't be in the file because another layer has Solo on. The button beside it is exportCheckIgnoreSolo.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportCheckIgnoreSolo": "Ignore solo",
+  "@exportCheckIgnoreSolo": {
+    "description": "Button beside exportCheckSolo: export every layer, whatever has Solo on."
+  },
+  "exportCheckQuality": "{quality} quality",
+  "@exportCheckQuality": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the picture is drawn at less than full quality. {quality} is exportQualityHalf, exportQualityThird or exportQualityQuarter, and the button beside it is exportQualityFull.",
+    "placeholders": {
+      "quality": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckEffects": "Effects are off",
+  "@exportCheckEffects": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the file is made without any effects. The button beside it is exportCheckTurnOn."
+  },
+  "exportCheckTurnOn": "Turn on",
+  "@exportCheckTurnOn": {
+    "description": "Button beside exportCheckEffects: export with effects."
+  },
+  "exportCheckOneFrame": "One frame long",
+  "@exportCheckOneFrame": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the range chosen is a single frame. The button beside it is exportSpanWholeComp."
+  },
+  "exportCheckBefore": "Nothing shows before {time}",
+  "@exportCheckBefore": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the range starts before the first layer. {time} is a timecode, and the button beside it is exportCheckStart.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckStart": "Start there",
+  "@exportCheckStart": {
+    "description": "Button beside exportCheckBefore: start the export where the first layer does."
+  },
+  "exportCheckAfter": "Nothing shows after {time}",
+  "@exportCheckAfter": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the range runs on past the last layer. {time} is a timecode, and the button beside it is exportCheckEnd.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckEnd": "End there",
+  "@exportCheckEnd": {
+    "description": "Button beside exportCheckAfter: end the export where the last layer does."
+  },
+  "exportCheckMuted": "Every sound layer is muted",
+  "@exportCheckMuted": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong. The button beside it is tipTransportUnmute."
+  },
+  "exportCheckThere": "{name} is already there",
+  "@exportCheckThere": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: a file of that name is there, so the export is given a number after its name. The button beside it is exportOverwrite.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckOverwrites": "Overwrites {name}",
+  "@exportCheckOverwrites": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the file already there is replaced. The button beside it is exportKeepBoth.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckAlpha": "Transparency turns black in {name}",
+  "@exportCheckAlpha": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the composition has see-through parts and the file being written can't hold them, or isn't set to. The button beside it is exportCheckKeepAlpha or exportCheckUse.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckKeepAlpha": "Keep alpha",
+  "@exportCheckKeepAlpha": {
+    "description": "Button beside exportCheckAlpha: write the transparency too."
+  },
+  "exportCheckUse": "Use {format}",
+  "@exportCheckUse": {
+    "description": "Button beside exportCheckAlpha, for a format that can't hold transparency: change to one that can. {format} is a format's name, such as ProRes 4444.",
+    "placeholders": {
+      "format": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckBars": "Black bars in {name}",
+  "@exportCheckBars": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the size chosen is another shape than the composition.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckRoom": "Needs {size}, {free} free",
+  "@exportCheckRoom": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the file won't fit on the drive. Both are sizes, such as 4.2 GB. The button beside it is exportCheckFolder.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "free": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckFolder": "Change folder",
+  "@exportCheckFolder": {
+    "description": "Button beside exportCheckRoom: choose where the file goes."
+  },
+  "exportCheckMore": "{count} more",
+  "@exportCheckMore": {
+    "description": "Export panel, under the first of the lines above the Export button: shows the rest.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportCheckFewer": "Show fewer",
+  "@exportCheckFewer": {
+    "description": "Export panel, under the lines above the Export button: puts all but the first away."
   },
   "exportOverwriteTitle": "File exists",
   "@exportOverwriteTitle": {
@@ -30605,7 +30763,7 @@
   },
   "remoteExportAgain": "Export again",
   "@remoteExportAgain": {
-    "description": "Export queue window, right-click menu of an export sent to another computer: send the same export there once more."
+    "description": "Export queue, right-click menu and button: export this again. A finished one goes to a new file, from the composition as it is now. One sent to another computer goes there once more."
   },
   "remoteSendTo": "Send to",
   "@remoteSendTo": {
@@ -40599,6 +40757,64 @@
   "exportComplete": "Export complete",
   "@exportComplete": {
     "description": "Export progress and queue. Complete."
+  },
+  "exportCopyFile": "Copy file",
+  "@exportCopyFile": {
+    "description": "Export queue, button and right-click menu of a finished export: puts its file on the clipboard, to paste into a folder or a message."
+  },
+  "exportCopied": "Copied",
+  "@exportCopied": {
+    "description": "Export queue, the Copy file button for a moment after it is pressed."
+  },
+  "exportToProject": "Add to project",
+  "@exportToProject": {
+    "description": "Export queue, right-click menu of a finished export: import its file into the open project."
+  },
+  "exportToProjectDone": "{name} added to the project",
+  "@exportToProjectDone": {
+    "description": "Notice after Add to project in the Export queue.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Solstice.mp4"
+      }
+    }
+  },
+  "exportEditedSince": "Edited since",
+  "@exportEditedSince": {
+    "description": "Export queue, second line of a row: the composition has changed since this was queued or exported."
+  },
+  "exportUpdate": "Update",
+  "@exportUpdate": {
+    "description": "Export queue, button on a waiting row marked Edited since: export the composition as it is now."
+  },
+  "exportFileMissing": "Missing",
+  "@exportFileMissing": {
+    "description": "Export queue, second line of a finished row: its file has been moved or deleted."
+  },
+  "exportTookSeconds": "{seconds} s",
+  "@exportTookSeconds": {
+    "description": "Export queue, second line of a finished row: how long the export took, under a minute.",
+    "placeholders": {
+      "seconds": {
+        "type": "String",
+        "example": "23"
+      }
+    }
+  },
+  "exportTookMinutes": "{minutes} min {seconds} s",
+  "@exportTookMinutes": {
+    "description": "Export queue, second line of a finished row: how long the export took.",
+    "placeholders": {
+      "minutes": {
+        "type": "String",
+        "example": "3"
+      },
+      "seconds": {
+        "type": "String",
+        "example": "12"
+      }
+    }
   },
   "exportOpenFile": "Open file",
   "@exportOpenFile": {

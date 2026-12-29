@@ -64,7 +64,7 @@ pub(crate) fn stream(
     let zoom = lumit_core::camera::default_zoom(f64::from(w)) as f32;
     let [sx, sy] = placed.map_or([0.0; 2], |m| [m.m[0][3], m.m[1][3]]);
     let (half_w, half_h) = (w as f32 * 0.5, h as f32 * 0.5);
-    let eye = [(half_w - sx) / ppm, (sy - half_h) / ppm, zoom / ppm, 0.0];
+    let eye = [(half_w - sx) / ppm, (sy - half_h) / ppm, zoom / ppm];
     let lit = LitScene {
         tint: s.lit_tint,
         sun: [
@@ -84,8 +84,12 @@ pub(crate) fn stream(
         })
     });
     let table = life.as_ref().map(|o| life_table(ctx, &kept.heat, &o.rows));
+    let ahead =
+        crate::gpufx_phys::into_step(&src, sched.t) * src.dt * f64::from(s.sim_speed.max(0.0));
     let pick = StatePick {
         t: walked.time() as f32,
+        open: ahead as f32,
+        close: ahead as f32,
         still: 1.0,
         converge: s.homing,
         eye,
