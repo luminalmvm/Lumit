@@ -5121,6 +5121,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         sequenceExtra: _sequenceExtra,
         captionLayers: _captions.ids,
         driven: _driven,
+        clipDriven: _properties.clipDriven,
         busNames: {
           for (final l in ui.model.layers)
             if (l.info.kind == BridgeLayerKind.bus)
