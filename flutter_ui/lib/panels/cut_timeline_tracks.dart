@@ -296,14 +296,14 @@ double cutOpacityY(double opacity, double height) =>
 
 /// Whether the join of [a] and [b] on one row is a through edit: a cut with
 /// nothing changed across it. [b] starts where [a] ends, both play the same
-/// source, [b] carries straight on in it from where [a] stops, neither is
-/// retimed, and the two are set alike. A cut between two angles of one multicam clip is one.
+/// source at one speed, [b] carries straight on in it from where [a] stops,
+/// and the two are set alike. A cut between two angles of one multicam clip is one.
 bool cutThroughEdit(BridgeClip a, BridgeClip b) =>
     a.source == b.source &&
     a.endFrame == b.startFrame &&
     a.sourceOut == b.sourceIn &&
-    !a.retimed &&
-    !b.retimed &&
+    a.retimed == b.retimed &&
+    (a.speedPercent ?? b.speedPercent) == (b.speedPercent ?? a.speedPercent) &&
     a.fadeOut.seconds == 0 &&
     b.fadeIn.seconds == 0 &&
     b.transition == null &&

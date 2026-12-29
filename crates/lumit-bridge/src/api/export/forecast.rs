@@ -11,6 +11,7 @@ pub struct BridgeExportForecast {
     pub bytes: Option<u64>,
     pub under: bool,
     pub seconds: Option<f64>,
+    pub rough: bool,
 }
 
 #[frb(ignore)]
@@ -112,6 +113,7 @@ impl CompositionReference {
             let Some((doc, asked)) = self.asked(&spec)? else {
                 return Ok(None);
             };
+            let longer = self.export_forecast_known(spec)?.is_some_and(|f| f.rough);
             let dir = std::env::temp_dir().join(format!("lumit-{}", uuid::Uuid::now_v7()));
             std::fs::create_dir(&dir).map_err(|e| BridgeError::ExportFailed(e.to_string()))?;
             let sampling = Arc::new(Sampling {
@@ -131,6 +133,7 @@ impl CompositionReference {
                     asked.1,
                     &asked.2,
                     &dir,
+                    longer,
                     &sampling.stop,
                 )
             });
@@ -144,6 +147,7 @@ impl CompositionReference {
                     bytes: f.bytes,
                     under: f.under,
                     seconds: f.seconds,
+                    rough: f.rough,
                 });
             if let Some(found) = found {
                 let mut kept = FOUND.lock().unwrap_or_else(PoisonError::into_inner);

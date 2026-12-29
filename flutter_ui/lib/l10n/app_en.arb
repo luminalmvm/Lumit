@@ -15453,6 +15453,10 @@
   "@transformLinkAxes": {
     "description": "Entry in the menu opened by right-clicking the Scale row's name: one value box again, with edits holding the x to y ratio."
   },
+  "transformColour": "Colour",
+  "@transformColour": {
+    "description": "Transform row on a text layer or a solid: the colour of its letters or of the solid."
+  },
   "transformOpacity": "Opacity",
   "@transformOpacity": {
     "description": "How solid a layer is."
@@ -19381,10 +19385,6 @@
   "@exportStillAtPlayhead": {
     "description": "Export settings, Add a file menu: one image of the frame the playhead is on."
   },
-  "exportSoundOnly": "Sound only",
-  "@exportSoundOnly": {
-    "description": "Export settings, Add a file menu: a sound file with no picture."
-  },
   "exportStemsFile": "Stems, a file for each bus",
   "@exportStemsFile": {
     "description": "Export settings, Add a file menu: a sound file for each mixer bus."
@@ -19428,6 +19428,18 @@
   "exportResize": "Resize",
   "@exportResize": {
     "description": "Export dialog: row label: write the picture at a size of one’s own."
+  },
+  "exportShape": "Shape",
+  "@exportShape": {
+    "description": "Export panel, Picture: the row that says how a picture goes into a size of another shape, with Fit and Fill beside it."
+  },
+  "exportShapeFit": "Fit",
+  "@exportShapeFit": {
+    "description": "Export panel, Picture, Shape: the whole picture is kept, with bars where it does not reach. The other choice is Fill."
+  },
+  "exportShapeFill": "Fill",
+  "@exportShapeFill": {
+    "description": "Export panel, Picture, Shape: the picture covers the whole size and what falls outside is cut off. Also the button beside the line that says the file has black bars."
   },
   "exportResizeQuality": "Resize quality",
   "@exportResizeQuality": {
@@ -20088,6 +20100,30 @@
   "formatWavPicker": "WAV audio",
   "@formatWavPicker": {
     "description": "Export dialog: the file type shown in the system save dialog when writing sound to a .wav."
+  },
+  "exportPresetsOwn": "Yours",
+  "@exportPresetsOwn": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets the person saved themselves."
+  },
+  "exportPresetsOlder": "Older",
+  "@exportPresetsOlder": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over a built-in preset from an earlier Lumit that is still in use."
+  },
+  "exportPresetsEdit": "Edit",
+  "@exportPresetsEdit": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets for files that will be edited further, such as ProRes 422 HQ. A kind of work, not a command."
+  },
+  "exportPresetsPost": "Post",
+  "@exportPresetsPost": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets for posting online, such as YouTube. A kind of work, as in posting a video, not a command."
+  },
+  "exportPresetsLive": "Live",
+  "@exportPresetsLive": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets for live streams and shows, such as Stream overlay. As in a live broadcast."
+  },
+  "exportPresetNoSound": "No sound",
+  "@exportPresetNoSound": {
+    "description": "Export window, the preset list: beside the greyed Sound only preset and as its tooltip, when the composition makes no sound."
   },
   "exportPresetMore": "More",
   "@exportPresetMore": {
@@ -21921,7 +21957,7 @@
   },
   "exportPresetSetDefault": "Set as default",
   "@exportPresetSetDefault": {
-    "description": "Button in the Export dialog's preset strip, beside Edit and Save as. Remembers the preset and format currently chosen as the ones the Export dialog opens on in future sessions."
+    "description": "Button in the Export dialog's preset strip, beside Edit and Save as. Remembers the settings currently chosen as the ones the Export dialog opens on from now on."
   },
   "settingsPageExport": "Export",
   "@settingsPageExport": {
@@ -21935,9 +21971,9 @@
   "@settingsExportPreset": {
     "description": "Row label on Settings > Export. Chooses which saved export preset the Export dialog starts from."
   },
-  "settingsExportPresetNone": "None",
-  "@settingsExportPresetNone": {
-    "description": "Option in the default-preset dropdown on Settings > Export, meaning no preset has been chosen and the Export dialog opens on the first built-in one."
+  "settingsExportPresetLast": "Last used",
+  "@settingsExportPresetLast": {
+    "description": "First option in the default-preset dropdown on Settings > Export, meaning no preset has been chosen and Export opens on whatever settings were last exported with."
   },
   "settingsExportFilename": "Filename template",
   "@settingsExportFilename": {
@@ -34203,7 +34239,7 @@
   },
   "templateRowsStill": "Still (PNG)",
   "@templateRowsStill": {
-    "description": "Export rows dialogue: the last choice in the Preset list, one PNG picture for each row at the template's poster frame."
+    "description": "Export rows dialogue: the first choice in the Preset list, one PNG picture for each row at the template's poster frame."
   },
   "templateRowsFaults": "Faults",
   "@templateRowsFaults": {
@@ -42830,6 +42866,108 @@
     "placeholders": {
       "number": {
         "type": "int"
+      }
+    }
+  },
+  "panelPalettes": "Palettes",
+  "@panelPalettes": {
+    "description": "Name of the panel that keeps sets of colours, for the project or for every project. Also the type of preset a kept palette is listed under. Shown on its tab and in the Window menu."
+  },
+  "paletteNew": "New palette",
+  "@paletteNew": {
+    "description": "Tooltip on the plus in the Palettes panel's header: adds an empty set of colours."
+  },
+  "paletteFromFrame": "From this frame",
+  "@paletteFromFrame": {
+    "description": "Tooltip on a button in the Palettes panel: makes a palette of the colours seen most in the frame the Viewer shows."
+  },
+  "paletteFromComposition": "From this composition",
+  "@paletteFromComposition": {
+    "description": "Tooltip on a button in the Palettes panel: makes a palette of the colours set on the composition's solids, shapes, text and effects."
+  },
+  "paletteCount": "Colours to take from a frame",
+  "@paletteCount": {
+    "description": "Tooltip on the number beside the Palettes panel's From this frame button."
+  },
+  "paletteAddColour": "Add colour",
+  "@paletteAddColour": {
+    "description": "Tooltip on the plus after a palette's last colour."
+  },
+  "paletteRemoveColour": "Remove colour",
+  "@paletteRemoveColour": {
+    "description": "Row of the right-click menu on one colour of a palette."
+  },
+  "paletteCopyToLibrary": "Copy to library",
+  "@paletteCopyToLibrary": {
+    "description": "Palette menu: puts a copy among the palettes every project can use."
+  },
+  "paletteMoveToLibrary": "Move to library",
+  "@paletteMoveToLibrary": {
+    "description": "Palette menu: takes the palette out of this project and keeps it for every project."
+  },
+  "paletteCopyToProject": "Copy to project",
+  "@paletteCopyToProject": {
+    "description": "Palette menu: puts a copy of a library palette in the open project."
+  },
+  "paletteMoveToProject": "Move to project",
+  "@paletteMoveToProject": {
+    "description": "Palette menu: takes the palette out of the library and keeps it in the open project."
+  },
+  "paletteNoColours": "No colours found",
+  "@paletteNoColours": {
+    "description": "Notice when a frame or a composition has no colours to make a palette of."
+  },
+  "paletteReadFailed": "Couldn’t read the colours",
+  "@paletteReadFailed": {
+    "description": "Notice when the colours of a frame or a composition could not be read."
+  },
+  "paletteNotSaved": "Couldn’t save the palette",
+  "@paletteNotSaved": {
+    "description": "Notice when a change to a palette could not be kept."
+  },
+  "histEditPalettes": "Edit palettes",
+  "@histEditPalettes": {
+    "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
+  },
+  "paletteUse": "Use colours",
+  "@paletteUse": {
+    "description": "Tooltip on a button in the Palettes panel that is on or off. On: the colours fill the panel, a click gives one to the selected property and a double-click links it. Off: a click edits the colour."
+  },
+  "paletteShown": "Show when using colours",
+  "@paletteShown": {
+    "description": "Tooltip on the eye beside a palette's name: whether the palette is listed while Use colours is on."
+  },
+  "palettePointLinks": "Use for linked colours",
+  "@palettePointLinks": {
+    "description": "Menu row on a palette: every colour in the project that is linked to a palette takes the colour in the same place of this one."
+  },
+  "paletteNotLinked": "This colour can’t be linked",
+  "@paletteNotLinked": {
+    "description": "Notice after double-clicking a palette colour to link the selected property to it, when the property has keyframes or is one that can't follow a palette."
+  },
+  "paletteNoLinks": "No colours are linked to another palette",
+  "@paletteNoLinks": {
+    "description": "Notice after choosing Use for linked colours when the project has no linked colours that would change."
+  },
+  "paletteNoProperty": "No colour selected",
+  "@paletteNoProperty": {
+    "description": "Notice when a palette's colour is clicked with no colour property selected in the Timeline to give it to."
+  },
+  "paletteNumber": "Palette {number}",
+  "@paletteNumber": {
+    "description": "Name given to a new palette, the first number not taken.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "paletteDeleteQuestion": "Delete the palette {name}?",
+  "@paletteDeleteQuestion": {
+    "description": "Question before a palette kept for every project is deleted.",
+    "placeholders": {
+      "name": {
+        "type": "String"
       }
     }
   }

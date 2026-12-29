@@ -5797,6 +5797,7 @@ BridgeTransform transformWith(
     opacity: tf.opacity,
     light: tf.light,
     material: tf.material,
+    ownColour: tf.ownColour,
     camera: camera == null
         ? null
         : BridgeCameraChannels(

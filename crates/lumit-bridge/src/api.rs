@@ -71,6 +71,7 @@ pub mod new_keys;
 pub mod notes;
 pub mod orient;
 pub mod otio;
+pub mod palettes;
 pub mod particle_design;
 pub mod particle_systems;
 pub mod particle_wires;

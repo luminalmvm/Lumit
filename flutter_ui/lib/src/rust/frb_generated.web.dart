@@ -51,6 +51,7 @@ import 'api/export/check.dart';
 import 'api/export/files.dart';
 import 'api/export/finished.dart';
 import 'api/export/forecast.dart';
+import 'api/export/opens.dart';
 import 'api/export/preview.dart';
 import 'api/export/session.dart';
 import 'api/export/strip.dart';
@@ -95,6 +96,7 @@ import 'api/multicam/make.dart';
 import 'api/new_keys.dart';
 import 'api/orient.dart';
 import 'api/otio.dart';
+import 'api/palettes.dart';
 import 'api/particle_design.dart';
 import 'api/particle_systems.dart';
 import 'api/particle_wires.dart';
@@ -785,7 +787,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeColour dco_decode_box_autoadd_bridge_colour(dynamic raw);
 
   @protected
+  BridgeColourLink dco_decode_box_autoadd_bridge_colour_link(dynamic raw);
+
+  @protected
   BridgeColourRgba dco_decode_box_autoadd_bridge_colour_rgba(dynamic raw);
+
+  @protected
+  BridgeColourSpot dco_decode_box_autoadd_bridge_colour_spot(dynamic raw);
 
   @protected
   BridgeCompSettings dco_decode_box_autoadd_bridge_comp_settings(dynamic raw);
@@ -848,6 +856,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeExportLoudness dco_decode_box_autoadd_bridge_export_loudness(
       dynamic raw);
+
+  @protected
+  BridgeExportOpening dco_decode_box_autoadd_bridge_export_opening(dynamic raw);
 
   @protected
   BridgeExportSpec dco_decode_box_autoadd_bridge_export_spec(dynamic raw);
@@ -996,6 +1007,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeOtioImport dco_decode_box_autoadd_bridge_otio_import(dynamic raw);
+
+  @protected
+  BridgeOwnColour dco_decode_box_autoadd_bridge_own_colour(dynamic raw);
+
+  @protected
+  BridgePalette dco_decode_box_autoadd_bridge_palette(dynamic raw);
 
   @protected
   BridgeParagraphStyle dco_decode_box_autoadd_bridge_paragraph_style(
@@ -1505,6 +1522,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeBlenderState dco_decode_bridge_blender_state(dynamic raw);
 
   @protected
+  BridgeBoardRow dco_decode_bridge_board_row(dynamic raw);
+
+  @protected
   BridgeBoxSource dco_decode_bridge_box_source(dynamic raw);
 
   @protected
@@ -1598,6 +1618,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeColourItem dco_decode_bridge_colour_item(dynamic raw);
 
   @protected
+  BridgeColourLink dco_decode_bridge_colour_link(dynamic raw);
+
+  @protected
   BridgeColourNameRole dco_decode_bridge_colour_name_role(dynamic raw);
 
   @protected
@@ -1608,6 +1631,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeColourRgba dco_decode_bridge_colour_rgba(dynamic raw);
+
+  @protected
+  BridgeColourSpot dco_decode_bridge_colour_spot(dynamic raw);
 
   @protected
   BridgeColourSummary dco_decode_bridge_colour_summary(dynamic raw);
@@ -1814,10 +1840,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeExportNewsKind dco_decode_bridge_export_news_kind(dynamic raw);
 
   @protected
-  BridgeExportPhase dco_decode_bridge_export_phase(dynamic raw);
+  BridgeExportOpening dco_decode_bridge_export_opening(dynamic raw);
 
   @protected
-  BridgeExportPreset dco_decode_bridge_export_preset(dynamic raw);
+  BridgeExportPhase dco_decode_bridge_export_phase(dynamic raw);
 
   @protected
   BridgeExportPresetEntry dco_decode_bridge_export_preset_entry(dynamic raw);
@@ -2147,6 +2173,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeLibraryPackItem dco_decode_bridge_library_pack_item(dynamic raw);
 
   @protected
+  BridgeLibraryPalette dco_decode_bridge_library_palette(dynamic raw);
+
+  @protected
   BridgeLibraryPreview dco_decode_bridge_library_preview(dynamic raw);
 
   @protected
@@ -2348,6 +2377,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeOutputRef dco_decode_bridge_output_ref(dynamic raw);
 
   @protected
+  BridgeOwnColour dco_decode_bridge_own_colour(dynamic raw);
+
+  @protected
   BridgePackResult dco_decode_bridge_pack_result(dynamic raw);
 
   @protected
@@ -2355,6 +2387,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePaintMode dco_decode_bridge_paint_mode(dynamic raw);
+
+  @protected
+  BridgePalette dco_decode_bridge_palette(dynamic raw);
 
   @protected
   BridgeParagraphStyle dco_decode_bridge_paragraph_style(dynamic raw);
@@ -2448,6 +2483,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePrefixPoint dco_decode_bridge_prefix_point(dynamic raw);
+
+  @protected
+  BridgePresetGroup dco_decode_bridge_preset_group(dynamic raw);
 
   @protected
   BridgePresetIndex dco_decode_bridge_preset_index(dynamic raw);
@@ -3226,6 +3264,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeAutosave> dco_decode_list_bridge_autosave(dynamic raw);
 
   @protected
+  List<BridgeBoardRow> dco_decode_list_bridge_board_row(dynamic raw);
+
+  @protected
   List<BridgeClip> dco_decode_list_bridge_clip(dynamic raw);
 
   @protected
@@ -3251,6 +3292,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeColourProblem> dco_decode_list_bridge_colour_problem(dynamic raw);
+
+  @protected
+  List<BridgeColourSpot> dco_decode_list_bridge_colour_spot(dynamic raw);
 
   @protected
   List<BridgeCompEdge> dco_decode_list_bridge_comp_edge(dynamic raw);
@@ -3479,6 +3523,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  List<BridgeLibraryPalette> dco_decode_list_bridge_library_palette(
+      dynamic raw);
+
+  @protected
   List<BridgeLibraryTemplate> dco_decode_list_bridge_library_template(
       dynamic raw);
 
@@ -3520,6 +3568,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeOtioIssue> dco_decode_list_bridge_otio_issue(dynamic raw);
+
+  @protected
+  List<BridgePalette> dco_decode_list_bridge_palette(dynamic raw);
 
   @protected
   List<BridgeParamGroup> dco_decode_list_bridge_param_group(dynamic raw);
@@ -4017,6 +4068,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeColour? dco_decode_opt_box_autoadd_bridge_colour(dynamic raw);
 
   @protected
+  BridgeColourLink? dco_decode_opt_box_autoadd_bridge_colour_link(dynamic raw);
+
+  @protected
   BridgeCompSettings? dco_decode_opt_box_autoadd_bridge_comp_settings(
       dynamic raw);
 
@@ -4063,6 +4117,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportLoudness? dco_decode_opt_box_autoadd_bridge_export_loudness(
+      dynamic raw);
+
+  @protected
+  BridgeExportOpening? dco_decode_opt_box_autoadd_bridge_export_opening(
       dynamic raw);
 
   @protected
@@ -4171,6 +4229,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeOtioImport? dco_decode_opt_box_autoadd_bridge_otio_import(dynamic raw);
+
+  @protected
+  BridgeOwnColour? dco_decode_opt_box_autoadd_bridge_own_colour(dynamic raw);
 
   @protected
   BridgeParticleCount? dco_decode_opt_box_autoadd_bridge_particle_count(
@@ -5204,7 +5265,15 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeColourLink sse_decode_box_autoadd_bridge_colour_link(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeColourRgba sse_decode_box_autoadd_bridge_colour_rgba(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeColourSpot sse_decode_box_autoadd_bridge_colour_spot(
       SseDeserializer deserializer);
 
   @protected
@@ -5278,6 +5347,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportLoudness sse_decode_box_autoadd_bridge_export_loudness(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExportOpening sse_decode_box_autoadd_bridge_export_opening(
       SseDeserializer deserializer);
 
   @protected
@@ -5459,6 +5532,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeOtioImport sse_decode_box_autoadd_bridge_otio_import(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeOwnColour sse_decode_box_autoadd_bridge_own_colour(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgePalette sse_decode_box_autoadd_bridge_palette(
       SseDeserializer deserializer);
 
   @protected
@@ -6071,6 +6152,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeBoardRow sse_decode_bridge_board_row(SseDeserializer deserializer);
+
+  @protected
   BridgeBoxSource sse_decode_bridge_box_source(SseDeserializer deserializer);
 
   @protected
@@ -6175,6 +6259,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeColourItem sse_decode_bridge_colour_item(SseDeserializer deserializer);
 
   @protected
+  BridgeColourLink sse_decode_bridge_colour_link(SseDeserializer deserializer);
+
+  @protected
   BridgeColourNameRole sse_decode_bridge_colour_name_role(
       SseDeserializer deserializer);
 
@@ -6187,6 +6274,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeColourRgba sse_decode_bridge_colour_rgba(SseDeserializer deserializer);
+
+  @protected
+  BridgeColourSpot sse_decode_bridge_colour_spot(SseDeserializer deserializer);
 
   @protected
   BridgeColourSummary sse_decode_bridge_colour_summary(
@@ -6426,11 +6516,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
-  BridgeExportPhase sse_decode_bridge_export_phase(
+  BridgeExportOpening sse_decode_bridge_export_opening(
       SseDeserializer deserializer);
 
   @protected
-  BridgeExportPreset sse_decode_bridge_export_preset(
+  BridgeExportPhase sse_decode_bridge_export_phase(
       SseDeserializer deserializer);
 
   @protected
@@ -6815,6 +6905,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeLibraryPalette sse_decode_bridge_library_palette(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeLibraryPreview sse_decode_bridge_library_preview(
       SseDeserializer deserializer);
 
@@ -7047,6 +7141,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeOutputRef sse_decode_bridge_output_ref(SseDeserializer deserializer);
 
   @protected
+  BridgeOwnColour sse_decode_bridge_own_colour(SseDeserializer deserializer);
+
+  @protected
   BridgePackResult sse_decode_bridge_pack_result(SseDeserializer deserializer);
 
   @protected
@@ -7054,6 +7151,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePaintMode sse_decode_bridge_paint_mode(SseDeserializer deserializer);
+
+  @protected
+  BridgePalette sse_decode_bridge_palette(SseDeserializer deserializer);
 
   @protected
   BridgeParagraphStyle sse_decode_bridge_paragraph_style(
@@ -7164,6 +7264,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePrefixPoint sse_decode_bridge_prefix_point(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgePresetGroup sse_decode_bridge_preset_group(
       SseDeserializer deserializer);
 
   @protected
@@ -8079,6 +8183,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeBoardRow> sse_decode_list_bridge_board_row(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeClip> sse_decode_list_bridge_clip(SseDeserializer deserializer);
 
   @protected
@@ -8111,6 +8219,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeColourProblem> sse_decode_list_bridge_colour_problem(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeColourSpot> sse_decode_list_bridge_colour_spot(
       SseDeserializer deserializer);
 
   @protected
@@ -8401,6 +8513,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeLibraryPalette> sse_decode_list_bridge_library_palette(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeLibraryTemplate> sse_decode_list_bridge_library_template(
       SseDeserializer deserializer);
 
@@ -8453,6 +8569,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeOtioIssue> sse_decode_list_bridge_otio_issue(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgePalette> sse_decode_list_bridge_palette(
       SseDeserializer deserializer);
 
   @protected
@@ -9053,6 +9173,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeColourLink? sse_decode_opt_box_autoadd_bridge_colour_link(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeCompSettings? sse_decode_opt_box_autoadd_bridge_comp_settings(
       SseDeserializer deserializer);
 
@@ -9107,6 +9231,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportLoudness? sse_decode_opt_box_autoadd_bridge_export_loudness(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExportOpening? sse_decode_opt_box_autoadd_bridge_export_opening(
       SseDeserializer deserializer);
 
   @protected
@@ -9232,6 +9360,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeOtioImport? sse_decode_opt_box_autoadd_bridge_otio_import(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeOwnColour? sse_decode_opt_box_autoadd_bridge_own_colour(
       SseDeserializer deserializer);
 
   @protected
@@ -10307,8 +10439,16 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeColour self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_colour_link(
+      BridgeColourLink self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_colour_rgba(
       BridgeColourRgba self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_colour_spot(
+      BridgeColourSpot self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_comp_settings(
@@ -10385,6 +10525,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_export_loudness(
       BridgeExportLoudness self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_export_opening(
+      BridgeExportOpening self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_export_spec(
@@ -10569,6 +10713,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_otio_import(
       BridgeOtioImport self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_own_colour(
+      BridgeOwnColour self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_palette(
+      BridgePalette self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_paragraph_style(
@@ -11193,6 +11345,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeBlenderState self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_board_row(
+      BridgeBoardRow self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_box_source(
       BridgeBoxSource self, SseSerializer serializer);
 
@@ -11314,6 +11470,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeColourItem self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_colour_link(
+      BridgeColourLink self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_colour_name_role(
       BridgeColourNameRole self, SseSerializer serializer);
 
@@ -11328,6 +11488,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_colour_rgba(
       BridgeColourRgba self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_colour_spot(
+      BridgeColourSpot self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_colour_summary(
@@ -11592,12 +11756,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportNewsKind self, SseSerializer serializer);
 
   @protected
-  void sse_encode_bridge_export_phase(
-      BridgeExportPhase self, SseSerializer serializer);
+  void sse_encode_bridge_export_opening(
+      BridgeExportOpening self, SseSerializer serializer);
 
   @protected
-  void sse_encode_bridge_export_preset(
-      BridgeExportPreset self, SseSerializer serializer);
+  void sse_encode_bridge_export_phase(
+      BridgeExportPhase self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_export_preset_entry(
@@ -12027,6 +12191,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeLibraryPackItem self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_library_palette(
+      BridgeLibraryPalette self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_library_preview(
       BridgeLibraryPreview self, SseSerializer serializer);
 
@@ -12288,6 +12456,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeOutputRef self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_own_colour(
+      BridgeOwnColour self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_pack_result(
       BridgePackResult self, SseSerializer serializer);
 
@@ -12298,6 +12470,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_paint_mode(
       BridgePaintMode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_palette(BridgePalette self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_paragraph_style(
@@ -12420,6 +12595,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_prefix_point(
       BridgePrefixPoint self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_preset_group(
+      BridgePresetGroup self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_preset_index(
@@ -13414,6 +13593,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeAutosave> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_board_row(
+      List<BridgeBoardRow> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_clip(
       List<BridgeClip> self, SseSerializer serializer);
 
@@ -13448,6 +13631,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_colour_problem(
       List<BridgeColourProblem> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_colour_spot(
+      List<BridgeColourSpot> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_comp_edge(
@@ -13738,6 +13925,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeLibraryPackItem> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_library_palette(
+      List<BridgeLibraryPalette> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_library_template(
       List<BridgeLibraryTemplate> self, SseSerializer serializer);
 
@@ -13792,6 +13983,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_otio_issue(
       List<BridgeOtioIssue> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_palette(
+      List<BridgePalette> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_param_group(
@@ -14397,6 +14592,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeColour? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_colour_link(
+      BridgeColourLink? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_comp_settings(
       BridgeCompSettings? self, SseSerializer serializer);
 
@@ -14451,6 +14650,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_export_loudness(
       BridgeExportLoudness? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_export_opening(
+      BridgeExportOpening? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_export_spec(
@@ -14575,6 +14778,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_otio_import(
       BridgeOtioImport? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_own_colour(
+      BridgeOwnColour? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_particle_count(

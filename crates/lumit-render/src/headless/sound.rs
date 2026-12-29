@@ -111,6 +111,14 @@ impl AudioJobsBuilder {
     }
 
     #[must_use]
+    pub fn from_memory() -> Self {
+        Self {
+            from_memory: true,
+            ..Self::default()
+        }
+    }
+
+    #[must_use]
     pub fn folded() -> Self {
         Self {
             fold: true,

@@ -100,6 +100,7 @@ pub mod graph_draw;
 mod grid_lines;
 mod haze;
 pub mod headless;
+mod held_file;
 mod library_luts;
 mod made_ahead;
 pub mod media_index;

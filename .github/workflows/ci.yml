@@ -558,7 +558,7 @@ jobs:
           }
       # Compiles the Swift runner and links the bridge. This Mac's own architecture
       # only: Homebrew's FFmpeg has no other.
-      - name: Build the app and put an extension's page on a real window
+      - name: Build the app, with an extension's page and a floating window on a real one
         working-directory: flutter_ui
         env:
           FLUTTER_XCODE_ARCHS: arm64
@@ -566,6 +566,7 @@ jobs:
         run: |
           export LUMIT_PREBUILT_BRIDGE="$GITHUB_WORKSPACE/target/debug/liblumit_bridge.a"
           flutter test integration_test/extension_page_test.dart -d macos
+          flutter test integration_test/floating_window_test.dart -d macos
       - uses: ./.github/actions/proven
         with:
           job: macos

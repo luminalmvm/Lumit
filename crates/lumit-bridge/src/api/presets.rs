@@ -217,7 +217,8 @@ fn folder_of(library: &Path, group: &str) -> Option<PathBuf> {
     Some(folder)
 }
 
-fn is_stills(group: &str) -> bool {
+#[frb(ignore)]
+pub(crate) fn is_stills(group: &str) -> bool {
     let first = group.split('/').find(|step| !step.is_empty());
     first.is_some_and(|step| step.eq_ignore_ascii_case(crate::api::stills::STILLS_FOLDER))
 }

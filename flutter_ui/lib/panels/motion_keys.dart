@@ -37,6 +37,7 @@ BridgeTransform withPath(
       light: tf.light,
       material: tf.material,
       depth: tf.depth,
+      ownColour: tf.ownColour,
     );
 
 BridgeKeyframe _keyWith(BridgeKeyframe key, double value) => BridgeKeyframe(

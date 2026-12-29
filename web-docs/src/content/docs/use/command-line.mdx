@@ -51,7 +51,8 @@ lumit-cli export <project.lum or template.lumt> [--comp <name>]... [--all-comps]
   and shapes appear in the picture they belong to. Leave out **--comp** when
   using this option.
 - **--preset**: a saved export preset, by the name the **Export** page shows. A name that
-  is not a preset stops the export and lists the presets.
+  is not a preset stops the export and lists the presets. Names from earlier versions of Lumit
+  still work.
 - **--spec** reads one preset's settings from a JSON file in place of **--preset**.
   `{"format":{"Audio":"Wav"},"audio_depth":"TwentyFour"}` writes a 24-bit WAV.
 - **--range**: the first and last frame to export, such as `0-119`. A first frame past the

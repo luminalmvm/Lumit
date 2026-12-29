@@ -946,7 +946,9 @@ fn comp_walk(
                     // tile its pool would come out as a smear of sixty-four
                     // pixels stretched over the whole solid. So does a shadow.
                     && shading::shading_lights(comp, layer, t_comp, &context).is_empty();
-                kept_raster::solid(sd.colour, sd.width, sd.height, plain)
+                let colour =
+                    layer.shaded(sd.colour, &|p| p.value_at_with_context(lt, context.clone()));
+                kept_raster::solid(colour, sd.width, sd.height, plain)
             }),
             LayerKind::Text { document } => in_span(layer).then(|| {
                 let times = (lt, t_comp);
@@ -2973,8 +2975,11 @@ fn comp_walk(
                                     .iter()
                                     .any(|group| group.needs_native_raster())
                                 && !clip.effects.iter().any(|e| e.enabled);
+                            let colour = layer.clip_colour(doc, sd.colour, &|p| {
+                                p.value_at_with_context(lt, context.clone())
+                            });
                             let (rgba, tex_w, tex_h, natural) =
-                                kept_raster::solid(sd.colour, sd.width, sd.height, plain);
+                                kept_raster::solid(colour, sd.width, sd.height, plain);
                             return Some((
                                 DrawSource::Pixels {
                                     rgba,

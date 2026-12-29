@@ -1470,12 +1470,14 @@ class _SavedGroupsState extends State<_SavedGroups> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+            padding: const EdgeInsets.fromLTRB(
+                menuRowInset, 4, menuRowInset, 8),
             child: Text(l10n.graphSavedGroups, style: t.bodyPrimary),
           ),
           if (_rows.isEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
+              padding: const EdgeInsets.fromLTRB(
+                menuRowInset, 4, menuRowInset, 8),
               child: Text(l10n.graphSavedGroupsEmpty, style: t.small),
             )
           else

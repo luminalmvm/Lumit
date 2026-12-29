@@ -5,6 +5,7 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import 'composition.dart';
 import 'export/finished.dart';
 import 'export/session.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -52,17 +53,21 @@ int exportResolvedBitrate(
     BridgeLib.instance.api.crateApiExportExportResolvedBitrate(
         spec: spec, width: width, height: height, fps: fps);
 
-/// Every preset the dialogue's list shows — the read-only built-ins first, then
-/// the user's own in the order they were saved.
-List<BridgeExportPresetEntry> exportPresetList() =>
-    BridgeLib.instance.api.crateApiExportExportPresetList();
+/// Every preset the list shows, group by group, with sizes worked out for
+/// `comp`. `used` is the preset in force already, which is always in it.
+List<BridgeExportPresetEntry> exportPresetList(
+        {CompositionReference? comp, String? used}) =>
+    BridgeLib.instance.api
+        .crateApiExportExportPresetList(comp: comp, used: used);
 
-/// The settings behind a preset name, or `None` when there is no such preset.
-BridgeExportSpec? exportPresetGet({required String name}) =>
-    BridgeLib.instance.api.crateApiExportExportPresetGet(name: name);
+/// The settings behind a preset name, worked out for `comp`, if there are any.
+BridgeExportSpec? exportPresetGet(
+        {required String name, required CompositionReference comp}) =>
+    BridgeLib.instance.api
+        .crateApiExportExportPresetGet(name: name, comp: comp);
 
-/// Save the current settings under `name`, replacing a preset of that name in
-/// its own row. A built-in's name is refused rather than shadowed.
+/// Save the current settings under `name`, replacing a preset of one's own of
+/// that name. A new one cannot take the name of a built-in on offer.
 void exportPresetSave({required String name, required BridgeExportSpec spec}) =>
     BridgeLib.instance.api
         .crateApiExportExportPresetSave(name: name, spec: spec);
@@ -82,16 +87,14 @@ BridgeExportDefaults exportDefaultsGet() =>
 void exportDefaultsSet({required BridgeExportDefaults defaults}) =>
     BridgeLib.instance.api.crateApiExportExportDefaultsSet(defaults: defaults);
 
-/// What a delivery preset stamps into the dialogue, and what to call the file.
-///
-/// A blank `preset` gives the custom defaults. `template` drives the
+/// What to call a file made with `preset`. `template` drives the
 /// `{comp}`/`{preset}`/`{date}` substitution; blank yields the preset's
 /// own suggested name.
-BridgeExportPreset exportPreset(
+String exportDefaultName(
         {required String preset,
         required String compName,
         required String template}) =>
-    BridgeLib.instance.api.crateApiExportExportPreset(
+    BridgeLib.instance.api.crateApiExportExportDefaultName(
         preset: preset, compName: compName, template: template);
 
 /// How the running export is getting on. Safe to call on the interface's own
@@ -303,11 +306,12 @@ class BridgeExportAlso {
 /// said", so a store that has never been written asks for exactly the export
 /// Lumit has always opened on.
 class BridgeExportDefaults {
-  /// A preset name from the store, or empty for the dialogue's own choice.
+  /// A preset name from the store, or empty for what was last used.
   final String preset;
 
-  /// The output format key, or empty for the preset's own.
-  final String codec;
+  /// The default is settings of somebody's own rather than a preset. Handed
+  /// back set, it is left as it is.
+  final bool changed;
 
   /// The filename pattern in the tokens the exporter already substitutes —
   /// `{comp}`, `{preset}`, `{date}`. Empty gives each preset's own
@@ -325,7 +329,7 @@ class BridgeExportDefaults {
 
   const BridgeExportDefaults({
     required this.preset,
-    required this.codec,
+    required this.changed,
     required this.filenameTemplate,
     required this.destination,
     required this.folder,
@@ -337,7 +341,7 @@ class BridgeExportDefaults {
   @override
   int get hashCode =>
       preset.hashCode ^
-      codec.hashCode ^
+      changed.hashCode ^
       filenameTemplate.hashCode ^
       destination.hashCode ^
       folder.hashCode;
@@ -348,7 +352,7 @@ class BridgeExportDefaults {
       other is BridgeExportDefaults &&
           runtimeType == other.runtimeType &&
           preset == other.preset &&
-          codec == other.codec &&
+          changed == other.changed &&
           filenameTemplate == other.filenameTemplate &&
           destination == other.destination &&
           folder == other.folder;
@@ -380,64 +384,40 @@ class BridgeExportLoudness {
           truePeakDb == other.truePeakDb;
 }
 
-/// What a delivery preset fills the export dialogue with.
-class BridgeExportPreset {
-  final String codec;
+/// One row of the preset list.
+class BridgeExportPresetEntry {
+  final String name;
+  final BridgePresetGroup group;
 
-  /// Zero means "the composition's own size".
+  /// The format, where the name does not say it.
+  final String note;
+
+  /// The size it comes out at, zero where the name says it or it is the
+  /// composition's own.
   final int width;
   final int height;
+  final bool soundOnly;
+  final bool silent;
 
-  /// Zero means the encoder's own default.
-  final int bitrateMbps;
-
-  /// The file name to suggest in the picker.
-  final String defaultName;
-
-  const BridgeExportPreset({
-    required this.codec,
+  const BridgeExportPresetEntry({
+    required this.name,
+    required this.group,
+    required this.note,
     required this.width,
     required this.height,
-    required this.bitrateMbps,
-    required this.defaultName,
+    required this.soundOnly,
+    required this.silent,
   });
 
   @override
   int get hashCode =>
-      codec.hashCode ^
+      name.hashCode ^
+      group.hashCode ^
+      note.hashCode ^
       width.hashCode ^
       height.hashCode ^
-      bitrateMbps.hashCode ^
-      defaultName.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeExportPreset &&
-          runtimeType == other.runtimeType &&
-          codec == other.codec &&
-          width == other.width &&
-          height == other.height &&
-          bitrateMbps == other.bitrateMbps &&
-          defaultName == other.defaultName;
-}
-
-/// One row of the preset list: its name, and whether it is one of the
-/// read-only built-ins.
-class BridgeExportPresetEntry {
-  final String name;
-  final bool readOnly;
-
-  const BridgeExportPresetEntry({
-    required this.name,
-    required this.readOnly,
-  });
-
-  static Future<BridgeExportPresetEntry> default_() =>
-      BridgeLib.instance.api.crateApiExportBridgeExportPresetEntryDefault();
-
-  @override
-  int get hashCode => name.hashCode ^ readOnly.hashCode;
+      soundOnly.hashCode ^
+      silent.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -445,7 +425,12 @@ class BridgeExportPresetEntry {
       other is BridgeExportPresetEntry &&
           runtimeType == other.runtimeType &&
           name == other.name &&
-          readOnly == other.readOnly;
+          group == other.group &&
+          note == other.note &&
+          width == other.width &&
+          height == other.height &&
+          soundOnly == other.soundOnly &&
+          silent == other.silent;
 }
 
 /// One item in the export queue.
@@ -1097,4 +1082,15 @@ class BridgeMetadataField {
           runtimeType == other.runtimeType &&
           key == other.key &&
           value == other.value;
+}
+
+/// The heading a preset is listed under, in the order they are listed.
+/// `Older` is a name Lumit no longer offers that is still in use.
+enum BridgePresetGroup {
+  own,
+  older,
+  edit,
+  post,
+  live,
+  ;
 }

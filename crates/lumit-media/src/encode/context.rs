@@ -1,5 +1,13 @@
 use super::*;
 
+impl VideoCodec {
+    pub fn in_this_build(self) -> bool {
+        encoder_candidates(self).iter().any(|name| {
+            CString::new(*name).is_ok_and(|name| AVCodec::find_encoder_by_name(&name).is_some())
+        })
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn build_video_ctx(
     name: &str,
