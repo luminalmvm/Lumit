@@ -654,6 +654,18 @@ class MainFlutterWindow: NSWindow {
     statusItem = item
   }
 
+  /// A click on this window with a floating one in front should land, as it
+  /// does the other way round. The plugin that catches dropped files lays a
+  /// view of its own over Flutter's, and only Flutter's says it takes one.
+  private func takeFirstClicks(on view: NSView) {
+    let yes: @convention(block) (NSView, NSEvent?) -> Bool = { _, _ in true }
+    for cover in view.subviews where !cover.registeredDraggedTypes.isEmpty {
+      class_addMethod(
+        type(of: cover), #selector(NSView.acceptsFirstMouse(for:)),
+        imp_implementationWithBlock(yes), "B@:@")
+    }
+  }
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
@@ -669,6 +681,7 @@ class MainFlutterWindow: NSWindow {
     self.contentMinSize = NSSize(width: 840, height: 560)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    takeFirstClicks(on: flutterViewController.view)
     viewerTextureBridge = ViewerTextureBridge(controller: flutterViewController)
     // A double-clicked project or a clicked invite link reaches Dart through
     // the application delegate, which needs this engine to say so on.
