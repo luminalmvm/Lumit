@@ -407,7 +407,7 @@ pub(super) fn walk(
                 // clip's job and nothing more. Inside a fade the job carries
                 // its gain, and inside a dissolve the incoming clip's job
                 // carries the gain and the outgoing clip's job under it.
-                let shown_job = |shown: Shown<'_>, lt: f64, pick: Option<&Interpolation>| {
+                let shown_job = |shown: Shown<'_>, lt: f64, pick: Option<&Interpolation>, one| {
                     match shown {
                         Shown::Nothing => None,
                         Shown::One { clip, gain } => {
@@ -436,7 +436,6 @@ pub(super) fn walk(
                             let Some(mut job) = footage_job(incoming, lt, pick) else {
                                 return under;
                             };
-                            let one = pick.is_some();
                             job.cuts
                                 .push(under_incoming((doc, layer), shown, one, under));
                             Some(job)
@@ -447,8 +446,13 @@ pub(super) fn walk(
                 let clip_job = |clips: &lumit_core::sequence::list::Clips,
                                 lt: f64,
                                 pick: Option<&Interpolation>| {
-                    shown_job(lumit_core::sequence::shown_at(clips, lt), lt, pick)
+                    shown_job(lumit_core::sequence::shown_at(clips, lt), lt, pick, true)
                 };
+                let strip = |c: &Clip| {
+                    let mut worn = c.effects.iter();
+                    c.fx && worn.any(lumit_core::fx::effects::film_strip::live)
+                };
+                let whole_row = !(comp.layers[idx].switches.fx && clips.iter().any(strip));
                 let whole = Some(&Interpolation::Nearest);
                 let mixed = Some(&Interpolation::Blend);
                 let lt_of = |o: i32| clocks.local_step(layer, t, o, comp_dt);
@@ -511,7 +515,7 @@ pub(super) fn walk(
                         comp_clips::plan(ctx, comp, layer, clip, times, &at, jobs, visited);
                     }
                 }
-                let mut live = shown_job(shown, lt, None);
+                let mut live = shown_job(shown, lt, None, false);
                 if let (Some(job), [Some(outgoing), Some(incoming)]) = (live.as_mut(), apart) {
                     let own = |job: &mut CompJob, clip: &Clip| {
                         for (o, _) in own_of(clip) {
@@ -588,8 +592,8 @@ pub(super) fn walk(
                     let bits = offset.to_bits();
                     let filed = |c: &Cut| matches!(c, Cut::Moment(o, _) if o.to_bits() == bits);
                     if offset != 0.0 && !job.cuts.iter().any(filed) {
-                        job.cuts
-                            .push(Cut::Moment(offset, clip_job(clips, at, pick)));
+                        let then = shown_job(shown_at(at), at, pick, whole_row);
+                        job.cuts.push(Cut::Moment(offset, then));
                     }
                 }
                 puppet_reference::clip_frame(&mut job, shown, layer, comp_dt, |clip, at| {

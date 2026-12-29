@@ -13,6 +13,7 @@ use crate::fx::follow;
 use crate::fx::registry::EffectDef;
 use crate::group::retime::{GroupClocks, Moment, On};
 use crate::model::{Composition, Document, EffectInstance, EffectNamespace, Layer};
+use crate::planes::sources::wearing;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OwnMoments {
@@ -161,6 +162,10 @@ impl Stack<'_> {
             });
             let mut above = layer.clone();
             above.effects.truncate(i);
+            if let Some(clip) = wearing(layer, e.id) {
+                let same = |id| wearing(layer, id).is_none_or(|c| c.id == clip.id);
+                above.effects.retain(|e| same(e.id));
+            }
             self.then(out, &above, times, strips);
         }
         if let Some((i, how)) = follow::split(self.doc, layer) {

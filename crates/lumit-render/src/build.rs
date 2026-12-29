@@ -750,6 +750,13 @@ fn comp_walk(
     let fetched = pixels_by_layer;
     let shown = without_gaps(comp, fetched);
     let pixels_by_layer = shown.as_ref().unwrap_or(fetched);
+    let alone = (with.strips > 0)
+        .then(|| {
+            let lt = |l: &lumit_core::model::Layer| clocks.local_time(l, t_comp);
+            crate::overlap::alone(doc, comp, lt, pixels_by_layer)
+        })
+        .flatten();
+    let pixels_by_layer = alone.as_ref().unwrap_or(pixels_by_layer);
     let in_span = |l: &lumit_core::model::Layer| clocks.in_span(l, t_comp);
     // Occlusion cull (docs/06 §1.1): the same question the decode
     // planner asks, so a layer skipped here was never decoded either.

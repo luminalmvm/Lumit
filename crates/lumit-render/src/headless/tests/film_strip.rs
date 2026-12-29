@@ -355,7 +355,7 @@ fn a_film_strip_on_a_clip_is_the_one_its_layer_would_have() {
         ("blurred", Some(effect("accumulation_mb", &shutter, &[]))),
     ]
     .map(|(name, e)| (name, e.map(adjustment)));
-    let mut wrong = Vec::new();
+    let (mut wrong, mut moved) = (Vec::new(), Vec::new());
     for (kind, played) in sources {
         let source = match played {
             LayerKind::Footage { item } => ClipSource::Footage(item),
@@ -405,7 +405,9 @@ fn a_film_strip_on_a_clip_is_the_one_its_layer_would_have() {
         let mixed = row(vec![first, last]);
         let seen = [5, 13, 20].map(|frame| cells(&s.draw(&[&mixed], frame), 1));
         let still = rises(seen[0]) && seen.iter().all(|other| same(seen[0], *other));
-        assert!(still, "{kind} through a dissolve {seen:?}");
+        if !still {
+            moved.push((kind, seen));
+        }
     }
-    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(wrong.is_empty() && moved.is_empty(), "{wrong:?} {moved:?}");
 }

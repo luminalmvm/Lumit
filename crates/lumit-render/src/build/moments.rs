@@ -348,6 +348,15 @@ pub(super) fn own_moments_pictures(
     by: For,
     (owner, e, wrapped, seat): (Uuid, &EffectInstance, bool, Seating<'_>),
 ) -> LayerInputDraw {
+    let strip = lumit_core::fx::effects::film_strip::live(e);
+    let mut comp = Cow::Borrowed(comp);
+    if let Some(at) = comp.layers.iter().position(|l| l.id == owner && strip) {
+        let worn = lumit_core::planes::sources::only_wearing(&comp.layers[at], e.id);
+        if let Some(worn) = worn {
+            comp.to_mut().layers[at] = worn;
+        }
+    }
+    let comp = &*comp;
     let Some(layer) = comp.layers.iter().find(|l| l.id == owner) else {
         return LayerInputDraw::Absent;
     };
@@ -362,9 +371,7 @@ pub(super) fn own_moments_pictures(
     else {
         return LayerInputDraw::Absent;
     };
-    let trails = wrapped
-        && lumit_core::fx::effects::film_strip::live(e)
-        && super::follow::trails(doc, layer, at_index);
+    let trails = wrapped && strip && super::follow::trails(doc, layer, at_index);
     let start = layer.start_offset.0.to_f64();
     let on = clocks.on(owner, by.on.map_or(frame_t, |on| on.frame));
     let picture = |at: f64| -> LayerInputDraw {

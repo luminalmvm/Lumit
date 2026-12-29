@@ -269,6 +269,20 @@ pub fn wearing(layer: &Layer, effect: Uuid) -> Option<&Clip> {
     clips(layer).iter().find(|c| wears(c, effect))
 }
 
+#[must_use]
+pub fn only_wearing(layer: &Layer, effect: Uuid) -> Option<Layer> {
+    let clip = wearing(layer, effect).filter(|_| clips(layer).len() > 1)?;
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return None;
+    };
+    let picture = crate::sequence::Shown::One { clip, gain: 1.0 };
+    let clips = clips.for_picture(picture, true);
+    Some(Layer {
+        kind: LayerKind::Sequence { clips },
+        ..layer.clone()
+    })
+}
+
 fn wears(clip: &Clip, effect: Uuid) -> bool {
     clip.effects.iter().any(|e| e.id == effect)
 }
