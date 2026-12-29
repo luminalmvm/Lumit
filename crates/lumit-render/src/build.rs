@@ -270,16 +270,13 @@ pub fn reparented(
     }
     let identity = glam::Mat4::IDENTITY.to_cols_array_2d();
     let was = parent_world_placement(comp, layer, t_comp, context.clone()).unwrap_or(identity);
-    let now = match new_parent.and_then(|id| comp.layers.iter().find(|l| l.id == id)) {
-        Some(parent) => {
-            let own = own_placement(parent, t_comp, &context);
-            match parent_world_placement(comp, parent, t_comp, context.clone()) {
-                Some(world) => lumit_gpu::composite::concat_place(world, own),
-                None => own,
-            }
-        }
-        None => identity,
-    };
+    let mut child = layer.clone();
+    child.parent = new_parent;
+    let mut after = comp.clone();
+    for l in after.layers.iter_mut().filter(|l| l.id == layer.id) {
+        l.parent = new_parent;
+    }
+    let now = parent_world_placement(&after, &child, t_comp, context.clone()).unwrap_or(identity);
     let Some(out) = lumit_gpu::composite::invert_place(now).filter(|_| was != now) else {
         return Vec::new();
     };
@@ -316,10 +313,7 @@ pub fn reparented(
     // After Effects does it, unless an expression drives the Orientation.
     let reorient = layer.switches.three_d
         && tr.orient.is_off()
-        && !tr
-            .orientation
-            .iter()
-            .any(|p| matches!(p.animation, lumit_core::anim::Animation::Expression(_)));
+        && !tr.orientation.iter().any(|p| p.animation.has_expression());
     let mut edits = Vec::new();
     if layer.switches.three_d {
         let orientation = tr.orientation_at(lt, &at);
@@ -341,7 +335,13 @@ pub fn reparented(
 
     let mut edit = |prop: P, to: f32, turns: bool, gain: Option<f64>| {
         let Some(property) = tr.get(prop) else { return };
-        let animation = made_up(property, at(property), f64::from(to), turns, gain);
+        let animation = made_up(
+            property,
+            (at(property), f64::from(to)),
+            turns,
+            gain,
+            (lt, &context),
+        );
         edits.extend(animation.map(|a| (prop, a)));
     };
     edit(P::ScaleX, sx, false, None);
@@ -4494,6 +4494,14 @@ mod build_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod placed_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod lane_values;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod parent_lane_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]

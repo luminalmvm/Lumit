@@ -75,16 +75,14 @@ impl PicturePlacement {
     pub(crate) fn under(&self, masks: &[Mask], start: Rational) -> Option<Vec<Mask>> {
         let mut moves = Vec::new();
         for (field, _) in FIELDS.iter().filter(|f| f.0 != TransformProp::Opacity) {
-            let mut animation = self.transform.get(*field)?.animation.clone();
+            let animation = &self.transform.get(*field)?.animation;
             if animation.has_expression() {
                 return None;
             }
-            animation.map_clock(&mut |keys| {
-                for key in keys {
-                    moves.push(key.time.checked_add(start).ok()?);
-                }
-                Some(())
-            })?;
+            animation.visit_live_times(&mut |time| moves.push(time));
+        }
+        for time in &mut moves {
+            *time = time.checked_add(start).ok()?;
         }
         let moved = |mask: &Mask| {
             let mut out = mask.clone();

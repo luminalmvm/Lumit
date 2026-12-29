@@ -31,6 +31,7 @@ import 'cut/transcript.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
 import 'export.dart';
+import 'export/check.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_lut.dart';
@@ -2221,6 +2222,14 @@ class CompositionReference {
               hostClip: hostClip,
               frame: frame);
 
+  Future<BridgeExportFaults> exportFaults(
+          {required BridgeExportSpec spec,
+          required String path,
+          int? except}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportFaults(
+              that: this, spec: spec, path: path, except: except);
+
   /// Write one shot's grade to `path` as a `.cube` of `size` points a side
   /// (17, 33 or 65), read at comp `frame`, which is moved inside the shot.
   ///
@@ -2250,6 +2259,12 @@ class CompositionReference {
   bool exportHasEdits({required int id}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceExportHasEdits(
           that: this, id: id);
+
+  Future<bool> exportSeeThrough(
+          {required BridgeExportSpec spec, required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportSeeThrough(
+              that: this, spec: spec, frame: frame);
 
   /// Refuse a spec the chosen format cannot honour, in the dialogue's own
   /// words — empty when the spec is exportable.

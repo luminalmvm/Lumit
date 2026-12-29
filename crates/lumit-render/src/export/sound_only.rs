@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
-use lumit_core::model::Document;
+use lumit_core::model::{Composition, Document};
 use uuid::Uuid;
 
 use super::format::AudioFormat;
@@ -124,14 +124,7 @@ pub(super) fn write_stems(
             .iter()
             .find(|l| l.id == node.layer)
             .map_or("Bus", |l| l.name.as_str());
-        let name = shortened(name, out_path);
-        let mut path = stem_path(out_path, name, format.extension());
-        let mut n = 1;
-        while written.iter().any(|w| same_name(w, &path)) {
-            n += 1;
-            let numbered = format!("{} {n}", name.trim());
-            path = stem_path(out_path, &numbered, format.extension());
-        }
+        let path = next_stem(out_path, name, format, &written);
         if let Err(e) = super::own_footage::refuse(doc, comp_id, jobs, [path.as_path()]) {
             tidy(&written);
             return Err(e);
@@ -149,6 +142,29 @@ pub(super) fn write_stems(
         written.clear();
     }
     Ok(written)
+}
+
+pub fn stem_files(comp: &Composition, out_path: &Path, spec: &ExportSpec) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    if spec.stems && carries_sound(spec) {
+        for bus in comp.layers.iter().filter(|l| l.is_bus()) {
+            let format = stem_format(spec.format);
+            files.push(next_stem(out_path, &bus.name, format, &files));
+        }
+    }
+    files
+}
+
+fn next_stem(out_path: &Path, bus: &str, format: AudioFormat, had: &[PathBuf]) -> PathBuf {
+    let name = shortened(bus, out_path);
+    let mut path = stem_path(out_path, name, format.extension());
+    let mut n = 1;
+    while had.iter().any(|w| same_name(w, &path)) {
+        n += 1;
+        let numbered = format!("{} {n}", name.trim());
+        path = stem_path(out_path, &numbered, format.extension());
+    }
+    path
 }
 
 /// What a stem is written as: the export's own sound format, PCM in a `.wav`

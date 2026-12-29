@@ -168,6 +168,16 @@ impl OnLayer {
         Self(ON_LAYER.take(), ON_FRAME.get())
     }
 
+    pub fn reading(context: ExpressionContext, layer: &crate::model::Layer, t: f64) -> Self {
+        let own = ExpressionContext {
+            layer: Some(layer.id),
+            comp_time: t,
+            ..context
+        };
+        let lt = crate::time::layer_time(t, layer.start_offset.0);
+        Self::at(Arc::new(own), lt)
+    }
+
     pub fn of(layer: &crate::model::Layer, lt: f64) -> Option<Self> {
         let (context, _) = ON_LAYER.with_borrow(Clone::clone)?;
         let own = ExpressionContext {
@@ -310,6 +320,12 @@ fn eval_rhai(
     // engine (`to_comp` and the like) is counted as well.
     let _running = budget::Running::begin();
     budget::external();
+    if !budget::charge(context.as_ref().map_or(0, |c| c.current_depth)) {
+        return Err(Box::new(rhai::EvalAltResult::ErrorSystem(
+            "expression".into(),
+            "the expression ran for too long".into(),
+        )));
+    }
     with_engine(|engine| {
         if let Some(context) = context {
             engine.set_default_tag(Dynamic::from(context));
@@ -407,7 +423,7 @@ fn carrier<'c>(
     use crate::model::EffectValue;
 
     let carries = |property: &Property| {
-        matches!(&property.animation, Animation::Expression(e) if e == expression)
+        matches!(property.animation.base(), Animation::Expression(e) if e == expression)
             && property.extra.contains_key(SLOT_KEY)
     };
     let layer = context.comp.zip(context.layer).and_then(|(comp, layer)| {
@@ -478,7 +494,7 @@ pub enum Row<'a> {
 /// what it holds at nought.
 #[must_use]
 pub fn underlying_value(property: &crate::anim::Property) -> f64 {
-    match &property.animation {
+    match property.animation.base() {
         crate::anim::Animation::Expression(_) => Slot::read(&property.extra).own().unwrap_or(0.0),
         _ => property.value_at(0.0),
     }
@@ -489,8 +505,10 @@ pub fn underlying_value(property: &crate::anim::Property) -> f64 {
 /// a list the expression answers with gives this row its own number. A row
 /// shown on its own passes only its own number, and `value` is that.
 fn note_point(property: &mut crate::anim::Property, point: &[f64], axis: usize, place: &str) {
-    if !matches!(property.animation, crate::anim::Animation::Expression(_))
-        || axis == 0 && point.len() < 2
+    if !matches!(
+        property.animation.base(),
+        crate::anim::Animation::Expression(_)
+    ) || axis == 0 && point.len() < 2
     {
         return;
     }

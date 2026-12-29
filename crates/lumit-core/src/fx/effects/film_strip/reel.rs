@@ -93,7 +93,7 @@ fn shutter(comp: &Composition, layer: &Layer) -> Option<[f64; 2]> {
 
 #[must_use]
 pub fn run_by(inst: &EffectInstance, row: &str, lt: f64) -> Vec<f64> {
-    if row != "speed" || !super::live(inst) {
+    if row != "speed" {
         return Vec::new();
     }
     let inst = &*crate::comp_graph::time::settled_on_layer(inst, lt);
