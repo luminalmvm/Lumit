@@ -380,11 +380,9 @@ impl Realiser<'_> {
             // identical to export. The adjustment stack runs on the
             // comp-sized composite, so its depth inputs resample to comp size.
             let tables = self.load_tables(&l.colour_tables);
-            let film = lumit_core::fx::effects::film_strip::MATCH_NAME;
-            let printed = l.fx.iter().any(|op| op.def.schema().match_name == film);
             let behind = layer_inputs::Behind {
                 depth: depth.as_ref(),
-                ground: (printed && background != [0.0; 4]).then_some(background),
+                ground: (background != [0.0; 4]).then_some(background),
             };
             let layer_inputs =
                 self.render_op_inputs(&l.fx, &l.dof_inputs, (tw, th), l.natural_size, Some(behind));

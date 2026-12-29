@@ -2,8 +2,8 @@ use super::graph_host::effect;
 use super::*;
 use lumit_core::model::EffectInstance;
 
-const WIDE: usize = 480;
-const HIGH: usize = 360;
+pub(super) const WIDE: usize = 480;
+pub(super) const HIGH: usize = 360;
 const ACROSS: usize = 30;
 const PLAYS: &[(&str, u32)] = &[("shows", 1)];
 
@@ -24,10 +24,10 @@ fn strip(own: &[(&str, f64)], choices: &[(&str, u32)]) -> EffectInstance {
     effect("film_strip", &rows, choices)
 }
 
-struct Scene {
+pub(super) struct Scene {
     r: crate::headless::test_support::TestRenderer,
-    doc: Document,
-    comp: Uuid,
+    pub(super) doc: Document,
+    pub(super) comp: Uuid,
     item: Option<Uuid>,
     grey: lumit_core::model::Layer,
     filmed: Option<lumit_core::model::Layer>,
@@ -35,7 +35,7 @@ struct Scene {
 }
 
 impl Scene {
-    fn new() -> Option<Self> {
+    pub(super) fn new() -> Option<Self> {
         let Ok(r) = HeadlessRenderer::shared() else {
             lumit_gpu::no_adapter();
             return None;
@@ -98,7 +98,7 @@ impl Scene {
         })
     }
 
-    fn sources(&self) -> Vec<(&'static str, lumit_core::model::Layer)> {
+    pub(super) fn sources(&self) -> Vec<(&'static str, lumit_core::model::Layer)> {
         let clip = self.item.map(|item| {
             let kind = LayerKind::Footage { item };
             ("footage", matrix_layer("Clip", kind, 480, 360))
@@ -110,7 +110,7 @@ impl Scene {
             .collect()
     }
 
-    fn draw(&mut self, layers: &[&lumit_core::model::Layer], frame: u64) -> Vec<u8> {
+    pub(super) fn draw(&mut self, layers: &[&lumit_core::model::Layer], frame: u64) -> Vec<u8> {
         self.doc.comp_mut(self.comp).unwrap().layers = layers.iter().map(|&l| l.clone()).collect();
         let doc = Arc::new(self.doc.clone());
         self.r.render_rgba(&doc, self.comp, frame, 1.0).unwrap().0
@@ -134,7 +134,7 @@ fn same(a: Cells, b: Cells) -> bool {
     a.iter().zip(b).all(|(a, b)| (a - b).abs() < 3.0)
 }
 
-fn adjustment(e: EffectInstance) -> lumit_core::model::Layer {
+pub(super) fn adjustment(e: EffectInstance) -> lumit_core::model::Layer {
     let mut layer = matrix_layer("Above", LayerKind::Adjustment, 480, 360);
     layer.effects = vec![e];
     layer

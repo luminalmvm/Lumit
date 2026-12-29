@@ -712,6 +712,7 @@ mod depths;
 mod edges;
 mod film_strip;
 mod fixtures;
+mod rebuilt_pictures;
 use audio_driven::audio_driven_doc;
 use fixtures::*;
 mod graph_host;

@@ -81,14 +81,19 @@ pub fn forecast(
             false => (places, (afford / places).clamp(FEW, run)),
         };
         let dear = stills.each * (places * run).min(stills.total) as f64 > MOST;
-        let ran = match dear {
+        let (places, run) = match dear {
+            true => (1, (MOST / stills.each) as usize),
+            false => (places, run),
+        };
+        let ran = match dear && run < FEW {
             true => None,
             false => match pass(places, run)? {
                 None => return Ok(None),
                 ran => ran,
             },
         };
-        let runs = ran.as_ref().unwrap_or(&stills);
+        let timed = ran.as_ref().unwrap_or(&stills);
+        let runs = if dear { &stills } else { timed };
         let long = runs.total as f64 / runs.fps;
         let sizes = files.iter().enumerate().map(|(n, (_, file))| {
             let sampled = runs.bytes[n] * runs.total as f64 / runs.drawn as f64;
@@ -106,7 +111,7 @@ pub fn forecast(
         Ok(Some(Forecast {
             bytes: sizes.as_ref().map(|s| s.iter().map(|s| s.0 as u64).sum()),
             under: sizes.is_some_and(|s| s.iter().any(|s| s.1)),
-            seconds: Some(runs.each * runs.total as f64),
+            seconds: Some(timed.each * timed.total as f64),
         }))
     };
     let found = look();

@@ -35,10 +35,12 @@ class StagedEdit {
     }
   }
 
-  void cancel() {
+  void cancel([void Function()? putBack]) {
     final project = _project;
     _reset();
-    if (project != null) scheduleMicrotask(() => _end(project));
+    if (project == null) return;
+    if (putBack != null) _stage(project, putBack);
+    scheduleMicrotask(() => _end(project));
   }
 
   void _reset() {
