@@ -7,6 +7,7 @@ use lumit_core::fx::phys::emit_plan;
 use lumit_core::fx::phys::settings::Settings;
 use lumit_core::fx::phys::wires::Wires;
 use lumit_core::model::Document;
+use lumit_core::planes::dressed;
 use lumit_core::scene_layer::SceneLayer;
 use uuid::Uuid;
 
@@ -19,7 +20,18 @@ pub(super) fn offset_frames(src: &Source<'_>) -> i64 {
 }
 
 #[must_use]
+pub fn shown(doc: &Arc<Document>, comp: Uuid, layer: Uuid, frame: i64) -> Arc<Document> {
+    let own = |c: &lumit_core::model::Composition| c.frame_rate.time_of_frame(frame).ok();
+    let own = doc.comp(comp).and_then(own);
+    own.map_or_else(
+        || Arc::clone(doc),
+        |t| dressed::under(doc, comp, layer, t.0.to_f64()),
+    )
+}
+
+#[must_use]
 pub fn corners(doc: &Arc<Document>, comp: Uuid, layer: Uuid, frame: i64) -> Vec<f64> {
+    let doc = &shown(doc, comp, layer, frame);
     let found: Vec<f64> = placed(doc, comp, layer, frame)
         .into_iter()
         .flat_map(|(_, b)| b)
@@ -47,7 +59,7 @@ fn about_anchor(doc: &Document, comp: Uuid, layer: Uuid, frame: i64) -> Option<V
 
 #[must_use]
 pub fn owners(doc: &Arc<Document>, comp: Uuid, layer: Uuid, frame: i64) -> Vec<Uuid> {
-    placed(doc, comp, layer, frame)
+    placed(&shown(doc, comp, layer, frame), comp, layer, frame)
         .into_iter()
         .map(|(id, _)| id)
         .collect()
@@ -103,6 +115,7 @@ pub fn wires(
     effect: Uuid,
     frame: i64,
 ) -> Option<(Wires, bool)> {
+    let doc = &dressed::around(doc, comp, effect);
     let src = Source::find(doc, comp, layer, effect, lumit_core::fx::drivers::NO_CLONE)?;
     if !src.layer.switches.fx || !src.inst.enabled || src.inst.effect.match_name != "particulate" {
         return None;
@@ -200,6 +213,7 @@ pub fn most_alive(
     effect: Uuid,
     frame: i64,
 ) -> Option<u32> {
+    let doc = &dressed::around(doc, comp, effect);
     let src = Source::find(doc, comp, layer, effect, lumit_core::fx::drivers::NO_CLONE)?;
     let (_, s, time) = settled(&src, frame)?;
     let most = u64::try_from(s.most_alive.max(1)).unwrap_or(1);

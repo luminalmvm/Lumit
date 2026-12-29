@@ -41,9 +41,10 @@ impl LayerReference {
             .filter(|e| e.effect.match_name == "particulate")
             .collect();
         self.migrate_in(&mut fresh, &|_, _| false)?;
+        self.fit_preset(&mut fresh, self.graph_clip)?;
         let comp = self.composition()?;
         let layer = self.item()?;
-        let own = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
+        let own = self.preset_size(self.graph_clip)?;
         lumit_core::fx::particle_presets::fit(text, &mut fresh, (comp.width, comp.height), own);
         let at = comp
             .frame_rate

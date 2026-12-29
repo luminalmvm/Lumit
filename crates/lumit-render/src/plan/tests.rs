@@ -564,4 +564,46 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
     );
 }
 
+#[test]
+fn each_clip_of_a_dissolve_reads_the_channels_its_own_effects_name() {
+    use lumit_core::fx::effects::extract_channels as ec;
+    use lumit_core::sequence::{Clip, ClipSource};
+    let mut doc = Document::new();
+    let items = [footage(&mut doc), footage(&mut doc)];
+    let named = |name: &str| {
+        let mut e = lumit_core::fx::builtins::instantiate("extract_channels").unwrap();
+        let names = ec::channels_extra(&[name.to_owned()]);
+        e.extra.insert(ec::EXTRA_KEY.to_owned(), names);
+        e.params.push(lumit_core::model::EffectParam::new(
+            ec::SLOT_IDS[0],
+            lumit_core::model::EffectValue::Choice(1),
+        ));
+        e
+    };
+    let at = |n: i64| Rational::new(n, 1).unwrap();
+    let mut clips: Vec<Clip> = (0..2)
+        .map(|i| {
+            let source = ClipSource::Footage(items[i as usize]);
+            Clip::new(source, at(0), at(2), at(i), at(2))
+        })
+        .collect();
+    clips[0].effects = vec![named("Z")];
+    clips[1].effects = vec![named("N.X")];
+    let row = layer(LayerKind::Sequence {
+        clips: clips.into(),
+    });
+    let comp = self::comp(30, vec![row]);
+    let probes: HashMap<Uuid, crate::source::SourceProbe> =
+        items.into_iter().map(|id| (id, CLIP)).collect();
+    let red = |job: &CompJob| job.channels.as_ref()?[0].clone();
+    let jobs = plan_comp_frame(&doc, &comp, 1.5, Quality::default(), &probes);
+    let under = jobs[0].cuts.iter().find_map(|cut| match cut {
+        crate::decode::Cut::Under(_, under) => under.as_ref(),
+        crate::decode::Cut::Moment(at, under) if at.is_infinite() => under.as_ref(),
+        _ => None,
+    });
+    assert_eq!(red(&jobs[0]).as_deref(), Some("N.X"));
+    assert_eq!(red(under.unwrap()).as_deref(), Some("Z"));
+}
+
 mod graph;

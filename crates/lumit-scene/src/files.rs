@@ -116,12 +116,17 @@ impl<'a> Reader<'a> {
     }
 
     fn open(&mut self, named: &str, uri: &str) -> Result<Option<Vec<u8>>, SceneError> {
-        match find(&self.dir, named) {
-            Some(file) => self.read_file(&file).map(Some),
-            None => {
+        let left = self.budget.bytes_remaining();
+        match find(&self.dir, named).map(|file| lumit_ingress::read_capped(&file, left)) {
+            Some(Ok(bytes)) => {
+                self.take(bytes.len())?;
+                Ok(Some(bytes))
+            }
+            None | Some(Err(lumit_ingress::IngressError::Io { .. })) => {
                 self.miss(uri)?;
                 Ok(None)
             }
+            Some(Err(_)) => Err(self.too_large()),
         }
     }
 

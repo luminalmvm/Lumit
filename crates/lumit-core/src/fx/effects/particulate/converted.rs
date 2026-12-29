@@ -161,7 +161,7 @@ fn layer_effects(doc: &Document) -> impl Iterator<Item = &EffectInstance> {
             ProjectItem::Composition(c) => Some(c),
             _ => None,
         })
-        .flat_map(|c| c.layers.iter().flat_map(|l| l.effects.iter()))
+        .flat_map(|c| c.layers.iter().flat_map(crate::planes::sources::worn))
 }
 
 #[must_use]
