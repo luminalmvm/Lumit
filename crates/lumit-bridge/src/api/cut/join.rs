@@ -219,7 +219,7 @@ mod tests {
         for (whole, same) in [(&fast, true), (&ramp, false)] {
             let at = whole.place_duration.checked_div(r(3)).unwrap();
             let (a, mut b) = whole.cut(at).unwrap();
-            let again = joined(&a, &b).expect("only cut");
+            let again = joined(&a, &b).unwrap();
             assert!(!same || again.retime == whole.retime);
             for step in 0..=24 {
                 let t = whole.place_duration.to_f64() * f64::from(step) / 24.0;

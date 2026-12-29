@@ -291,7 +291,7 @@ fn a_stroke_on_a_precomp_leaves_the_light_beside_it_alone() {
     doc.comp_mut(comp).unwrap().layers.insert(0, pre);
     let doc = std::sync::Arc::new(doc);
     let (px, w, _) = r
-        .render_preview_linear(&doc, comp, 0, lumit_core::fx::Quality::default())
+        .render_preview_linear(&doc, comp, 0, Quality::default())
         .expect("render");
     let at = |x: usize, y: usize| &px[(y * w as usize + x) * 4..][..3];
     let close = |got: &[f32], want: [f32; 3]| {

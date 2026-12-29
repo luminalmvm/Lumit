@@ -741,7 +741,7 @@ fn a_copied_layer_and_an_imported_comp_bring_their_mattes() {
 
 #[test]
 fn a_copied_precomp_layer_keeps_its_matte() {
-    use lumit_core::model::{LayerKind, ProjectItem};
+    use lumit_core::model::{Composition, LayerKind, ProjectItem};
     let _guard = serially();
     let dir = tempfile::tempdir().expect("a temp dir");
     set_test_cache_dir(Some(dir.path().to_path_buf()));
