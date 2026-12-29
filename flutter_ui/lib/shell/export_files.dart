@@ -448,7 +448,7 @@ class _ExportFilesState extends State<ExportFiles> {
     );
     return spec.alphaChannel
         ? picture
-        : ColoredBox(color: const Color(0xFF000000), child: picture);
+        : ColoredBox(color: LumitTheme.opaqueBlack, child: picture);
   }
 
   String _second(ExportGroup of, ExportFile file, bool edited) {
