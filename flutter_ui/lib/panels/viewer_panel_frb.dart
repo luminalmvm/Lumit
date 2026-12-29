@@ -417,7 +417,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
         // hand is the wrong resolution once the magnification has changed.
         // Asked for at the end rather than per tick: a render per frame of a
         // 120 ms animation is a render per frame for no visible gain.
-        if (status == AnimationStatus.completed) _boundUi?.requestFrame();
+        if (status == AnimationStatus.completed) _afterLayout();
       });
   }
 
@@ -478,7 +478,6 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     playheadDragged(false);
     _returnPicture();
     _unbind();
-    _changes?.cancel();
     _resize?.cancel();
     _zoomMotion.dispose();
     _shownPercent.dispose();
@@ -585,11 +584,17 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     });
     if (!fly || _zoomFlight.isStill) {
       _zoomMotion.value = 1;
-      _boundUi?.requestFrame();
+      _afterLayout();
       return;
     }
     _zoomMotion.duration = _zoomFlight.duration;
     _zoomMotion.forward(from: 0);
+  }
+
+  void _afterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _onPlayheadChanged();
+    });
   }
 
   /// Something changed the document: tell the engine, which decides what to do
@@ -597,7 +602,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// itself, so there is no local shortcut to take.
   void _onDocumentChanged() {
     _facts = null;
-    _boundUi?.requestFrame();
+    final ui = _boundUi;
+    if (ui == null) return;
+    ui.requestViewerFrame(widget.view, force: ui.views.active == widget.view);
   }
 
   /// What this panel has to ask the *engine* about the composition, as against
@@ -640,6 +647,10 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     if (ui == null) return;
     ui.playheadFrame.removeListener(_onPlayheadChanged);
     ui.viewerZoomRequest.removeListener(_onZoomRequest);
+    _changes?.cancel();
+    _changes = null;
+    _askedFor = null;
+    _boundUi = null;
   }
 
   /// The View menu, a chord or the command palette asked for a magnification
@@ -678,6 +689,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // (docs/impl/multi-viewer.md §3.6). It has no playhead, no layers and no
     // transport, so it takes none of the chrome below.
     if (widget.view.mode == ViewMode.footage) {
+      _unbind();
       return FootageStageFrb(
         view: widget.view,
         onScale: (scale) => _fitChanged(ui, scale),
@@ -688,16 +700,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       _boundUi = ui;
       ui.playheadFrame.addListener(_onPlayheadChanged);
       ui.viewerZoomRequest.addListener(_onZoomRequest);
-      _changes?.cancel();
       _changes = Provider.of<LumitState>(context, listen: false)
           .onChange
           .listen((_) => _onDocumentChanged());
-      // The frame under the playhead as it stands: without this the Viewer
-      // shows nothing at all until something moves the playhead. After the
-      // frame, so the scale this asks at is the one just measured.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _onPlayheadChanged();
-      });
     }
     // **This view's own composition**, not the one: with several views on
     // screen each shows what it is bound to, and only the active one is
@@ -713,9 +718,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     if (_askedFor != comp.internalid) {
       _askedFor = comp.internalid;
       _facts = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _onPlayheadChanged();
-      });
+      _afterLayout();
     }
 
     final facts = _factsOf(comp);
@@ -1325,12 +1328,20 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     final view = widget.view;
     final first = view.panelScale == null;
     if (!state.reportViewerScale(scale, view: view)) return;
+    final moving = _resize?.isActive ?? false;
     _resize?.cancel();
     if (!settled) return;
-    _resize = Timer(
-      first ? Duration.zero : const Duration(milliseconds: 50),
-      () => state.refreshViewerFit(view),
-    );
+    void draw() {
+      if (mounted && identical(view, widget.view)) {
+        state.requestViewerFrame(view);
+      }
+    }
+
+    if (!moving) WidgetsBinding.instance.addPostFrameCallback((_) => draw());
+    if (first) return;
+    _resize = Timer(const Duration(milliseconds: 50), () {
+      if (moving) draw();
+    });
   }
 
   /// The magnification actually on screen, last time the picture was laid out.
@@ -1362,7 +1373,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// happens the instant they make it, with no round trip to wait on. What
   /// happens next — which frame to render, whether the one in flight is now
   /// worthless — is the engine's to decide.
-  void _onPlayheadChanged() => _boundUi?.requestFrame();
+  void _onPlayheadChanged() => _boundUi?.requestViewerFrame(widget.view);
 
   /// Move the playhead, taking the sound with it.
   void _seek(CompositionReference comp, LumitUiState state, int frame) {

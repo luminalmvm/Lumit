@@ -1633,10 +1633,18 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
+  bool get _frameBlocked =>
+      _followingExport || playing.value || viewerSuspended.value;
+
+  void requestViewerFrame(ViewerSurface view, {bool force = false}) {
+    if (_frameBlocked || !identical(_surfaceOf(view.engineId), view)) return;
+    _releaseClosedViews();
+    _askForView(view, force: force);
+  }
+
   void requestFrame({int? changed}) {
     _askedFor.remove(changed);
-    if (_followingExport || playing.value) return;
-    if (viewerSuspended.value) return;
+    if (_frameBlocked) return;
     _releaseClosedViews();
     // **The view being worked in is asked whatever it last asked for.** This
     // is the explicit ask: something moved, or a caller wants the frame made
@@ -2452,6 +2460,7 @@ class LumitUiState extends ChangeNotifier {
   /// engine drops their pooled shared targets, and the runner unregisters.
   void _releaseClosedViews() {
     for (final engineId in views.takeClosed()) {
+      _askedFor.remove(engineId);
       _controllers.remove(engineId)?.dispose();
       _pushedCamera.remove(engineId);
       _pushedLooks.remove(engineId);
@@ -3344,14 +3353,6 @@ class LumitUiState extends ChangeNotifier {
     final next = scale > 1.0 ? 1.0 : scale;
     target.panelScale = next;
     return next != was && _resolutionFor(target) == PreviewResolution.auto;
-  }
-
-  void refreshViewerFit(ViewerSurface view) {
-    if (_followingExport || playing.value || viewerSuspended.value) return;
-    if (identical(_surfaceOf(view.engineId), view) &&
-        _resolutionFor(view) == PreviewResolution.auto) {
-      _askForView(view);
-    }
   }
 
   /// The preview resolution of each composition, by id (docs/07 §2.2
