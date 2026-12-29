@@ -181,14 +181,19 @@ pub fn follow_copies(doc: &Document, old: &[Layer], copies: &mut [Layer]) {
         return;
     }
     let numbers = numbers_between(doc, old.iter().zip(&*copies));
-    for e in copies.iter_mut().flat_map(|c| &mut c.effects) {
-        let Some(id) = followed(e) else {
-            continue;
-        };
-        renumber(e, &numbers);
-        for p in e.params.iter_mut().filter(|p| p.id == "source") {
-            p.value = EffectValue::Layer(Some(id));
+    let mut follow = |stack: &mut Vec<EffectInstance>| {
+        for e in stack {
+            let Some(id) = followed(e) else {
+                continue;
+            };
+            renumber(e, &numbers);
+            for p in e.params.iter_mut().filter(|p| p.id == "source") {
+                p.value = EffectValue::Layer(Some(id));
+            }
         }
+    };
+    for copy in copies.iter_mut() {
+        each_stack_mut(copy, &mut follow);
     }
 }
 
