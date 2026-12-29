@@ -349,6 +349,7 @@ class _ExportPickState extends State<_ExportPick> {
             group: row.presets.heading,
             aside: row.presets.beside,
             words: row.presets.words,
+            disabledReason: row.presets.reason,
             onChanged: (name) => setState(() {
               row.preset = name;
               _name(row);

@@ -24,7 +24,12 @@ extension ExportPresets on List<BridgeExportPresetEntry> {
 
   bool owns(String name) => _named(name)?.group == BridgePresetGroup.own;
 
-  bool soundOnly(String name) => _named(name)?.soundOnly ?? false;
+  String? reason(String? name, {bool silent = false}) {
+    final preset = _named(name);
+    return preset != null && (preset.silent || silent && preset.soundOnly)
+        ? l10n.exportPresetNoSound
+        : null;
+  }
 
   String? heading(String? name) => switch (_named(name)?.group) {
         BridgePresetGroup.own => l10n.exportPresetsOwn,
@@ -38,6 +43,7 @@ extension ExportPresets on List<BridgeExportPresetEntry> {
   String words(String? name) => '${beside(name) ?? ''} ${_alsoFound[name] ?? ''}';
 
   String? beside(String? name) => switch (_named(name)) {
+        final p? when p.silent => l10n.exportPresetNoSound,
         final p? when p.note.isNotEmpty => p.note,
         final p? when p.width > 0 =>
           l10n.exportReadingSize('${p.width}', '${p.height}'),

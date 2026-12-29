@@ -15,7 +15,8 @@ void main() {
           note: note,
           width: 0,
           height: 0,
-          soundOnly: name == 'Sound only');
+          soundOnly: name == 'Sound only',
+          silent: false);
   final presets = [
     preset('Client review', BridgePresetGroup.own),
     preset('ProRes 422 HQ', BridgePresetGroup.edit),

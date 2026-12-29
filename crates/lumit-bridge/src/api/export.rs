@@ -22,7 +22,7 @@ use flutter_rust_bridge::frb;
 use serde_json::Value;
 
 use crate::api::{composition::CompositionReference, BridgeError};
-use crate::export::check::addon_missing;
+use crate::export::{check::addon_missing, opens::silent as opens_silent};
 
 /// What the export dialogue is asking for — the whole of
 /// `lumit_render::export::ExportSpec`, in the flat shape the seam carries.
@@ -374,6 +374,7 @@ pub struct BridgeExportPresetEntry {
     pub width: u32,
     pub height: u32,
     pub sound_only: bool,
+    pub silent: bool,
 }
 
 /// How a running export is getting on.
@@ -508,7 +509,8 @@ pub fn export_preset_list(
 ) -> Vec<BridgeExportPresetEntry> {
     let doc = comp.as_ref().and_then(|c| c.document().ok());
     let comp = comp.and_then(|c| doc.as_ref()?.comp(c.id));
-    crate::export::preset_list(comp, used.as_deref().unwrap_or_default())
+    let silent = || (doc.as_ref().zip(comp)).is_some_and(|(doc, c)| opens_silent(doc, c));
+    crate::export::preset_list(comp, used.as_deref().unwrap_or_default(), &silent)
 }
 
 /// The settings behind a preset name, worked out for `comp`, if there are any.

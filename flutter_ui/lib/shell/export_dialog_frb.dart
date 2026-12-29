@@ -3026,9 +3026,33 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       _presets = exportPresetList(comp: widget.comp, used: used ?? _preset);
 
   String? _presetReason(String name) =>
-      (_faults?.silent ?? false) && _presets.soundOnly(name)
-          ? l10n.exportPresetNoSound
-          : null;
+      _presets.reason(name, silent: _faults?.silent ?? false);
+
+  BridgeExportSpec? _presetSpec(String base) => base.isEmpty
+      ? null
+      : exportPresetGet(name: base, comp: widget.comp);
+
+  void _refit() {
+    final was = _fitted;
+    final now = _fitted = _presetSpec(_base);
+    if (was == null || now == null) return;
+    if ((_ownRate ? _fps : 0) == was.fps) _takeRate(now);
+    final size = _resize ? (_resizeWidth, _resizeHeight) : (0, 0);
+    if (_divisor == 1 && size == (was.width, was.height)) _takeSize(now);
+  }
+
+  void _takeRate(BridgeExportSpec from) {
+    _ownRate = from.fps > 0;
+    _fps = _ownRate ? from.fps : _compFps;
+  }
+
+  void _takeSize(BridgeExportSpec from) {
+    _divisor = 1;
+    _resize = from.width > 0 && from.height > 0;
+    _resizeWidth = _resize ? from.width : _compWidth;
+    _resizeHeight = _resize ? from.height : _compHeight;
+    _aspect = _resizeWidth / _resizeHeight;
+  }
 
   /// A preset fills every field it names — it is the whole settings payload,
   /// not a stamp on three of them.

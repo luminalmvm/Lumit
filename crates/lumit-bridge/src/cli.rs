@@ -556,7 +556,7 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
     // The preset first, so a misspelt name is heard before the project opens.
     let mut settings = match (&how.preset, &how.spec) {
         (Some(name), _) => crate::export::preset_get(name, None).ok_or_else(|| {
-            let names: Vec<String> = crate::export::preset_list(None, "")
+            let names: Vec<String> = crate::export::preset_list(None, "", &|| false)
                 .into_iter()
                 .map(|p| p.name)
                 .collect();

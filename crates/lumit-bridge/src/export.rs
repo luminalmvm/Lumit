@@ -133,7 +133,11 @@ pub(crate) fn resolved_bitrate(spec: &BridgeExportSpec, width: u32, height: u32,
 
 /// Every preset the list shows that this build can write. `used` is one in
 /// force already, which is listed whether or not Lumit still offers it.
-pub(crate) fn preset_list(comp: Option<&Composition>, used: &str) -> Vec<BridgeExportPresetEntry> {
+pub(crate) fn preset_list(
+    comp: Option<&Composition>,
+    used: &str,
+    silent: &dyn Fn() -> bool,
+) -> Vec<BridgeExportPresetEntry> {
     let library = PresetLibrary::load_default();
     let stored = opens::stored(&library);
     let shown = |p: Listed| {
@@ -143,6 +147,7 @@ pub(crate) fn preset_list(comp: Option<&Composition>, used: &str) -> Vec<BridgeE
             return None;
         }
         let (width, height) = p.size.unwrap_or((0, 0));
+        let sound_only = matches!(format, ExportFormat::Audio(_));
         Some(BridgeExportPresetEntry {
             name: p.name,
             group: match p.group {
@@ -155,7 +160,8 @@ pub(crate) fn preset_list(comp: Option<&Composition>, used: &str) -> Vec<BridgeE
             note: p.note.to_owned(),
             width,
             height,
-            sound_only: matches!(format, ExportFormat::Audio(_)),
+            sound_only,
+            silent: sound_only && silent(),
         })
     };
     let listed = library.list(comp, &[used, stored.chosen.name(), stored.last.name()]);

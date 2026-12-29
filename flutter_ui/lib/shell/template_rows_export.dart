@@ -353,6 +353,7 @@ class _RowsExportState extends State<_RowsExport> {
                       group: _presets.heading,
                       aside: _presets.beside,
                       words: _presets.words,
+                      disabledReason: _presets.reason,
                       onChanged: (name) => setState(() => _preset = name),
                     ),
                   ),
