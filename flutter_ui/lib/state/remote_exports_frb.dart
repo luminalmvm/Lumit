@@ -490,6 +490,7 @@ class RemoteExports extends ChangeNotifier {
     } catch (_) {
       return 'failed';
     }
+    unawaited(rememberPreset(comp, stored));
     // Wake the status line, which follows a sent export as it does one here.
     statusLineExportStarted.value++;
     app.postNotice(l10n.remotePhoneSent(settings.name, computer.name));
