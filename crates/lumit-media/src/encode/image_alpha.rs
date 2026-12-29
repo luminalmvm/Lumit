@@ -19,11 +19,43 @@ pub enum ImageAlpha {
 }
 
 impl ImageAlpha {
-    fn value(self) -> &'static [u8] {
+    const ALL: [Self; 2] = [Self::Straight, Self::Premultiplied];
+    pub const TAG: &'static str = "lumit_alpha";
+
+    #[must_use]
+    pub fn tag(self) -> &'static str {
         match self {
-            Self::Straight => super::ALPHA_STRAIGHT.as_bytes(),
-            Self::Premultiplied => super::ALPHA_PREMULTIPLIED.as_bytes(),
+            Self::Straight => "lumit-v1-straight",
+            Self::Premultiplied => "lumit-v1-premultiplied",
         }
+    }
+
+    #[must_use]
+    pub fn xmp(self) -> String {
+        let mode = match self {
+            Self::Straight => "straight",
+            Self::Premultiplied => "pre-multiplied",
+        };
+        [
+            "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>",
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Lumit 1\">",
+            "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">",
+            "<rdf:Description rdf:about=\"\" xmlns:xmpDM=",
+            "\"http://ns.adobe.com/xmp/1.0/DynamicMedia/\" xmpDM:videoAlphaMode=\"",
+            mode,
+            "\"/></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>",
+        ]
+        .concat()
+    }
+
+    pub(crate) fn of_movie(tag: Option<&str>, xmp: Option<&str>) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|mode| tag == Some(mode.tag()) || xmp == Some(mode.xmp().as_str()))
+    }
+
+    fn value(self) -> &'static [u8] {
+        self.tag().as_bytes()
     }
 
     fn extra(self) -> u8 {
@@ -35,9 +67,7 @@ impl ImageAlpha {
     }
 
     fn parse(value: &[u8]) -> Option<Self> {
-        [Self::Straight, Self::Premultiplied]
-            .into_iter()
-            .find(|mode| mode.value() == value)
+        Self::ALL.into_iter().find(|mode| mode.value() == value)
     }
 }
 
@@ -86,10 +116,10 @@ pub fn read(path: &Path) -> Option<ImageAlpha> {
     f.seek(SeekFrom::Start(word(&desc[8..]).into())).ok()?;
     f.read_exact(text).ok()?;
     let mode = ImageAlpha::parse(text.strip_prefix(TIFF_KEY)?.strip_suffix(&[0])?)?;
-    entries
+    let samples = entries
         .chunks_exact(12)
-        .any(|e| e.starts_with(b"\x52\x01\x03\0\x01\0\0\0") && e[8..10] == [mode.extra(), 0])
-        .then_some(mode)
+        .find(|e| e.starts_with(b"\x52\x01"))?;
+    (samples[2..10] == [3, 0, 1, 0, 0, 0, mode.extra(), 0]).then_some(mode)
 }
 
 pub(super) struct Writer {
@@ -101,12 +131,12 @@ pub(super) struct Writer {
 }
 
 impl Writer {
-    pub(super) fn new(path: &Path, format: ImageFormat, mode: ImageAlpha) -> Self {
+    pub(super) fn new(path: &Path, format: ImageFormat, mode: ImageAlpha, skip: usize) -> Self {
         Self {
             path: path.into(),
             format,
             mode,
-            number: 1,
+            number: skip + 1,
             scratch: Vec::new(),
         }
     }
@@ -273,7 +303,7 @@ mod tests {
                     ColourTags::Srgb,
                 )
                 .unwrap()
-                .with_alpha(&path, format, mode);
+                .with_alpha(&path, format, mode, 0);
                 enc.write_rgba(&frame).unwrap();
                 enc.finish().unwrap();
                 let file = sequence_frame_path(&path, 1);
@@ -297,6 +327,70 @@ mod tests {
                 std::fs::write(&file, damaged).unwrap();
                 assert_eq!(read(&file), None);
             }
+        }
+    }
+
+    #[test]
+    fn a_tag_that_does_not_add_up_is_left_unread() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("made.up");
+        let tag = ImageAlpha::Premultiplied.value();
+        let says = |head: &[u8]| {
+            let mut bytes = head.to_vec();
+            bytes.resize(head.len().max(160), 0);
+            std::fs::write(&path, bytes).unwrap();
+            read(&path)
+        };
+        let png = |length: u32, sum: [u8; 4]| {
+            let ihdr = [PNG, &b"\0\0\0\x0dIHDR"[..], &[0; 17][..]].concat();
+            [&ihdr[..], &length.to_be_bytes()[..], PNG_KEY, tag, &sum[..]].concat()
+        };
+        let right = (PNG_KEY.len() - 4 + tag.len()) as u32;
+        let sum = crc(&[PNG_KEY, tag].concat());
+        assert_eq!(says(&png(right, sum)), Some(ImageAlpha::Premultiplied));
+        for (length, sum) in [(right, [0; 4]), (0, sum), (right + 1, sum), (u32::MAX, sum)] {
+            assert_eq!(says(&png(length, sum)), None);
+        }
+
+        let exr = |length: u32| [EXR, &[2, 0, 0, 0], EXR_KEY, &length.to_le_bytes(), tag].concat();
+        assert_eq!(
+            says(&exr(tag.len() as u32)),
+            Some(ImageAlpha::Premultiplied)
+        );
+        for length in [0, 200, u32::MAX] {
+            assert_eq!(says(&exr(length)), None);
+        }
+
+        let text = [TIFF_KEY, tag, &[0]].concat();
+        let words = |length: u32| {
+            let at = 100u32.to_le_bytes();
+            [&b"\x0e\x01\x02\0"[..], &length.to_le_bytes()[..], &at].concat()
+        };
+        let extra = |kind: u8| [0x52, 1, 3, 0, 1, 0, 0, 0, kind, 0, 0, 0];
+        let tiff = |at: u32, count: u16, rows: &[&[u8]]| {
+            let head = [
+                TIFF,
+                &at.to_le_bytes(),
+                &count.to_le_bytes(),
+                &rows.concat(),
+            ];
+            let mut bytes = head.concat();
+            bytes.resize(100, 0);
+            [bytes, text.clone()].concat()
+        };
+        let long = text.len() as u32;
+        let good = [&words(long)[..], &extra(1)];
+        assert_eq!(says(&tiff(8, 2, &good)), Some(ImageAlpha::Premultiplied));
+        for made in [
+            tiff(u32::MAX, 2, &good),
+            tiff(8, u16::MAX, &good),
+            tiff(8, 2, &[&words(u32::MAX), &extra(1)]),
+            tiff(8, 2, &[&words(0), &extra(1)]),
+            tiff(8, 2, &[&words(long), &extra(2)]),
+            tiff(8, 3, &[&words(long), &extra(2), &extra(1)]),
+            tiff(8, 1, &[&words(long)]),
+        ] {
+            assert_eq!(says(&made), None);
         }
     }
 }

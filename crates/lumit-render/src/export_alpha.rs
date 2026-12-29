@@ -1,56 +1,35 @@
-use crate::export::{AlphaMode, Channels, ExportSpec};
-use lumit_core::model::FootageItem;
-use lumit_media::encode::{Metadata, ALPHA_PREMULTIPLIED, ALPHA_STRAIGHT};
+use crate::export::{AlphaMode, Channels, ExportFormat, ExportSpec};
+use lumit_media::encode::{image_alpha::ImageAlpha, Metadata, VideoCodec};
 use std::path::Path;
 
-const ORIGIN: &str = "lumit_linear_alpha";
-
-fn tag(spec: &ExportSpec) -> Option<&'static str> {
-    (spec.channels == Channels::RgbAlpha && spec.format.caps().alpha_mode).then_some(
-        match spec.alpha {
-            AlphaMode::Premultiplied => ALPHA_PREMULTIPLIED,
-            AlphaMode::Straight => ALPHA_STRAIGHT,
-        },
-    )
+pub(crate) fn written(spec: &ExportSpec) -> Option<ImageAlpha> {
+    let says = spec.channels == Channels::RgbAlpha
+        && spec.format.caps().alpha_mode
+        && spec.format != ExportFormat::Video(VideoCodec::HapAlpha);
+    says.then_some(match spec.alpha {
+        AlphaMode::Premultiplied => ImageAlpha::Premultiplied,
+        AlphaMode::Straight => ImageAlpha::Straight,
+    })
 }
 
 pub(crate) fn metadata(spec: &ExportSpec) -> Metadata {
     let mut metadata = spec.metadata.clone();
-    metadata.remove(lumit_media::encode::ALPHA_TAG);
-    if let Some(mode) = tag(spec) {
-        metadata.set(lumit_media::encode::ALPHA_TAG, mode);
+    metadata.remove(ImageAlpha::TAG);
+    match written(spec) {
+        Some(mode) if spec.format == ExportFormat::Video(VideoCodec::Vp9) => {
+            metadata.set(ImageAlpha::TAG, mode.tag());
+        }
+        Some(mode) => metadata.set("xmp", &mode.xmp()),
+        None => {}
     }
     metadata
 }
 
-pub(crate) fn detected(path: &Path) -> Option<AlphaMode> {
-    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "mov" | "webm" => match lumit_media::probe::export_alpha_tag(path)?.as_str() {
-            ALPHA_PREMULTIPLIED => Some(AlphaMode::Premultiplied),
-            ALPHA_STRAIGHT => Some(AlphaMode::Straight),
-            _ => None,
-        },
-        #[cfg(not(target_arch = "wasm32"))]
-        "png" | "tif" | "tiff" | "exr" => {
-            use lumit_media::encode::image_alpha::{read, ImageAlpha};
-            Some(match read(path)? {
-                ImageAlpha::Straight => AlphaMode::Straight,
-                ImageAlpha::Premultiplied => AlphaMode::Premultiplied,
-            })
-        }
+pub(crate) fn premultiplied(path: &Path) -> Option<bool> {
+    let mode = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "mov" | "webm" => lumit_media::probe::movie_alpha(path),
+        "png" | "tif" | "tiff" | "exr" => lumit_media::encode::image_alpha::read(path),
         _ => None,
-    }
-}
-
-pub fn on_import(item: &mut FootageItem) {
-    let path = Path::new(&item.media.absolute_path);
-    if detected(path) == Some(AlphaMode::Premultiplied) {
-        item.interpretation.alpha =
-            lumit_core::interpretation::AlphaMode::Premultiplied { matte: [0; 3] };
-        item.media.extra.insert(ORIGIN.into(), true.into());
-    }
-}
-
-pub(crate) fn associated(item: &FootageItem) -> bool {
-    item.media.extra.get(ORIGIN).and_then(|v| v.as_bool()) == Some(true)
+    };
+    Some(mode? == ImageAlpha::Premultiplied)
 }

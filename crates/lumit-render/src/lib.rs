@@ -58,7 +58,8 @@ pub mod diskio;
 pub mod draw;
 mod environment;
 pub mod export;
-pub mod export_alpha;
+#[cfg(not(target_arch = "wasm32"))]
+mod export_alpha;
 pub mod export_defaults;
 pub mod export_presets;
 pub mod extrude;

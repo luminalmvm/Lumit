@@ -441,24 +441,20 @@ pub(crate) fn open_sized(
     }
 }
 
-pub fn export_alpha_tag(path: &std::path::Path) -> Option<String> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = path;
-        None
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        if !path.is_file() {
-            return None;
-        }
-        let input = open_input(&MediaSource::file(path)).ok()?;
-        let key = CString::new(crate::encode::ALPHA_TAG).ok()?;
-        let dict = input.metadata()?;
-        let entry = dict.get(&key, None, 0)?;
-        let value = entry.value().to_str().ok()?;
-        (value.len() <= 48).then(|| value.to_owned())
-    }
+#[cfg(not(target_arch = "wasm32"))]
+pub fn movie_alpha(path: &std::path::Path) -> Option<crate::encode::image_alpha::ImageAlpha> {
+    use crate::encode::image_alpha::ImageAlpha;
+    let url = CString::new(path.to_str()?).ok()?;
+    let mut options = Some(one_file().set(c"export_xmp", c"1", 0));
+    let input = AVFormatContextInput::builder().url(&url);
+    let input = input.options(&mut options).open().ok()?;
+    let tags = input.metadata()?;
+    let of = |key: &std::ffi::CStr| {
+        let entry = tags.get(key, None, 0)?;
+        Some(entry.value().to_str().ok()?.to_owned())
+    };
+    let tag = CString::new(ImageAlpha::TAG).ok()?;
+    ImageAlpha::of_movie(of(&tag).as_deref(), of(c"xmp").as_deref())
 }
 
 pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {

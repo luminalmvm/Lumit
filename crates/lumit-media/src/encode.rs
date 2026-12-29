@@ -48,6 +48,8 @@ pub mod audio_codec;
 pub mod gif;
 mod hap;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod image_alpha;
+#[cfg(not(target_arch = "wasm32"))]
 mod planes;
 #[cfg(not(target_arch = "wasm32"))]
 mod sound;
@@ -605,6 +607,7 @@ pub struct ImageSequenceEncoder(pub(crate) std::convert::Infallible);
 /// has nowhere for sound to go.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct ImageSequenceEncoder {
+    alpha: Option<image_alpha::Writer>,
     output: AVFormatContextOutput,
     video: AVCodecContext,
     width: i32,
