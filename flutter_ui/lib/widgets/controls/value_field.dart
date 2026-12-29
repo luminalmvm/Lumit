@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart'
     show kDoubleTapTimeout, kDoubleTapTouchSlop, kPrimaryButton;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -18,8 +19,10 @@ import '../../theme/theme.dart';
 import '../../theme/style_sheet.dart';
 import '../pointer_hold.dart';
 import '../drag_escape.dart';
+import '../escape_ladder.dart';
 import '../time_readout.dart' show monoSlotWidth;
 import 'base.dart';
+import 'caret.dart';
 import 'digits.dart';
 import 'menus.dart';
 import 'motion.dart';
@@ -184,6 +187,25 @@ class ValueTabScope extends InheritedWidget {
   bool updateShouldNotify(ValueTabScope old) => false;
 }
 
+class ValueChoice {
+  final num? value;
+  final String? label;
+  final String? disabledReason;
+  final bool gap;
+  final bool chosen;
+  final VoidCallback? onPicked;
+
+  const ValueChoice(num this.value,
+      {this.label, this.disabledReason, this.gap = false})
+      : chosen = false,
+        onPicked = null;
+
+  const ValueChoice.word(String this.label,
+      {this.value, required this.chosen, required VoidCallback this.onPicked})
+      : disabledReason = null,
+        gap = false;
+}
+
 class _WellFocusNode extends ControlFocusNode {
   _WellFocusNode() : super(debugLabel: 'value');
 }
@@ -284,7 +306,20 @@ class DragValueField extends StatefulWidget {
     this.setExpression,
     this.autofocus = false,
     this.onSubmitted,
-  });
+    this.choices,
+    this.name,
+    this.read,
+    this.detent,
+    this.dense = false,
+    this.onTyped,
+  }) : assert(choices == null || name != null);
+
+  final List<ValueChoice>? choices;
+  final String? name;
+  final num? Function(String text)? read;
+  final double? detent;
+  final bool dense;
+  final ValueChanged<bool>? onTyped;
 
   final bool autofocus;
 
@@ -336,6 +371,7 @@ class _DragValueFieldState extends State<DragValueField>
 
   final DragEscape _escape = DragEscape();
   num _dragFrom = 0;
+  VoidCallback? _dragWord;
 
   void _cancelDrag() {
     _hold.end();
@@ -343,13 +379,21 @@ class _DragValueFieldState extends State<DragValueField>
     _lastDragValue = null;
     _hideLadder();
     setState(() => _dragging = false);
-    _staged.cancel();
+    final back = _dragWord ?? () => _stage(_dragFrom);
+    _staged.cancel(moved && widget.onDragCancel == null
+        ? () => _edit(false, back)
+        : null);
     if (widget.onDragCancel case final cancel?) {
       cancel();
-    } else if (moved) {
-      _edit(false, () => widget.onChangeLive?.call(_dragFrom));
+    } else if (widget.onChangeLive case final live? when moved) {
+      _edit(false, _dragWord ?? () => live(_dragFrom));
     }
     _closeGroup();
+  }
+
+  void _stage(num value) {
+    (widget.onStage ?? widget.onChangeEnd ?? widget.onChanged)(value);
+    widget.onChangeLive?.call(value);
   }
 
   void _closeGroup() {
@@ -364,7 +408,9 @@ class _DragValueFieldState extends State<DragValueField>
 
   late TextEditingController _controller;
   late final FocusNode _focus =
-      ValueEditorFocusNode(leave: _leave, onKeyEvent: _onEditorKey);
+      widget.choices?.any((c) => c.label != null) ?? false
+          ? FocusNode(onKeyEvent: _onEditorKey)
+          : ValueEditorFocusNode(leave: _leave, onKeyEvent: _onEditorKey);
 
   /// The floating [ScrubLadder], up only while a drag runs. An overlay entry
   /// rather than a child of this field: the chip is bigger than the well, and
@@ -440,9 +486,20 @@ class _DragValueFieldState extends State<DragValueField>
   /// Clearing `_editing` first matters: the focus listener below commits on
   /// focus loss, and closing the editor is what loses it.
   KeyEventResult _onEditorKey(FocusNode node, KeyEvent event) {
+    if (_listOpen && event.logicalKey == LogicalKeyboardKey.escape) {
+      return KeyEventResult.handled;
+    }
+    if (widget.choices != null &&
+        event is KeyDownEvent &&
+        (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+            event.logicalKey == LogicalKeyboardKey.arrowUp)) {
+      _openList();
+      return KeyEventResult.handled;
+    }
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         _editing) {
+      if (_typed) widget.onTyped?.call(false);
       setState(() => _editing = false);
       return KeyEventResult.handled;
     }
@@ -504,7 +561,13 @@ class _DragValueFieldState extends State<DragValueField>
     });
     _held = Provider.of<LumitState?>(context, listen: false)?.heldTyping;
     _held?.add(_flushOpen);
+    if (widget.choices != null) {
+      _keepWindow =
+          EscapeLadder.register(EscapeRung.gesture, () => _editing && _typed);
+    }
   }
+
+  VoidCallback? _keepWindow;
 
   Set<VoidCallback>? _held;
 
@@ -517,6 +580,7 @@ class _DragValueFieldState extends State<DragValueField>
     // The chip lives in the Overlay rather than under this field, so a field
     // disposed mid-drag would leave it on screen over whatever came next.
     _held?.remove(_flushOpen);
+    _keepWindow?.call();
     _hideLadder();
     _hold.end();
     _escape.dispose();
@@ -551,7 +615,9 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   void _seed() {
-    final text = _plain(widget.value);
+    final now = _now;
+    final text =
+        now != null && now.value == null ? now.label! : _plain(widget.value);
     _controller.value = TextEditingValue(
         text: text,
         selection: TextSelection(baseOffset: 0, extentOffset: text.length));
@@ -559,19 +625,47 @@ class _DragValueFieldState extends State<DragValueField>
 
   /// The face both states are set in: the resting reading and the open
   /// editor, so neither can drift from the other.
-  TextStyle _valueStyle(LumitTheme t) =>
-      t.mono.copyWith(fontSize: widget.bare ? barValueTextSize : wellTextSize);
+  TextStyle _valueStyle(LumitTheme t) => t.mono.copyWith(
+      fontSize:
+          widget.bare || widget.dense ? barValueTextSize : wellTextSize);
+
+  TextStyle _wordStyle(LumitTheme t) => t.body.copyWith(
+      fontSize: widget.dense ? barValueTextSize : null, color: t.textMuted);
+
+  double _wellHeight(LumitTheme t) =>
+      widget.dense ? t.density.inRowPicker : wellHeight;
 
   /// How wide the open editor draws — the full number's width plus the well's
   /// padding and its edge, and never narrower than [_minWidth].
   ///
   /// The reading is monospaced, so a character count is a width; [monoSlotWidth]
   /// is the same measurement the readouts use, and caches by face and length.
-  double _restingWidth(LumitTheme t) => math.max(
+  double _restingWidth(LumitTheme t) => widget.choices != null
+      ? _listedWidth(t)
+      : math.max(
       monoSlotWidth(_valueStyle(t), _format(widget.value, full: true).length) +
           (widget.bare ? 0 : 12) +
           2,
       _minWidth(t));
+
+  double _listedWidth(LumitTheme t) {
+    final now = _now;
+    final digits = now != null && now.value == null
+        ? 0.0
+        : monoSlotWidth(_valueStyle(t),
+            math.max(widget.dense ? 4 : 3, _format(_shown).length));
+    var word = 0.0;
+    if (now != null) {
+      final painter = TextPainter(
+        text: TextSpan(text: now.label, style: _wordStyle(t)),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      word = painter.width.ceilToDouble() + (digits == 0 ? 0 : _wordGap);
+      painter.dispose();
+    }
+    return 7 + word + digits + 2 + _arrowRoom;
+  }
 
   /// The narrowest a well draws: six characters. A reading that gains a digit
   /// as it is dragged, 9.9 to 10.0, then does not push its neighbour along,
@@ -581,7 +675,11 @@ class _DragValueFieldState extends State<DragValueField>
       widget.bare ? 0 : monoSlotWidth(_valueStyle(t), 6) + 12 + 2;
 
   String _format(num v, {bool full = false}) {
-    if (widget.reading case final reading?) return reading(v);
+    if (widget.reading case final reading?) {
+      return widget.choices == null
+          ? reading(v)
+          : '${reading(v)}${widget.suffix ?? ''}';
+    }
     if (v == 0 && widget.zeroLabel != null) return widget.zeroLabel!;
     var s = full ? _plain(v) : _short(v);
     // `toStringAsFixed` already carries a minus; only the plus has to be put
@@ -595,7 +693,278 @@ class _DragValueFieldState extends State<DragValueField>
     scope == null ? edit() : scope.run(typed, edit);
   }
 
+  num? _read(String text) {
+    final raw = text.replaceAll((widget.suffix ?? '').trim(), '').trim();
+    if (widget.read case final read?) return read(raw);
+    return parseNumberField(
+        widget.choices == null ? raw : pointForComma(raw));
+  }
+
+  ValueChoice? get _now {
+    final choices = widget.choices;
+    if (choices == null) return null;
+    return (_lastDragValue == null
+            ? choices.where((c) => c.chosen).firstOrNull
+            : null) ??
+        choices
+            .where((c) =>
+                c.onPicked == null && c.label != null && c.value == _shown)
+            .firstOrNull;
+  }
+
+  bool get _inWindow => widget.onSubmitted != null;
+
+  void _leaveListed(bool submitted) {
+    _shutList?.call();
+    final landed = _take();
+    if (submitted && !landed && (_inWindow || _refused)) {
+      _focus.requestFocus();
+      return;
+    }
+    setState(() => _editing = false);
+    if (submitted) widget.onSubmitted?.call();
+  }
+
+  bool _take() {
+    if (!_typed) return true;
+    final text = _controller.text.trim();
+    setState(() => _typed = false);
+    if (text.isEmpty && _controller.text.isNotEmpty) {
+      widget.onTyped?.call(false);
+      _seed();
+      return true;
+    }
+    final named = widget.choices!
+        .where((c) => text.isEmpty
+            ? c.onPicked != null
+            : c.disabledReason == null &&
+                c.label?.toLowerCase() == text.toLowerCase())
+        .firstOrNull;
+    if (named != null) {
+      _pick(named);
+      return true;
+    }
+    final read = text.isEmpty ? null : _read(text);
+    final kept = read?.clamp(widget.min, widget.max);
+    kept == null
+        ? widget.onTyped?.call(false)
+        : _edit(true, () => widget.onChanged(kept));
+    _seed();
+    if (text.isEmpty || kept != null && kept == read) return true;
+    _refuse(held: kept != null);
+    return false;
+  }
+
+  void _pick(ValueChoice choice) {
+    _typed = false;
+    _edit(true, choice.onPicked ?? () => widget.onChanged(choice.value!));
+    if (_editing) _seed();
+  }
+
+  bool _listOpen = false;
+  VoidCallback? _shutList;
+
+  Future<void> _openList({bool byArrow = false}) async {
+    if (_listOpen) return _shutList?.call();
+    if (_typed) {
+      _take();
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+    final box = context.findRenderObject()! as RenderBox;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    setState(() => _listOpen = true);
+    final picked = await showLumitPopup<ValueChoice>(
+      context: context,
+      position: box.localToGlobal(
+          Offset(rtl ? 0 : box.size.width, box.size.height + 2)),
+      hangsFromEnd: true,
+      builder: (close) {
+        _shutList = () => close(null);
+        return TextFieldTapRegion(child: _list(box.size.width, close));
+      },
+    );
+    _shutList = null;
+    if (!mounted) return;
+    setState(() => _listOpen = false);
+    if (picked != null) _pick(picked);
+    if (!_inWindow && !_typed && (picked != null || byArrow)) _leave();
+  }
+
+  Widget _list(double width, void Function(ValueChoice?) close) {
+    final choices = widget.choices!;
+    final now = _now;
+    bool on(ValueChoice c) =>
+        now != null ? c == now : c.onPicked == null && c.value == widget.value;
+    num away(ValueChoice c) => c.onPicked != null || c.disabledReason != null
+        ? double.infinity
+        : (c.value! - widget.value).abs();
+    var lit = choices.indexWhere(on);
+    if (lit < 0) {
+      lit = 0;
+      for (final (i, c) in choices.indexed) {
+        if (away(c) < away(choices[lit])) lit = i;
+      }
+    }
+    return FloatSurface(
+      lit: lit,
+      fromField: true,
+      onLit: (i) => _announce(_reading(choices[i as int])),
+      tickColumn: true,
+      child: Builder(builder: (context) {
+        final t = ThemeScope.of(context).theme;
+        final digits = _valueStyle(t);
+        Widget row(int i, ValueChoice c) {
+          final off = c.disabledReason;
+          final line = MenuRow(
+            hoverId: i,
+            enabled: off == null,
+            onPressed: () => close(c),
+            child: Row(children: [
+              MenuTick(on(c)),
+              if (c.label case final label?) Text(label),
+              const Spacer(),
+              if (c.value case final value?) ...[
+                const SizedBox(width: 14),
+                Text(_format(value, full: true),
+                    textDirection: TextDirection.ltr,
+                    style: digits.copyWith(
+                        color: off != null
+                            ? t.textDisabled
+                            : c.label == null
+                                ? t.textPrimary
+                                : t.textMuted)),
+              ],
+              SizedBox(width: math.max(0, _arrowRoom - t.m.pad - 8)),
+            ]),
+          );
+          return off == null ? line : LumitTooltip(message: off, child: line);
+        }
+
+        return ConstrainedBox(
+          constraints: BoxConstraints(minWidth: width - 2 * t.m.pad),
+          child: IntrinsicWidth(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, c) in choices.indexed) ...[
+                  if (c.gap || i > 0 && choices[i - 1].onPicked != null)
+                    const MenuDivider(),
+                  row(i, c),
+                ],
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  static const double _wordGap = 6;
+  double get _arrowWidth => widget.dense ? 16 : 20;
+  double get _arrowRoom => _arrowWidth + 3;
+
+  void _pressArrow(PointerDeviceKind kind) {
+    final fresh = !_editing;
+    if (fresh) {
+      kind == PointerDeviceKind.mouse
+          ? _beginEdit()
+          : FocusManager.instance.primaryFocus?.unfocus();
+    }
+    _openList(byArrow: fresh);
+  }
+
+  String _reading(ValueChoice c) => [
+        if (c.value case final value?) _format(value, full: true),
+        if (c.label case final label?) label,
+      ].join(', ');
+
+  String get _spoken {
+    final now = _now;
+    return now == null ? _format(_shown) : _reading(now);
+  }
+
+  void _announce(String text) => SemanticsService.sendAnnouncement(
+      View.of(context), text, Directionality.of(context));
+
+  Widget _listed(BuildContext context, Widget field) {
+    final t = ThemeScope.of(context).theme;
+    final m = t.m;
+    final corner = Radius.circular(math.max(0, m.rSm - 1));
+    final arrow = Semantics(
+      container: true,
+      button: true,
+      label: l10n.valueListOf(widget.name!),
+      expanded: _listOpen,
+      onTap: () => _pressArrow(PointerDeviceKind.touch),
+      child: TextFieldTapRegion(
+        child: HoverMark(
+          cursor: SystemMouseCursors.basic,
+          builder: (context, over) {
+            final lit = _listOpen ? 1.0 : over;
+            return Listener(
+              onPointerDown: (e) {
+                if (e.kind == PointerDeviceKind.mouse &&
+                    e.buttons == kPrimaryButton) {
+                  _pressArrow(e.kind);
+                }
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTapUp: (d) {
+                  if (d.kind != PointerDeviceKind.mouse) _pressArrow(d.kind);
+                },
+                child: Container(
+                  margin: const EdgeInsets.all(1),
+                  decoration: BoxDecoration(
+                    color: m.inkAt(0.09 * lit),
+                    borderRadius:
+                        BorderRadiusDirectional.horizontal(end: corner),
+                  ),
+                  alignment: Alignment.center,
+                  child: Caret(
+                      colour: Color.lerp(t.textMuted, t.textPrimary, lit)!),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    return Shake(
+      count: _refusals,
+      child: SizedBox(
+        width: _restingWidth(t),
+        height: _wellHeight(t),
+        child: Semantics(
+          container: true,
+          label: widget.name,
+          value: _editing ? null : _spoken,
+          hint: _editing && !_typed ? _now?.label : null,
+          expanded: _listOpen,
+          onTap: _editing ? null : _beginEdit,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _editing ? field : ExcludeSemantics(child: field),
+              PositionedDirectional(
+                end: 0,
+                top: 0,
+                bottom: 0,
+                width: _arrowWidth,
+                child: arrow,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _commitText({bool submitted = false}) {
+    if (widget.choices != null) return _leaveListed(submitted);
     if (!submitted && !_typed) {
       setState(() => _editing = false);
       return;
@@ -618,6 +987,7 @@ class _DragValueFieldState extends State<DragValueField>
         return;
       }
     }
+    if (parsed == null) widget.onTyped?.call(false);
     setState(() => _editing = false);
   }
 
@@ -629,26 +999,36 @@ class _DragValueFieldState extends State<DragValueField>
   /// What was typed could not be read: the edge takes the error colour for a
   /// moment and then lets go. No message, the same as a well has always been.
   bool _refused = false;
+  bool _clamped = false;
   Timer? _refusal;
 
   int _refusals = 0;
 
-  void _refuse() {
+  void _refuse({bool held = false}) {
     _refusal?.cancel();
     setState(() {
-      _refused = true;
-      _refusals++;
+      _refused = !held;
+      _clamped = held;
+      if (!held) _refusals++;
     });
     _refusal = Timer(const Duration(milliseconds: 900), () {
-      if (mounted) setState(() => _refused = false);
+      if (mounted) setState(() => _refused = _clamped = false);
+    });
+    if (widget.choices == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _announce(_spoken);
     });
   }
 
   /// The plain numeric string (no suffix) — what Copy puts on the clipboard and
   /// what Paste parses back, so a value round-trips between fields.
-  String _plain(num v) => widget.decimals == 0
-      ? v.round().toString()
-      : fixedText(v, widget.decimals);
+  String _plain(num v) {
+    if (widget.decimals == 0) return v.round().toString();
+    final text = fixedText(v, widget.decimals);
+    return widget.choices == null
+        ? text
+        : text.replaceFirst(RegExp(r'\.?0+$'), '');
+  }
 
   String _short(num v) {
     if (v.abs() < 1) return _plain(v);
@@ -675,9 +1055,7 @@ class _DragValueFieldState extends State<DragValueField>
     }
     // Read first, so Paste value greys with nothing it can take.
     final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-    final pasted = clip == null
-        ? null
-        : parseNumberField(clip.replaceAll(widget.suffix ?? '', '').trim());
+    final pasted = clip == null ? null : _read(clip);
     if (!context.mounted) return;
     showLumitPopup<void>(
       context: context,
@@ -741,6 +1119,32 @@ class _DragValueFieldState extends State<DragValueField>
     );
   }
 
+  num _atDetent(double step) {
+    final moved = (_dragAccum / step).truncate();
+    if (moved == 0) return _dragFrom;
+    final at = _dragFrom / step;
+    final whole = moved > 0 ? (at + 1e-9).floor() : (at - 1e-9).ceil();
+    final to = (whole + moved) * step;
+    final next = math
+        .max(to, moved > 0 ? step : math.min(step, _dragFrom))
+        .clamp(widget.min, widget.max);
+    if (next != to) _dragAccum = (next / step - whole) * step;
+    return next;
+  }
+
+  void _tickDrag(num next) {
+    if (_lastDragValue == null) {
+      _edit(false, () => widget.onChangeStart?.call());
+    }
+    _lastDragValue = next;
+    final live = widget.onChangeLive;
+    setState(() {});
+    if (live != null) _edit(false, () => live(next));
+    if (widget.stageLive) {
+      _staged.tick(_group, () => _edit(false, () => _stage(next)));
+    }
+  }
+
   void _press(PointerDownEvent event) {
     final first = _firstPress;
     _firstPress = null;
@@ -761,26 +1165,76 @@ class _DragValueFieldState extends State<DragValueField>
 
   @override
   Widget build(BuildContext context) {
-    final field = _field(context);
+    var field = _field(context);
+    if (widget.choices != null) field = _listed(context, field);
     return widget.doubleTapReset && widget.resetTo != null
         ? Listener(onPointerDown: _press, child: field)
         : field;
   }
+
+  Widget _editor(LumitTheme t) {
+    final m = t.m;
+    final lists = widget.choices != null;
+    return EditableText(
+      key: textFieldKey,
+      controller: _controller,
+      focusNode: _focus,
+      // Mono while focused too, and the same size as the resting
+      // number, so nothing reflows on the click (§7.1).
+      style: _valueStyle(t).copyWith(color: t.textPrimary),
+      // The resting face is right-anchored, so the editor is too.
+      textAlign: lists &&
+              Directionality.of(context) == TextDirection.rtl
+          ? TextAlign.left
+          : TextAlign.right,
+      // A number reads left to right in every language.
+      textDirection: TextDirection.ltr,
+      cursorColor: m.accentLine,
+      backgroundCursorColor: t.surface2,
+      selectionColor: t.accent.withValues(alpha: 0.5),
+      selectionControls: desktopTextSelectionHandleControls,
+      onChanged: (_) {
+        _shutList?.call();
+        widget.onTyped?.call(true);
+        lists && !_typed
+            ? setState(() => _typed = true)
+            : _typed = true;
+      },
+      onSubmitted: (_) => _commitText(submitted: true),
+    );
+  }
+
+  Widget _beside(Widget? word, Widget digits) => word == null
+      ? digits
+      : Row(children: [
+          Expanded(child: word),
+          const SizedBox(width: _wordGap),
+          digits,
+        ]);
 
   Widget _field(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final motion = scope.motion;
     final m = t.m;
+    final lists = widget.choices != null;
+    final now = _now;
+    final lit = _clamped ? t.warning : null;
+    final word = now?.value == null
+        ? null
+        : Text(now!.label!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _wordStyle(t));
     if (_editing) {
       // **The editor is the resting face, with a caret in it.** Same box, same
       // padding, same border, same type, same right-hand anchor, because
       // anything else moves the number under the pointer that just clicked it.
       return Shake(
-        count: _refusals,
+        count: lists ? 0 : _refusals,
         child: SizedBox(
         width: _restingWidth(t),
-        height: widget.bare ? null : wellHeight,
+        height: widget.bare ? null : _wellHeight(t),
         child: Container(
           decoration: widget.bare
               ? null
@@ -788,7 +1242,9 @@ class _DragValueFieldState extends State<DragValueField>
                   fill: widget.fill),
           foregroundDecoration: m.wellEdge({
             _refused ? WidgetState.error : WidgetState.focused
-          }, style: widget.bare ? PartStyle.none : m.part(context, 'well')),
+          },
+              style: widget.bare ? PartStyle.none : m.part(context, 'well'),
+              lit: lit),
           // The selection gestures, so a press puts the caret down and a drag
           // highlights.
           child: MouseRegion(
@@ -798,34 +1254,27 @@ class _DragValueFieldState extends State<DragValueField>
               // The resting face's 6 of padding **plus its 1px edge**: a
               // `Container`'s decoration insets its child by the border it
               // draws and a `DecoratedBox` does not.
-              padding: const EdgeInsets.symmetric(horizontal: 7),
+              padding: EdgeInsetsDirectional.only(
+                  start: 7, end: lists ? _arrowRoom : 7),
               // **Centred down the well, exactly as the resting reading is.**
               // The well hands its child a tight height, and an `EditableText`
               // given one lays its line out at the *top* of it. The `Expanded`
               // keeps the full width, which is what the right-hand anchor needs.
               child: Center(
                 child: Row(children: [
-                  Expanded(
-                    child: EditableText(
-                      key: textFieldKey,
-                      controller: _controller,
-                      focusNode: _focus,
-                      // Mono while focused too, and the same size as the resting
-                      // number, so nothing reflows on the click (§7.1).
-                      style: _valueStyle(t).copyWith(color: t.textPrimary),
-                      // The resting face is right-anchored, so the editor is too.
-                      textAlign: TextAlign.right,
-                      // A number reads left to right in every language.
-                      textDirection: TextDirection.ltr,
-                      cursorColor: m.accentLine,
-                      backgroundCursorColor: t.surface2,
-                      selectionColor: t.accent.withValues(alpha: 0.5),
-                      selectionControls: desktopTextSelectionHandleControls,
-                      onChanged: (_) => _typed = true,
-                      onSubmitted: (_) => _commitText(submitted: true),
+                  if (word != null && !_typed) ...[
+                    Expanded(child: ExcludeSemantics(child: word)),
+                    const SizedBox(width: _wordGap),
+                    SizedBox(
+                      width: monoSlotWidth(
+                              _valueStyle(t), _controller.text.length) +
+                          2,
+                      child: _editor(t),
                     ),
-                  ),
-                  if (widget.suffix case final unit?)
+                  ] else
+                    Expanded(child: _editor(t)),
+                  if (widget.suffix case final unit?
+                      when _typed || now == null || now.value != null)
                     Text(unit,
                         style: _valueStyle(t).copyWith(color: t.textMuted)),
                 ]),
@@ -887,6 +1336,7 @@ class _DragValueFieldState extends State<DragValueField>
           // Null in a bare widget test, where there is no history to group.
           _group = Provider.of<LumitState?>(context, listen: false)?.project
             ?..beginUndoGroup();
+          _dragWord = _now?.onPicked;
           _dragFrom = widget.value;
           _escape.begin(_cancelDrag);
         },
@@ -897,7 +1347,10 @@ class _DragValueFieldState extends State<DragValueField>
           _dragAccum += _hold.moved(d.localPosition, d.delta).dx *
               widget.speed *
               factor;
-          if (_dragAccum.abs() >= widget.speed * factor) {
+          if (widget.detent case final detent?) {
+            final next = _atDetent(detent * math.min(1, factor));
+            if (next != (_lastDragValue ?? _dragFrom)) _tickDrag(next);
+          } else if (_dragAccum.abs() >= widget.speed * factor) {
             // The drag runs from its own last tick, not from `widget.value`:
             // pointer events arrive faster than rebuilds, and a base read
             // from the stale prop dropped every chunk but the frame's last —
@@ -905,23 +1358,7 @@ class _DragValueFieldState extends State<DragValueField>
             final next = ((_lastDragValue ?? widget.value) + _dragAccum)
                 .clamp(widget.min, widget.max);
             _dragAccum = 0;
-            if (_lastDragValue == null) {
-              _edit(false, () => widget.onChangeStart?.call());
-            }
-            _lastDragValue = next;
-            final live = widget.onChangeLive;
-            setState(() {});
-            if (live != null) _edit(false, () => live(next));
-            if (widget.stageLive) {
-              final commit =
-                  widget.onStage ?? widget.onChangeEnd ?? widget.onChanged;
-              _staged.tick(
-                  _group,
-                  () => _edit(false, () {
-                        commit(next);
-                        live?.call(next);
-                      }));
-            }
+            _tickDrag(next);
           }
         },
         onHorizontalDragEnd: (_) {
@@ -962,25 +1399,30 @@ class _DragValueFieldState extends State<DragValueField>
               : (_hover || _focused ? motion.hoverIn : motion.hoverOut)
                   .duration,
           curve: motion.hoverOut.curve,
-          height: widget.bare ? null : wellHeight,
-          constraints: BoxConstraints(minWidth: _minWidth(t)),
+          height: widget.bare ? null : _wellHeight(t),
+          constraints: BoxConstraints(minWidth: lists ? 0 : _minWidth(t)),
           padding: widget.bare
               ? const EdgeInsets.all(1)
-              : const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+              : EdgeInsetsDirectional.fromSTEB(
+                  7, 1, lists ? _arrowRoom : 7, 1),
           decoration: widget.bare
               ? null
               : m.wellBox(context, states, fill: widget.fill, style: well),
           foregroundDecoration: widget.bare && !_refused
               ? null
-              : m.wellEdge(states, style: well),
-          child: Align(
-            alignment: Alignment.centerRight,
+              : m.wellEdge(states, style: well, lit: lit),
+          child: _beside(word, Align(
+            alignment: lists
+                ? AlignmentDirectional.centerEnd
+                : Alignment.centerRight,
             widthFactor: 1,
             // A number too long for its box is drawn smaller, on one line.
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
-              child: PopDigits(
+              child: now != null && now.value == null
+                  ? Text(now.label!, style: _wordStyle(t))
+                  : PopDigits(
                 _format(_shown, full: _dragging),
                 value: _shown,
                 live: _dragging,
@@ -996,7 +1438,7 @@ class _DragValueFieldState extends State<DragValueField>
                 ),
               ),
             ),
-          ),
+          )),
         ),
         ),
       ),

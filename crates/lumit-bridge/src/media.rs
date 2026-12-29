@@ -215,8 +215,12 @@ fn thumb_key(
 /// most `max_edge`, preserving aspect. A box (area-average) filter — cheap and
 /// clean enough for a panel thumbnail. Returns the source unchanged when it
 /// already fits (never upscales) or when a degenerate size would result.
-#[cfg(feature = "media")]
-fn downscale_to_max_edge(sw: u32, sh: u32, src: &[u8], max_edge: u32) -> (u32, u32, Vec<u8>) {
+pub(crate) fn downscale_to_max_edge(
+    sw: u32,
+    sh: u32,
+    src: &[u8],
+    max_edge: u32,
+) -> (u32, u32, Vec<u8>) {
     if sw == 0 || sh == 0 || src.len() < (sw as usize * sh as usize * 4) {
         return (sw, sh, src.to_vec());
     }

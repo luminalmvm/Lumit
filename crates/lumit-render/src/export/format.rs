@@ -1,7 +1,8 @@
 use super::{
-    AlphaMode, ColourSpace, BUILT_IN_COLOUR_SPACES, EXPORT_AUDIO_RATES, UNTAGGED_COLOUR_SPACE,
+    captions::SubtitleFormat, AlphaMode, ColourSpace, BUILT_IN_COLOUR_SPACES, EXPORT_AUDIO_RATES,
+    UNTAGGED_COLOUR_SPACE,
 };
-use lumit_media::encode::BitDepth;
+use lumit_media::encode::{BitDepth, ImageFormat};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum AudioDepth {
@@ -84,7 +85,10 @@ pub enum ExportFormat {
     Video(lumit_media::encode::VideoCodec),
     /// A numbered image per frame — `shot.00001.png` beside the chosen path.
     Images(lumit_media::encode::ImageFormat),
+    Still(lumit_media::encode::ImageFormat),
     Audio(AudioFormat),
+    Stems(AudioFormat),
+    Captions(SubtitleFormat),
     Gif,
     /// An animated `.webp`, lossy unless asked otherwise.
     Webp {
@@ -214,7 +218,7 @@ impl ExportFormat {
             // Stills: lossless RGBA, either depth, no sound and no bitrate.
             // The image2 muxer writes one file per frame and has nowhere to
             // put container metadata.
-            ExportFormat::Images(f) => FormatCaps {
+            ExportFormat::Images(f) | ExportFormat::Still(f) => FormatCaps {
                 video: true,
                 audio: false,
                 alpha: true,
@@ -257,7 +261,15 @@ impl ExportFormat {
                 max_fps: Some(60),
                 ..ExportFormat::Gif.caps()
             },
-            ExportFormat::Audio(f) => FormatCaps {
+            ExportFormat::Captions(_) => FormatCaps {
+                audio: false,
+                audio_rates: &[],
+                audio_depths: &[],
+                bit_rate: false,
+                metadata: false,
+                ..ExportFormat::Audio(AudioFormat::Wav).caps()
+            },
+            ExportFormat::Audio(f) | ExportFormat::Stems(f) => FormatCaps {
                 video: false,
                 audio: true,
                 alpha: false,
@@ -292,7 +304,9 @@ impl ExportFormat {
 
     pub fn usual_alpha(self) -> AlphaMode {
         match self {
-            ExportFormat::Images(lumit_media::encode::ImageFormat::Exr) => AlphaMode::Premultiplied,
+            ExportFormat::Images(ImageFormat::Exr) | ExportFormat::Still(ImageFormat::Exr) => {
+                AlphaMode::Premultiplied
+            }
             _ => AlphaMode::Straight,
         }
     }
@@ -300,8 +314,9 @@ impl ExportFormat {
     pub fn extension(self) -> &'static str {
         match self {
             ExportFormat::Video(c) => c.extension(),
-            ExportFormat::Images(f) => f.extension(),
-            ExportFormat::Audio(f) => f.extension(),
+            ExportFormat::Images(f) | ExportFormat::Still(f) => f.extension(),
+            ExportFormat::Audio(f) | ExportFormat::Stems(f) => f.extension(),
+            ExportFormat::Captions(f) => f.extension(),
             ExportFormat::Gif => "gif",
             ExportFormat::Webp { .. } => "webp",
         }
@@ -315,7 +330,7 @@ impl ExportFormat {
                 lumit_media::encode::audio_codec::AudioCodec::Opus
             }
             ExportFormat::Video(c) if c.intra() => AudioFormat::Wav.codec(depth),
-            ExportFormat::Audio(f) => f.codec(depth),
+            ExportFormat::Audio(f) | ExportFormat::Stems(f) => f.codec(depth),
             _ => lumit_media::encode::audio_codec::AudioCodec::Aac,
         }
     }

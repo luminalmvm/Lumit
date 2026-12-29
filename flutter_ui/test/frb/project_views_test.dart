@@ -1,16 +1,22 @@
 // The Project panel's ways of looking: Project and Library, the folders beside
 // the items, a folder opened by itself, pictures and filmstrips.
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui show Image;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show BaseHandler, NormalTask;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/asset_preview_frame.dart';
+import 'package:lumit_flutter/panels/preset_library.dart';
+import 'package:lumit_flutter/panels/preset_preview_engine.dart';
 import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/folder.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
@@ -54,17 +60,34 @@ String _sound(String name, {int tenths = 10}) {
   return (File('${dir.path}/$name')..writeAsBytesSync(out.takeBytes())).path;
 }
 
+class _ThumbnailGate extends BaseHandler {
+  Future<void> Function(int)? hold;
+
+  @override
+  Future<S> executeNormal<S, E extends Object>(NormalTask<S, E> task) async {
+    final result = await super.executeNormal(task);
+    if (task.constMeta.debugName == 'footage_reference_thumbnail' &&
+        task.argValues[1] == 256) {
+      await hold?.call(task.argValues[2] as int);
+    }
+    return result;
+  }
+}
+
 void main() {
-  setUpAll(initEngineForTests);
+  final frames = _ThumbnailGate();
+  setUpAll(() => initEngineForTests(handler: frames));
 
   Future<void> show(
       WidgetTester tester, ({LumitState state, LumitUiState uiState}) p,
-      {Size size = const Size(640, 760)}) async {
+      {Size size = const Size(640, 760),
+      TextDirection reads = TextDirection.ltr}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(hostPanel(
-        child: ProjectPanelFrb(key: UniqueKey()),
+        child: Directionality(
+            textDirection: reads, child: ProjectPanelFrb(key: UniqueKey())),
         state: p.state,
         uiState: p.uiState,
         size: size));
@@ -291,6 +314,147 @@ void main() {
     await press(tester, 'asset-clear-range');
     expect(clip.trim().trimIn, isNull);
     expect(clip.trim().trimOut, isNull);
+  });
+
+  testWidgets('a moving pointer shows decoded pictures before the next seek',
+      (tester) async {
+    final p = freshProject();
+    final clip = p.state.project!.importFootage(
+        path: File('../web/src/assets/projects/stack.mp4').absolute.path);
+    await show(tester, (state: p.state, uiState: p.uiState));
+    await press(tester, 'project-row-${clip.internalid}');
+    final strip = _key('asset-selected-strip');
+    final play = _key('project-preview-play');
+    await settleFrb(tester, until: () => play.evaluate().isNotEmpty);
+    final box = tester.getRect(strip).deflate(12);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    final first = Completer<void>();
+    final next = Completer<void>();
+    final requests = <int>[];
+    frames.hold = (at) {
+      requests.add(at);
+      return requests.length == 1 ? first.future : next.future;
+    };
+    addTearDown(() {
+      frames.hold = null;
+      if (!first.isCompleted) first.complete();
+      if (!next.isCompleted) next.complete();
+    });
+    Future<void> move(double fraction) async {
+      await mouse.moveTo(Offset(box.left + box.width * fraction, box.top + 12));
+      await tester.pump();
+    }
+
+    bool painted() {
+      final pictures = find.descendant(
+          of: strip, matching: find.byType(CustomPaint));
+      for (final picture in tester.widgetList<CustomPaint>(pictures)) {
+        final canvas = TestRecordingCanvas();
+        picture.painter?.paint(canvas, tester.getSize(find.byWidget(picture)));
+        for (final call in canvas.invocations) {
+          final op = call.invocation;
+          if (op.memberName == #drawImageRect) {
+            final image = op.positionalArguments.first as ui.Image;
+            if (image.width == 256 || image.height == 256) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    await move(.2);
+    await settleFrb(tester, until: () => requests.isNotEmpty);
+    await move(.4);
+    await move(.8);
+    expect(requests, hasLength(1));
+    first.complete();
+    await settleFrb(tester, until: () => requests.length == 2);
+    expect(requests.last, greaterThan(requests.first));
+    expect(painted(), isTrue);
+    await mouse.removePointer();
+    next.complete();
+    await settleFrb(tester);
+    expect(painted(), isFalse);
+  });
+
+  testWidgets('Project video playback yields to Source and a new selection',
+      (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final clip = project.importFootage(
+        path: File('../web/src/assets/projects/stack.mp4').absolute.path);
+    final sound = project.importFootage(path: _sound('take.wav'));
+    final comp = project.newComposition(name: 'Scene');
+    comp.addFootageLayer(footage: sound);
+    p.uiState
+      ..setSelectedComp(comp)
+      ..model.refresh()
+      ..setSelection(comp.getLayers());
+    final previews = PresetPreviews(p.uiState);
+    addTearDown(previews.dispose);
+    await show(tester, (state: p.state, uiState: p.uiState));
+    final play = _key('project-preview-play');
+    await press(tester, 'project-row-${clip.internalid}');
+    await settleFrb(tester, until: () => play.evaluate().isNotEmpty);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(play));
+    await tester.pump();
+    await tester.tap(play);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(p.uiState.stopAudioPreview, isNotNull);
+    await mouse.removePointer();
+    await tester.pump();
+    expect(p.uiState.stopAudioPreview, isNotNull);
+    p.uiState.openFootageView(clip);
+    await tester.pump();
+    expect(p.uiState.stopAudioPreview, isNull);
+    await tester.tap(play);
+    await tester.pump();
+    expect(p.uiState.stopAudioPreview, isNotNull);
+    await press(tester, 'project-row-${sound.internalid}');
+    expect(p.uiState.stopAudioPreview, isNull);
+    await settleFrb(tester, until: () => play.evaluate().isNotEmpty);
+    await tester.tap(play);
+    await tester.pump();
+    expect(p.uiState.stopAudioPreview, isNotNull);
+    final audition = Object();
+    previews.audition(
+        audition, const LibraryPreset('Dry', 'dry', PresetKind.audio),
+        processed: false);
+    await tester.pump();
+    expect(previews.owns(audition), isTrue);
+    await tester.tap(play);
+    await tester.pump();
+    expect(previews.owns(audition), isFalse);
+    expect(p.uiState.stopAudioPreview, isNotNull);
+    await tester.tap(play);
+    await tester.pump();
+    expect(p.uiState.stopAudioPreview, isNull);
+  });
+
+  testWidgets('Play keeps clear of the time in a right-to-left language',
+      (tester) async {
+    final p = freshProject();
+    final clip = p.state.project!.importFootage(path: _sound('take.wav'));
+    await show(tester, p, reads: TextDirection.rtl);
+    await press(tester, 'project-row-${clip.internalid}');
+    final play = _key('project-preview-play');
+    await settleFrb(tester, until: () => play.evaluate().isNotEmpty);
+    final strip = tester.getRect(_key('asset-selected-strip'));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(strip.center);
+    await tester.pump();
+    final time = find.descendant(
+        of: _key('asset-selected-strip'), matching: find.text('00:00'));
+    expect(time, findsWidgets);
+    for (final at in time.evaluate()) {
+      final box = tester.getRect(find.byWidget(at.widget));
+      expect(tester.getRect(play).overlaps(box), isFalse);
+    }
+    expect(tester.getRect(play).center.dx, lessThan(strip.center.dx));
+    await mouse.removePointer();
   });
 
   testWidgets('a narrow panel puts the folders in a menu', (tester) async {

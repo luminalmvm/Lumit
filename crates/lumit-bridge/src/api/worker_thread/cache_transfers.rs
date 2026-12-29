@@ -10,7 +10,9 @@ impl WorkerState {
     }
 
     pub(super) fn fill_rests(&self) -> bool {
-        self.card_cache.pause_fill() || crate::turns::power_saver()
+        self.card_cache.pause_fill()
+            || crate::turns::power_saver()
+            || crate::api::export::forecast::sampling()
     }
 }
 

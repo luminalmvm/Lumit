@@ -396,6 +396,7 @@ class BridgeExportPresetEntry {
   final int width;
   final int height;
   final bool soundOnly;
+  final bool silent;
 
   const BridgeExportPresetEntry({
     required this.name,
@@ -404,6 +405,7 @@ class BridgeExportPresetEntry {
     required this.width,
     required this.height,
     required this.soundOnly,
+    required this.silent,
   });
 
   @override
@@ -413,7 +415,8 @@ class BridgeExportPresetEntry {
       note.hashCode ^
       width.hashCode ^
       height.hashCode ^
-      soundOnly.hashCode;
+      soundOnly.hashCode ^
+      silent.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -425,7 +428,8 @@ class BridgeExportPresetEntry {
           note == other.note &&
           width == other.width &&
           height == other.height &&
-          soundOnly == other.soundOnly;
+          soundOnly == other.soundOnly &&
+          silent == other.silent;
 }
 
 /// One item in the export queue.
@@ -665,9 +669,7 @@ class BridgeExportSpec {
   final String colourSpace;
 
   /// The filter a resized frame is resampled with: `high` for
-  /// Lanczos-3, anything else — blank included — for the bilinear default
-  /// every Lumit export has always used. Blank rather than `fast` as the
-  /// unset value, so a caller that never sets it cannot change a byte.
+  /// Lanczos-3, anything else, blank included, for bilinear.
   final String resample;
 
   /// Pixels taken off each edge, at composition size.
@@ -770,7 +772,7 @@ class BridgeExportSpec {
     required this.alphaChannel,
     required this.straightAlpha,
     required this.colourSpace,
-    this.resample = r"",
+    this.resample = r"high",
     required this.cropTop,
     required this.cropLeft,
     required this.cropBottom,

@@ -13,7 +13,7 @@ use lumit_render::export::{
 use lumit_render::headless::AudioJobsBuilder;
 use uuid::Uuid;
 
-use super::{also, taken, to_export_spec, with_format_extension};
+use super::{taken, to_export_spec, with_format_extension};
 use crate::api::export::check::BridgeExportFaults;
 use crate::api::export::BridgeExportSpec;
 use crate::api::footage::FootageReference;
@@ -44,10 +44,10 @@ impl Asked<'_> {
             return found;
         };
         let caps = spec.format.caps();
-        let pictures = !matches!(spec.format, ExportFormat::Audio(_));
+        let pictures = caps.video;
         let mut sound = AudioJobsBuilder::new();
         self.missing(&mut found);
-        if self.spec.honour_solo || !pictures {
+        if (self.spec.honour_solo || !pictures) && (pictures || caps.audio) {
             found.solo = self.left_out(pictures, &mut sound);
         }
         if let Some((from, to)) = pictures.then(|| shown(comp)).flatten() {
@@ -64,16 +64,25 @@ impl Asked<'_> {
         found
     }
 
-    pub(crate) fn see_through(&self, frame: u32) -> bool {
-        self.delivered()
-            .filter(|(doc, _)| {
-                doc.comp(self.comp)
-                    .is_some_and(|c| c.background.0[..3] == [0.0; 3])
+    pub(crate) fn see_through(&self, middle: u32, quiet: impl Fn() -> bool) -> bool {
+        let Some((doc, spec)) = self.delivered() else {
+            return false;
+        };
+        let Some(comp) = doc
+            .comp(self.comp)
+            .filter(|c| c.background.0[..3] == [0.0; 3])
+        else {
+            return false;
+        };
+        let (first, end) = frame_span(comp, &spec);
+        let quarter = (end - first) / 4;
+        let around = [first + quarter, end - 1 - quarter];
+        std::iter::once(u64::from(middle))
+            .chain(around.map(|at| at as u64).into_iter().filter(|_| quiet()))
+            .any(|frame| {
+                preset_picture(&doc, self.comp, frame, 128, PreviewAlpha::Straight)
+                    .is_some_and(|(rgba, ..)| rgba.chunks_exact(4).any(|px| px[3] < 250))
             })
-            .and_then(|(doc, _)| {
-                preset_picture(&doc, self.comp, frame.into(), 128, PreviewAlpha::Straight)
-            })
-            .is_some_and(|(rgba, ..)| rgba.chunks_exact(4).any(|px| px[3] < 250))
     }
 
     fn missing(&self, found: &mut BridgeExportFaults) {
@@ -130,22 +139,17 @@ impl Asked<'_> {
     ) {
         let asked = self.spec;
         let path = with_format_extension(path, &asked.codec);
-        let in_the_way = |path: &str, except| {
-            taken::in_the_way(path, &asked.codec, asked.captions, &asked.also, except).or_else(
-                || {
-                    sound_only::stem_files(comp, Path::new(path), spec)
-                        .into_iter()
-                        .find(|stem| stem.exists())
-                },
-            )
+        let writes = taken::Writes {
+            codec: &asked.codec,
+            captions: asked.captions,
+            also: &asked.also,
+            stems: &sound_only::stem_names(comp, spec),
         };
+        let in_the_way = |path: &str, except| taken::in_the_way(path, &writes, except);
         found.room = crate::framecache::disk::free_bytes(Path::new(&path)).map(|n| n as f64);
         if let Some(there) = in_the_way(&path, except) {
-            let outs = std::iter::once(PathBuf::from(&path))
-                .chain((also::paths(&path, &asked.also).into_iter()).map(|(p, _)| p.into()))
-                .chain(sound_only::stem_files(comp, Path::new(&path), spec))
-                .chain([there.clone()]);
-            let outs: Vec<_> = outs.collect();
+            let outs = writes.files(&path).into_iter().map(PathBuf::from);
+            let outs: Vec<_> = outs.chain([there.clone()]).collect();
             let jobs = sound.audio_jobs(doc, comp);
             let outs = outs.iter().map(PathBuf::as_path);
             found.own = own_footage::refuse(doc, comp.id, &jobs, outs).is_err();
@@ -252,6 +256,6 @@ fn drawn(layer: &Layer) -> Option<(Rational, Rational)> {
     (from < to).then_some((from, to))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "media"))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

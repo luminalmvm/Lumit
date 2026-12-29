@@ -12,6 +12,9 @@ import 'package:uuid/uuid.dart';
 // These functions are ignored because they are not marked as `pub`: `opens`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
+Future<void> exportSettingsRefresh() =>
+    BridgeLib.instance.api.crateApiExportOpensExportSettingsRefresh();
+
 String exportPresetToOpenOn({CompositionReference? comp}) =>
     BridgeLib.instance.api.crateApiExportOpensExportPresetToOpenOn(comp: comp);
 

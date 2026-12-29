@@ -640,6 +640,9 @@ pub(super) fn one_turn(
     } else {
         waited
     };
+    if request.is_some() || state.playback.is_some() {
+        crate::api::export::forecast::step_aside();
+    }
     if let Some(request) = request {
         // No second sync before serving. There used to be one, and it
         // mattered: a commit landing while the worker was parked in `recv`

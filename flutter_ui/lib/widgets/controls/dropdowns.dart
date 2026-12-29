@@ -237,6 +237,7 @@ class BareDropdown<T> extends StatelessWidget {
       builder: (close) => MouseRegion(
         onExit: (_) => onPreviewEnd?.call(),
         child: FloatSurface(
+          fromField: words != null,
           // The theme is read here and not passed in, so the headings change
           // with the rows when a list previews themes.
           child: Builder(builder: (context) {

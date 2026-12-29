@@ -106,7 +106,7 @@ pub fn default_keymap() -> Keymap {
         row(Global, "Mod+Shift+S", "file.save.as"),
         row(Global, "Mod+Alt+S", "file.save.version"),
         row(Global, "Mod+I", "file.import"),
-        row(Global, "Mod+Alt+M", "file.export"),
+        row(Global, "Mod+Alt+M", "export.again"),
         row(Global, "Mod+Alt+Shift+M", "comp.frame.save"),
         row(Global, "Mod+Shift+M", "file.export.vector"),
         row(Global, "Alt+M", "export.remote"),
@@ -512,6 +512,7 @@ const UNBOUND: &[(KeyContext, &str)] = &[
     (KeyContext::Viewer, "viewer.look.faces"),
     (KeyContext::Panels, "panel.float"),
     (KeyContext::Panels, "panel.dock"),
+    (KeyContext::Global, "file.export"),
     (KeyContext::Global, "layer.stabilise"),
     (KeyContext::Global, "portfolio.open"),
     (KeyContext::Global, "playback.stop"),
@@ -530,10 +531,21 @@ const UNBOUND: &[(KeyContext, &str)] = &[
     (KeyContext::Viewer, "viewer.3d.place"),
 ];
 
-/// Defaults that were later given another key: Ctrl+D added the default
-/// transition in Cut before it became Duplicate.
-const RETIRED: &[(KeyContext, &str, &str)] =
-    &[(KeyContext::Cut, "Mod+D", "cut.transition.default")];
+/// Defaults that were later given another key, and what the key does now.
+const RETIRED: &[(KeyContext, &str, &str, &str)] = &[
+    (
+        KeyContext::Cut,
+        "Mod+D",
+        "cut.transition.default",
+        "cut.duplicate",
+    ),
+    (
+        KeyContext::Global,
+        "Mod+Alt+M",
+        "file.export",
+        "export.again",
+    ),
+];
 
 /// A **stored** keymap laid over the shipped defaults: the file's chord
 /// wins for every action it names, and an action it never heard of — one added
@@ -573,19 +585,13 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
     out.unbound.retain(|(_, a)| !retired(a));
     // A default that has since moved, as the file still has it. Left in, it
     // sits ahead of the new default for the same key and wins the press.
-    // Only a file that has never heard of Duplicate: one that holds it, bound
-    // or unbound, moved Ctrl+D on purpose.
-    let heard = out
-        .bindings
-        .iter()
-        .any(|b| b.context == KeyContext::Cut && b.action.0 == "cut.duplicate")
-        || out
-            .unbound
-            .iter()
-            .any(|(c, a)| *c == KeyContext::Cut && a.0 == "cut.duplicate");
-    for (context, chord, action) in RETIRED {
+    // Only a file that has never heard of the new action: one that holds it,
+    // bound or unbound, moved the key on purpose.
+    for (context, chord, action, now) in RETIRED {
+        let heard = (out.bindings.iter()).any(|b| b.context == *context && b.action.0 == *now)
+            || (out.unbound.iter()).any(|(c, a)| c == context && a.0 == *now);
         if heard {
-            break;
+            continue;
         }
         if let Ok(chord) = chord.parse::<Chord>() {
             out.bindings
@@ -626,6 +632,7 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
                     | "cut.paste.ripple"
                     | "playback.shuttle.fine.reverse"
                     | "playback.shuttle.fine.forward"
+                    | "export.again"
             ) && out
                 .bindings
                 .iter()

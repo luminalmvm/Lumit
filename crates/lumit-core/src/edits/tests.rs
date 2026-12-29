@@ -941,6 +941,82 @@ fn precompose_keeps_the_layers_effects_point_at() {
 }
 
 #[test]
+fn precompose_keeps_what_a_clips_effects_read() {
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let reading = |name: &str, id: Uuid| {
+        let mut inst = lumit_core::fx::builtins::instantiate("set_matte").unwrap();
+        let matte = inst.params.iter_mut().find(|p| p.id == "matte");
+        matte.unwrap().value = EffectValue::Layer(Some(id));
+        let mut clip = lumit_core::sequence::Clip::new(
+            lumit_core::sequence::ClipSource::Footage(Uuid::now_v7()),
+            Rational::ZERO,
+            rat(4, 1),
+            Rational::ZERO,
+            rat(4, 1),
+        );
+        clip.effects = vec![inst];
+        let mut layer = spanned(name, 2, 6);
+        layer.start_offset = CompTime(rat(1, 1));
+        layer.kind = LayerKind::Sequence {
+            clips: vec![clip].into(),
+        };
+        layer
+    };
+    let read_by = |layer: &Layer| match &layer.kind {
+        LayerKind::Sequence { clips } => clips[0].effects[0].layer_ref("matte").unwrap(),
+        _ => panic!("a Sequence layer"),
+    };
+    let depth = spanned("depth", 0, 9);
+    let video = reading("video", depth.id);
+    let LayerKind::Sequence { clips } = &video.kind else {
+        panic!("a Sequence layer");
+    };
+    let over = reading("over", clips[0].id);
+    doc.comp_mut(c).unwrap().layers = vec![over.clone(), video.clone(), depth.clone()];
+
+    for leave_attributes in [false, true] {
+        let mut doc = doc.clone();
+        let (ops, id) = precompose_ops(
+            &doc,
+            comp(&doc, c),
+            Precompose {
+                layers: &[video.id],
+                name: "Packed".into(),
+                leave_attributes,
+                adjust_duration: false,
+                group: None,
+                keep_group: true,
+                source_length: &no_length,
+                source_size: &|_| None,
+            },
+        )
+        .unwrap();
+        run(&mut doc, &ops);
+        let outer = comp(&doc, c);
+        let pre = outer.layers.iter().find(|l| l.id == id).unwrap();
+        let LayerKind::Precomp { comp: inner } = pre.kind else {
+            panic!("a Precomp layer");
+        };
+        let inner = comp(&doc, inner);
+        let packed = inner.layers.iter().find(|l| l.name == "video").unwrap();
+        let copy = (inner.layers.iter()).find(|l| l.id == read_by(packed));
+        let begins = i64::from(leave_attributes);
+        let copy = copy.expect("a copy of what the clip reads");
+        assert_eq!(
+            (copy.name.as_str(), copy.in_point.0),
+            ("depth", rat(-begins, 1))
+        );
+        let over = outer.layers.iter().find(|l| l.id == over.id).unwrap();
+        let read = outer.layers.iter().find(|l| match &l.kind {
+            LayerKind::Sequence { clips } => clips[0].id == read_by(over),
+            _ => l.id == read_by(over),
+        });
+        assert_eq!(read.map(|l| l.id == id), Some(leave_attributes));
+    }
+}
+
+#[test]
 fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     let mut doc = Document::new();
     let c = add_comp(&mut doc, CompSettings::default());

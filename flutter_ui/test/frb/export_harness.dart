@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:lumit_flutter/main.dart';
@@ -51,4 +53,48 @@ Future<void> showExportQueueFrb({
         computers: computers,
         onClose: () => close(null),
       ),
+    );
+
+BridgeExportSpec plainSpec({
+  String codec = 'h264',
+  int end = -1,
+  int audioRate = 0,
+  int audioDepth = 0,
+  int audioChannels = 0,
+  BridgeCaptionsOut captions = BridgeCaptionsOut.burn,
+}) =>
+    BridgeExportSpec(
+      preset: '',
+      captions: captions,
+      codec: codec,
+      width: 0,
+      height: 0,
+      bitrateMbps: 0,
+      peakMbps: 0,
+      bitrateAuto: true,
+      constantBitrate: false,
+      fps: 0,
+      rangeStartFrame: end > 0 ? 0 : -1,
+      rangeEndFrame: end,
+      includeAudio: true,
+      audioBitRate: 320000,
+      audioRate: audioRate,
+      audioDepth: audioDepth,
+      audioChannels: audioChannels,
+      depth: 8,
+      alphaChannel: false,
+      straightAlpha: false,
+      colourSpace: '',
+      cropTop: 0,
+      cropLeft: 0,
+      cropBottom: 0,
+      cropRight: 0,
+      useRegionOfInterest: false,
+      region: Float64List.fromList(const []),
+      metadata: const [],
+      qualityDivisor: 1,
+      effects: true,
+      honourSolo: true,
+      makeANoise: false,
+      openFolder: false,
     );

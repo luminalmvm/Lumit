@@ -67,6 +67,8 @@ impl CompositionReference {
             comp: self.id,
             spec: &spec,
         }
-        .see_through(frame))
+        .see_through(frame, || {
+            !crate::export::export_running() && !crate::turns::is_playing()
+        }))
     }
 }

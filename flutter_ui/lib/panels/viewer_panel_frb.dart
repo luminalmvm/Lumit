@@ -426,6 +426,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// be "fit", which is a rule rather than a number, and a lerp needs both ends.
   double? _zoomFrom;
   Offset _panFrom = Offset.zero;
+  (double?, Offset)? _beforeDrag;
 
   /// How a zoom flies under the shell's shape and motion setting, read in
   /// [build] because that is where the theme scope is in reach.
@@ -739,14 +740,26 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // The magnification menu is a jump to a named place, so it flies there
     // like every other zoom — from whatever is on screen, which is
     // what the measured rectangle in the layout builder knows.
-    void goToNamedZoom(double? z) =>
-        _goToZoom(z, Offset.zero, from: _shownScale);
+    void goToNamedZoom(double? z) {
+      _beforeDrag = null;
+      _goToZoom(z, Offset.zero, from: _shownScale);
+    }
     final viewport = ui.isViewport(widget.view.engineId);
     _menus
       ..comp = comp
       ..viewId = widget.view.engineId
       ..zoom = _zoom
       ..onZoom = goToNamedZoom
+      ..onZoomLive = ((z) {
+        _beforeDrag ??= (_zoom, _pan);
+        _goToZoom(z, Offset.zero, from: _shownScale, fly: false);
+      })
+      ..onZoomBack = (() {
+        if (_beforeDrag case (final zoom, final pan)?) {
+          _goToZoom(zoom, pan, from: _shownScale, fly: false);
+        }
+        _beforeDrag = null;
+      })
       ..channel = _channel
       ..onChannel = ((c) {
         setState(() => _channel = c);
@@ -1742,6 +1755,7 @@ class _SourceBarState extends State<SourceBar>
     final ui = _ui;
     final listen = view.library?.source.previewAudioFrom ?? ui?.footageOf(view)?.previewAudioFrom;
     if (ui == null || facts.fpsNum <= 0) return;
+    ui.stopAudioPreview?.call();
     if (ui.playing.value) ui.stopPlayback();
     final frames = LumitUiState.framesOf(facts);
     if (view.sourceFrame >= frames - 1) ui.seekFootageView(view, 0);

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,7 +56,7 @@ void main() {
                   aside: presets.beside,
                   words: presets.words,
                   disabledReason: (name) =>
-                      presets.soundOnly(name) ? 'No sound' : null,
+                      presets.reason(name, silent: true),
                   onChanged: (name) => picked = name,
                 ),
                 HouseTextField(controller: words[1], focusNode: fields[1]),
@@ -144,6 +145,17 @@ void main() {
     tester.testTextInput.enterText('mov');
     await tester.pumpAndSettle();
     expect(tester.state(search), box);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('Transparent')));
+    await tester.pumpAndSettle();
+    await mouse.moveTo(Offset.zero);
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(picked, 'Transparent');
+
+    await open(tester);
     await tester.tap(find.text('Transparent'));
     await tester.pumpAndSettle();
     expect(picked, 'Transparent');

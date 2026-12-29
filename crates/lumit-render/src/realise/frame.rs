@@ -1,7 +1,8 @@
 //! Opening a frame: reserving its video memory first.
 
 use super::Realiser;
-use crate::draw::{CompLayerDraw, DrawSource};
+use crate::draw::{CompLayerDraw, DrawSource, LayerInputDraw};
+use lumit_core::fx::effects::film_strip::MATCH_NAME;
 use lumit_gpu::fx::temporal::ECHOES_A_PASS;
 
 impl Realiser<'_> {
@@ -184,9 +185,31 @@ impl Realiser<'_> {
             .as_ref()
             .map_or(0, |tb| nested(&tb.draws).saturating_add(one));
         own.saturating_add(rebuilt)
+            .max(own.saturating_add(self.strip_peak(l, picture, (w, h, k))))
             .max(decoded)
             .max(shutter)
             .max(posterised)
+    }
+
+    fn strip_peak(&self, l: &CompLayerDraw, picture: u64, (w, h, k): (u32, u32, f32)) -> u64 {
+        let mut names = l.fx.iter().map(|op| op.def.schema().match_name);
+        if !names.any(|name| name == MATCH_NAME) {
+            return 0;
+        }
+        let lists = l.dof_inputs.iter().filter_map(|input| match input {
+            LayerInputDraw::Several(list) => Some(list),
+            _ => None,
+        });
+        let shown = lists.flatten().filter_map(|input| match input {
+            LayerInputDraw::Layer(d) => Some(d),
+            _ => None,
+        });
+        let (held, most) = shown.fold((0_u64, 0_u64), |(held, most), d| {
+            let nested = d.nested.as_ref();
+            let drawn = nested.map_or(0, |n| self.frame_estimate(w, h, k, &n.draws));
+            (held.saturating_add(picture), most.max(drawn))
+        });
+        held.saturating_add(most)
     }
 
     pub(super) fn handle_after_flush(&self) -> lumit_gpu::GpuContext {
