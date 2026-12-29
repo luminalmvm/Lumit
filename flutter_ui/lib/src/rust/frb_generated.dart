@@ -832,8 +832,8 @@ abstract class BridgeLibApi extends BaseApi {
       required double x,
       required double y});
 
-  bool crateApiCompositionCompositionReferenceAddonNeeded(
-      {required CompositionReference that});
+  String? crateApiCompositionCompositionReferenceAddonNeeded(
+      {required CompositionReference that, required BridgeExportSpec spec});
 
   List<BridgeAnimatedMaskPath>
       crateApiCompositionCompositionReferenceAnimatedMaskPathsAt(
@@ -10848,20 +10848,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           );
 
   @override
-  bool crateApiCompositionCompositionReferenceAddonNeeded(
-      {required CompositionReference that}) {
+  String? crateApiCompositionCompositionReferenceAddonNeeded(
+      {required CompositionReference that, required BridgeExportSpec spec}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_composition_reference(that, serializer);
+        sse_encode_box_autoadd_bridge_export_spec(spec, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 190)!;
       },
       codec: SseCodec(
-        decodeSuccessData: sse_decode_bool,
+        decodeSuccessData: sse_decode_opt_String,
         decodeErrorData: null,
       ),
       constMeta: kCrateApiCompositionCompositionReferenceAddonNeededConstMeta,
-      argValues: [that],
+      argValues: [that, spec],
       apiImpl: this,
     ));
   }
@@ -10870,7 +10871,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiCompositionCompositionReferenceAddonNeededConstMeta =>
           const TaskConstMeta(
             debugName: "composition_reference_addon_needed",
-            argNames: ["that"],
+            argNames: ["that", "spec"],
           );
 
   @override
@@ -47567,11 +47568,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeBlender dco_decode_bridge_blender(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return BridgeBlender(
       path: dco_decode_String(arr[0]),
       version: dco_decode_String(arr[1]),
+      addon: dco_decode_bool(arr[2]),
     );
   }
 
@@ -62023,7 +62025,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_path = sse_decode_String(deserializer);
     var var_version = sse_decode_String(deserializer);
-    return BridgeBlender(path: var_path, version: var_version);
+    var var_addon = sse_decode_bool(deserializer);
+    return BridgeBlender(
+        path: var_path, version: var_version, addon: var_addon);
   }
 
   @protected
@@ -79158,6 +79162,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.path, serializer);
     sse_encode_String(self.version, serializer);
+    sse_encode_bool(self.addon, serializer);
   }
 
   @protected

@@ -140,7 +140,7 @@ type Stamps = HashMap<Uuid, (Weak<Document>, String)>;
 
 pub(super) fn look() {
     static ASK: OnceLock<mpsc::SyncSender<()>> = OnceLock::new();
-    if cfg!(target_arch = "wasm32") {
+    if cfg!(any(test, target_arch = "wasm32")) {
         return;
     }
     let ask = ASK.get_or_init(|| {

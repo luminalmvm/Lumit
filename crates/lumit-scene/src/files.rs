@@ -1,8 +1,8 @@
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use lumit_ingress::Budget;
+use lumit_ingress::{Budget, Limits};
 
 use crate::{Image, SceneError};
 
@@ -116,12 +116,17 @@ impl<'a> Reader<'a> {
     }
 
     fn open(&mut self, named: &str, uri: &str) -> Result<Option<Vec<u8>>, SceneError> {
-        match find(&self.dir, named) {
-            Some(file) => self.read_file(&file).map(Some),
-            None => {
+        let left = self.budget.bytes_remaining();
+        match find(&self.dir, named).map(|file| lumit_ingress::read_capped(&file, left)) {
+            Some(Ok(bytes)) => {
+                self.take(bytes.len())?;
+                Ok(Some(bytes))
+            }
+            None | Some(Err(lumit_ingress::IngressError::Io { .. })) => {
                 self.miss(uri)?;
                 Ok(None)
             }
+            Some(Err(_)) => Err(self.too_large()),
         }
     }
 
@@ -156,6 +161,28 @@ impl<'a> Reader<'a> {
             rgba8: picture.into_raw(),
         }))
     }
+}
+
+pub(crate) fn is_picture(file: &Path) -> bool {
+    use image::ImageFormat::{Bmp, Ico, Pnm};
+    let mut start = Vec::new();
+    let read = std::fs::File::open(file).and_then(|f| f.take(16).read_to_end(&mut start));
+    if read.is_err() {
+        return false;
+    }
+    match image::guess_format(&start) {
+        Ok(Bmp | Ico | Pnm) | Err(_) => start.starts_with(b"\xABKTX ") || draws(file),
+        Ok(_) => true,
+    }
+}
+
+fn draws(file: &Path) -> bool {
+    let cancel = AtomicBool::new(false);
+    let mut r = Reader::new(file, Budget::new(Limits::MODEL), &cancel);
+    let picture = r
+        .read_file(file)
+        .and_then(|bytes| r.decode(&bytes, &file.to_string_lossy()));
+    picture.is_ok_and(|picture| picture.is_some())
 }
 
 pub(crate) fn relative(named: &str) -> &str {

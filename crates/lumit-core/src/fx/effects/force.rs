@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::expression::ExpressionContext;
@@ -234,19 +235,30 @@ impl EffectDef for ForceDef {
     }
 }
 
-fn carriers<'a>(
-    comp: &'a Composition,
-    at: &'a dyn Fn(&Layer) -> f64,
-) -> impl Iterator<Item = (&'a Layer, Vec<&'a EffectInstance>)> {
-    comp.layers.iter().filter_map(move |l| {
-        let t = at(l);
-        let live = l.switches.visible && l.in_point.0.to_f64() <= t && t < l.out_point.0.to_f64();
-        let forces: Vec<&EffectInstance> = l
-            .effects
-            .iter()
-            .filter(|e| e.enabled && e.effect.match_name == "force")
-            .collect();
-        (live && !forces.is_empty()).then_some((l, forces))
+fn is_force(e: &EffectInstance) -> bool {
+    e.enabled && e.effect.match_name == "force"
+}
+
+fn carriers(comp: &Composition) -> impl Iterator<Item = (Cow<'_, Layer>, Vec<EffectInstance>)> {
+    comp.layers.iter().flat_map(|l| {
+        let own = l.effects.iter().filter(|e| is_force(e)).cloned().collect();
+        let clips = match &l.kind {
+            LayerKind::Sequence { clips } => clips.as_slice(),
+            _ => &[],
+        };
+        let pushing = clips.iter().filter(|c| c.effects.iter().any(is_force));
+        let worn = pushing.filter_map(move |clip| {
+            let mut layer = crate::planes::sources::on_own_clock(l, clip)?;
+            layer.effects.truncate(clip.effects.len());
+            let forces = std::mem::take(&mut layer.effects);
+            Some((
+                Cow::Owned(layer),
+                forces.into_iter().filter(is_force).collect(),
+            ))
+        });
+        std::iter::once((Cow::Borrowed(l), own))
+            .chain(worn)
+            .filter(|(_, forces): &(_, Vec<_>)| !forces.is_empty())
     })
 }
 
@@ -268,7 +280,13 @@ pub fn placed(doc: &Arc<Document>, comp: &Composition, owner: &Layer, t: f64) ->
     };
     let diag = f64::from(comp.width).hypot(f64::from(comp.height)) as f32;
     let mut out = Vec::new();
-    for (layer, forces) in carriers(comp, &at) {
+    for (layer, forces) in carriers(comp) {
+        let layer = layer.as_ref();
+        let shown = at(layer);
+        let (from, to) = (layer.in_point.0.to_f64(), layer.out_point.0.to_f64());
+        if !layer.switches.visible || !(from..to).contains(&shown) {
+            continue;
+        }
         let to_owner = world(layer).within(&back);
         let tr = &layer.transform;
         let anchor = (
@@ -278,14 +296,13 @@ pub fn placed(doc: &Arc<Document>, comp: &Composition, owner: &Layer, t: f64) ->
         );
         let (x, y, z) = to_owner.point(anchor);
         let (ux, uy, uz) = to_owner.vector((0.0, -1.0, 0.0));
-        let shown = at(layer);
         let lt = crate::time::layer_time(shown, layer.start_offset.0);
         let own = Arc::new(ExpressionContext {
             layer: Some(layer.id),
             comp_time: shown,
             ..context.clone()
         });
-        for e in forces {
+        for e in &forces {
             let stack = crate::fx::resolved::resolve_instance(
                 e,
                 ResolvedDrivers::NONE,
@@ -316,15 +333,8 @@ pub fn feed(
         return false;
     }
     let mut expressed = false;
-    for l in comp.layers.iter() {
-        let forces: Vec<&EffectInstance> = l
-            .effects
-            .iter()
-            .filter(|e| e.enabled && e.effect.match_name == "force")
-            .collect();
-        if forces.is_empty() {
-            continue;
-        }
+    for (l, forces) in carriers(comp) {
+        let l = l.as_ref();
         crate::feed_json::feed_json(h, &forces);
         crate::feed_json::feed_json(h, &(&l.in_point, &l.out_point));
         expressed |= crate::fx::points::stepped::sim::feed_place(comp, owner, l, h);

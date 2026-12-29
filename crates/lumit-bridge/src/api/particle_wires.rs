@@ -1,7 +1,8 @@
 use flutter_rust_bridge::frb;
 use lumit_core::anim::Property;
 use lumit_core::fx::phys::wires::Wires;
-use lumit_core::model::{Document, EffectValue};
+use lumit_core::model::{Document, EffectValue, Layer, LayerKind};
+use lumit_core::planes::sources;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -98,6 +99,19 @@ impl LayerReference {
         })
     }
 
+    pub(crate) fn wear(&self, layer: &mut Layer, staged: &[BridgeEffectInstance]) {
+        let list = staged
+            .iter()
+            .map(BridgeEffectInstance::get_effects)
+            .collect();
+        if let (Some(id), LayerKind::Sequence { clips }) = (self.graph_clip, &mut layer.kind) {
+            if let Some(clip) = clips.iter_mut().find(|c| c.id == id) {
+                return clip.set_control_stack(list);
+            }
+        }
+        layer.effects = list;
+    }
+
     fn staged(&self, staged: &[BridgeEffectInstance]) -> Result<Arc<Document>, BridgeError> {
         let mut doc = self.snapshot()?;
         if !staged.is_empty() {
@@ -105,10 +119,7 @@ impl LayerReference {
                 .comp_mut(self.comp_id)
                 .and_then(|c| c.layers.iter_mut().find(|l| l.id == self.layer_id))
             {
-                l.effects = staged
-                    .iter()
-                    .map(BridgeEffectInstance::get_effects)
-                    .collect();
+                self.wear(l, staged);
             }
         }
         Ok(doc)
@@ -141,7 +152,10 @@ impl LayerReference {
         if let Some(inst) = Arc::make_mut(&mut doc)
             .comp_mut(self.comp_id)
             .and_then(|c| c.layers.iter_mut().find(|l| l.id == self.layer_id))
-            .and_then(|l| l.effects.iter_mut().find(|e| e.id == effect))
+            .and_then(|l| {
+                let mut stack = sources::stack_mut(l, effect).iter_mut();
+                stack.find(|e| e.id == effect)
+            })
         {
             for p in &mut inst.params {
                 if let Some((_, v)) = values.iter().find(|(row, _)| *row == p.id) {

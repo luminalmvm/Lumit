@@ -58,6 +58,7 @@ pub enum Kind {
     /// ONNX Runtime and its provider libraries. Exactly one may be installed.
     Runtime,
     Model,
+    Program,
 }
 
 /// What a pack does. This is what Lumit's code binds to; the architecture is
@@ -100,6 +101,7 @@ pub enum Unpack {
     /// out of it.
     #[serde(rename = "tar.gz")]
     TarGz,
+    Folder,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,6 +133,8 @@ pub struct Platform {
     pub cuda: Option<Acceleration>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installed_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub runs: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -677,6 +681,7 @@ impl Manifest {
                         .values()
                         .map(|dest| (dest.clone(), None::<u64>)),
                 ),
+                Unpack::Folder => out.push((platform.runs.clone(), None)),
             }
         }
         out
@@ -740,6 +745,20 @@ pub fn parse(text: &str) -> Result<Manifest, MlError> {
         for download in &platform.downloads {
             check_download(download)?;
         }
+        let whole = matches!(&platform.downloads[..], [one] if one.unpack == Unpack::Folder);
+        let folders = platform
+            .downloads
+            .iter()
+            .any(|d| d.unpack == Unpack::Folder);
+        let runs = platform.runs.split('/').all(is_plain_name);
+        if match manifest.kind {
+            Kind::Program => !(whole && runs),
+            _ => folders || !platform.runs.is_empty(),
+        } {
+            return Err(MlError::Invalid(format!(
+                "the {key} block does not say what the addon runs"
+            )));
+        }
         if let Some(cuda) = &platform.cuda {
             if manifest.kind != Kind::Runtime
                 || manifest.id != crate::runtime::RUNTIME_ID
@@ -772,8 +791,8 @@ pub fn parse(text: &str) -> Result<Manifest, MlError> {
     }
 
     match (manifest.kind, &manifest.model) {
-        (Kind::Runtime, Some(_)) => {
-            return Err(MlError::Invalid("the runtime carries no model".into()))
+        (Kind::Runtime | Kind::Program, Some(_)) => {
+            return Err(MlError::Invalid("only a model pack carries a model".into()))
         }
         (Kind::Model, None) => {
             return Err(MlError::Invalid("a model pack needs a model block".into()))
@@ -803,7 +822,7 @@ pub fn parse(text: &str) -> Result<Manifest, MlError> {
                 }
             }
         }
-        (Kind::Runtime, None) => {}
+        (Kind::Runtime | Kind::Program, None) => {}
     }
 
     Ok(manifest)
@@ -821,6 +840,7 @@ fn check_download(download: &Download) -> Result<(), MlError> {
         return Err(MlError::Invalid("a download with no size".into()));
     }
     match download.unpack {
+        Unpack::Folder => {}
         Unpack::File => {
             if !is_plain_name(&download.dest) {
                 return Err(MlError::Invalid(format!(

@@ -100,10 +100,7 @@ pub(crate) fn dependants(r: &mut Reader) -> Vec<std::path::PathBuf> {
     images
         .filter_map(|image| {
             let uri = lumit_ingress::unescape(picture_name(image)?);
-            let file = crate::files::find(&r.dir, crate::files::relative(&uri))?;
-            let picture = image::ImageReader::open(&file).ok()?;
-            let known = picture.with_guessed_format().ok()?.format();
-            known.map(|_| file)
+            crate::files::find(&r.dir, crate::files::relative(&uri))
         })
         .collect()
 }
