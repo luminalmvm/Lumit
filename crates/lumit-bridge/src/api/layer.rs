@@ -2513,7 +2513,7 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn leaving_document(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
+    pub(crate) fn leaving_document(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
         let doc = self.document()?;
         // Only a packed project that was opened here holds such a path.
         if doc.packed.values().all(|entry| entry.original.is_none()) {

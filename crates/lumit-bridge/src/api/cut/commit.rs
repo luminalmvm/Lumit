@@ -45,7 +45,8 @@ pub(super) fn publish(of: &CompositionReference, pending: PendingEdit) -> Cut<u6
 impl Edit<'_> {
     pub(super) fn prepare(mut self) -> Cut<(PendingEdit, sequence::ownership::Divisions)> {
         let base = self.base.take().ok_or(BridgeError::WriteFailed)?;
-        let mut pending = PendingEdit::over(base.clone(), self.revision);
+        let over = || PendingEdit::over(base.clone(), self.revision);
+        let mut pending = self.brought.take().unwrap_or_else(over);
         let (op, divisions) = self.planned(&base)?;
         if let Some(op) = op {
             pending = pending.stage(op).map_err(BridgeError::OpError)?;
