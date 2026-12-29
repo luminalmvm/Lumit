@@ -1,11 +1,4 @@
 // The transparency board behind the picture: how much of it is painted.
-//
-// The board is drawn a square at a time, so what it costs is the *number of
-// squares*, and that number has to stay the same however far the picture is
-// zoomed in. It did not: the board was a widget the size of the picture, so at
-// 800 % on an HD composition it was 15360 pixels across and cost half a million
-// rectangles a paint for the few thousand on screen — which is what made
-// zooming in seize the whole window.
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

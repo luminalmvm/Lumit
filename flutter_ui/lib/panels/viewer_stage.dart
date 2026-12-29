@@ -881,9 +881,6 @@ class ViewerStage extends StatelessWidget {
                       texture == null ? const SizedBox.shrink() : checkerboard!,
                   child: RepaintBoundary(
                     child: CustomPaint(
-                      // Thousands of squares that rarely change: kept as one
-                      // picture instead of being drawn square by square.
-                      isComplex: true,
                       painter: TransparencyGridPainter(t, pictureRect ?? fitted),
                     ),
                   ),
@@ -2805,30 +2802,45 @@ class TransparencyGridPainter extends CustomPainter {
 
   static const double _square = 8;
 
+  static final _pattern = _checker();
+
+  static dartui.ImageShader _checker() {
+    final recorder = dartui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final ink = Paint()..color = LumitTheme.opaqueWhite;
+    canvas.drawRect(const Rect.fromLTWH(0, 0, 1, 1), ink);
+    canvas.drawRect(const Rect.fromLTWH(1, 1, 1, 1), ink);
+    final grid = recorder.endRecording();
+    final tile = grid.toImageSync(2, 2);
+    grid.dispose();
+    final shader = dartui.ImageShader(
+      tile,
+      TileMode.repeated,
+      TileMode.repeated,
+      Matrix4.diagonal3Values(_square, _square, 1).storage,
+      filterQuality: FilterQuality.none,
+    );
+    tile.dispose();
+    return shader;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final area = checkerArea(picture, size);
     if (area.isEmpty) return;
-    final light = Paint()..color = theme.surface2;
-    final dark = Paint()..color = theme.surface1;
+    canvas.drawRect(area, Paint()..color = theme.surface1);
+    final origin = Offset(
+      picture.left % (2 * _square),
+      picture.top % (2 * _square),
+    );
     canvas.save();
-    canvas.clipRect(area);
-    canvas.drawRect(area, dark);
-    // Start on the square the picture's own grid has at this corner, so the
-    // pattern does not shift as the picture is panned across the panel.
-    double alignedStart(double edge, double origin) =>
-        origin + ((edge - origin) / _square).floorToDouble() * _square;
-    final startX = alignedStart(area.left, picture.left);
-    final startY = alignedStart(area.top, picture.top);
-    for (var y = startY; y < area.bottom; y += _square) {
-      for (var x = startX; x < area.right; x += _square) {
-        final odd = (((x - picture.left) / _square).round() +
-                ((y - picture.top) / _square).round())
-            .isOdd;
-        if (odd) continue;
-        canvas.drawRect(Rect.fromLTWH(x, y, _square, _square), light);
-      }
-    }
+    canvas.translate(origin.dx, origin.dy);
+    canvas.drawRect(
+      area.shift(-origin),
+      Paint()
+        ..shader = _pattern
+        ..colorFilter = ColorFilter.mode(theme.surface2, BlendMode.srcIn),
+    );
     canvas.restore();
   }
 
