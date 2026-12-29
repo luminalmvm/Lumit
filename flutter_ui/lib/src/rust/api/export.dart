@@ -14,7 +14,7 @@ import 'package:uuid/uuid.dart';
 part 'export.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `reply_error`, `reply_ok`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// What one output format can and cannot carry. The dialogue asks this
 /// of every format key it offers and disables what the answer refuses.
@@ -274,19 +274,19 @@ class BridgeCrop {
           height == other.height;
 }
 
-/// One more file an export writes beside its own: its format key, and what
-/// is added to the chosen file's name before its extension.
 class BridgeExportAlso {
   final String codec;
   final String suffix;
+  final BridgeExportSpec? spec;
 
   const BridgeExportAlso({
     required this.codec,
     required this.suffix,
+    this.spec,
   });
 
   @override
-  int get hashCode => codec.hashCode ^ suffix.hashCode;
+  int get hashCode => codec.hashCode ^ suffix.hashCode ^ spec.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -294,7 +294,8 @@ class BridgeExportAlso {
       other is BridgeExportAlso &&
           runtimeType == other.runtimeType &&
           codec == other.codec &&
-          suffix == other.suffix;
+          suffix == other.suffix &&
+          spec == other.spec;
 }
 
 /// What the export dialogue opens on when nothing else has been said —
@@ -668,8 +669,7 @@ class BridgeExportSpec {
   /// container cannot *state* is refused too, rather than written unlabelled.
   final String colourSpace;
 
-  /// The filter a resized frame is resampled with: `high` for
-  /// Lanczos-3, anything else, blank included, for bilinear.
+  /// `high` for Lanczos-3, anything else for bilinear.
   final String resample;
 
   /// Pixels taken off each edge, at composition size.
@@ -677,6 +677,7 @@ class BridgeExportSpec {
   final int cropLeft;
   final int cropBottom;
   final int cropRight;
+  final bool fill;
 
   /// Take the crop from the Viewer's region of interest instead.
   final bool useRegionOfInterest;
@@ -747,8 +748,7 @@ class BridgeExportSpec {
   /// Each top-level bus also written to a file of its own beside this one.
   final bool stems;
 
-  /// Other files written beside this one from the same frames, at most
-  /// three: each a video or still format and a suffix for its name.
+  /// Other files written beside this one from the same frames.
   final List<BridgeExportAlso> also;
 
   const BridgeExportSpec({
@@ -777,6 +777,7 @@ class BridgeExportSpec {
     required this.cropLeft,
     required this.cropBottom,
     required this.cropRight,
+    this.fill = false,
     required this.useRegionOfInterest,
     required this.region,
     required this.metadata,
@@ -830,6 +831,7 @@ class BridgeExportSpec {
       cropLeft.hashCode ^
       cropBottom.hashCode ^
       cropRight.hashCode ^
+      fill.hashCode ^
       useRegionOfInterest.hashCode ^
       region.hashCode ^
       metadata.hashCode ^
@@ -880,6 +882,7 @@ class BridgeExportSpec {
           cropLeft == other.cropLeft &&
           cropBottom == other.cropBottom &&
           cropRight == other.cropRight &&
+          fill == other.fill &&
           useRegionOfInterest == other.useRegionOfInterest &&
           region == other.region &&
           metadata == other.metadata &&

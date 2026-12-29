@@ -39,6 +39,8 @@ typedef ExportJob = ({
   String path,
 });
 
+typedef _Render = (ExportJob, List<BridgeExportAlso>);
+
 typedef _Slot = (ExportGroup, ExportFile, (String, int, int), String);
 
 enum ExportStanding { waiting, paused, running, done }
@@ -692,6 +694,9 @@ class ExportList extends ChangeNotifier {
       final slots = await _place(todo(rows));
       if (_gone || asked != _naming) return;
       _renders = _rendersOf(slots);
+      if (_renders.any((render) => render.$2.isNotEmpty)) {
+        _reckon(const Duration(milliseconds: 700));
+      }
       if (_land(slots)) notifyListeners();
     } catch (_) {
       return;
@@ -803,6 +808,18 @@ class ExportList extends ChangeNotifier {
         found |= bytes != file.bytes || seconds != file.seconds;
       }
     }
+    final together = _together;
+    _together = {};
+    for (final (job, also) in few ? _renders : const <_Render>[]) {
+      if (also.isEmpty || next != null) continue;
+      final spec = _sharing(job, also);
+      try {
+        final known = job.group.comp.exportForecastKnown(spec: spec);
+        if (known == null) (next, of) = (spec, job.group.comp);
+        if (known?.seconds case final took?) _together[job.path] = took;
+      } catch (_) {}
+    }
+    found |= !mapEquals(together, _together);
     if (found) notifyListeners();
     if (next case final spec? when _watchers > 0) {
       final comp = of!;
@@ -941,9 +958,19 @@ class ExportList extends ChangeNotifier {
     return done / mine.length;
   }
 
+  static BridgeExportSpec _sharing(ExportJob job, List<BridgeExportAlso> also) =>
+      exportSpecJob(
+          spec: job.spec, also: also, makeANoise: false, openFolder: false);
+
   double? get seconds {
     var sum = 0.0;
-    for (final (job, _) in _renders) {
+    for (final (job, also) in _renders) {
+      if (also.isNotEmpty) {
+        final took = _together[job.path];
+        if (took == null) return null;
+        sum += took;
+        continue;
+      }
       var most = 0.0;
       for (final file in job.files) {
         if (_weightless(file)) continue;
@@ -956,9 +983,10 @@ class ExportList extends ChangeNotifier {
     return sum;
   }
 
-  List<(ExportJob, List<BridgeExportAlso>)> _renders = const [];
+  Map<String, double> _together = {};
+  List<_Render> _renders = const [];
 
-  List<(ExportJob, List<BridgeExportAlso>)> _rendersOf(List<_Slot> slots) {
+  List<_Render> _rendersOf(List<_Slot> slots) {
     final left = [
       for (final (of, file, (_, start, end), path) in slots)
         (
@@ -970,7 +998,7 @@ class ExportList extends ChangeNotifier {
           path: path,
         ),
     ];
-    final renders = <(ExportJob, List<BridgeExportAlso>)>[];
+    final renders = <_Render>[];
     while (left.isNotEmpty) {
       final lead = left.removeAt(0);
       final near = lead.file.draft!.on.isNotEmpty
@@ -1003,7 +1031,8 @@ class ExportList extends ChangeNotifier {
           for (final other in along)
             BridgeExportAlso(
                 codec: other.spec.codec,
-                suffix: _suffix(lead.path, other.path)!),
+                suffix: _suffix(lead.path, other.path)!,
+                spec: other.spec),
         ],
       ));
     }

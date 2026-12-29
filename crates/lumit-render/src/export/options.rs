@@ -37,6 +37,23 @@ impl Crop {
         (x, y, out_w, out_h)
     }
 
+    pub fn filling(self, (w, h): (u32, u32), (to_w, to_h): (u32, u32)) -> Crop {
+        let (x, y, kept_w, kept_h) = self.window(w, h);
+        let shaped = |of: u32, by: u32, over: u32| {
+            (f64::from(of) * f64::from(by) / f64::from(over.max(1))).round() as u32
+        };
+        let wide = shaped(kept_h, to_w, to_h).clamp(1, kept_w);
+        let high = shaped(kept_w, to_h, to_w).clamp(1, kept_h);
+        let left = x + (kept_w - wide) / 2;
+        let top = y + (kept_h - high) / 2;
+        Crop {
+            top,
+            left,
+            bottom: h.saturating_sub(top + high),
+            right: w.saturating_sub(left + wide),
+        }
+    }
+
     /// Copy the kept window out of a tightly-packed frame of `bytes_per_px`.
     /// A buffer too small for the frame it claims to be comes back unchanged,
     /// which is the calm answer: no panic, and a caller bug shows as a
@@ -195,6 +212,7 @@ impl Default for ExportSpec {
             colour_space: ColourSpace::default(),
             resample: lumit_core::pixels::Resample::default(),
             crop: Crop::NONE,
+            fill: false,
             metadata: lumit_media::encode::Metadata::new(),
             render: RenderOptions::default(),
             when_done: WhenDone::default(),
@@ -245,7 +263,9 @@ impl ExportSpec {
             // build-availability line it would refuse on.
             let mut without = self.clone();
             without.colour_space = ColourSpace::default();
-            return without.check();
+            without.also.clear();
+            without.check()?;
+            return outputs::check(self);
         }
         self.check()
     }

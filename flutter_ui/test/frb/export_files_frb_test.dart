@@ -11,6 +11,7 @@ import 'package:lumit_flutter/shell/export_files.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/files.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
@@ -360,6 +361,43 @@ void main() {
           ['Titles.mp4', 'Titles_2.srt']);
       expect(jobs.first.spec.also.single.suffix, '_2');
       expect(jobs.last.files, [two.files.last]);
+    });
+
+    check('files of different sizes share a render', (tester) async {
+      ExportFile file(BridgeExportSpec spec) => ExportFile(draft: (
+            spec: spec,
+            base: null,
+            path: null,
+            over: null,
+            span: ExportSpan.custom,
+            range: (0, 10),
+            divisor: 1,
+            on: '',
+            stays: false,
+          ));
+      final full = plainSpec(codec: 'h264', end: 10);
+      final two = ExportList([
+        ExportGroup(comp, [
+          file(full),
+          file(exportSpecElsewhere(spec: full, width: 640, height: 360)),
+        ])
+      ], app: state, folder: folder.path);
+      addTearDown(two.dispose);
+      final jobs = (await tester.runAsync(() => two.jobsFor(two.files)))!;
+      expect(jobs.single.files, two.files);
+      final other = jobs.single.spec.also.single;
+      expect((other.suffix, other.spec?.width, other.spec?.height),
+          ('_2', 640, 360));
+    });
+
+    check('files that share a render are timed together', (tester) async {
+      await add(tester, 'preset-Master');
+      final jobs = (await tester.runAsync(() => list().jobsFor(list().files)))!;
+      expect(jobs.single.files, list().files);
+      await settleFrb(tester,
+          maxRounds: 1500, until: () => list().seconds != null);
+      final known = comp.exportForecastKnown(spec: jobs.single.spec);
+      expect(list().seconds, known?.seconds);
     });
 
     check('a composition brings its own files and comes back with undo',

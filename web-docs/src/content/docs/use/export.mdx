@@ -142,8 +142,9 @@ A name can hold these words in braces. Type `{` for the list.
 A still takes its frame from the playhead when it is added. **Frame**, in **Time**, holds it, and
 **Use playhead** takes the playhead's again. Its timecode goes after its name.
 
-Up to four files with the same range, size and rate are written from the same frames, where their
-formats allow.
+Up to four files with the same range, frame rate, quality and sound settings are written from the
+same frames, where their formats allow. Each keeps its own size, crop, depth, bit rate and
+transparency.
 
 A file shows how far it has got once it is queued, then its size. Change a setting and only that file
 is exported by the next press. The list and the folder are remembered with the composition, for the next
@@ -350,7 +351,8 @@ encoded in software. On macOS every export is encoded in software.
 - **Write to** and **Also write**: shown for a waiting row of the queue. **Browse…** picks the
   file. **Also write** holds up to three more files from the same frames, each a video or an
   image sequence, written beside it as `<file name><suffix>.<extension>`. Each takes the
-  export's range, rate, size, crop, depth, colour space and sound, with an automatic bit rate.
+  export's range, rate and sound. One added here also takes its size, crop, depth and colour
+  space, with an automatic bit rate.
   Two files with the same extension need different suffixes.
 - **When done**: **Make a noise** plays a sound, and **Open folder** opens the folder the
   file was written to.

@@ -52640,9 +52640,11 @@ impl SseDecode for crate::api::export::BridgeExportAlso {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_codec = <String>::sse_decode(deserializer);
         let mut var_suffix = <String>::sse_decode(deserializer);
+        let mut var_spec = <Option<crate::api::export::BridgeExportSpec>>::sse_decode(deserializer);
         return crate::api::export::BridgeExportAlso {
             codec: var_codec,
             suffix: var_suffix,
+            spec: var_spec,
         };
     }
 }
@@ -53021,6 +53023,7 @@ impl SseDecode for crate::api::export::BridgeExportSpec {
         let mut var_cropLeft = <u32>::sse_decode(deserializer);
         let mut var_cropBottom = <u32>::sse_decode(deserializer);
         let mut var_cropRight = <u32>::sse_decode(deserializer);
+        let mut var_fill = <bool>::sse_decode(deserializer);
         let mut var_useRegionOfInterest = <bool>::sse_decode(deserializer);
         let mut var_region = <Vec<f64>>::sse_decode(deserializer);
         let mut var_metadata =
@@ -53068,6 +53071,7 @@ impl SseDecode for crate::api::export::BridgeExportSpec {
             crop_left: var_cropLeft,
             crop_bottom: var_cropBottom,
             crop_right: var_cropRight,
+            fill: var_fill,
             use_region_of_interest: var_useRegionOfInterest,
             region: var_region,
             metadata: var_metadata,
@@ -74453,6 +74457,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::export::BridgeExportAlso {
         [
             self.codec.into_into_dart().into_dart(),
             self.suffix.into_into_dart().into_dart(),
+            self.spec.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -74921,6 +74926,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::export::BridgeExportSpec {
             self.crop_left.into_into_dart().into_dart(),
             self.crop_bottom.into_into_dart().into_dart(),
             self.crop_right.into_into_dart().into_dart(),
+            self.fill.into_into_dart().into_dart(),
             self.use_region_of_interest.into_into_dart().into_dart(),
             self.region.into_into_dart().into_dart(),
             self.metadata.into_into_dart().into_dart(),
@@ -89471,6 +89477,7 @@ impl SseEncode for crate::api::export::BridgeExportAlso {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.codec, serializer);
         <String>::sse_encode(self.suffix, serializer);
+        <Option<crate::api::export::BridgeExportSpec>>::sse_encode(self.spec, serializer);
     }
 }
 
@@ -89741,6 +89748,7 @@ impl SseEncode for crate::api::export::BridgeExportSpec {
         <u32>::sse_encode(self.crop_left, serializer);
         <u32>::sse_encode(self.crop_bottom, serializer);
         <u32>::sse_encode(self.crop_right, serializer);
+        <bool>::sse_encode(self.fill, serializer);
         <bool>::sse_encode(self.use_region_of_interest, serializer);
         <Vec<f64>>::sse_encode(self.region, serializer);
         <Vec<crate::api::export::BridgeMetadataField>>::sse_encode(self.metadata, serializer);

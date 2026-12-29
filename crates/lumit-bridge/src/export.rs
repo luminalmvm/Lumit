@@ -374,6 +374,7 @@ pub(crate) fn to_export_spec(
             lumit_core::pixels::Resample::Fast
         },
         crop: spec_crop(spec, comp_w, comp_h),
+        fill: spec.fill,
         metadata,
         render: RenderOptions {
             quality: lumit_render::plan::Quality {
@@ -427,7 +428,7 @@ pub(crate) fn to_export_spec(
                 true_peak_db: l.true_peak_db,
             }),
         stems: spec.stems || matches!(format, ExportFormat::Stems(_)),
-        also: also::to_engine(&spec.also)?,
+        also: also::to_engine(&spec.also, (comp_w, comp_h))?,
     })
 }
 
@@ -490,6 +491,7 @@ pub(crate) fn from_export_spec(
         crop_left: spec.crop.left,
         crop_bottom: spec.crop.bottom,
         crop_right: spec.crop.right,
+        fill: spec.fill,
         // A stored crop is already resolved: the region it may have come from
         // was the Viewer's at the time, and that is not what a preset means.
         use_region_of_interest: false,
