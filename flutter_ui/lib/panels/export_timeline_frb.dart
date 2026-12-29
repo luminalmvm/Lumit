@@ -141,7 +141,7 @@ class _ExportTimelinePanelState extends State<ExportTimelinePanel>
     ];
     final sound = model.layers.any(model.media.hasAudio);
     final room = box.maxHeight - 28 - 20 - 10 - (regions.isEmpty ? 0 : 24);
-    final wave = room < 70 ? 0.0 : (room * 0.36).clamp(20.0, 44.0);
+    final wave = room < 60 ? 0.0 : (room * 0.36).clamp(20.0, 44.0);
     final seconds = frames / fps;
     _mix.show(sound && wave > 0 ? comp : null, model.revision, {null},
         start: 0, end: seconds, pixels: axis.span, duration: seconds);
