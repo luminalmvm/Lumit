@@ -22,16 +22,20 @@ pub(super) fn export_default_file_name(
 /// Substitute `{comp}`/`{preset}`/`{date}` in a filename template,
 /// sanitise against characters Windows forbids, and guarantee a `.mp4` suffix.
 fn render_filename_template(template: &str, comp_name: &str, preset_stem: &str) -> String {
-    let date = today_utc_date();
-    let substituted = template
-        .replace("{comp}", comp_name)
-        .replace("{preset}", preset_stem)
-        .replace("{date}", &date);
-    let mut name = sanitise_windows_filename(&substituted);
+    let words = [("comp", comp_name), ("preset", preset_stem)];
+    let mut name = filled(template, &words);
     if !name.to_ascii_lowercase().ends_with(".mp4") {
         name.push_str(".mp4");
     }
     name
+}
+
+pub(crate) fn filled<K: AsRef<str>, V: AsRef<str>>(template: &str, words: &[(K, V)]) -> String {
+    let mut name = template.replace("{date}", &today_utc_date());
+    for (word, value) in words {
+        name = name.replace(&format!("{{{}}}", word.as_ref()), value.as_ref());
+    }
+    sanitise_windows_filename(&name)
 }
 
 /// Replace characters illegal in a Windows file name (and control characters)
@@ -54,6 +58,28 @@ fn sanitise_windows_filename(raw: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+const MOST_BYTES: usize = 200;
+
+pub(super) fn writable(stem: &str, after: &str) -> String {
+    let after = cut(after, MOST_BYTES / 2);
+    let name = format!("{}{after}", cut(stem, MOST_BYTES - after.len()));
+    let device = name.split('.').next().unwrap_or_default().to_uppercase();
+    let numbered = |of: &str| {
+        let n = device.strip_prefix(of).and_then(|n| n.parse().ok());
+        n.is_some_and(|n: u8| (1..=9).contains(&n))
+    };
+    let kept = ["CON", "PRN", "AUX", "NUL"].contains(&device.as_str());
+    if kept || numbered("COM") || numbered("LPT") {
+        format!("_{name}")
+    } else {
+        name
+    }
+}
+
+fn cut(text: &str, room: usize) -> &str {
+    text.get(..text.floor_char_boundary(room)).unwrap_or(text)
 }
 
 pub(super) fn today() -> String {

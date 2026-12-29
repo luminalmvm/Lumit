@@ -2487,23 +2487,11 @@
   "@flowPresetAuto": {
     "description": "Input rate preset: use the footage's own frame rate."
   },
-  "flowPresetCadence": "On {n}s ({fps})",
-  "@flowPresetCadence": {
-    "description": "Input rate preset for animation drawn on 2s, 3s or 4s — each drawing held {n} frames. Animator's jargon; {fps} is the resulting frame rate.",
+  "flowCadence": "On {frames}s",
+  "@flowCadence": {
+    "description": "Input rate list, animator's jargon for animation drawn on 2s, 3s or 4s: each drawing held for {frames} frames. The frame rate it comes to is drawn beside it.",
     "placeholders": {
-      "n": {
-        "type": "String"
-      },
-      "fps": {
-        "type": "String"
-      }
-    }
-  },
-  "flowPresetFps": "{fps} fps",
-  "@flowPresetFps": {
-    "description": "Input rate preset naming a plain frame rate, such as 24 fps.",
-    "placeholders": {
-      "fps": {
+      "frames": {
         "type": "String"
       }
     }
@@ -8871,6 +8859,10 @@
   "interpretPreserveRgb": "Preserve RGB",
   "@interpretPreserveRgb": {
     "description": "The Interpret footage window, opened from a footage item's menu in the Project panel, Colour page: a tick that takes the file's numbers as they are, with no colour conversion."
+  },
+  "interpretFileRate": "From file",
+  "@interpretFileRate": {
+    "description": "Interpret footage, the first choice in the Frame rate list, and in the Pixel aspect ratio list where the file has a shape of its own: use what the file says. The number is drawn beside it."
   },
   "interpretFromFile": "From file ({value})",
   "@interpretFromFile": {
@@ -19336,6 +19328,67 @@
   "@exportSpanWholeComp": {
     "description": "Export dialog: span: every frame of the composition."
   },
+  "exportFiles": "Files",
+  "@exportFiles": {
+    "description": "Export settings: read out for the list of files that will be exported."
+  },
+  "exportFilesAbout": "{files}, about {size}",
+  "@exportFilesAbout": {
+    "description": "Export settings, bottom line: how many files Export will write and how big they will be together. {files} is already a phrase such as 4 files.",
+    "placeholders": {
+      "files": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportFilesTotal": "{files}, {size}",
+  "@exportFilesTotal": {
+    "description": "Export settings, bottom line once every file is written: how many there are and their real size together. {files} is already a phrase such as 4 files.",
+    "placeholders": {
+      "files": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportedIn": "Exported in {time}",
+  "@exportedIn": {
+    "description": "Export settings, bottom line once every file is written: how long the exports took. {time} is a phrase such as 16 s.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "exportSpanRegions": "A file for each region",
+  "@exportSpanRegions": {
+    "description": "Export settings, the menu of how much to export: every marked region is written as a file of its own."
+  },
+  "exportStillAtPlayhead": "Still at the playhead",
+  "@exportStillAtPlayhead": {
+    "description": "Export settings, Add a file menu: one image of the frame the playhead is on."
+  },
+  "exportSoundOnly": "Sound only",
+  "@exportSoundOnly": {
+    "description": "Export settings, Add a file menu: a sound file with no picture."
+  },
+  "exportStemsFile": "Stems, a file for each bus",
+  "@exportStemsFile": {
+    "description": "Export settings, Add a file menu: a sound file for each mixer bus."
+  },
+  "exportTypeStill": "Still",
+  "@exportTypeStill": {
+    "description": "Export settings: the kind of file that is one image."
+  },
+  "exportUsePlayhead": "Use playhead",
+  "@exportUsePlayhead": {
+    "description": "Export settings, beside the frame number of a still: take the frame the playhead is on."
+  },
   "exportSpanFrames": "Frames",
   "@exportSpanFrames": {
     "description": "Export dialog: row label for the two frame numbers of a span of one’s own."
@@ -19368,6 +19421,10 @@
   "@exportResize": {
     "description": "Export dialog: row label: write the picture at a size of one’s own."
   },
+  "exportResizeQuality": "Resize quality",
+  "@exportResizeQuality": {
+    "description": "Export settings, Picture section, under Resize while it is ticked: row label for how carefully the picture is resized. Its choices are exportResampleHigh and exportResampleFast."
+  },
   "exportLockAspect": "Lock aspect",
   "@exportLockAspect": {
     "description": "Export dialog: tick beside Resize: keep the shape when one side is changed."
@@ -19388,41 +19445,68 @@
   "@exportAudioOff": {
     "description": "Export dialog: audio: no sound is written."
   },
-  "exportSummary": "{frames} frames · {seconds} s · {width}×{height} · {fps} fps",
+  "exportSummary": "{frames} frames · {seconds} s",
   "@exportSummary": {
-    "description": "Export dialog: the footer line stating what pressing Export would produce.",
+    "description": "Export panel: how much is exported, as a number of frames and a length in seconds. Beside the buttons until the size of the file is known, and beside Time.",
     "placeholders": {
       "frames": {
         "type": "String"
       },
       "seconds": {
         "type": "String"
-      },
-      "width": {
-        "type": "String"
-      },
-      "height": {
-        "type": "String"
-      },
-      "fps": {
-        "type": "String"
       }
     }
   },
-  "exportSummarySize": "≈ {size} GB",
-  "@exportSummarySize": {
-    "description": "Export dialog: the footer line’s estimate of the file size, appended to the summary.",
+  "exportAbout": "About {size}",
+  "@exportAbout": {
+    "description": "Export panel, beside the buttons: about how big the exported file will be. {size} is a size with its unit.",
     "placeholders": {
       "size": {
         "type": "String"
       }
     }
   },
-  "exportSummarySizeMb": "≈ {size} MB",
-  "@exportSummarySizeMb": {
-    "description": "Export dialog: the footer line’s estimate of the file size when it is under a gigabyte.",
+  "exportUnder": "Under {size}",
+  "@exportUnder": {
+    "description": "Export panel, beside the buttons: the exported file will be smaller than this. {size} is a size with its unit.",
     "placeholders": {
       "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportFree": "{size} free",
+  "@exportFree": {
+    "description": "Export settings, bottom line: how much room is left on the drive the files go to.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTakesSeconds": "Takes {n} s",
+  "@exportTakesSeconds": {
+    "description": "Export panel, beside the buttons, under the file size: about how long the export will take, in seconds.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTakesMinutes": "Takes {n} min",
+  "@exportTakesMinutes": {
+    "description": "Export panel, beside the buttons, under the file size: about how long the export will take, in minutes.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTakesHours": "Takes {n} h",
+  "@exportTakesHours": {
+    "description": "Export panel, beside the buttons, under the file size: about how long the export will take, in hours with one decimal place.",
+    "placeholders": {
+      "n": {
         "type": "String"
       }
     }
@@ -19534,6 +19618,27 @@
   "@exportQueueSettings": {
     "description": "Export queue window: tooltip on the mark that opens a waiting item's export settings."
   },
+  "panelExportTimeline": "Export timeline",
+  "@panelExportTimeline": {
+    "description": "Panel name: the composition's finished frames and sound over time, with the ends of what is exported."
+  },
+  "exportEditIn": "Edit in {workspace}",
+  "@exportEditIn": {
+    "description": "Export timeline: button that goes back to the workspace the composition was last edited in.",
+    "placeholders": {
+      "workspace": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTimelineStart": "Start",
+  "@exportTimelineStart": {
+    "description": "Export timeline: the handle on the first frame that is exported."
+  },
+  "exportTimelineEnd": "End",
+  "@exportTimelineEnd": {
+    "description": "Export timeline: the handle on the last frame that is exported."
+  },
   "panelExportSettings": "Export settings",
   "@panelExportSettings": {
     "description": "Panel name: the settings a composition is exported with."
@@ -19541,6 +19646,15 @@
   "exportQueueNotWaiting": "No longer waiting",
   "@exportQueueNotWaiting": {
     "description": "Export dialog, opened from a queue item: shown in the footer when the item started or was removed before its changes were saved."
+  },
+  "exportStartedUnchanged": "{file} has started, so nothing was changed",
+  "@exportStartedUnchanged": {
+    "description": "Notice when a waiting row started exporting while its settings were open with changes not yet saved. {file} is a file name.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
   },
   "exportPickTitle": "Add compositions",
   "@exportPickTitle": {
@@ -20133,7 +20247,7 @@
   },
   "exportResampleHigh": "High",
   "@exportResampleHigh": {
-    "description": "Export dialog, Resize row: the quality a resized frame is resampled at. Disabled — the export path has one resampler."
+    "description": "Export settings, Resize quality: the sharper of the two choices, and the default. Its opposite is exportResampleFast."
   },
   "exportCrop": "Crop",
   "@exportCrop": {
@@ -20685,7 +20799,7 @@
   },
   "exportResampleFast": "Fast",
   "@exportResampleFast": {
-    "description": "Export dialog, Picture section, at the end of the Resize row: the quicker of the two resampling filters, and the default. Its opposite is exportResampleHigh."
+    "description": "Export settings, Resize quality: the quicker of the two choices. Its opposite is exportResampleHigh."
   },
   "exportColourSpaceLinear": "Linear",
   "@exportColourSpaceLinear": {
@@ -21007,6 +21121,15 @@
   "tipTangentFree": "Free tangents",
   "@tipTangentFree": {
     "description": "Timeline, Graph mode: the tooltip on the Free tangent button — tangents shaped by hand rather than worked out from the neighbouring keyframes."
+  },
+  "valueListOf": "{name} list",
+  "@valueListOf": {
+    "description": "Read out by a screen reader for the arrow that opens the list in a number box, such as Frame rate list. {name} is the box's own name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "scrubLadderAlt": "ALT ×.01",
   "@scrubLadderAlt": {
@@ -34560,15 +34683,6 @@
     "placeholders": {
       "quality": {
         "type": "int"
-      }
-    }
-  },
-  "vectorRateComposition": "Composition · {fps}",
-  "@vectorRateComposition": {
-    "description": "Lottie and SVG window, Frame rate option: the composition's own rate, with the number after the dot.",
-    "placeholders": {
-      "fps": {
-        "type": "String"
       }
     }
   },

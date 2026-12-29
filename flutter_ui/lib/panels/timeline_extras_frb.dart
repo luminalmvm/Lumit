@@ -161,7 +161,7 @@ class CompTabsFrb extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: LumitTooltip(
               message: l10n.keyExportTheComposition,
-              action: 'file.export',
+              action: 'export.queue.add',
               child: HouseButton(
                 key: const ValueKey('tl-export'),
                 small: true,
@@ -318,7 +318,7 @@ class CompTabsFrb extends StatelessWidget {
                         ],
                         if (uiState.workspace.activePreset != WorkspacePreset.export) LumitTooltip(
                           message: l10n.keyExportTheComposition,
-                          action: 'file.export',
+                          action: 'export.queue.add',
                           child: HouseButton(
                             key: const ValueKey('tl-export'),
                             small: true,

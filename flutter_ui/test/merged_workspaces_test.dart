@@ -203,6 +203,71 @@ void main() {
     });
   }
 
+  DockSplit nightlyExport() => DockSplit(DockAxis.vertical, [
+        DockSplit(DockAxis.horizontal, [
+          DockPane(Panel.exportSettings),
+          DockPane(Panel.viewer),
+          DockPane(Panel.exportQueue),
+        ], [
+          0.30,
+          0.48,
+          0.22
+        ]),
+        DockPane(Panel.cutTimeline),
+      ], [
+        0.68,
+        0.32
+      ]);
+  final export = _places(presetLayout(WorkspacePreset.export));
+
+  test('Export left as nightly shipped it gets the Export timeline', () {
+    final (load, _) = _from('nightly', 'untouched', also: (settings) {
+      settings
+        ..['dock'] = nightlyExport().toJson()
+        ..['preset'] = 'export'
+        ..['preset_docks'] = {'export': nightlyExport().toJson()};
+    });
+    for (final w in [load(), load()]) {
+      expect(_places(w.dock), export);
+      expect(export, contains('exportTimeline'));
+      expect(w.activePreset, WorkspacePreset.export);
+      w.applyWorkspacePreset(WorkspacePreset.edit);
+      w.applyWorkspacePreset(WorkspacePreset.export);
+      expect(_places(w.dock), export);
+      w.applyWorkspacePreset(WorkspacePreset.edit);
+      w.openDock(nightlyExport(), preset: 'export');
+      expect(_places(w.dock), export);
+      expect(w.activePreset, WorkspacePreset.export);
+      expect(w.userWorkspaces, isEmpty);
+    }
+  });
+
+  test('Export put away behind another workspace gets it too', () {
+    final (load, _) = _from('nightly', 'untouched',
+        also: (settings) => settings['preset_docks'] = {
+              'export': nightlyExport().toJson(),
+            });
+    final w = load()..applyWorkspacePreset(WorkspacePreset.export);
+    expect(_places(w.dock), export);
+  });
+
+  test('a rearranged Export stays as it was', () {
+    final moved = nightlyExport()..shares[0] = 0.5;
+    final (load, _) = _from('nightly', 'untouched', also: (settings) {
+      settings
+        ..['dock'] = moved.toJson()
+        ..['preset'] = 'export'
+        ..['preset_docks'] = {'export': moved.toJson()};
+    });
+    final w = load();
+    expect(_places(w.dock), _places(moved));
+    w.applyWorkspacePreset(WorkspacePreset.edit);
+    w.applyWorkspacePreset(WorkspacePreset.export);
+    expect(_places(w.dock), _places(moved));
+    w.resetWorkspaceLayout();
+    expect(_places(w.dock), export);
+  });
+
   test('a saved workspace already called Effects is left alone', () {
     final (load, settings) = _from('0.12.1', 'arranged');
     final mine = File('${Workspace.userWorkspaceDir().path}/Effects.lumworkspace')

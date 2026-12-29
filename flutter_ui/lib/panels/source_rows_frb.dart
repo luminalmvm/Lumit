@@ -27,7 +27,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
-import '../shell/comp_settings_frb.dart' show compRatePresets;
+import '../shell/comp_settings_frb.dart' show RateField;
 import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
@@ -436,6 +436,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           ),
         );
     final clock = number.format == BridgeNumberFormat.timecode;
+    final own = context.read<LumitUiState>().model.fpsExact;
     _prefix = _held(_prefix, _prefixFocus, number.prefix);
     _suffix = _held(_suffix, _suffixFocus, number.suffix);
     final playhead = _playhead;
@@ -502,25 +503,26 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         _row(
           t,
           l10n.sourceTextRate,
-          SizedBox(
-            width: choiceCellWidth,
-            child: BareDropdown<(int, int)>(
-              key: const ValueKey('src-number-rate'),
-              value: (number.rateNum, number.rateDen),
-              options: [
-                (0, 0),
-                for (final (_, n, d) in compRatePresets) (n, d),
-              ],
-              label: (r) => r == (0, 0)
-                  ? l10n.sourceTextRateComp
-                  : compRatePresets
-                          .where((p) => (p.$2, p.$3) == r)
-                          .firstOrNull
-                          ?.$1 ??
-                      (r.$1 / r.$2).toStringAsFixed(r.$2 == 1 ? 0 : 3),
-              onChanged: (r) => put(rate: r),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: choiceCellWidth),
+              child: RateField(
+                key: const ValueKey('src-number-rate'),
+                rate: number.rateNum == 0
+                    ? own
+                    : (number.rateNum, number.rateDen),
+                word: ValueChoice.word(
+                  l10n.sourceTextRateComp,
+                  value: own.$1 / own.$2,
+                  chosen: number.rateNum == 0,
+                  onPicked: () => put(rate: (0, 0)),
+                ),
+                onChanged: (r) => put(rate: r),
+              ),
             ),
-          ),
+            const SizedBox(width: 6),
+            Text(l10n.unitFps, style: t.caption.copyWith(color: t.textMuted)),
+          ]),
         ),
       if (!clock)
       _row(

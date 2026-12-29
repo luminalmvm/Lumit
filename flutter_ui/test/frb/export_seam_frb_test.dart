@@ -17,54 +17,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/activity.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/export_session.dart';
 
+import 'export_harness.dart';
 import 'frb_test_support.dart';
 import 'test_signal.dart';
-
-/// A spec stating only the fields that existed before this work — so every
-/// added field is left to its generated default. The call itself is half the
-/// assertion: it does not compile if one of them became required.
-BridgeExportSpec plainSpec({
-  String codec = 'h264',
-  int end = -1,
-  int audioRate = 0,
-  int audioDepth = 0,
-  int audioChannels = 0,
-}) =>
-    BridgeExportSpec(
-      preset: '',
-      codec: codec,
-      width: 0,
-      height: 0,
-      bitrateMbps: 0,
-      peakMbps: 0,
-      bitrateAuto: true,
-      constantBitrate: false,
-      fps: 0,
-      rangeStartFrame: end > 0 ? 0 : -1,
-      rangeEndFrame: end,
-      includeAudio: true,
-      audioBitRate: 320000,
-      audioRate: audioRate,
-      audioDepth: audioDepth,
-      audioChannels: audioChannels,
-      depth: 8,
-      alphaChannel: false,
-      straightAlpha: false,
-      colourSpace: '',
-      cropTop: 0,
-      cropLeft: 0,
-      cropBottom: 0,
-      cropRight: 0,
-      useRegionOfInterest: false,
-      region: Float64List.fromList(const []),
-      metadata: const [],
-      qualityDivisor: 1,
-      effects: true,
-      honourSolo: true,
-      makeANoise: false,
-      openFolder: false,
-    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -128,6 +86,62 @@ void main() {
     }
     exportQueueCancel(id: id);
     fail('The revised export did not finish');
+  });
+
+  testWidgets('Export again repeats the last export and keeps its file',
+      (tester) async {
+    final session = freshProject();
+    final comp = session.state.project!.newComposition(name: 'Deliver');
+    comp.addSolidLayer();
+    final dir = Directory.systemTemp.createTempSync('lumit-again-');
+    final file = File('${dir.path}/deliver.mp4');
+    addTearDown(() {
+      for (final item in exportQueueList()) {
+        exportQueueRemove(id: item.id);
+      }
+      dir.deleteSync(recursive: true);
+    });
+    session.uiState.setSelectedComp(comp);
+    await tester.pumpWidget(hostPanel(
+        child: const SizedBox(), state: session.state, uiState: session.uiState));
+    final context = tester.element(find.byType(SizedBox).last);
+    Future<List<String>> again() async {
+      exportAgain(context, comp);
+      final done = await tester.runAsync(() async {
+        for (var i = 0; i < 6000; i++) {
+          final rows = exportQueueList();
+          if (rows.every((r) => r.state is BridgeExportQueueState_Done)) {
+            return [for (final r in rows) r.path.split('/').last];
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        return exportQueueList().map((r) => '${r.state}').toList();
+      });
+      await tester.pump();
+      return done!;
+    }
+
+    expect(await again(), isEmpty);
+    expect(session.uiState.exportSession.target.value?.comp, comp);
+
+    comp.queueExport(spec: plainSpec(end: 3), path: file.path, start: true);
+    await tester.runAsync(() async {
+      while (exportQueueList().single.state is! BridgeExportQueueState_Done) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    file.writeAsStringSync('kept');
+    expect(await again(), ['deliver.mp4', 'deliver_2.mp4']);
+    expect(file.readAsStringSync(), 'kept');
+
+    session.uiState.exportSession.over.add(comp);
+    final second = File('${dir.path}/deliver_2.mp4')..writeAsStringSync('old');
+    expect(await again(), hasLength(3));
+    expect(second.readAsBytesSync().length, greaterThan(100));
+    expect(dir.listSync(), hasLength(2));
+    session.uiState.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    await tester.pumpWidget(const SizedBox());
+    await settleFrb(tester);
   });
 
   test('cancelling after a revision preserves the prior delivery', () async {
