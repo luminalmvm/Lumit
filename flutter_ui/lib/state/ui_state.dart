@@ -2589,7 +2589,7 @@ class LumitUiState extends ChangeNotifier {
     var layerName = '';
     try {
       compName = _selectedComp?.getSettings().name ?? '';
-      layerName = layer.getInfo().name;
+      layerName = graphSourceName(layer);
     } catch (_) {
     }
     shaderGraphNode.value = null;

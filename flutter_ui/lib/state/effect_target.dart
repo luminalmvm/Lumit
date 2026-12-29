@@ -43,7 +43,8 @@ extension GraphSelection on LumitUiState {
   String graphSourceName(LayerReference layer) {
     final id = layer.graphClip;
     final clip = id == null ? null : model.placement(id.toString())?.clip;
-    return clip == null ? layer.getInfo().name : shownClipName(clip);
+    if (clip != null) return shownClipName(clip);
+    return model.byId(layer.internallayerId)?.info.name ?? layer.getName();
   }
 
   LayerReference? get graphLayer {
