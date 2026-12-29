@@ -93,7 +93,7 @@ keep their values.
 
 | Label | Where it leads |
 | --- | --- |
-| **Clip · Interview** | The selected clip's properties in NLE and Edit. Each picture clip has **Transform** under its chevron, with **Position**, **Scale**, **Rotation** and **Anchor point**. Scale is linked by default. **Clip effects** holds the effects added to that clip. |
+| **Clip · Interview** | The selected clip's properties in NLE and Compositing. Each picture clip has **Transform** under its chevron, with **Position**, **Scale**, **Rotation** and **Anchor point**. Scale is linked by default. **Clip effects** holds the effects added to that clip. |
 | **Layer · Picture 1** | Controls for the entire picture layer. Its **Layer effects** heading contains the layer's Transform and effects. Use the layer name to identify these controls when clip properties are also open. |
 | **Open in Source** | The original footage in the Source view, on the frame used by the selected clip. |
 | **Open composition** | The editable contents of the composition used by the selected clip. Changes inside apply to every use of that composition. |
@@ -104,7 +104,7 @@ and keep **Retime** for the group that holds the speed curve and source-time map
 **Timeline** is what the editor creates to start a cut. **Composition** is what
 they open to work on its contents. Both can be edited in any workspace.
 
-NLE and Edit use the same labels and property editors. In Edit, expand a Sequence
+NLE and Compositing use the same labels and property editors. In Compositing, expand a Sequence
 layer to reach its clips. When switching layouts with a clip or keyframe selected,
 keep its name, property and playhead position. Clicking a clip selects it. Its
 chevron controls whether its properties are open.
@@ -141,7 +141,7 @@ For each new source or entry point, establish three things before adding a gestu
 
 NLE can split and trim footage with a Retime authored in Layers. Each piece keeps the
 original curve and its handles. Picture and sound follow the same source time through
-freezes and reversals. NLE and Edit share the inline Retime row, the reveal keys and
+freezes and reversals. NLE and Compositing share the inline Retime row, the reveal keys and
 the Graph view.
 
 | Editor's action | Shared behaviour | What depends on the source or target |
@@ -162,9 +162,9 @@ Some structures genuinely express different things. A branching graph can feed o
 
 The reverse journey matters just as much. Someone who starts by building a node graph should be able to add dialogue at a time or cut to a second shot. The proposed first implementation would let them start an edit around the existing graph in one action. It would place the graph live at its original start, dimensions, rate and duration, and keep it available for editing. Creating that containing composition is a visible structural edit with one Undo. Opening NLE alone creates nothing. Test this path before considering any change to the stored graph and layer composition types.
 
-### One edit across NLE, Edit, Nodes and Audio
+### One edit across NLE, Compositing, Nodes and Audio
 
-NLE presents Video and Audio tracks. In Edit, the same tracks appear in the layer
+NLE presents Video and Audio tracks. In Compositing, the same tracks appear in the layer
 stack, with their clips available inside them. A clip has the same trim, speed,
 effects and curves in either view. Its effects and keys travel with it when moved
 to another track. The layer's own effects, automation and routing stay with the
@@ -191,7 +191,7 @@ artwork's frame and write through its placement, including when a split shares t
 source with another clip.
 
 Opening a layer composition from its programme takes you to the editorial frame that
-placement shows. Switch to Edit to add layers or animate them, then use NLE to move and
+placement shows. Switch to Compositing to add layers or animate them, then use NLE to move and
 trim those same layers. Each edit keeps the enclosing placement's source and span.
 Returning to the programme restores the playhead and the selected placement.
 
@@ -199,12 +199,12 @@ An adjustment clip is a timed item on a Video track. During its span it processe
 the composited picture below that track. A title above it stays outside the
 adjustment. Drag the adjustment above the title and the preview shows the new
 result. On that same Video track, a title or a shot can occupy another span.
-In Edit, the adjustment opens from the same clip and exposes the same effects
+In Compositing, the adjustment opens from the same clip and exposes the same effects
 and curves. In Nodes, its graph gets the live **Picture below** input and the
 Viewer keeps showing the programme. A node effect on a footage clip instead
 gets the picture at its insertion point in that clip's effect stack.
 
-Effects, Colour and Retiming should open on the same selected clip or layer. Audio
+Compositing and Colour should open on the same selected clip or layer. Audio
 opens on the linked sound clip when the picture selection has one, retaining
 the picture selection for the return to NLE. Clip gain, fades and timing
 follow that sound clip. Track faders and bus automation stay with the mix.
@@ -219,7 +219,7 @@ effects** works on the selected use.
 
 Verify the workflow with a shot, a title, an adjustment clip and linked sound.
 Move the adjustment across the title's layer and compare the picture, then trim
-and split it. Edit one of its keys in Edit and refine its input in Nodes while
+and split it. Edit one of its keys in Compositing and refine its input in Nodes while
 viewing the same frame. Adjust a linked audio fade and return to NLE. Check that
 the same items and keys are selected on return, the preview and mix agree across
 pages, and Undo steps through the edits in order. Layout changes produce zero
@@ -235,7 +235,7 @@ sequence as one output, place that output as a composition and retime that place
 Picking the Sequence layer header never applies a Retime edit to its clips.
 
 A layer's chevron opens its own properties. A clip's chevron opens that clip's properties.
-In Edit, **Clips** turns a Sequence layer's overview into the editable clip strip on the
+In Compositing, **Clips** turns a Sequence layer's overview into the editable clip strip on the
 same row. Closing the strip hides its clip controls together. Selecting another item does
 not expand or close the folds.
 
@@ -245,7 +245,7 @@ not expand or close the folds.
 | Show or edit Retime keyframes | The existing property reveal opens a **Retime** row under the selected object's properties. Use the same keyframe controls for clips and layers, including **U** for animated properties and the action to open the selected property in Graph. |
 | Shape a curve | Graph opens the selected Retime curve. **Value** shows which source time is playing. **Speed** shows the rate in per cent. The on-timeline speed envelope is an optional presentation of that same curve in either timeline. Turning it on or off preserves the curve and selection. |
 | Set speed or stretch | **Set speed** changes source timing inside the existing span. **Stretch** explicitly changes the duration and respects the existing edge, ripple and collision rules. Use those meanings for both targets. A command that invokes Stretch today keeps its duration-changing behaviour during the transition. |
-| Switch workspaces | Retiming opens the same curve for the same selected item and at the same programme frame. Opening a workspace, opening Graph or revealing properties adds no document history. |
+| Open the speed graph | **Speed graph** opens the same curve for the same selected item and at the same programme frame, in either timeline. Opening a workspace, opening Graph or revealing properties adds no document history. |
 
 Resolve the exact clip or layer once for the inspector, menus, property rows, Graph and
 preview. Reuse the existing property and Graph editors. Convert between programme time
@@ -256,10 +256,10 @@ even when it looks like a clip. A real editorial edit can change the stored repr
 as part of its existing undoable operation. Showing or editing Retime does not require
 converting the project or maintaining a second curve.
 
-Verify the whole round trip. Ramp a linked shot in Edit, including a freeze and a reverse
+Verify the whole round trip. Ramp a linked shot in Compositing, including a freeze and a reverse
 section. Switch to NLE, reveal its matching keyframes, trim and split it, and adjust one
 piece in Graph. Compare the source frames and linked audio on both sides of the cut.
-Return through Retiming and Edit, then undo and reopen. Check both a Sequence clip and
+Return to Compositing, open its speed graph, then undo and reopen. Check both a Sequence clip and
 a Footage or Precomp layer shown in NLE. The unedited piece and other uses of the same
 source keep their original timing. Switching views preserves the selected target, curve
 and playhead, and leaves history untouched.

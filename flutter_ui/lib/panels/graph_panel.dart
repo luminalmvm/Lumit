@@ -93,7 +93,7 @@ import 'node_menus.dart';
 import 'graph_instance_actions.dart';
 import 'graph_ties.dart';
 import '../state/clipboard.dart' show ClipboardKind;
-import '../state/keymap.dart' show wheelDelta;
+import '../state/keymap.dart' show claimWheel, wheelDelta;
 import 'control_rows.dart' show paramControlRow;
 import 'layer_fold_frb.dart' show effectPath;
 import '../state/share.dart';
@@ -3748,8 +3748,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     });
   }
 
-  void _wheel(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent) return;
+  void _wheel(PointerScrollEvent event) {
     final was = _zoom;
     final next = (was * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
     if (next == was) return;
@@ -4036,7 +4035,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                     graphEdgeAt(layout, at, _zoom) != null;
                 if (edge != _edgeHover) setState(() => _edgeHover = edge);
               },
-              onPointerSignal: _wheel,
+              onPointerSignal: (event) => claimWheel(event, _wheel),
               behavior: HitTestBehavior.opaque,
               child: tieCursorRegion(GraphCutFade(
                 left: cut.left,

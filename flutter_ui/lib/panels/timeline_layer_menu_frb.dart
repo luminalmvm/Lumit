@@ -213,6 +213,9 @@ List<MenuEntry> layerMenuEntries(
           l10n.menuAudio,
           audioRows(app, ui, entry,
               createCaptions: (l) => unawaited(createCaptionsFrb(context, l)))),
+    if (canRetime(entry) || info.clips.any(canRetimeClip))
+      MenuEntry(l10n.tipSpeedGraph, speedGraphRow(context, ui, on: entry),
+          action: 'layer.retime.speed'),
     if (!info.ownsClipLane)
       MenuEntry.submenu(l10n.retime, [
         if (canRetime(entry)) MenuEntry(
@@ -222,32 +225,31 @@ List<MenuEntry> layerMenuEntries(
             editing(() => setRetime(context,
                 unlocked.where(canRetime).toList(), info.retime == null)),
             action: 'layer.retime.enable'),
+        if (canRetime(entry))
+          MenuEntry(
+              l10n.menuClipSpeed,
+              editing(() => askForSpeed(
+                  context, unlocked.where(canRetime).toList(), const []))),
         MenuEntry(l10n.menuStretch,
             editing(() => _stretch(context, app, ui, entry, unlocked))),
-        if (canRetime(entry)) MenuEntry(
-            l10n.retimeFreeze,
-            !unlocked.any((e) => canFreezeAt(e, ui.frameOn(e.layer)))
-                ? null
-                : editing(() {
-              final frame = ui.playheadFrame.value;
-              final held = ui.workspace.interface.retimeHoldSeconds;
-              final hold = (held * ui.model.fps).round();
-              asOneUndoStep(app.project, () {
-                for (final e in unlocked.where(canRetime)) {
-                  try {
-                    e.layer.freezeAtPlayhead(
-                        frame: frame, holdFrames: hold < 1 ? 1 : hold);
-                  } catch (_) {}
-                }
-              });
-              app.notifyDocumentChanged();
-            }),
-            action: 'layer.retime.hold'),
+        if (canRetime(entry))
+          MenuEntry(
+              l10n.cutFreezeFrame,
+              switch ([
+                for (final e in unlocked)
+                  if (canRetime(e) && canFreezeAt(e, ui.frameOn(e.layer))) e,
+              ]) {
+                [] => null,
+                final held => () => askToFreeze(
+                    context, held, const [], at ?? _menuOrigin(context)),
+              }),
         MenuEntry(l10n.easingReverse, reverseRow(context, ui)),
       ])
     else if (soleClips([entry]).firstOrNull?.clip case final own?)
       MenuEntry.submenu(
-          l10n.retime, _clipRetimeRows(context, ui, own, soleClips(unlocked))),
+          l10n.retime,
+          _clipRetimeRows(context, ui, own, soleClips(unlocked),
+              at ?? _menuOrigin(context))),
     MenuEntry.submenu(l10n.menuMarkers, markerRows(app, ui)),
     if (kind == BridgeLayerKind.text)
       MenuEntry.submenu(l10n.menuAnimateText, textPresetRows(app, ui)),
@@ -420,7 +422,7 @@ List<MenuEntry> layerMenuEntries(
 }
 
 List<MenuEntry> _clipRetimeRows(BuildContext context, LumitUiState ui,
-        BridgeClip own, List<RetimeClip> clips) =>
+        BridgeClip own, List<RetimeClip> clips, Offset at) =>
     [
       MenuEntry(
           own.retimed ? l10n.menuDisableRetime : l10n.menuEnableRetime,
@@ -428,14 +430,15 @@ List<MenuEntry> _clipRetimeRows(BuildContext context, LumitUiState ui,
               ? null
               : () => toggleClipRetime(context, clips, !own.retimed),
           action: 'layer.retime.enable'),
+      MenuEntry(l10n.menuClipSpeed,
+          clips.isEmpty ? null : () => askForSpeed(context, const [], clips)),
       MenuEntry(l10n.menuStretch,
           clips.isEmpty ? null : () => askToStretchClips(context, clips)),
       MenuEntry(
-          l10n.retimeFreeze,
+          l10n.cutFreezeFrame,
           clips.any((c) => frameUnder(ui, c) != null)
-              ? () => freezeClips(context, clips)
-              : null,
-          action: 'layer.retime.hold'),
+              ? () => askToFreeze(context, const [], clips, at)
+              : null),
       MenuEntry(l10n.easingReverse,
           clips.isEmpty ? null : () => reverseClips(context, clips)),
     ];

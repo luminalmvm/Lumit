@@ -125,6 +125,7 @@ pub fn default_keymap() -> Keymap {
         row(Global, "Mod+Alt+T", "layer.retime.enable"),
         row(Global, "Mod+Shift+R", "layer.retime.hold"),
         row(Global, "Mod+Alt+R", "layer.retime.ramp"),
+        row(Global, "Mod+Alt+Shift+R", "layer.retime.speed"),
         // Layer ▸ New. After Effects' own chords, so the rows read the way
         // anyone arriving from there expects. Spot and Area lights have no
         // chord there and ship without one here.

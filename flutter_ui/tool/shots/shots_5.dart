@@ -134,7 +134,7 @@ Future<void> main() async {
   ui.setSelectedComp(comp);
   ui.playheadFrame.value = 48;
   ui.setSelection([gameplay]);
-  ui.workspace.applyWorkspacePreset(WorkspacePreset.effects);
+  ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
 
   runApp(shotRoot(LumitAppNew(state, ui, welcome: false)));
   await pause(2);
