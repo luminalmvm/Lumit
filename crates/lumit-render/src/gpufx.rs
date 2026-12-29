@@ -2766,9 +2766,10 @@ impl GpuEffect for StyleGradientOverlay {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed_in(p, w, h);
+        let style = lumit_core::fx::styles::defs::GradientOverlay::read(p);
+        let d = style.packed(w, h);
         let d = d.in_display(effects::gradient::in_display(p));
-        fx.gradient(ctx, tex, w, h, &gradient_op(&d))
+        fx.gradient_on_picture(ctx, tex, w, h, &gradient_op(&d), style.aim())
     }
 }
 

@@ -13,6 +13,7 @@ use crate::pipeline_cache::DevicePipelines as _;
 use crate::scratch::work_texture_desc;
 use crate::GpuContext;
 
+mod alpha_box;
 pub mod audio_spectrum;
 mod bake_aside;
 mod baker;
@@ -252,6 +253,7 @@ pub struct FxEngine {
     shadow_highlight: EffectPipeline,
     fill: EffectPipeline,
     gradient: EffectPipeline,
+    alpha_box: EffectPipeline,
     noise: EffectPipeline,
     /// Fractal noise (docs/08 §3.37): the seeded multi-octave generator, and
     /// the WGSL twin of the shared `lumit_core::fx::noise` core the

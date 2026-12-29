@@ -347,3 +347,19 @@ fn a_huge_stroke_asks_for_no_more_room_than_it_is_drawn_in() {
     assert_eq!(room(40.0), [40.0, 40.0]);
     assert_eq!(room(1.0e9), [cpu::MATTE_MORPH_MAX_PX; 2]);
 }
+
+#[test]
+fn a_gradient_overlay_runs_from_edge_to_edge_of_a_small_picture() {
+    use crate::fx::registry::EffectDef as _;
+    let (w, h) = (64u32, 64u32);
+    let mut px = vec![0.0f32; (w * h * 4) as usize];
+    for y in 40..56 {
+        for x in 8..24 {
+            let d = ((y * w + x) * 4) as usize;
+            px[d..d + 4].copy_from_slice(&[0.2, 0.2, 0.2, 1.0]);
+        }
+    }
+    crate::fx::styles::defs::GradientOverlayDef.apply_cpu(&mut px, w, h, Params::EMPTY);
+    let at = |y: u32| px[((y * w + 16) * 4) as usize];
+    assert!(at(40) > 0.8 && at(55) < 0.05, "{} to {}", at(40), at(55));
+}

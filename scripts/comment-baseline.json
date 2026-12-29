@@ -761,7 +761,7 @@
   "crates/lumit-core/src/fx/shader/prologue.wgsl": 30,
   "crates/lumit-core/src/fx/shader/tests.rs": 8,
   "crates/lumit-core/src/fx/shape_points.rs": 18,
-  "crates/lumit-core/src/fx/styles/defs.rs": 144,
+  "crates/lumit-core/src/fx/styles/defs.rs": 142,
   "crates/lumit-core/src/fx/styles/mod.rs": 72,
   "crates/lumit-core/src/fx/styles/stroke.rs": 35,
   "crates/lumit-core/src/fx/styles/tests.rs": 23,

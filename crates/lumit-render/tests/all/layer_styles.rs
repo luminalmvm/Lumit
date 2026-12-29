@@ -392,6 +392,11 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
         choose(&mut s, "source", 1);
         s
     };
+    let gradient_radial = {
+        let mut s = style("style_gradient_overlay", &[("scale", 80.0)]);
+        choose(&mut s, "gradient_type", 1);
+        s
+    };
     let stroke_centre = {
         let mut s = style("style_stroke", &[("size", 3.5), ("opacity", 80.0)]);
         choose(&mut s, "position", 2);
@@ -410,6 +415,7 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
             "style_gradient_overlay",
             &[("angle", 60.0), ("scale", 140.0)],
         )],
+        vec![gradient_radial],
         vec![style("style_colour_overlay", &[("mix", 60.0)])],
         vec![style(
             "style_inner_glow",
