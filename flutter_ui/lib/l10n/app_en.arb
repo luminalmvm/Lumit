@@ -27030,10 +27030,6 @@
       }
     }
   },
-  "changeEllipsis": "Change…",
-  "@changeEllipsis": {
-    "description": "Button that opens a dialogue to pick something other than what is shown beside it."
-  },
   "fileTypeExtensionPackage": "Lumit extension",
   "@fileTypeExtensionPackage": {
     "description": "File dialogue: the name of the .lfx file type, an extension packed as one file."
