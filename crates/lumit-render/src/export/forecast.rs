@@ -23,6 +23,7 @@ const MOST: f64 = 8.0;
 const RATED: (usize, usize) = (4, 30);
 const STORED: (usize, usize) = (8, 15);
 const FEW: usize = 3;
+const SURE: usize = 60;
 
 struct Pass {
     bytes: Vec<f64>,
@@ -65,6 +66,22 @@ pub fn forecast(
     });
     let rated = files.iter().any(|(_, file)| file.format.caps().bit_rate);
     let (places, run) = if rated { RATED } else { STORED };
+    let sizes = |runs: &Pass, dear: bool, sure: bool| -> Option<Vec<(f64, bool)>> {
+        let long = runs.total as f64 / runs.fps;
+        let sizes = files.iter().enumerate().map(|(n, (_, file))| {
+            let sampled = runs.bytes[n] * runs.total as f64 / runs.drawn as f64;
+            let rate = file.resolved_bitrate(frame::delivered(file, comp), runs.fps);
+            let (picture, under) = match rate {
+                _ if runs.drawn >= runs.total => (sampled, false),
+                Some((_, _)) if dear => return None,
+                Some((rate, _)) => settled(sampled, rate as f64 / 8.0 * long, sure)?,
+                None if file.format.caps().bit_rate => return None,
+                None => (sampled, false),
+            };
+            Some((picture + sounds[n] / 8.0 * long, under))
+        });
+        sizes.collect()
+    };
     renderer.set_transparent_background(spec.channels == Channels::RgbAlpha);
     let mut pass = |places, run| pass(renderer, doc, id, &files, (places, run), cancel);
     let mut look = || {
@@ -92,25 +109,23 @@ pub fn forecast(
                 ran => ran,
             },
         };
-        let timed = ran.as_ref().unwrap_or(&stills);
-        let runs = if dear { &stills } else { timed };
-        let long = runs.total as f64 / runs.fps;
-        let sizes = files.iter().enumerate().map(|(n, (_, file))| {
-            let sampled = runs.bytes[n] * runs.total as f64 / runs.drawn as f64;
-            let rate = file.resolved_bitrate(frame::delivered(file, comp), runs.fps);
-            let (picture, under) = match rate {
-                _ if runs.drawn >= runs.total => (sampled, false),
-                Some((_, _)) if dear => return None,
-                Some((rate, _)) => settled(sampled, rate as f64 / 8.0 * long)?,
-                None if file.format.caps().bit_rate => return None,
-                None => (sampled, false),
+        let mut sized = sizes(
+            ran.as_ref().filter(|_| !dear).unwrap_or(&stills),
+            dear,
+            false,
+        );
+        let mut timed = ran.unwrap_or(stills);
+        let longer = (MOST / timed.each) as usize / RATED.0;
+        if sized.is_none() && !dear && longer >= SURE.min(timed.total.div_ceil(RATED.0)) {
+            let Some(again) = pass(RATED.0, longer)? else {
+                return Ok(None);
             };
-            Some((picture + sounds[n] / 8.0 * long, under))
-        });
-        let sizes: Option<Vec<_>> = sizes.collect();
+            timed = again;
+            sized = sizes(&timed, dear, true);
+        }
         Ok(Some(Forecast {
-            bytes: sizes.as_ref().map(|s| s.iter().map(|s| s.0 as u64).sum()),
-            under: sizes.is_some_and(|s| s.iter().any(|s| s.1)),
+            bytes: sized.as_ref().map(|s| s.iter().map(|s| s.0 as u64).sum()),
+            under: sized.is_some_and(|s| s.iter().any(|s| s.1)),
             seconds: Some(timed.each * timed.total as f64),
         }))
     };
@@ -132,10 +147,10 @@ fn sound(spec: &ExportSpec) -> f64 {
     }
 }
 
-fn settled(sampled: f64, rate: f64) -> Option<(f64, bool)> {
+fn settled(sampled: f64, rate: f64, sure: bool) -> Option<(f64, bool)> {
     match sampled / rate {
         full if full >= 0.8 => Some((rate, false)),
-        light if light < 0.5 => Some((rate, true)),
+        light if sure || light < 0.5 => Some((rate, true)),
         _ => None,
     }
 }
@@ -226,10 +241,11 @@ mod tests {
 
     #[test]
     fn a_light_picture_is_only_said_to_be_under_its_bit_rate() {
-        assert_eq!(settled(11.0, 10.0), Some((10.0, false)));
-        assert_eq!(settled(8.0, 10.0), Some((10.0, false)));
-        assert_eq!(settled(6.5, 10.0), None);
-        assert_eq!(settled(2.0, 10.0), Some((10.0, true)));
+        assert_eq!(settled(11.0, 10.0, false), Some((10.0, false)));
+        assert_eq!(settled(8.0, 10.0, false), Some((10.0, false)));
+        assert_eq!(settled(6.5, 10.0, false), None);
+        assert_eq!(settled(6.5, 10.0, true), Some((10.0, true)));
+        assert_eq!(settled(2.0, 10.0, false), Some((10.0, true)));
     }
 
     #[test]
