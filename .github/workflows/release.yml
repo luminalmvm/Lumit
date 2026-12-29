@@ -24,23 +24,21 @@
 # still build. The Windows installer is unsigned either way — that waits on a
 # code-signing certificate, which is a purchase and not code.
 #
-# Nightly builds come out of the same jobs. Once a night the schedule builds
-# the `nightly` branch as a pre-release named for the next patch version
-# (v0.6.1-nightly.20261012.57), skipping the night when nothing has landed
-# since the last one. A nightly differs from a release in two files' worth:
-# scripts/stamp-nightly.sh gives it its version and its own icon. Being a
-# pre-release it is never GitHub's "latest", so the download page and every
-# stable Lumit carry on as if it were not there; only a Lumit switched to
-# nightly builds looks for it (flutter_ui/lib/state/updates.dart).
+# Nightly builds come out of the same jobs, as a manual run on the `nightly`
+# branch: a pre-release named for the next patch version
+# (v0.6.1-nightly.20261012.57). The machine that signs them starts one at noon,
+# UK time, as GitHub's own schedule ran hours late. A nightly differs from a
+# release in two files' worth: scripts/stamp-nightly.sh gives it its version and
+# its own icon. Being a pre-release it is never GitHub's "latest", so the
+# download page and every stable Lumit carry on as if it were not there; only a
+# Lumit switched to nightly builds looks for it
+# (flutter_ui/lib/state/updates.dart).
 
 name: release
 
 on:
   push:
     tags: ["v*"]
-  schedule:
-    # Not on the hour, when GitHub's scheduled jobs queue longest.
-    - cron: "17 3 * * *"
   # A manual run builds all three artefacts from whatever ref it is started
   # on. The version cannot come from a branch name, so it is typed in. By
   # default it is a rehearsal that leaves the installers as run artefacts and
@@ -70,15 +68,10 @@ permissions:
 jobs:
   # What this run builds. A tag run takes its version from the tag and a manual
   # run from the input; a nightly works its own out. Every other job reads it
-  # as RELEASE_VERSION, and an empty one is the night with nothing to build.
+  # as RELEASE_VERSION, and an empty one means there is nothing to build.
   plan:
     name: Plan
-    # Forks inherit the schedule, and have no business cutting nightlies.
-    if: github.event_name != 'schedule' || github.repository == 'luminalmvm/Lumit'
     runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      contents: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
       sha: ${{ steps.plan.outputs.sha }}
@@ -89,24 +82,6 @@ jobs:
           REQUESTED: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          # The schedule always starts on main, but a nightly is built by the
-          # nightly branch's own copy of this file, which knows what its code
-          # needs. It is a manual run there, and this one ends.
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            # The last nightly, by version rather than by date published.
-            last="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              --jq '.[] | select(.draft | not) | .tag_name' \
-              | grep -e '-nightly\.' | sort -V | tail -n 1 || true)"
-            sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/nightly" --jq .sha)"
-            if [ -n "$last" ] \
-              && [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$last" --jq .sha)" = "$sha" ]; then
-              echo "Nothing has landed since $last. No nightly tonight."
-              exit 0
-            fi
-            gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref nightly \
-              -f version=nightly -f publish=true
-            exit 0
-          fi
           echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           # Publishing a draft makes its tag, and that push lands here too. The
           # release it belongs to is already out, so there is nothing to build.
@@ -520,7 +495,7 @@ jobs:
       # signed. Without the secrets, say outside the release environment, the
       # steps below would sign ad hoc and say nothing.
       - name: Refuse to publish unsigned
-        if: env.MACOS_SIGN_IDENTITY == '' && github.repository == 'luminalmvm/Lumit' && (github.ref_type == 'tag' || inputs.publish || github.event_name == 'schedule')
+        if: env.MACOS_SIGN_IDENTITY == '' && github.repository == 'luminalmvm/Lumit' && (github.ref_type == 'tag' || inputs.publish)
         run: |
           echo "::error::The Apple signing secrets are missing, so this build would be signed ad hoc"
           exit 1
@@ -591,8 +566,8 @@ jobs:
     needs: [plan, windows-installer, linux-bundle, linux-appimage, macos-dmg]
     permissions:
       contents: write
-    # A manual run publishes only when asked to. A nightly always does.
-    if: ${{ github.ref_type == 'tag' || inputs.publish || github.event_name == 'schedule' }}
+    # A manual run, a nightly's too, publishes only when asked to.
+    if: ${{ github.ref_type == 'tag' || inputs.publish }}
     runs-on: ubuntu-latest
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
