@@ -183,9 +183,12 @@ extension _ListFooter on _ExportDialogState {
         else if (_on.isEmpty)
           button('export-add-to-queue', l10n.exportAddToQueue,
               _canQueue ? () => _press(start: false) : null),
-        button('export-start', l10n.exportAction,
-            _canQueue ? () => _press(start: true) : null,
-            primary: true),
+        LumitTooltip(
+          message: chordLabel('Mod+Enter'),
+          child: button('export-start', l10n.exportAction,
+              _canQueue ? () => _press(start: true) : null,
+              primary: true),
+        ),
       ];
       if (trouble ?? _remoteSummary case final words?) {
         return line(words, '', actions, wraps: true);
@@ -274,6 +277,25 @@ extension _ListFooter on _ExportDialogState {
     ]);
   }
 
+  bool _exportKey(KeyEvent event) {
+    final host = widget.host!;
+    final keys = HardwareKeyboard.instance;
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.enter ||
+        !keys.isControlPressed && !keys.isMetaPressed ||
+        keys.isShiftPressed ||
+        keys.isAltPressed ||
+        lumitModalOpen ||
+        host.activePanel != Panel.exportSettings &&
+            host.workspace.activePreset != WorkspacePreset.export ||
+        widget.list!.todo(host.exportSession.rows.value).isEmpty) {
+      return false;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(Future(() => mounted ? _press(start: true) : null));
+    return true;
+  }
+
   Future<void> _press({required bool start}) async {
     final list = widget.list!;
     final session = widget.host!.exportSession;
@@ -300,6 +322,9 @@ extension _ListFooter on _ExportDialogState {
       return;
     }
     list.keepLast(which);
+    for (final of in list.groups) {
+      of.over ? session.over.add(of.comp) : session.over.remove(of.comp);
+    }
     _nextJob(start);
   }
 

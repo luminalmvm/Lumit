@@ -83,7 +83,24 @@ Future<void> openExportPage({
   if (comp != null) revealExportPanel(ui, Panel.exportSettings);
 }
 
-void exportAgain(BuildContext context, CompositionReference comp) {
+Future<void> exportAgain(
+    BuildContext context, CompositionReference comp) async {
+  final app = context.read<LumitState>();
+  if (!kIsWeb && ExportList.lastOf(comp) != null) {
+    final list = ExportList.of(comp, app, folder: '');
+    try {
+      for (final job in await list.jobsFor(list.files)) {
+        comp.queueExport(spec: job.spec, path: job.path, start: true);
+      }
+    } catch (error) {
+      app.postNotice(comp.addonNeeded() ? l10n.exportAddonMissing : '$error',
+          error: true);
+    } finally {
+      list.dispose();
+    }
+    statusLineExportStarted.value++;
+    return;
+  }
   BridgeExportQueueItem? last;
   for (final item in kIsWeb ? const [] : exportQueueList()) {
     if (item.comp == comp.internalid &&

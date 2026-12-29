@@ -1,0 +1,312 @@
+import 'dart:io' show Directory, File;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/shell/export_dialog_frb.dart';
+import 'package:lumit_flutter/shell/export_files.dart';
+import 'package:lumit_flutter/shell/export_queue_frb.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/export_plan.dart';
+import 'package:lumit_flutter/state/export_session.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
+import 'package:uuid/uuid.dart';
+
+import 'frb_test_support.dart';
+
+void main() {
+  setUpAll(initEngineForTests);
+
+  late LumitState state;
+  late LumitUiState ui;
+  late CompositionReference comp;
+  late Directory folder;
+
+  late BridgeExportDefaults borrowed;
+  setUp(() => borrowed = exportDefaultsGet());
+  tearDown(() => exportDefaultsSet(defaults: borrowed));
+
+  ExportList list() => ui.exportSession.listOf(comp);
+
+  List<String> names([ExportFile? of]) => [
+        for (final file in of == null ? list().files : [of])
+          for (final path in file.lands) path.split(RegExp(r'[/\\]')).last,
+      ];
+
+  List<BridgeExportQueueItem> rows() => exportQueueList()
+      .where((item) => item.path.startsWith(folder.path))
+      .toList();
+
+  Future<void> shown(WidgetTester tester) async {
+    for (var i = 0; i < 2; i++) {
+      await tester.pump();
+      await settleFrb(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+  }
+
+  Future<void> tap(WidgetTester tester, String key) async {
+    await tester.tap(find.byKey(ValueKey(key)));
+    await tester.pumpAndSettle();
+    await shown(tester);
+  }
+
+  Future<void> add(WidgetTester tester, String kind) async {
+    await tap(tester, 'export-add-file');
+    final row = find.byKey(ValueKey('export-add-$kind'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tap(tester, 'export-add-$kind');
+  }
+
+  Future<void> rename(WidgetTester tester, int at, String to) async {
+    await tap(tester, 'export-file-more-$at');
+    await tap(tester, 'export-file-rename');
+    await tester.enterText(find.byKey(const ValueKey('export-file-name')), to);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await shown(tester);
+  }
+
+  Future<void> open(WidgetTester tester,
+      {Size size = const Size(1000, 900)}) async {
+    folder = Directory.systemTemp.createTempSync('lumit-files-');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    exportDefaultsSet(
+      defaults: BridgeExportDefaults(
+        preset: 'Master',
+        codec: '',
+        filenameTemplate: '',
+        destination: exportDestinationFolder,
+        folder: folder.path,
+      ),
+    );
+    final p = freshProject();
+    state = p.state;
+    ui = p.uiState;
+    comp = state.project!.newComposition(name: 'Titles');
+    comp.addSolidLayer();
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
+    ui.setSelectedComp(comp);
+    tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+      state: state,
+      uiState: ui,
+      size: size,
+      child: Row(children: [
+        const Expanded(child: ExportSettingsPanel()),
+        if (size.width > 500) const Expanded(child: ExportQueuePanel()),
+      ]),
+    ));
+    await shown(tester);
+  }
+
+  void check(String name, Future<void> Function(WidgetTester tester) body,
+          {Size size = const Size(1000, 900)}) =>
+      testWidgets(name, (tester) async {
+        await open(tester, size: size);
+        await body(tester);
+        for (final row in rows()) {
+          exportQueueCancel(id: row.id);
+          exportQueueRemove(id: row.id);
+        }
+        await tester.pumpWidget(const SizedBox());
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+        await settleFrb(tester);
+      });
+
+  group('Files of an export', () {
+    check('files are added, named and taken away', (tester) async {
+      expect(names(), ['Titles.mp4']);
+
+      ui.scrubTo(30);
+      await add(tester, 'still');
+      expect(names(), hasLength(2));
+      expect(names().last, matches(RegExp(r'^Titles - [\d.]+\.png$')));
+      final still = list().open.draft!.spec;
+      expect((still.rangeStartFrame, still.rangeEndFrame), (30, 31));
+
+      await rename(tester, 1, 'Cover');
+      expect(names().last, startsWith('Cover - '));
+      await rename(tester, 0, '{comp} {size}');
+      expect(names().first, 'Titles 1920x1080.mp4');
+      await rename(tester, 0, 'Titles.webm');
+      expect(names().first, 'Titles.webm');
+      expect(list().files.first.format, 'vp9');
+
+      await add(tester, 'wav');
+      expect(names().last, 'Titles.wav');
+      await tap(tester, 'export-file-more-2');
+      await tap(tester, 'export-file-duplicate');
+      expect(names().skip(2), ['Titles.wav', 'Titles_2.wav']);
+
+      await tap(tester, 'export-file-more-3');
+      await tap(tester, 'export-file-remove');
+      expect(names(), hasLength(3));
+      for (final _ in [1, 2, 3]) {
+        await tap(tester, 'export-file-more-0');
+        await tap(tester, 'export-file-remove');
+      }
+      expect(names(), ['Titles.wav']);
+      await tester.tapAt(const Offset(1, 1));
+      await tester.pumpAndSettle();
+    });
+
+    check('each file has its own format and shares the rest', (tester) async {
+      await add(tester, 'wav');
+      expect(list().open.format, 'wav');
+      await tap(tester, 'export-make-a-noise');
+      expect(list().files.map((f) => f.draft!.spec.makeANoise), [true, true]);
+
+      await tester.tap(find.byKey(const ValueKey('export-file-0')));
+      await shown(tester);
+      expect(list().open, list().files.first);
+      expect(list().open.format, isNot('wav'));
+      expect(
+          tester
+              .widget<HouseCheckbox>(
+                  find.byKey(const ValueKey('export-make-a-noise')))
+              .value,
+          isTrue);
+      expect(find.byKey(const ValueKey('export-path')), findsNothing);
+    });
+
+    check('each region is a file of its own', (tester) async {
+      BridgeMarker region(String label, int from, int frames) => BridgeMarker(
+          id: UuidValue.fromString(const Uuid().v4()),
+          time: comp.timeOfFrame(frame: from),
+          label: label,
+          durationFrames: frames,
+          isBeat: false);
+      comp.setMarkers(markers: [region('Intro', 0, 24), region('A/B', 40, 24)]);
+      state.notifyDocumentChanged();
+      await shown(tester);
+      await tap(tester, 'export-span');
+      await tap(tester, 'export-span-regions');
+      expect(names(), ['Titles - Intro.mp4', 'Titles - A_B.mp4']);
+      expect(list().count, 2);
+
+      await tap(tester, 'export-add-to-queue');
+      expect(rows().map((r) => (r.rangeStartFrame, r.rangeEndFrame)),
+          [(0, 24), (40, 64)]);
+    });
+
+    check('two compositions go out together', (tester) async {
+      final other = state.project!.newComposition(name: 'Teaser');
+      state.notifyDocumentChanged();
+      await shown(tester);
+      await tap(tester, 'export-add-comp');
+      await tap(tester, 'export-comp-${other.internalid}');
+      expect(ui.selectedComp, other);
+      expect(names(), ['Titles.mp4', 'Teaser.mp4']);
+      expect(find.byKey(ValueKey('export-group-${comp.internalid}')),
+          findsOneWidget);
+
+      await tap(tester, 'export-group-${comp.internalid}');
+      expect(ui.selectedComp, comp);
+      expect(list().groups, hasLength(2));
+
+      await tap(tester, 'export-add-to-queue');
+      expect(rows().map((r) => r.compName), ['Titles', 'Teaser']);
+    });
+
+    check('a sent file is only sent again once it has changed', (tester) async {
+      await add(tester, 'wav');
+      await tap(tester, 'export-add-to-queue');
+      expect(rows().fold(0, (sum, r) => sum + 1 + r.also.length), 2);
+      ExportStanding? standing(ExportFile file) =>
+          list().standing(file, exportQueueList());
+      expect(list().files.map(standing),
+          everyElement(ExportStanding.waiting));
+      expect(find.byKey(const ValueKey('export-add-to-queue')), findsNothing);
+      expect(find.byKey(const ValueKey('export-start-queue')), findsOneWidget);
+
+      await rename(tester, 1, 'Sound');
+      expect(list().files.map(standing), [ExportStanding.waiting, null]);
+      await tap(tester, 'export-add-to-queue');
+      expect(rows().last.path, endsWith('Sound.wav'));
+
+      final again = ExportList.of(comp, state, folder: '');
+      addTearDown(again.dispose);
+      expect(again.folder, folder.path);
+      expect(again.files.map((f) => f.format),
+          list().files.map((f) => f.format));
+      expect(again.files.last.name, 'Sound');
+    });
+
+    check('a file already there gets the next number', (tester) async {
+      File('${folder.path}/Titles.mp4').writeAsStringSync('finished');
+      list().changed();
+      await shown(tester);
+      expect(names(), ['Titles_2.mp4']);
+      await tap(tester, 'export-check-fix-there');
+      expect(names(), ['Titles.mp4']);
+      expect(File('${folder.path}/Titles.mp4').readAsStringSync(), 'finished');
+    });
+
+    check('the keys move, name and take away files', (tester) async {
+      await add(tester, 'wav');
+      Focus.of(tester.element(find.descendant(
+              of: find.byKey(const ValueKey('export-file-1')),
+              matching: find.byType(Text).first)))
+          .requestFocus();
+      await shown(tester);
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await shown(tester);
+      }
+
+      await press(LogicalKeyboardKey.arrowUp);
+      expect(list().open, list().files.first);
+      await press(LogicalKeyboardKey.arrowDown);
+      expect(list().open, list().files.last);
+      await press(LogicalKeyboardKey.f2);
+      expect(find.byKey(const ValueKey('export-file-name')), findsOneWidget);
+      await press(LogicalKeyboardKey.escape);
+      expect(find.byKey(const ValueKey('export-file-name')), findsNothing);
+      Focus.of(tester.element(find.descendant(
+              of: find.byKey(const ValueKey('export-file-1')),
+              matching: find.byType(Text).first)))
+          .requestFocus();
+      await shown(tester);
+      await press(LogicalKeyboardKey.delete);
+      expect(names(), ['Titles.mp4']);
+    });
+
+    check('a narrow panel holds four files', (tester) async {
+      for (final kind in ['still', 'wav', 'wav']) {
+        await add(tester, kind);
+      }
+      expect(find.byType(ExportFiles), findsOneWidget);
+      expect(find.byKey(const ValueKey('export-start')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }, size: const Size(250, 420));
+
+    check('Command and Return export, and Export again repeats it all',
+        (tester) async {
+      await add(tester, 'wav');
+      final context = tester.element(find.byType(ExportFiles));
+      for (final down in [true, false]) {
+        await (down ? tester.sendKeyDownEvent : tester.sendKeyUpEvent)(
+            LogicalKeyboardKey.metaLeft);
+        if (down) await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      }
+      await shown(tester);
+      final first = rows();
+      expect(first, isNotEmpty);
+      expect(first.map((r) => r.state),
+          everyElement(isNot(isA<BridgeExportQueueState_Failed>())));
+      await tester.runAsync(() => exportAgain(context, comp));
+      await shown(tester);
+      final again = rows();
+      expect(again, hasLength(first.length * 2));
+      expect(again.map((r) => r.path).toSet(), hasLength(again.length));
+      expect(state.notice.value?.error ?? false, isFalse);
+    });
+  }, skip: !engineAvailable);
+}

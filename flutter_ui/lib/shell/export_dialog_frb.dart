@@ -39,7 +39,13 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart'
-    show Clipboard, ClipboardData, LogicalKeyboardKey;
+    show
+        Clipboard,
+        ClipboardData,
+        HardwareKeyboard,
+        KeyDownEvent,
+        KeyEvent,
+        LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -67,13 +73,14 @@ import '../panels/timeline_extras_frb.dart' show showMenuAt;
 import '../state/file_dialogs.dart';
 import '../state/comp_time.dart' as clock;
 import '../state/group_clock.dart' show FloorNear, clockOf;
+import '../state/keymap.dart' show chordLabel;
 import '../state/remote_exports_frb.dart' show remoteAwayWords;
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
-import '../state/dock.dart' show Panel;
+import '../state/dock.dart' show Panel, WorkspacePreset;
 import '../state/export_plan.dart';
 import '../state/export_session.dart';
 import 'export_files.dart';
@@ -583,6 +590,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   @override
   void initState() {
     super.initState();
+    if (widget.list != null) HardwareKeyboard.instance.addHandler(_exportKey);
     try {
       final settings = widget.comp.getSettings();
       _compName = settings.name;
@@ -1014,6 +1022,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_exportKey);
     _refreshTimer?.cancel();
     _lookTimer?.cancel();
     _forecastTimer?.cancel();
@@ -1364,6 +1373,11 @@ class _ExportDialogState extends State<ExportSettingsBody>
           .exportSeeThrough(spec: _spec, frame: (first + last) ~/ 2);
       if (!mounted || look != _looked) return;
       if (seen != _seeThrough) setState(() => _seeThrough = seen);
+      final list = widget.list;
+      final of = list?.groupOf(widget.file!);
+      if (list == null || of == null || of.seeThrough == seen) return;
+      of.seeThrough = seen;
+      list.changed();
     } catch (_) {
     }
   }
