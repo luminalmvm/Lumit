@@ -13,6 +13,8 @@
 //! then, docs/06 §7.1), `export_queue_list` reads the whole list and turns it
 //! over, and `export_queue_cancel`/`export_queue_remove` take one out.
 
+pub mod check;
+pub mod finished;
 pub mod preview;
 pub mod session;
 use flutter_rust_bridge::frb;
@@ -51,8 +53,8 @@ pub struct BridgeExportSpec {
     /// Hold the bitrate constant (CBR) rather than letting it vary up to
     /// `peak_mbps` (VBR).
     pub constant_bitrate: bool,
-    /// Output frame rate; zero means the composition's own. A different rate
-    /// resamples by nearest comp frame over the same wall-clock span.
+    /// Output frame rate; zero means the composition's own. At a different rate
+    /// each frame is drawn at its own time over the same wall-clock span.
     pub fps: f64,
     /// Export range start, in comp frames. Negative means the default — the
     /// work area when one is set, else the whole comp.
@@ -239,7 +241,7 @@ impl Default for BridgeExportSpec {
             audio_channels: 0,
             depth: 8,
             alpha_channel: false,
-            straight_alpha: false,
+            straight_alpha: true,
             colour_space: String::new(),
             resample: String::new(),
             crop_top: 0,
@@ -288,6 +290,8 @@ pub struct BridgeFormatCaps {
     /// for a GIF, whose kept pixels are always straight.
     #[frb(default = false)]
     pub alpha_mode: bool,
+    #[frb(default = true)]
+    pub straight_alpha: bool,
     /// Dither, palette and plays apply, which only a GIF has.
     #[frb(default = false)]
     pub gif: bool,
@@ -681,6 +685,7 @@ pub struct BridgeExportQueueItem {
     pub job: String,
     /// The files written beside `path`, in full.
     pub also: Vec<String>,
+    pub facts: finished::BridgeExportFacts,
 }
 
 /// Where one queued item has got to.
@@ -810,6 +815,7 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
     crate::export::queue_list()
         .into_iter()
         .map(|row| BridgeExportQueueItem {
+            facts: finished::facts(&row),
             held: row.held,
             armed: row.armed,
             activity: row.activity,

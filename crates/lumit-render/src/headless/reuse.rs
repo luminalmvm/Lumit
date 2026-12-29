@@ -37,7 +37,7 @@ impl HeadlessRenderer {
         let (Some(parts), Some(comp)) = (self.parts.as_ref(), doc.comp(comp_id)) else {
             return false;
         };
-        let t = frame as f64 / comp.frame_rate.fps().max(1.0);
+        let t = comp.frame_rate.seconds_at(frame);
         let samples = self
             .gpu
             .sample_count(doc.anti_aliasing.samples_for(comp.width, comp.height));

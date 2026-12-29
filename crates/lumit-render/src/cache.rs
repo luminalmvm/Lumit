@@ -341,7 +341,7 @@ pub fn frame_key(
     quality: Quality,
     probes: &dyn SourceProbes,
 ) -> Option<u128> {
-    let t = frame as f64 / comp.frame_rate.fps().max(1.0);
+    let t = comp.frame_rate.seconds_at(frame as u64);
     frame_key_at(doc, comp, t, quality, probes)
 }
 

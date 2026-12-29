@@ -61,7 +61,7 @@ class FlowRowsFrb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = info.flow;
-    if (p == null || !hasFlow(info.kind)) return const SizedBox.shrink();
+    if (p == null || !hasFlow(info)) return const SizedBox.shrink();
     final t = ThemeScope.of(context).theme;
     // One write path: read the group, change one field, write it whole. The
     // engine takes it as a single undo step, which is what the user means by

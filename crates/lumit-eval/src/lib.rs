@@ -362,6 +362,7 @@ fn feed_comp(
     let _on = lumit_core::expression::OnLayer::at(lumit_core::model::comp_context(doc, comp, t), t);
     let comp = &*lumit_core::expression::content::settled(doc, comp, t);
     h.update(b"comp/");
+    feed_drawn(h, comp);
     h.update(&ALGO_VERSION.to_le_bytes());
     h.update(&comp.width.to_le_bytes());
     h.update(&comp.height.to_le_bytes());
@@ -485,6 +486,14 @@ fn feed_comp(
         )?;
     }
     Some(())
+}
+
+pub(crate) fn feed_drawn(h: &mut blake3::Hasher, comp: &Composition) {
+    if let Some(rate) = comp.motion_blur.drawn {
+        h.update(b"drawn/");
+        h.update(&rate.num().to_le_bytes());
+        h.update(&rate.den().to_le_bytes());
+    }
 }
 
 pub(crate) fn feed_camera(

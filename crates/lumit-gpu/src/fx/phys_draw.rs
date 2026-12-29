@@ -152,8 +152,9 @@ pub struct StatePick {
     pub first: u32,
     pub count: u32,
     pub converge: u32,
-    pub pad: u32,
-    pub eye: [f32; 4],
+    pub into_step: f32,
+    pub eye: [f32; 3],
+    pub ahead: f32,
 }
 
 #[must_use]

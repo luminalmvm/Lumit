@@ -38,7 +38,9 @@ bool replaceLayerSources(LumitState app, CompositionReference? comp,
       BridgeLayerEdit.replaceSource(item: item), revision);
   if (edited == null) return false;
   if (item is ItemReference_Solid &&
-      targets.any((entry) => entry.info.retime != null)) {
+      targets.any((entry) =>
+          entry.info.retime != null ||
+          entry.info.clips.any((clip) => clip.retimed))) {
     app.postNotice(l10n.replaceSourceRetimeRemoved);
   }
   app.notifyDocumentChanged();

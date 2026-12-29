@@ -820,7 +820,7 @@ List<MenuEntry> axisModeRows(LumitState app, LumitUiState ui) {
 /// is, but this is a **document edit** and one is enough — the menu that stays
 /// open is for the panel switches, which are used several at a time.
 MenuEntry flowRow(LumitState app, LumitUiState ui) {
-  bool flows(BridgeLayerEntry e) => hasFlow(e.info.kind);
+  bool flows(BridgeLayerEntry e) => hasFlow(e.info);
   final on =
       selectedEntries(ui).where(flows).firstOrNull?.info.flow != null;
   return MenuEntry(
