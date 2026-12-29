@@ -12,6 +12,8 @@ pub struct BridgeExportFacts {
     pub missing: bool,
     pub earlier: bool,
     pub kept: bool,
+    #[frb(default = false)]
+    pub elsewhere: bool,
 }
 
 pub(crate) fn facts(row: &crate::export::QueueRow) -> BridgeExportFacts {
@@ -23,6 +25,7 @@ pub(crate) fn facts(row: &crate::export::QueueRow) -> BridgeExportFacts {
         missing: row.facts.missing,
         earlier: row.facts.earlier,
         kept: row.kept,
+        elsewhere: !row.facts.project.is_nil() && !crate::closing::is_open(row.facts.project),
     }
 }
 

@@ -3,13 +3,13 @@ part of 'export_dialog_frb.dart';
 extension _ListFooter on _ExportDialogState {
   Widget _listFooter(LumitTheme t) {
     final session = widget.host!.exportSession;
-    return Container(
-      key: const ValueKey('export-footer'),
-      decoration:
-          BoxDecoration(border: Border(top: BorderSide(color: t.hairline))),
-      padding: const EdgeInsets.fromLTRB(
-          dialogPadding, dialogFooterPad, dialogPadding, dialogFooterPad),
-      child: Column(
+    return ListenableBuilder(
+      listenable: Listenable.merge([session.rows, session.delivery]),
+      builder: (context, _) => _listEnding(t, session),
+    );
+  }
+
+  Widget _places(LumitTheme t) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -21,15 +21,8 @@ extension _ListFooter on _ExportDialogState {
             ],
           ]),
           if (_on.isNotEmpty) _landsRow(t),
-          const SizedBox(height: 10),
-          ListenableBuilder(
-            listenable: Listenable.merge([session.rows, session.delivery]),
-            builder: (context, _) => _ending(t, session),
-          ),
         ],
-      ),
-    );
-  }
+      );
 
   static String _place(String folder) {
     final parts =
@@ -122,10 +115,12 @@ extension _ListFooter on _ExportDialogState {
     return true;
   }
 
-  Widget _ending(LumitTheme t, ExportSession session) {
+  Widget _listEnding(LumitTheme t, ExportSession session) {
     final list = widget.list!;
     final rows = session.rows.value;
     final todo = list.todo(rows);
+    final count = todo.fold(0, (sum, f) => sum + list.groupOf(f).countOf(f));
+    final files = l10n.templateRowsFiles(count);
     HouseButton button(String id, String label, VoidCallback? press,
             {bool primary = false}) =>
         HouseButton(
@@ -135,42 +130,33 @@ extension _ListFooter on _ExportDialogState {
           onPressed: press,
           child: Text(label),
         );
-    Widget line(String first, String second, List<Widget> actions,
+    final (:sizes, :rest) = _widest;
+    Widget line(String first, String second, List<HouseButton> actions,
             {bool wraps = false}) =>
-        Row(children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(first,
-                    key: const ValueKey('export-summary'),
-                    style: t.bodyStrong,
-                    maxLines: wraps ? 3 : 1,
-                    overflow: TextOverflow.ellipsis),
-                if (second.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(second,
-                      key: const ValueKey('export-summary-more'),
-                      style: t.small.copyWith(color: t.textMuted),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
-                ],
-              ],
-            ),
-          ),
-          for (final action in actions) ...[
-            const SizedBox(width: 8),
-            SizedBox(height: dialogFooterButton, child: action),
+        ExportEnding(
+          above: _places(t),
+          first: first,
+          second: second,
+          said: wraps
+              ? Text(first,
+                  key: const ValueKey('export-summary'), style: t.body)
+              : null,
+          firsts: [
+            ...sizes,
+            if (count > 1)
+              l10n.exportFilesAbout(
+                  files, '${999.9.toStringAsFixed(1)} ${l10n.unitMb}'),
           ],
-        ]);
+          seconds: rest,
+          tip: chordLabel('Mod+Enter'),
+          actions: actions,
+        );
 
     if (_waiting case final waiting?) {
       return line(waiting, '',
           [button('export-footage-cancel', l10n.cancel, _stopWaiting)],
           wraps: true);
     }
-    final count = todo.fold(0, (sum, f) => sum + list.groupOf(f).countOf(f));
     if (todo.isNotEmpty) {
       final trouble = _refused ?? (_check.isNotEmpty ? _check : null);
       final actions = [
@@ -183,12 +169,9 @@ extension _ListFooter on _ExportDialogState {
         else if (_on.isEmpty)
           button('export-add-to-queue', l10n.exportAddToQueue,
               _canQueue ? () => _press(start: false) : null),
-        LumitTooltip(
-          message: chordLabel('Mod+Enter'),
-          child: button('export-start', l10n.exportAction,
-              _canQueue ? () => _press(start: true) : null,
-              primary: true),
-        ),
+        button('export-start', l10n.exportAction,
+            _canQueue ? () => _press(start: true) : null,
+            primary: true),
       ];
       if (trouble ?? _remoteSummary case final words?) {
         return line(words, '', actions, wraps: true);
@@ -199,7 +182,6 @@ extension _ListFooter on _ExportDialogState {
           ? todo.fold(0.0, (sum, f) => sum + (f.seconds ?? 0))
           : 0.0;
       final room = _remoteStays ? null : _found?.room;
-      final files = l10n.templateRowsFiles(count);
       return line(
           bytes <= 0
               ? files
@@ -221,7 +203,7 @@ extension _ListFooter on _ExportDialogState {
       ExportSession session,
       List<BridgeExportQueueItem> rows,
       HouseButton Function(String, String, VoidCallback?, {bool primary}) button,
-      Widget Function(String, String, List<Widget>) line) {
+      Widget Function(String, String, List<HouseButton>) line) {
     final list = widget.list!;
     final ids = list.files.expand((f) => f.jobs).toSet();
     final mine = rows.where((r) => ids.contains(r.id)).toList();

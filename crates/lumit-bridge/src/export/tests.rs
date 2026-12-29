@@ -547,3 +547,49 @@ fn a_row_says_when_its_composition_or_its_files_have_changed() {
     queue_remove(id);
     project.close().unwrap();
 }
+
+#[cfg(feature = "media")]
+#[test]
+fn an_export_knows_its_project_from_another_with_the_same_compositions() {
+    use crate::api::state::LumitBridgeState;
+
+    let _queue = crate::api::tests::export_queue_test();
+    let dir = tempfile::tempdir().unwrap();
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let comp = project.new_composition("Titles".into(), None).unwrap();
+    let id = comp
+        .queue_export(
+            BridgeExportSpec {
+                codec: "png".into(),
+                ..BridgeExportSpec::default()
+            },
+            dir.path().join("shot.png").to_str().unwrap().into(),
+            false,
+        )
+        .unwrap();
+    let facts = || {
+        driving::facts::pass_for_test();
+        let row = queue_list().into_iter().find(|row| row.id == id).unwrap();
+        let facts = crate::api::export::finished::facts(&row);
+        (facts.elsewhere, facts.edited)
+    };
+    comp.add_solid_layer(None).unwrap();
+    assert_eq!(facts(), (false, true));
+
+    let own = project.state().unwrap().read().unwrap().store.snapshot().id;
+    let set_id = |id| {
+        let state = project.state().unwrap();
+        let mut state = state.write().unwrap();
+        let mut doc = (*state.store.snapshot()).clone();
+        doc.id = id;
+        state.store = std::sync::Arc::new(lumit_core::store::DocumentStore::new(doc));
+    };
+    set_id(uuid::Uuid::now_v7());
+    assert_eq!(facts(), (true, false));
+    assert!(!comp.update_export_snapshot(id).unwrap());
+    set_id(own);
+    assert_eq!(facts(), (false, true));
+    assert!(comp.update_export_snapshot(id).unwrap());
+    queue_remove(id);
+    project.close().unwrap();
+}

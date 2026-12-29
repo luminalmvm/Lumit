@@ -324,13 +324,9 @@ impl FxEngine {
         let fx = self
             .holographic_foil
             .get_or_init(|| Arc::new(HolographicFoilFx::new(&ctx.device, ctx.working())));
-        for variant in 0..fx.pipelines.len() {
-            if !checkpoint() {
-                return false;
-            }
+        super::prepare::side_by_side(fx.pipelines.len(), checkpoint, |variant| {
             fx.pipeline(variant);
-        }
-        true
+        })
     }
 
     /// Holographic foil over a linear working texture (premultiplied),

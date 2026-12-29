@@ -23,6 +23,7 @@ use crate::anim::{Animation, Property};
 use crate::expression::ExpressionContext;
 use crate::fx::effects::stabilise::{blend, dropped_in, EDGES_DEFAULT, EDGES_FILL, METHOD_DEFAULT};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer};
+use crate::retime::Interpolation;
 use crate::time::CompTime;
 
 #[must_use]
@@ -241,6 +242,7 @@ pub(crate) struct Walks<T>(OnceLock<Mutex<HashMap<Uuid, (Under, T)>>>);
 
 struct Under {
     retime: Option<Property>,
+    interpolation: Interpolation,
     start: CompTime,
     numbers: [u64; 6],
 }
@@ -266,6 +268,7 @@ impl<T: Clone> Walks<T> {
             let (under, found) = m.get(&effect)?;
             let same = under.numbers == numbers
                 && under.start == layer.start_offset
+                && under.interpolation == layer.interpolation
                 && under.retime == layer.retime;
             same.then(|| found.clone())
         });
@@ -273,6 +276,7 @@ impl<T: Clone> Walks<T> {
             let found = walk();
             let under = Under {
                 retime: layer.retime.clone(),
+                interpolation: layer.interpolation.clone(),
                 start: layer.start_offset,
                 numbers,
             };
@@ -294,4 +298,42 @@ pub fn retain(keep: impl Fn(&Uuid) -> bool) {
     SPANS.retain(&keep);
     TIMES.retain(&keep);
     SHOWN.retain(&keep);
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::model::{LayerKind, TransformGroup};
+    use crate::stabilise::analysis::Step;
+    use crate::time::Rational;
+
+    #[test]
+    fn the_span_is_read_again_when_only_the_frames_between_change() {
+        let mut layer = crate::edits::base_layer(
+            "clip".into(),
+            LayerKind::Footage { item: Uuid::nil() },
+            Rational::new(1, 1).unwrap(),
+            TransformGroup::default(),
+        );
+        layer.retime = Some(Property::fixed(2.5 / 30.0));
+        let a = Analysis {
+            fps: 30.0,
+            rate_scale: 1.0,
+            width: 64,
+            height: 36,
+            scale: 1.0,
+            first: 0,
+            frames: 6,
+            asked: 6,
+            steps: vec![Step::STILL; 5],
+            runs: Vec::new(),
+            readout: [0.0; 2],
+        };
+        let effect = Uuid::now_v7();
+        assert_eq!(shown_span(&layer, 24.0, 30.0, &a, effect), (3, 3));
+        layer.interpolation = Interpolation::Blend;
+        assert_eq!(shown_span(&layer, 24.0, 30.0, &a, effect), (2, 3));
+        retain(|id| *id != effect);
+    }
 }
