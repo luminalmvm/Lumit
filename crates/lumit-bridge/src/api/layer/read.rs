@@ -12,12 +12,8 @@ pub(crate) fn info<'a>(
 ) -> BridgeLayerInfo {
     use lumit_core::model::LayerKind as K;
 
-    let source_item = match layer.kind {
-        K::Footage { item, .. } => Some(item),
-        K::Precomp { comp } => Some(comp),
-        K::Solid { def } => Some(def),
-        _ => None,
-    };
+    let policy = crate::api::retime::policy(layer);
+    let source_item = lumit_core::planes::sources::item(doc, layer);
     let clips: Vec<BridgeClip> = match &layer.kind {
         K::Sequence { clips } => range
             .and_then(|r| clips.get(r))
@@ -189,16 +185,16 @@ pub(crate) fn info<'a>(
             }
             _ => Vec::new(),
         },
-        interpolation: matches!(layer.kind, K::Footage { .. } | K::Precomp { .. })
-            .then(|| crate::api::retime::BridgeRetimeInterp::read(&layer.interpolation)),
-        flow: match &layer.interpolation {
+        interpolation: crate::api::retime::has_policy(layer)
+            .then(|| crate::api::retime::BridgeRetimeInterp::read(policy)),
+        flow: match policy {
             lumit_core::retime::Interpolation::Flow(p) => {
                 Some(crate::api::retime::BridgeFlowParams::from_core(p))
             }
             _ => None,
         },
         flow_input_rate: BridgeScalar::read_at(
-            match &layer.interpolation {
+            match policy {
                 lumit_core::retime::Interpolation::Flow(p) => &p.input_fps,
                 _ => &ZERO_RATE,
             },

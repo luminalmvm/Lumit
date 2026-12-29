@@ -28,6 +28,7 @@ use uuid::Uuid;
 use crate::check::{Place, Players, Report};
 use crate::driven::Driven;
 use crate::keys;
+use crate::lottie::value::curve;
 use crate::settings::Settings;
 use crate::time::Timebase;
 use crate::{Exported, Host, LottieError};
@@ -216,11 +217,10 @@ impl<'a> Svg<'a> {
             return Value::Still(props.iter().map(|p| p.value_at(0.0)).collect());
         }
         let clock = Self::layer_clock(scope, layer);
-        let expression = props
-            .iter()
-            .any(|p| matches!(p.animation, Animation::Expression(_)));
-        if let (false, Clock::Shift(shift)) = (expression, &clock) {
-            if let Ok(track) = keys::track(&props.iter().map(|p| curve(p)).collect::<Vec<_>>()) {
+        let expression = props.iter().any(|p| p.animation.has_expression());
+        let curves: Option<Vec<_>> = props.iter().map(|p| curve(p)).collect();
+        if let (Some(curves), Clock::Shift(shift)) = (curves, &clock) {
+            if let Ok(track) = keys::track(&curves) {
                 let shift = *shift;
                 return Value::from_track(&track.map_time(|t| t + shift));
             }
@@ -277,8 +277,11 @@ impl<'a> Svg<'a> {
                     .enumerate()
                     .map(|(i, t)| {
                         let mut v = moving.at(*t);
+                        let lt = clock.at(i, *t);
+                        let context = self.context(scope, layer, scope.clock.at(i, *t));
+                        let read = |p: &Property| p.value_in(lt, &context);
                         let mixing = self.doc.colour_mixing;
-                        lumit_core::oklab::mix_keys(ch, &mut v, clock.at(i, *t), mixing);
+                        lumit_core::oklab::mix_keys(ch, &mut v, lt, mixing, &read);
                         shown(v)
                     })
                     .collect();
@@ -377,20 +380,6 @@ impl<'a> Svg<'a> {
             rate,
             start: if lo.is_finite() { lo } else { 0.0 },
             end: if hi.is_finite() { hi + pad } else { 0.0 },
-        }
-    }
-}
-
-fn curve(p: &Property) -> keys::Curve {
-    match &p.animation {
-        Animation::Keyframed(k) if !k.is_empty() => keys::curve(k),
-        _ => {
-            let v = p.value_at(0.0);
-            keys::Curve {
-                spans: Vec::new(),
-                first: v,
-                last: v,
-            }
         }
     }
 }

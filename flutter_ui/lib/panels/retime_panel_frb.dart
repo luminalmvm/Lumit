@@ -26,6 +26,7 @@ import '../widgets/edge_fade.dart';
 import '../widgets/time_readout.dart';
 import 'clip_curve_clock.dart';
 import 'graph_maths.dart';
+import 'layer_fold_frb.dart' show picksFrames;
 import 'retime_commands.dart';
 import 'timeline_extras_frb.dart' show Segment, SegmentOption;
 
@@ -59,11 +60,6 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
   /// The speed a drag on the well is asking for, shown while it runs and
   /// written once when it ends.
   double? _liveSpeed;
-
-  /// How the first target finds its in-between frames. The read model only
-  /// says whether flow is on, so this is asked once per document revision.
-  BridgeRetimeInterp _interp = BridgeRetimeInterp.nearest;
-  Object? _interpAsked;
 
   /// The footage's own rate by layer id, which the source clock counts in, as
   /// the Retime row's does. Asked once per layer.
@@ -99,14 +95,6 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
           setState(() => _rates[id] = (info.fpsNum, info.fpsDen));
         });
       }
-    }
-    final asked = (id, _ui.model.heldRevision);
-    if (asked == _interpAsked) return;
-    _interpAsked = asked;
-    try {
-      _interp = first.layer.getInterpolation();
-    } catch (_) {
-      _interp = BridgeRetimeInterp.nearest;
     }
   }
 
@@ -147,6 +135,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
     final retimed =
         clip?.clip.retimed ?? targets.any((e) => e.info.retime != null);
     final first = _firstOf(targets);
+    final rows = clip == null ? targets : soleRows(_ui, clips);
     final fps = _ui.model.fps;
     final speed = _liveSpeed ??
         (clip != null
@@ -311,8 +300,8 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                           ),
                           const SizedBox(height: 10),
                           _commands(t, targets, clips, speed, retimed),
-                          if (clip == null &&
-                              first?.info.kind == BridgeLayerKind.footage) ...[
+                          if (_firstOf(rows) case final row?
+                              when picksFrames(row.info)) ...[
                             const SizedBox(height: 10),
                             Wrap(
                               crossAxisAlignment: WrapCrossAlignment.center,
@@ -320,7 +309,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                               runSpacing: 3,
                               children: [
                                 Text(l10n.sourceInBetweenFrames, style: label),
-                                _interpolation(t, targets, first!),
+                                _interpolation(t, rows, row),
                               ],
                             ),
                           ],
@@ -686,7 +675,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
 
   Widget _interpolation(
       LumitTheme t, List<BridgeLayerEntry> targets, BridgeLayerEntry first) {
-    final now = _interp;
+    final now = first.info.interpolation ?? BridgeRetimeInterp.nearest;
     return Segment(
       key: const ValueKey('retime-interp'),
       children: [
@@ -694,10 +683,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
           SegmentOption(
             key: ValueKey<String>('retime-interp-${interp.name}'),
             active: interp == now,
-            onTap: () {
-              _interpAsked = null;
-              setInterpolation(context, targets, interp);
-            },
+            onTap: () => setInterpolation(context, targets, interp),
             child: Text(t.kickerCase(interpLabel(interp)),
                 style: interp == now ? t.kickerOn : t.kicker),
           ),

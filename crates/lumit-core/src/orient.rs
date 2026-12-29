@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::anim::{Animation, Property};
+use crate::anim::Property;
 use crate::camera::{self, Mat3};
 use crate::model::{
     Composition, Document, Layer, LayerKind, Placement, Read, Solves, TransformGroup,
@@ -69,13 +69,9 @@ pub fn direction(
     flat: bool,
     read: &dyn Fn(&Property) -> f64,
 ) -> Option<(f64, f64, f64)> {
-    let by_expression = |p: &Property| matches!(p.animation, Animation::Expression(_));
+    let by_expression = |p: &Property| p.animation.has_expression();
     let value = |p: &Property, t: f64| {
-        if by_expression(p) {
-            crate::expression::ahead::ahead(t - lt, || read(p))
-        } else {
-            p.value_at(t)
-        }
+        p.value_apart(t, &|p| crate::expression::ahead::ahead(t - lt, || read(p)))
     };
     let at = |t: f64| crate::motion_path::position(tr, t, flat, &|p| value(p, t));
     let heading = |a: f64, b: f64| {
@@ -91,15 +87,10 @@ pub fn direction(
         let back = |n: i32| heading(lt - STEP * 2f64.powi(n), lt);
         return (2..STOPPED_FOR).find_map(back);
     }
-    let mut times: Vec<f64> = axes
-        .into_iter()
-        .filter_map(|p: &Property| match &p.animation {
-            Animation::Keyframed(keys) => Some(keys),
-            _ => None,
-        })
-        .flatten()
-        .map(|k| k.time.to_f64())
-        .collect();
+    let mut times: Vec<f64> = Vec::new();
+    for p in axes {
+        (p.animation).visit_times(&mut |time| times.push(time.to_f64()));
+    }
     times.sort_by(f64::total_cmp);
     times.dedup();
     let gone = times.iter().rev().filter(|t| **t <= lt);
@@ -275,7 +266,7 @@ pub fn turn_at(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use crate::anim::{Keyframe, SideInterp};
+    use crate::anim::{Animation, Keyframe, SideInterp};
     use crate::time::Rational;
 
     fn ramp(from: f64, to: f64) -> Property {

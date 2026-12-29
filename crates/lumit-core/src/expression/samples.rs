@@ -104,6 +104,7 @@ pub(super) fn run_javascript(
     slot: Slot,
     vars: &[(&str, f64)],
 ) -> Result<script::Answer, String> {
+    let _alone = OnLayer::none();
     let program = program_for(expression).map_err(|why| why.to_string())?;
     let detached;
     let context = match context {
@@ -157,6 +158,7 @@ pub(super) fn javascript_number(
         if let Some(number) = program.recent.borrow_mut().find(ctx, comp, slot) {
             return Some(number);
         }
+        let _alone = OnLayer::none();
         let number = answer(script::run(&program.code, ctx, slot, &[]).ok()?, slot)?;
         if budget::reusable() {
             program.recent.borrow_mut().keep(ctx, comp, slot, number);

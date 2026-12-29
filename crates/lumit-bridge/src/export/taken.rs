@@ -85,7 +85,13 @@ pub(crate) fn free_path(
         .and_then(|e| e.to_str())
         .map(|e| format!(".{e}"))
         .unwrap_or_default();
-    (2..10_000)
+    let numbered = stem.rsplit_once('_').and_then(|(name, n)| {
+        let n = n.parse::<u32>().ok().filter(|n| *n > 1)?;
+        let plain = file.with_file_name(format!("{name}{ext}"));
+        path_taken(&plain.to_string_lossy(), codec, captions, also).then_some((name, n))
+    });
+    let (stem, after) = numbered.unwrap_or((stem, 1));
+    (after + 1..after + 10_000)
         .map(|n| file.with_file_name(format!("{stem}_{n}{ext}")))
         .map(|p| p.to_string_lossy().into_owned())
         .find(|p| !path_taken(p, codec, captions, also))

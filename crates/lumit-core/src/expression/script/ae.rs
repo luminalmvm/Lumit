@@ -167,11 +167,22 @@ impl<'a> Ae<'a> {
             .is_some_and(|point| point.rows.iter().any(same))
     }
 
+    fn wears(&self, property: &Property) -> bool {
+        let seed = self.slot.seed;
+        let seeded = |p: &Property| super::Slot::read(&p.extra).seed == seed;
+        let lanes = match &property.animation {
+            Animation::Layered(stack) => stack.lanes.as_slice(),
+            _ => &[],
+        };
+        let on_lane = lanes.iter().any(|l| seeded(&l.value) || seeded(&l.weight));
+        seed != 0 && (seeded(property) || on_lane)
+    }
+
     fn same_text(&self, property: &Property) -> bool {
         super::FOR_ITS_HALF.get()
             || self.point().is_none_or(|point| {
                 let own = point.rows.get(usize::from(self.slot.axis));
-                own.is_none_or(|own| own.animation == property.animation)
+                own.is_none_or(|own| own.animation.base() == property.animation.base())
             })
     }
 
@@ -184,38 +195,44 @@ impl<'a> Ae<'a> {
         t: f64,
     ) -> f64 {
         let local = layer_time(t, layer.start_offset.0);
-        match &property.animation {
+        if !property.animation.has_expression() {
+            return property.value_at(local);
+        }
+        // The property this expression is written on, or the other
+        // half of its own point, reads as it was before the expression:
+        // that is what `[position[0], 540]` on a position means in
+        // After Effects. Running it again here instead would run it
+        // twice for each of those two, a level deeper each time. A
+        // property is told from the rest of its layer's by its seed,
+        // which the two halves of a point share.
+        let here = self.context.layer == Some(layer.id);
+        let own =
+            here && (self.wears(property) || self.is_half(property)) && self.same_text(property);
+        if let Some(own) = own.then(|| property.underneath(local)).flatten() {
+            return own;
+        }
+        // Only a property that is itself an expression needs a context
+        // of its own, a level deeper so two that read each other stop.
+        let context = ExpressionContext {
+            comp: Some(comp),
+            layer: Some(layer.id),
+            comp_time: t,
+            ..self.context.increase_depth()
+        };
+        let lanes = matches!(property.animation, Animation::Layered(_))
+            .then(|| std::sync::Arc::new(context.clone()));
+        let value = match property.animation.base() {
             Animation::Expression(text) => {
-                // The property this expression is written on, or the other
-                // half of its own point, reads as it was before the expression:
-                // that is what `[position[0], 540]` on a position means in
-                // After Effects. Running it again here instead would run it
-                // twice for each of those two, a level deeper each time. A
-                // property is told from the rest of its layer's by its seed,
-                // which the two halves of a point share.
-                let kept = super::Slot::read(&property.extra);
-                let own = self.context.layer == Some(layer.id)
-                    && (kept.seed != 0 && kept.seed == self.slot.seed || self.is_half(property))
-                    && self.same_text(property);
-                if let Some(own) = own.then(|| property.underneath(local)).flatten() {
-                    return own;
-                }
-                let half = self.context.layer == Some(layer.id) && self.is_half(property);
-                let was = super::FOR_ITS_HALF.replace(half);
-                // Only a property that is itself an expression needs a context
-                // of its own, a level deeper so two that read each other stop.
-                let context = ExpressionContext {
-                    comp: Some(comp),
-                    layer: Some(layer.id),
-                    comp_time: t,
-                    ..self.context.increase_depth()
-                };
+                let was = super::FOR_ITS_HALF.replace(here && self.is_half(property));
                 let value = last.value(property, text, context, local);
                 super::FOR_ITS_HALF.set(was);
                 value
             }
-            _ => property.value_at(local),
-        }
+            base => base.sample(local, &|_| 0.0),
+        };
+        lanes.map_or(value, |context| {
+            property.under_lanes(value, &|lane| lane.value_in(local, &context))
+        })
     }
 
     fn parts(&self, prop: &PropRef) -> Option<(Uuid, &'a Layer, Parts<'a>)> {
@@ -368,7 +385,8 @@ impl<'a> Ae<'a> {
                 crate::oklab::RGB
             };
             let local = layer_time(t, layer.start_offset.0);
-            crate::oklab::mix_keys(channels, &mut values, local, mode);
+            let read = |p: &Property| self.sample(&self.last, comp, layer, p, t);
+            crate::oklab::mix_keys(channels, &mut values, local, mode, &read);
         }
         Ok(values)
     }
@@ -392,7 +410,7 @@ impl<'a> Ae<'a> {
             .props
             .iter()
             .flatten()
-            .filter_map(|p| match &p.animation {
+            .filter_map(|p| match p.animation.base() {
                 Animation::Keyframed(keys) => Some(keys.clone()),
                 _ => p.keys_under_expression(),
             })

@@ -1,11 +1,10 @@
 use lumit_core::model::{Composition, Document, Layer, LayerKind};
+use lumit_core::planes::sources::file;
 
 #[must_use]
 pub fn raster_size(doc: &Document, comp: &Composition, layer: &Layer) -> (u32, u32) {
-    if let LayerKind::Footage { item } = &layer.kind {
-        if let Some(size) = lumit_core::fx::drivers::measure::footage_frame(*item) {
-            return size;
-        }
+    if let Some(size) = file(layer).and_then(lumit_core::fx::drivers::measure::footage_frame) {
+        return size;
     }
     let (w, h) = lumit_core::fx::builtins::picture_size(doc, comp, layer);
     (w.round().max(1.0) as u32, h.round().max(1.0) as u32)

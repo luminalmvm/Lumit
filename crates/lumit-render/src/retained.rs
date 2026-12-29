@@ -13,6 +13,7 @@ pub struct ExportAnalyses {
     pub(crate) cameras: HashMap<Uuid, Vec<Arc<track::Solved>>>,
     pub(crate) planar: HashMap<Uuid, Arc<track::PlanarSolved>>,
     points: Arc<Points>,
+    on_disk: Option<fn(Uuid) -> bool>,
 }
 
 thread_local! {
@@ -52,6 +53,39 @@ impl ExportAnalyses {
         Arc::new(results)
     }
 
+    #[must_use]
+    pub fn on_disk(open: fn(Uuid) -> bool) -> Arc<Self> {
+        Arc::new(Self {
+            on_disk: Some(open),
+            ..Self::default()
+        })
+    }
+
+    pub(crate) fn read_back(self: Arc<Self>, doc: &Document) -> Arc<Self> {
+        let Some(open) = self.on_disk else {
+            return self;
+        };
+        if open(doc.id) {
+            crate::sent::warm(doc);
+            return Self::new(doc);
+        }
+        let mut read = Self::default();
+        let mut points = Points::default();
+        for job in planes::warm_jobs(doc) {
+            read.planes
+                .extend(planes::filed::read(&job).map(|run| (job.instance, run)));
+        }
+        for job in roto::warm_jobs(doc) {
+            read.mattes
+                .extend(roto::filed::read(&job).map(|run| (job.instance, run)));
+        }
+        for job in track::warm_jobs(doc) {
+            track::read(&job, &mut read, &mut points);
+        }
+        read.points = Arc::new(points);
+        Arc::new(read)
+    }
+
     pub(crate) fn current(doc: &Document) -> Arc<Self> {
         CAPTURED
             .with_borrow(Clone::clone)
@@ -60,6 +94,7 @@ impl ExportAnalyses {
 
     #[must_use]
     pub fn hold(self: &Arc<Self>) -> (Held<Self>, Held<Points>) {
+        lumit_core::track::use_solve_store(&track::Store);
         (EXPORT.hold(self.clone()), self.points.hold())
     }
 

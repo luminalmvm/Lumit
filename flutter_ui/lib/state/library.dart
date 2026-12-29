@@ -598,7 +598,8 @@ class LibraryState extends ChangeNotifier {
   static String get _sep => Platform.pathSeparator;
 
   bool _started = false, _paused = false, _gone = false;
-  bool _again = false, _told = false, _redoing = false;
+  bool _again = false, _redoing = false;
+  String? _told;
   Future<void>? _running;
   Timer? _settle, _beat, _later;
   final List<StreamSubscription<FileSystemEvent>> _watches = [];
@@ -894,7 +895,7 @@ class LibraryState extends ChangeNotifier {
     _flags.clear();
     _undo.clear();
     _redo.clear();
-    _told = false;
+    _told = null;
     _clearListing();
     final listing = _readJson(_file('library-listing'));
     if (listing != null && listing['account'] == _jAccount) _take(listing);
@@ -940,7 +941,7 @@ class LibraryState extends ChangeNotifier {
     _renamed.clear();
     _conflicts.clear();
     _clearListing();
-    _told = false;
+    _told = null;
   }
 
   void _clearListing() {
@@ -1204,13 +1205,15 @@ class LibraryState extends ChangeNotifier {
       // next pass. The index keeps this to the files that changed.
       if (touched.isNotEmpty) await _scanNow();
       if (!_current(profile, who)) return;
-      if (steps.isNotEmpty || !_told) {
+      final keeps = {
+        'kinds': [for (final k in _kinds) k.name],
+        'holds': {for (final i in _items.values) i.id: i.n},
+      };
+      final telling = jsonEncode(keeps);
+      if (steps.isNotEmpty || telling != _told) {
         _take(await account.call('GET', '/v1/library'), keep: true);
-        await account.call('PUT', '/v1/library/here', body: {
-          'kinds': [for (final k in _kinds) k.name],
-          'holds': {for (final i in _items.values) i.id: i.n},
-        });
-        _told = true;
+        await account.call('PUT', '/v1/library/here', body: keeps);
+        _told = telling;
       }
       _status = LibraryStatus.idle;
     } on CloudError catch (e) {

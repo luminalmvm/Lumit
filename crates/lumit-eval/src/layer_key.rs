@@ -76,6 +76,7 @@ pub(super) fn feed_layer_clocked(
     clocks: &lumit_core::group::retime::GroupClocks<'_>,
 ) -> Option<()> {
     h.update(b"layer/");
+    feed_drawn(h, comp);
     feed_source(h, doc, comp, layer, lt, t, quality, stamper, visited)?;
 
     let comp_time = clocks.comp_time(layer.id, t);
@@ -202,7 +203,7 @@ pub(super) fn feed_layer_clocked(
     }
     if lumit_core::fx::temporal::stack_is_temporal(&layer.effects, layer.switches.fx) {
         if let LayerKind::Footage { item, .. } = &layer.kind {
-            let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+            let comp_dt = comp.frame_seconds();
             h.update(b"temporal/");
             // Asked at the layer's frame, which is the unit a plugin counts in.
             for o in lumit_core::fx::temporal::stack_temporal_window(
@@ -232,7 +233,7 @@ pub(super) fn feed_layer_clocked(
         // the layers below at the neighbour time, or the nested comp's frame
         // there. Two times that share this frame and not the one before it
         // are then two names.
-        let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+        let comp_dt = comp.frame_seconds();
         let window = || {
             lumit_core::fx::temporal::stack_temporal_window(
                 &layer.effects,

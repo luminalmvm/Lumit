@@ -35,6 +35,7 @@ impl HeadlessRenderer {
         let ledger = std::sync::Arc::clone(gpu.ledger());
         crate::model::account_against(&ledger);
         crate::voice::account_against(&ledger);
+        let gpu_starved = gpu.starved();
         Self {
             preview_codec: preview_codec::Codec::new(&gpu),
             gpu,
@@ -56,6 +57,7 @@ impl HeadlessRenderer {
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             viewer_readers: Default::default(),
             retained: None,
+            starved_seen: gpu_starved,
             frame_textures: {
                 let mut lru = lumit_cache::ByteLru::new(DEFAULT_VRAM_CACHE_BYTES);
                 // Evictions have to be visible, or the tiers below never hear
@@ -87,6 +89,7 @@ impl HeadlessRenderer {
             colour: crate::colour::ColourState::default(),
             colour_view: None,
             colour_output: None,
+            clock: None,
             transparent_background: false,
             ground: None,
             spare_readback: None,
@@ -286,6 +289,10 @@ impl HeadlessRenderer {
         self.transparent_background = transparent;
     }
 
+    pub(crate) fn keep_time(&mut self, clock: Option<crate::export::rate::Clock>) {
+        self.clock = clock;
+    }
+
     /// Draw a 3D viewport's ground into the frame, or no ground with `None`.
     /// Folded into the frame's name like the backdrop, so a frame with the
     /// floor is never served without it.
@@ -415,12 +422,10 @@ impl HeadlessRenderer {
     /// idle tick to notice that the picture is now worth making again.
     #[must_use]
     pub fn flare_bake_generation(&self) -> u64 {
-        self.parts.as_ref().map_or(0, |parts| {
-            parts
-                .fx_all()
-                .map(lumit_gpu::fx::FxEngine::flare_bake_generation)
-                .sum::<u64>()
-        }) + crate::model::reads()
+        self.parts
+            .as_ref()
+            .map_or(0, |parts| parts.fx.flare_bake_generation())
+            + crate::model::reads()
             + lumit_media::frames_landed()
     }
 
@@ -430,12 +435,10 @@ impl HeadlessRenderer {
     /// of a render: unmoved means it may be banked.
     #[must_use]
     pub fn flare_substitutions(&self) -> u64 {
-        self.parts.as_ref().map_or(0, |parts| {
-            parts
-                .fx_all()
-                .map(lumit_gpu::fx::FxEngine::flare_substitutions)
-                .sum::<u64>()
-        }) + crate::model::left_out()
+        self.parts
+            .as_ref()
+            .map_or(0, |parts| parts.fx.flare_substitutions())
+            + crate::model::left_out()
             + lumit_media::stand_ins()
             + lumit_gpu::device::read_stand_ins()
             + crate::gpufx::ofx::missed()

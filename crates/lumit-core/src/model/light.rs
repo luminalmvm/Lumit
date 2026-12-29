@@ -27,7 +27,7 @@ impl LightDef {
     #[must_use]
     pub fn colour_at(&self, lt: f64, mixing: u32, read: &dyn Fn(&Property) -> f64) -> [f64; 3] {
         let mut v = self.colour.each_ref().map(read);
-        crate::oklab::mix_keys(&self.colour, &mut v, lt, mixing);
+        crate::oklab::mix_keys(&self.colour, &mut v, lt, mixing, read);
         v
     }
 

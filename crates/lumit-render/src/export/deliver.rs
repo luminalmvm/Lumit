@@ -33,6 +33,8 @@ pub(super) fn run(
         .collect();
     let hidden = captions::leave_out(doc, comp_id, spec);
     let doc = hidden.as_ref().unwrap_or(doc);
+    let paced = super::rate::drawn(doc, comp_id, spec);
+    let doc = paced.as_ref().unwrap_or(doc);
     // A Stabilise drawn before its analysis lands would go out unsteadied.
     // No progress is sent until it has, so the queue reads Preparing and the
     // strip stays at nought meanwhile.

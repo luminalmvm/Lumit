@@ -620,14 +620,22 @@ pub fn reached_comps(doc: &lumit_core::model::Document, comp: Uuid) -> BTreeSet<
 }
 
 #[must_use]
-pub fn reached_footage(doc: &lumit_core::model::Document, comp: Uuid) -> Vec<Uuid> {
-    let comps: Vec<_> = (reached_comps(doc, comp).into_iter())
+pub fn reached_items(doc: &lumit_core::model::Document, comp: Uuid) -> BTreeSet<Uuid> {
+    use crate::model::dependencies::references;
+    (reached_comps(doc, comp).into_iter())
         .filter_map(|id| doc.comp(id))
-        .collect();
+        .flat_map(references)
+        .map(|(id, _)| id)
+        .collect()
+}
+
+#[must_use]
+pub fn reached_footage(doc: &lumit_core::model::Document, comp: Uuid) -> Vec<Uuid> {
+    let used = reached_items(doc, comp);
     (doc.items.iter())
         .filter(|item| matches!(item, lumit_core::model::ProjectItem::Footage(_)))
         .map(lumit_core::model::ProjectItem::id)
-        .filter(|id| comps.iter().any(|c| crate::model::comp_places(c, *id)))
+        .filter(|id| used.contains(id))
         .collect()
 }
 

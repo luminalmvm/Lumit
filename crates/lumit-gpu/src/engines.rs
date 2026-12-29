@@ -21,9 +21,45 @@ pub struct EffectEngines {
     sixteen: OnceLock<Arc<FxEngine>>,
     thirty_two: OnceLock<Arc<FxEngine>>,
     deferred: AtomicBool,
+    exact_until_whole: AtomicBool,
+    earlier_bakes: u64,
+    earlier_substitutions: u64,
 }
 
 impl EffectEngines {
+    #[must_use]
+    pub fn fresh(&self) -> Self {
+        Self {
+            deferred: AtomicBool::new(self.deferred.load(Ordering::Acquire)),
+            exact_until_whole: AtomicBool::new(true),
+            earlier_bakes: self.flare_bake_generation(),
+            earlier_substitutions: self.flare_substitutions(),
+            ..Self::default()
+        }
+    }
+
+    pub fn drew_whole(&self) {
+        if self.exact_until_whole.swap(false, Ordering::AcqRel) {
+            self.set_deferred(self.deferred.load(Ordering::Acquire));
+        }
+    }
+
+    fn deferring(&self) -> bool {
+        self.deferred.load(Ordering::Acquire) && !self.exact_until_whole.load(Ordering::Acquire)
+    }
+
+    #[must_use]
+    pub fn flare_bake_generation(&self) -> u64 {
+        let made = self.initialised().map(FxEngine::flare_bake_generation);
+        self.earlier_bakes + made.sum::<u64>()
+    }
+
+    #[must_use]
+    pub fn flare_substitutions(&self) -> u64 {
+        let made = self.initialised().map(FxEngine::flare_substitutions);
+        self.earlier_substitutions + made.sum::<u64>()
+    }
+
     pub fn drop_project_textures(&mut self) {
         if let Some(eight) = self.eight.get_mut().and_then(Arc::get_mut) {
             eight.return_headroom();
@@ -61,7 +97,7 @@ impl EffectEngines {
             }
             Arc::new(fx)
         });
-        fx.set_deferred_flare_bakes(self.deferred.load(Ordering::Acquire));
+        fx.set_deferred_flare_bakes(self.deferring());
         fx
     }
 
@@ -69,7 +105,7 @@ impl EffectEngines {
         self.sixteen.get_or_init(|| {
             ctx.working_in(WORKING_FORMAT, || {
                 let fx = FxEngine::new(ctx);
-                fx.set_deferred_flare_bakes(self.deferred.load(Ordering::Acquire));
+                fx.set_deferred_flare_bakes(self.deferring());
                 Arc::new(fx)
             })
         })
@@ -78,7 +114,7 @@ impl EffectEngines {
     pub fn set_deferred(&self, deferred: bool) {
         self.deferred.store(deferred, Ordering::Release);
         for fx in self.initialised() {
-            fx.set_deferred_flare_bakes(deferred);
+            fx.set_deferred_flare_bakes(self.deferring());
         }
     }
 
@@ -119,6 +155,7 @@ impl SharedGpu {
         self.ctx.ledger().reset_statistics();
         self.ctx.working.set(WORKING_FORMAT);
         self.fx.set_deferred(false);
+        self.fx.drew_whole();
         for fx in self.fx.initialised() {
             fx.reset();
         }

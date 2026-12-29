@@ -62,7 +62,11 @@ pub fn planned(
         return None;
     }
     let (t, on) = (clocks.comp_time(layer, t), clocks.on(layer, frame));
-    let fps = comp.frame_rate.fps().max(1.0);
+    let rate = match choice("sprite_time") {
+        FREEZE => comp.frame_rate,
+        _ => comp.drawn_rate(),
+    };
+    let fps = rate.fps().max(1.0);
     let dt = 1.0 / fps;
     let (start, end) = (sprite.in_point.0.to_f64(), sprite.out_point.0.to_f64());
     let frames = ((end - start) / dt).round().max(1.0) as usize;

@@ -245,6 +245,7 @@ class _AssetTileState extends State<_AssetTile> {
     }
     film.clear();
     poster?.dispose();
+    poster = null;
     sheet?.dispose();
     live?.dispose();
     super.dispose();
