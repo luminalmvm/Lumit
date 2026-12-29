@@ -219,7 +219,8 @@ void main() {
     expect(values(fill().g), [0, 0.5]);
     expect(values(fill().b), [0, 0.5]);
 
-    stack.single.setValue(
+    final again = layer.getEffects();
+    again.single.setValue(
         id: 'colour',
         value: const BridgeEffectValue.colour(BridgeColour(
           r: BridgeScalar.static_(0.5),
@@ -227,7 +228,7 @@ void main() {
           b: BridgeScalar.static_(0.5),
           a: BridgeScalar.static_(1),
         )));
-    layer.setEffects(effects: stack);
+    layer.setEffects(effects: again);
     p.state.notifyDocumentChanged();
     await settleFrb(tester);
     await clickOnce();
