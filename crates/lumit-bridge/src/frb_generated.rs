@@ -52066,7 +52066,7 @@ impl SseDecode for crate::api::export::forecast::BridgeExportForecast {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_bytes = <Option<u64>>::sse_decode(deserializer);
         let mut var_under = <bool>::sse_decode(deserializer);
-        let mut var_seconds = <f64>::sse_decode(deserializer);
+        let mut var_seconds = <Option<f64>>::sse_decode(deserializer);
         return crate::api::export::forecast::BridgeExportForecast {
             bytes: var_bytes,
             under: var_under,
@@ -88560,7 +88560,7 @@ impl SseEncode for crate::api::export::forecast::BridgeExportForecast {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<u64>>::sse_encode(self.bytes, serializer);
         <bool>::sse_encode(self.under, serializer);
-        <f64>::sse_encode(self.seconds, serializer);
+        <Option<f64>>::sse_encode(self.seconds, serializer);
     }
 }
 

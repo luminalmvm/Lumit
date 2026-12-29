@@ -49111,7 +49111,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     return BridgeExportForecast(
       bytes: dco_decode_opt_CastedPrimitive_u_64(arr[0]),
       under: dco_decode_bool(arr[1]),
-      seconds: dco_decode_f_64(arr[2]),
+      seconds: dco_decode_opt_box_autoadd_f_64(arr[2]),
     );
   }
 
@@ -63697,7 +63697,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_bytes = sse_decode_opt_CastedPrimitive_u_64(deserializer);
     var var_under = sse_decode_bool(deserializer);
-    var var_seconds = sse_decode_f_64(deserializer);
+    var var_seconds = sse_decode_opt_box_autoadd_f_64(deserializer);
     return BridgeExportForecast(
         bytes: var_bytes, under: var_under, seconds: var_seconds);
   }
@@ -80428,7 +80428,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_CastedPrimitive_u_64(self.bytes, serializer);
     sse_encode_bool(self.under, serializer);
-    sse_encode_f_64(self.seconds, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.seconds, serializer);
   }
 
   @protected
