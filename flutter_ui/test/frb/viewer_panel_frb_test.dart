@@ -2050,6 +2050,46 @@ void main() {
       expect(middle((v) => v.y), closeTo(540, 1));
     });
 
+    testWidgets('Alt held before a drag draws a mask, and a second press '
+        'grows it from its middle', (tester) async {
+      final p = withLayer();
+      p.uiState.setSelection(const []);
+      p.uiState.tools.select(ToolMode.shapeRectangle);
+      await mount(tester, p);
+      final middle = fittedRect(tester, p.comp).center;
+      Future<void> draw({bool again = false}) async {
+        final drag = await tester.startGesture(middle);
+        await drag.moveBy(const Offset(30, 20));
+        await tester.pump();
+        if (again) {
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+          await drag.moveBy(const Offset(1, 0));
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+        }
+        await drag.moveBy(const Offset(30, 20));
+        await drag.up();
+        await tester.pumpAndSettle();
+      }
+
+      await draw();
+      final shape = p.comp.getLayers().first;
+      p.uiState.setSelection([shape]);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await draw();
+      await draw(again: true);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+
+      expect(shape.getShapeContents().items, hasLength(1));
+      final [corner, grown] = [
+        for (final mask in shape.getMasks())
+          mask.vertices.map((v) => v.x).toList()..sort()
+      ];
+      expect(corner.last - corner.first,
+          closeTo((grown.last - grown.first) / 2, 10));
+      expect(corner.first, closeTo((grown.first + grown.last) / 2, 1));
+    });
+
     testWidgets('the Pen closes on a press that slips, drops a point let go '
         'late, and draws nothing for a locked layer', (tester) async {
       final p = withLayer();

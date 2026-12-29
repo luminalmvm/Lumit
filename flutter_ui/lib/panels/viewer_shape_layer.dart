@@ -325,7 +325,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   /// taken too, and a held key's repeats are, so the press that empties the
   /// path does not go on to the document while the key is still down.
   bool _onKey(KeyEvent event) {
-    if (_from != null || _handleFrom != null) setState(() {});
+    if (_from != null || _handleFrom != null) setState(_noteAlt);
     if (event is KeyDownEvent) _held = null;
     if (event is KeyRepeatEvent && event.logicalKey == _held) return true;
     if (!_live || !_isPen || _draft.isEmpty) return false;
@@ -434,7 +434,13 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     return plain != held;
   }
 
-  bool get _even => _from != null && altActuallyHeld();
+  bool _altIsMasks = false;
+
+  void _noteAlt() {
+    if (!altActuallyHeld()) _altIsMasks = false;
+  }
+
+  bool get _even => _from != null && !_altIsMasks && altActuallyHeld();
 
   ShapePaint get _paint {
     final box = _target;
@@ -559,7 +565,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     }
     final masks = _altMakesMask;
     setState(() {
-      _maskHeld = masks;
+      _maskHeld = _altIsMasks = masks;
       _from = at;
       _to = details.localPosition;
     });
@@ -568,6 +574,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   void _onPanUpdate(DragUpdateDetails details) {
     final dropped = _from == null && _handleFrom == null;
     setState(() {
+      _noteAlt();
       _pointer = details.localPosition;
       if (dropped) return;
       if (_isPen) {
@@ -596,7 +603,6 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   }
 
   void _finishDrag(Offset from, Offset to, bool even) {
-
     // The layer's coordinates when one is selected, the composition's when
     // not — the same path either way, and only what it will belong to differs:
     // a mask on the layer, or a new shape layer at the top of the
