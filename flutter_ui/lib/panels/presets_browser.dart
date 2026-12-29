@@ -51,19 +51,6 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     ui.presetsChanged.value++;
   }
 
-  void _applyItem(LumitUiState ui, LibraryPreset item) {
-    if (item.kind != PresetKind.models) {
-      applyLibraryPreset(_app, ui, item);
-      return;
-    }
-    final comp = ui.selectedComp;
-    if (comp == null) return;
-    ui.workspace.usedPreset(item.id);
-    placeLibraryDrop(context, _app, ui, comp,
-        LibraryDragData([item.path!], const [], item.name),
-        ui.playheadFrame.value);
-  }
-
   void _options(Offset at, List<(String, VoidCallback?, bool?)> choices,
       {Widget Function(VoidCallback)? move}) {
     showMenuAt<void>(
@@ -534,26 +521,30 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
       if (mine.isNotEmpty || groups.isNotEmpty) folder('', 0);
       final roots = ws.modelRoots;
       if ((_kind == null || _kind == PresetKind.models) && roots.isNotEmpty) {
-        final models =
-            shown.where((p) => p.kind == PresetKind.models).toList();
-        final folders = <String>{
-          ...roots.keys,
-          for (final p in models)
-            ..._EffectsPresetsPanelFrbState._withParents(p.group)
-        }.toList()
-          ..sort();
+        final models = <String, List<LibraryPreset>>{};
+        final inside = <String, Set<String>>{'': {...roots.keys}};
+        for (final p in shown.where((p) => p.kind == PresetKind.models)) {
+          (models[p.group] ??= []).add(p);
+          var group = p.group;
+          for (var cut = group.lastIndexOf('/'); cut > 0;) {
+            final parent = group.substring(0, cut);
+            if (!(inside[parent] ??= {}).add(group)) break;
+            group = parent;
+            cut = group.lastIndexOf('/');
+          }
+        }
+        final count = models.values.fold(0, (sum, m) => sum + m.length);
         final top = 'stock:${PresetKind.models.name}';
         rows.add(_heading(t,
             group: top,
             label: PresetKind.models.title,
-            count: models.length,
+            count: count,
             open: !_shut.contains(top)));
         void branch(String parent, int depth) {
-          for (final g in folders.where(
-              (g) => _EffectsPresetsPanelFrbState._parentOf(g) == parent)) {
+          for (final g in (inside[parent] ?? const {}).toList()..sort()) {
             final key = '$_modelsKey$g';
             final open = !_shut.contains(key);
-            final here = models.where((p) => p.group == g).toList();
+            final here = models[g] ?? const <LibraryPreset>[];
             rows.add(_heading(t,
                 group: key,
                 label: g.split('/').last,
@@ -621,7 +612,7 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     void apply() {
       if (_selected.length > 1 || _modified) return;
       _previews.cancel();
-      _applyItem(ui, p);
+      applyLibraryPreset(_app, ui, p);
     }
 
     final template = p.template;
@@ -759,7 +750,7 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
           (
             l10n.apply,
             canApplyPreset(ui, item)
-                ? () => _applyItem(ui, item)
+                ? () => applyLibraryPreset(_app, ui, item)
                 : null,
             null
           ),

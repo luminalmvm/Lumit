@@ -179,12 +179,12 @@ class PresetLibrary {
         held.groups == groups) {
       return held.library;
     }
-    final library = _read(ui.workspace);
+    final library = _read();
     _cache[ui] = (presets: presets, groups: groups, library: library);
     return library;
   }
 
-  static Future<PresetLibrary> _read(Workspace ws) async {
+  static Future<PresetLibrary> _read() async {
     final index = await presetIndex();
     final root = index.root;
     final entries = <LibraryPreset>[];
@@ -271,21 +271,27 @@ class PresetLibrary {
         }
       }
     }
-    for (final MapEntry(key: root, value: folder) in ws.modelRoots.entries) {
-      for (final model in await libraryModels(folder: folder)) {
-        entries.add(LibraryPreset(
-            model.name, 'model:${model.path}', PresetKind.models,
-            group: model.group.isEmpty ? root : '$root/${model.group}',
-            builtIn: true,
-            path: model.path));
-      }
-    }
     return PresetLibrary(index, entries);
+  }
+
+  static final _models = <String, List<BridgeLibraryModel>>{};
+
+  static Future<void> listModels(Workspace ws, {bool again = false}) async {
+    for (final folder in ws.modelFolders) {
+      if (!again && _models.containsKey(folder)) continue;
+      _models[folder] = await libraryModels(folder: folder);
+    }
   }
 
   List<LibraryPreset> items(Workspace ws) {
     final all = <LibraryPreset>[
       ...disk,
+      for (final MapEntry(key: root, value: folder) in ws.modelRoots.entries)
+        for (final model in _models[folder] ?? const <BridgeLibraryModel>[])
+          LibraryPreset(model.name, 'model:${model.path}', PresetKind.models,
+              group: model.group.isEmpty ? root : '$root/${model.group}',
+              builtIn: true,
+              path: model.path),
       for (final (id, name, code) in expressionStarters)
         if (!ws.savedExpressions.containsKey(name))
           LibraryPreset(name, 'starter:$id', PresetKind.expressions,

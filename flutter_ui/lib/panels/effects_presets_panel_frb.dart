@@ -49,7 +49,6 @@ import 'effect_param_row_frb.dart'
     show byEffectLabel, effectHeading, effectMatches, effectSchema;
 import 'expressions_panel_frb.dart' show panelBar;
 import 'graph_groups.dart' show savedGroupsChanged;
-import 'media_placement.dart' show placeLibraryDrop;
 import 'preset_save.dart';
 import 'template_place.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, Segment, SegmentOption, showMenuAt;
@@ -127,6 +126,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
   PresetKind? _kind;
   int _scope=0;
   int _readId=0;
+  bool _modelsListed=false;
   bool _tiles=true;
   late final PresetPreviews _previews;
   bool _compare=false;
@@ -244,6 +244,11 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
         _groups=library.index.groups.where((g)=>g!='Film'||library.disk.any((p)=>!p.builtIn&&p.group==g)).toList();
         _readTemplates(library.index.templates);
       });
+      if(lister!=null)return;
+      final listed=_modelsListed;
+      _modelsListed=true;
+      await PresetLibrary.listModels(_boundUi!.workspace,again:!listed);
+      if(mounted)setState((){});
     }catch(_){
       if(mounted)Provider.of<LumitState>(context,listen:false).postNotice(l10n.presetBrowserFailed);
     }

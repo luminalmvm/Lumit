@@ -1,32 +1,48 @@
 part of 'effects_presets_panel_frb.dart';
 
 class _ModelStandView extends StatefulWidget {
-  final String path;
+  final LibraryPreset item;
+  final PresetPreviews panel;
   final ui.Image? seed;
-  const _ModelStandView({required this.path, this.seed});
+  const _ModelStandView({required this.item, required this.panel, this.seed});
   @override
   State<_ModelStandView> createState() => _ModelStandViewState();
 }
 
 class _ModelStandViewState extends State<_ModelStandView> {
   static const _movingEdge = 960, _mostEdge = 1920;
+  static const _keyTurn = 15.0;
   ModelStand? _stand;
   ui.Image? _picture;
   Timer? _rest;
   double _turn = 0, _tip = 0, _zoom = 1;
   int _edge = 0;
   bool _drawing = false, _again = false, _still = true, _failed = false;
+  bool _opened = false;
+  bool get _playing => widget.panel.host.playing.value;
 
   @override
   void initState() {
     super.initState();
+    widget.panel.inspect(this);
+    widget.panel.host.playing.addListener(_wake);
+    _wake();
+  }
+
+  void _wake() {
+    if (_playing) return;
+    if (_opened) {
+      _draw();
+      return;
+    }
+    _opened = true;
     _open();
   }
 
   Future<void> _open() async {
     ModelStand? stand;
     try {
-      stand = await openModelStand(path: widget.path);
+      stand = await openModelStand(path: widget.item.path!);
     } catch (_) {
       stand = null;
     }
@@ -44,7 +60,7 @@ class _ModelStandViewState extends State<_ModelStandView> {
 
   Future<void> _draw() async {
     final stand = _stand;
-    if (stand == null || _edge == 0) return;
+    if (stand == null || _edge == 0 || _playing) return;
     if (_drawing) {
       _again = true;
       return;
@@ -82,7 +98,7 @@ class _ModelStandViewState extends State<_ModelStandView> {
         setState(() => _failed = true);
       }
       made = null;
-    } while (_again);
+    } while (_again && !_playing);
     _drawing = false;
   }
 
@@ -106,8 +122,38 @@ class _ModelStandViewState extends State<_ModelStandView> {
     _draw();
   }
 
+  KeyEventResult _key(FocusNode _, KeyEvent event) {
+    final keys = HardwareKeyboard.instance;
+    if (event is KeyUpEvent || keys.isMetaPressed || keys.isControlPressed) {
+      return KeyEventResult.ignored;
+    }
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowLeft:
+        _pose(turn: _keyTurn);
+      case LogicalKeyboardKey.arrowRight:
+        _pose(turn: -_keyTurn);
+      case LogicalKeyboardKey.arrowUp:
+        _pose(tip: -_keyTurn);
+      case LogicalKeyboardKey.arrowDown:
+        _pose(tip: _keyTurn);
+      case LogicalKeyboardKey.equal ||
+            LogicalKeyboardKey.add ||
+            LogicalKeyboardKey.numpadAdd:
+        _pose(zoom: 1.2);
+      case LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract:
+        _pose(zoom: 1 / 1.2);
+      case LogicalKeyboardKey.home:
+        _reset();
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
   @override
   void dispose() {
+    widget.panel.host.playing.removeListener(_wake);
+    widget.panel.forget(this);
     _rest?.cancel();
     _picture?.dispose();
     if (!_drawing) _stand?.dispose();
@@ -118,6 +164,18 @@ class _ModelStandViewState extends State<_ModelStandView> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final density = MediaQuery.devicePixelRatioOf(context);
+    return Semantics(
+        image: true,
+        label: widget.item.name,
+        child: Focus(
+            autofocus: true,
+            onKeyEvent: _key,
+            child: Builder(builder: (context) => _view(context, t, density))));
+  }
+
+  Widget _view(BuildContext context, LumitTheme t, double density) {
+    final focused = Focus.of(context).hasFocus &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
     return AspectRatio(
         aspectRatio: 16 / 9,
         child: LayoutBuilder(builder: (_, box) {
@@ -164,6 +222,10 @@ class _ModelStandViewState extends State<_ModelStandView> {
                               borderRadius:
                                   BorderRadius.circular(t.tokens.rMd),
                               border: Border.all(color: t.hairline)),
+                          foregroundDecoration: focused
+                              ? t.m.focusRing(
+                                  radius: t.tokens.rMd, inset: true)
+                              : null,
                           child: picture != null
                               ? RawImage(
                                   image: picture,

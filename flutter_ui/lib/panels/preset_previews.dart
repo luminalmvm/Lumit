@@ -20,7 +20,7 @@ void _inspect(BuildContext context, PresetPreviews panel, LibraryPreset item,
           Padding(
               padding: dialogBodyPadding,
               child: item.kind == PresetKind.models
-                  ? _ModelStandView(path: item.path!, seed: seed)
+                  ? _ModelStandView(item: item, panel: panel, seed: seed)
                   : _PresetPreview(
                       item: item,
                       panel: panel,
@@ -355,6 +355,11 @@ class _PresetPreviewState extends State<_PresetPreview> {
       _sample?.dispose();
       _sample = null;
       _request();
+      return;
+    }
+    if (picture == null && _model && frame >= 0) {
+      _loop?.cancel();
+      setState(() => _position = null);
       return;
     }
     if (picture == null && _graph == null && _curve == null) {

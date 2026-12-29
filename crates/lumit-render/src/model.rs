@@ -83,7 +83,7 @@ static LAST: Mutex<Option<HashMap<PathBuf, std::sync::Weak<ModelScene>>>> = Mute
 
 static HELD: Mutex<Option<HashMap<Key, Arc<ModelScene>>>> = Mutex::new(None);
 
-static LENT: Mutex<Option<HashMap<Key, usize>>> = Mutex::new(None);
+static LENT: Mutex<Option<HashMap<Uuid, Arc<ModelScene>>>> = Mutex::new(None);
 
 static READING: Mutex<Option<HashSet<Key>>> = Mutex::new(None);
 static READS: AtomicU64 = AtomicU64::new(0);
@@ -169,8 +169,8 @@ pub(crate) fn account_against(ledger: &Arc<lumit_budget::Ledger>) {
 /// The scene of model item `item`, read the first time it's asked for and
 /// kept after. `None` when the file is missing or won't open.
 pub fn scene(doc: &Document, item: Uuid) -> Option<Arc<ModelScene>> {
-    if item == CARD {
-        return Some(card());
+    if let Some(scene) = given(item) {
+        return Some(scene);
     }
     let key = key_of(doc, item)?;
     let scene = match kept(&key) {
@@ -343,10 +343,17 @@ fn card() -> Arc<ModelScene> {
     Arc::clone(SCENE.get_or_init(|| Arc::new(lumit_scene::card())))
 }
 
-pub(crate) fn read_so_far(doc: &Document, item: Uuid) -> Option<Option<Arc<ModelScene>>> {
+fn given(item: Uuid) -> Option<Arc<ModelScene>> {
     match item == CARD {
-        true => Some(Some(card())),
-        false => kept(&key_of(doc, item)?),
+        true => Some(card()),
+        false => LENT.lock().ok()?.as_ref()?.get(&item).cloned(),
+    }
+}
+
+pub(crate) fn read_so_far(doc: &Document, item: Uuid) -> Option<Option<Arc<ModelScene>>> {
+    match given(item) {
+        Some(scene) => Some(Some(scene)),
+        None => kept(&key_of(doc, item)?),
     }
 }
 
@@ -394,8 +401,8 @@ fn last_read(key: &Key) -> Option<Arc<ModelScene>> {
 /// when it wouldn't open. `None` while it hasn't been, and a read beside
 /// starts, so a panel can ask as it draws.
 pub fn scene_if_read(doc: &Document, item: Uuid) -> Option<Option<Arc<ModelScene>>> {
-    if item == CARD {
-        return Some(Some(card()));
+    if let Some(scene) = given(item) {
+        return Some(Some(scene));
     }
     let Some(key) = key_of(doc, item) else {
         return Some(None);
@@ -408,24 +415,14 @@ pub fn scene_if_read(doc: &Document, item: Uuid) -> Option<Option<Arc<ModelScene
 }
 
 pub struct Borrowed {
-    key: Option<Key>,
+    item: Uuid,
     pub scene: Arc<ModelScene>,
 }
 
 impl Drop for Borrowed {
     fn drop(&mut self) {
-        let (Some(key), Ok(mut lent)) = (&self.key, LENT.lock()) else {
-            return;
-        };
-        let lent = lent.get_or_insert_with(HashMap::new);
-        let left = lent.get(key).map_or(0, |n| n.saturating_sub(1));
-        if left > 0 {
-            lent.insert(key.clone(), left);
-            return;
-        }
-        lent.remove(key);
-        if let Ok(mut held) = HELD.lock() {
-            held.get_or_insert_with(HashMap::new).remove(key);
+        if let Ok(mut lent) = LENT.lock() {
+            lent.get_or_insert_with(HashMap::new).remove(&self.item);
         }
     }
 }
@@ -437,32 +434,17 @@ const PREVIEW_LIMITS: lumit_ingress::Limits = lumit_ingress::Limits {
 
 pub fn borrow(doc: &Document, item: Uuid) -> Option<Borrowed> {
     let key = key_of(doc, item)?;
-    {
-        let mut lent = LENT.lock().ok()?;
-        let lent = lent.get_or_insert_with(HashMap::new);
-        if let Some(scene) = kept(&key) {
-            let count = lent.get_mut(&key);
-            let key = count.is_some().then(|| key.clone());
-            if let Some(count) = count {
-                *count += 1;
-            }
-            return scene.map(|scene| Borrowed { key, scene });
+    let scene = match kept(&key) {
+        Some(scene) => scene?,
+        None => {
+            let stop = AtomicBool::new(false);
+            Arc::new(lumit_scene::read_here(&key.0, PREVIEW_LIMITS, &stop).ok()?)
         }
-    }
-    let stop = AtomicBool::new(false);
-    let scene = Arc::new(lumit_scene::read_here(&key.0, PREVIEW_LIMITS, &stop).ok()?);
-    let mut lent = LENT.lock().ok()?;
-    *(lent.get_or_insert_with(HashMap::new))
-        .entry(key.clone())
-        .or_default() += 1;
-    HELD.lock()
-        .ok()?
+    };
+    (LENT.lock().ok()?)
         .get_or_insert_with(HashMap::new)
-        .insert(key.clone(), Arc::clone(&scene));
-    Some(Borrowed {
-        key: Some(key),
-        scene,
-    })
+        .insert(item, Arc::clone(&scene));
+    Some(Borrowed { item, scene })
 }
 
 pub struct TurningView {

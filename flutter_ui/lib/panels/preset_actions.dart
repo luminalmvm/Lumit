@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:uuid/uuid.dart';
 import '../main.dart' show LumitState, LumitUiState;
 import '../l10n/strings.dart';
+import '../shell/lottie_import_frb.dart' show asOneImport;
 import '../shell/theme_name_dialog.dart';
 import '../src/rust/api/assets.dart';
 import 'cut_kinds.dart';
@@ -14,6 +15,7 @@ import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/presets.dart';
 import '../src/rust/api/project.dart' show BridgeSwatch;
+import '../src/rust/api/project_item.dart';
 import '../state/comp_time.dart' show timeOfFrame;
 import '../state/group_clock.dart' show onClock;
 import '../state/palettes.dart';
@@ -26,6 +28,8 @@ import 'caption_styles.dart';
 import 'graph_channels.dart';
 import 'graph_edits.dart';
 import 'layer_fold_frb.dart';
+import 'media_placement.dart' show importLibraryFiles;
+import 'place_items.dart' show placeItems;
 import 'preset_library.dart';
 import '../src/rust/api/effect/samples.dart';
 import 'keyframe_controls_frb.dart' show keysOfScalar;
@@ -491,6 +495,22 @@ Future<bool> applyLibraryPreset(
   }
   final comp = ui.selectedComp;
   if (comp == null) return false;
+  if (item.kind == PresetKind.models) {
+    if (preview) return false;
+    final placed = await asOneImport(app, () async {
+      final files = await importLibraryFiles(app, [item.path!]);
+      if (files.isEmpty || ui.selectedComp != comp) return false;
+      final layers = placeItems(
+          app, ui, comp, files.map(ItemReference.footage).toList(),
+          frame: frame, row: 0);
+      ui.model.refresh();
+      ui.selectPlacedLayers(layers);
+      return layers.isNotEmpty;
+    });
+    app.notifyDocumentChanged();
+    if (placed) ui.workspace.usedPreset(item.id);
+    return placed;
+  }
   final at = frame ?? ui.playheadFrame.value;
   final revision = ui.model.heldRevision;
   final expressions = item.kind == PresetKind.expressions

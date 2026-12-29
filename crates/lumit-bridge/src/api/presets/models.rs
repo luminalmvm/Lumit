@@ -8,9 +8,9 @@ use lumit_core::{
     model::{Document, LayerKind, LightKind, ProjectItem},
 };
 use lumit_render::model::{Borrowed, TurningView};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::UNIX_EPOCH;
 use uuid::Uuid;
 
@@ -30,9 +30,15 @@ const MOST_ZOOM: f64 = 4.0;
 const LOOK: u32 = 4;
 const DEEPEST: usize = 8;
 const MOST: usize = 5000;
+const MOST_LOOKED_AT: usize = 200_000;
 
 static CACHE: PreviewCache = PreviewCache::new("model-previews", 512 << 20);
 static DRAWING: Mutex<()> = Mutex::new(());
+static UNREADABLE: Mutex<Option<HashSet<u128>>> = Mutex::new(None);
+
+fn hold<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 pub(crate) fn clear() {
     CACHE.clear();
@@ -46,29 +52,39 @@ pub struct BridgeLibraryModel {
 
 pub fn library_models(folder: String) -> Vec<BridgeLibraryModel> {
     let root = PathBuf::from(folder);
-    let mut found = Vec::new();
-    walk(&root, &root, 0, &mut found);
+    let (mut found, mut left) = (Vec::new(), MOST_LOOKED_AT);
+    walk(&root, &root, 0, &mut left, &mut found);
     lift_lone(&mut found);
     found.sort_by_cached_key(|m| (m.group.to_lowercase(), m.name.to_lowercase()));
     found
 }
 
-fn walk(root: &Path, folder: &Path, depth: usize, found: &mut Vec<BridgeLibraryModel>) {
+fn walk(
+    root: &Path,
+    folder: &Path,
+    depth: usize,
+    left: &mut usize,
+    found: &mut Vec<BridgeLibraryModel>,
+) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
     };
     for entry in entries.flatten() {
+        if found.len() >= MOST || *left == 0 {
+            return;
+        }
+        *left -= 1;
         let path = entry.path();
         let hidden = entry.file_name().to_string_lossy().starts_with('.');
         let Ok(kind) = entry.file_type() else {
             continue;
         };
-        if hidden || found.len() >= MOST {
+        if hidden {
             continue;
         }
         if kind.is_dir() {
             if depth < DEEPEST {
-                walk(root, &path, depth + 1, found);
+                walk(root, &path, depth + 1, left, found);
             }
             continue;
         }
@@ -150,29 +166,47 @@ pub fn model_preview(path: String, turn: bool) -> Result<Option<BridgeRenderedFr
     if let Some(kept) = CACHE.load(name(turn)) {
         return Ok(Some(kept));
     }
-    let _one = DRAWING.lock().map_err(|_| BridgeError::ReadFailed)?;
+    let failed = |add: bool| {
+        let mut slot = hold(&UNREADABLE);
+        let known = slot.get_or_insert_with(HashSet::new);
+        if add {
+            known.insert(name(false));
+        }
+        known.contains(&name(false))
+    };
+    let _one = hold(&DRAWING);
     if let Some(kept) = CACHE.load(name(turn)) {
         return Ok(Some(kept));
     }
+    if failed(false) || (turn && busy()) {
+        return Ok(None);
+    }
     let cleared = crate::framecache::disk::clears();
-    let Some((still, round)) = draw(path.clone())? else {
+    let Some(mut stage) = Stage::open(path.clone())? else {
+        failed(true);
         return Ok(None);
     };
-    for (picture, turn) in [(&still, false), (&round, true)] {
-        CACHE.store(
-            cleared,
-            Parked {
-                hash: name(turn),
-                width: picture.width,
-                height: picture.height,
-                bytes: &picture.rgba,
-                bgra: false,
-                cost_ms: 1000,
-                scale_q: 1000,
-            },
-        );
-    }
-    Ok(Some(if turn { round } else { still }))
+    let still = stage.poster().map(frame_of);
+    let Some(picture) = (if turn { stage.sheet() } else { still }) else {
+        return Ok(None);
+    };
+    CACHE.store(
+        cleared,
+        Parked {
+            hash: name(turn),
+            width: picture.width,
+            height: picture.height,
+            bytes: &picture.rgba,
+            bgra: false,
+            cost_ms: 1000,
+            scale_q: 1000,
+        },
+    );
+    Ok(Some(picture))
+}
+
+fn busy() -> bool {
+    crate::turns::is_playing() || crate::export::export_running()
 }
 
 fn brightness(rgba: &[u8]) -> f64 {
@@ -271,6 +305,34 @@ impl Stage {
         self.step(0, POSTER_EDGE).or(Some(poster))
     }
 
+    fn sheet(&self) -> Option<BridgeRenderedFrame> {
+        let row = (TILE.0 * 4) as usize;
+        let sheet_row = row * MODEL_TURN_ACROSS as usize;
+        let down = MODEL_TURN_FRAMES.div_ceil(MODEL_TURN_ACROSS);
+        let mut sheet = vec![0; sheet_row * (TILE.1 * down) as usize];
+        for step in 0..MODEL_TURN_FRAMES {
+            if busy() {
+                return None;
+            }
+            let (tile, width, height) = self.step(step, TILE.0)?;
+            if (width, height) != TILE {
+                return None;
+            }
+            let left = row * (step % MODEL_TURN_ACROSS) as usize;
+            let top = (TILE.1 * (step / MODEL_TURN_ACROSS)) as usize;
+            for (line, pixels) in tile.chunks_exact(row).enumerate() {
+                let at = (top + line) * sheet_row + left;
+                sheet[at..at + row].copy_from_slice(pixels);
+            }
+        }
+        Some(BridgeRenderedFrame {
+            frame: 0,
+            width: TILE.0 * MODEL_TURN_ACROSS,
+            height: TILE.1 * down,
+            rgba: sheet,
+        })
+    }
+
     fn picture(&self, pose: &Pose, edge: u32) -> Option<(Vec<u8>, u32, u32)> {
         let mut turned = self.doc.clone();
         let comp = turned.comp_mut(self.comp)?;
@@ -325,7 +387,7 @@ impl ModelStand {
         zoom: f64,
         edge: u32,
     ) -> Result<Option<BridgeRenderedFrame>, BridgeError> {
-        let stage = self.stage.lock().map_err(|_| BridgeError::ReadFailed)?;
+        let stage = hold(&self.stage);
         let pose = Pose {
             turn: POSTER_TURN + turn,
             tip,
@@ -353,44 +415,39 @@ fn frame_of((rgba, width, height): (Vec<u8>, u32, u32)) -> BridgeRenderedFrame {
     }
 }
 
-fn draw(path: String) -> Result<Option<(BridgeRenderedFrame, BridgeRenderedFrame)>, BridgeError> {
-    let Some(mut stage) = Stage::open(path)? else {
-        return Ok(None);
-    };
-    let Some(still) = stage.poster().map(frame_of) else {
-        return Ok(None);
-    };
-    let row = (TILE.0 * 4) as usize;
-    let sheet_row = row * MODEL_TURN_ACROSS as usize;
-    let down = MODEL_TURN_FRAMES.div_ceil(MODEL_TURN_ACROSS);
-    let mut sheet = vec![0; sheet_row * (TILE.1 * down) as usize];
-    for step in 0..MODEL_TURN_FRAMES {
-        let Some((tile, width, height)) = stage.step(step, TILE.0) else {
-            return Ok(None);
-        };
-        if (width, height) != TILE {
-            return Ok(None);
-        }
-        let left = row * (step % MODEL_TURN_ACROSS) as usize;
-        let top = (TILE.1 * (step / MODEL_TURN_ACROSS)) as usize;
-        for (line, pixels) in tile.chunks_exact(row).enumerate() {
-            let at = (top + line) * sheet_row + left;
-            sheet[at..at + row].copy_from_slice(pixels);
-        }
-    }
-    let round = BridgeRenderedFrame {
-        frame: 0,
-        width: TILE.0 * MODEL_TURN_ACROSS,
-        height: TILE.1 * down,
-        rgba: sheet,
-    };
-    Ok(Some((still, round)))
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_lists_its_models_once_and_a_broken_one_is_read_once() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let root = dir.path();
+        for inside in ["chairs/oak", "chairs/pine", ".hidden"] {
+            std::fs::create_dir_all(root.join(inside)).expect("a folder inside");
+            std::fs::write(root.join(inside).join("scene.obj"), "v 0 0 0\n").expect("a model");
+        }
+        std::fs::write(root.join("notes.txt"), "no model").expect("a file");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root, root.join("chairs/loop")).expect("a loop");
+        let listed = library_models(root.to_string_lossy().into_owned());
+        let seen: Vec<_> = (listed.iter())
+            .map(|m| (m.group.as_str(), m.name.as_str()))
+            .collect();
+        assert_eq!(seen, [("chairs", "oak"), ("chairs", "pine")]);
+        let gone = root.join("gone").to_string_lossy().into_owned();
+        assert!(library_models(gone).is_empty());
+
+        let broken = root.join("broken.glb");
+        std::fs::write(&broken, "not a model").expect("a file");
+        let known = || hold(&UNREADABLE).as_ref().map_or(0, HashSet::len);
+        for _ in 0..2 {
+            let path = broken.to_string_lossy().into_owned();
+            assert!(model_preview(path, false).expect("no picture").is_none());
+            assert_eq!(known(), 1);
+        }
+    }
 
     #[test]
     fn a_long_model_stays_in_its_tile_all_the_way_round() {
