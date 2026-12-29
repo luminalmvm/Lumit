@@ -29,6 +29,7 @@ struct Scene {
 @group(3) @binding(1) var<storage, read> order: array<vec2<u32>>;
 // Clip w of the nearest 3D layer at each pixel, the compositor's scene depth.
 @group(3) @binding(2) var occluder: texture_2d<f32>;
+@group(3) @binding(3) var<storage, read> live: array<u32, 4>;
 
 struct VsScene {
     @builtin(position) clip: vec4<f32>,
@@ -48,6 +49,19 @@ fn pt_vs_scene(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u3
     if (sc.flags.x > 0.5) {
         ii = order[slot].y;
     }
+    return pt_scene_quad(vi, ii);
+}
+
+@vertex
+fn pt_vs_scene_near_first(@builtin(vertex_index) vi: u32, @builtin(instance_index) slot: u32) -> VsScene {
+    var ii = slot;
+    if (sc.flags.x > 0.5) {
+        ii = order[live[1] - 1u - slot].y;
+    }
+    return pt_scene_quad(vi, ii);
+}
+
+fn pt_scene_quad(vi: u32, ii: u32) -> VsScene {
     let seen = pt_seen(ii);
     let size = bitcast<f32>(dstream[r_size(dp.cap) + ii]) * seen.head.z * sc.look.x;
     let iw = sc.k * seen.head.z;

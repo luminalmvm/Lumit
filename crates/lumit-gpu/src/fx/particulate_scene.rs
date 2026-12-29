@@ -119,6 +119,15 @@ impl ScenePipelines {
                             multisampled: false,
                         },
                     ),
+                    entry(
+                        3,
+                        S::VERTEX,
+                        wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                    ),
                 ],
             });
         let (empty, draw) = (&fx.particulate.empty_layout, &fx.particulate.draw_layout);
@@ -143,7 +152,11 @@ impl ScenePipelines {
                     layout: Some(&draw_pl),
                     vertex: wgpu::VertexState {
                         module: &module,
-                        entry_point: Some("pt_vs_scene"),
+                        entry_point: Some(if depth {
+                            "pt_vs_scene_near_first"
+                        } else {
+                            "pt_vs_scene"
+                        }),
                         buffers: &[],
                         compilation_options: Default::default(),
                     },
@@ -441,6 +454,10 @@ impl FxEngine {
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(&occluder),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: pass.args.as_entire_binding(),
                 },
             ],
         });
