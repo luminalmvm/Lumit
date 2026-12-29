@@ -17,6 +17,7 @@ import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'export_harness.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/opens.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeSpan;
 import 'package:lumit_flutter/state/preset_export.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
@@ -25,7 +26,7 @@ import 'frb_test_support.dart';
 
 const BridgeExportDefaults nothingSaid = BridgeExportDefaults(
   preset: '',
-  codec: '',
+  changed: false,
   filenameTemplate: '',
   destination: exportDestinationAsk,
   folder: '',
@@ -50,7 +51,8 @@ void main() {
       .data!;
 
   group('Export dialog seeding (frb)', () {
-    Future<void> open(WidgetTester tester) async {
+    Future<void> open(WidgetTester tester,
+        {Future<String?> Function()? picker}) async {
       tester.view.physicalSize = const Size(1200, 1000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -61,7 +63,8 @@ void main() {
         child: Builder(
           builder: (context) => HouseButton(
             key: const ValueKey('open-export'),
-            onPressed: () => showExportDialogFrb(context: context, comp: comp),
+            onPressed: () => showExportDialogFrb(
+                context: context, comp: comp, picker: picker),
             child: const Text('Open'),
           ),
         ),
@@ -79,7 +82,7 @@ void main() {
       exportDefaultsSet(
         defaults: const BridgeExportDefaults(
           preset: 'YouTube 4K60',
-          codec: '',
+          changed: false,
           filenameTemplate: '',
           destination: exportDestinationAsk,
           folder: '',
@@ -99,22 +102,48 @@ void main() {
       expect(find.text('GIF (.gif)'), findsOneWidget);
     });
 
-    testWidgets('HAP Alpha as the default format opens with its alpha on',
-        (tester) async {
-      exportDefaultsSet(
-        defaults: const BridgeExportDefaults(
-          preset: '',
-          codec: 'hap_alpha',
-          filenameTemplate: '',
-          destination: exportDestinationAsk,
-          folder: '',
-        ),
-      );
+    testWidgets('it opens on what was last queued', (tester) async {
+      exportDefaultsSet(defaults: nothingSaid);
+      final folder = Directory.systemTemp.createTempSync('lumit-export-');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      addTearDown(() {
+        for (final item in exportQueueList()) {
+          exportQueueRemove(id: item.id);
+        }
+      });
+      Future<void> press(Finder at) async {
+        await tester.ensureVisible(at);
+        await tester.tap(at);
+        await tester.pumpAndSettle();
+      }
 
-      await open(tester);
+      Future<void> queueWith(String preset, {bool changed = false}) async {
+        await open(tester, picker: () async => '${folder.path}/film');
+        await press(find.byKey(const ValueKey('export-preset')));
+        await press(find.text(preset).last);
+        if (changed) {
+          await press(find.byKey(const ValueKey('export-bitrate-auto')));
+        }
+        await press(find.byKey(const ValueKey('export-add-to-queue')));
+        await open(tester);
+      }
 
-      expect(face(tester, 'export-format'), 'HAP Alpha (.mov)');
-      expect(face(tester, 'export-channels'), 'RGB + alpha');
+      for (final preset in exportPresetList()) {
+        if (preset.soundOnly || preset.group == BridgePresetGroup.live) {
+          continue;
+        }
+        await queueWith(preset.name);
+        expect(face(tester, 'export-preset'), preset.name);
+        await press(find.byKey(const ValueKey('export-close')));
+      }
+      await queueWith('YouTube 4K', changed: true);
+      expect(face(tester, 'export-preset'), l10n.custom);
+      expect(
+          tester
+              .widget<HouseCheckbox>(
+                  find.byKey(const ValueKey('export-bitrate-auto')))
+              .value,
+          isFalse);
     });
 
     testWidgets('a queued export keeps the caption files already there',
@@ -189,7 +218,7 @@ void main() {
       exportDefaultsSet(
         defaults: BridgeExportDefaults(
           preset: 'Master',
-          codec: '',
+          changed: false,
           filenameTemplate: '{comp}',
           destination: exportDestinationFolder,
           folder: folder.path,
@@ -280,7 +309,7 @@ void main() {
       exportDefaultsSet(
         defaults: BridgeExportDefaults(
           preset: 'Master',
-          codec: '',
+          changed: false,
           filenameTemplate: '{comp}-delivery',
           destination: exportDestinationFolder,
           folder: folder.path,
@@ -338,24 +367,38 @@ void main() {
       expect(exportDefaultsGet().filenameTemplate, '{preset}-{date}');
     });
 
-    testWidgets('a preset chosen here brings its own format', (tester) async {
-      exportDefaultsSet(
-        defaults: const BridgeExportDefaults(
-          preset: '',
-          codec: 'h264',
-          filenameTemplate: '',
-          destination: exportDestinationAsk,
-          folder: '',
+    testWidgets('a default of somebody\'s own stays until another is chosen',
+        (tester) async {
+      exportDefaultsSet(defaults: nothingSaid);
+      final comp = freshProject().state.project!.newComposition(name: 'Titles');
+      comp.exportRemember(
+        opening: BridgeExportOpening(
+          spec: exportPresetGet(name: 'GIF', comp: comp)!,
+          base: 'YouTube',
+          resolution: 1,
         ),
+        asDefault: true,
       );
+
       await open(tester);
+      expect(face(tester, 'settings-export-preset'), l10n.custom);
+      BareDropdown<String> row() => tester.widget<BareDropdown<String>>(
+          find.byKey(const ValueKey('settings-export-preset')));
       tester
           .widget<BareDropdown<String>>(
-              find.byKey(const ValueKey('settings-export-preset')))
-          .onChanged!('YouTube 4K');
+              find.byKey(const ValueKey('settings-export-destination')))
+          .onChanged!(exportDestinationProject);
       await tester.pumpAndSettle();
-      final kept = exportDefaultsGet();
-      expect((kept.preset, kept.codec), ('YouTube 4K', ''));
+      expect(exportDefaultsGet().changed, isTrue);
+      expect(comp.exportOpening()!.spec.codec, 'gif');
+
+      row().onChanged!('');
+      await tester.pumpAndSettle();
+      expect(face(tester, 'settings-export-preset'),
+          l10n.settingsExportPresetLast);
+      row().onChanged!('YouTube 4K');
+      await tester.pumpAndSettle();
+      expect(comp.exportOpening()!.spec.preset, 'YouTube 4K');
     });
   });
 }

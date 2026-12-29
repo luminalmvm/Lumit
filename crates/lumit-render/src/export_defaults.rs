@@ -4,9 +4,6 @@
 //! exports, so it sits beside the export-preset library in the application's
 //! own data area and follows the user between projects.
 //!
-//! The codec is kept separately because a person may want their preset's
-//! settings in a different container.
-//!
 //! The file is written with `serde(default)` and unknown fields ignored, so a
 //! file written by a newer Lumit still opens here.
 
@@ -26,17 +23,46 @@ pub fn default_path() -> Option<PathBuf> {
     lumit_project::export_defaults_path()
 }
 
-/// The four answers the export dialogue opens on.
-///
-/// Every field is a string, and every empty string means "nothing has been
-/// said" — which is what makes [`Default`] the same thing as an absent file.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// A preset, and what was changed from it by the names a spec is stored under.
+/// No preset is Custom.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Start {
+    pub preset: String,
+    pub changed: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Start {
+    pub fn preset(name: &str) -> Self {
+        Self {
+            preset: name.to_owned(),
+            ..Self::default()
+        }
+    }
+
+    pub fn is_set(&self) -> bool {
+        *self != Self::default()
+    }
+
+    /// The preset it still is, or nothing once a setting was changed.
+    pub fn name(&self) -> &str {
+        match self.changed.is_empty() {
+            true => &self.preset,
+            false => "",
+        }
+    }
+}
+
+/// Every empty answer means "nothing has been said", which is what makes
+/// [`Default`] the same thing as an absent file.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ExportDefaults {
-    /// A preset name from the library, or empty for "whatever the dialogue
-    /// would have opened on".
-    pub preset: String,
-    /// The output format key (`h264`, `png`, …), or empty for the preset's own.
+    #[serde(flatten)]
+    pub chosen: Start,
+    pub last: Start,
+    /// A format an earlier Lumit kept beside the preset, only read.
+    #[serde(skip_serializing)]
     pub codec: String,
     /// The filename pattern, in `{comp}`/`{preset}`/`{date}`. Empty gives each
     /// preset's own suggested name, byte for byte.
@@ -107,8 +133,12 @@ mod tests {
 
     fn some_defaults() -> ExportDefaults {
         ExportDefaults {
-            preset: "My delivery".to_owned(),
-            codec: "hevc".to_owned(),
+            chosen: Start::preset("My delivery"),
+            last: Start {
+                preset: "YouTube".to_owned(),
+                changed: serde_json::Map::from_iter([("fps".to_owned(), 24.into())]),
+            },
+            codec: String::new(),
             filename_template: "{comp}-{date}".to_owned(),
             destination: DESTINATION_FOLDER.to_owned(),
             folder: "/deliveries".to_owned(),
@@ -123,5 +153,9 @@ mod tests {
         some_defaults().save(&path).unwrap();
 
         assert_eq!(ExportDefaults::load(&path), some_defaults());
+        std::fs::write(&path, r#"{"preset":"Master","codec":"hevc"}"#).unwrap();
+        let earlier = ExportDefaults::load(&path);
+        assert_eq!((earlier.chosen.name(), &*earlier.codec), ("Master", "hevc"));
+        assert!(!earlier.last.is_set());
     }
 }

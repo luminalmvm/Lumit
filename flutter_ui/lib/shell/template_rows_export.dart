@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/opens.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/template.dart';
 import 'package:lumit_flutter/src/rust/api/template/copy.dart';
@@ -37,6 +38,7 @@ import 'export_dialog_frb.dart'
         exportTokenComp,
         exportTokenDate;
 import '../state/export_session.dart';
+import '../state/preset_export.dart' show rememberPreset;
 import 'export_presets.dart';
 import 'status_line_frb.dart';
 
@@ -140,7 +142,7 @@ class _RowsExportState extends State<_RowsExport> {
   @override
   void initState() {
     super.initState();
-    _preset = exportPresetToOpenOn();
+    _preset = exportPresetToOpenOn(comp: widget.comp);
     _folder = exportDefaultFolder(_defaults, projectPath: widget.projectPath);
     _pattern.text = _startingPattern();
     _pattern.addListener(_patternChanged);
@@ -255,6 +257,7 @@ class _RowsExportState extends State<_RowsExport> {
       return;
     }
     _queued = true;
+    rememberPreset(widget.comp, spec);
     // Wake the status line, which polls only while an export is live.
     statusLineExportStarted.value++;
     widget.onClose();

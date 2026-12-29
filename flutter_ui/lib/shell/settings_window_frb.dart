@@ -3018,9 +3018,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final defaults = _exportDefaults ?? _noExportDefaults;
     // A default naming a preset that has since been deleted reads as none,
     // rather than as a name the list cannot show.
-    final preset = _exportPresets.any((p) => p.name == defaults.preset)
-        ? defaults.preset
-        : '';
+    final preset = defaults.changed
+        ? _ownDefault
+        : _exportPresets.any((p) => p.name == defaults.preset)
+            ? defaults.preset
+            : '';
     final folder = defaults.destination == exportDestinationFolder;
     return _sections(t, [
       (
@@ -3032,14 +3034,23 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             _dropdown<String>(
               key: 'settings-export-preset',
               value: preset,
-              options: ['', ..._exportPresets.map((p) => p.name)],
+              options: [
+                '',
+                if (defaults.changed) _ownDefault,
+                ..._exportPresets.map((p) => p.name),
+              ],
               width: _ddWide,
-              label: (name) =>
-                  name.isEmpty ? l10n.settingsExportPresetNone : name,
+              label: (name) => switch (name) {
+                '' => l10n.settingsExportPresetLast,
+                _ownDefault => l10n.custom,
+                _ => name,
+              },
               group: _exportPresets.heading,
               aside: _exportPresets.beside,
               words: _exportPresets.words,
-              onChanged: (name) => _setExportDefaults(preset: name),
+              onChanged: (name) => name == _ownDefault
+                  ? null
+                  : _setExportDefaults(preset: name),
             ),
           ),
           _row(
@@ -3124,9 +3135,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     ]);
   }
 
+  static const _ownDefault = '\n';
+
   static const BridgeExportDefaults _noExportDefaults = BridgeExportDefaults(
     preset: '',
-    codec: '',
+    changed: false,
     filenameTemplate: '',
     destination: exportDestinationAsk,
     folder: '',
@@ -3155,9 +3168,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final now = _exportDefaults ?? _noExportDefaults;
     _writeExportDefaults(BridgeExportDefaults(
       preset: preset ?? now.preset,
-      // Not a row on this page: the format is remembered by the dialog's own
-      // *Set as default*, and a preset chosen here brings its own.
-      codec: preset == null ? now.codec : '',
+      changed: preset == null && now.changed,
       filenameTemplate: template ?? now.filenameTemplate,
       destination: destination ?? now.destination,
       folder: folder ?? now.folder,

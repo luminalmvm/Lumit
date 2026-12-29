@@ -15,6 +15,7 @@
 
 pub mod check;
 pub mod finished;
+pub mod opens;
 pub mod preview;
 pub mod session;
 use flutter_rust_bridge::frb;
@@ -509,12 +510,6 @@ pub fn export_preset_list(
     crate::export::preset_list(comp, used.as_deref().unwrap_or_default())
 }
 
-/// The preset an export starts on when nothing else has been said.
-#[frb(sync)]
-pub fn export_preset_to_open_on() -> String {
-    crate::export::preset_to_open_on()
-}
-
 /// The settings behind a preset name, worked out for `comp`, if there are any.
 #[frb(sync)]
 pub fn export_preset_get(name: String, comp: CompositionReference) -> Option<BridgeExportSpec> {
@@ -546,10 +541,11 @@ pub fn export_preset_delete(name: String) -> Result<(), BridgeError> {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BridgeExportDefaults {
-    /// A preset name from the store, or empty for the dialogue's own choice.
+    /// A preset name from the store, or empty for what was last used.
     pub preset: String,
-    /// The output format key, or empty for the preset's own.
-    pub codec: String,
+    /// The default is settings of somebody's own rather than a preset. Handed
+    /// back set, it is left as it is.
+    pub changed: bool,
     /// The filename pattern in the tokens the exporter already substitutes —
     /// `{comp}`, `{preset}`, `{date}`. Empty gives each preset's own
     /// suggested name.

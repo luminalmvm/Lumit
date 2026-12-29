@@ -1,6 +1,19 @@
 
 import 'package:flutter/foundation.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/opens.dart';
+
+void rememberPreset(CompositionReference comp, BridgeExportSpec spec) {
+  try {
+    comp.exportRemember(
+      opening: BridgeExportOpening(
+          spec: spec, base: spec.preset, resolution: 1),
+      asDefault: false,
+    );
+  } catch (_) {
+  }
+}
 
 /// The dialogue's fields as [stored], the preset called [preset], fills
 /// them, over frames [start] to [end]. Its

@@ -60,10 +60,6 @@ List<BridgeExportPresetEntry> exportPresetList(
     BridgeLib.instance.api
         .crateApiExportExportPresetList(comp: comp, used: used);
 
-/// The preset an export starts on when nothing else has been said.
-String exportPresetToOpenOn() =>
-    BridgeLib.instance.api.crateApiExportExportPresetToOpenOn();
-
 /// The settings behind a preset name, worked out for `comp`, if there are any.
 BridgeExportSpec? exportPresetGet(
         {required String name, required CompositionReference comp}) =>
@@ -309,11 +305,12 @@ class BridgeExportAlso {
 /// said", so a store that has never been written asks for exactly the export
 /// Lumit has always opened on.
 class BridgeExportDefaults {
-  /// A preset name from the store, or empty for the dialogue's own choice.
+  /// A preset name from the store, or empty for what was last used.
   final String preset;
 
-  /// The output format key, or empty for the preset's own.
-  final String codec;
+  /// The default is settings of somebody's own rather than a preset. Handed
+  /// back set, it is left as it is.
+  final bool changed;
 
   /// The filename pattern in the tokens the exporter already substitutes —
   /// `{comp}`, `{preset}`, `{date}`. Empty gives each preset's own
@@ -331,7 +328,7 @@ class BridgeExportDefaults {
 
   const BridgeExportDefaults({
     required this.preset,
-    required this.codec,
+    required this.changed,
     required this.filenameTemplate,
     required this.destination,
     required this.folder,
@@ -343,7 +340,7 @@ class BridgeExportDefaults {
   @override
   int get hashCode =>
       preset.hashCode ^
-      codec.hashCode ^
+      changed.hashCode ^
       filenameTemplate.hashCode ^
       destination.hashCode ^
       folder.hashCode;
@@ -354,7 +351,7 @@ class BridgeExportDefaults {
       other is BridgeExportDefaults &&
           runtimeType == other.runtimeType &&
           preset == other.preset &&
-          codec == other.codec &&
+          changed == other.changed &&
           filenameTemplate == other.filenameTemplate &&
           destination == other.destination &&
           folder == other.folder;

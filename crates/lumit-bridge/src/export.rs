@@ -39,6 +39,7 @@ mod also;
 pub(crate) mod caps;
 pub(crate) mod check;
 pub(crate) mod names;
+pub(crate) mod opens;
 #[cfg(target_os = "windows")]
 mod reveal;
 pub(crate) mod taken;
@@ -58,7 +59,8 @@ use lumit_core::model::Composition;
 use lumit_render::colour::ColourState;
 use lumit_render::export::captions::{CaptionsOut, SubtitleFormat};
 use lumit_render::export::format::ExportFormat;
-use lumit_render::export_presets::{Group, Listed, PresetLibrary, OPENS_ON};
+use lumit_render::export_defaults::Start;
+use lumit_render::export_presets::{Group, Listed, PresetLibrary};
 // Only the conversion names a metadata field, and only a build with an encoder
 // converts anything.
 #[cfg(feature = "media")]
@@ -133,7 +135,7 @@ pub(crate) fn resolved_bitrate(spec: &BridgeExportSpec, width: u32, height: u32,
 /// force already, which is listed whether or not Lumit still offers it.
 pub(crate) fn preset_list(comp: Option<&Composition>, used: &str) -> Vec<BridgeExportPresetEntry> {
     let library = PresetLibrary::load_default();
-    let chosen = lumit_render::export_defaults::ExportDefaults::load_default().preset;
+    let stored = opens::stored(&library);
     let shown = |p: Listed| {
         let format = library.get(&p.name, None)?.format;
         let caps = caps::format_caps(format_key(format));
@@ -156,16 +158,8 @@ pub(crate) fn preset_list(comp: Option<&Composition>, used: &str) -> Vec<BridgeE
             sound_only: matches!(format, ExportFormat::Audio(_)),
         })
     };
-    let listed = library.list(comp, &[used, &chosen]);
+    let listed = library.list(comp, &[used, stored.chosen.name(), stored.last.name()]);
     listed.into_iter().filter_map(shown).collect()
-}
-
-pub(crate) fn preset_to_open_on() -> String {
-    let chosen = lumit_render::export_defaults::ExportDefaults::load_default().preset;
-    match PresetLibrary::load_default().get(&chosen, None) {
-        Some(_) => chosen,
-        None => OPENS_ON.to_owned(),
-    }
 }
 
 /// The settings behind `name`, worked out for `comp` when there is one.
@@ -193,10 +187,10 @@ pub(crate) fn preset_save(name: &str, spec: &BridgeExportSpec) -> Result<(), Str
 /// reason [`preset_save`] gives: five short strings in one small file, and a
 /// copy held in memory would be a second thing to keep in step.
 pub(crate) fn defaults_get() -> BridgeExportDefaults {
-    let stored = lumit_render::export_defaults::ExportDefaults::load_default();
+    let stored = opens::stored(&PresetLibrary::load_default());
     BridgeExportDefaults {
-        preset: stored.preset.clone(),
-        codec: stored.codec.clone(),
+        preset: stored.chosen.name().to_owned(),
+        changed: !stored.chosen.changed.is_empty(),
         // Normalised on the way over, so Dart never has to guess what an answer
         // it does not recognise means.
         destination: stored.policy().to_owned(),
@@ -206,14 +200,14 @@ pub(crate) fn defaults_get() -> BridgeExportDefaults {
 }
 
 pub(crate) fn defaults_set(defaults: &BridgeExportDefaults) -> Result<(), String> {
-    lumit_render::export_defaults::ExportDefaults {
-        preset: defaults.preset.clone(),
-        codec: defaults.codec.clone(),
-        filename_template: defaults.filename_template.clone(),
-        destination: defaults.destination.clone(),
-        folder: defaults.folder.clone(),
+    let mut stored = opens::stored(&PresetLibrary::load_default());
+    if !defaults.changed {
+        stored.chosen = Start::preset(&defaults.preset);
     }
-    .save_default()
+    stored.filename_template = defaults.filename_template.clone();
+    stored.destination = defaults.destination.clone();
+    stored.folder = defaults.folder.clone();
+    stored.save_default()
 }
 
 pub(crate) fn preset_delete(name: &str) -> Result<(), String> {

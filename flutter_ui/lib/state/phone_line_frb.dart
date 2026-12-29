@@ -29,6 +29,7 @@ import 'package:lumit_flutter/shell/status_line_frb.dart'
     show statusLineExportStarted;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/opens.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
 import 'package:uuid/uuid.dart' show UuidValue;
@@ -525,6 +526,7 @@ class PhoneLine extends ChangeNotifier {
     } catch (_) {
       return 'failed';
     }
+    rememberPreset(comp, stored);
     statusLineExportStarted.value++;
     app.postNotice(l10n.phoneQueuedExport(settings.name));
     // A preview is its own export, made and sent the way Send as a preview

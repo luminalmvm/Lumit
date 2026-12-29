@@ -45,6 +45,7 @@ import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/check.dart';
+import 'package:lumit_flutter/src/rust/api/export/opens.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart'
     show BridgeLayerKind, BridgeLayerSwitch;
 import 'package:lumit_flutter/src/rust/api/mixer.dart' show BridgeLoudnessTarget;
@@ -336,9 +337,12 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   bool _naming = false;
   final TextEditingController _presetName = TextEditingController();
 
-  /// The preset the defaults store names, so the strip can show whether what
-  /// is in force is already the default. Empty when nothing was saved.
-  String _defaultPreset = '';
+  /// The preset the settings came from, kept once they are Custom.
+  String _base = '';
+
+  /// The preset the defaults store names, empty for settings of one's own and
+  /// null when nothing was chosen.
+  String? _defaultPreset;
 
   _Format _format = _formats.first;
   int _bitrate = 0;
@@ -583,24 +587,13 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     // Read once here: this is the one moment the store is consulted, and
     // `build` crosses no bridge.
     final defaults = exportDefaultsGet();
-    _defaultPreset = defaults.preset;
-    _applyPreset(exportPresetToOpenOn());
-    // The format is remembered separately from the preset: the same settings in
-    // a different container is a thing people want, and applying the preset
-    // first means an unset codec changes nothing.
-    if (defaults.codec.isNotEmpty) {
-      final format = _formats.where((f) => f.key == defaults.codec).firstOrNull;
-      if (format != null) {
-        _format = format;
-        _fit();
-      }
+    if (defaults.changed || defaults.preset.isNotEmpty) {
+      _defaultPreset = defaults.preset;
     }
-    // A comp with a loudness target is exported to it unless the preset says
-    // otherwise.
-    if (_compTarget case final target?
-        when _loudnessPick == null && !_ownLoudness) {
-      _loudnessPick = _targetPick;
-      _truePeakDb = target.truePeakDb;
+    if (widget.comp.exportOpening() case final opening?) {
+      _takeSpec(opening.spec, exact: true);
+      _base = opening.base;
+      _divisor = opening.resolution;
     }
     _seedDestination(defaults);
     _recompute();
@@ -2854,6 +2847,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       setState(() => _refused = '$error');
       return;
     }
+    _used();
     setState(() {
       _refused = null;
       _waiting = l10n.exportFootageStarting;
@@ -3042,10 +3036,10 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   }
 
   /// Fill every field a preset carries from [stored], its name included.
-  /// [exact] for a queued export's own settings, which name their loudness.
+  /// [exact] for settings already used, which name their loudness.
   void _takeSpec(BridgeExportSpec stored, {bool exact = false}) {
     _edit(() {
-      _preset = stored.preset;
+      _preset = _base = stored.preset;
       _format = _formats.firstWhere(
         (f) => f.key == stored.codec,
         orElse: () => _formats.first,
@@ -3146,22 +3140,25 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     }
   }
 
-  /// *Set as default*: remember the preset and the format in force as what the
-  /// dialog opens on. The filename template and the destination policy are
-  /// left exactly as they were — those are Settings ▸ Export's rows, and this
-  /// button must not quietly answer questions it does not ask.
-  void _setAsDefault() {
-    final stored = exportDefaultsGet();
-    try {
-      exportDefaultsSet(
-        defaults: BridgeExportDefaults(
-          preset: _preset,
-          codec: _format.key,
-          filenameTemplate: stored.filenameTemplate,
-          destination: stored.destination,
-          folder: stored.folder,
+  void _remember({required bool asDefault}) => widget.comp.exportRemember(
+        opening: BridgeExportOpening(
+          spec: _settings(asPreset: true),
+          base: _base,
+          resolution: _resize ? 1 : _divisor,
         ),
+        asDefault: asDefault,
       );
+
+  void _used() {
+    try {
+      _remember(asDefault: false);
+    } catch (_) {
+    }
+  }
+
+  void _setAsDefault() {
+    try {
+      _remember(asDefault: true);
     } catch (error) {
       setState(() => _refused = '$error');
       return;
@@ -3191,7 +3188,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     setState(() {
       _naming = false;
       _refused = null;
-      _preset = name;
+      _preset = _base = name;
       _readPresets();
     });
   }
@@ -3206,7 +3203,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     setState(() {
       _naming = false;
       _refused = null;
-      _preset = '';
+      _preset = _base = '';
       _readPresets();
     });
   }
@@ -3277,6 +3274,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       });
       return;
     }
+    _used();
     if (start) statusLineExportStarted.value++;
     _queued();
   }
@@ -3312,6 +3310,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       return;
     }
     exportLastComputer = _on;
+    _used();
     // Wake the status line, which follows a sent export as it does one here.
     statusLineExportStarted.value++;
     _queued();
@@ -3539,6 +3538,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
         return;
       }
       exportQueueRemove(id: id);
+      _used();
       widget.onClose();
       return;
     }
@@ -3548,6 +3548,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       setState(() => _refused = l10n.exportQueueNotWaiting);
       return;
     }
+    _used();
     widget.onClose();
   }
 

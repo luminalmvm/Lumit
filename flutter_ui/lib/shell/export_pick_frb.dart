@@ -14,6 +14,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/opens.dart';
 import 'package:provider/provider.dart';
 
 import '../icons/lumit_icon.dart' as glyph;
@@ -21,6 +22,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../main.dart';
 import '../state/file_dialogs.dart';
+import '../state/preset_export.dart' show rememberPreset;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
@@ -137,7 +139,9 @@ class _ExportPickState extends State<_ExportPick> {
     if (widget.comps.isEmpty) return;
     final front = widget.comps
         .indexWhere((c) => c.$1.internalid == widget.front?.internalid);
-    _rows.add(_newRow(front < 0 ? 0 : front, exportPresetToOpenOn()));
+    final comp = front < 0 ? 0 : front;
+    _rows.add(_newRow(
+        comp, exportPresetToOpenOn(comp: widget.comps[comp].$1)));
   }
 
   @override
@@ -163,7 +167,7 @@ class _ExportPickState extends State<_ExportPick> {
     final path = exportDefaultPath(
         BridgeExportDefaults(
           preset: _defaults.preset,
-          codec: _defaults.codec,
+          changed: _defaults.changed,
           // With no template every comp would be called the preset's
           // own name, so a batch names each file after its comp.
           filenameTemplate: _defaults.filenameTemplate.trim().isEmpty
@@ -463,6 +467,7 @@ class _ExportPickState extends State<_ExportPick> {
     setState(() => _busy = true);
     final queued = <String>{};
     final failed = <_Pick>[];
+    _Pick? used;
     for (final row in rows) {
       final spec = specs[row];
       if (spec == null) {
@@ -488,9 +493,13 @@ class _ExportPickState extends State<_ExportPick> {
         widget.comps[row.comp].$1
             .queueExport(spec: spec, path: path, start: start);
         queued.add(path.toLowerCase());
+        used = row;
       } catch (_) {
         failed.add(row);
       }
+    }
+    if (used case final row?) {
+      rememberPreset(widget.comps[row.comp].$1, specs[row]!);
     }
     if (start && queued.isNotEmpty) {
       // Wake the status line, which polls only while an export is live.

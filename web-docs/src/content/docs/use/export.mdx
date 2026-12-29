@@ -135,8 +135,17 @@ The Composition section names any 3D model in the composition that cannot be rea
 
 ## Presets
 
-A **preset** fills in every section at once. The page opens on **YouTube** until you set a
-default.
+A **preset** fills in every section at once.
+
+The page opens on what you last exported or added to the queue with, in any project. That is
+the preset, or **Custom** with the same settings if you had changed any. A preset is worked
+out again for each composition. Custom settings keep a size you typed for a composition of the
+same shape, and leave out the crop. The first time, the page opens on the first preset in the
+list. It does too when what you last used cannot be exported, such as **Sound only** for a
+composition with no sound.
+
+A default you set yourself comes before what you last used. Scripts, the command line and
+**Export again** neither follow this nor change it.
 
 | Group | Preset | What it makes |
 | --- | --- | --- |
@@ -178,11 +187,12 @@ rows and **Save as…**. Your presets live with the application rather than with
 A preset does not hold the span, **Use region of interest**, where to write, the metadata
 or **When done**.
 
-**Set as default** remembers the preset and format showing as what the page opens on
-next time. Where exports are written lives in **Edit ▸ Settings ▸ Export**: ask each time,
-beside the project, or always the same folder, with a filename template. The template
-takes `{comp}`, `{preset}` and `{date}`, the date as `YYYY-MM-DD` in UTC, and names the
-file where the destination gives a folder. **Browse…** suggests `export.<extension>`.
+**Set as default** makes the settings showing what the page opens on from then on. **Last
+used** in **Edit ▸ Settings ▸ Export** takes it off again. Where exports are written is set
+there too: ask each time, beside the project, or always the same folder, with a filename
+template. The template takes `{comp}`, `{preset}` and `{date}`, the date as `YYYY-MM-DD` in
+UTC, and names the file where the destination gives a folder.
+**Browse…** suggests `export.<extension>`.
 Beside the project asks each time until the project has been saved.
 
 ## What each format can hold

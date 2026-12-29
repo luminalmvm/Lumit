@@ -17,6 +17,13 @@ use rsmpeg::swscale::SwsContext;
 use std::ffi::CString;
 use std::path::Path;
 
+pub fn in_this_build() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return true;
+    #[cfg(not(target_arch = "wasm32"))]
+    AVCodec::find_encoder_by_name(c"libwebp_anim").is_some()
+}
+
 /// The browser build has no FFmpeg, so nothing is ever written this way there.
 #[cfg(target_arch = "wasm32")]
 pub struct WebpEncoder(std::convert::Infallible);

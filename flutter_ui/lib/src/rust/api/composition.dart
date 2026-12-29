@@ -32,6 +32,7 @@ import 'effect.dart';
 import 'effect/dynamic_side.dart';
 import 'export.dart';
 import 'export/check.dart';
+import 'export/opens.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_lut.dart';
@@ -2259,6 +2260,17 @@ class CompositionReference {
   bool exportHasEdits({required int id}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceExportHasEdits(
           that: this, id: id);
+
+  BridgeExportOpening? exportOpening() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportOpening(
+        that: this,
+      );
+
+  void exportRemember(
+          {required BridgeExportOpening opening, required bool asDefault}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportRemember(
+              that: this, opening: opening, asDefault: asDefault);
 
   Future<bool> exportSeeThrough(
           {required BridgeExportSpec spec, required int frame}) =>

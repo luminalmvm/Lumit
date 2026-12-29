@@ -23,8 +23,6 @@ use lumit_core::pixels::Resample;
 use lumit_media::encode::{BitDepth, ImageFormat, VideoCodec};
 use std::path::{Path, PathBuf};
 
-pub const OPENS_ON: &str = "YouTube";
-
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NamedPreset {
     pub name: String,
@@ -240,7 +238,7 @@ fn built_ins() -> Vec<BuiltIn> {
                 ..plain(ExportFormat::Audio(AudioFormat::Wav))
             },
         ),
-        row(OPENS_ON, Group::Post, "", Frame::Comp, sixty, h264()),
+        row("YouTube", Group::Post, "", Frame::Comp, sixty, h264()),
         row(
             "YouTube 4K",
             Group::Post,

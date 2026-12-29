@@ -21809,7 +21809,7 @@
   },
   "exportPresetSetDefault": "Set as default",
   "@exportPresetSetDefault": {
-    "description": "Button in the Export dialog's preset strip, beside Edit and Save as. Remembers the preset and format currently chosen as the ones the Export dialog opens on in future sessions."
+    "description": "Button in the Export dialog's preset strip, beside Edit and Save as. Remembers the settings currently chosen as the ones the Export dialog opens on from now on."
   },
   "settingsPageExport": "Export",
   "@settingsPageExport": {
@@ -21823,9 +21823,9 @@
   "@settingsExportPreset": {
     "description": "Row label on Settings > Export. Chooses which saved export preset the Export dialog starts from."
   },
-  "settingsExportPresetNone": "None",
-  "@settingsExportPresetNone": {
-    "description": "Option in the default-preset dropdown on Settings > Export, meaning no preset has been chosen and the Export dialog opens on YouTube."
+  "settingsExportPresetLast": "Last used",
+  "@settingsExportPresetLast": {
+    "description": "First option in the default-preset dropdown on Settings > Export, meaning no preset has been chosen and Export opens on whatever settings were last exported with."
   },
   "settingsExportFilename": "Filename template",
   "@settingsExportFilename": {

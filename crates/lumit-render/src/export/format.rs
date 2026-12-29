@@ -279,6 +279,14 @@ impl ExportFormat {
         }
     }
 
+    pub fn in_this_build(self) -> bool {
+        match self {
+            ExportFormat::Video(codec) => codec.in_this_build(),
+            ExportFormat::Webp { .. } => lumit_media::encode::webp::in_this_build(),
+            _ => true,
+        }
+    }
+
     pub fn usual_alpha(self) -> AlphaMode {
         match self {
             ExportFormat::Images(lumit_media::encode::ImageFormat::Exr) => AlphaMode::Premultiplied,

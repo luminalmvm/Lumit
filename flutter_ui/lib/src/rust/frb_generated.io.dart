@@ -46,6 +46,7 @@ import 'api/effect_presets.dart';
 import 'api/export.dart';
 import 'api/export/check.dart';
 import 'api/export/finished.dart';
+import 'api/export/opens.dart';
 import 'api/export/preview.dart';
 import 'api/export/session.dart';
 import 'api/expressions.dart';
@@ -835,6 +836,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeExportLoudness dco_decode_box_autoadd_bridge_export_loudness(
       dynamic raw);
+
+  @protected
+  BridgeExportOpening dco_decode_box_autoadd_bridge_export_opening(dynamic raw);
 
   @protected
   BridgeExportSpec dco_decode_box_autoadd_bridge_export_spec(dynamic raw);
@@ -1787,6 +1791,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportNewsKind dco_decode_bridge_export_news_kind(dynamic raw);
+
+  @protected
+  BridgeExportOpening dco_decode_bridge_export_opening(dynamic raw);
 
   @protected
   BridgeExportPhase dco_decode_bridge_export_phase(dynamic raw);
@@ -4019,6 +4026,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeExportOpening? dco_decode_opt_box_autoadd_bridge_export_opening(
+      dynamic raw);
+
+  @protected
   BridgeExportSpec? dco_decode_opt_box_autoadd_bridge_export_spec(dynamic raw);
 
   @protected
@@ -5226,6 +5237,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeExportOpening sse_decode_box_autoadd_bridge_export_opening(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeExportSpec sse_decode_box_autoadd_bridge_export_spec(
       SseDeserializer deserializer);
 
@@ -6355,6 +6370,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportNewsKind sse_decode_bridge_export_news_kind(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExportOpening sse_decode_bridge_export_opening(
       SseDeserializer deserializer);
 
   @protected
@@ -9016,6 +9035,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeExportOpening? sse_decode_opt_box_autoadd_bridge_export_opening(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeExportSpec? sse_decode_opt_box_autoadd_bridge_export_spec(
       SseDeserializer deserializer);
 
@@ -10285,6 +10308,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportLoudness self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_export_opening(
+      BridgeExportOpening self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_export_spec(
       BridgeExportSpec self, SseSerializer serializer);
 
@@ -11472,6 +11499,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_export_news_kind(
       BridgeExportNewsKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_export_opening(
+      BridgeExportOpening self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_export_phase(
@@ -14307,6 +14338,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_export_loudness(
       BridgeExportLoudness? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_export_opening(
+      BridgeExportOpening? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_export_spec(
