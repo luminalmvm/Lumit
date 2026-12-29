@@ -131,6 +131,18 @@ fn a_ribbon_holds_together_on_awkward_paths() {
     ];
     let back: &[Point] = &[[-900.0, 0.0, 0.0], [600.0, 0.0, 0.0], [-900.0, 10.0, 0.0]];
     let run: &[Point] = &[[-1200.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1200.0, 0.0, 0.0]];
+    let hook: &[Point] = &[
+        [80.0, 0.0, 0.0],
+        [0.0; 3],
+        [1500.0, 0.0, 0.0],
+        [1400.0, 0.0, 0.0],
+    ];
+    let step: &[Point] = &[
+        [0.0; 3],
+        [1500.0, 0.0, 0.0],
+        [1300.0, 0.0, 0.0],
+        [3000.0, 0.0, 0.0],
+    ];
     let short: &[Point] = &[[0.0, 0.0, 0.0], [20.0, 10.0, 0.0], [40.0, 0.0, 0.0]];
     let same: &[Point] = &[[0.0; 3], [0.0; 3], [1.0, 0.0, 0.0]];
     let twist = |twist: f64| Lay { twist, ..plain() };
@@ -142,6 +154,8 @@ fn a_ribbon_holds_together_on_awkward_paths() {
         ("wave", way(wave, true), plain(), 0.0),
         ("sharp corner", way(CORNER, false), plain(), 0.0),
         ("back on itself", way(back, false), plain(), 0.0),
+        ("hooked ends", way(hook, false), plain(), 0.0),
+        ("a step back", way(step, false), plain(), 0.0),
         ("hairpin", way(HAIRPIN, true), plain(), 0.0),
         ("straight up", way(bow, true), plain(), 0.0),
         ("loop the loop", way(LOOP_THE_LOOP, true), plain(), 0.0),

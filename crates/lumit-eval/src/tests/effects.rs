@@ -906,13 +906,13 @@ fn a_film_on_a_path_is_named_by_the_whole_path() {
             p.value = lumit_core::model::EffectValue::Choice(follow);
         }
         let tr = &mut layer.transform;
-        tr.position_x = keyed(&[(0, 0.0), (24, 400.0), (72, 900.0)]);
-        tr.position_y = keyed(&[(0, 0.0), (24, bend), (72, 0.0)]);
-        tr.rotation_x = keyed(&[(0, 0.0), (24, roll), (72, 0.0)]);
+        tr.position_x = keyed(&[(0, 0.0), (96, 400.0), (144, 650.0), (192, 900.0)]);
+        tr.position_y = keyed(&[(0, 0.0), (96, 0.0), (144, bend), (192, 0.0)]);
+        tr.rotation_x = keyed(&[(0, 0.0), (96, 0.0), (144, roll), (192, 0.0)]);
         let mut doc = Document::new();
         doc.items
             .push(ProjectItem::Composition(comp.clone().into()));
-        key(&doc, &comp, 4.0)
+        key(&doc, &comp, 1.0)
     };
     for (bend, roll) in [(80.0, 0.0), (0.0, 30.0)] {
         assert_eq!(named(0, bend, roll), named(0, 0.0, 0.0), "{bend} {roll}");

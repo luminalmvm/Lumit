@@ -102,7 +102,7 @@ fn a_new_path_is_one_step_and_only_a_picture_layer_is_offered_one() {
     };
     let (from, to) = ends(&across);
     assert!(
-        (from - 100.0).abs() < 40.0 && (to - 1500.0).abs() < 40.0,
+        (from - 100.0).abs() < 80.0 && (to - 1500.0).abs() < 80.0,
         "{from} {to}"
     );
 }

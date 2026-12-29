@@ -1,6 +1,7 @@
 type Point = [f64; 3];
 
 const FACE: f64 = 0.17;
+const TURN: f64 = 0.22;
 const EDGE: f64 = 0.66;
 const ROWS_ACROSS: f64 = 13.0;
 const FEWEST: usize = 24;
@@ -305,22 +306,82 @@ fn make_room(laid: &mut Even, closed: bool, width: f64) {
         .collect();
     let up = upright(&laid.points, &tangents(&laid.points, closed), closed, width);
     let step = laid.length / last as f64;
-    let reach = ((width * 0.5 / step).round() as usize).max(2);
-    let mut next = 0;
+    let quarter = width * TURN * FULL / 4.0;
+    let reach = quarter + width * 0.9;
+    let mut turns = vec![0];
     for i in 1..last {
         let after = if i + 1 < last { i + 1 } else { i };
-        if i < next || dot(ways[i - 1], ways[after]) >= -0.5 {
-            continue;
-        }
-        next = i + reach;
-        let aside = norm(cross(ways[i - 1], up[i.saturating_sub(2)]));
-        for (j, p) in laid.points.iter_mut().enumerate() {
-            let t = (j as f64 - i as f64) / reach as f64;
-            if t.abs() < 1.0 {
-                *p = add(*p, scale(aside, width * 0.8 * t * (1.0 - t.abs())));
-            }
+        let fresh = turns.len() == 1 || i > turns[turns.len() - 1] + 1;
+        if fresh && dot(ways[i - 1], ways[after]) < -0.5 {
+            turns.push(i);
         }
     }
+    if turns.len() == 1 {
+        return;
+    }
+    turns.push(last);
+    let short = (width / step) as usize;
+    let mut next = 0;
+    for k in 1..turns.len() - 1 {
+        let (from, i, to) = (turns[k - 1], turns[k], turns[k + 1]);
+        if k < next {
+            continue;
+        }
+        if from == 0 && i < short {
+            let (after, way) = (laid.points[i + 1], ways[(i + 1).min(last - 1)]);
+            for (j, p) in laid.points[..=i].iter_mut().enumerate() {
+                *p = sub(after, scale(way, (i + 1 - j) as f64 * step));
+            }
+            continue;
+        }
+        if to == last && last - i < short {
+            let tip = laid.points[i];
+            for (j, p) in laid.points[i..].iter_mut().enumerate() {
+                *p = add(tip, scale(ways[i - 1], j as f64 * step));
+            }
+            continue;
+        }
+        if to < last && to - i < short * 2 {
+            let room = (to - i).min(i - from).min(turns[k + 2] - to);
+            let (a, b) = (i - room, to + room);
+            let ends = (laid.points[a], laid.points[b]);
+            for (j, p) in laid.points[a..=b].iter_mut().enumerate() {
+                *p = lerp(ends.0, ends.1, j as f64 / (b - a) as f64);
+            }
+            next = k + 2;
+            continue;
+        }
+        let half = |leg: usize, end: bool| if end { leg } else { leg / 2 };
+        let leg = half(i - from, from == 0).min(half(to - i, to == last));
+        let small = (leg as f64 * step / reach).min(1.0);
+        let many = ((reach * small / step) as usize).max(1);
+        let aside = norm(cross(ways[i - 1], up[i.saturating_sub(2)]));
+        let aside = scale(
+            aside,
+            small * dot(aside, ways[(i + 1).min(last - 1)]).signum(),
+        );
+        let old = laid.points[i - many..=i + many].to_vec();
+        for (j, p) in laid.points[i - many..=i + many].iter_mut().enumerate() {
+            let far = j.abs_diff(many) as f64 * step / small;
+            let (along, off) = turned(far, width * TURN, (quarter, reach));
+            let along = (along * small / step).min(many as f64);
+            let k = (along as usize).min(many.saturating_sub(1));
+            let leg = |k: usize| old[if j < many { many - k } else { many + k }];
+            let at = lerp(leg(k), leg(k + 1), along - k as f64);
+            *p = add(at, scale(aside, if j < many { -off } else { off }));
+        }
+    }
+    *laid = even(&laid.points, &laid.along, last);
+}
+
+fn turned(far: f64, bend: f64, (quarter, reach): (f64, f64)) -> (f64, f64) {
+    if far < quarter {
+        let (aside, ahead) = (far / bend).sin_cos();
+        return (bend * (1.0 - ahead), bend * aside);
+    }
+    let u = ((far - quarter) / (reach - quarter)).min(1.0);
+    let left = 1.0 - u * u * (3.0 - 2.0 * u);
+    (far - (quarter - bend) * left, bend * left)
 }
 
 fn rounded(laid: &mut Even, closed: bool, width: f64, roll: &dyn Fn(f64, f64) -> f64) -> bool {

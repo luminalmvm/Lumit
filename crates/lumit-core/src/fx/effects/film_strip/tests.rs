@@ -423,7 +423,7 @@ mod on_a_path {
             fresh.out_point = CompTime(Rational::new(8, 1).unwrap());
             let layer = done(&fresh, path);
             let trail = crate::motion_path::Trail::of(&layer.transform, false).unwrap();
-            let (first, last) = (trail.time(0.0), trail.time(1.0e3));
+            let (first, last) = (trail.time(0.0), trail.time(*trail.along.last().unwrap()));
             let spot = |k: u32| {
                 let t = first + (last - first) * f64::from(k) / 400.0;
                 let (x, y, z) =
