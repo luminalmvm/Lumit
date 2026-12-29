@@ -484,7 +484,8 @@ class _FilmPainter extends CustomPainter {
     final within = axis.framesOfPx(wide * 2.5);
     final paint = Paint()..filterQuality = FilterQuality.medium;
     for (var i = 0; i < frames.length; i++) {
-      final image = strip.near(frames[i], within);
+      final image = strip.near(frames[i],
+          frames[i] < (done ?? 0) ? axis.frames.toDouble() : within);
       if (image == null) continue;
       final width = size.height * image.width / image.height;
       canvas.drawImageRect(
