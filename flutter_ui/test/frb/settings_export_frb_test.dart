@@ -92,7 +92,25 @@ void main() {
               'nothing has been said');
     });
 
-    testWidgets('a queued export asks before new caption files replace others',
+    testWidgets('HAP Alpha as the default format opens with its alpha on',
+        (tester) async {
+      exportDefaultsSet(
+        defaults: const BridgeExportDefaults(
+          preset: '',
+          codec: 'hap_alpha',
+          filenameTemplate: '',
+          destination: exportDestinationAsk,
+          folder: '',
+        ),
+      );
+
+      await open(tester);
+
+      expect(face(tester, 'export-format'), 'HAP Alpha (.mov)');
+      expect(face(tester, 'export-channels'), 'RGB + alpha');
+    });
+
+    testWidgets('a queued export keeps the caption files already there',
         (tester) async {
       final dir = Directory.systemTemp.createTempSync('lumit-export-');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -144,9 +162,6 @@ void main() {
       await pick('export-quality', l10n.exportQualityHalf);
       await tester.tap(find.byKey(const ValueKey('export-save-queued')));
       await tester.pumpAndSettle();
-      tester.takeException();
-      await tester.tap(find.text(l10n.exportKeepBoth));
-      await tester.pumpAndSettle();
       final row = exportQueueList().singleWhere((item) => item.id == id);
       expect(row.path, endsWith('film_2.mp4'));
 
@@ -156,6 +171,51 @@ void main() {
       final sent =
           presetExportSpec(preset: '', stored: kept, start: 0, end: 10);
       expect((sent.width, sent.height), (1920, 1080));
+    });
+
+    testWidgets('Overwrite changes nothing until the export starts',
+        (tester) async {
+      final folder = Directory.systemTemp.createTempSync('lumit-export-');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final film = File('${folder.path}/Opening titles.mp4')
+        ..writeAsStringSync('finished');
+      exportDefaultsSet(
+        defaults: BridgeExportDefaults(
+          preset: 'Master',
+          codec: '',
+          filenameTemplate: '{comp}',
+          destination: exportDestinationFolder,
+          folder: folder.path,
+        ),
+      );
+      Future<void> see(String line) async {
+        await settleFrb(tester,
+            until: () => find.text(line).evaluate().isNotEmpty);
+        expect(find.text(line), findsOneWidget);
+      }
+
+      Future<void> press(String key) async {
+        await tester.tap(find.byKey(ValueKey<String>(key)));
+        await tester.pumpAndSettle();
+      }
+
+      await open(tester);
+      await see(l10n.exportCheckThere('Opening titles.mp4'));
+      expect(face(tester, 'export-path'), 'Opening titles_2.mp4');
+
+      await press('export-check-fix-there');
+      await see(l10n.exportCheckOverwrites('Opening titles.mp4'));
+      expect(face(tester, 'export-path'), 'Opening titles.mp4');
+      await press('export-close');
+      expect(film.readAsStringSync(), 'finished');
+      expect(folder.listSync(), hasLength(1));
+
+      await press('open-export');
+      await press('export-add-to-queue');
+      final item = exportQueueList().last;
+      addTearDown(() => exportQueueRemove(id: item.id));
+      expect(item.path, endsWith('Opening titles_2.mp4'));
+      expect(film.readAsStringSync(), 'finished');
     });
 
     testWidgets('a fixed folder and a template fill the destination in',

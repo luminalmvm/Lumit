@@ -53,7 +53,7 @@ impl Interp<'_> {
         let last = super::LastRun::default();
         let read = |l: &Layer, property: &Property| ae.sample(&last, comp, l, property, at(l));
         budget::external();
-        let space = space::space(&ae.context.document, found_comp, found, &at, &read);
+        let space = space::space(ae.context, found_comp, found, &at, &read);
 
         self.spend(space.cost as usize * 9)?;
         let way = match name {

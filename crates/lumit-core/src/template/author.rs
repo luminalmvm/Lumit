@@ -297,6 +297,11 @@ fn layer_ops(comp: Uuid, settings: &[Setting], before: &Layer, after: &Layer, ma
                 layer,
                 contents: contents.clone(),
             },
+            LayerKind::Sequence { clips } => Op::SetSequenceClips {
+                comp,
+                layer,
+                clips: clips.to_vec(),
+            },
             kind => Op::SetLayerKind {
                 comp,
                 layer,

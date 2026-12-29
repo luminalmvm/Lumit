@@ -57,6 +57,10 @@ Xcode's own libclang works, so there's no LLVM to install. The app icon needs Xc
 or newer. A release build needs `FLUTTER_XCODE_ARCHS="$(uname -m)"`, as Flutter otherwise
 builds both architectures and Homebrew only has FFmpeg for yours.
 
+Homebrew's `ffmpeg@8` is built without Snappy, which HAP export needs, so its test skips and
+an app built this way can't write HAP. CI and the releases build their own FFmpeg with it, in
+`.github/actions/ffmpeg8-macos`.
+
 ### Linux
 
 Follow the [Linux setup](../README.md#building-from-source) for the paired media SDK,

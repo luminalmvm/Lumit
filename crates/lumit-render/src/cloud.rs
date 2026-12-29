@@ -127,7 +127,7 @@ pub(crate) fn shutter(
     {
         return Vec::new();
     }
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let camera = |at: f64| comp.active_camera(at).map(|l| l.id);
     let own = camera(t);
     blur.offsets(blur.samples.min(SHUTTER_MOST as u32))

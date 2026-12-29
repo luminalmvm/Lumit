@@ -210,3 +210,9 @@ section below, and when the release note is written the lines move into it.
 - The points of Scatter and Emit from image keep their places on the layer below an effect that spreads the picture, such as a Glow or a Drop shadow with keyframes. They moved with it, so they can sit elsewhere.
 - Every 3D layer that casts a shadow now has one, where a run of 3D layers with more than 16 of them left some out. Scenes with more than 16 can gain shadows on layers, on models and in the haze.
 - Points along path, Contour points, Intersection points and Particulate's path emitter stay on their path below an effect that extends the picture, such as Glow or Drop shadow, where they drew away from it. The points of Scatter and Emit from image hold still there, where they slid as the picture grew.
+- Exporting at a frame rate other than the composition's now draws every frame at its own time. Motion looks smoother, and motion blur follows the export's rate.
+- A layer in a 23.976 fps composition starts and ends on the frame the Timeline shows, where it could be one frame late.
+- With an OCIO config loaded, clips use their footage's **Colour space** and **Preserve RGB**, as Footage layers do, so they can look different.
+- Stabilise steadies a footage clip, and a Sequence layer whose clips all play the same footage and weren't placed in NLE, where it did nothing. An expression's `width` and `height` on such a layer give the footage's size, where they gave the composition's.
+- **Bake points** on a Sequence layer needs baking again. Until then, **Auto** hands on the live points.
+- Rhai's `to_comp`, `from_comp`, `to_world` and `from_world` now follow a Shape layer whose art is moved or resized by an expression, where they read it as it was at the start. Particulate and Smoke and fire hit that layer where it is drawn, and Force follows it. If you made up for this by hand, take that out, and bake any baked simulation again.

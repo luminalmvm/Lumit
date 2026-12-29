@@ -38,6 +38,7 @@ use serde_json::{json, Value};
 
 mod also;
 pub(crate) mod caps;
+pub(crate) mod check;
 mod names;
 #[cfg(target_os = "windows")]
 mod reveal;
@@ -253,6 +254,12 @@ fn export_format(codec: &str) -> Result<lumit_render::export::format::ExportForm
         "vp9" => ExportFormat::Video(VideoCodec::Vp9),
         #[cfg(not(target_arch = "wasm32"))]
         "qtrle" => ExportFormat::Video(VideoCodec::QtAnimation),
+        #[cfg(not(target_arch = "wasm32"))]
+        "hap" => ExportFormat::Video(VideoCodec::Hap),
+        #[cfg(not(target_arch = "wasm32"))]
+        "hap_alpha" => ExportFormat::Video(VideoCodec::HapAlpha),
+        #[cfg(not(target_arch = "wasm32"))]
+        "hap_q" => ExportFormat::Video(VideoCodec::HapQ),
         "hevc" => ExportFormat::Video(VideoCodec::Hevc),
         "prores_proxy" => ExportFormat::Video(VideoCodec::ProRes422Proxy),
         "prores_lt" => ExportFormat::Video(VideoCodec::ProRes422Lt),
@@ -315,6 +322,9 @@ fn format_key(format: lumit_render::export::format::ExportFormat) -> &'static st
         ExportFormat::Video(VideoCodec::ProRes4444Xq) => "prores_4444xq",
         ExportFormat::Video(VideoCodec::Vp9) => "vp9",
         ExportFormat::Video(VideoCodec::QtAnimation) => "qtrle",
+        ExportFormat::Video(VideoCodec::Hap) => "hap",
+        ExportFormat::Video(VideoCodec::HapAlpha) => "hap_alpha",
+        ExportFormat::Video(VideoCodec::HapQ) => "hap_q",
         ExportFormat::Images(ImageFormat::Png) => "png",
         ExportFormat::Images(ImageFormat::Tiff) => "tiff",
         ExportFormat::Images(ImageFormat::Exr) => "exr",
@@ -690,6 +700,8 @@ pub(crate) fn export_cancel() -> String {
 /// comp's name included, which is why it is stored rather than looked up.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct QueueRow {
+    pub facts: driving::facts::Facts,
+    pub kept: bool,
     pub armed: bool,
     pub activity: Option<crate::api::export::session::BridgeExportActivity>,
     pub held: bool,
@@ -795,7 +807,7 @@ pub(crate) fn queue_add_version(
 }
 
 pub(crate) fn queue_again(id: u32) -> Option<u32> {
-    driving::queue_again(id)
+    driving::finished::again(id)
 }
 
 pub(crate) fn relinked(relink: uuid::Uuid, ops: Option<&crate::relink::Edits<'_>>) {
@@ -941,11 +953,15 @@ pub(crate) fn queue_update(id: u32, spec: &BridgeExportSpec, out_path: &str) -> 
 /// The first file an export to `path` writes: the file itself, or frame one
 /// of an image sequence, which is the one to ask about for the whole run.
 pub(crate) fn first_file(path: &str, codec: &str) -> std::path::PathBuf {
+    frame_file(path, codec, 1)
+}
+
+pub(crate) fn frame_file(path: &str, codec: &str, n: usize) -> std::path::PathBuf {
     #[cfg(feature = "media")]
     if let Ok(lumit_render::export::format::ExportFormat::Images(_)) = export_format(codec) {
-        return lumit_media::encode::sequence_frame_path(std::path::Path::new(path), 1);
+        return lumit_media::encode::sequence_frame_path(std::path::Path::new(path), n);
     }
-    let _ = codec;
+    let _ = (codec, n);
     std::path::PathBuf::from(path)
 }
 

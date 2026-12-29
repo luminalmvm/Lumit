@@ -345,7 +345,7 @@ pub fn held_in(comp: &Composition, t: f64) -> f64 {
     if t < 0.0 {
         0.0
     } else if t >= end {
-        (end - 1.0 / comp.frame_rate.fps().max(1.0)).max(0.0)
+        (end - comp.frame_seconds()).max(0.0)
     } else {
         t
     }
@@ -354,7 +354,10 @@ pub fn held_in(comp: &Composition, t: f64) -> f64 {
 #[must_use]
 pub fn motion_blur_forced(comp: &Composition, mb: crate::model::MotionBlur) -> Composition {
     let mut comp = comp.clone();
-    comp.motion_blur = mb;
+    comp.motion_blur = crate::model::MotionBlur {
+        drawn: comp.motion_blur.drawn,
+        ..mb
+    };
     for l in &mut comp.layers {
         l.switches.motion_blur = true;
     }
@@ -378,7 +381,7 @@ pub fn layer_shutter(
         return None;
     }
     let p = stack_accumulation_mb(effects, on, lt)?;
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let moments: Vec<_> = p
         .sample_offsets()
         .into_iter()

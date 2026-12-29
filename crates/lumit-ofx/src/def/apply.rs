@@ -252,7 +252,7 @@ impl EffectDef for OfxEffectDef {
             .context
             .comp
             .and_then(|id| cx.context.document.comp(id))
-            .map(|comp| comp.frame_rate.fps());
+            .map(|comp| comp.drawn_rate().fps());
         if let Some(fps) = fps {
             push(DERIVED_FRAME, Value::Int((cx.lt * fps).round() as i32));
         }

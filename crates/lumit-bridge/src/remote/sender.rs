@@ -64,14 +64,7 @@ impl Remote {
         engine.also.clear();
         // What happens when it lands is this computer's to do.
         engine.when_done = lumit_render::export::WhenDone::Nothing;
-        let frames = if spec.range_end_frame > spec.range_start_frame && spec.range_start_frame >= 0
-        {
-            spec.range_end_frame - spec.range_start_frame
-        } else {
-            found
-                .frame_rate
-                .frame_at(lumit_core::time::CompTime(found.duration.0))
-        };
+        let frames = lumit_render::export::frame_total(found, &engine);
         let other = self.choose(computer, comp.id, revision)?;
         let out = crate::export::with_format_extension(path, &spec.codec);
         // Only the file itself comes back, never captions beside it.
@@ -94,7 +87,7 @@ impl Remote {
             overwrite,
             lands,
             stage: Stage::Checking,
-            total: u64::try_from(frames).unwrap_or(0),
+            total: frames as u64,
             created: job::now(),
             item: self
                 .next_mirror
