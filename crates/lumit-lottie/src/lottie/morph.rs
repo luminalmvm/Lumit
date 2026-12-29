@@ -28,7 +28,7 @@ pub(crate) fn of<'a>(found: &'a Found<'_>) -> Option<&'a Morph> {
 pub(crate) fn driven(m: &Morph) -> bool {
     [&m.mix, &m.offset]
         .iter()
-        .any(|p| matches!(p.animation, Animation::Expression(_)))
+        .any(|p| p.animation.has_expression())
 }
 
 fn still(found: &Found<'_>, m: &Morph) -> bool {

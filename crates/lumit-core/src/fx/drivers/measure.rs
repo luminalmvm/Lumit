@@ -188,10 +188,9 @@ pub fn footage_frame(item: uuid::Uuid) -> Option<(u32, u32)> {
 #[must_use]
 pub fn source_frame(doc: &Document, comp: &Composition, layer: &Layer) -> (u32, u32) {
     match &layer.kind {
-        LayerKind::Footage { item } => footage_frame(*item),
         LayerKind::Solid { def } => doc.solid(*def).map(|s| (s.width, s.height)),
         LayerKind::Precomp { comp: inner } => doc.comp(*inner).map(|c| (c.width, c.height)),
-        _ => None,
+        _ => crate::planes::sources::file(layer).and_then(footage_frame),
     }
     .unwrap_or((comp.width, comp.height))
 }
@@ -288,7 +287,7 @@ fn to_comp(
     let clocks = GroupClocks::new(comp);
     let at = |l: &Layer| clocks.comp_time_from(context.layer, l.id, t);
     let read = space::reader(context, comp.id, at);
-    let space = space::space(&context.document, comp, layer, &at, &read);
+    let space = space::space(context, comp, layer, &at, &read);
     let corners = [
         (rect[0], rect[1]),
         (rect[2], rect[1]),

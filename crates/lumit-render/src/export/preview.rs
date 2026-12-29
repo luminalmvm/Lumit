@@ -207,6 +207,8 @@ pub fn sample(
     let doc = overrides.as_ref().unwrap_or(doc);
     let hidden = captions::leave_out(doc, id, spec);
     let doc = hidden.as_ref().unwrap_or(doc);
+    let paced = super::rate::drawn(doc, id, spec);
+    let doc = paced.as_ref().unwrap_or(doc);
     let comp = doc.comp(id).ok_or("missing composition")?;
     let mut span = frame::Span::of(comp, spec);
     span.total =
@@ -249,6 +251,7 @@ pub fn sample(
         None,
     );
     renderer.set_colour_output(None);
+    renderer.keep_time(None);
     result.map(|()| (0..span.total).map(|n| span.source(n) as u64).collect())
 }
 

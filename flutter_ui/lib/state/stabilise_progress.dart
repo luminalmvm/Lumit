@@ -70,8 +70,12 @@ class StabiliseProgress extends ChangeNotifier {
 
   List<({LayerReference layer, UuidValue effect})> _instances() => [
         for (final entry in _ui.model.heldLayers)
-          for (final fx in entry.info.effects)
-            if (_counts(fx)) (layer: entry.layer, effect: fx.id),
+          for (final stack in [
+            entry.info.effects,
+            for (final clip in entry.info.clips) clip.effects,
+          ])
+            for (final fx in stack)
+              if (_counts(fx)) (layer: entry.layer, effect: fx.id),
       ];
 
   static bool _counts(BridgeEffectInstanceInfo fx) =>

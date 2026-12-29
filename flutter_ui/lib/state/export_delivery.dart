@@ -17,6 +17,24 @@ class ExportDelivery extends ChangeNotifier {
   int total = 0;
   int _revision = 0;
   int? rewindFrame;
+  List<BridgeExportQueueItem> _queued = const [];
+  (int, int)? _paceFrom;
+  double _pace = 0;
+
+  double? get left {
+    final item = active;
+    if (item == null || paused || _pace <= 0) return null;
+    if (_queued.any((row) => row.facts.frames == 0)) return null;
+    final work = _queued.fold(
+        _area(item) * (total == 0 ? item.facts.frames : total - written),
+        (sum, row) => sum + _area(row) * row.facts.frames);
+    return work <= 0 ? null : work / _pace / 60000;
+  }
+
+  static double _area(BridgeExportQueueItem row) =>
+      row.codec == 'wav' || row.codec == 'm4a'
+          ? 0
+          : row.facts.width * row.height.toDouble();
 
   bool get checking => phase == BridgeExportPhase.checking;
   bool get paused => active?.held ?? false;
@@ -74,10 +92,18 @@ class ExportDelivery extends ChangeNotifier {
       _revision = 0;
       _elapsed.reset();
       _samples.clear();
+      _paceFrom = null;
       written = total = 0;
       speed = null;
     }
     _batch.add(item.id);
+    _queued = [
+      for (final row in rows)
+        if (row.state is BridgeExportQueueState_Waiting &&
+            row.armed &&
+            !row.held)
+          row,
+    ];
     for (final row in rows) {
       if (row.state is BridgeExportQueueState_Waiting) {
         if (row.armed && !row.held) {
@@ -105,6 +131,7 @@ class ExportDelivery extends ChangeNotifier {
         rev != _revision ||
         progress.frame < written) {
       _samples.clear();
+      _paceFrom = null;
       speed = null;
     }
     if (paused) {
@@ -132,6 +159,10 @@ class ExportDelivery extends ChangeNotifier {
     }
     if (!paused && phase == BridgeExportPhase.exporting) {
       final ms = _elapsed.elapsedMilliseconds;
+      final (since, from) = _paceFrom ??= (ms, written);
+      if (ms - since >= 5000 && written > from) {
+        _pace = _area(item) * (written - from) / (ms - since);
+      }
       if (_samples.isEmpty || ms - _samples.last.$1 >= 150) {
         _samples.add((ms, written));
         while (_samples.length > 2 && ms - _samples[1].$1 >= 3000) {

@@ -32,6 +32,7 @@ fn joined(a: &Clip, b: &Clip) -> Option<Clip> {
     // ends.
     let mut later = b.clone();
     later.shift_keys(a.place_duration);
+    lumit_core::stabilise::span::rejoin_held(a, &mut later);
     later.source_in = a.source_in;
     later.place_start = a.place_start;
     later.place_duration = joined.place_duration;
@@ -169,5 +170,34 @@ mod tests {
         let moved = &mut b.placement.as_mut().unwrap().transform.position_y;
         moved.animation = Animation::Static(20.0);
         assert!(joined(&a, &b).is_none());
+    }
+
+    #[test]
+    fn halves_that_were_only_cut_join_whatever_picture_they_are_held_on() {
+        use lumit_core::anim::Property;
+        use lumit_core::model::EffectValue;
+        let r = |n: i64, d: i64| Rational::new(n, d).unwrap();
+        let hold = |clip: &mut Clip, at: f64| {
+            let rows = &mut clip.effects[0].params;
+            let row = rows.iter_mut().find(|p| p.id == "reference").unwrap();
+            row.value = EffectValue::Float(Property::fixed(at));
+        };
+        let source = ClipSource::Footage(Uuid::now_v7());
+        let mut whole = Clip::new(source, r(0, 1), r(2, 1), r(0, 1), r(2, 1));
+        whole
+            .effects
+            .extend(lumit_core::fx::builtins::instantiate("stabilise"));
+        for held in 0..60 {
+            hold(&mut whole, f64::from(held) / 30.0);
+            for at in 1..60 {
+                let (a, mut b) = whole.cut(r(at, 30)).unwrap();
+                let again = joined(&a, &b);
+                assert!(again.is_some(), "held at {held}, cut at {at}");
+                let was = whole.effects[0].param("reference");
+                assert_eq!(again.unwrap().effects[0].param("reference"), was);
+                hold(&mut b, 9.0);
+                assert!(joined(&a, &b).is_none(), "held elsewhere");
+            }
+        }
     }
 }

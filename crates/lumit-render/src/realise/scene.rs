@@ -144,7 +144,7 @@ pub(crate) fn carried(
         return None;
     }
     let blurs = layer.switches.motion_blur && !comp.motion_blur.sample_offsets().is_empty();
-    let frame = 1.0 / comp.frame_rate.fps().max(1.0);
+    let frame = comp.frame_seconds();
     let open = comp.motion_blur.shutter_angle / 360.0 * frame;
     let opens = comp.motion_blur.shutter_phase / 360.0 * frame;
     Some(Carried {

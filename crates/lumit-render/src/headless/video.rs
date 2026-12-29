@@ -181,7 +181,7 @@ impl HeadlessRenderer {
                 && asked.get(&job.layer) == Some(&1)
                 && layers.get(&job.layer).is_some_and(|l| {
                     supported(doc, l, job.item, t)
-                        && crate::colour::footage_colour_space(doc, &l.kind).is_none()
+                        && crate::colour::item_colour_space(doc, job.item).is_none()
                 })
         };
         let mut found: HashSet<Uuid> = jobs.iter().filter(fits).map(|j| j.layer).collect();

@@ -89,6 +89,7 @@ impl HeadlessRenderer {
             colour: crate::colour::ColourState::default(),
             colour_view: None,
             colour_output: None,
+            clock: None,
             transparent_background: false,
             ground: None,
             spare_readback: None,
@@ -286,6 +287,10 @@ impl HeadlessRenderer {
     /// one must never be served as the other.
     pub fn set_transparent_background(&mut self, transparent: bool) {
         self.transparent_background = transparent;
+    }
+
+    pub(crate) fn keep_time(&mut self, clock: Option<crate::export::rate::Clock>) {
+        self.clock = clock;
     }
 
     /// Draw a 3D viewport's ground into the frame, or no ground with `None`.

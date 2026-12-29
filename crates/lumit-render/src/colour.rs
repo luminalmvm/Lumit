@@ -624,11 +624,27 @@ pub fn tables(artefact: &Artefact) -> lumit_gpu::OcioTables {
 }
 
 #[must_use]
-pub fn footage_colour_space(doc: &Document, kind: &lumit_core::model::LayerKind) -> Option<String> {
-    let lumit_core::model::LayerKind::Footage { item } = kind else {
-        return None;
-    };
-    match doc.item(*item) {
+pub fn footage_colour_space(
+    doc: &Document,
+    kind: &lumit_core::model::LayerKind,
+    lt: f64,
+) -> Option<String> {
+    use lumit_core::{model::LayerKind, sequence::ClipSource};
+    match kind {
+        LayerKind::Footage { item } => item_colour_space(doc, *item),
+        LayerKind::Sequence { clips } => {
+            match lumit_core::sequence::active_clip(clips, lt)?.source {
+                ClipSource::Footage(item) => item_colour_space(doc, item),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+#[must_use]
+pub fn item_colour_space(doc: &Document, item: uuid::Uuid) -> Option<String> {
+    match doc.item(item) {
         Some(lumit_core::model::ProjectItem::Footage(f)) if f.interpretation.preserve_rgb => {
             Some(PRESERVED.to_string())
         }

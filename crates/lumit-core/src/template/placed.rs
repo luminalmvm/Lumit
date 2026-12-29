@@ -26,7 +26,7 @@ use crate::model::{
     Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, LinearColour, MotionBlur,
     ProjectItem,
 };
-use crate::sequence::Clip;
+use crate::sequence::{Clip, ClipSource};
 use crate::time::{CompTime, Duration, Rational};
 
 const KEPT: usize = 16;
@@ -158,7 +158,7 @@ pub fn for_clip(
     comp_time: f64,
 ) -> Option<Arc<Document>> {
     let inst = clip.inputs.as_ref()?;
-    let crate::sequence::ClipSource::Comp(nested) = clip.source else {
+    let ClipSource::Comp(nested) = clip.source else {
         return None;
     };
     let context = context_of(doc, owner, layer, comp_time);
@@ -235,19 +235,19 @@ pub(crate) fn fitted(
     let Some(slot) = owner.layers.iter().find(|l| l.id == layer) else {
         return false;
     };
-    if !matches!(
-        slot.kind,
-        LayerKind::Footage { .. } | LayerKind::Precomp { .. }
-    ) {
+    if pictured(doc, slot).is_none() {
         return false;
     }
     // As long as the slot ever reads: its own out point on its own clock, and
     // never shorter than the template.
-    let reach = slot
-        .out_point
-        .0
-        .checked_sub(slot.start_offset.0)
-        .ok()
+    let read_to = match &slot.kind {
+        LayerKind::Sequence { clips } => {
+            let latest = |c: &Clip| c.source_bounds().map_or(c.source_out, |b| b.1);
+            clips.iter().map(latest).max()
+        }
+        _ => slot.out_point.0.checked_sub(slot.start_offset.0).ok(),
+    };
+    let reach = read_to
         .filter(|r| *r > owner.duration.0)
         .unwrap_or(owner.duration.0);
     let (sx, sy) = match picture.fit {
@@ -302,11 +302,23 @@ pub(crate) fn fitted(
     else {
         return false;
     };
+    if let LayerKind::Sequence { clips } = &mut slot.kind {
+        for clip in clips.iter_mut() {
+            clip.source = ClipSource::Comp(made_id);
+            clip.inputs = None;
+        }
+        return true;
+    }
     slot.kind = LayerKind::Precomp { comp: made_id };
     // Values a Precomp layer kept for the composition it showed before are
     // not this one's.
     slot.graph_inputs = None;
     true
+}
+
+#[must_use]
+pub fn pictured(doc: &Document, layer: &Layer) -> Option<Uuid> {
+    crate::planes::sources::item(doc, layer).filter(|id| doc.solid(*id).is_none())
 }
 
 const HEARD_STEP_S: f64 = 0.01;
