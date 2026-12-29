@@ -762,6 +762,25 @@ impl Ramp {
         }
     }
 
+    #[inline(always)]
+    fn steps(&self, x: usize, y: f64) -> [usize; AT_ONCE] {
+        let (start, dy) = (self.start.0, y - self.start.1);
+        match (self.shape, self.focal) {
+            (RampShape::Radial, None) => {
+                let down = dy * dy;
+                stepped(x, |x| {
+                    let dx = x - start;
+                    (dx * dx + down).sqrt() * self.inv_len
+                })
+            }
+            (RampShape::Linear, _) => {
+                let down = dy * self.axis.1;
+                stepped(x, |x| ((x - start) * self.axis.0 + down) * self.inv_len2)
+            }
+            _ => stepped(x, |x| self.place(x, y)),
+        }
+    }
+
     /// The colour `u` of the way along the ramp, 0..1.
     pub(super) fn at_place(&self, u: f64) -> ([f32; 3], f32) {
         let c = self.lut.shades[step(u)];
@@ -772,8 +791,17 @@ impl Ramp {
 #[inline(always)]
 fn step(u: f64) -> usize {
     let u = u.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f64;
-    let whole = u as usize;
-    (whole + usize::from(u - whole as f64 >= 0.5)).min(RAMP_STEPS - 1)
+    let whole = u as i64;
+    (whole + i64::from(u - whole as f64 >= 0.5)) as usize
+}
+
+#[inline(always)]
+fn stepped(x: usize, place: impl Fn(f64) -> f64) -> [usize; AT_ONCE] {
+    let mut steps = [0; AT_ONCE];
+    for (i, s) in steps.iter_mut().enumerate() {
+        *s = step(place((x + i) as f64 + 0.5));
+    }
+    steps
 }
 
 const AT_ONCE: usize = 16;
@@ -839,9 +867,7 @@ pub(super) fn painter<'a, I: Ink<N> + 'a, const N: usize>(
                 }
                 (Some(u128::MAX), None, Some(ramp)) => {
                     let solid = I::solid(&ramp.lut);
-                    let y = y as f64 + 0.5;
-                    let steps: [usize; AT_ONCE] =
-                        std::array::from_fn(|i| step(ramp.place((x + i) as f64 + 0.5, y)));
+                    let steps = ramp.steps(x, y as f64 + 0.5);
                     for (px, step) in dst.chunks_exact_mut(N).zip(steps) {
                         px.copy_from_slice(&solid[step]);
                     }
