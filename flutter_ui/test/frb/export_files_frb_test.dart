@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/panels_frb.dart';
+import 'package:lumit_flutter/shell/export_controls.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/shell/export_files.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
@@ -14,6 +16,7 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/export_plan.dart';
 import 'package:lumit_flutter/state/export_session.dart';
+import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
@@ -417,6 +420,35 @@ void main() {
       expect(again, hasLength(first.length * 2));
       expect(again.map((r) => r.path).toSet(), hasLength(again.length));
       expect(state.notice.value?.error ?? false, isFalse);
+    });
+
+    check('a finished export leaves the Viewer its controls', (tester) async {
+      comp.queueExport(
+          spec: plainSpec(end: 3),
+          path: '${folder.path}/Titles.mp4',
+          start: true);
+      ui.exportSession.refresh();
+      for (var i = 0; i < 500; i++) {
+        if (ui.exportSession.delivery.finished.isNotEmpty) break;
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        ui.exportSession.refresh();
+      }
+      expect(ui.exportSession.delivery.finished, hasLength(1));
+      const small = Size(220, 262);
+      tester.view.physicalSize = small;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(hostPanel(
+        state: state,
+        uiState: ui,
+        size: small,
+        shape: ThemeShape.lantern,
+        child: Builder(
+            builder: (context) => buildPanelBodyFrb(context, Panel.viewer.pane())),
+      ));
+      await shown(tester);
+      expect(find.byType(ExportControls), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }, skip: !engineAvailable);
 }

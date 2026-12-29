@@ -17,6 +17,7 @@ import '../state/export_session.dart';
 import '../state/ui_state.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/edge_fade.dart';
 import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
 import 'export_dialog_frb.dart'
@@ -105,19 +106,22 @@ class _ExportFilesState extends State<ExportFiles> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Flexible(
-              child: SingleChildScrollView(
-                primary: false,
-                padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final of in _list.groups)
-                      if (of == front) ...[
-                        _head(t, of),
-                        _files(t, of, rows),
-                      ] else
-                        _shut(t, of, rows),
-                  ],
+              child: EdgeFade(
+                axis: Axis.vertical,
+                child: SingleChildScrollView(
+                  primary: false,
+                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final of in _list.groups)
+                        if (of == front) ...[
+                          _head(t, of),
+                          _files(t, of, rows),
+                        ] else
+                          _shut(t, of, rows),
+                    ],
+                  ),
                 ),
               ),
             ),
