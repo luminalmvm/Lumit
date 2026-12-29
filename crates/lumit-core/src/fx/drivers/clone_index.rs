@@ -16,6 +16,7 @@ use crate::fx::{
 };
 use crate::graph::LayerGraph;
 use crate::model::{Document, EffectInstance, Layer, LayerKind};
+use crate::sequence::ClipSource;
 use lumit_fx_macros::Effect;
 use uuid::Uuid;
 
@@ -63,8 +64,8 @@ pub fn reads_copy(match_name: &str) -> bool {
 }
 
 /// Whether a Clone index that is switched on is anywhere a render of `layer`
-/// evaluates drivers: its own graph, the layers of a precomp it shows and the
-/// precomps inside that, and a node graph it or one of those layers shows or
+/// evaluates drivers: its own graph, the layers of a precomp or a clip's comp it
+/// shows and the comps inside that, and a node graph it or one of those layers shows or
 /// applies. Clone to points asks this to decide whether a layer needs a
 /// render per copy.
 ///
@@ -78,12 +79,14 @@ fn in_layer(doc: &Document, layer: &Layer, seen: &mut Vec<Uuid>) -> bool {
     if present(&layer.graph) {
         return true;
     }
-    if let LayerKind::Precomp { comp } = &layer.kind {
-        if in_comp(doc, *comp, seen) {
-            return true;
-        }
-    }
-    applied(doc, &layer.effects, seen)
+    let shown = match &layer.kind {
+        LayerKind::Precomp { comp } => in_comp(doc, *comp, seen),
+        LayerKind::Sequence { clips } => clips
+            .iter()
+            .any(|clip| matches!(clip.source, ClipSource::Comp(comp) if in_comp(doc, comp, seen))),
+        _ => false,
+    };
+    shown || applied(doc, &layer.effects, seen)
 }
 
 fn applied(doc: &Document, effects: &[EffectInstance], seen: &mut Vec<Uuid>) -> bool {
