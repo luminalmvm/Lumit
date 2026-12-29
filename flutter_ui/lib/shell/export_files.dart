@@ -342,11 +342,14 @@ class _ExportFilesState extends State<ExportFiles> {
     }
     final done = words == null && at.every((s) => s == ExportStanding.done);
     final written = done ? _written(files, rows) : null;
+    final under = written == null && files.any((f) => f.under);
     return Row(mainAxisSize: MainAxisSize.min, children: [
       if (words != null)
         Text(words, style: dialogMono(t).copyWith(color: t.textSecondary))
-      else if ((written ?? size) case final bytes? when bytes > 0)
-        Text(fileSize(bytes), style: dialogMono(t)),
+      else if ((written ?? size) case final bytes?
+          when bytes > 0 && (!under || files.length == 1))
+        Text(under ? l10n.exportUnder(fileSize(bytes)) : fileSize(bytes),
+            style: dialogMono(t)),
       if (done) ...[
         const SizedBox(width: 6),
         glyph.LumitIcon(LumitIcons.tick,
