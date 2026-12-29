@@ -623,7 +623,13 @@ pub(super) fn feed_effect_stack(
             h.update(p.id.as_bytes());
             use lumit_core::model::EffectValue;
             match &p.value {
-                EffectValue::Float(v) => feed_f64(h, at(v)),
+                EffectValue::Float(v) => {
+                    feed_f64(h, at(v));
+                    if let Some(travelled) = lumit_core::anim::travelled(e, p, lt, &context) {
+                        h.update(b"travelled/");
+                        feed_f64(h, travelled);
+                    }
+                }
                 EffectValue::Point(x, y) => {
                     feed_f64(h, at(x));
                     feed_f64(h, at(y));

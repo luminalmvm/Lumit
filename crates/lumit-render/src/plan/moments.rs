@@ -326,6 +326,7 @@ pub(crate) fn rebuild_offsets(
     comp_dt: f64,
     crosses: impl Fn(i32) -> bool,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     stack_offsets(&layer.effects, layer.switches.fx, lt, comp_dt, crosses)
 }
 
