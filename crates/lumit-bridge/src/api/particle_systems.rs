@@ -44,15 +44,11 @@ impl LayerReference {
             .filter(|e| e.effect.match_name == "particulate")
             .collect();
         self.migrate_in(&mut fresh, &|_, _| false)?;
+        self.fit_preset(&mut fresh, self.graph_clip)?;
         let comp = self.composition()?;
         let layer = self.item()?;
-        let own = self.preset_size(self.graph_clip)?.map(|v| v as u32);
-        lumit_core::fx::particle_presets::fit(
-            text,
-            &mut fresh,
-            (comp.width, comp.height),
-            own.into(),
-        );
+        let own = self.preset_size(self.graph_clip)?;
+        lumit_core::fx::particle_presets::fit(text, &mut fresh, (comp.width, comp.height), own);
         let home = self
             .graph_clip
             .map_or(InstanceHome::Effects, InstanceHome::Clip);

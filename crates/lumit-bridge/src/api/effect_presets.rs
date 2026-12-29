@@ -65,13 +65,8 @@ impl LayerReference {
             _ => None,
         };
         self.fit_preset(&mut systems, clip)?;
-        let own = self.preset_size(clip)?.map(|v| v as u32);
-        lumit_core::fx::particle_presets::fit(
-            &text,
-            &mut systems,
-            (comp.width, comp.height),
-            own.into(),
-        );
+        let own = self.preset_size(clip)?;
+        lumit_core::fx::particle_presets::fit(&text, &mut systems, (comp.width, comp.height), own);
         let home = self.instance_home(&effect.effect)?;
         let at = self.own_time(&home, at_frame)?;
         let first = lumit_core::preset::first_key_time(&systems);
@@ -406,7 +401,7 @@ impl LayerReference {
             lumit_core::preset::instantiated(&preset)
         };
         let size = (comp.width, comp.height);
-        let own = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
+        let own = self.preset_size(self.graph_clip)?;
         lumit_core::fx::particle_presets::fit(&text, &mut fresh, size, own);
         if let Some(wired) = &mut wired {
             lumit_core::fx::particle_presets::fit(&text, &mut wired.effects, size, own);
@@ -674,7 +669,7 @@ impl LayerReference {
         Ok([w.into(), h.into()])
     }
     #[frb(ignore)]
-    fn record_preset_size(
+    pub(crate) fn record_preset_size(
         &self,
         list: &mut [lumit_core::model::EffectInstance],
         clip: Option<uuid::Uuid>,
