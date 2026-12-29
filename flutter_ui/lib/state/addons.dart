@@ -542,7 +542,13 @@ class AddonService extends ChangeNotifier {
       _fail(AddonFailure.manifest);
       return;
     }
-    final names = packFileNames(manifest, platformKey);
+    final List<String> names;
+    try {
+      names = packFileNames(manifest, platformKey);
+    } catch (_) {
+      _fail(AddonFailure.manifest);
+      return;
+    }
     if (names.isEmpty) {
       _fail(AddonFailure.unsupported);
       return;

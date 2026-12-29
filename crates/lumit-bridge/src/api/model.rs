@@ -147,13 +147,6 @@ impl CompositionReference {
     }
 }
 
-pub(crate) fn addon_missing(doc: &lumit_core::model::Document, comp: Uuid) -> bool {
-    !lumit_render::decode::addon_needs(doc).is_empty()
-        || model_items(doc, comp)
-            .into_iter()
-            .any(|item| lumit_render::model::needs_addon(doc, item))
-}
-
 /// The layers comp `comp` draws, precomps' included.
 fn drawn_layers(doc: &lumit_core::model::Document, comp: Uuid) -> Vec<&lumit_core::model::Layer> {
     let mut seen = vec![comp];

@@ -10,6 +10,8 @@ use crate::{
     store::{too_large, MOST_UNPACKED},
 };
 
+const MOUNT: &str = ".image";
+
 pub(crate) fn take(from: &Path, size: u64, runs: &str, into: &Path) -> Result<(), MlError> {
     let mut file = fs::File::open(from).map_err(invalid)?;
     let held = file.metadata().map_err(invalid)?.len();
@@ -38,8 +40,10 @@ pub(crate) fn take(from: &Path, size: u64, runs: &str, into: &Path) -> Result<()
 }
 
 fn from_image(from: &Path, runs: &str, into: &Path) -> Result<(), MlError> {
-    let mount = into.join(".image");
+    let image = into.join(".packed");
+    let mount = into.join(MOUNT);
     let top = runs.split('/').next().unwrap_or(runs);
+    fs::copy(from, &image).map_err(invalid)?;
     fs::create_dir(&mount).map_err(invalid)?;
     run(Command::new("/usr/bin/hdiutil")
         .args([
@@ -51,15 +55,39 @@ fn from_image(from: &Path, runs: &str, into: &Path) -> Result<(), MlError> {
         ])
         .arg("-mountpoint")
         .arg(&mount)
-        .arg(from))?;
+        .arg(&image))?;
     let copied = run(Command::new("/usr/bin/ditto")
         .arg(mount.join(top))
         .arg(into.join(top)));
-    let left = run(Command::new("/usr/bin/hdiutil")
+    copied.and(detach(&mount))?;
+    fs::remove_dir(&mount).map_err(invalid)?;
+    fs::remove_file(&image).map_err(invalid)?;
+    let app = into.join(top);
+    let mark = "com.apple.quarantine";
+    let marked = run(Command::new("/usr/bin/xattr").args(["-p", mark]).arg(&app)).is_ok();
+    let accepted = || {
+        run(Command::new("/usr/sbin/spctl")
+            .args(["-a", "-t", "exec"])
+            .arg(&app))
+    };
+    if marked && accepted().is_ok() {
+        run(Command::new("/usr/bin/xattr").args(["-dr", mark]).arg(&app))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn clear(staged: &Path) {
+    let mount = staged.join(MOUNT);
+    if mount.exists() {
+        let _ = detach(&mount);
+    }
+    let _ = fs::remove_dir_all(staged);
+}
+
+fn detach(mount: &Path) -> Result<(), MlError> {
+    run(Command::new("/usr/bin/hdiutil")
         .args(["detach", "-force"])
-        .arg(&mount));
-    copied.and(left)?;
-    fs::remove_dir(&mount).map_err(invalid)
+        .arg(mount))
 }
 
 fn run(command: &mut Command) -> Result<(), MlError> {
@@ -118,6 +146,13 @@ mod tests {
                 .arg(&image))
             .unwrap();
             fs::rename(image, &packed).unwrap();
+            let open = into.join("open");
+            fs::create_dir(&open).unwrap();
+            run(Command::new("hdiutil")
+                .args(["attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint"])
+                .arg(&open)
+                .arg(&packed))
+            .unwrap();
         } else {
             run(Command::new("tar")
                 .arg("-cJf")
@@ -155,6 +190,7 @@ mod tests {
             assert_eq!(store::pack("tool").unwrap().program(), None);
             store::remove("tool").unwrap();
         }
+        let _ = detach(&made.path().join("open"));
         store::with_dir(None);
     }
 

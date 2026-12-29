@@ -101,7 +101,7 @@ extension _Checks on _ExportDialogState {
     return [
       if (_refusal.isNotEmpty)
         line(_Tone.error, 'refused', _refusal,
-            _refusedForAddon ? l10n.openAddons : null, _openAddons),
+            _addon != null ? l10n.openAddons : null, _openAddons),
       if (wants != null && room != null && wants > room)
         line(
             _Tone.error,

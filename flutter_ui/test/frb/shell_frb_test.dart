@@ -19,6 +19,7 @@ import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/export_session.dart' show openExportPage;
 import 'export_harness.dart';
+import 'export_seam_frb_test.dart' show plainSpec;
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show saveProjectFrb;
 import 'package:lumit_flutter/shell/recovery_dialog_frb.dart';
@@ -1229,7 +1230,7 @@ void main() {
       // On a machine with the pack installed there is nothing to refuse, so
       // Export isn't pressed at all. A real export started here is still
       // winding down when the next test presses Export.
-      if (!subject!.addonNeeded()) {
+      if (subject!.addonNeeded(spec: plainSpec()) == null) {
         await tester.tap(find.byKey(const ValueKey('export-close')));
         await tester.pumpAndSettle();
         return;

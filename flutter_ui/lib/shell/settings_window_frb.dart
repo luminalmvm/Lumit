@@ -291,7 +291,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     _pluginsOnCard = pluginsOnGraphicsCard();
     _largest = largestPicture();
     _largestChoices = largestPictureChoices();
-    unawaited(_findBlender());
     // The surfaces' rows follow the hardware while the window is up: a
     // device plugged in, the Hub starting, a control learned.
     if (!kIsWeb) {
@@ -463,6 +462,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     } else {
       _unwatchAddons();
     }
+    unawaited(_findBlender());
     if (page == SettingsPage.audioPlugins) unawaited(_readAudioPlugins());
     if (page == SettingsPage.previewAndCache) {
       _perfTimer ??= Timer.periodic(
@@ -3673,7 +3673,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           key: const ValueKey('settings-addon-cancel'),
           small: true,
           frameless: true,
-          onPressed: service.cancel,
+          onPressed:
+              service.stage == AddonStage.installing ? null : service.cancel,
           child: Text(l10n.cancel, style: t.small),
         ),
       ];
@@ -3777,6 +3778,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       return;
     }
     await service.install(offer.id);
+    if (mounted && offer.id == widget.row) await _offerWantedRow();
   }
 
   String _offerLabel(AddonService service, Addon offer) {

@@ -10,7 +10,7 @@ use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem, Sh
 use lumit_core::model_layer::{ModelSettings, UpAxis, CARD};
 use lumit_gpu::mesh::display::ModelDisplay;
 use lumit_media::sequence::MediaSource;
-use lumit_scene::{Bounds, ModelScene};
+use lumit_scene::{blender::State, Bounds, ModelScene};
 use uuid::Uuid;
 
 pub struct ModelDraw {
@@ -93,6 +93,7 @@ thread_local! {
     /// waits for every model.
     static ASIDE: Cell<bool> = const { Cell::new(false) };
     static STOP: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+    static UNOPENED: Cell<bool> = const { Cell::new(false) };
     /// How the Viewer's view being drawn on this thread shows models. Export
     /// never sets it, so it draws them as they are.
     static DISPLAY: Cell<ModelDisplay> = const {
@@ -170,16 +171,24 @@ pub fn scene(doc: &Document, item: Uuid) -> Option<Arc<ModelScene>> {
         return Some(card());
     }
     let key = key_of(doc, item)?;
-    if let Some(scene) = kept(&key) {
-        return scene;
+    let scene = match kept(&key) {
+        Some(scene) => scene,
+        None if ASIDE.with(Cell::get) => {
+            LEFT_OUT.fetch_add(1, Ordering::Relaxed);
+            let last = last_read(&key);
+            read_beside(key);
+            return last;
+        }
+        None => read_and_keep(key.clone()).or_else(|| last_read(&key)),
+    };
+    if scene.is_none() && lumit_scene::blender::state(&key.0) == Some(State::NoBlender) {
+        UNOPENED.with(|u| u.set(true));
     }
-    if ASIDE.with(Cell::get) {
-        LEFT_OUT.fetch_add(1, Ordering::Relaxed);
-        let last = last_read(&key);
-        read_beside(key);
-        return last;
-    }
-    read_and_keep(key.clone()).or_else(|| last_read(&key))
+    scene
+}
+
+pub(crate) fn take_unopened() -> Option<String> {
+    (UNOPENED.with(Cell::take)).then(|| "an addon this project needs is not installed".into())
 }
 
 pub(crate) type Pictures<'a> = (

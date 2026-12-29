@@ -14,10 +14,17 @@ use crate::api::{footage::FootageReference, project::ProjectReference, BridgeErr
 
 static IMPORT_STOPPED: AtomicBool = AtomicBool::new(false);
 
-const ADDON: &str = "blend-import";
+pub(crate) const ADDON: &str = "blend-import";
+static CHANGING: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn use_addon() {
-    blender::use_addon(|| lumit_ml::store::pack(ADDON)?.program());
+    blender::use_addon(|| {
+        if CHANGING.load(Ordering::Relaxed) {
+            return None;
+        }
+        let pack = lumit_ml::store::pack(ADDON)?;
+        Some((pack.program()?, pack.manifest.version))
+    });
 }
 
 pub(crate) fn changing(
@@ -27,8 +34,10 @@ pub(crate) fn changing(
     if id != ADDON {
         return change();
     }
+    CHANGING.store(true, Ordering::Relaxed);
     blender::leave_addon();
     let done = change();
+    CHANGING.store(false, Ordering::Relaxed);
     blender::look_again();
     done
 }

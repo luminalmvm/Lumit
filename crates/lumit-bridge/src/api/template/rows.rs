@@ -149,7 +149,7 @@ impl CompositionReference {
         start: bool,
     ) -> Result<u32, BridgeError> {
         let doc = self.document()?;
-        if crate::api::model::addon_missing(&doc, self.id) {
+        if crate::export::check::addon_missing(&doc, self.id, &spec).is_some() {
             return Err(BridgeError::AddonMissing);
         }
         let (template, data) = self.template_and_data(&doc)?;

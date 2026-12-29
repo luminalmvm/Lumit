@@ -175,16 +175,20 @@ fn sweep() {
     };
     if let Ok(_slot) = SLOT.try_lock() {
         let staging = root.join(STAGING);
-        for left in fs::read_dir(&staging).into_iter().flatten().flatten() {
+        let old = |left: &fs::DirEntry| {
             let name = left.file_name();
             let made = name
                 .to_str()
                 .and_then(|n| n.rsplit('-').next()?.parse().ok());
-            if nonce().saturating_sub(made.unwrap_or(0)) > A_DAY {
-                let _ = fs::remove_dir_all(left.path());
-            }
+            nonce().saturating_sub(made.unwrap_or(0)) > A_DAY
+        };
+        let listed = fs::read_dir(&staging).into_iter().flatten().flatten();
+        let old: Vec<_> = listed.filter(old).map(|left| left.path()).collect();
+        if old.is_empty() {
+            let _ = fs::remove_dir(staging);
+        } else {
+            let _ = clear_beside(old, staging);
         }
-        let _ = fs::remove_dir(staging);
     }
 }
 
@@ -551,10 +555,14 @@ fn remove_beside(home: &Path) -> std::io::Result<()> {
     let aside = staging.join(format!("{name}-old-{}", nonce()));
     fs::create_dir_all(&staging)?;
     lumit_ingress::files::rename(home, &aside)?;
+    clear_beside(vec![aside], staging)
+}
+
+fn clear_beside(old: Vec<PathBuf>, staging: PathBuf) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("lumit-addon-remove".into())
         .spawn(move || {
-            let _ = fs::remove_dir_all(aside);
+            old.iter().for_each(|left| folder::clear(left));
             let _ = fs::remove_dir(staging);
         })
         .map(|_| ())
@@ -632,7 +640,7 @@ fn write_manifest(into: &Path, text: &str) -> Result<(), MlError> {
 /// staging folder itself goes too when nothing else is using it, so a refusal
 /// leaves the addons folder exactly as it found it.
 fn abandon(staging: &Path, why: MlError) -> MlError {
-    let _ = fs::remove_dir_all(staging);
+    folder::clear(staging);
     if let Some(parent) = staging.parent() {
         let _ = fs::remove_dir(parent);
     }
@@ -777,6 +785,10 @@ mod tests {
             fs::write(left.join("half.onnx"), b"half").unwrap();
         }
         assert!(scan().is_empty());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while old.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         assert!(running.join("half.onnx").exists() && !old.exists());
         with_dir(None);
     }

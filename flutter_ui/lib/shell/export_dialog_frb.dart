@@ -62,7 +62,6 @@ import '../panels/loudness_commands.dart'
     show loudnessPresets, loudnessTargetLabel, presetTruePeakDb;
 import '../panels/project_row_frb.dart' show relinkFootage;
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
-import '../state/addons.dart' show blendAddonId;
 import '../state/file_dialogs.dart';
 import '../state/comp_time.dart' as clock;
 import '../state/group_clock.dart' show FloorNear, clockOf;
@@ -430,9 +429,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   bool _stays = false;
   Timer? _computersTimer;
 
-  /// Whether [_refused] is the addon one, which is the only refusal with
+  /// The addon [_refused] is about, which is the only refusal with
   /// somewhere to send the reader: the Addons page.
-  bool _refusedForAddon = false;
+  String? _addon;
 
   /// The output size: a fraction of the comp's, or the pixels typed into the
   /// Resize row when it is ticked.
@@ -1243,17 +1242,16 @@ class _ExportDialogState extends State<ExportSettingsBody> {
 
   Future<void> _openAddons() async {
     await showSettingsWindowFrb(context,
-        initialPage: SettingsPage.addons,
-        row: _unread.isEmpty ? null : blendAddonId);
+        initialPage: SettingsPage.addons, row: _addon);
     if (mounted) setState(_readModels);
   }
 
   void _readModels() {
     try {
       _unread = widget.comp.unreadModels();
-      if (_refusedForAddon && !widget.comp.addonNeeded()) {
-        _refused = null;
-        _refusedForAddon = false;
+      if (_addon != null) {
+        _addon = widget.comp.addonNeeded(spec: _spec);
+        if (_addon == null) _refused = null;
       }
     } catch (_) {
     }
@@ -3253,7 +3251,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     if (path == null || !mounted) return;
     setState(() {
       _refused = null;
-      _refusedForAddon = false;
+      _addon = null;
     });
     if (_lacking.isNotEmpty && _footage != _footageAsItIs) {
       return _queueWithFootage(path, start: start);
@@ -3269,10 +3267,10 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       // engine is the one the pre-flight asked, over this composition. Asking
       // the machine instead would call every blank path and every lost comp an
       // addon problem, on the usual machine with no addons installed.
-      final addon = widget.comp.addonNeeded();
+      final addon = widget.comp.addonNeeded(spec: _spec);
       setState(() {
-        _refusedForAddon = addon;
-        _refused = addon ? l10n.exportAddonMissing : '$error';
+        _addon = addon;
+        _refused = addon != null ? l10n.exportAddonMissing : '$error';
       });
       return;
     }

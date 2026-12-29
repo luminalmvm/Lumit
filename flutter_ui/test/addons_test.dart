@@ -487,6 +487,13 @@ void main() {
       expect(service.failure, AddonFailure.checksum);
       expect(installs, isEmpty);
 
+      final nameless = File('${scratch.path}${sep}nameless.json')
+        ..writeAsStringSync(jsonEncode(program)
+            .replaceAll(RegExp('"url":"[^"]*"'), '"url":5'));
+      await service.installFromFile(nameless.path);
+      expect(service.failure, AddonFailure.manifest);
+      expect(installs, isEmpty);
+
       archive.writeAsBytesSync(body);
       await service.installFromFile(manifest.path);
       expect(service.stage, AddonStage.done);
