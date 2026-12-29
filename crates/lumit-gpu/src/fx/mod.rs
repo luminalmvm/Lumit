@@ -35,6 +35,7 @@ mod engine;
 pub mod environment;
 mod fft;
 pub mod film;
+pub mod film_strip;
 mod flare_keep;
 pub mod flicker;
 mod gaussian;
@@ -287,6 +288,8 @@ pub struct FxEngine {
     tile: EffectPipeline,
     offset: EffectPipeline,
     mirror: EffectPipeline,
+    film_strip: EffectPipeline,
+    film_strip_pack: EffectPipeline,
     lens_distort: EffectPipeline,
     /// Corner pin (docs/08 §3.48): the picture pulled onto four points, through
     /// the inverse of the homography they define.

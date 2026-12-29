@@ -521,6 +521,13 @@ pub(super) fn set(
     if let Some(name) = a.name {
         e.custom_name = name;
     }
+    let frame = || {
+        let (w, h) = match target.owner {
+            Owner::Layer(l) => lumit_text::seed::seed_size(&doc, target.comp, l),
+            Owner::Group(_) => (target.comp.width, target.comp.height),
+        };
+        (f64::from(w), f64::from(h))
+    };
     if let Some(name) = a.preset {
         let preset = fx::presets::presets(e)
             .iter()
@@ -532,11 +539,7 @@ pub(super) fn set(
             .at(target.comp.frame_rate)?
             .checked_sub(target.offset())
             .map_err(|_| bad("That time is out of range."))?;
-        let size = match target.owner {
-            Owner::Layer(l) => lumit_text::seed::seed_size(&doc, target.comp, l),
-            Owner::Group(_) => (target.comp.width, target.comp.height),
-        };
-        fx::presets::apply(e, preset, at, (f64::from(size.0), f64::from(size.1)));
+        fx::presets::apply(e, preset, at, frame());
     } else if a.time.is_some() {
         return Err(bad("Give a preset with time."));
     }
@@ -592,6 +595,7 @@ pub(super) fn set(
         effects.insert(to, moved);
     }
     fx::settle::settle(target.effects(), &mut effects);
+    fx::settle::fit(target.effects(), &mut effects, &frame);
     commit(store, vec![target.set(effects)])?;
     now(store, target, id)
 }

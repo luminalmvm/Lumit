@@ -33,6 +33,25 @@ use crate::gpufx::AuxSlot;
 
 type Tex = wgpu::Texture;
 
+pub(crate) fn on_own_clock(
+    doc: &Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    e: &lumit_core::model::EffectInstance,
+    clone: (u32, u32),
+    inset: [f32; 2],
+) -> (Trails, f64) {
+    let worn = lumit_core::planes::dressed::around(doc, comp.id, e.id);
+    let found = || {
+        let c = worn.comp(comp.id).filter(|_| !Arc::ptr_eq(&worn, doc))?;
+        let l = c.layers.iter().find(|l| l.id == layer.id)?;
+        let own = l.effects.iter().find(|own| own.id == e.id)?;
+        let on = l.start_offset.0.to_f64() - layer.start_offset.0.to_f64();
+        Some((carriage(&worn, c, l, own, clone, inset), on))
+    };
+    found().unwrap_or_else(|| (carriage(doc, comp, layer, e, clone, inset), 0.0))
+}
+
 pub(crate) fn carriage(
     doc: &Arc<lumit_core::model::Document>,
     comp: &lumit_core::model::Composition,
@@ -125,6 +144,8 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
         || d.roto_mattes.iter().any(Option::is_some)
         || d.planes.iter().any(Option::is_some)
         || !d.points_schedules.is_empty()
+        || !d.dof_inputs.is_empty()
+        || !d.mattes.is_empty()
     {
         return None;
     }
@@ -693,6 +714,8 @@ mod tests {
                 graph_fx: Vec::new(),
                 points_schedules: Vec::new(),
                 mask_paths: Vec::new(),
+                dof_inputs: Vec::new(),
+                mattes: Vec::new(),
                 moment: false,
             })
             .unwrap()

@@ -158,22 +158,15 @@ extension _ListFooter on _ExportDialogState {
           wraps: true);
     }
     if (todo.isNotEmpty) {
-      final trouble = _refused ?? (_check.isNotEmpty ? _check : null);
       final actions = [
-        if (_refusedForAddon)
-          button(
-              'export-open-addons',
-              l10n.openAddons,
-              () => unawaited(showSettingsWindowFrb(context,
-                  initialPage: SettingsPage.addons)))
-        else if (_on.isEmpty)
+        if (_on.isEmpty)
           button('export-add-to-queue', l10n.exportAddToQueue,
               _canQueue ? () => _press(start: false) : null),
         button('export-start', l10n.exportAction,
             _canQueue ? () => _press(start: true) : null,
             primary: true),
       ];
-      if (trouble ?? _remoteSummary case final words?) {
+      if (_remoteSummary case final words?) {
         return line(words, '', actions, wraps: true);
       }
       final bytes = list.sizeOf(todo) ?? 0;
@@ -284,7 +277,7 @@ extension _ListFooter on _ExportDialogState {
     if (!mounted) return;
     _change(() {
       _refused = null;
-      _refusedForAddon = false;
+      _addon = null;
     });
     final app = context.read<LumitState>();
     if (app.relinking && !await app.settleRelinks()) return;
@@ -336,12 +329,12 @@ extension _ListFooter on _ExportDialogState {
             comp.queueExport(spec: job.spec, path: job.path, start: start));
       } catch (error) {
         _jobs.clear();
-        final addon = comp.addonNeeded();
+        final addon = comp.addonNeeded(spec: job.spec);
         _change(() {
-          _refusedForAddon = addon;
+          _addon = addon;
           _refused = !here
               ? l10n.remoteNoComputer
-              : addon
+              : addon != null
                   ? l10n.exportAddonMissing
                   : '$error';
         });

@@ -292,13 +292,19 @@ class _MovableWindow extends StatefulWidget {
 }
 
 class _MovableWindowState extends State<_MovableWindow> {
+  final FocusScopeNode _focus = FocusScopeNode();
   Offset _offset = Offset.zero;
   Size? _size;
 
   @override
   void initState() {
     super.initState();
-    if (!widget.modeless) _openModals++;
+    if (!widget.modeless) {
+      _openModals++;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_focus.hasFocus) _focus.requestFocus();
+      });
+    }
     final dismiss = widget.onDismiss;
     if (dismiss != null) {
       _escapeRelease = EscapeLadder.register(EscapeRung.dialog, () {
@@ -322,6 +328,7 @@ class _MovableWindowState extends State<_MovableWindow> {
     if (!widget.modeless) _openModals--;
     _escapeRelease?.call();
     _escapeRelease = null;
+    _focus.dispose();
     super.dispose();
   }
 
@@ -402,6 +409,7 @@ class _MovableWindowState extends State<_MovableWindow> {
                     // inside rows and visits them in whatever order the
                     // layout code happened to compose them.
                     child: FocusScope(
+                      node: _focus,
                       child: FocusTraversalGroup(
                         policy: ReadingOrderTraversalPolicy(),
                         child: _WindowScope(window: this, child: widget.child),

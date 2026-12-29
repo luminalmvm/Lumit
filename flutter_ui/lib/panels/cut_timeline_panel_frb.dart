@@ -62,13 +62,12 @@ import 'artwork_target.dart';
 import 'cut_kinds.dart';
 import 'template_place.dart' show placeTemplateInCut, graphEffectDrop, applyGraphDrop, unpackDrop, UnpackPreview, decomposeInPlace;
 import 'unpack_preview.dart';
-import 'retime_commands.dart' show askToFreezeClips, canRetime, canRetimeClip,
-    enableClipRetime, freezeAtPlayhead, setRetime, showClipSpeed, showLayerSpeed,
-    RetimeClip, retimeClips, setClipsSpeed;
+import 'retime_commands.dart' show askForSpeed, askToFreeze, askToStretchClips,
+    canRetime, canRetimeClip, enableClipRetime, setRetime, showClipSpeed,
+    showLayerSpeed, resetClips, retimeClips, RetimeClip;
 import 'clip_curve_clock.dart' show ClipCurve;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
 import '../shell/number_dialog_frb.dart' show askNumberFrb;
-import '../shell/stretch_dialog_frb.dart';
 import '../state/comp_model.dart';
 import '../state/comp_time.dart';
 import '../state/effect_target.dart' show ClipEffects;

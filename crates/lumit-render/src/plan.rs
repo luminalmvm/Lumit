@@ -28,6 +28,7 @@ use lumit_core::model::{Composition, Document, LayerKind};
 use media_source::media_source;
 use moments::{moment_offset, rebuild_offsets};
 use uuid::Uuid;
+pub(crate) mod cells;
 mod collect;
 pub(crate) mod comp_clips;
 mod graph;
@@ -312,6 +313,7 @@ pub struct PlanContext<'a> {
     pub(crate) between: &'a [f64],
     pub(crate) filed: Option<f64>,
     pub inputs: Option<&'a dyn Fn(f64) -> Vec<(String, lumit_core::model::EffectValue)>>,
+    pub(crate) strips: u8,
 }
 
 fn moment_filed(at: &lumit_core::group::retime::Moment, t: f64, comp_dt: f64) -> f64 {
@@ -351,6 +353,7 @@ pub fn collect_comp_jobs(
         collect_placed_graph(ctx, (comp, graph), t, moments, jobs, visited);
         return;
     }
+    let ctx = &PlanContext { strips: 0, ..*ctx };
     collect::walk(ctx, comp, t, moments, jobs, visited, spliced);
 }
 
@@ -406,6 +409,7 @@ pub(crate) fn planned(
         between: &[],
         filed: None,
         inputs: None,
+        strips: 0,
     };
     let mut jobs = Vec::new();
     let mut visited = vec![comp.id];

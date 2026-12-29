@@ -285,6 +285,61 @@ void main() {
     expect(mine.readAsStringSync(), was);
   });
 
+  test('a saved workspace opens without the Retime panel it held', () {
+    Object pane(String panel) => {'kind': 'pane', 'panel': panel};
+    final (load, settings) = _from('0.12.1', 'untouched');
+    final dock = {
+      'kind': 'split',
+      'presets_panel': true,
+      'axis': 'horizontal',
+      'shares': [0.7, 0.3],
+      'children': [
+        pane('viewer'),
+        {
+          'kind': 'tabs',
+          'active': 1,
+          'stacked': true,
+          'open': [1],
+          'heights': [1, 1.4, 1],
+          'children': [
+            pane('effectsAndPresets'),
+            pane('retime'),
+            pane('easing'),
+          ],
+        },
+      ],
+      'windows': [
+        {
+          'id': 1,
+          'root': {
+            'kind': 'split',
+            'axis': 'horizontal',
+            'shares': [1],
+            'children': [pane('retime')],
+          },
+        },
+      ],
+    };
+    Workspace.userWorkspaceFile('Mine')
+      ..parent.createSync()
+      ..writeAsStringSync(jsonEncode({
+        'format': workspaceFileFormat,
+        'version': 1,
+        'name': 'Mine',
+        'dock': dock,
+      }));
+    Workspace.storeFile().writeAsStringSync(jsonEncode(
+        {...settings, 'dock': dock, 'preset': '', 'user_workspace': 'Mine'}));
+    for (final w in [load(), load()]) {
+      expect(w.activeUserWorkspace, 'Mine');
+      expect(w.dock.windows, isEmpty);
+      final stack = w.dock.children.last as DockTabs;
+      expect([for (final c in stack.children) c.panel],
+          [Panel.effectsAndPresets, Panel.easing]);
+      expect(stack.open, {Panel.easing.pane()});
+    }
+  });
+
   test('the names are in the person\'s own language', () {
     final (load, _) = _from('0.12.1', 'arranged',
         also: (settings) => settings['interface'] = {'language': 'de'});

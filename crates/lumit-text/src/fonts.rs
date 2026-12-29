@@ -323,9 +323,16 @@ const BUNDLED: [(&str, &[u8]); 2] = [
     ),
 ];
 
+pub const INTERFACE: &str = ".Lumit interface";
+
 /// A face of Inter the program carries, when that is what `family` and `face`
 /// name. Regular is the built-in face itself.
 fn bundled(family: &str, face: &str) -> Option<Arc<Face>> {
+    if family == INTERFACE {
+        let bytes: &[u8] =
+            include_bytes!("../../../flutter_ui/assets/fonts/HankenGrotesk-Medium.otf");
+        return Face::new(Arc::new(bytes), 0, None).map(Arc::new);
+    }
     if !family.eq_ignore_ascii_case(INTER) {
         return None;
     }
@@ -828,6 +835,24 @@ fn fonts_named(family: &str) -> Vec<fontique::FontInfo> {
         .flatten()
         .flat_map(|info| info.fonts().iter().cloned())
         .collect()
+}
+
+pub(crate) fn has_letters(family: &str, letters: &str) -> bool {
+    let unseen = |c: char| matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}');
+    let has = |font: FontRef<'_>| {
+        let map = font.charmap();
+        letters
+            .chars()
+            .all(|c| unseen(c) || map.map(c).is_some_and(|glyph| glyph.to_u32() != 0))
+    };
+    installed(family, "") && face(family, "").font().is_some_and(has)
+}
+
+pub(crate) fn for_script(script: [u8; 4]) -> Option<String> {
+    let script = fontique::Script::from_bytes(script);
+    let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);
+    let family = registry.system.fallback_families(script).next()?;
+    registry.system.family_name(family).map(str::to_owned)
 }
 
 fn has_face(fonts: &[fontique::FontInfo], face: &str) -> bool {

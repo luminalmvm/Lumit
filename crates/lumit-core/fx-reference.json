@@ -37666,6 +37666,289 @@
       "matte_role": "own"
     },
     {
+      "slug": "film-strip",
+      "match_name": "film_strip",
+      "label": "Film strip",
+      "version": 1,
+      "category": "Temporal",
+      "category_slug": "temporal",
+      "params": [
+        {
+          "id": "format",
+          "label": "Format",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "Super 8",
+            "16 mm",
+            "35 mm",
+            "70 mm"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "stock",
+          "label": "Stock",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Print",
+            "Slide",
+            "Negative"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "direction",
+          "label": "Direction",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Vertical",
+            "Horizontal"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "view",
+          "label": "Frames in view",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.9,
+          "slider_min": 0.25,
+          "slider_max": 4.0,
+          "hard_min": 0.25,
+          "hard_max": 12.0
+        },
+        {
+          "id": "position",
+          "label": "Position",
+          "kind": "float",
+          "unit": "frames",
+          "default": 0.0,
+          "slider_min": -2.0,
+          "slider_max": 2.0,
+          "hard_min": -9999.0,
+          "hard_max": 9999.0
+        },
+        {
+          "id": "speed",
+          "label": "Speed",
+          "kind": "float",
+          "unit": "per_second",
+          "default": 0.8,
+          "slider_min": -5.0,
+          "slider_max": 5.0,
+          "hard_min": -48.0,
+          "hard_max": 48.0
+        },
+        {
+          "id": "movement",
+          "label": "Movement",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Smooth",
+            "Frame by frame"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "shows",
+          "label": "Each frame",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Its own moment",
+            "Plays the clip"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "step",
+          "label": "Step",
+          "kind": "int",
+          "unit": "frames",
+          "default": 3,
+          "slider_min": 0.0,
+          "slider_max": 24.0,
+          "hard_min": 0.0,
+          "hard_max": 24.0
+        },
+        {
+          "id": "fit",
+          "label": "Fit",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Fill",
+            "Whole picture"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "edge_printing",
+          "label": "Edge printing",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "text",
+          "label": "Text",
+          "kind": "text",
+          "unit": "raw",
+          "default": "LUMIT SAFETY FILM"
+        },
+        {
+          "id": "soundtrack",
+          "label": "Soundtrack",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "curl",
+          "label": "Curl",
+          "kind": "float",
+          "unit": "percent",
+          "default": 55.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "backlight",
+          "label": "Backlight",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 150.0,
+          "hard_min": 0.0,
+          "hard_max": 150.0
+        },
+        {
+          "id": "wear",
+          "label": "Wear",
+          "kind": "float",
+          "unit": "percent",
+          "default": 22.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "weave",
+          "label": "Weave",
+          "kind": "float",
+          "unit": "percent",
+          "default": 10.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [
+        {
+          "label": "Run",
+          "params": [
+            "position",
+            "speed",
+            "movement"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Frames",
+          "params": [
+            "shows",
+            "step",
+            "fit"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Edges",
+          "params": [
+            "edge_printing",
+            "text",
+            "soundtrack"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Look",
+          "params": [
+            "curl",
+            "backlight",
+            "wear",
+            "weave"
+          ],
+          "collapsed": false
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "text",
+          "on": "edge_printing",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "soundtrack",
+          "on": "direction",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "soundtrack",
+          "on": "format",
+          "cond": "choice_is_not",
+          "value": 0
+        }
+      ],
+      "matte_role": "strength"
+    },
+    {
       "slug": "time-loop",
       "match_name": "time_loop",
       "label": "Time loop",

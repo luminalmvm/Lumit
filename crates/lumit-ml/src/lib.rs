@@ -43,6 +43,7 @@
 
 pub mod depth;
 pub mod error;
+mod folder;
 pub mod manifest;
 pub mod matte;
 pub mod runtime;

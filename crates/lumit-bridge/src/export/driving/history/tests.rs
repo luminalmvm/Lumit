@@ -130,7 +130,8 @@ fn a_saved_queue_comes_back_without_its_broken_items() {
     assert!(back.queue[1].paused && matches!(back.queue[1].state, ItemState::Waiting));
     let finished = &back.queue[2];
     assert!(matches!(finished.source, Source::Finished) && finished.facts.earlier);
-    assert_eq!((finished.facts.height, finished.facts.frames), (16, 30));
+    let frames = if cfg!(feature = "media") { 30 } else { 0 };
+    assert_eq!((finished.facts.height, finished.facts.frames), (16, frames));
     assert!(matches!(back.queue[3].state, ItemState::Failed(_)));
 }
 

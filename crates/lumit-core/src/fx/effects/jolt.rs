@@ -671,6 +671,7 @@ impl EffectDef for JoltDef {
         (frames != 0.0).then(|| OwnMoments {
             a: lt + way * frames / fps,
             b: None,
+            more: Vec::new(),
         })
     }
 

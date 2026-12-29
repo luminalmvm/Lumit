@@ -314,16 +314,18 @@ name, and a skewed part is straightened. These are left out, and the rest of the
 
 A file it names that can't be found puts a `missing` badge on the row.
 
-A `.blend` file opens through your own Blender, which turns it into a glTF in the cache. Its row
+A `.blend` file opens through Blender, which turns it into a glTF in the cache: your own Blender, or
+the [Blender import](/use/addons/#blender-import) addon when there is none. Its row
 wears a `converting` badge until then; click it to stop Blender, and click `stopped` to
 start again.
 An FBX, STL, PLY, Collada, Alembic or USD file Lumit can't read goes the same way. Saving the file again converts it again, and the
 layer keeps the old model until the new one is ready, or if it won't convert. Objects hidden in
-Blender are left out. With no Blender found the row wears `no 3D app`; click it to choose
-one in [Settings](/use/settings/#general). Blender 5 and later have no Collada importer. Two Blenders
+Blender are left out. With neither, the row wears `needs addon`; click it to install the addon. A model
+converted before keeps drawing without it. To use another Blender, choose it in
+[Settings](/use/settings/#general). Blender 5 and later have no Collada importer. Two Blenders
 run at once, and the rest wait.
 **Edit in 3D app**, under **Layer ▸ 3D** and on the item's right-click menu, opens a `.blend` in
-Blender.
+your own Blender, or the **3D app** row in Settings when you have none. On a phone or in the browser a `.blend` reads `unreadable`.
 
 A new Model layer casts shadows, on itself, on other models and on 3D layers, and takes
 theirs. Its **Casts shadows** and **Accepts shadows** rows work as on any 3D layer, and
@@ -494,8 +496,9 @@ composition takes the scene's resolution, frame rate and frame range, and the fi
 The import is one undo step.
 
 A `.blend` is read by your own Blender, the **3D app** in
-[Settings](/use/settings/#general), which runs in the background until the composition
-opens. With no Blender found, nothing is imported.
+[Settings](/use/settings/#general), or by the [Blender import](/use/addons/#blender-import)
+addon. It runs in the background until the composition
+opens. With neither, nothing is imported and the addon's row in Settings opens.
 
 | In Blender | In the composition |
 | --- | --- |
@@ -525,7 +528,7 @@ opens. With no Blender found, nothing is imported.
 - Importing the file again makes another composition.
 
 A `.jsx` written by Blender's **Export: Adobe After Effects (.jsx)** add-on can be picked
-in place of the `.blend`, and needs no Blender on this computer. It holds the active camera
+in place of the `.blend`, and needs neither Blender nor the addon. It holds the active camera
 and what was selected, and a selected object that is not a camera or a light becomes a
 Null layer. It carries no depth of field and no area light size, and its planes and image
 planes are left out. Light falloff is right at the add-on's **Scale** of 100.
