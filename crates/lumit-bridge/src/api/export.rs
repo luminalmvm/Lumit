@@ -241,7 +241,7 @@ impl Default for BridgeExportSpec {
             audio_channels: 0,
             depth: 8,
             alpha_channel: false,
-            straight_alpha: false,
+            straight_alpha: true,
             colour_space: String::new(),
             resample: String::new(),
             crop_top: 0,
@@ -290,6 +290,8 @@ pub struct BridgeFormatCaps {
     /// for a GIF, whose kept pixels are always straight.
     #[frb(default = false)]
     pub alpha_mode: bool,
+    #[frb(default = true)]
+    pub straight_alpha: bool,
     /// Dither, palette and plays apply, which only a GIF has.
     #[frb(default = false)]
     pub gif: bool,
@@ -327,6 +329,8 @@ pub struct BridgeFormatCaps {
     /// Can carry captions inside the file as subtitles.
     #[frb(default = false)]
     pub subtitles: bool,
+    #[frb(default = false)]
+    pub any_size: bool,
 }
 
 /// The crop an export actually applies, and the frame it leaves — the answer

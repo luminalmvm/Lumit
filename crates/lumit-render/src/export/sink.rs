@@ -46,7 +46,11 @@ fn video_settings(
     let (fps_num, fps_den) = fps_rational(out_fps);
     let delivered = frame::delivered(spec, comp);
     // Encoded frame dimensions must be even for 4:2:0 H.264/HEVC.
-    let (width, height) = ((delivered.0 & !1).max(2), (delivered.1 & !1).max(2));
+    let (width, height) = if codec.any_size() {
+        delivered
+    } else {
+        ((delivered.0 & !1).max(2), (delivered.1 & !1).max(2))
+    };
     let (bit_rate, max_rate) = match spec.resolved_bitrate((width, height), out_fps) {
         Some((target, peak)) => (Some(target), peak),
         None => (None, None),

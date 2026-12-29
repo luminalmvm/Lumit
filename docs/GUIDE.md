@@ -57,6 +57,10 @@ Xcode's own libclang works, so there's no LLVM to install. The app icon needs Xc
 or newer. A release build needs `FLUTTER_XCODE_ARCHS="$(uname -m)"`, as Flutter otherwise
 builds both architectures and Homebrew only has FFmpeg for yours.
 
+Homebrew's `ffmpeg@8` is built without Snappy, which HAP export needs, so its test skips and
+an app built this way can't write HAP. CI and the releases build their own FFmpeg with it, in
+`.github/actions/ffmpeg8-macos`.
+
 ### Linux
 
 Follow the [Linux setup](../README.md#building-from-source) for the paired media SDK,
@@ -285,7 +289,7 @@ One Cargo workspace. Every `crates/lumit-*` folder is a member, one job each.
 | `lumit-surface` | Control surfaces: Tangent panels through Tangent's Hub, and MIDI controllers through MIDI learn |
 | `lumit-script` | Commands: the named edits scripts, the command line and MCP make, all through one `dispatch`, the JavaScript script runner with After Effects' scripting objects (`ae.js`), and the live endpoint other programs drive the open Lumit through (`live.rs`) |
 | `lumit-cli` | The command line's launcher, `lumit-cli`: loads the bridge library from beside it and runs the command line in it. Ships beside the bridge, in `lib\` on Windows |
-| `lumit-scene` | A 3D model read from a file (glTF, FBX, OBJ, or anything else the user's Blender turns into glTF) as plain data |
+| `lumit-scene` | A 3D model read from a file (glTF, FBX, OBJ, STL, PLY, DAE, Alembic, USD, or anything else the user's Blender turns into glTF) as plain data |
 | `lumit-ingress` | Limits for reading untrusted input |
 | `lumit-peer` | Authenticating the plugin broker pipes and the live endpoint |
 | `lumit-share` | Shared projects: the host's end, a guest's end, the encrypted channel between them, a member's end of a project kept online (`online.rs`), and the link a remote export's files cross (`remote.rs`). Lumit's own relay and its server are each dialled through a door the interface keeps (`state/relay_door.dart`, `state/online_door.dart`) |

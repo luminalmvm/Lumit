@@ -26,6 +26,7 @@ class BridgeExportFacts {
   final bool missing;
   final bool earlier;
   final bool kept;
+  final bool elsewhere;
 
   const BridgeExportFacts({
     required this.width,
@@ -35,6 +36,7 @@ class BridgeExportFacts {
     required this.missing,
     required this.earlier,
     required this.kept,
+    this.elsewhere = false,
   });
 
   static Future<BridgeExportFacts> default_() =>
@@ -48,7 +50,8 @@ class BridgeExportFacts {
       edited.hashCode ^
       missing.hashCode ^
       earlier.hashCode ^
-      kept.hashCode;
+      kept.hashCode ^
+      elsewhere.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -61,5 +64,6 @@ class BridgeExportFacts {
           edited == other.edited &&
           missing == other.missing &&
           earlier == other.earlier &&
-          kept == other.kept;
+          kept == other.kept &&
+          elsewhere == other.elsewhere;
 }
