@@ -218,3 +218,5 @@ section below, and when the release note is written the lines move into it.
 - A driver wired to a time setting, such as Timewarp's **Speed**, Echo's **Echo time** or Posterize time's **Rate**, now chooses which frames are shown, where the setting's own value still did, so those layers can look different.
 - Rhai's `to_comp`, `from_comp`, `to_world` and `from_world` now follow a Shape layer whose art is moved or resized by an expression, where they read it as it was at the start. Particulate and Smoke and fire hit that layer where it is drawn, and Force follows it. If you made up for this by hand, take that out, and bake any baked simulation again.
 - Particulate, Smoke and fire, Cloud and Force now work on a clip, where they drew nothing. Extract channels on a clip is read through a dissolve too. If a project has one of these on a clip, it can look different.
+- A brush stroke on a Precomp layer leaves the rest of the picture alone. It used to cut back anything brighter than white across the whole layer, so highlights can look brighter.
+- Smooth with **Time** above 0.27 seconds reads its input more often, so a quick beat no longer drops in and out.
