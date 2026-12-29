@@ -1884,25 +1884,29 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     // The painter clips both media displays one pixel inside each edge.
     // A row of narrower cuts has no source pixels to request at this zoom.
     // Audio can begin between frames, so allow for both rounded endpoints.
-    final slack = track.sound || _soundOnPicture.isNotEmpty ? 1 : 0;
-    if (_drag.value == null &&
-        (track.longestClip + slack) * axis.perFrame <= clipDetailWidth) {
-      return;
-    }
+    final drag = _drag.value;
+    final mixed = _soundOnPicture.isNotEmpty;
+    final slack = track.sound || mixed ? 1 : 0;
+    final sameLength = drag == null || drag.fade != null ||
+        drag.grab == BarGrab.move && drag.tool != CutTool.roll && drag.others.isEmpty;
+    final detail = sameLength && axis is! ClockedAxis && axis.perFrame > 0
+        ? clipDetailWidth / axis.perFrame - slack
+        : -1.0;
+    if (track.longestClip < detail) return;
     final (lo, hi) = track.window(axis.frameAtExact(viewLeft).floor(),
         axis.frameAtExact(viewRight).ceil());
-    final rippleHeld = track.holdsRipple(_drag.value);
+    final rippleHeld = track.holdsRipple(drag);
     for (var k = lo; k < hi; k++) {
       final clip = track.clips[k];
-      if (clip.sourceIsAdjustment || !track.sound && clip.solid != null) continue;
-      final sound = track.sound || _soundOnPicture.contains(clip.id.toString());
-      final id = runId(axis, clip.id.toString());
-      final drag = _drag.value;
-      final span = cutDraggedSpan(clip, drag,
-          locked: rippleHeld);
-      final (left, width) =
-          cutPreviewBox(axis, clip, span, drag, sound: sound);
+      if (clip.endFrame - clip.startFrame < detail ||
+          clip.sourceIsAdjustment || !track.sound && clip.solid != null) {
+        continue;
+      }
+      final sound = track.sound || mixed && _soundOnPicture.contains(clip.id.toString());
+      final span = cutDraggedSpan(clip, drag, locked: rippleHeld);
+      final (left, width) = cutPreviewBox(axis, clip, span, drag, sound: sound);
       if (width <= clipDetailWidth) continue;
+      final id = runId(axis, clip.id.toString());
       final slip = cutSourceShift(clip, drag) / fps;
       final a = max(left, viewLeft);
       final b = min(left + width, viewRight);

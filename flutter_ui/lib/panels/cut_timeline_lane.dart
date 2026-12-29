@@ -318,7 +318,8 @@ class CutTrackPainter extends CustomPainter {
               leaving: true, crop: prefix);
         }
       }
-      final spans = <(num, num)?>[
+      final stable = held == null && !moving && flight?.held == null;
+      final spans = stable ? null : <(num, num)?>[
         for (var i = lo; i < hi; i++)
           flight?.carries(track.clips[i]) == true ||
                   crossing && held!.clips.contains(track.clips[i].id.toString())
@@ -327,6 +328,12 @@ class CutTrackPainter extends CustomPainter {
                   ? motion!.span(track.clips[i])
                   : cutDraggedSpan(track.clips[i], held, locked: rippleHeld),
       ];
+      (num, num)? spanAt(int i) {
+        if (spans != null) return spans[i - lo];
+        final clip = track.clips[i];
+        return (clip.startFrame, clip.endFrame);
+      }
+
       bool touches(int i, num end, num next) {
         if (end != next) return false;
         final left = track.clips[i], right = track.clips[i + 1];
@@ -356,27 +363,30 @@ class CutTrackPainter extends CustomPainter {
               sound: sound);
         }
       }
-      final order = [
-        for (var i = lo; i < hi; i++)
-          if (!overwrite || !held.clips.contains(track.clips[i].id.toString()))
-            i,
-        if (overwrite)
-          for (var i = lo; i < hi; i++)
-            if (held.clips.contains(track.clips[i].id.toString())) i,
-      ];
+      final lifted = <int>[];
       final corners = <(double, bool, double)>[];
       final edges = ClipEdgeRuns(canvas, size.height, inset: cutClipInset);
-      for (final i in order) {
+      final drop = dropOn.value;
+      final level = gain.value?.clip;
+      for (var n = lo; n < hi + lifted.length; n++) {
+        final above = n >= hi;
+        final i = above ? lifted[n - hi] : n;
         final clip = track.clips[i];
-        final span = spans[i - lo];
-        if (span == null || moving && motion!.travels(clip)) continue;
+        if (!above && overwrite && held.clips.contains(clip.id.toString())) {
+          lifted.add(i);
+          continue;
+        }
         final sound = _isSound(track, clip);
-        final (left, width) = cutPreviewBox(axis, clip, span, held, sound: sound);
+        final preview = spans?[i - lo];
+        if (!stable && (preview == null || moving && motion!.travels(clip))) continue;
+        final (left, width) = preview == null
+            ? cutPlacedBox(axis, clip, sound: sound)
+            : cutPreviewBox(axis, clip, preview, held, sound: sound);
         if (left > viewLeft + viewWidth || left + width < viewLeft) continue;
         if (width <= clipDetailWidth && (!moving || !motion!.partlyShown(clip))) {
           final id = clip.id.toString();
           if (held?.clips.contains(id) != true && mark?.clips.contains(id) != true &&
-              dropOn.value != id && gain.value?.clip != id) {
+              drop != id && level != id) {
             edges.add(left, width, _thinColour(clip, sound: sound));
             continue;
           }
@@ -384,12 +394,13 @@ class CutTrackPainter extends CustomPainter {
         edges.flush();
         const inset = cutClipInset;
         final box = Rect.fromLTWH(left, inset, width, size.height - inset * 2);
-        if (overwrite && held.clips.contains(clip.id.toString())) {
+        final span = preview ?? (clip.startFrame, clip.endFrame);
+        if (above) {
           canvas.drawRect(box, Paint()..color = look.m.sunk);
         }
         final fades = _fades(clip, box, held, mark, span,
-            i > lo ? spans[i - lo - 1]?.$2 : null,
-            i + 1 < hi ? spans[i - lo + 1]?.$1 : null, corners);
+            i > lo ? spanAt(i - 1)?.$2 : null,
+            i + 1 < hi ? spanAt(i + 1)?.$1 : null, corners);
         _clipBox(canvas, clip, span, box, held, mark, sound: sound, fades: fades,
             crop: moving ? motion!.leadingCrop(clip) * axis.perFrame : 0,
             animate: moving);
@@ -412,19 +423,21 @@ class CutTrackPainter extends CustomPainter {
         ..style = PaintingStyle.stroke;
       final top = cutClipInset + 3;
       final foot = size.height - cutClipInset - 3;
+      final step = axis.perFrame;
       for (var i = lo; i < hi - 1; i++) {
-        final outgoing = spans[i - lo], incomingSpan = spans[i - lo + 1];
-        if (outgoing == null || incomingSpan == null) continue;
-        final (_, end) = outgoing;
-        final (next, _) = incomingSpan;
+        final left = track.clips[i], right = track.clips[i + 1];
+        final outgoing = spans?[i - lo], incomingSpan = spans?[i + 1 - lo];
+        if (!stable && (outgoing == null || incomingSpan == null)) continue;
+        final end = outgoing?.$2 ?? left.endFrame;
+        final next = incomingSpan?.$1 ?? right.startFrame;
         if (next > end || next == end &&
-            ((end - outgoing.$1) * axis.perFrame < 5 ||
-             (incomingSpan.$2 - next) * axis.perFrame < 5)) {
+            ((end - (outgoing?.$1 ?? left.startFrame)) * step < 5 ||
+             ((incomingSpan?.$2 ?? right.endFrame) - next) * step < 5)) {
           continue;
         }
         if (moving && motion!.transientJoin(track.clips[i], track.clips[i + 1])) continue;
         if (touches(i, end, next)) {
-          final incoming = track.clips[i + 1];
+          final incoming = right;
           final sound = _isSound(track, incoming);
           final fraction = sound ? incoming.startExact - incoming.startFrame : 0;
           final x = axis.xOf(next + fraction);
@@ -504,7 +517,7 @@ class CutTrackPainter extends CustomPainter {
   /// Whether [clip] on [on] draws as sound: every clip on a sound track,
   /// and one that plays no picture on a picture track.
   bool _isSound(CutTrack on, BridgeClip clip) =>
-      on.sound || soundOnPicture.contains(clip.id.toString());
+      on.sound || soundOnPicture.isNotEmpty && soundOnPicture.contains(clip.id.toString());
 
   Color _labelOf(BridgeClip clip, {bool sound = false}) => switch (shownClipLabel(clip)) {
     final own? => look.m.t.labelColour(own),

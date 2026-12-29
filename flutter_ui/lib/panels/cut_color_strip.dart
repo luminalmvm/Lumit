@@ -51,7 +51,7 @@ class CutFrameColors {
   CutColorRead read;
   final _runs = SplayTreeMap<int, int>();
   int evictions = 0;
-  final _pages = SplayTreeMap<int, _ColorPage>();
+  final _pages = <int, _ColorPage>{};
   CutFrameColors(this.key, this.fps, this.length, this.read);
 
   int frame(double seconds) => (seconds * fps).floor().clamp(0, length - 1);
@@ -91,9 +91,11 @@ class CutFrameColors {
     if (hi - lo <= 1) {
       final at = ((lo + hi) * .5 - .5).clamp(0.0, length - 1.0);
       final first = at.floor();
-      final left = _at(first), right = _at(math.min(length - 1, first + 1));
-      if (!has(at.round() ~/ _frames)) return null;
-      if (left == null || right == null || left == right) return left ?? right;
+      final next = math.min(length - 1, first + 1);
+      final left = _at(first);
+      final right = _at(next);
+      if (left == null || right == null) return at.round() == first ? left : right;
+      if (left == right) return left;
       return Color.lerp(left, right, at - first);
     }
     final acc = [0.0, 0.0, 0.0, 0.0];
@@ -104,7 +106,7 @@ class CutFrameColors {
       final page = index ~/ _frames;
       final data = _pages[page];
       if (data == null) {
-        final next = _pages.firstKeyAfter(page);
+        final next = _runs.firstKeyAfter(page);
         if (next == null || next * _frames >= end) break;
         index = next * _frames;
         continue;
@@ -112,12 +114,13 @@ class CutFrameColors {
       final start = page * _frames;
       final stop = math.min(end, start + data.frames.length);
       if (stop > index) {
+        final sums = data.sums;
         final left = math.max(lo, index.toDouble()) - index;
         final right = stop - math.min(hi, stop.toDouble());
         for (var c = 0; c < 4; c++) {
           final shift = c * 8;
-          acc[c] += data.sums[(stop - start) * 4 + c] -
-              data.sums[(index - start) * 4 + c] -
+          acc[c] += sums[(stop - start) * 4 + c] -
+              sums[(index - start) * 4 + c] -
               left * ((data.frames[index - start] >> shift) & 255) -
               right * ((data.frames[stop - 1 - start] >> shift) & 255);
         }
