@@ -260,6 +260,51 @@ void main() {
     r.p.uiState.tools.select(ToolMode.hand);
     await tester.pumpAndSettle();
     expect(picked(), isFalse);
+    r.p.uiState.tools.select(ToolMode.select);
+    await tester.pumpAndSettle();
+    await r.tap(r.keyAt(1));
+    expect(picked(), isTrue);
+    r.p.uiState.setSelection([r.layer, r.comp.addSolidLayer()]);
+    r.p.uiState.model.refresh();
+    await tester.pumpAndSettle();
+    expect(picked(), isFalse);
+  });
+
+  testWidgets('a key keeps its pick on a layer shown through its row',
+      (tester) async {
+    final r = await _Rig.open(tester, deep: false);
+    final ui = r.p.uiState;
+    final row = ui.selectedProperties.value;
+    ui.setSelection([r.comp.addSolidLayer()]);
+    ui.selectedProperties.value = row;
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    await r.tap(r.keyAt(1));
+    expect(r.painter().keyInHand?.index, 1);
+    expect(ui.deleteClaim?.call(), isTrue);
+    await tester.pumpAndSettle();
+    expect(r.frames(), [0, 60, 90]);
+
+    await r.tap(r.keyAt(1));
+    await r.choose(0, 'viewer-key-join');
+    expect(r.painter().keyInHand, isNull);
+    r.p.state.undo();
+
+    ui.clearSelection();
+    ui.selectedProperties.value = row;
+    r.layer.setTransforms(props: const [
+      BridgeTransformProp.scaleX,
+      BridgeTransformProp.scaleY,
+    ], values: const [
+      BridgeScalar.static_(20),
+      BridgeScalar.static_(20),
+    ]);
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    final at = r.lineAt(4);
+    expect(r.box().contains(at), isTrue);
+    await r.tap(at);
+    expect(r.frames(), [0, 60, 90]);
   });
 
   testWidgets('no key is offered with another tool or on another layer',
@@ -269,6 +314,16 @@ void main() {
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     addTearDown(mouse.removePointer);
     await mouse.addPointer(location: at + const Offset(1, 40));
+    await mouse.moveTo(at);
+    await tester.pump();
+    expect(r.painter().addsAt, isNotNull);
+    await mouse.down(at);
+    await mouse.up();
+    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    expect((r.frames().length, r.painter().addsAt), (5, null));
+    r.p.state.undo();
+    await tester.pumpAndSettle();
+    await mouse.moveTo(at + const Offset(1, 40));
     await mouse.moveTo(at);
     await tester.pump();
     expect(r.painter().addsAt, isNotNull);

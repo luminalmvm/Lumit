@@ -16,7 +16,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show PointMode;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -2422,6 +2422,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   int? _motionKey;
   HandleSide? _motionSide;
   ({UuidValue layer, BridgeRational time})? _pickedKey;
+  Set<UuidValue> _pickedAmong = const {};
   PathSpot? _hotLine;
   RingTurn? _roll;
 
@@ -2970,8 +2971,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final boxed = [for (final box in outlined) if (_showsBox(box)) box];
     final frame = _pointsFrame;
     if (frame == null && _turnBox != null) _turnBox = null;
-    if (!widget.uiState.selectedLayerIds.contains(_pickedKey?.layer)) {
+    final chosen = widget.uiState.selectedLayerIds;
+    if (!setEquals(chosen, _pickedAmong)) {
+      _pickedAmong = chosen;
       _pickedKey = null;
+    }
+    if (!_motionBoxes.any((box) => box.id == _hotLine?.box.id)) {
+      _hotLine = null;
     }
     final boxMap = _boxMap();
     final handled = [
@@ -3868,9 +3874,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           viewerRow(
               l10n.viewerMenuJoinEnds,
               joined || joinedAs != null
-                  ? () => write((was) => joined
-                      ? transformWithoutKey(was, keys, keys.last)
-                      : endsJoinedAs(was))
+                  ? () {
+                      _pickedKey = null;
+                      write((was) => joined
+                          ? transformWithoutKey(was, keys, keys.last)
+                          : endsJoinedAs(was));
+                    }
                   : null,
               close,
               id: 'viewer-key-join',
@@ -4911,14 +4920,16 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
                 at: at, local: about, turns: about, mode: GizmoAxes.local));
   }
 
-  void _pickKey(LayerBox box, BridgeMotionKey key) =>
-      setState(() => _pickedKey = (layer: box.id, time: key.time));
+  void _pickKey(LayerBox box, BridgeMotionKey key) => setState(() {
+        _pickedKey = (layer: box.id, time: key.time);
+        _hotLine = null;
+      });
 
   PathSpot? _lineAt(Offset at) {
     if (!_selectionTool ||
         !widget.showMotionPaths ||
         widget.uiState.pickedPart.value != null ||
-        _selected.any((box) => box.contains(at)) ||
+        _outlined.any((box) => box.contains(at)) ||
         _boxHandleAt(_boxedSelection, at) != null ||
         motionGripAt(_motionBoxes, at) != null ||
         (widget.showControls &&
