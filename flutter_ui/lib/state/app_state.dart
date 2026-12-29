@@ -107,7 +107,12 @@ class LumitState extends ChangeNotifier {
   final _history = ValueNotifier(0);
   ValueListenable<int> get historyMoved => _history;
 
-  void undo() => _moveHistory((project) => project.undo());
+  bool Function()? undoFirst;
+
+  void undo() {
+    if (undoFirst?.call() ?? false) return;
+    _moveHistory((project) => project.undo());
+  }
 
   void redo() => _moveHistory((project) => project.redo());
 

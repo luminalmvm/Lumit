@@ -2235,7 +2235,11 @@ fn comp_walk(
                         if gating.get() {
                             return LayerInputDraw::Absent;
                         }
-                        let times = (t_comp, filed_t);
+                        let own = comp.layers.iter().find(|l| strip && l.id == owner);
+                        let back = own.map_or(0.0, |l| {
+                            lumit_core::fx::cells::held_back(doc, l, &clocks, t_comp)
+                        });
+                        let times = (t_comp + back, filed_t + back);
                         let from = (&visited_path[..], rebuild_keys);
                         let wrapped = on_comp.get().is_some();
                         let seat = |d: &mut DofInputDraw, at: room::Seat| {

@@ -378,14 +378,50 @@ mod on_a_path {
 
     fn done(layer: &Layer, path: NewPath) -> Layer {
         let (doc, id) = doc_with(vec![layer.clone()]);
-        let mut doc = (*doc).clone();
         let comp = doc.comp(id).unwrap().clone();
         let mut effects = layer.effects.clone();
         ways::follow(&mut effects[0], &comp, Some(path));
         let mut ops = vec![ways::set_effects(id, layer, effects)];
-        ops.extend(ways::lay(&comp, layer, path).unwrap());
+        ops.extend(ways::lay(&doc, &comp, layer, path).unwrap());
+        let mut doc = (*doc).clone();
         crate::ops::apply(&mut doc, &crate::ops::Op::Batch { ops }).unwrap();
         doc.comp(id).unwrap().layers[0].clone()
+    }
+
+    #[test]
+    fn a_new_path_goes_where_it_was_drawn_under_a_parent() {
+        let mut film = driven_layer("Film", "0");
+        film.effects = vec![strip(&[])];
+        let mut parent = driven_layer("Parent", "0");
+        parent.transform.position_x = Property::fixed(700.0);
+        parent.transform.rotation = Property::fixed(90.0);
+        parent.transform.scale_x = Property::fixed(50.0);
+        parent.transform.scale_y = Property::fixed(50.0);
+        let placed = |parent: Option<&Layer>| {
+            let mut film = film.clone();
+            film.parent = parent.map(|l| l.id);
+            let (doc, id) = doc_with(std::iter::once(film).chain(parent.cloned()).collect());
+            let comp = doc.comp(id).unwrap().clone();
+            let ops = ways::lay(&doc, &comp, &comp.layers[0], NewPath::Wave).unwrap();
+            let mut doc = (*doc).clone();
+            crate::ops::apply(&mut doc, &crate::ops::Op::Batch { ops }).unwrap();
+            let doc = std::sync::Arc::new(doc);
+            let comp = doc.comp(id).unwrap();
+            let context = crate::model::comp_context(&doc, comp, 0.0);
+            let read = crate::model::context_reader(&context, 0.0);
+            let tr = &comp.layers[0].transform;
+            let first = |p: &Property| p.value_at(0.0);
+            let at = (
+                first(&tr.position_x),
+                first(&tr.position_y),
+                first(&tr.position_z),
+            );
+            crate::model::parent_space(comp, &comp.layers[0], 0.0, &read, None)
+                .map_or(at, |space| space.point(at))
+        };
+        let (own, under) = (placed(None), placed(Some(&parent)));
+        let apart = [own.0 - under.0, own.1 - under.1];
+        assert!(apart.iter().all(|v| v.abs() < 0.1), "{own:?} {under:?}");
     }
 
     #[test]
@@ -423,7 +459,8 @@ mod on_a_path {
             fresh.out_point = CompTime(Rational::new(8, 1).unwrap());
             let layer = done(&fresh, path);
             let trail = crate::motion_path::Trail::of(&layer.transform, false).unwrap();
-            let (first, last) = (trail.time(0.0), trail.time(*trail.along.last().unwrap()));
+            let times = trail.times();
+            let (first, last) = (times[0], times[times.len() - 1]);
             let spot = |k: u32| {
                 let t = first + (last - first) * f64::from(k) / 400.0;
                 let (x, y, z) =

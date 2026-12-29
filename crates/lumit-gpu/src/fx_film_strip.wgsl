@@ -149,15 +149,14 @@ fn kept_at(n: i32) -> i32 {
 fn picture(n: i32, uv: vec2<f32>) -> vec3<f32> {
     let i = kept_at(n);
     let slot = s.slots[i / 4][i % 4];
-    var corner = vec2<f32>(f32(slot % s.count.z), f32(slot / s.count.z)) * s.cell.xy;
-    var cell = s.cell.xy;
+    let at = vec2<f32>(f32(slot % s.count.z), f32(slot / s.count.z));
+    var half = 0.5 / s.cell.xy;
+    var p = (at + clamp(uv, half, 1.0 - half)) * s.cell.xy / s.cell.zw;
     if (s.count.w != 0) {
         let room = s.bend[CELLS + slot];
-        corner = room.xy;
-        cell = room.zw;
+        half = 0.5 / room.zw;
+        p = (room.xy + clamp(uv, half, 1.0 - half) * room.zw) / s.cell.zw;
     }
-    let half = 0.5 / cell;
-    let p = (corner + clamp(uv, half, 1.0 - half) * cell) / s.cell.zw;
     return shown(textureSampleLevel(pictures, smp, p, 0.0).rgb);
 }
 

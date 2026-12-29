@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/film_path.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
@@ -53,8 +54,8 @@ bool pressNewPath(BuildContext context, LayerReference layer, UuidValue effect,
   }
   try {
     layer.layFilm(strip: effect, path: path);
-  } catch (_) {
-    app.postNotice(l10n.filmPathNoRoom);
+  } on BridgeError catch (error) {
+    reportPathFailure(app, error);
   }
   ui.model.refresh();
   return true;

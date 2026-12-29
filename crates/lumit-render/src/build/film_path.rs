@@ -151,6 +151,7 @@ pub(super) fn draw(
         metallic: 0.0,
         roughness: ROUGH,
         alpha_mode: AlphaMode::Blend,
+        alpha_cutoff: -1.0,
         double_sided: true,
         ..Material::default()
     };

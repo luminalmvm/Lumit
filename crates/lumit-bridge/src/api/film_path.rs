@@ -38,7 +38,7 @@ impl LayerReference {
     pub fn lay_film(&self, strip: Uuid, path: BridgeNewPath) -> Result<(), BridgeError> {
         let path = path.core();
         let comp = self.composition()?;
-        let ways = ways::lay(&comp, &self.item()?, path);
+        let ways = ways::lay(&self.document()?, &comp, &self.item()?, path);
         self.film_laid(strip, Some(path), ways)
     }
 
@@ -70,7 +70,7 @@ impl LayerReference {
             let film = list
                 .iter_mut()
                 .find(|e| e.id == strip && e.effect.match_name == film_strip::MATCH_NAME)
-                .ok_or(BridgeError::InvalidEffect)?;
+                .ok_or(BridgeError::StaleEffectStack)?;
             ways::follow(film, &comp, path);
             Ok(())
         })?;

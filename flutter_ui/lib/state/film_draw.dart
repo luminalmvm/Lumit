@@ -2,12 +2,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
+import 'package:lumit_flutter/src/rust/api/composition/layer_edit.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:uuid/uuid.dart';
 
 import '../widgets/escape_ladder.dart';
+import 'layer_edits.dart';
 
 typedef PathPoint = (double, double, double);
 
@@ -35,10 +38,14 @@ class FilmDraw extends ChangeNotifier {
     draw._releaseEscape =
         EscapeLadder.register(EscapeRung.gesture, draw._escape);
     ui.penKeys.add(draw._takesKey);
+    app.undoFirst = draw._undo;
     ui.model.addListener(draw._check);
     ui.selectedLayers.addListener(draw.finish);
     app.historyMoving.addListener(draw.finish);
     ui.filmDraw.value = draw;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!draw._over) FocusManager.instance.primaryFocus?.unfocus();
+    });
   }
 
   bool get canFinish => points.length >= 2;
@@ -103,8 +110,8 @@ class FilmDraw extends ChangeNotifier {
       layer.layDrawnFilm(strip: strip, points: [
         for (final (x, y, z) in through) ...[x, y, z],
       ]);
-    } catch (_) {
-      _app.postNotice(l10n.filmPathNoRoom);
+    } on BridgeError catch (error) {
+      reportPathFailure(_app, error);
       return false;
     }
     _ui.model.refresh();
@@ -125,17 +132,18 @@ class FilmDraw extends ChangeNotifier {
     return true;
   }
 
+  bool _undo() {
+    back();
+    return true;
+  }
+
   bool _takesKey(KeyEvent event) {
     if (event is KeyUpEvent) return false;
-    final keys = HardwareKeyboard.instance;
-    final command = keys.isControlPressed || keys.isMetaPressed;
     switch (event.logicalKey) {
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
         finish();
       case LogicalKeyboardKey.backspace || LogicalKeyboardKey.delete:
         back();
-      case LogicalKeyboardKey.keyZ when command:
-        if (!keys.isShiftPressed) back();
       default:
         return false;
     }
@@ -146,12 +154,18 @@ class FilmDraw extends ChangeNotifier {
     _over = true;
     _releaseEscape();
     _ui.penKeys.remove(_takesKey);
+    _app.undoFirst = null;
     _ui.model.removeListener(_check);
     _ui.selectedLayers.removeListener(finish);
     _app.historyMoving.removeListener(finish);
     _ui.filmDraw.value = null;
   }
 }
+
+void reportPathFailure(LumitState app, BridgeError error) =>
+    error.editFailure() == BridgeEditFailure.invalid
+        ? app.postNotice(l10n.filmPathNoRoom)
+        : reportEditFailure(app, error);
 
 bool filmFollows(BridgeEffectInstanceInfo effect) =>
     effect.name == 'film_strip' &&

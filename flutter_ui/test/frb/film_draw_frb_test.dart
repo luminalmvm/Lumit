@@ -58,6 +58,9 @@ void main() {
     draw().add((100, 200, 0));
     draw().add((900, 300, 50));
     p.state.undo();
+    expect((draw().points.length, follows(), keys()), (1, true, 0));
+    p.state.undo();
+    p.state.undo();
     expect(p.uiState.filmDraw.value, isNull);
     expect((follows(), deep(), keys()), (false, false, 0));
   });

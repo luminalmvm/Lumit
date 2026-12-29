@@ -1,4 +1,5 @@
 use std::f64::consts::FRAC_PI_2;
+use std::sync::Arc;
 
 use uuid::Uuid;
 
@@ -7,7 +8,8 @@ use crate::anim::{Animation, Keyframe, Property, SideInterp, EASY_EASE};
 use crate::edits::transform_ops;
 use crate::fx::effects::particulate;
 use crate::model::{
-    Composition, EffectInstance, EffectValue, Layer, TransformGroup, TransformProp,
+    comp_context, context_reader, parent_space, Composition, Document, EffectInstance, EffectValue,
+    Layer, TransformGroup, TransformProp,
 };
 use crate::motion_path::{MotionPath, Trail};
 use crate::ops::Op;
@@ -111,11 +113,22 @@ fn fitted(comp: &Composition) -> f64 {
 }
 
 #[must_use]
-pub fn lay(comp: &Composition, layer: &Layer, path: NewPath) -> Option<Vec<Op>> {
+pub fn lay(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    layer: &Layer,
+    path: NewPath,
+) -> Option<Vec<Op>> {
     let (scale, [w, h]) = (fitted(comp), [comp.width, comp.height].map(f64::from));
+    let t = layer.in_point.0.to_f64().max(0.0);
+    let context = comp_context(doc, comp, t);
+    let read = context_reader(&context, t);
+    let solves = crate::track::solve_store().map(|store| (doc, store));
+    let within = parent_space(comp, layer, t, &read, solves).and_then(|parent| parent.invert());
     let placed = |([x, y, z], roll): ([f64; 3], f64)| {
-        let at = [w / 2.0 + x * scale, h / 2.0 + y * scale, z * scale];
-        (at.map(|v| (v * 100.0).round() / 100.0), roll)
+        let at = (w / 2.0 + x * scale, h / 2.0 + y * scale, z * scale);
+        let (x, y, z) = within.as_ref().map_or(at, |within| within.point(at));
+        ([x, y, z].map(|v| (v * 100.0).round() / 100.0), roll)
     };
     let spots: Spots = path.spots().into_iter().map(placed).collect();
     laid(comp, layer, &spots)

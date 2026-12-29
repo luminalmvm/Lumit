@@ -506,7 +506,7 @@ impl LayerReference {
             if self.graph_clip.is_some() {
                 return self.commit_graph(graph, Some(effects));
             }
-            ops.push(lumit_core::fx::effects::particulate::rows::set_effects(
+            ops.push(lumit_core::fx::effects::film_strip::ways::set_effects(
                 self.comp_id,
                 &layer,
                 effects,
