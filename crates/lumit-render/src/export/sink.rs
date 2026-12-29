@@ -167,7 +167,7 @@ pub(super) fn open(
             .map_err(|e| e.to_string())?;
             #[cfg(not(target_arch = "wasm32"))]
             let encoder = match crate::export_alpha::written(spec) {
-                Some(mode) => encoder.with_alpha(&path, format, mode, skip),
+                Some(mode) => encoder.with_alpha(format, mode),
                 None => encoder,
             };
             let _ = tx.send(ExportEvent::Encoder(format.label()));

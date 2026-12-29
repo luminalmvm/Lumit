@@ -398,23 +398,36 @@ pub(crate) fn png_size(path: &std::path::Path) -> Option<(i32, i32)> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn open_sized(
+pub(crate) fn open_unread(
     url: &std::ffi::CStr,
     format: *const ffi::AVInputFormat,
     options: Option<rsmpeg::avutil::AVDictionary>,
-    (width, height): (i32, i32),
-) -> Result<AVFormatContextInput, MediaError> {
+) -> Result<AVFormatContextInput, rsmpeg::error::RsmpegError> {
     let mut ctx = std::ptr::null_mut();
     let mut options = options.map_or(std::ptr::null_mut(), |o| o.into_raw().as_ptr());
-    // SAFETY: FFmpeg allocates the context and takes the options; the context is wrapped once opened and its streams are its own.
+    // SAFETY: libav allocates the context and frees it itself when the open fails; once open it is wrapped, so it closes on every way out.
     #[allow(unsafe_code)]
     unsafe {
         let opened = ffi::avformat_open_input(&mut ctx, url.as_ptr(), format, &mut options);
         ffi::av_dict_free(&mut options);
         let ctx = std::ptr::NonNull::new(ctx).filter(|_| opened >= 0);
         let ctx = ctx.ok_or(rsmpeg::error::RsmpegError::OpenInputError(opened))?;
-        let input = AVFormatContextInput::from_raw(ctx);
-        let c = ctx.as_ptr();
+        Ok(AVFormatContextInput::from_raw(ctx))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_sized(
+    url: &std::ffi::CStr,
+    format: *const ffi::AVInputFormat,
+    options: Option<rsmpeg::avutil::AVDictionary>,
+    (width, height): (i32, i32),
+) -> Result<AVFormatContextInput, MediaError> {
+    let input = open_unread(url, format, options)?;
+    // SAFETY: the context was opened above, nothing else holds it, and its streams are its own.
+    #[allow(unsafe_code)]
+    unsafe {
+        let c = input.as_ptr().cast_mut();
         let name = std::ffi::CStr::from_ptr((*(*c).iformat).name);
         if name != c"png_pipe" && name != c"image2" {
             let found = ffi::avformat_find_stream_info(c, std::ptr::null_mut());
@@ -445,9 +458,8 @@ pub(crate) fn open_sized(
 pub fn movie_alpha(path: &std::path::Path) -> Option<crate::encode::image_alpha::ImageAlpha> {
     use crate::encode::image_alpha::ImageAlpha;
     let url = CString::new(path.to_str()?).ok()?;
-    let mut options = Some(one_file().set(c"export_xmp", c"1", 0));
-    let input = AVFormatContextInput::builder().url(&url);
-    let input = input.options(&mut options).open().ok()?;
+    let options = one_file().set(c"export_xmp", c"1", 0);
+    let input = open_unread(&url, std::ptr::null(), Some(options)).ok()?;
     let tags = input.metadata()?;
     let of = |key: &std::ffi::CStr| {
         let entry = tags.get(key, None, 0)?;

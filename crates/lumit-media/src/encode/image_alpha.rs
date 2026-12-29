@@ -1,8 +1,8 @@
-use super::{sequence_frame_path, ImageFormat, MediaError};
-use rsmpeg::avcodec::AVCodecContext;
+use super::{ffi, ImageFormat, MediaError};
+use rsmpeg::avcodec::AVPacket;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 const EXR: &[u8] = b"\x76\x2f\x31\x01";
@@ -122,143 +122,117 @@ pub fn read(path: &Path) -> Option<ImageAlpha> {
     (samples[2..10] == [3, 0, 1, 0, 0, 0, mode.extra(), 0]).then_some(mode)
 }
 
-pub(super) struct Writer {
-    path: PathBuf,
+type Parts<'a> = (&'a [u8], Vec<u8>, &'a [u8]);
+
+pub(super) fn tagged(
+    packet: &AVPacket,
     format: ImageFormat,
     mode: ImageAlpha,
-    number: usize,
-    scratch: Vec<u8>,
+) -> Result<AVPacket, MediaError> {
+    if packet.data.is_null() || packet.size <= 0 {
+        return Err(io::Error::from(INVALID).into());
+    }
+    // SAFETY: the encoder's packet holds `size` readable bytes for as long as it is borrowed.
+    #[allow(unsafe_code)]
+    let data = unsafe { std::slice::from_raw_parts(packet.data, packet.size as usize) };
+    let (before, new, after) = spliced(format, mode, data)?;
+    let image = [before, &new, after].concat();
+    let size = i32::try_from(image.len()).map_err(|_| io::Error::from(INVALID))?;
+    let mut out = AVPacket::new();
+    // SAFETY: libav allocates `size` writable bytes, the length of `image`, and both packets are ours.
+    #[allow(unsafe_code)]
+    unsafe {
+        let p = out.as_mut_ptr();
+        if ffi::av_new_packet(p, size) < 0 || ffi::av_packet_copy_props(p, packet.as_ptr()) < 0 {
+            return Err(io::Error::from(io::ErrorKind::OutOfMemory).into());
+        }
+        std::ptr::copy_nonoverlapping(image.as_ptr(), (*p).data, image.len());
+    }
+    Ok(out)
 }
 
-impl Writer {
-    pub(super) fn new(path: &Path, format: ImageFormat, mode: ImageAlpha, skip: usize) -> Self {
-        Self {
-            path: path.into(),
-            format,
-            mode,
-            number: skip + 1,
-            scratch: Vec::new(),
+fn spliced(format: ImageFormat, mode: ImageAlpha, data: &[u8]) -> io::Result<Parts<'_>> {
+    let mut buf = Vec::new();
+    let value = mode.value();
+    match format {
+        ImageFormat::Png if data.starts_with(PNG) && data.len() >= 33 => {
+            buf.extend_from_slice(&((PNG_KEY.len() - 4 + value.len()) as u32).to_be_bytes());
+            buf.extend_from_slice(PNG_KEY);
+            buf.extend_from_slice(value);
+            buf.extend_from_slice(&crc(&buf[4..]));
+            Ok((&data[..33], buf, &data[33..]))
         }
-    }
-
-    #[allow(unsafe_code)]
-    pub(super) fn drain(&mut self, ctx: &mut AVCodecContext) -> Result<(), MediaError> {
-        use rsmpeg::error::RsmpegError;
-        loop {
-            let packet = match ctx.receive_packet() {
-                Ok(p) => p,
-                Err(RsmpegError::EncoderDrainError | RsmpegError::EncoderFlushedError) => {
-                    return Ok(())
+        ImageFormat::Tiff if data.starts_with(TIFF) && data.len() >= 8 => {
+            let pos = word(&data[4..]) as usize;
+            let dir = data.get(pos..).filter(|s| s.len() >= 6).ok_or(INVALID)?;
+            let count = u16::from_le_bytes([dir[0], dir[1]]);
+            if count > 64 || dir.len() != 6 + 12 * usize::from(count) {
+                return Err(INVALID.into());
+            }
+            buf.extend_from_slice(&(count + 1).to_le_bytes());
+            let mut inserted = false;
+            let mut extra = false;
+            for e in dir[2..].chunks_exact(12) {
+                let tag = u16::from_le_bytes([e[0], e[1]]);
+                if tag > 270 && !inserted {
+                    buf.extend_from_slice(b"\x0e\x01\x02\0");
+                    buf.extend_from_slice(
+                        &((TIFF_KEY.len() + value.len() + 1) as u32).to_le_bytes(),
+                    );
+                    buf.extend_from_slice(&((data.len() + 12) as u32).to_le_bytes());
+                    inserted = true;
                 }
-                Err(e) => return Err(e.into()),
-            };
-            if packet.data.is_null() || packet.size <= 0 {
-                return Err(io::Error::from(INVALID).into());
+                buf.extend_from_slice(e);
+                if tag == 338 {
+                    let offset = buf.len() - 4;
+                    buf[offset] = mode.extra();
+                    extra = true;
+                }
             }
-            // SAFETY: the encoder owns packet.size readable bytes until the packet drops.
-            // The slice is borrowed only for this synchronous write.
-            let data = unsafe { std::slice::from_raw_parts(packet.data, packet.size as usize) };
-            let path = sequence_frame_path(&self.path, self.number);
-            let mut file = File::create(&path)?;
-            let result = self.write(&mut file, data);
-            drop(file);
-            if let Err(e) = result {
-                let _ = std::fs::remove_file(path);
-                return Err(e.into());
+            if !inserted || !extra {
+                return Err(INVALID.into());
             }
-            self.number += 1;
+            buf.extend_from_slice(&[0; 4]);
+            buf.extend_from_slice(TIFF_KEY);
+            buf.extend_from_slice(value);
+            buf.push(0);
+            Ok((&data[..pos], buf, &[]))
         }
-    }
-
-    fn write(&mut self, file: &mut impl Write, data: &[u8]) -> io::Result<()> {
-        self.scratch.clear();
-        let value = self.mode.value();
-        let buf = &mut self.scratch;
-        match self.format {
-            ImageFormat::Png if data.starts_with(PNG) && data.len() >= 33 => {
-                buf.extend_from_slice(&data[..33]);
-                buf.extend_from_slice(&((PNG_KEY.len() - 4 + value.len()) as u32).to_be_bytes());
-                buf.extend_from_slice(PNG_KEY);
-                buf.extend_from_slice(value);
-                buf.extend_from_slice(&crc(&buf[37..]));
-                file.write_all(buf)?;
-                file.write_all(&data[33..])
+        ImageFormat::Exr if data.starts_with(EXR) && data.len() >= 8 => {
+            let mut rest = &data[8..];
+            while rest.first() != Some(&0) {
+                for _ in 0..2 {
+                    let end = rest.iter().position(|&b| b == 0).ok_or(INVALID)?;
+                    rest = &rest[end + 1..];
+                }
+                let n = word(rest.get(..4).ok_or(INVALID)?) as usize;
+                rest = rest[4..].get(n..).ok_or(INVALID)?;
             }
-            ImageFormat::Tiff if data.starts_with(TIFF) && data.len() >= 8 => {
-                let pos = word(&data[4..]) as usize;
-                let dir = data.get(pos..).filter(|s| s.len() >= 6).ok_or(INVALID)?;
-                let count = u16::from_le_bytes([dir[0], dir[1]]);
-                if count > 64 || dir.len() != 6 + 12 * usize::from(count) {
-                    return Err(INVALID.into());
-                }
-                buf.extend_from_slice(&(count + 1).to_le_bytes());
-                let mut inserted = false;
-                let mut extra = false;
-                for e in dir[2..].chunks_exact(12) {
-                    let tag = u16::from_le_bytes([e[0], e[1]]);
-                    if tag > 270 && !inserted {
-                        buf.extend_from_slice(b"\x0e\x01\x02\0");
-                        buf.extend_from_slice(
-                            &((TIFF_KEY.len() + value.len() + 1) as u32).to_le_bytes(),
-                        );
-                        buf.extend_from_slice(&((data.len() + 12) as u32).to_le_bytes());
-                        inserted = true;
-                    }
-                    buf.extend_from_slice(e);
-                    if tag == 338 {
-                        let offset = buf.len() - 4;
-                        buf[offset] = self.mode.extra();
-                        extra = true;
-                    }
-                }
-                if !inserted || !extra {
-                    return Err(INVALID.into());
-                }
-                buf.extend_from_slice(&[0; 4]);
-                buf.extend_from_slice(TIFF_KEY);
-                buf.extend_from_slice(value);
-                buf.push(0);
-                file.write_all(&data[..pos])?;
-                file.write_all(buf)
+            let table = data.len() - rest.len() + 1;
+            let first = u64::from_le_bytes(
+                rest[1..]
+                    .get(..8)
+                    .ok_or(INVALID)?
+                    .try_into()
+                    .map_err(|_| INVALID)?,
+            );
+            let first = usize::try_from(first).map_err(|_| INVALID)?;
+            let offsets = data.get(table..first).ok_or(INVALID)?;
+            if !offsets.len().is_multiple_of(8) || offsets.len() > 8 * 65536 {
+                return Err(INVALID.into());
             }
-            ImageFormat::Exr if data.starts_with(EXR) && data.len() >= 8 => {
-                let mut rest = &data[8..];
-                while rest.first() != Some(&0) {
-                    for _ in 0..2 {
-                        let end = rest.iter().position(|&b| b == 0).ok_or(INVALID)?;
-                        rest = &rest[end + 1..];
-                    }
-                    let n = word(rest.get(..4).ok_or(INVALID)?) as usize;
-                    rest = rest[4..].get(n..).ok_or(INVALID)?;
-                }
-                let table = data.len() - rest.len() + 1;
-                let first = u64::from_le_bytes(
-                    rest[1..]
-                        .get(..8)
-                        .ok_or(INVALID)?
-                        .try_into()
-                        .map_err(|_| INVALID)?,
-                );
-                let first = usize::try_from(first).map_err(|_| INVALID)?;
-                let offsets = data.get(table..first).ok_or(INVALID)?;
-                if !offsets.len().is_multiple_of(8) || offsets.len() > 8 * 65536 {
-                    return Err(INVALID.into());
-                }
-                buf.extend_from_slice(&data[..8]);
-                buf.extend_from_slice(EXR_KEY);
-                buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
-                buf.extend_from_slice(value);
-                let shift = (buf.len() - 8) as u64;
-                buf.extend_from_slice(&data[8..table]);
-                for bytes in offsets.chunks_exact(8) {
-                    let off = u64::from_le_bytes(bytes.try_into().map_err(|_| INVALID)?);
-                    buf.extend_from_slice(&off.checked_add(shift).ok_or(INVALID)?.to_le_bytes());
-                }
-                file.write_all(buf)?;
-                file.write_all(&data[first..])
+            buf.extend_from_slice(EXR_KEY);
+            buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
+            buf.extend_from_slice(value);
+            let shift = buf.len() as u64;
+            buf.extend_from_slice(&data[8..table]);
+            for bytes in offsets.chunks_exact(8) {
+                let off = u64::from_le_bytes(bytes.try_into().map_err(|_| INVALID)?);
+                buf.extend_from_slice(&off.checked_add(shift).ok_or(INVALID)?.to_le_bytes());
             }
-            _ => Err(INVALID.into()),
+            Ok((&data[..8], buf, &data[first..]))
         }
+        _ => Err(INVALID.into()),
     }
 }
 
@@ -266,7 +240,7 @@ impl Writer {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use crate::encode::{BitDepth, ColourTags, ImageSequenceEncoder};
+    use crate::encode::{sequence_frame_path, BitDepth, ColourTags, ImageSequenceEncoder};
 
     #[test]
     fn embedded_alpha_round_trips_at_high_depth() {
@@ -303,7 +277,7 @@ mod tests {
                     ColourTags::Srgb,
                 )
                 .unwrap()
-                .with_alpha(&path, format, mode, 0);
+                .with_alpha(format, mode);
                 enc.write_rgba(&frame).unwrap();
                 enc.finish().unwrap();
                 let file = sequence_frame_path(&path, 1);
@@ -316,6 +290,12 @@ mod tests {
                         &["R", "G", "B", "A"].map(|s| Some(s.into())),
                     )
                     .unwrap();
+                    assert_eq!(decoded.rgba.as_slice(), frame.as_slice());
+                } else {
+                    let index = crate::index::build_frame_index(&file).unwrap();
+                    let mut decoder =
+                        crate::decode::VideoDecoder::open_with(&file, index, false).unwrap();
+                    let decoded = decoder.frame_rgba(0, None).unwrap();
                     assert_eq!(decoded.rgba.as_slice(), frame.as_slice());
                 }
                 let mut damaged = std::fs::read(&file).unwrap();

@@ -1518,7 +1518,7 @@
   "crates/lumit-render/src/build/samples.rs": 68,
   "crates/lumit-render/src/build/shading.rs": 39,
   "crates/lumit-render/src/build/walk.rs": 20,
-  "crates/lumit-render/src/cache.rs": 145,
+  "crates/lumit-render/src/cache.rs": 144,
   "crates/lumit-render/src/cache/tests.rs": 1,
   "crates/lumit-render/src/cancel.rs": 13,
   "crates/lumit-render/src/colour.rs": 175,

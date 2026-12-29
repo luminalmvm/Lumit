@@ -737,7 +737,7 @@ fn packed_alpha_survives_transfer_and_fresh_import() {
         let mut encoder =
             ImageSequenceEncoder::open(&path, format, 32, 16, 30, 1, depth, ColourTags::Srgb)
                 .unwrap()
-                .with_alpha(&path, format, mode, 0);
+                .with_alpha(format, mode);
         let pixels = vec![0; 32 * 16 * if depth == BitDepth::Half { 16 } else { 4 }];
         for _ in 0..frames {
             encoder.write_rgba(&pixels).unwrap();

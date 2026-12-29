@@ -266,8 +266,7 @@ impl Stamper<'_> {
                 f.colour_space.as_deref().unwrap_or(""),
                 f.source_layer.filter(|_| std::ptr::eq(&f.media, media)),
                 // How the file is read changes its frames and its pixels, so
-                // it names them too. Nothing is added while the file is read
-                // as it is, and every name from before this existed stands.
+                // it names them too.
                 if f.interpretation.is_default() {
                     String::new()
                 } else {

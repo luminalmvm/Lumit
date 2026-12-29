@@ -4,14 +4,8 @@ const SEQUENCE_BYTES: u64 = 512 << 20;
 
 impl ImageSequenceEncoder {
     #[must_use]
-    pub fn with_alpha(
-        mut self,
-        path: &Path,
-        format: ImageFormat,
-        mode: image_alpha::ImageAlpha,
-        skip: usize,
-    ) -> Self {
-        self.alpha = Some(image_alpha::Writer::new(path, format, mode, skip));
+    pub fn with_alpha(mut self, format: ImageFormat, mode: image_alpha::ImageAlpha) -> Self {
+        self.alpha = Some((format, mode));
         self
     }
 
@@ -179,10 +173,7 @@ impl ImageSequenceEncoder {
         self.next_pts += 1;
 
         self.video.send_frame(Some(&frame))?;
-        if let Some(writer) = &mut self.alpha {
-            return writer.drain(&mut self.video);
-        }
-        drain_packets(&mut self.video, &mut self.output, 0, false)
+        drain_tagged(&mut self.video, &mut self.output, 0, false, self.alpha)
     }
 
     /// Flush the encoder and close the muxer. Idempotent, like the mp4 finish.
@@ -192,11 +183,7 @@ impl ImageSequenceEncoder {
         }
         self.finished = true;
         self.video.send_frame(None)?;
-        if let Some(writer) = &mut self.alpha {
-            writer.drain(&mut self.video)?;
-        } else {
-            drain_packets(&mut self.video, &mut self.output, 0, true)?;
-        }
+        drain_tagged(&mut self.video, &mut self.output, 0, true, self.alpha)?;
         self.output
             .write_trailer()
             .map_err(at("finishing the file"))?;
