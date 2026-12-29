@@ -62,6 +62,8 @@ struct LumaParams {
     pad2: u32,
 }
 
+type MakeShader = fn(&wgpu::Device, wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModule;
+
 struct Pipelines {
     downsample: wgpu::ComputePipeline,
     sobel: wgpu::ComputePipeline,
@@ -184,8 +186,13 @@ impl GpuFlow {
     }
 
     pub(crate) fn build(ctx: &GpuContext) -> Self {
+        Self::build_with(ctx, wgpu::Device::bounded_shader)
+    }
+
+    pub(crate) fn build_with(ctx: &GpuContext, rounds: MakeShader) -> Self {
         let ctx = ctx.clone_handle();
         let shader = ctx.device.own_shader(wgpu::include_wgsl!("dis.wgsl"));
+        let rounds = rounds(&ctx.device, wgpu::include_wgsl!("dis.wgsl"));
         let layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -238,7 +245,14 @@ impl GpuFlow {
             kernels(
                 &ctx,
                 &options,
-                names.map(|n| (n, &shader, &pipeline_layout)),
+                names.map(|n| {
+                    let module = if n.starts_with("vr_round") {
+                        &rounds
+                    } else {
+                        &shader
+                    };
+                    (n, module, &pipeline_layout)
+                }),
             );
         let pipelines = Pipelines {
             downsample,

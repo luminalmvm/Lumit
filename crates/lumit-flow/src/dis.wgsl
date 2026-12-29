@@ -516,9 +516,11 @@ fn sides_under(at: vec2f) -> vec3f {
     let p = clamp(at, vec2f(0.0), last);
     let low = floor(p);
     let part = p - low;
-    let i = u32(low.y) * P.w + u32(low.x);
-    let right = select(0u, 1u, low.x < last.x);
-    let below = select(0u, P.w, low.y < last.y);
+    let x = min(u32(low.x), P.w - 1u);
+    let y = min(u32(low.y), P.h - 1u);
+    let i = y * P.w + x;
+    let right = select(0u, 1u, x + 1u < P.w);
+    let below = select(0u, P.w, y + 1u < P.h);
     let a = sides_at(i) * (1.0 - part.x) + sides_at(i + right) * part.x;
     let b = sides_at(i + below) * (1.0 - part.x) + sides_at(i + below + right) * part.x;
     return a * (1.0 - part.y) + b * part.y;
@@ -617,6 +619,9 @@ fn keep(c: Cell, g: vec2i) {
 }
 
 fn round_of(tile: vec2u, id: vec2u, n: u32, shift: u32) {
+    if (P.w == 0u || P.h == 0u) {
+        return;
+    }
     let start = vec2i(tile * TILE) - i32(shift);
     let pa = vec2i(id * 2u);
     let pb = pa + vec2i(1, 0);

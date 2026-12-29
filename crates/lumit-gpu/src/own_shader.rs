@@ -1,18 +1,31 @@
 pub trait OwnShaders {
     fn own_shader(&self, shader: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModule;
+    fn bounded_shader(&self, shader: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModule;
+}
+
+fn made(
+    device: &wgpu::Device,
+    shader: wgpu::ShaderModuleDescriptor<'_>,
+    bounds_checks: bool,
+) -> wgpu::ShaderModule {
+    let checks = wgpu::ShaderRuntimeChecks {
+        bounds_checks,
+        force_loop_bounding: false,
+    };
+    // SAFETY: every loop in a shader Lumit ships ends, and bounds are checked except in `bounded_shader`, for entry points that clamp each index they work out. The guards are memory accesses each time on Metal; `custom_shader.rs` keeps both for shaders Lumit didn't write.
+    #[allow(unsafe_code)]
+    unsafe {
+        device.create_shader_module_trusted(shader, checks)
+    }
 }
 
 impl OwnShaders for wgpu::Device {
     fn own_shader(&self, shader: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModule {
-        let checks = wgpu::ShaderRuntimeChecks {
-            force_loop_bounding: false,
-            ..wgpu::ShaderRuntimeChecks::checked()
-        };
-        // SAFETY: bounds are still checked, and every loop in a shader Lumit ships ends. The loop guard is a memory access each time round on Metal; `custom_shader.rs` keeps it for shaders Lumit didn't write.
-        #[allow(unsafe_code)]
-        unsafe {
-            self.create_shader_module_trusted(shader, checks)
-        }
+        made(self, shader, true)
+    }
+
+    fn bounded_shader(&self, shader: wgpu::ShaderModuleDescriptor<'_>) -> wgpu::ShaderModule {
+        made(self, shader, false)
     }
 }
 
@@ -45,6 +58,19 @@ mod tests {
             .map(|path| path.file_name().unwrap().to_owned())
             .collect();
         assert_eq!(guarded, ["custom_shader.rs"], "use own_shader instead");
+        files(&here.join("../lumit-render/src"), "rs", &mut found);
+        let bounded: Vec<_> = found
+            .iter()
+            .filter(|path| !path.ends_with("own_shader.rs"))
+            .filter(|path| {
+                let text = std::fs::read_to_string(path).unwrap();
+                text.contains("bounded_shader")
+            })
+            .collect();
+        assert!(
+            matches!(bounded[..], [path] if path.ends_with("lumit-flow/src/gpu.rs")),
+            "{bounded:?}: every index in it has to be clamped first"
+        );
     }
 
     #[test]
