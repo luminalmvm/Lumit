@@ -20,11 +20,11 @@ import { MONTHLY, YEARLY, SAVING } from "../../scripts/pro";
     <div class="plans" role="radiogroup" aria-label="Plan">
       <label class="plan-opt">
         <input type="radio" name="plan" value="monthly" />
-        <span><b>Monthly</b><i>${MONTHLY} a month</i></span>
+        <span data-light="edge" data-pick data-face="#0b0c0e"><b>Monthly</b><i>${MONTHLY} a month</i></span>
       </label>
       <label class="plan-opt">
         <input type="radio" name="plan" value="yearly" checked />
-        <span><b>Yearly <em>Save {SAVING}%</em></b><i>${YEARLY} a year</i></span>
+        <span data-light="edge" data-pick data-face="#0b0c0e"><b>Yearly <em>Save {SAVING}%</em></b><i>${YEARLY} a year</i></span>
       </label>
     </div>
 
@@ -57,7 +57,7 @@ import { MONTHLY, YEARLY, SAVING } from "../../scripts/pro";
 
     <p class="error" role="alert" data-error hidden></p>
 
-    <button type="submit" class="btn btn-pro w-full" data-submit>Continue to payment</button>
+    <button type="submit" class="btn btn-pro w-full" data-light="fill" data-submit>Continue to payment</button>
     <p class="fine">
       <span data-terms>${YEARLY} a year, renewing each year until you cancel.</span>
       Cancel any time from Manage subscription in Lumit, and keep Pro until the period you paid for ends.

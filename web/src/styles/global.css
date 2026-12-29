@@ -49,6 +49,7 @@
      which is only drawn on Lumit Pro. */
   --key-jade: #6fdca8;
   --key-sky: #86e2ff;
+  --key-deep: #2f6fe0;
   /* The application's label colours (flutter_ui/lib/theme/theme.dart, `_labelSet`). */
   --label-azure: #4aa3e0;
   --label-amber: #e0a33c;
@@ -127,18 +128,59 @@
   .btn-ghost {
     @apply border-line;
   }
+  /* Lumit Pro's own light (scripts/light.ts), standing still. An edge is lit
+     round what leads to Pro, and a button is lit through where Pro is paid
+     for. The script draws the same over it, moving, and .is-lit takes this
+     away. */
+  [data-light] {
+    position: relative;
+    isolation: isolate;
+  }
+  .light {
+    position: absolute;
+    z-index: -1;
+    max-width: none;
+    pointer-events: none;
+  }
+  .btn-lit,
+  .lit-edge {
+    --face: var(--color-ink-2);
+    border: 1px solid transparent;
+    background:
+      linear-gradient(var(--face), var(--face)) padding-box,
+      linear-gradient(115deg in oklab, var(--key-jade), #35505a 45%, var(--key-sky)) border-box;
+  }
+  .btn-lit {
+    --face: #1a1d20;
+    font-weight: 500;
+  }
   .btn-pro {
     border-color: transparent;
-    background: linear-gradient(135deg, var(--key-jade), var(--key-sky));
+    background: linear-gradient(100deg in oklab, var(--key-jade), var(--key-sky)) border-box;
     color: #04130d;
     font-weight: 500;
-    box-shadow: 0 10px 40px -10px color-mix(in srgb, var(--key-jade) 70%, transparent);
-    transition: box-shadow 0.3s, filter 0.2s, scale 0.15s;
   }
   .btn-pro:hover {
-    background: linear-gradient(135deg, var(--key-jade), var(--key-sky));
-    filter: brightness(1.08);
-    box-shadow: 0 14px 54px -8px color-mix(in srgb, var(--key-sky) 80%, transparent);
+    filter: brightness(1.05);
+  }
+  /* Over whatever a component gave the element for its still state. */
+  .is-lit {
+    border-color: transparent !important;
+    background: none !important;
+    filter: none !important;
+  }
+  /* The badge beside a Pro account's name, as in Lumit. */
+  .pro-badge {
+    display: inline-block;
+    padding: 4px 8px 3px;
+    border-radius: 5px;
+    background: linear-gradient(105deg in oklab, var(--key-jade), var(--key-sky));
+    box-shadow: inset 0 0.75px 0 rgb(255 255 255 / 0.6), 0 0 14px -2px color-mix(in srgb, var(--key-sky) 40%, transparent);
+    color: #07130f;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.07em;
   }
   .btn-solid {
     @apply border-fg bg-fg text-ink hover:bg-white;
