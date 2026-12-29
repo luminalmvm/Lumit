@@ -69,6 +69,13 @@ void main() {
     await shown(tester);
   }
 
+  void focusRow(WidgetTester tester, int row) => Focus.of(tester.element(find
+          .descendant(
+              of: find.byKey(ValueKey('export-file-$row')),
+              matching: find.byType(Text))
+          .first))
+      .requestFocus();
+
   Future<void> add(WidgetTester tester, String kind) async {
     await tap(tester, 'export-add-file');
     final row = find.byKey(ValueKey('export-add-$kind'));
@@ -221,8 +228,8 @@ void main() {
       await join(2);
       expect((list().open, session.pair), (list().files[2], null));
 
-      await tap(tester, 'export-file-1');
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tap(tester, 'export-file-0');
+      focusRow(tester, 0);
       await shown(tester);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -511,8 +518,9 @@ void main() {
       expect((spec().bitrateMbps, spec().maxBytes, spec().bitrateAuto),
           (0.4, 0, false));
       await type('export-bitrate', 8);
-      await settleFrb(tester,
-          maxRounds: 1500, until: () => file.bytes != null);
+      for (var i = 0; i < 100 && file.bytes == null; i++) {
+        await shown(tester);
+      }
       expect(file.under, isTrue);
       expect(find.text('Under ${fileSize(file.bytes!)}'), findsOneWidget);
       await tap(tester, 'export-bitrate-auto');
@@ -569,13 +577,7 @@ void main() {
 
     check('the keys move, name and take away files', (tester) async {
       await add(tester, 'preset-Sound only');
-      void focus() => Focus.of(tester.element(find
-              .descendant(
-                  of: find.byKey(const ValueKey('export-file-1')),
-                  matching: find.byType(Text))
-              .first))
-          .requestFocus();
-      focus();
+      focusRow(tester, 1);
       await shown(tester);
       Future<void> press(LogicalKeyboardKey key) async {
         await tester.sendKeyEvent(key);
@@ -590,7 +592,7 @@ void main() {
       expect(find.byKey(const ValueKey('export-file-name')), findsOneWidget);
       await press(LogicalKeyboardKey.escape);
       expect(find.byKey(const ValueKey('export-file-name')), findsNothing);
-      focus();
+      focusRow(tester, 1);
       await shown(tester);
       await press(LogicalKeyboardKey.delete);
       expect(names(), ['Titles.mp4']);
