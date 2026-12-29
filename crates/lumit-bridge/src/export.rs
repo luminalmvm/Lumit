@@ -116,6 +116,7 @@ use keys::export_format;
 use keys::format_key;
 use lumit_render::colour::ColourState;
 use lumit_render::export::captions::{CaptionsOut, SubtitleFormat};
+#[cfg(feature = "media")]
 use lumit_render::export::format::ExportFormat;
 // Only the conversion names a metadata field, and only a build with an encoder
 // converts anything.

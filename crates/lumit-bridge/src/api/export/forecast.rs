@@ -31,6 +31,7 @@ type Asked = (
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 static FOUND: Mutex<Vec<(Asked, BridgeExportForecast)>> = Mutex::new(Vec::new());
 
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 const MOST_FOUND: usize = 64;
 
 fn stop(only_drawing: bool) {

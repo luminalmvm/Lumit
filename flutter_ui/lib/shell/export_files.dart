@@ -615,6 +615,9 @@ class _ExportFilesState extends State<ExportFiles> {
         selection:
             TextSelection(baseOffset: 0, extentOffset: _typed.length));
     setState(() => _naming = file);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _naming == file) _nameFocus.requestFocus();
+    });
   }
 
   void _typing() {
@@ -679,7 +682,6 @@ class _ExportFilesState extends State<ExportFiles> {
               controller: _name,
               focusNode: _nameFocus,
               width: double.infinity,
-              autofocus: true,
               fill: t.surface0,
               hint: l10n.exportPickFile,
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),

@@ -115,8 +115,9 @@ void main() {
           exportQueueCancel(id: row.id);
           exportQueueRemove(id: row.id);
         }
-        await tester.pumpWidget(const SizedBox());
+        ui.exportSession.observeQueue(const []);
         ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+        await tester.pumpWidget(const SizedBox());
         await settleFrb(tester);
       });
 
@@ -251,10 +252,13 @@ void main() {
 
     check('the keys move, name and take away files', (tester) async {
       await add(tester, 'wav');
-      Focus.of(tester.element(find.descendant(
-              of: find.byKey(const ValueKey('export-file-1')),
-              matching: find.byType(Text).first)))
+      void focus() => Focus.of(tester.element(find
+              .descendant(
+                  of: find.byKey(const ValueKey('export-file-1')),
+                  matching: find.byType(Text))
+              .first))
           .requestFocus();
+      focus();
       await shown(tester);
       Future<void> press(LogicalKeyboardKey key) async {
         await tester.sendKeyEvent(key);
@@ -269,10 +273,7 @@ void main() {
       expect(find.byKey(const ValueKey('export-file-name')), findsOneWidget);
       await press(LogicalKeyboardKey.escape);
       expect(find.byKey(const ValueKey('export-file-name')), findsNothing);
-      Focus.of(tester.element(find.descendant(
-              of: find.byKey(const ValueKey('export-file-1')),
-              matching: find.byType(Text).first)))
-          .requestFocus();
+      focus();
       await shown(tester);
       await press(LogicalKeyboardKey.delete);
       expect(names(), ['Titles.mp4']);

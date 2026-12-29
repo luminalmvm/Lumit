@@ -254,6 +254,7 @@ void main() {
     check('a waiting row keeps what is changed in its settings', (tester) async {
       final other = state.project!.newComposition(name: 'Teaser');
       state.notifyDocumentChanged();
+      await settleFrb(tester);
       final first = queue('first', from: 10, to: 60);
       final second = queue('second', from: 0, to: 40);
       final third = queue('third', from: 0, to: 40, of: other);
@@ -374,6 +375,7 @@ void main() {
       final session = ui.exportSession;
       final other = state.project!.newComposition(name: 'Teaser');
       state.notifyDocumentChanged();
+      await settleFrb(tester);
       final first = queue('first', from: 0, to: 40);
       final second = queue('second', from: 0, to: 40, of: other);
       session.refresh();
