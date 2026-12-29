@@ -883,9 +883,14 @@ mod tests {
         assert_eq!(fs::read_to_string(page).unwrap(), "two");
         assert!(!store.join("timer/ui/old.js").exists());
 
-        // Zipped by hand: what is in the folder or the folder itself, as a
-        // Mac's Compress does either, and as Windows PowerShell does.
-        for (page, top) in [("three", ""), ("four", "timer/"), ("five", "timer\\")] {
+        // Zipped by hand: what is in the folder or the folder itself, on a
+        // Mac, with PowerShell, and with tar.
+        for (page, top) in [
+            ("three", ""),
+            ("four", "timer/"),
+            ("five", "timer\\"),
+            ("six", "./"),
+        ] {
             let slash = if top.ends_with('\\') { "\\" } else { "/" };
             let mut zip = zip::ZipWriter::new(fs::File::create(&made).unwrap());
             let options = zip::write::SimpleFileOptions::default();
@@ -904,6 +909,8 @@ mod tests {
             }
             zip.start_file(format!("__MACOSX/{top}._extension.json"), options)
                 .unwrap();
+            zip.add_symlink(format!("{top}.venv/python"), "/usr/bin/python3", options)
+                .unwrap();
             zip.finish().unwrap();
             assert_eq!(read_package(&made).unwrap().id, "timer");
             install_package(&made).unwrap();
@@ -915,6 +922,19 @@ mod tests {
             names.sort();
             assert_eq!(names, ["extension.json", "tape.wgsl", "ui"]);
         }
+
+        let place = store.join("timer");
+        let beside = place.join("timer.lfx");
+        fs::copy(&made, &beside).unwrap();
+        let refused =
+            |path: &Path| matches!(install_package(path), Err(ExtensionError::Invalid(_)));
+        assert!(refused(&beside));
+        fs::write(place.join(MANIFEST_FILE), "{ half written").unwrap();
+        assert!(refused(&made));
+        assert!(beside.exists());
+        fs::remove_file(place.join(MANIFEST_FILE)).unwrap();
+        install_package(&made).unwrap();
+        assert!(!beside.exists());
 
         fs::create_dir_all(store.join("by-hand")).unwrap();
         let by_hand = manifest(|m| m["id"] = "by-hand".into());

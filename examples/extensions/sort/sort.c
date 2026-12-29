@@ -19,8 +19,8 @@
  *     mkdir -p Sort.ofx.bundle/Contents/Linux-x86-64
  *     gcc -O2 -shared -fPIC sort.c -o Sort.ofx.bundle/Contents/Linux-x86-64/Sort.ofx
  *
- * Then zip what is in this folder, rename the zip to sort.lfx and double-click
- * it. A package can hold all three binaries at once.
+ * Then zip this folder, rename the zip to sort.lfx and double-click it. A
+ * package can hold all three binaries at once.
  */
 
 #include <stdlib.h>

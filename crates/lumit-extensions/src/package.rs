@@ -11,8 +11,8 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::{
-    check_files, dir, invalid, parse, put_in_place, ExtensionError, Installed, Manifest,
-    MANIFEST_FILE, MAX_BYTES, MAX_DEPTH, MAX_FILES, MAX_MANIFEST, SLOT,
+    check_files, dir, invalid, parse, put_in_place, read_manifest, ExtensionError, Installed,
+    Manifest, MANIFEST_FILE, MAX_BYTES, MAX_DEPTH, MAX_FILES, MAX_MANIFEST, SLOT,
 };
 
 fn not_a_package() -> ExtensionError {
@@ -71,19 +71,24 @@ fn open(path: &Path) -> Result<Package, ExtensionError> {
     let mut bytes = 0u64;
     for index in 0..zip.len() {
         let entry = zip.by_index_raw(index).map_err(|_| not_a_package())?;
+        // PowerShell writes backslashes, and tar starts each name with `./`.
+        let name = entry.name().map_err(|_| not_a_package())?;
+        let name = name.replace('\\', "/");
+        let name = name.strip_prefix("./").unwrap_or(&name);
+        // A folder's hidden files, and what a Mac's Compress puts beside it.
+        let hidden = name.split('/').any(|part| {
+            part == "__MACOSX" || part.starts_with('.') && ![".", ".."].contains(&part)
+        });
+        if name.is_empty() || hidden {
+            continue;
+        }
         if entry.is_symlink() {
             return Err(invalid("a package cannot hold links"));
         }
-        let name = entry.name().map_err(|_| not_a_package())?;
-        // Windows PowerShell's Compress-Archive writes backslashes.
-        let Some(name) = plain(&name.replace('\\', "/")) else {
+        let Some(name) = plain(name) else {
             return Err(invalid("the package has a file outside its own folder"));
         };
-        // A folder's hidden files, and what a Mac's Compress puts beside it.
-        let hidden = name
-            .split('/')
-            .any(|part| part.starts_with('.') || part == "__MACOSX");
-        if entry.is_dir() || hidden {
+        if entry.is_dir() {
             continue;
         }
         bytes = bytes.saturating_add(entry.size());
@@ -155,6 +160,19 @@ fn install_into(path: &Path, into: &Path) -> Result<Installed, ExtensionError> {
         manifest,
     } = open(path)?;
     let _slot = SLOT.try_lock().map_err(|_| ExtensionError::Busy)?;
+    let there = into.join(&manifest.id);
+    if let (Ok(file), Ok(old)) = (path.canonicalize(), there.canonicalize()) {
+        if file.starts_with(old) {
+            return Err(invalid("the package is inside the folder it would replace"));
+        }
+    }
+    let another = match read_manifest(&there) {
+        Ok(other) => other.id != manifest.id,
+        Err(why) => matches!(why, ExtensionError::Invalid(_)),
+    };
+    if another {
+        return Err(invalid("a folder of that name is there already"));
+    }
     let place = put_in_place(into, &manifest.id, |built| {
         for (name, &(index, size)) in &files {
             let target = built.join(name);

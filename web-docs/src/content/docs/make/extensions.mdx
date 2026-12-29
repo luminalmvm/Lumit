@@ -39,7 +39,9 @@ Hello is a panel with one button. It is two files in a folder called `hello`.
 **1. Choose Settings ▸ Addons ▸ Extensions ▸ Extensions folder ▸ Show**, and put the
 `hello` folder in it.
 
-**2. Close Settings and open Settings ▸ Addons again.** Hello has a row.
+**2. Close Settings and open Settings ▸ Addons again.** Hello has a row. A folder whose
+`extension.json` breaks a rule has none. Installed as a [package](/make/share/#making-one),
+it gives the reason.
 
 **3. Choose Window ▸ Extensions ▸ Hello.** Its panel opens.
 
@@ -87,8 +89,8 @@ An extension has an `entry`, `effects` or both. A manifest with another `format`
 permission Lumit does not know, an `entry` outside the folder, or a host that is not a bare
 name is refused. A field Lumit does not know is ignored.
 
-A folder holds at most 4,096 files and 512 MB, 16 folders deep, and `extension.json` is at
-most 1 MB. A package that holds a link is refused.
+A package holds at most 4,096 files and 512 MB, 16 folders deep, and no links.
+`extension.json` is at most 1 MB.
 
 ## The page
 
