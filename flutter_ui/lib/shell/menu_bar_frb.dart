@@ -314,7 +314,7 @@ List<MenuEntry> workspaceEntryRows(
     // whatever it was last left as, so there is nothing to put back.
     if (preset != null) ...[
       MenuEntry(l10n.menuResetWorkspace,
-          () => workspace.applyWorkspacePreset(preset, shipped: true)),
+          () => workspace.resetWorkspaceLayout(preset)),
       MenuEntry.divider(),
     ],
     rows[0],
