@@ -1339,6 +1339,7 @@ List<LayerFoldRow> revealFoldRows(
   double compHeight = 0,
   String layerId = '',
   Set<String> picked = const {},
+  Set<String> linked = const {},
 }) {
   final keep = List<bool>.filled(rows.length, false);
   // The depth of the shallowest row kept since here, or null while nothing has
@@ -1354,6 +1355,7 @@ List<LayerFoldRow> revealFoldRows(
     final container = need != null && row.depth < need;
     final path = filter == RevealFilter.picked ? foldRowPath(layerId, row) : null;
     if (!container &&
+        !linked.contains(colourSpotOf(row, layerId)) &&
         !(filter == RevealFilter.picked
             ? picked.any((root) => root == path || isUnderPath(root, path!))
             : foldRowRevealed(row, filter,
@@ -1378,6 +1380,23 @@ List<LayerFoldRow> revealFoldRows(
   }
   return visible;
 }
+
+String? colourSpotOf(LayerFoldRow row, String layerId) => switch (row) {
+      FoldEffectParamRow(:final info, :final param) => '${info.id}/${param.id}',
+      FoldShapeValueRow(:final item?, :final value) => switch (value) {
+          ShapeValue.fillColour => '${item.id}/fill',
+          ShapeValue.strokeColour => '${item.id}/stroke',
+          ShapeValue.gradientColour => '${item.id}/gradient',
+          _ => null,
+        },
+      FoldTransformRow(:final group) => switch (group.axes.first.prop) {
+          BridgeTransformProp.lightColourR => '$layerId/light',
+          BridgeTransformProp.hazeColourR => '$layerId/haze',
+          BridgeTransformProp.ownColourR => '$layerId/fill',
+          _ => null,
+        },
+      _ => null,
+    };
 
 List<LayerFoldRow> withRevealFolds(
     List<LayerFoldRow> rows, Map<String, bool> folds, String layerId) {
