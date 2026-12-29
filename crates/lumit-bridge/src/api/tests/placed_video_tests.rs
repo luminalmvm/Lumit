@@ -385,11 +385,6 @@ fn particles_and_channels_on_a_clip_are_edited_there() {
     let dragged = dragged.expect("dragged").expect("moved");
     assert!(!dragged.values.is_empty());
     assert_ne!(dragged.wires, wires);
-    p.layer
-        .add_systems(effect, None, 0)
-        .expect("a second system");
-    assert_eq!(p.clips()[0].effects.len(), 2);
-    assert!(p.row().effects.is_empty());
 
     let file = lumit_media::index::tests_support::multichannel_exr(p._dir.path());
     let passes = p

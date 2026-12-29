@@ -3,10 +3,7 @@ use lumit_core::fx::effects::particulate::systems;
 use lumit_core::model::EffectInstance;
 use uuid::Uuid;
 
-use crate::api::{
-    layer::{InstanceHome, LayerReference},
-    BridgeError,
-};
+use crate::api::{layer::LayerReference, BridgeError};
 
 fn rows_where(wanted: fn(&str) -> bool) -> Vec<String> {
     lumit_core::fx::builtins::schema("particulate")
@@ -48,14 +45,15 @@ impl LayerReference {
         let layer = self.item()?;
         let own = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
         lumit_core::fx::particle_presets::fit(text, &mut fresh, (comp.width, comp.height), own);
-        let home = self
-            .graph_clip
-            .map_or(InstanceHome::Effects, InstanceHome::Clip);
-        let at = self.own_time(&home, at_frame)?;
-        let first = lumit_core::preset::first_key_time(&fresh);
-        let delta = at
-            .checked_sub(first.unwrap_or(lumit_core::time::Rational::ZERO))
+        let at = comp
+            .frame_rate
+            .time_of_frame(lumit_core::group::retime::shown_frame(&comp, layer.id, at_frame).max(0))
+            .and_then(|t| t.delta(layer.start_offset))
             .map_err(|_| BridgeError::InvalidTime)?;
+        let first = lumit_core::preset::first_key_time(&fresh);
+        let delta =
+            at.0.checked_sub(first.unwrap_or(lumit_core::time::Rational::ZERO))
+                .map_err(|_| BridgeError::InvalidTime)?;
         lumit_core::preset::shift_keys(&mut fresh, delta);
         lumit_core::fx::particle_presets::start_at(&mut fresh, delta.to_f64());
         lumit_core::scene_layer::suit(&layer, &mut fresh, false);
@@ -85,7 +83,7 @@ impl LayerReference {
                 vec![fresh.ok_or(BridgeError::UnknownEffectName)?]
             }
         };
-        self.with_stack_of(head, move |effects| {
+        self.with_effects(move |effects| {
             (systems::add(effects, head, fresh) > 0)
                 .then_some(())
                 .ok_or(BridgeError::InvalidEffect)
@@ -94,7 +92,7 @@ impl LayerReference {
 
     #[frb(sync)]
     pub fn duplicate_system(&self, effect: Uuid) -> Result<(), BridgeError> {
-        self.with_stack_of(effect, move |effects| {
+        self.with_effects(move |effects| {
             systems::duplicate(effects, effect)
                 .map(|_| ())
                 .ok_or(BridgeError::InvalidEffect)
@@ -103,7 +101,7 @@ impl LayerReference {
 
     #[frb(sync)]
     pub fn remove_system(&self, effect: Uuid) -> Result<(), BridgeError> {
-        self.with_stack_of(effect, move |effects| {
+        self.with_effects(move |effects| {
             systems::remove_system(effects, effect)
                 .then_some(())
                 .ok_or(BridgeError::InvalidEffect)
@@ -120,8 +118,7 @@ impl LayerReference {
             .iter()
             .map(crate::api::effect::BridgeEffectInstance::get_effects)
             .collect();
-        let first = current.first().copied().ok_or(BridgeError::InvalidEffect)?;
-        self.with_stack_of(first, move |effects| {
+        self.with_effects(move |effects| {
             let at = effects
                 .iter()
                 .position(|e| current.contains(&e.id))
@@ -135,7 +132,7 @@ impl LayerReference {
 
     #[frb(sync)]
     pub fn move_system(&self, effect: Uuid, to: u32) -> Result<(), BridgeError> {
-        self.with_stack_of(effect, move |effects| {
+        self.with_effects(move |effects| {
             systems::move_system(effects, effect, to as usize)
                 .then_some(())
                 .ok_or(BridgeError::InvalidEffect)
