@@ -1,4 +1,6 @@
-use super::{ColourSpace, BUILT_IN_COLOUR_SPACES, EXPORT_AUDIO_RATES, UNTAGGED_COLOUR_SPACE};
+use super::{
+    AlphaMode, ColourSpace, BUILT_IN_COLOUR_SPACES, EXPORT_AUDIO_RATES, UNTAGGED_COLOUR_SPACE,
+};
 use lumit_media::encode::BitDepth;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -125,6 +127,7 @@ pub struct FormatCaps {
     /// GIF counts in hundredths, so it goes no faster than 50, two a frame.
     pub max_fps: Option<u32>,
     pub subtitles: bool,
+    pub any_size: bool,
 }
 
 /// Eight bits only: H.264 and HEVC are written 4:2:0 at eight bits.
@@ -156,21 +159,6 @@ impl ExportFormat {
 
     pub fn caps(self) -> FormatCaps {
         match self {
-            ExportFormat::Video(lumit_media::encode::VideoCodec::QtAnimation) => FormatCaps {
-                video: true,
-                audio: true,
-                alpha: true,
-                alpha_mode: true,
-                gif: false,
-                depths: EIGHT_ONLY,
-                audio_rates: EXPORT_AUDIO_RATES,
-                audio_depths: PCM_DEPTHS,
-                bit_rate: false,
-                metadata: true,
-                colour_spaces: BUILT_IN_COLOUR_SPACES,
-                max_fps: None,
-                subtitles: true,
-            },
             ExportFormat::Video(lumit_media::encode::VideoCodec::Vp9) => FormatCaps {
                 video: true,
                 audio: true,
@@ -185,14 +173,19 @@ impl ExportFormat {
                 colour_spaces: BUILT_IN_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: false,
+                any_size: false,
             },
-            ExportFormat::Video(c) if c.is_prores() => FormatCaps {
+            ExportFormat::Video(c) if c.intra() => FormatCaps {
                 video: true,
                 audio: true,
                 alpha: c.has_alpha(),
                 alpha_mode: c.has_alpha(),
                 gif: false,
-                depths: EIGHT_OR_SIXTEEN,
+                depths: if c.is_prores() {
+                    EIGHT_OR_SIXTEEN
+                } else {
+                    EIGHT_ONLY
+                },
                 audio_rates: EXPORT_AUDIO_RATES,
                 audio_depths: PCM_DEPTHS,
                 bit_rate: false,
@@ -200,6 +193,7 @@ impl ExportFormat {
                 colour_spaces: BUILT_IN_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: true,
+                any_size: c.any_size(),
             },
             ExportFormat::Video(_) => FormatCaps {
                 video: true,
@@ -215,6 +209,7 @@ impl ExportFormat {
                 colour_spaces: BUILT_IN_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: true,
+                any_size: false,
             },
             // Stills: lossless RGBA, either depth, no sound and no bitrate.
             // The image2 muxer writes one file per frame and has nowhere to
@@ -237,6 +232,7 @@ impl ExportFormat {
                 colour_spaces: STILL_COLOUR_SPACES,
                 max_fps: None,
                 subtitles: false,
+                any_size: true,
             },
             // A GIF is eight-bit sRGB with no sound, no bitrate and no tags.
             // Its alpha is one bit, but it is still alpha.
@@ -254,6 +250,7 @@ impl ExportFormat {
                 colour_spaces: UNTAGGED_COLOUR_SPACE,
                 max_fps: Some(50),
                 subtitles: false,
+                any_size: true,
             },
             ExportFormat::Webp { .. } => FormatCaps {
                 gif: false,
@@ -277,7 +274,15 @@ impl ExportFormat {
                 colour_spaces: &[],
                 max_fps: None,
                 subtitles: false,
+                any_size: false,
             },
+        }
+    }
+
+    pub fn usual_alpha(self) -> AlphaMode {
+        match self {
+            ExportFormat::Images(lumit_media::encode::ImageFormat::Exr) => AlphaMode::Premultiplied,
+            _ => AlphaMode::Straight,
         }
     }
 
