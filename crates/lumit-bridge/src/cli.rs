@@ -571,7 +571,7 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
     };
     settings.captions = how.captions.unwrap_or(settings.captions);
     if let Some(out) = how.out.as_ref().filter(|out| !out.is_dir()) {
-        settings.codec = crate::export::pairs::in_file(&settings.codec, out);
+        crate::export::pairs::settle(&mut settings, out);
     }
     if let Some(data) = &how.data {
         return rows::export(project, &how, data, &settings);

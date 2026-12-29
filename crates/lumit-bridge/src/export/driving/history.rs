@@ -1,4 +1,4 @@
-use super::carry::Before;
+use super::carry::{Before, Tries};
 use super::{slot, BridgeExportSpec, Item, ItemState, Run, Source, Uuid};
 use lumit_core::{model::Document, ops::Op};
 use lumit_render::export::resume::folder::clear_left;
@@ -42,6 +42,8 @@ struct Job {
     group: Option<u32>,
     #[serde(default)]
     facts: super::facts::Facts,
+    #[serde(default)]
+    tries: Tries,
 }
 
 impl Job {
@@ -86,6 +88,7 @@ impl Queue {
                 version: item.version.clone(),
                 group: item.group,
                 facts: item.facts.clone(),
+                tries: item.tries.clone(),
             };
             jobs.push((doc, job));
         }
@@ -112,8 +115,10 @@ impl Queue {
             if interrupted {
                 stopped.extend(Path::new(&job.path).parent().map(Path::to_path_buf));
             }
+            let folders = &job.tries.folders;
+            stopped.extend(folders.iter().filter_map(|f| Some(f.parent()?.to_owned())));
             let ended = matches!(job.state, ItemState::Done { .. } | ItemState::Failed(_));
-            if let (Some(doc), false) = (&doc, job.done()) {
+            if let (Some(doc), false) = (&doc, folders.is_empty()) {
                 before.push(Before {
                     id: run.next_id,
                     doc: doc.clone(),
@@ -121,6 +126,7 @@ impl Queue {
                     comp: job.comp,
                     spec: job.spec.clone(),
                     path: job.path.clone(),
+                    folders: folders.clone(),
                 });
             }
             run.queue.push(Item {
@@ -150,6 +156,7 @@ impl Queue {
                 version: job.version,
                 group: job.group.and_then(|id| groups.get(&id).copied()),
                 left: None,
+                tries: job.tries,
                 fault: None,
             });
             run.next_id += 1;
@@ -334,7 +341,7 @@ pub(crate) fn restore() -> bool {
             item.find();
         }
         for folder in stopped {
-            clear_left(&folder);
+            clear_left(&folder, true);
         }
     };
     let _ = std::thread::Builder::new()

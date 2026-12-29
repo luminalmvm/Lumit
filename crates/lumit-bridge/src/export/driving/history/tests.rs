@@ -36,6 +36,7 @@ fn item(id: u32, doc: &Arc<Document>, comp: Uuid, state: ItemState) -> Item {
         group: None,
         facts: Default::default(),
         left: None,
+        tries: Default::default(),
         fault: None,
     }
 }
@@ -101,7 +102,7 @@ fn a_saved_queue_comes_back_without_its_broken_items() {
         seconds: 1,
         bytes: 1,
     };
-    let run = run_with(vec![
+    let mut run = run_with(vec![
         item(1, &doc, comp, ItemState::Waiting),
         item(2, &doc, comp, ItemState::Running),
         item(3, &other, elsewhere, done),
@@ -109,6 +110,7 @@ fn a_saved_queue_comes_back_without_its_broken_items() {
         item(5, &doc, comp, ItemState::Waiting),
         item(6, &doc, comp, ItemState::Waiting),
     ]);
+    run.queue[1].tries.folders = vec!["there/.lumit-export-1".into()];
     let mut first = store(dir.path());
     first.save(Queue::capture(&run)).unwrap();
     first.save(Queue::capture(&run)).unwrap();
@@ -126,8 +128,11 @@ fn a_saved_queue_comes_back_without_its_broken_items() {
     std::fs::write(&file, saved.to_string()).unwrap();
 
     let mut back = run_with(Vec::new());
-    store(dir.path()).load().install(&mut back);
+    let (before, stopped) = store(dir.path()).load().install(&mut back);
     assert_eq!(names(&back), ["comp 1", "comp 2", "comp 3", "comp 4"]);
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].folders, back.queue[1].tries.folders);
+    assert!(stopped.contains(Path::new("there")));
     assert!(!back.queue[0].paused);
     assert!(back.queue[1].paused && matches!(back.queue[1].state, ItemState::Waiting));
     let finished = &back.queue[2];
@@ -176,6 +181,31 @@ fn an_unreadable_queue_is_set_aside_and_the_next_one_saved() {
     store.save(Queue::default()).unwrap();
     assert_eq!(snapshots(dir.path()), 0);
     assert_eq!(std::fs::read(backup).unwrap(), b"mine");
+}
+
+#[test]
+fn carrying_on_leaves_a_file_that_came_since_alone() {
+    use super::super::carry::aim;
+    let dir = tempfile::tempdir().unwrap();
+    let (doc, comp) = project();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    let row = |id, name| Item {
+        out_path: at(name),
+        ..item(id, &doc, comp, ItemState::Waiting)
+    };
+    let mut run = run_with(vec![row(1, "shot.mp4"), row(2, "shot_2.mp4")]);
+    let mut name = |start: bool, carrying| {
+        if start {
+            run.queue[0].out_path = at("shot.mp4");
+        }
+        aim(&mut run, 0, carrying);
+        run.queue[0].out_path.clone()
+    };
+    assert_eq!(name(true, false), at("shot.mp4"));
+    std::fs::write(at("shot.mp4"), b"finished").unwrap();
+    assert_eq!(name(false, true), at("shot_3.mp4"));
+    assert_eq!(name(true, false), at("shot.mp4"));
+    assert_eq!(name(false, true), at("shot.mp4"));
 }
 
 #[test]

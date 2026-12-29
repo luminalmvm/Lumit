@@ -12,7 +12,7 @@ pub(super) fn run(
     shares: Vec<f64>,
     tx: &Sender<ExportEvent>,
     cancel: &AtomicBool,
-) -> Result<(), String> {
+) -> Result<Option<u64>, String> {
     let lead = ExportSpec {
         also: Vec::new(),
         ..spec.clone()
@@ -47,8 +47,8 @@ pub(super) fn run(
             share = shares.first().copied().unwrap_or(0.0);
         }
         if share > 1.0 {
-            return Err(options::too_small(bytes));
+            return Ok(Some(bytes));
         }
     }
-    Ok(())
+    Ok(None)
 }

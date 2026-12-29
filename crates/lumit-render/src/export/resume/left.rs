@@ -10,34 +10,35 @@ pub struct Left {
 #[derive(Serialize, Deserialize)]
 struct Frames {
     version: u32,
-    chosen: PathBuf,
     names: Vec<PathBuf>,
     settings: Vec<Option<Settings>>,
     sources: Sources,
 }
 
 impl Left {
-    pub fn whole(&self) -> u64 {
-        let each = self.kept.folder.bytes() as f64 / self.frames.max(1) as f64;
-        (each * self.total as f64) as u64
+    pub fn needs(&self, into: &Path) -> u64 {
+        let copied = self.kept.copied(into) as f64;
+        let moved = self.kept.folder.bytes() as f64 - copied;
+        let more = self.total.saturating_sub(self.frames) as f64;
+        ((copied * self.total as f64 + moved * more) / self.frames.max(1) as f64) as u64
     }
 
     pub fn find(
-        chosen: &Path,
+        folders: &[PathBuf],
         doc: &Arc<Document>,
         comp_id: Uuid,
         spec: &ExportSpec,
     ) -> Option<Self> {
         let doc = super::super::deliver::drawn(doc, comp_id, spec);
         let comp = doc.comp(comp_id)?;
-        let described = |bytes: &[u8]| {
-            let frames: Frames = serde_json::from_slice(bytes).ok()?;
-            let ours = frames.version == lumit_eval::algo::ALGO_VERSION && frames.chosen == chosen;
-            ours.then_some(frames)
-        };
-        Folder::left_in(chosen.parent()?, described)
-            .into_iter()
-            .filter_map(|(folder, frames)| {
+        folders
+            .iter()
+            .filter_map(|folder| {
+                let (folder, frames) = Folder::left_at(folder)?;
+                let frames: Frames = serde_json::from_slice(&frames).ok()?;
+                if frames.version != lumit_eval::algo::ALGO_VERSION {
+                    return None;
+                }
                 let kept = Completed {
                     paths: frames.names.iter().map(|n| folder.path().join(n)).collect(),
                     folder,
@@ -55,10 +56,9 @@ impl Left {
 }
 
 impl Completed {
-    pub(super) fn describe(&self, chosen: &Path) {
+    pub(super) fn describe(&self) {
         let frames = Frames {
             version: lumit_eval::algo::ALGO_VERSION,
-            chosen: chosen.to_path_buf(),
             names: self
                 .paths
                 .iter()
@@ -73,6 +73,9 @@ impl Completed {
     }
 
     pub(super) fn left(mut self) -> Option<Left> {
+        if self.settings.len() != self.paths.len() {
+            return None;
+        }
         let total = self.span.total;
         let stills = self
             .paths
@@ -171,8 +174,9 @@ mod tests {
         }
         let left = if crashed {
             assert!(handle.left().is_none());
-            std::fs::rename(&aside, dir.path().join(".lumit-export-left")).unwrap();
-            Left::find(&path, &doc, comp, &setup)
+            let folder = dir.path().join(".lumit-export-left");
+            std::fs::rename(&aside, &folder).unwrap();
+            Left::find(&[folder], &doc, comp, &setup)
         } else {
             handle.left()
         };
@@ -215,6 +219,44 @@ mod tests {
             let frame = film.frame_rgba(n, None).unwrap().narrowed();
             assert_eq!(lit(&frame.rgba), n < 47, "{format:?} at {n}");
         }
+    }
+
+    #[test]
+    fn a_start_that_is_refused_keeps_the_frames_there_were() {
+        let (doc, comp) = solid_doc(16, 16);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shot.mp4");
+        std::fs::create_dir(&path).unwrap();
+        let setup = spec(ExportFormat::Video(VideoCodec::H264), 16, 16);
+        let kept = |settings: Vec<Option<Settings>>| {
+            let folder = Folder::beside(dir.path()).unwrap();
+            let stills = folder.path().join("shot.png");
+            for n in 1..=3 {
+                std::fs::write(sequence_frame_path(&stills, n), b"still").unwrap();
+            }
+            Completed {
+                folder,
+                paths: vec![stills],
+                document: doc.clone(),
+                analyses: None,
+                span: frame::Span::of(doc.comp(comp).unwrap(), &setup),
+                written: 0,
+                settings,
+                sources: vec![(
+                    dir.path().join("gone.mov"),
+                    Some((1, std::time::UNIX_EPOCH)),
+                )],
+            }
+        };
+        assert!(kept(vec![]).left().is_none());
+        let kept = kept(vec![None]);
+        assert_eq!(kept.missing().unwrap(), "gone.mov is missing");
+        let left = kept.left().unwrap();
+        assert_eq!((left.frames, left.kept.copied(dir.path())), (2, 0));
+        let left = Some((left, (|_| None) as FreeSpace));
+        let handle = start_from(left, doc.clone(), comp, vec![], path, setup.clone());
+        assert!(follow(&handle, |_| {}).is_err());
+        assert_eq!(handle.left().unwrap().frames, 2);
     }
 
     #[test]

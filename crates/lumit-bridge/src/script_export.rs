@@ -68,6 +68,7 @@ pub(crate) fn settings(
     }
     if let Some(out) = out {
         spec.format = spec.format.in_file(out);
+        spec.audio_depth = spec.format.sound_depth(spec.audio_depth);
     }
     Ok(spec)
 }

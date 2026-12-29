@@ -696,7 +696,7 @@ pub(crate) fn queue_again(id: u32) -> Option<u32> {
 }
 
 pub(crate) fn relinked(relink: uuid::Uuid, ops: Option<&crate::relink::Edits<'_>>) {
-    driving::relinked(relink, ops);
+    driving::snapshots::relinked(relink, ops);
 }
 
 pub(crate) fn today() -> String {

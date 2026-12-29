@@ -54,6 +54,7 @@ struct Request {
     restart: bool,
     activity: Activity,
     doc: Option<(Arc<Document>, Arc<ExportAnalyses>)>,
+    folder: Option<PathBuf>,
     room: Option<FreeSpace>,
     left: Option<Left>,
     blame: Option<blame::Blame>,
@@ -86,6 +87,10 @@ impl ExportHandle {
             .unwrap_or_default()
     }
 
+    pub fn folder(&self) -> Option<PathBuf> {
+        self.control.state.lock().ok()?.folder.take()
+    }
+
     pub fn left(&self) -> Option<Left> {
         self.control.state.lock().ok()?.left.take()
     }
@@ -112,6 +117,7 @@ impl ExportHandle {
         }
         state.restart = restart;
         state.room = room;
+        state.folder = None;
         state.activity.phase = if restart {
             Phase::Preparing
         } else {
@@ -143,7 +149,7 @@ pub(super) struct Pass<'a> {
     folder: Option<Folder>,
     room: Option<FreeSpace>,
     left: bool,
-    chosen: &'a Path,
+    into: &'a Path,
     path: PathBuf,
     stills: Vec<(PathBuf, PathBuf)>,
     incompatible: bool,
@@ -208,7 +214,7 @@ impl Completed {
             || self
                 .sources
                 .iter()
-                .any(|(path, before)| before.is_none() || file_stamp(path) != *before)
+                .any(|(path, before)| file_stamp(path) != *before)
         {
             return 0;
         }
@@ -259,9 +265,29 @@ impl Completed {
         common.map_or(limit, |v| v.last().copied().unwrap_or(0))
     }
 
-    fn fits(&self, skip: usize, room: Option<u64>) -> bool {
-        let copied = self.folder.bytes() as f64 * skip as f64 / self.written.max(1) as f64;
-        self.settings.iter().all(Option::is_none) || room.is_none_or(|room| copied < room as f64)
+    fn copied(&self, into: &Path) -> u64 {
+        if self.folder.path().parent() != Some(into) {
+            return self.folder.bytes();
+        }
+        let files = self.paths.iter().zip(&self.settings);
+        files
+            .filter(|(_, settings)| settings.is_some())
+            .filter_map(|(path, _)| Some(std::fs::metadata(path).ok()?.len()))
+            .sum()
+    }
+
+    fn fits(&self, skip: usize, into: &Path, room: Option<u64>) -> bool {
+        let copied = self.copied(into) as f64 * skip as f64 / self.written.max(1) as f64;
+        room.is_none_or(|room| copied <= room as f64)
+    }
+
+    fn missing(&self) -> Option<String> {
+        let mut gone = self
+            .sources
+            .iter()
+            .filter(|(path, before)| before.is_some() && file_stamp(path).is_none());
+        let name = gone.next()?.0.file_name()?;
+        Some(format!("{} is missing", name.to_string_lossy()))
     }
 }
 
@@ -301,11 +327,14 @@ impl Pass<'_> {
             sources: sources(doc, comp),
         });
         if let Some(old) = &self.old {
+            if let Some(why) = old.missing().filter(|_| self.left) {
+                return Err(why);
+            }
             let stop = || cancel.load(Ordering::Relaxed);
             let limit = old.unchanged(doc, comp, span, spec, &stop);
             self.skip = old.checkpoints(limit, span.total, &stop);
-            let into = self.path.parent().unwrap_or(&self.path);
-            if !old.fits(self.skip, self.room.and_then(|free| free(into))) {
+            let room = self.room.and_then(|free| free(self.into));
+            if !old.fits(self.skip, self.into, room) {
                 if self.left {
                     return Err(NO_ROOM.into());
                 }
@@ -340,7 +369,7 @@ impl Pass<'_> {
                 _ => None,
             });
         }
-        current.describe(self.chosen);
+        current.describe();
         if self.skip == 0 {
             return Ok(Vec::new());
         }
@@ -372,7 +401,8 @@ impl Pass<'_> {
         for (from, to) in &self.stills {
             let from = sequence_frame_path(from, frame);
             let to = sequence_frame_path(to, frame);
-            std::fs::rename(&from, &to)
+            std::fs::hard_link(&from, &to)
+                .or_else(|_| std::fs::rename(&from, &to))
                 .or_else(|_| std::fs::copy(&from, &to).map(|_| ()))
                 .map_err(|e| e.to_string())?;
         }
@@ -397,11 +427,18 @@ pub(super) fn run(
         .filter(|d| !d.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     let name = path.file_name().ok_or("missing export filename")?;
-    outputs::check(spec)?;
-    for target in own_footage::files(&doc, comp_id, path, spec)? {
-        folder::replaceable(&target).map_err(|e| folder::could_not_replace(&target, &e))?;
+    let check = || {
+        outputs::check(spec)?;
+        for target in own_footage::files(&doc, comp_id, path, spec)? {
+            folder::replaceable(&target).map_err(|e| folder::could_not_replace(&target, &e))?;
+        }
+        Ok::<_, String>(())
+    };
+    if let Err(why) = check() {
+        control.leave(left.map(|(left, _)| left), None);
+        return Err(why);
     }
-    folder::clear_left(dir);
+    folder::clear_left(dir, false);
     let mut carried = left.is_some();
     let (mut old, mut room) = match left {
         Some((left, free)) => (Some(left.kept), Some(free)),
@@ -422,6 +459,9 @@ pub(super) fn run(
                 return Err(why);
             }
         };
+        if let Ok(mut state) = control.state.lock() {
+            state.folder = Some(folder.path().to_path_buf());
+        }
         let staged = folder.path().join(name);
         let mut pass = Pass {
             control,
@@ -430,7 +470,7 @@ pub(super) fn run(
             folder: Some(folder),
             room,
             left: carried,
-            chosen: path,
+            into: dir,
             path: staged.clone(),
             stills: vec![],
             incompatible: false,
@@ -442,7 +482,7 @@ pub(super) fn run(
             let mut earlier = super::earlier::Earlier::default();
             captions::write_files(&doc, comp_id, &staged, spec, &mut earlier, &stop)?;
             sound_only::write_stems(&doc, comp_id, &audio, &staged, spec, &mut earlier, cancel)?;
-            deliver::run(
+            let shares = deliver::run(
                 &doc,
                 comp_id,
                 &audio,
@@ -453,7 +493,11 @@ pub(super) fn run(
                 &AtomicBool::new(false),
                 &mut Vec::new(),
                 Some(&mut pass),
-            )
+            )?;
+            if pass.changing() {
+                return Ok(None);
+            }
+            fit::run(&doc, comp_id, &audio, &staged, spec, shares, tx, cancel)
         };
         let delivered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(deliver))
             .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
@@ -461,8 +505,8 @@ pub(super) fn run(
             old = None;
             continue;
         }
-        let shares = match delivered {
-            Ok(shares) => shares,
+        let over = match delivered {
+            Ok(over) => over,
             Err(mut why) => {
                 if !stop() {
                     let lost = pass.lost.zip(pass.current.as_ref());
@@ -485,8 +529,8 @@ pub(super) fn run(
                 return Err(why);
             }
         };
-        if !pass.changing() {
-            fit::run(&doc, comp_id, &audio, &staged, spec, shares, tx, cancel)?;
+        if let Some(bytes) = over {
+            return Err(options::too_small(bytes));
         }
         if stop() {
             return Err("cancelled".into());

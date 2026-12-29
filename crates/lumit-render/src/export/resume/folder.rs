@@ -9,6 +9,7 @@ const PREFIX: &str = ".lumit-export-";
 const LOCK: &str = ".lock";
 const FRAMES: &str = ".frames";
 const NEW: Duration = Duration::from_secs(60);
+const KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const WAITS: usize = 10;
 
 pub(super) struct Folder {
@@ -41,21 +42,20 @@ impl Folder {
         make().map_err(|e| e.to_string())
     }
 
-    pub(super) fn left_in<T>(dir: &Path, wanted: impl Fn(&[u8]) -> Option<T>) -> Vec<(Self, T)> {
-        ours(dir)
-            .filter_map(|folder| {
-                let frames = wanted(&std::fs::read(folder.join(FRAMES)).ok()?)?;
-                let lock = File::options().write(true).open(folder.join(LOCK)).ok()?;
-                let ready = lock.try_lock().is_ok() && lock.metadata().is_ok_and(|m| m.len() == 0);
-                ready.then_some((
-                    Self {
-                        lock: Some(lock),
-                        folder,
-                    },
-                    frames,
-                ))
-            })
-            .collect()
+    pub(super) fn left_at(folder: &Path) -> Option<(Self, Vec<u8>)> {
+        if !folder.file_name()?.to_string_lossy().starts_with(PREFIX) {
+            return None;
+        }
+        let frames = std::fs::read(folder.join(FRAMES)).ok()?;
+        let lock = File::options().write(true).open(folder.join(LOCK)).ok()?;
+        if lock.try_lock().is_err() || lock.metadata().map_or(true, |m| m.len() > 0) {
+            return None;
+        }
+        let folder = Self {
+            lock: Some(lock),
+            folder: folder.to_path_buf(),
+        };
+        Some((folder, frames))
     }
 
     pub(super) fn describe(&self, frames: &[u8]) -> Result<(), String> {
@@ -188,16 +188,18 @@ fn ours(dir: &Path) -> impl Iterator<Item = PathBuf> {
         .map(|entry| entry.path())
 }
 
-pub fn clear_left(dir: &Path) {
+pub fn clear_left(dir: &Path, all: bool) {
     for folder in ours(dir) {
         let Ok(lock) = File::options().write(true).open(folder.join(LOCK)) else {
             continue;
         };
         let made = lock.metadata().and_then(|meta| meta.modified());
+        let kept = !all && folder.join(FRAMES).exists();
+        let wait = if kept { KEPT } else { NEW };
         let settled = made.is_ok_and(|at| {
             SystemTime::now()
                 .duration_since(at)
-                .is_ok_and(|age| age > NEW)
+                .is_ok_and(|age| age > wait)
         });
         if settled && lock.try_lock().is_ok() && lock.metadata().is_ok_and(|m| m.len() == 0) {
             drop(lock);
@@ -268,6 +270,19 @@ mod tests {
     }
 
     #[test]
+    fn a_running_exports_frames_are_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut running = finished(dir.path(), &["a.mp4"]);
+        running.describe(b"frames").unwrap();
+        assert!(Folder::left_at(running.path()).is_none());
+        assert!(running.path().join("a.mp4").exists());
+        running.lock.take();
+        let (_, frames) = Folder::left_at(running.path()).unwrap();
+        assert_eq!(frames, b"frames");
+        assert!(Folder::left_at(dir.path()).is_none());
+    }
+
+    #[test]
     fn a_crashed_exports_folder_is_cleared_and_a_running_ones_is_not() {
         let dir = tempfile::tempdir().unwrap();
         let long_ago = SystemTime::now() - NEW * 2;
@@ -285,7 +300,10 @@ mod tests {
         crashed.lock.take();
         let crashed = std::mem::take(&mut crashed.folder);
         std::fs::create_dir(dir.path().join(".lumit-export-mine")).unwrap();
-        clear_left(dir.path());
+        std::fs::write(crashed.join(FRAMES), b"").unwrap();
+        clear_left(dir.path(), false);
+        assert!(crashed.exists());
+        clear_left(dir.path(), true);
         assert!(!crashed.exists());
         assert!(running.path().join("a.mp4").exists());
         assert!(dir.path().join(".lumit-export-mine").exists());

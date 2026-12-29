@@ -164,6 +164,17 @@ impl ExportFormat {
     }
 
     #[must_use]
+    pub fn sound_depth(self, wanted: AudioDepth) -> AudioDepth {
+        let depths = self.caps().audio_depths;
+        let first = depths.first().copied().unwrap_or(wanted);
+        if depths.contains(&wanted) {
+            wanted
+        } else {
+            first
+        }
+    }
+
+    #[must_use]
     pub fn in_file(self, path: &std::path::Path) -> Self {
         let Some((codec, _, sound)) = self.parts() else {
             return self;

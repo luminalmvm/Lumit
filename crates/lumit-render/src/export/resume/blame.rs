@@ -27,7 +27,7 @@ pub(super) fn find(
         }
         fine
     };
-    if draws(doc) {
+    if draws(doc) || draws(doc) {
         done(renderer);
         return None;
     }

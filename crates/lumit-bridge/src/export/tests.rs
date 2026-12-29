@@ -266,6 +266,15 @@ fn a_container_and_codec_keep_their_key_and_their_file_ending() {
     assert_eq!(pairs, 25);
     assert_eq!(pairs::in_file("h264", "film.mov".as_ref()), "h264.mov.aac");
     assert_eq!(pairs::in_file("h264.mov.pcm", "film.mp4".as_ref()), "h264");
+    let mut deep = BridgeExportSpec {
+        codec: "h264.mov.pcm".into(),
+        audio_depth: 24,
+        ..BridgeExportSpec::default()
+    };
+    pairs::settle(&mut deep, "film.mov".as_ref());
+    assert_eq!(deep.audio_depth, 24);
+    pairs::settle(&mut deep, "film.mp4".as_ref());
+    assert_eq!((deep.codec.as_str(), deep.audio_depth), ("h264", 16));
     for bad in [
         "prores_hq.mp4.aac",
         "h264.mov",

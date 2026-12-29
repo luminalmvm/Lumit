@@ -32,6 +32,14 @@ pub(super) fn key(pair: Pair) -> String {
     format!("{codec}.{}.{sound}", container.extension())
 }
 
+pub(crate) fn settle(spec: &mut super::BridgeExportSpec, path: &std::path::Path) {
+    spec.codec = in_file(&spec.codec, path);
+    let depths = export_format(&spec.codec).map_or(&[][..], |f| f.caps().audio_depths);
+    if !depths.iter().any(|depth| depth.bits() == spec.audio_depth) {
+        spec.audio_depth = depths.first().map_or(0, |depth| depth.bits());
+    }
+}
+
 pub(crate) fn in_file(codec: &str, path: &std::path::Path) -> String {
     export_format(codec).map_or_else(|_| codec.to_owned(), |f| format_key(f.in_file(path)))
 }

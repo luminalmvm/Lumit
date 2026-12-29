@@ -198,6 +198,7 @@ pub(crate) fn again(id: u32) -> Option<u32> {
         relinks: was.relinks.clone(),
         facts: facts::Facts::default(),
         left: None,
+        tries: Default::default(),
         fault: None,
     };
     changed();

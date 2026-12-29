@@ -13,6 +13,8 @@ pub(crate) mod carry;
 #[cfg(target_arch = "wasm32")]
 mod carry {
     pub(super) enum Kept {}
+    #[derive(Default)]
+    pub(super) struct Tries;
 }
 pub(crate) mod facts;
 pub(crate) mod finished;
@@ -81,6 +83,8 @@ struct Item {
     relinks: Vec<Uuid>,
     facts: facts::Facts,
     left: Option<carry::Kept>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    tries: carry::Tries,
     fault: Option<BridgeExportFault>,
 }
 
@@ -375,6 +379,7 @@ fn add(
         relinks,
         facts: facts::Facts::default(),
         left: None,
+        tries: Default::default(),
         fault: None,
     });
     if start {
@@ -536,9 +541,14 @@ pub(super) fn queue_cancel(id: u32) {
     changed();
     // A waiting item has nothing to stop and nothing to report, so it
     // simply leaves the list rather than sitting there as a failure.
-    guard
-        .queue
-        .retain(|item| item.id != id || !matches!(item.state, ItemState::Waiting));
+    let waiting = |item: &mut Item| item.id == id && matches!(item.state, ItemState::Waiting);
+    discard(guard.queue.extract_if(.., waiting).collect::<Vec<_>>());
+}
+
+fn discard(gone: impl Send + 'static) {
+    let _ = std::thread::Builder::new()
+        .name("export-discard".into())
+        .spawn(move || drop(gone));
 }
 
 pub(super) fn queue_pause(id: u32, paused: bool) {
@@ -634,7 +644,8 @@ pub(super) fn queue_update(id: u32, spec: &BridgeExportSpec, out_path: &str) -> 
     }
     changed();
     item.facts = facts::Facts::default();
-    item.left = None;
+    discard(item.left.take());
+    item.tries = Default::default();
     item.spec = spec.clone();
     item.out_path = out_path;
     Ok(())
@@ -655,7 +666,11 @@ pub(super) fn queue_remove(id: u32) {
         }
     }
     changed();
-    queue.retain(|item| item.id != id);
+    discard(
+        queue
+            .extract_if(.., |item| item.id == id)
+            .collect::<Vec<_>>(),
+    );
 }
 
 /// Whether remote export `job` was done when its row was removed. Answers
@@ -715,6 +730,8 @@ fn pump(run: &mut Run) {
             break;
         };
         let left = run.queue[index].left.take();
+        #[cfg(not(target_arch = "wasm32"))]
+        carry::aim(run, index, left.is_some());
         let item = &run.queue[index];
         let kept = item.kept.clone();
         let (comp, spec, out_path, id) =
@@ -749,40 +766,6 @@ fn pump(run: &mut Run) {
         }
     }
     keep_awake(run);
-}
-
-pub(super) fn relinked(relink: Uuid, ops: Option<&crate::relink::Edits<'_>>) {
-    let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
-    let mut waited = false;
-    let mut last = None;
-    for item in &mut guard.queue {
-        let before = item.relinks.len();
-        item.relinks.retain(|id| *id != relink);
-        if item.relinks.len() == before {
-            continue;
-        }
-        waited = true;
-        let (Source::Document(doc), Some(ops)) = (&mut item.source, ops) else {
-            continue;
-        };
-        let was = doc.clone();
-        match &last {
-            Some((of, new)) if std::sync::Arc::ptr_eq(of, &was) => {
-                item.facts = facts::Facts::default();
-                *doc = std::sync::Arc::clone(new)
-            }
-            _ => {
-                if let Ok(new) = versioned(&was, &ops(&was)) {
-                    item.facts = facts::Facts::default();
-                    *doc = new.clone();
-                    last = Some((was, new));
-                }
-            }
-        }
-    }
-    if waited {
-        pump(&mut guard);
-    }
 }
 
 fn keep_awake(run: &mut Run) {
@@ -857,6 +840,8 @@ fn drain(run: &mut Run) {
 /// Drain every pending exporter event into the held state. A terminal event
 /// (Done/Failed) drops the handle so the slot is free for the next export.
 fn hear(run: &mut Run) {
+    #[cfg(not(target_arch = "wasm32"))]
+    carry::note(run);
     let events: Vec<ExportEvent> = if let Some(handle) = &run.handle {
         handle.events.try_iter().collect()
     } else if let Some(child) = run.child.as_mut() {
@@ -934,6 +919,9 @@ fn hear(run: &mut Run) {
             if let Some(item) = run.queue.iter_mut().find(|item| item.id == id) {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
+                    if left.is_none() {
+                        item.tries.folders.clear();
+                    }
                     item.left = left;
                     item.fault = fault;
                 }
