@@ -60893,6 +60893,7 @@ impl SseDecode for crate::api::effect::BridgeUnit {
             3 => crate::api::effect::BridgeUnit::Degrees,
             4 => crate::api::effect::BridgeUnit::Seconds,
             5 => crate::api::effect::BridgeUnit::Frames,
+            6 => crate::api::effect::BridgeUnit::PerSecond,
             _ => unreachable!("Invalid variant for BridgeUnit: {}", inner),
         };
     }
@@ -84583,6 +84584,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::effect::BridgeUnit {
             Self::Degrees => 3.into_dart(),
             Self::Seconds => 4.into_dart(),
             Self::Frames => 5.into_dart(),
+            Self::PerSecond => 6.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -95185,6 +95187,7 @@ impl SseEncode for crate::api::effect::BridgeUnit {
                 crate::api::effect::BridgeUnit::Degrees => 3,
                 crate::api::effect::BridgeUnit::Seconds => 4,
                 crate::api::effect::BridgeUnit::Frames => 5,
+                crate::api::effect::BridgeUnit::PerSecond => 6,
                 _ => {
                     unimplemented!("");
                 }

@@ -8,17 +8,19 @@
 //! moments and the frame key reads them, all from [`stack_own_moments`], so the
 //! three can never disagree about which moments they are.
 
+use crate::fx::effects::film_strip;
 use crate::fx::registry::EffectDef;
 use crate::group::retime::{GroupClocks, Moment};
 use crate::model::{EffectInstance, EffectNamespace};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct OwnMoments {
     /// The first moment, layer time in seconds.
     pub a: f64,
     /// A second moment and how far towards it the picture sits, 0 to 1. For an
     /// effect that mixes or interpolates between two frames.
     pub b: Option<(f64, f32)>,
+    pub more: Vec<f64>,
 }
 
 impl OwnMoments {
@@ -26,6 +28,7 @@ impl OwnMoments {
     pub fn times(&self) -> Vec<f64> {
         std::iter::once(self.a)
             .chain(self.b.map(|(b, _)| b))
+            .chain(self.more.iter().copied())
             .collect()
     }
 }
@@ -52,7 +55,8 @@ pub fn stack_own_moments(
             return None;
         }
         let def = crate::fx::builtins::def(&e.effect.match_name)?;
-        def.wants_own_moments(e, owner).then_some((i, e, def))
+        let shows = def.wants_own_moments(e, owner) && !film_strip::live(e);
+        shows.then_some((i, e, def))
     })?;
     let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
     def.own_moments(e, lt, markers).map(|m| (i, m))
