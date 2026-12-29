@@ -623,7 +623,7 @@ index bb36656d..98ac78c5 100644
  
  #endif  // FLUTTER_SHELL_PLATFORM_LINUX_FL_ENGINE_PRIVATE_H_
 diff --git a/engine/src/flutter/shell/platform/linux/fl_view.cc b/engine/src/flutter/shell/platform/linux/fl_view.cc
-index 43407460..8c704d3c 100644
+index 43407460..0256ebac 100644
 --- a/engine/src/flutter/shell/platform/linux/fl_view.cc
 +++ b/engine/src/flutter/shell/platform/linux/fl_view.cc
 @@ -456,6 +456,10 @@ static void gesture_zoom_end_cb(FlView* self) {
@@ -646,15 +646,20 @@ index 43407460..8c704d3c 100644
  
    g_autoptr(GError) error = nullptr;
    if (!fl_engine_start(self->engine, &error)) {
-@@ -488,6 +492,7 @@ static void realize_cb(FlView* self) {
+@@ -487,7 +491,12 @@ static void realize_cb(FlView* self) {
+   handle_geometry_changed(self);
  }
  
++static void unrealize_cb(FlView* self) {
++  if (self->engine) fl_engine_detach_vulkan(self->engine,self->view_id);
++}
++
  static void size_allocate_cb(FlView* self) {
 +  fl_engine_position_vulkan(self->engine,self->view_id,GTK_WIDGET(self->renderer));
    handle_geometry_changed(self);
  }
  
-@@ -521,6 +526,7 @@ static void fl_view_dispose(GObject* object) {
+@@ -521,6 +530,7 @@ static void fl_view_dispose(GObject* object) {
        fl_text_input_handler_set_widget(text_input_handler, nullptr);
      }
  
@@ -662,6 +667,15 @@ index 43407460..8c704d3c 100644
      // Release the view ID from the engine.
      fl_engine_remove_view(self->engine, self->view_id, nullptr, nullptr,
                            nullptr);
+@@ -649,6 +659,8 @@ static void setup_engine(FlView* self) {
+   gtk_container_add(GTK_CONTAINER(self->event_box), GTK_WIDGET(self->renderer));
+   g_signal_connect_swapped(self->renderer, "realize", G_CALLBACK(realize_cb),
+                            self);
++  g_signal_connect_swapped(self->renderer, "unrealize",
++                           G_CALLBACK(unrealize_cb), self);
+   g_signal_connect_swapped(self->renderer, "size-allocate",
+                            G_CALLBACK(size_allocate_cb), self);
+   g_signal_connect_swapped(self->renderer, "first-frame",
 diff --git a/engine/src/flutter/shell/platform/linux/fl_view_renderer.cc b/engine/src/flutter/shell/platform/linux/fl_view_renderer.cc
 index dba92d94..20c88fdc 100644
 --- a/engine/src/flutter/shell/platform/linux/fl_view_renderer.cc
