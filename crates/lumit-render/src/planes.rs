@@ -153,7 +153,7 @@ pub struct PlaneKey {
     /// The frames are a comp's, rendered, and not a file's. Nothing in the
     /// name says what that comp looked like when it was read, so pressing
     /// Analyse reads it again rather than believing the file from last time.
-    rendered: Option<[u8; 16]>,
+    rendered: Option<([u8; 16], Uuid)>,
 }
 
 /// Bump when a record's meaning changes. Old files then hash to a different
