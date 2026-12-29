@@ -75,7 +75,7 @@ impl Mover<'_> {
     pub fn vertex(&self, p: &crate::Primitive, i: usize) -> Option<Vec3> {
         let mut at = Vec3::from(*p.positions.get(i)?);
         for (w, target) in self.weights.iter().zip(&p.morph_targets) {
-            if let Some(&d) = target.positions.get(i) {
+            if let Some(&d) = target.positions.get(i).filter(|_| *w != 0.0) {
                 at += Vec3::from(d) * *w;
             }
         }

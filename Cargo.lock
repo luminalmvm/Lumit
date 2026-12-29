@@ -2909,6 +2909,7 @@ dependencies = [
  "image",
  "lumit-ingress",
  "lz4_flex",
+ "roxmltree",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
