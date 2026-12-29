@@ -19119,6 +19119,14 @@
   "@viewerMenuGoToKey": {
     "description": "Right-click menu on a key of a motion path in the Viewer: moves the playhead to it."
   },
+  "viewerMenuResetRotation": "Reset rotation",
+  "@viewerMenuResetRotation": {
+    "description": "Right-click menu on a key of a 3D layer's motion path in the Viewer: puts Rotation x back to 0 at that key."
+  },
+  "viewerMenuJoinEnds": "Join the ends",
+  "@viewerMenuJoinEnds": {
+    "description": "Right-click menu on a key of a motion path in the Viewer, ticked while on: the path ends where it starts, and both ends move together."
+  },
   "viewerMenuSelect": "Select",
   "@viewerMenuSelect": {
     "description": "Entry in the Viewer picture's right-click menu. It opens a submenu naming every layer under the pointer, top to bottom, so a layer covered by another can be selected."
