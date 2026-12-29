@@ -144,6 +144,8 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
         || d.roto_mattes.iter().any(Option::is_some)
         || d.planes.iter().any(Option::is_some)
         || !d.points_schedules.is_empty()
+        || !d.dof_inputs.is_empty()
+        || !d.mattes.is_empty()
     {
         return None;
     }
@@ -712,6 +714,8 @@ mod tests {
                 graph_fx: Vec::new(),
                 points_schedules: Vec::new(),
                 mask_paths: Vec::new(),
+                dof_inputs: Vec::new(),
+                mattes: Vec::new(),
                 moment: false,
             })
             .unwrap()

@@ -79,6 +79,7 @@ class _ExportViewerState extends State<ExportViewer> {
   void initState() {
     super.initState();
     widget.ui.exportSource.addListener(_refresh);
+    widget.ui.exportSession.look.addListener(_refresh);
     widget.ui.playing.addListener(_position);
     widget.ui.playheadFrame.addListener(_position);
     _last = widget.ui.playheadFrame.value;
@@ -96,6 +97,7 @@ class _ExportViewerState extends State<ExportViewer> {
   @override
   void dispose() {
     widget.ui.exportSource.removeListener(_refresh);
+    widget.ui.exportSession.look.removeListener(_refresh);
     widget.ui.playing.removeListener(_position);
     widget.ui.playheadFrame.removeListener(_position);
     _clearAhead();
@@ -131,7 +133,7 @@ class _ExportViewerState extends State<ExportViewer> {
       _timer = Timer(const Duration(milliseconds: 250), _compare);
       return;
     }
-    final source = widget.ui.exportSource.value;
+    final source = widget.ui.exportSession.shown;
     if (source == null || source.comp != widget.comp || _running || _encoding) {
       return;
     }
@@ -188,7 +190,7 @@ class _ExportViewerState extends State<ExportViewer> {
 
   void _syncMonitor({bool reset = false}) {
     final session = widget.ui.exportSession;
-    final active = session.running == widget.comp;
+    final active = session.following && session.running == widget.comp;
     if (reset || active != _running) {
       _running = active;
       _replace(null);

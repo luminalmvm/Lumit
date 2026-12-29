@@ -30,6 +30,7 @@ pub(super) struct Span {
     pub end: usize,
     pub total: usize,
     pub clock: Option<Clock>,
+    pub picked: Vec<usize>,
 }
 
 impl Span {
@@ -55,11 +56,22 @@ impl Span {
             end,
             total,
             clock,
+            picked: Vec::new(),
         }
+    }
+
+    pub(super) fn only(mut self, picked: Vec<usize>) -> Self {
+        self.total = picked.len();
+        self.picked = picked;
+        self
     }
 
     /// The comp frame under output frame `n`.
     pub(super) fn source(&self, n: usize) -> usize {
+        self.shown(self.drawn(n))
+    }
+
+    fn under(&self, n: usize) -> usize {
         let src = match self.clock {
             Some(clock) => usize::try_from(clock.under(n as u64)).unwrap_or(self.first),
             None => self.first + n,
@@ -68,11 +80,12 @@ impl Span {
     }
 
     pub(super) fn drawn(&self, n: usize) -> usize {
-        self.clock.map_or_else(|| self.source(n), |_| n)
+        let n = self.picked.get(n).copied().unwrap_or(n);
+        self.clock.map_or_else(|| self.under(n), |_| n)
     }
 
     pub(super) fn shown(&self, drawn: usize) -> usize {
-        self.clock.map_or(drawn, |_| self.source(drawn))
+        self.clock.map_or(drawn, |_| self.under(drawn))
     }
 
     pub(super) fn time(&self, n: usize, comp: &Composition) -> f64 {

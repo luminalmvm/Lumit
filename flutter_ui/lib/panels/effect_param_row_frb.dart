@@ -136,6 +136,7 @@ String? unitRiderText(BridgeUnit unit) => switch (unit) {
       BridgeUnit.degrees => l10n.unitSymbolDegrees,
       BridgeUnit.seconds => l10n.unitSymbolSeconds,
       BridgeUnit.frames => l10n.unitSymbolFrames,
+      BridgeUnit.perSecond => l10n.unitSymbolPerSecond,
       BridgeUnit.raw => null,
     };
 

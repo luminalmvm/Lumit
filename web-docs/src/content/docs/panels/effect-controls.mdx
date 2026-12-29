@@ -224,6 +224,23 @@ has the same menu.
 | **Reveal in graph** | Shows the row's curve in the [Graph editor](/use/graph-editor/). |
 | **Add to controls**, **Remove from controls** | Makes the row a control of the composition's [graphics template](/use/graphics-templates/), or takes it out. On a number, an angle, a colour, a checkbox, a dropdown, a text row or a point, of an effect or a style on the layer's own stack. A row that is a control wears a mark after its name. |
 
+### A box with a list
+
+Some value boxes have an arrow at the end, such as a frame rate or the Viewer's
+magnification. Type a number, drag it, or press the arrow and choose one from the list. A
+frame rate also reads a comma (`23,976`), a unit (`50 fps`) and a fraction (`24000/1001`),
+and a drag moves it in whole numbers.
+
+| Key | Does |
+| --- | --- |
+| `↑`, `↓` | Open the list on the number set, or the nearest one. In the list they move through it, and `Home` and `End` go to its ends. |
+| `Enter` | Takes the row lit in the list. With the list shut it takes the number, and in a window presses the window's button. |
+| `Esc` | Shuts the list, then undoes the typing. |
+
+A number outside the range goes to the nearest end of it, and the box's edge lights. Text
+it cannot read puts the number back. Left empty, a box with a word such as **Composition**
+or **From file** goes back to the word.
+
 ## The dropper
 
 A click on a dropper arms it, and the Viewer shows a magnifier of the pixels under the

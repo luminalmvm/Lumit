@@ -42,6 +42,7 @@ impl Acquired {
             if owner == thread || cfg!(target_arch = "wasm32") {
                 return None;
             }
+            crate::api::export::forecast::step_aside();
             slot = RETURNED.wait(slot).unwrap_or_else(PoisonError::into_inner);
         }
         Some(Self(std::mem::replace(&mut *slot, Slot::Busy(thread))))
@@ -219,6 +220,27 @@ pub(crate) fn thumbnail(
         return None;
     }
     drawn(doc, comp, frame, scale).ok()
+}
+
+pub(crate) fn held_still(
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    max_edge: u32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let (width, height, rgba) = with_ready(|renderer| {
+        renderer.frame_key(doc, comp, frame, quality_for(1.0))?;
+        crate::framecache::best_frame(comp, frame, |key, quality| {
+            renderer.frame_key_presynced(doc, comp, frame, quality) == Some(key)
+        })
+    })
+    .flatten()?;
+    Some(crate::media::downscale_to_max_edge(
+        width, height, &rgba, max_edge,
+    ))
 }
 
 fn drawn(

@@ -625,7 +625,7 @@ pub(super) fn feed_effect_stack(
             match &p.value {
                 EffectValue::Float(v) => {
                     feed_f64(h, at(v));
-                    if let Some(travelled) = lumit_core::anim::travelled(e, p, lt, &context) {
+                    for travelled in lumit_core::anim::travelled(e, p, lt, &context) {
                         h.update(b"travelled/");
                         feed_f64(h, travelled);
                     }

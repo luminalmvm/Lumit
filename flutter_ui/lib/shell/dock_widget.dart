@@ -107,6 +107,7 @@ double panelMinWidth(Panel panel) => switch (panel) {
       // A page lays itself out, and a timer or a sign-in form needs this much.
       Panel.exportSettings => 400,
       Panel.exportQueue => 260,
+      Panel.exportTimeline => 260,
       Panel.extension => 240,
     };
 
@@ -132,6 +133,7 @@ double panelMinHeight(Panel panel, [double width = double.infinity]) =>
     switch (panel) {
       Panel.timeline || Panel.audioTimeline || Panel.cutTimeline => 250,
       Panel.audio => 350,
+      Panel.exportTimeline => 160,
       Panel.viewer when width < 300 => 260,
       _ => 0,
     };
@@ -158,25 +160,33 @@ double dockMinHeight(DockNode node, [double width = double.infinity]) =>
 ///
 /// Every docked panel is wrapped in one of these, which is why a panel nobody
 /// has audited for narrow widths still cannot paint outside its pane.
-class PanelFloor extends StatelessWidget {
+class PanelFloor extends StatefulWidget {
   final double minWidth;
   final Widget child;
 
   const PanelFloor({super.key, required this.minWidth, required this.child});
 
   @override
+  State<PanelFloor> createState() => _PanelFloorState();
+}
+
+class _PanelFloorState extends State<PanelFloor> {
+  final _panel = GlobalKey();
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, box) {
+          final child = KeyedSubtree(key: _panel, child: widget.child);
           if (!box.hasBoundedWidth ||
               !box.hasBoundedHeight ||
-              box.maxWidth >= minWidth) {
+              box.maxWidth >= widget.minWidth) {
             return child;
           }
           return EdgeFade(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: SizedBox(
-                width: minWidth,
+                width: widget.minWidth,
                 // The height has to be handed over as a number: a panel is a
                 // Column with an Expanded in it, and inside a scroll view the
                 // cross axis arrives loose.

@@ -90,6 +90,7 @@ pub(super) fn files(
             ExportFormat::Images(_) => {
                 outs.extend((1..=total).map(|n| lumit_media::encode::sequence_frame_path(&path, n)))
             }
+            ExportFormat::Stems(_) | ExportFormat::Captions(_) => {}
             _ => outs.push(path),
         }
     }

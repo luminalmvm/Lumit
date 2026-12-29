@@ -1,7 +1,7 @@
-use super::{changed, drain, facts, slot, versioned, Item, ItemState, Source};
-use crate::export::{frame_file, to_export_spec};
+use super::{changed, drain, facts, pump, slot, versioned, Item, ItemState, Source};
+use crate::export::{frame_file, taken, to_export_spec};
 use lumit_render::retained::ExportAnalyses;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 type Picture = (Vec<u8>, u32, u32);
 
@@ -18,12 +18,40 @@ pub(crate) fn files(id: u32) -> Vec<String> {
     written
         .iter()
         .flat_map(|(path, codec)| {
+            if codec.ends_with("_stems") {
+                return taken::beside(Path::new(path), " - ");
+            }
             let numbered = frame_file(path, codec, 1) != frame_file(path, codec, 2);
             let last = if numbered { frames.max(1) } else { 1 };
-            (1..=last).map(move |n| frame_file(path, codec, n))
+            (1..=last).map(|n| frame_file(path, codec, n)).collect()
         })
         .filter(|file| file.exists())
         .map(|file| file.to_string_lossy().into_owned())
+        .collect()
+}
+
+pub(crate) fn to_be_written(except: Option<u32>) -> Vec<String> {
+    let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    drain(&mut guard);
+    pump(&mut guard);
+    let waiting = guard.queue.iter().filter(|item| {
+        Some(item.id) != except && matches!(item.state, ItemState::Waiting | ItemState::Running)
+    });
+    waiting
+        .flat_map(|item| {
+            let comp = match &item.source {
+                Source::Document(doc) => doc.comp(item.comp),
+                _ => None,
+            };
+            let stems = comp.map(|comp| taken::stems_of(comp, &item.spec));
+            let writes = taken::Writes {
+                codec: &item.spec.codec,
+                captions: item.spec.captions,
+                also: &item.spec.also,
+                stems: &stems.unwrap_or_default(),
+            };
+            writes.files(&item.out_path)
+        })
         .collect()
 }
 

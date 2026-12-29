@@ -11,6 +11,31 @@ num? parseNumberField(String text) {
   return _Arithmetic(text.replaceAll(' ', '')).parse();
 }
 
+String pointForComma(String text) {
+  if (text.contains('.') || RegExp(r'^\d{1,3}(,\d{3}){2,}$').hasMatch(text)) {
+    return text.replaceAll(',', '');
+  }
+  return ','.allMatches(text).length == 1 ? text.replaceFirst(',', '.') : text;
+}
+
+(int, int) fractionOf(num value) {
+  var (h, k, h0, k0) = (1, 0, 0, 1);
+  var x = value.toDouble();
+  while (x.isFinite) {
+    final whole = x.floor();
+    (h, k, h0, k0) = (whole * h + h0, whole * k + k0, h, k);
+    if (k > 1000000 || h > 0xffffffff) break;
+    if (h / k == value) return (h, k);
+    x = 1 / (x - whole);
+  }
+  return lowestTerms((value * 1000).round(), 1000);
+}
+
+(int, int) lowestTerms(int num, int den) {
+  final by = num.gcd(den);
+  return by == 0 ? (num, den) : (num ~/ by, den ~/ by);
+}
+
 /// A recursive descent over the six symbols a value well needs.
 class _Arithmetic {
   _Arithmetic(this._src);

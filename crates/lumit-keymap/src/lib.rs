@@ -207,6 +207,7 @@ impl ActionId {
             "file.save.version" => "Save a version with a name",
             "file.import" => "Import footage",
             "file.export" => "Export the composition",
+            "export.again" => "Export again",
             "file.export.vector" => "Export as Lottie or SVG",
             "export.remote" => "Export on another computer",
             "comp.new" => "New composition",

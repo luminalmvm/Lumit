@@ -305,6 +305,7 @@ class PresetPreviews extends ChangeNotifier {
     }
     _shown = false;
     if (_audio) {
+      host.stopAudioPreview = null;
       if (!host.playing.value) audioStop();
       _audio = false;
       if (!_closed) notifyListeners();
@@ -317,7 +318,9 @@ class PresetPreviews extends ChangeNotifier {
       return;
     }
     cancel();
-    if (host.playing.value) return;
+    if (host.playing.value || host.sourcePlaying.value) return;
+    host.stopAudioPreview?.call();
+    host.stopAudioPreview = cancel;
     _owner = owner;
     _audio = true;
     wet = processed;

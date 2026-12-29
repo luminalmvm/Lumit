@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::{Animation, Property};
 use crate::expression::{ExpressionContext, OnLayer};
+use crate::fx::effects::film_strip;
 use crate::model::{EffectInstance, EffectParam, EffectValue};
 
 const JUST_BEFORE: f64 = 1.0e-9;
@@ -89,13 +90,17 @@ pub fn travelled(
     row: &EffectParam,
     lt: f64,
     context: &Arc<ExpressionContext>,
-) -> Option<f64> {
+) -> Vec<f64> {
+    if film_strip::live(e) {
+        let _on = OnLayer::at(Arc::clone(context), lt);
+        return film_strip::reel::run_by(e, &row.id, lt);
+    }
     let (name, id) = (e.effect.match_name.as_str(), row.id.as_str());
     let EffectValue::Float(track) = &row.value else {
-        return None;
+        return Vec::new();
     };
     if !track.adds_up() {
-        return None;
+        return Vec::new();
     }
     let _on = (track.animation.has_expression()).then(|| OnLayer::at(Arc::clone(context), lt));
     let at = |id: &str| e.float_at(id, lt).unwrap_or(0.0);
@@ -122,9 +127,9 @@ pub fn travelled(
         | ("oscillator" | "value_noise" | "wiggle", "frequency")
         | ("time" | "timewarp", "speed")
         | ("jolt", "rate") => lt,
-        _ => return None,
+        _ => return Vec::new(),
     };
-    Some(track.run(to))
+    vec![track.run(to)]
 }
 
 #[cfg(test)]

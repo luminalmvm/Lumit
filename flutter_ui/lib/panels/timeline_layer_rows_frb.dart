@@ -2090,7 +2090,6 @@ class _FlowRow extends StatelessWidget {
     };
     return FlowRateControl(
       shown: shown,
-      gap: 4,
       onRate: (fps) {
         layer.setFlowInputRate(
           value: scalarWithValueAt(rate, fps, comp, playheadFrame),

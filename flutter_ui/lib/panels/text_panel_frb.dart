@@ -27,6 +27,8 @@ import 'param_row_menu.dart';
 import 'clip_artwork_binding.dart';
 import 'text_target.dart';
 
+const _usualSizes = [24, 36, 48, 72, 96, 120, 150, 200, 300, 400];
+
 class TextPanelFrb extends StatefulWidget {
   const TextPanelFrb(
       {super.key, this.section, this.showClipWords = true, this.artwork});
@@ -183,6 +185,8 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                     decimals: 1,
                     suffix: ' px',
                     resetTo: plainTextSize,
+                    label: l10n.size,
+                    usual: _usualSizes,
                     change: (v) => (d) => d.copyWith(size: v),
                   ),
                 ),
@@ -831,6 +835,8 @@ class _TextPanelFrbState extends State<TextPanelFrb>
     String? suffix,
     double? resetTo,
     ControlRow? named,
+    String? label,
+    List<num>? usual,
   }) =>
       _named(
         SizedBox(
@@ -843,6 +849,8 @@ class _TextPanelFrbState extends State<TextPanelFrb>
             decimals: decimals,
             suffix: suffix,
             resetTo: resetTo,
+            name: label,
+            choices: usual?.map(ValueChoice.new).toList(),
             stageLive: false,
             onChangeLive: (v) => previewText(ui, target, change(v.toDouble())),
             onChangeEnd: (v) => commitText(ui, target, change(v.toDouble())),

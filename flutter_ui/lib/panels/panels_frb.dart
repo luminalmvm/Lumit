@@ -1,8 +1,10 @@
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import '../shell/export_controls.dart';
 import '../shell/export_dialog_frb.dart' show ExportSettingsPanel;
 import '../shell/export_queue_frb.dart' show ExportQueuePanel;
+import 'export_timeline_frb.dart';
 import 'package:lumit_flutter/main.dart' show LumitUiState;
 import 'package:lumit_flutter/panels/debug_panel.dart';
 import 'package:provider/provider.dart';
@@ -79,6 +81,7 @@ const Set<Panel> _leftToRight = {
   Panel.audio,
   Panel.audioTimeline,
   Panel.cutTimeline,
+  Panel.exportTimeline,
   Panel.expressions,
   Panel.align,
   Panel.paragraph,
@@ -120,6 +123,8 @@ class LookHeld extends StatelessWidget {
   }
 }
 
+const double _viewerControls = 226;
+
 Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.project => const ProjectPanelFrb(),
       // The one panel that can be in the arrangement more than once, so the
@@ -128,7 +133,9 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
         builder: (context, size) => Column(children: [
           Expanded(child: ViewerPanelFrb(pane: pane)),
           ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: size.maxHeight * 0.55),
+            constraints: BoxConstraints(
+                maxHeight: min(size.maxHeight * 0.55,
+                    max(0, size.maxHeight - _viewerControls))),
             child: const ExportControls(),
           ),
         ]),
@@ -163,6 +170,7 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.align => const AlignPanel(),
       Panel.exportSettings => const ExportSettingsPanel(),
       Panel.exportQueue => const ExportQueuePanel(),
+      Panel.exportTimeline => const ExportTimelinePanel(),
       Panel.debug => const DebugPanel(),
       Panel.extension => ExtensionPanel(slot: pane.instance),
     };

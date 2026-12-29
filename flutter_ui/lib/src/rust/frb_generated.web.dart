@@ -48,9 +48,12 @@ import 'api/effect_colour_pairs.dart';
 import 'api/effect_presets.dart';
 import 'api/export.dart';
 import 'api/export/check.dart';
+import 'api/export/files.dart';
 import 'api/export/finished.dart';
+import 'api/export/forecast.dart';
 import 'api/export/preview.dart';
 import 'api/export/session.dart';
+import 'api/export/strip.dart';
 import 'api/expressions.dart';
 import 'api/extensions.dart';
 import 'api/flare.dart';
@@ -840,6 +843,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeExportDefaults dco_decode_box_autoadd_bridge_export_defaults(
       dynamic raw);
+
+  @protected
+  BridgeExportForecast dco_decode_box_autoadd_bridge_export_forecast(
+      dynamic raw);
+
+  @protected
+  BridgeExportList dco_decode_box_autoadd_bridge_export_list(dynamic raw);
 
   @protected
   BridgeExportLoudness dco_decode_box_autoadd_bridge_export_loudness(
@@ -1801,10 +1811,22 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeExportFaults dco_decode_bridge_export_faults(dynamic raw);
 
   @protected
+  BridgeExportFile dco_decode_bridge_export_file(dynamic raw);
+
+  @protected
+  BridgeExportForecast dco_decode_bridge_export_forecast(dynamic raw);
+
+  @protected
+  BridgeExportList dco_decode_bridge_export_list(dynamic raw);
+
+  @protected
   BridgeExportLoudness dco_decode_bridge_export_loudness(dynamic raw);
 
   @protected
   BridgeExportMonitor dco_decode_bridge_export_monitor(dynamic raw);
+
+  @protected
+  BridgeExportName dco_decode_bridge_export_name(dynamic raw);
 
   @protected
   BridgeExportNews dco_decode_bridge_export_news(dynamic raw);
@@ -3185,6 +3207,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<UuidValue> dco_decode_list_Uuid(dynamic raw);
 
   @protected
+  List<bool> dco_decode_list_bool(dynamic raw);
+
+  @protected
   List<BridgeAddon> dco_decode_list_bridge_addon(dynamic raw);
 
   @protected
@@ -3337,12 +3362,21 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeExportAlso> dco_decode_list_bridge_export_also(dynamic raw);
 
   @protected
+  List<BridgeExportFile> dco_decode_list_bridge_export_file(dynamic raw);
+
+  @protected
+  List<BridgeExportName> dco_decode_list_bridge_export_name(dynamic raw);
+
+  @protected
   List<BridgeExportPresetEntry> dco_decode_list_bridge_export_preset_entry(
       dynamic raw);
 
   @protected
   List<BridgeExportQueueItem> dco_decode_list_bridge_export_queue_item(
       dynamic raw);
+
+  @protected
+  List<BridgeExportSpec> dco_decode_list_bridge_export_spec(dynamic raw);
 
   @protected
   List<BridgeExtension> dco_decode_list_bridge_extension(dynamic raw);
@@ -4062,6 +4096,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeExportActivity? dco_decode_opt_box_autoadd_bridge_export_activity(
       dynamic raw);
+
+  @protected
+  BridgeExportForecast? dco_decode_opt_box_autoadd_bridge_export_forecast(
+      dynamic raw);
+
+  @protected
+  BridgeExportList? dco_decode_opt_box_autoadd_bridge_export_list(dynamic raw);
 
   @protected
   BridgeExportLoudness? dco_decode_opt_box_autoadd_bridge_export_loudness(
@@ -5282,6 +5323,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeExportForecast sse_decode_box_autoadd_bridge_export_forecast(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExportList sse_decode_box_autoadd_bridge_export_list(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeExportLoudness sse_decode_box_autoadd_bridge_export_loudness(
       SseDeserializer deserializer);
 
@@ -6420,12 +6469,25 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeExportFile sse_decode_bridge_export_file(SseDeserializer deserializer);
+
+  @protected
+  BridgeExportForecast sse_decode_bridge_export_forecast(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExportList sse_decode_bridge_export_list(SseDeserializer deserializer);
+
+  @protected
   BridgeExportLoudness sse_decode_bridge_export_loudness(
       SseDeserializer deserializer);
 
   @protected
   BridgeExportMonitor sse_decode_bridge_export_monitor(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeExportName sse_decode_bridge_export_name(SseDeserializer deserializer);
 
   @protected
   BridgeExportNews sse_decode_bridge_export_news(SseDeserializer deserializer);
@@ -8042,6 +8104,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<UuidValue> sse_decode_list_Uuid(SseDeserializer deserializer);
 
   @protected
+  List<bool> sse_decode_list_bool(SseDeserializer deserializer);
+
+  @protected
   List<BridgeAddon> sse_decode_list_bridge_addon(SseDeserializer deserializer);
 
   @protected
@@ -8230,11 +8295,23 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeExportFile> sse_decode_list_bridge_export_file(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeExportName> sse_decode_list_bridge_export_name(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeExportPresetEntry> sse_decode_list_bridge_export_preset_entry(
       SseDeserializer deserializer);
 
   @protected
   List<BridgeExportQueueItem> sse_decode_list_bridge_export_queue_item(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeExportSpec> sse_decode_list_bridge_export_spec(
       SseDeserializer deserializer);
 
   @protected
@@ -9116,6 +9193,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportActivity? sse_decode_opt_box_autoadd_bridge_export_activity(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExportForecast? sse_decode_opt_box_autoadd_bridge_export_forecast(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExportList? sse_decode_opt_box_autoadd_bridge_export_list(
       SseDeserializer deserializer);
 
   @protected
@@ -10400,6 +10485,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportDefaults self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_export_forecast(
+      BridgeExportForecast self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_export_list(
+      BridgeExportList self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_export_loudness(
       BridgeExportLoudness self, SseSerializer serializer);
 
@@ -11597,12 +11690,28 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportFaults self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_export_file(
+      BridgeExportFile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_export_forecast(
+      BridgeExportForecast self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_export_list(
+      BridgeExportList self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_export_loudness(
       BridgeExportLoudness self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_export_monitor(
       BridgeExportMonitor self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_export_name(
+      BridgeExportName self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_export_news(
@@ -13388,6 +13497,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void sse_encode_list_Uuid(List<UuidValue> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bool(List<bool> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_addon(
       List<BridgeAddon> self, SseSerializer serializer);
 
@@ -13580,12 +13692,24 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeExportAlso> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_export_file(
+      List<BridgeExportFile> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_export_name(
+      List<BridgeExportName> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_export_preset_entry(
       List<BridgeExportPresetEntry> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_export_queue_item(
       List<BridgeExportQueueItem> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_export_spec(
+      List<BridgeExportSpec> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_extension(
@@ -14473,6 +14597,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_export_activity(
       BridgeExportActivity? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_export_forecast(
+      BridgeExportForecast? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_export_list(
+      BridgeExportList? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_export_loudness(

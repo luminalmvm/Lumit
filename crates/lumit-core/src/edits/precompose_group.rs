@@ -11,6 +11,7 @@ use lumit_core::model::{BlendMode, Composition, EffectInstance, EffectValue, Lay
 use lumit_core::ops::{Op, OpError};
 use uuid::Uuid;
 
+use super::link_copies::clips;
 use super::LinkCopies;
 
 pub(super) struct GroupPack {
@@ -109,6 +110,10 @@ impl GroupPack {
             .first()
             .is_some_and(|group| !group.pass_through && header_live(group));
         let clocks = GroupClocks::new(comp);
+        let packed = comp.layers.iter().filter(|l| self.contains(&l.id));
+        let within: HashSet<Uuid> = packed
+            .flat_map(|l| clips(l).iter().map(|c| c.id).chain([l.id]))
+            .collect();
         for layer in &comp.layers {
             let moving = self.contains(&layer.id);
             if moving
@@ -118,7 +123,7 @@ impl GroupPack {
             {
                 return Err(OpError::InvalidGroup);
             }
-            if crosses(&layer.effects, |id| self.contains(&id) != moving) {
+            if crosses(worn(layer), |id| within.contains(&id) != moving) {
                 return Err(OpError::InvalidGroup);
             }
             let inside = copies.inside_ids.contains_key(&layer.id);
@@ -141,7 +146,7 @@ impl GroupPack {
         for group in &comp.groups {
             let moving = self.groups.iter().any(|held| held.id == group.id);
             if crosses(&group.effects, |id| {
-                id != group.id && self.contains(&id) != moving
+                id != group.id && within.contains(&id) != moving
             }) {
                 return Err(OpError::InvalidGroup);
             }
@@ -332,13 +337,21 @@ fn at_the_end(order: &mut GroupOrder, copies: &[Layer]) -> Result<(), OpError> {
     )
 }
 
-fn crosses(effects: &[EffectInstance], crosses_boundary: impl Fn(Uuid) -> bool) -> bool {
+fn worn(layer: &Layer) -> impl Iterator<Item = &EffectInstance> {
+    let clips = clips(layer).iter().flat_map(|clip| clip.stored_effects());
+    layer.effects.iter().chain(clips)
+}
+
+fn crosses<'a>(
+    effects: impl IntoIterator<Item = &'a EffectInstance>,
+    crosses_boundary: impl Fn(Uuid) -> bool,
+) -> bool {
     effects
-        .iter()
+        .into_iter()
         .flat_map(|effect| &effect.params)
         .any(|param| matches!(param.value, EffectValue::Layer(Some(id)) if crosses_boundary(id)))
 }
 
 fn copy_is_local(layer: &Layer) -> bool {
-    !layer.is_3d() && !layer.is_adjustment() && !crosses(&layer.effects, |_| true)
+    !layer.is_3d() && !layer.is_adjustment() && !crosses(worn(layer), |_| true)
 }

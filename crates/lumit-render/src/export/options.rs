@@ -359,7 +359,7 @@ impl ExportSpec {
                 self.audio_depth.bits()
             ));
         }
-        if !caps.video && !caps.audio {
+        if !caps.video && !caps.audio && !matches!(self.format, ExportFormat::Captions(_)) {
             return Err("this format can carry neither picture nor sound".to_owned());
         }
         captions::check(self)?;
@@ -385,7 +385,7 @@ impl ExportSpec {
     /// delivered than its picture.
     pub fn render_options(&self) -> RenderOptions {
         match self.format {
-            ExportFormat::Audio(_) => RenderOptions::default(),
+            ExportFormat::Audio(_) | ExportFormat::Stems(_) => RenderOptions::default(),
             _ => self.render,
         }
     }
