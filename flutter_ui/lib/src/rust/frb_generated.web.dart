@@ -51,6 +51,7 @@ import 'api/export/check.dart';
 import 'api/export/files.dart';
 import 'api/export/finished.dart';
 import 'api/export/forecast.dart';
+import 'api/export/opens.dart';
 import 'api/export/preview.dart';
 import 'api/export/session.dart';
 import 'api/export/strip.dart';
@@ -847,6 +848,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeExportLoudness dco_decode_box_autoadd_bridge_export_loudness(
       dynamic raw);
+
+  @protected
+  BridgeExportOpening dco_decode_box_autoadd_bridge_export_opening(dynamic raw);
 
   @protected
   BridgeExportSpec dco_decode_box_autoadd_bridge_export_spec(dynamic raw);
@@ -1813,10 +1817,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeExportNewsKind dco_decode_bridge_export_news_kind(dynamic raw);
 
   @protected
-  BridgeExportPhase dco_decode_bridge_export_phase(dynamic raw);
+  BridgeExportOpening dco_decode_bridge_export_opening(dynamic raw);
 
   @protected
-  BridgeExportPreset dco_decode_bridge_export_preset(dynamic raw);
+  BridgeExportPhase dco_decode_bridge_export_phase(dynamic raw);
 
   @protected
   BridgeExportPresetEntry dco_decode_bridge_export_preset_entry(dynamic raw);
@@ -2444,6 +2448,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePrefixPoint dco_decode_bridge_prefix_point(dynamic raw);
+
+  @protected
+  BridgePresetGroup dco_decode_bridge_preset_group(dynamic raw);
 
   @protected
   BridgePresetIndex dco_decode_bridge_preset_index(dynamic raw);
@@ -4062,6 +4069,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeExportOpening? dco_decode_opt_box_autoadd_bridge_export_opening(
+      dynamic raw);
+
+  @protected
   BridgeExportSpec? dco_decode_opt_box_autoadd_bridge_export_spec(dynamic raw);
 
   @protected
@@ -5277,6 +5288,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeExportOpening sse_decode_box_autoadd_bridge_export_opening(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeExportSpec sse_decode_box_autoadd_bridge_export_spec(
       SseDeserializer deserializer);
 
@@ -6422,11 +6437,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
-  BridgeExportPhase sse_decode_bridge_export_phase(
+  BridgeExportOpening sse_decode_bridge_export_opening(
       SseDeserializer deserializer);
 
   @protected
-  BridgeExportPreset sse_decode_bridge_export_preset(
+  BridgeExportPhase sse_decode_bridge_export_phase(
       SseDeserializer deserializer);
 
   @protected
@@ -7157,6 +7172,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePrefixPoint sse_decode_bridge_prefix_point(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgePresetGroup sse_decode_bridge_preset_group(
       SseDeserializer deserializer);
 
   @protected
@@ -9103,6 +9122,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeExportOpening? sse_decode_opt_box_autoadd_bridge_export_opening(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeExportSpec? sse_decode_opt_box_autoadd_bridge_export_spec(
       SseDeserializer deserializer);
 
@@ -10380,6 +10403,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportLoudness self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_export_opening(
+      BridgeExportOpening self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_export_spec(
       BridgeExportSpec self, SseSerializer serializer);
 
@@ -11585,12 +11612,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportNewsKind self, SseSerializer serializer);
 
   @protected
-  void sse_encode_bridge_export_phase(
-      BridgeExportPhase self, SseSerializer serializer);
+  void sse_encode_bridge_export_opening(
+      BridgeExportOpening self, SseSerializer serializer);
 
   @protected
-  void sse_encode_bridge_export_preset(
-      BridgeExportPreset self, SseSerializer serializer);
+  void sse_encode_bridge_export_phase(
+      BridgeExportPhase self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_export_preset_entry(
@@ -12410,6 +12437,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_prefix_point(
       BridgePrefixPoint self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_preset_group(
+      BridgePresetGroup self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_preset_index(
@@ -14441,6 +14472,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_export_loudness(
       BridgeExportLoudness? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_export_opening(
+      BridgeExportOpening? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_export_spec(

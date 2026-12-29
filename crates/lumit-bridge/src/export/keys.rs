@@ -43,7 +43,6 @@ pub(super) fn export_format(codec: &str) -> Result<ExportFormat, String> {
     })
 }
 
-#[cfg(feature = "media")]
 pub(super) fn format_key(format: ExportFormat) -> &'static str {
     match format {
         ExportFormat::Video(VideoCodec::H264) => "h264",

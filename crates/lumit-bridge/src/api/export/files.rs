@@ -69,6 +69,15 @@ pub fn export_spec_elsewhere(
 }
 
 #[frb(sync)]
+pub fn export_spec_fitted(
+    spec: BridgeExportSpec,
+    was: BridgeExportSpec,
+    now: BridgeExportSpec,
+) -> BridgeExportSpec {
+    list::fitted(spec, &was, &now)
+}
+
+#[frb(sync)]
 pub fn export_spec_job(
     spec: BridgeExportSpec,
     also: Vec<BridgeExportAlso>,

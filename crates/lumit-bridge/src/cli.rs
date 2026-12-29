@@ -555,8 +555,8 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
     let stop = interrupt::stop_flag();
     // The preset first, so a misspelt name is heard before the project opens.
     let mut settings = match (&how.preset, &how.spec) {
-        (Some(name), _) => crate::export::preset_get(name).ok_or_else(|| {
-            let names: Vec<String> = crate::export::preset_list()
+        (Some(name), _) => crate::export::preset_get(name, None).ok_or_else(|| {
+            let names: Vec<String> = crate::export::preset_list(None, "", &|| false)
                 .into_iter()
                 .map(|p| p.name)
                 .collect();
@@ -668,8 +668,7 @@ fn export_name(dir: &Path, settings: &BridgeExportSpec, name: &str) -> PathBuf {
     } else {
         template
     };
-    let file = crate::api::export::export_preset(settings.preset.clone(), name.into(), template)
-        .default_name;
+    let file = crate::export::names::export_default_file_name(&settings.preset, name, &template);
     let stem = file.strip_suffix(".mp4").unwrap_or(&file);
     let path = dir.join(stem).to_string_lossy().into_owned();
     let path = crate::export::with_format_extension(&path, &settings.codec);
@@ -696,6 +695,12 @@ fn export_one(
     let doc = host.store().snapshot();
     let found = doc.comp(comp).ok_or("The comp has gone.")?;
     let mut settings = settings.clone();
+    if let Some(preset) = crate::export::preset_get(&settings.preset, Some(found)) {
+        settings = BridgeExportSpec {
+            captions: settings.captions,
+            ..preset
+        };
+    }
     if let Some((first, last)) = range {
         let frames = found.frame_rate.frame_at(CompTime(found.duration.0));
         if first >= u64::try_from(frames).unwrap_or(0) {
