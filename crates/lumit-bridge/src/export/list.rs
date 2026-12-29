@@ -1,8 +1,9 @@
+use super::caps::format_caps;
 use super::names::filled;
 use super::taken::{free_beside, path_taken, same_file};
 use super::with_format_extension;
-use crate::api::export::files::{BridgeExportList, BridgeExportName};
-use crate::api::export::BridgeExportSpec;
+use crate::api::export::files::{BridgeExportFile, BridgeExportList, BridgeExportName};
+use crate::api::export::{BridgeCaptionsOut, BridgeExportSpec};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -11,12 +12,23 @@ const VERSION: &str = "{version}";
 
 pub(crate) fn names(asked: &[BridgeExportName]) -> Vec<String> {
     let mut ours: Vec<(bool, String)> = Vec::new();
+    let mut named_as = Vec::new();
     for file in asked {
         let stems = file.codec.ends_with("_stems");
-        let in_list = |path: &str| {
+        let beside = |path: &str| {
+            let ending = match file.captions {
+                BridgeCaptionsOut::Srt => "srt",
+                BridgeCaptionsOut::Vtt => "vtt",
+                BridgeCaptionsOut::Burn | BridgeCaptionsOut::Embed => return None,
+            };
+            let path = Path::new(path).with_extension(ending);
+            Some(path.to_string_lossy().into_owned())
+        };
+        let listed = |path: &str| {
             ours.iter()
                 .any(|(of_stems, other)| *of_stems == stems && same_file(other, path))
         };
+        let in_list = |path: &str| listed(path) || beside(path).is_some_and(|p| listed(&p));
         let taken =
             |path: &str| in_list(path) || path_taken(path, &file.codec, file.captions, &file.also);
         let named = |version: &str| {
@@ -42,9 +54,53 @@ pub(crate) fn names(asked: &[BridgeExportName]) -> Vec<String> {
         } else {
             free_beside(path, taken)
         };
+        ours.extend(beside(&path).map(|path| (false, path)));
+        named_as.push(path.clone());
         ours.push((stems, path));
     }
-    ours.into_iter().map(|(_, path)| path).collect()
+    named_as
+}
+
+pub(crate) fn rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
+    let own = |codec: String| {
+        let caps = format_caps(&codec);
+        let depth = caps.audio_depths.contains(&spec.audio_depth);
+        BridgeExportSpec {
+            codec,
+            bitrate_mbps: 0,
+            peak_mbps: 0,
+            bitrate_auto: true,
+            constant_bitrate: false,
+            alpha_channel: spec.alpha_channel && caps.alpha,
+            audio_depth: if depth { spec.audio_depth } else { 0 },
+            captions: match spec.captions {
+                BridgeCaptionsOut::Embed if caps.subtitles => BridgeCaptionsOut::Embed,
+                _ => BridgeCaptionsOut::Burn,
+            },
+            also: Vec::new(),
+            stems: false,
+            ..spec.clone()
+        }
+    };
+    let mut rows: Vec<_> = spec
+        .also
+        .iter()
+        .map(|also| (also.suffix.clone(), own(also.codec.clone())))
+        .collect();
+    if spec.stems {
+        let pcm = spec.codec == "wav" || spec.codec.starts_with("prores");
+        let codec = if pcm { "wav_stems" } else { "m4a_stems" };
+        rows.push((String::new(), own(codec.to_owned())));
+    }
+    let first = BridgeExportSpec {
+        also: Vec::new(),
+        stems: false,
+        ..spec
+    };
+    std::iter::once((String::new(), first))
+        .chain(rows)
+        .map(|(name, spec)| BridgeExportFile { name, spec })
+        .collect()
 }
 pub(crate) fn shared(from: &BridgeExportSpec, onto: BridgeExportSpec) -> BridgeExportSpec {
     BridgeExportSpec {
@@ -137,8 +193,7 @@ fn keep_at(path: &Path, comp: Uuid, list: BridgeExportList) {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use crate::api::export::files::BridgeExportFile;
-    use crate::api::export::BridgeCaptionsOut;
+    use crate::api::export::BridgeExportAlso;
 
     fn named(folder: &Path, name: &str, codec: &str) -> BridgeExportName {
         BridgeExportName {
@@ -207,6 +262,61 @@ mod tests {
                 "Night _ day - Verse.mp4",
             ]
         );
+    }
+
+    #[test]
+    #[cfg(feature = "media")]
+    fn a_captions_file_beside_a_video_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let video = BridgeExportName {
+            captions: BridgeCaptionsOut::Srt,
+            ..named(dir.path(), "cut", "h264")
+        };
+        let captions = named(dir.path(), "cut", "srt");
+        let both = [video.clone(), captions.clone()];
+        assert_eq!(leaves(&both), ["cut.mp4", "cut_2.srt"]);
+        assert_eq!(leaves(&[captions, video]), ["cut.srt", "cut_2.mp4"]);
+    }
+
+    #[test]
+    #[cfg(feature = "media")]
+    fn files_written_beside_another_become_rows_of_their_own() {
+        let also = |codec: &str, suffix: &str| BridgeExportAlso {
+            codec: codec.into(),
+            suffix: suffix.into(),
+        };
+        let found = rows(BridgeExportSpec {
+            codec: "prores_4444".into(),
+            alpha_channel: true,
+            audio_depth: 24,
+            also: vec![also("h264", "_small"), also("png", "")],
+            stems: true,
+            ..BridgeExportSpec::default()
+        });
+        let said: Vec<_> = found
+            .iter()
+            .map(|f| (f.spec.codec.as_str(), f.name.as_str(), f.spec.alpha_channel))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("prores_4444", "", true),
+                ("h264", "_small", false),
+                ("png", "", true),
+                ("wav_stems", "", false),
+            ]
+        );
+        assert_eq!(
+            (found[0].spec.audio_depth, found[1].spec.audio_depth),
+            (24, 0)
+        );
+        assert!(found
+            .iter()
+            .all(|f| f.spec.also.is_empty() && !f.spec.stems));
+        for file in &found {
+            let read = crate::export::to_export_spec(&file.spec, 640, 360).unwrap();
+            assert!(read.check().is_ok(), "{}", file.spec.codec);
+        }
     }
 
     #[test]

@@ -60,6 +60,11 @@ pub fn export_spec_job(
     }
 }
 
+#[frb(sync)]
+pub fn export_spec_rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
+    list::rows(spec)
+}
+
 impl CompositionReference {
     #[frb(sync)]
     pub fn export_from_one_render(
