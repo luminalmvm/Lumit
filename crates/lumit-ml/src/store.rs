@@ -22,7 +22,8 @@ use std::{
 
 use crate::{
     error::MlError,
-    manifest::{self, Arch, Manifest, Task, Unpack},
+    folder,
+    manifest::{self, Arch, Kind, Manifest, Task, Unpack},
     runtime, tarball,
 };
 
@@ -78,6 +79,14 @@ pub struct Installed {
     /// A file the manifest lists is missing or the wrong size. The row still
     /// shows, with a word saying so, because the fix is to install it again.
     pub broken: bool,
+}
+
+impl Installed {
+    #[must_use]
+    pub fn program(&self) -> Option<PathBuf> {
+        let runs = &self.manifest.platform()?.runs;
+        (self.manifest.kind == Kind::Program && !self.broken).then(|| self.path.join(runs))
+    }
 }
 
 /// Every addon installed, by id, with the staging leftovers swept first.
@@ -166,16 +175,20 @@ fn sweep() {
     };
     if let Ok(_slot) = SLOT.try_lock() {
         let staging = root.join(STAGING);
-        for left in fs::read_dir(&staging).into_iter().flatten().flatten() {
+        let old = |left: &fs::DirEntry| {
             let name = left.file_name();
             let made = name
                 .to_str()
                 .and_then(|n| n.rsplit('-').next()?.parse().ok());
-            if nonce().saturating_sub(made.unwrap_or(0)) > A_DAY {
-                let _ = fs::remove_dir_all(left.path());
-            }
+            nonce().saturating_sub(made.unwrap_or(0)) > A_DAY
+        };
+        let listed = fs::read_dir(&staging).into_iter().flatten().flatten();
+        let old: Vec<_> = listed.filter(old).map(|left| left.path()).collect();
+        if old.is_empty() {
+            let _ = fs::remove_dir(staging);
+        } else {
+            let _ = clear_beside(old, staging);
         }
-        let _ = fs::remove_dir(staging);
     }
 }
 
@@ -461,6 +474,7 @@ pub fn install(manifest_text: &str, files: &[PathBuf]) -> Result<Installed, MlEr
             Unpack::File => place_file(file, download.size, &staging.join(&download.dest)),
             Unpack::Zip => take_from_zip(file, download.size, &download.entries, &staging),
             Unpack::TarGz => tarball::take(file, download.size, &download.entries, &staging),
+            Unpack::Folder => folder::take(file, download.size, &platform.runs, &staging),
         };
         if let Err(why) = placed {
             return Err(abandon(&staging, why));
@@ -520,13 +534,38 @@ pub fn remove(id: &str) -> Result<(), MlError> {
     if !home.is_dir() {
         return Err(MlError::NotInstalled);
     }
-    let gone = fs::remove_dir_all(&home).map_err(|e| MlError::Invalid(e.to_string()));
+    let program = read(&home).is_some_and(|installed| installed.manifest.kind == Kind::Program);
+    let gone = if program {
+        remove_beside(&home)
+    } else {
+        fs::remove_dir_all(&home)
+    }
+    .map_err(|e| MlError::Invalid(e.to_string()));
     // Whether or not it went: a half-deleted folder is not the one the
     // snapshot remembers either. Taken again here for the reason install takes
     // it again, on the thread that pressed the button.
     forget();
     let _ = scan();
     gone
+}
+
+fn remove_beside(home: &Path) -> std::io::Result<()> {
+    let name = home.file_name().unwrap_or_default().to_string_lossy();
+    let staging = home.with_file_name(STAGING);
+    let aside = staging.join(format!("{name}-old-{}", nonce()));
+    fs::create_dir_all(&staging)?;
+    lumit_ingress::files::rename(home, &aside)?;
+    clear_beside(vec![aside], staging)
+}
+
+fn clear_beside(old: Vec<PathBuf>, staging: PathBuf) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("lumit-addon-remove".into())
+        .spawn(move || {
+            old.iter().for_each(|left| folder::clear(left));
+            let _ = fs::remove_dir(staging);
+        })
+        .map(|_| ())
 }
 
 /// Put a file into the folder being built, sharing its bytes where both are on
@@ -601,7 +640,7 @@ fn write_manifest(into: &Path, text: &str) -> Result<(), MlError> {
 /// staging folder itself goes too when nothing else is using it, so a refusal
 /// leaves the addons folder exactly as it found it.
 fn abandon(staging: &Path, why: MlError) -> MlError {
-    let _ = fs::remove_dir_all(staging);
+    folder::clear(staging);
     if let Some(parent) = staging.parent() {
         let _ = fs::remove_dir(parent);
     }
@@ -746,6 +785,10 @@ mod tests {
             fs::write(left.join("half.onnx"), b"half").unwrap();
         }
         assert!(scan().is_empty());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while old.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         assert!(running.join("half.onnx").exists() && !old.exists());
         with_dir(None);
     }

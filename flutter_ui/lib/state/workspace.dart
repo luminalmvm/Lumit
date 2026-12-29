@@ -653,9 +653,9 @@ Map<String, Map<String, dynamic>> setupDocksFromJson(Object? raw) {
 }
 
 Map<String, dynamic> _upgradedDock(Map<String, dynamic> dock) {
-  if (dock[presetsStamp] == true) return dock;
   try {
-    return {...dock, ...?DockNode.fromJson(dock)?.toJson()};
+    final read = DockNode.fromJson(dock)?.toJson();
+    return read == null ? dock : ({...dock}..remove('windows')..addAll(read));
   } catch (_) {
     return dock;
   }
@@ -2443,9 +2443,7 @@ class Workspace extends ChangeNotifier {
         _nearestPreset(was) != WorkspacePreset.edit) {
       return null;
     }
-    return has.contains(Panel.stagger) || has.contains(Panel.retime)
-        ? 'retiming'
-        : 'effects';
+    return has.contains(Panel.stagger) ? 'retiming' : 'effects';
   }
 
   (DockSplit, Object?, Object?) _sinceMerged(DockSplit was,

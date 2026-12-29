@@ -148,14 +148,24 @@ void setLayersSpeed(
   });
 }
 
-/// Stretch every target by the same amount, the one that takes the first to
-/// [frames] long.
-void stretchToLength(
-    BuildContext context, List<BridgeLayerEntry> targets, int frames) {
-  if (targets.isEmpty || frames < 1) return;
-  final was = targets.first.info.outFrame - targets.first.info.inFrame;
-  if (was <= 0) return;
-  _layerTiming(context, targets, BridgeLayerEdit.stretch(speedPercent: was / frames * 100));
+Future<void> askForSpeed(BuildContext context, List<BridgeLayerEntry> targets,
+    List<RetimeClip> clips) async {
+  if (targets.isEmpty && clips.isEmpty) return;
+  final fps = _uiOf(context).model.fps;
+  final percent = await showStretchDialogFrb(
+    context: context,
+    durationFrames: null,
+    title: clips.isEmpty ? l10n.graphSpeed : l10n.clipSpeedTitle,
+    speed: clips.isEmpty
+        ? averageSpeed(targets.first, fps)
+        : clipAverageSpeed(clips.first.clip, fps),
+  );
+  if (percent == null || !context.mounted) return;
+  if (clips.isEmpty) {
+    setLayersSpeed(context, targets, percent);
+  } else {
+    setClipsSpeed(context, clips, percent);
+  }
 }
 
 Future<void> askToStretch(
@@ -413,6 +423,7 @@ void stretchClipsToLength(BuildContext context, List<RetimeClip> clips, int fram
 
 Future<void> askToStretchClips(
     BuildContext context, List<RetimeClip> clips) async {
+  if (clips.isEmpty) return;
   final clip = clips.first.clip;
   final length = (clip.endFrame - clip.startFrame).toInt();
   final percent =
@@ -499,18 +510,30 @@ void freezeClips(BuildContext context, List<RetimeClip> clips) {
   }
 }
 
-/// Freeze frame… on a clip: ask how long, then hold it, and remember the answer.
-Future<void> askToFreezeClips(
-    BuildContext context, List<RetimeClip> clips, Offset position) {
-  final settings = _uiOf(context).workspace.interface;
+/// Freeze frame…: ask how long, then hold it, and remember the answer, a
+/// layer's and a clip's each its own.
+Future<void> askToFreeze(BuildContext context, List<BridgeLayerEntry> targets,
+    List<RetimeClip> clips, Offset position) {
+  final workspace = _uiOf(context).workspace;
+  final settings = workspace.interface;
   return showHoldPopover(
     context: context,
     position: position,
-    seconds: settings.cutFreezeSeconds,
+    seconds:
+        clips.isEmpty ? settings.retimeHoldSeconds : settings.cutFreezeSeconds,
     onHold: (seconds) {
-      settings.cutFreezeSeconds = seconds;
-      _uiOf(context).workspace.settingsChanged();
-      if (context.mounted) freezeClips(context, clips);
+      if (clips.isEmpty) {
+        settings.retimeHoldSeconds = seconds;
+      } else {
+        settings.cutFreezeSeconds = seconds;
+      }
+      workspace.settingsChanged();
+      if (!context.mounted) return;
+      if (clips.isEmpty) {
+        freezeAtPlayhead(context, targets);
+      } else {
+        freezeClips(context, clips);
+      }
     },
   );
 }
@@ -570,6 +593,14 @@ VoidCallback? reverseRow(BuildContext context, LumitUiState ui) {
   if (targets.isNotEmpty) return () => reverseLayers(context, targets);
   final clips = retimeClips(ui);
   return clips.isEmpty ? null : () => reverseClips(context, clips);
+}
+
+VoidCallback? speedRow(BuildContext context, LumitUiState ui) {
+  final targets = retimeTargets(ui);
+  final clips = targets.isEmpty ? retimeClips(ui) : const <RetimeClip>[];
+  return targets.isEmpty && clips.isEmpty
+      ? null
+      : () => askForSpeed(context, targets, clips);
 }
 
 /// One straight run at 100% again, keeping the Retime.
@@ -660,15 +691,17 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
     position: position,
     width: 228,
     rows: (close) => [
+      row(close, l10n.menuClipSpeed,
+          () => askForSpeed(context, targets, const []),
+          keyName: 'retime-menu-speed'),
       row(close, l10n.menuStretch, () => askToStretch(context, targets),
           keyName: 'retime-menu-stretch'),
       row(
           close,
-          l10n.retimeFreeze,
+          l10n.cutFreezeFrame,
           targets.any((e) => canFreezeAt(e, ui.frameOn(e.layer)))
-              ? () => freezeAtPlayhead(context, targets)
+              ? () => askToFreeze(context, targets, const [], position)
               : null,
-          action: 'layer.retime.hold',
           keyName: 'retime-menu-freeze'),
       row(
           close,
@@ -699,8 +732,7 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
   );
 }
 
-/// The panel's menu when clips are its subject, the same commands in the same
-/// order as a layer's.
+/// A clip's own menu, the same commands in the same order as a layer's.
 void showClipRetimeMenu(BuildContext context, LumitUiState ui,
     List<RetimeClip> clips, Offset position,
     {List<Widget> Function(VoidCallback close)? more}) {
@@ -723,9 +755,17 @@ void showClipRetimeMenu(BuildContext context, LumitUiState ui,
     position: position,
     width: 228,
     rows: (close) => [
-      row(close, 'retime-clip-menu-freeze', l10n.retimeFreeze,
-          inside ? () => freezeClips(context, clips) : null,
-          action: 'layer.retime.hold'),
+      row(close, 'retime-clip-menu-speed', l10n.menuClipSpeed,
+          () => askForSpeed(context, const [], clips)),
+      row(close, 'retime-clip-menu-stretch', l10n.menuStretch,
+          () => askToStretchClips(context, clips)),
+      row(
+          close,
+          'retime-clip-menu-freeze',
+          l10n.cutFreezeFrame,
+          inside
+              ? () => askToFreeze(context, const [], clips, position)
+              : null),
       row(close, 'retime-clip-menu-ramp', l10n.retimeRamp,
           inside ? () => askToRamp(context, const [], clips, position) : null,
           action: 'layer.retime.ramp'),
@@ -745,20 +785,23 @@ void showClipRetimeMenu(BuildContext context, LumitUiState ui,
   );
 }
 
-/// The menu for the row's own [layer]: the selection when the layer is in it,
-/// else the layer alone.
-void showRetimeMenuFor(
-    BuildContext context, LayerReference layer, Offset position,
-    {List<Widget> Function(VoidCallback close)? more}) {
-  final ui = Provider.of<LumitUiState>(context, listen: false);
+/// What the Retime row of [layer] works on: the selection when the layer is in
+/// it, else the layer alone.
+List<BridgeLayerEntry> retimeTargetsOf(LumitUiState ui, LayerReference layer) {
   final id = layer.internallayerId;
   final picked = retimeTargets(ui);
-  final targets = picked.any((e) => e.layer.internallayerId == id)
+  return picked.any((e) => e.layer.internallayerId == id)
       ? picked
       : [
           for (final entry in ui.model.layers)
             if (entry.layer.internallayerId == id && canRetime(entry) &&
                 !entry.info.switches.locked) entry,
         ];
-  showRetimeMenu(context, ui, targets, position, more: more);
+}
+
+void showRetimeMenuFor(
+    BuildContext context, LayerReference layer, Offset position,
+    {List<Widget> Function(VoidCallback close)? more}) {
+  final ui = _uiOf(context);
+  showRetimeMenu(context, ui, retimeTargetsOf(ui, layer), position, more: more);
 }

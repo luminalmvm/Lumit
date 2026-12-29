@@ -365,7 +365,23 @@ class TimelineProperties {
         clips.sort((a, b) => a.startFrame.compareTo(b.startFrame));
       }
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _readClipDriven(found));
     return _openedClips = found;
+  }
+
+  Map<String, DrivenParam> clipDriven = const {};
+
+  void _readClipDriven(Map<String, List<BridgeClip>> opened) {
+    if (!_panel.mounted || !identical(opened, _openedClips)) return;
+    final read = {
+      for (final clip in opened.values.expand((clips) => clips))
+        if (clip.hasAppliedEffects)
+          if (_ui.model.placement('${clip.id}') case final match?)
+            ...drivenParamsOf(match.entry.layer.forGraph(clip.id)),
+    };
+    if (mapEquals(read, clipDriven)) return;
+    clipDriven = read;
+    _panel._foldExtrasReady();
   }
 
   String? ownerOf(String path) {
@@ -519,6 +535,7 @@ class TimelineProperties {
         cutClipReveal: clipReveal,
         cutLayout: true,
         driven: _driven,
+        clipDriven: clipDriven,
         reveal: _panel._animatedOnly ? everyLayerKeyframed : _panel._revealed,
         revealFolds: _panel._revealFolds,
         namedReveals: _panel._namedReveals,

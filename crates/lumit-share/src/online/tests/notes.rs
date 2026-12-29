@@ -163,15 +163,15 @@ fn a_big_batch_from_a_slow_line_goes_in_while_another_keeps_editing() {
     let (a, items) = host(2, quiet());
     let b = joined(&a.0.invite(), "B", quiet());
     settled(&[&a, &b]);
-    // All B is about to make takes longer to arrive than a turn lasts.
-    // Half of it does not. The names are noise, which deflating makes
-    // no shorter.
+    // Away, B makes more than arrives in a turn. Half of it does arrive in
+    // one. The names are noise, which deflating makes no shorter.
+    let token = b.0.inner.seat.token;
+    stand().shut(token, true);
+    until("B is away", || b.0.away());
+    let noise = || hex::encode(random::<256>().unwrap());
+    let made: Vec<Uuid> = (0..700).map(|_| solid(&b.1, &noise())).collect();
     let slow = Duration::from_millis(8);
-    stand()
-        .tricks
-        .lock()
-        .slow
-        .insert(b.0.inner.seat.token, slow);
+    stand().tricks.lock().slow.insert(token, slow);
     let stop = Arc::new(AtomicBool::new(false));
     let (store, stopping, x) = (a.1.clone(), stop.clone(), items[0]);
     let storm = thread::spawn(move || {
@@ -181,15 +181,13 @@ fn a_big_batch_from_a_slow_line_goes_in_while_another_keeps_editing() {
             }
             if store.unanswered() < 16 {
                 rename(&store, x, &format!("storm {n}"));
-            } else {
-                thread::yield_now();
             }
+            thread::sleep(Duration::from_millis(5));
         }
     });
-    let noise = || hex::encode(random::<256>().unwrap());
-    let made: Vec<Uuid> = (0..700).map(|_| solid(&b.1, &noise())).collect();
+    stand().shut(token, false);
     until("all of it goes in while A is still at work", || {
-        b.1.unanswered() == 0
+        !b.0.away() && b.1.unanswered() == 0
     });
     stop.store(true, Ordering::Relaxed);
     storm.join().unwrap();

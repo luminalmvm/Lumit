@@ -20,7 +20,9 @@ const SMALL: Limits = Limits {
 
 fn read_within(name: &str, bytes: &[u8], limits: Limits) -> Result<ModelScene, SceneError> {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(name);
+    let own = dir.path().join("own");
+    std::fs::create_dir(&own).unwrap();
+    let path = own.join(name);
     std::fs::write(&path, bytes).unwrap();
     crate::read_native(&path, limits, &AtomicBool::new(false))
 }
@@ -249,7 +251,9 @@ fn a_model_in_an_old_project_keeps_its_converted_copy() {
         crate::read(&path, ours, Limits::MODEL, &cache, &stop).unwrap()
     };
     assert!(read(true).ours && read(false).ours);
-    assert_eq!(crate::blender::state(&path), None);
+    let turned = crate::blender::to_glb(&path, &cache, &AtomicBool::new(false));
+    assert!(matches!(turned, Err(crate::SceneError::NoBlender { .. })));
+    assert_eq!(crate::blender::state(&path), None, "it needs no addon");
     assert!(!crate::blender::converted(&path, &cache));
 
     use std::hash::{DefaultHasher, Hash, Hasher};

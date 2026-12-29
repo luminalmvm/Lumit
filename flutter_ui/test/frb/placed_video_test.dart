@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
-import 'package:lumit_flutter/panels/retime_panel_frb.dart';
+import 'package:lumit_flutter/panels/retime_commands.dart';
 import 'package:lumit_flutter/panels/timeline_layer_menu_frb.dart';
 import 'package:lumit_flutter/shell/menu_animation_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show MenuEntry;
@@ -116,21 +116,42 @@ void main() {
     expect(stabiliseRow(p.state, ui).onPressed, isNull);
   });
 
-  testWidgets('the Retime panel works on the row of a placed video',
+  testWidgets('the Retime menu works on the row of a placed video',
       (tester) async {
     final p = _place();
+    late BuildContext context;
     await tester.pumpWidget(hostPanel(
       state: p.state,
       uiState: p.uiState,
-      child: const RetimePanelFrb(),
+      child: Builder(builder: (c) {
+        context = c;
+        return const SizedBox();
+      }),
       size: const Size(420, 700),
     ));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('retime-toggle')));
-    await tester.pump();
-    expect(p.layer.getClips().single.retimed, isTrue);
-    await tester.tap(find.byKey(const ValueKey('retime-interp-blend')));
-    await tester.pump();
+    BridgeClip clip() => p.layer.getClips().single;
+    Future<void> pick(String label) async {
+      showClipRetimeMenu(
+          context, p.uiState, [(layer: p.layer, clip: clip())], Offset.zero);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await pick(l10n.menuEnableRetime);
+    expect(clip().retimed, isTrue);
+    await pick(l10n.sourceInBetweenFrames);
+    await tester.tap(find.text(l10n.interpBlend));
+    await tester.pumpAndSettle();
     expect(p.layer.getInterpolation(), BridgeRetimeInterp.blend);
+
+    final length = clip().endFrame - clip().startFrame;
+    await pick(l10n.menuClipSpeed);
+    await tester.tap(find.byKey(const ValueKey('speed-chip-50')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('stretch-confirm')));
+    await tester.pumpAndSettle();
+    expect(clipAverageSpeed(clip(), p.uiState.model.fps), closeTo(50, 1));
+    expect(clip().endFrame - clip().startFrame, length);
   });
 }

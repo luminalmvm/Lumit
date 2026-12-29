@@ -1,3 +1,5 @@
+import 'dart:ui' show Offset;
+
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -8,10 +10,12 @@ import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:uuid/uuid.dart';
 
 import '../state/comp_time.dart';
+import '../state/layer_bounds.dart' show shapeContentsRect;
 import '../state/staged_edit.dart';
 import '../state/tools.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
-import 'layer_fold_frb.dart' show ShapeValue, shapeItemWith, stillColour;
+import 'layer_fold_frb.dart'
+    show ShapeValue, shapeItemWith, shapeOutlineAsFill, shapeOutlineFrom, stillColour;
 import 'shape_entries.dart';
 
 typedef ShapeTarget = ({
@@ -233,4 +237,56 @@ void previewShapes(LumitUiState ui, List<ShapeTarget> targets, ShapeEdit? edit) 
       if (next != null) target.layer.setShapeContents(contents: next, at: null);
     }
   });
+}
+
+BridgeShapeItem shapeAimed(BridgeShapeItem i, int kind) {
+  if (kind == 0) return shapeItemWith(i, gradient: kind);
+  final box = shapeContentsRect(
+      [BridgeShapeEntry(depth: 0, kind: BridgeShapeEntryKind.item(i))]);
+  final down = box == null
+      ? null
+      : (Offset(box.center.dx, box.top), Offset(box.center.dx, box.bottom));
+  final out = box == null
+      ? null
+      : (box.center, Offset(box.right, box.center.dy));
+  final ends = kind == 2 || kind == 4 ? out : down;
+  bool at((Offset, Offset)? laid) =>
+      laid != null &&
+      i.gradientStartX == BridgeScalar.static_(laid.$1.dx) &&
+      i.gradientStartY == BridgeScalar.static_(laid.$1.dy) &&
+      i.gradientEndX == BridgeScalar.static_(laid.$2.dx) &&
+      i.gradientEndY == BridgeScalar.static_(laid.$2.dy);
+  final unaimed = at((Offset.zero, Offset.zero)) || at(down) || at(out);
+  if (ends == null || !unaimed) return shapeItemWith(i, gradient: kind);
+  return shapeItemWith(
+    i,
+    gradient: kind,
+    gradientStartX: BridgeScalar.static_(ends.$1.dx),
+    gradientStartY: BridgeScalar.static_(ends.$1.dy),
+    gradientEndX: BridgeScalar.static_(ends.$2.dx),
+    gradientEndY: BridgeScalar.static_(ends.$2.dy),
+  );
+}
+
+int _nextKind(BridgeShapeItem item, {required bool outline}) {
+  final order = outline ? const [0, 1, 2, 4, 3] : const [0, 1, 2, 4];
+  final now = outline ? item.strokeGradient?.kind ?? 0 : item.gradient;
+  return order[(order.indexOf(now) + 1) % order.length];
+}
+
+BridgeShapeItem _withKind(BridgeShapeItem item, int kind,
+        {required bool outline}) =>
+    outline
+        ? shapeOutlineFrom(item, shapeAimed(shapeOutlineAsFill(item), kind))
+        : shapeAimed(item, kind);
+
+BridgeShapeItem shapeNextGradient(BridgeShapeItem item,
+        {required bool outline}) =>
+    _withKind(item, _nextKind(item, outline: outline), outline: outline);
+
+ShapeEdit nextGradientEdit(BridgeShapeItem shown, {required bool outline}) {
+  final kind = _nextKind(shown, outline: outline);
+  return (item, comp, frame) => (outline ? item.stroke : item.fill) == null
+      ? item
+      : _withKind(item, kind, outline: outline);
 }
