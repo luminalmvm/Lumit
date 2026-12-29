@@ -1,6 +1,6 @@
 use super::*;
 use lumit_core::edits::base_layer;
-use lumit_core::model::{FootageItem, LinearColour, MediaRef, TransformGroup};
+use lumit_core::model::{FootageItem, LinearColour, MediaRef, SolidDef, TransformGroup};
 use lumit_core::sequence::{Clip, ClipSource};
 use lumit_core::time::{Duration, FrameRate};
 
@@ -138,6 +138,50 @@ fn a_fault_is_found_and_its_fix_clears_it() {
     let found = faults(&[gone], &[&outer, &inner], "");
     assert_eq!(found.missing.len(), 1);
     assert_eq!(found.missing_name, "clip.mov");
+}
+
+#[test]
+fn only_a_title_over_the_default_black_is_see_through() {
+    let sizes = [(1920, 1080), (1366, 768), (1000, 777), (607, 1080)];
+    for (width, height) in sizes {
+        let shows = |across: u32, down: u32, behind: LinearColour| {
+            let colour = SolidDef {
+                id: Uuid::now_v7(),
+                name: "Colour".into(),
+                colour: LinearColour([0.2, 0.4, 0.6, 1.0]),
+                width: across,
+                height: down,
+                extra: serde_json::Map::new(),
+            };
+            let mut comp = scene(vec![layer(LayerKind::Solid { def: colour.id })]);
+            (comp.width, comp.height) = (width, height);
+            comp.background = behind;
+            let id = comp.id;
+            let mut doc = Document::new();
+            doc.items.push(ProjectItem::Solid(colour));
+            doc.items.push(ProjectItem::Composition(Arc::new(comp)));
+            let doc = Arc::new(doc);
+            crate::render::thumbnail(&doc, id, 60, 0.1)?;
+            let spec = BridgeExportSpec::default();
+            let asked = Asked {
+                project: Uuid::nil(),
+                doc,
+                comp: id,
+                spec: &spec,
+            };
+            Some(asked.see_through(60))
+        };
+        let (black, blue) = (LinearColour::BLACK, LinearColour([0.0, 0.0, 0.5, 1.0]));
+        let Some(title) = shows(width / 2, height / 4, black) else {
+            eprintln!("no graphics adapter; skipping");
+            return;
+        };
+        assert!(title, "a title, {width} by {height}");
+        let picked = shows(width / 2, height / 4, blue);
+        assert_eq!(picked, Some(false), "a picked background");
+        let full = shows(width, height, black);
+        assert_eq!(full, Some(false), "{width} by {height}");
+    }
 }
 
 #[test]
