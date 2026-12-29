@@ -884,9 +884,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 from: into[BridgeInputRef.param(node: n.node, port: p.id)],
               ),
     };
-    final effects = layer == null
+    final info = layer == null
         ? null
-        : _boundUi?.model.byId(layer.internallayerId)?.info.effects;
+        : _boundUi?.model.byId(layer.internallayerId, placement: true)?.info;
+    final effects = info == null ? null
+        : [...info.effects, for (final clip in info.clips) ...clip.effects];
     _lensLayer = effects == null ||
             effects.any((fx) => fx.values.any((p) => p.id == 'ignore_camera'))
         ? layer
@@ -1571,6 +1573,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final systems = _systemsIn(fx, stack);
     final system = _systemShown(systems);
     final worn = layer.forGraph(clip);
+    void openShader() => ui.enterShaderGraph(worn, fx.id,
+        effectName: fx.customName ?? effectLabelOf(fx.name));
     return _EffectSection(
       key: ValueKey<String>('fx-card-clip-$index'),
       system: system,
@@ -1586,7 +1590,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       onToggle: () => _toggleEffect(fx.id, ui.selectedEffects.value),
       onFoldAll: (open) =>
           _foldAll(stack, open),
-      driven: const {},
+      driven: _driven,
+      points: _points,
+      cameraRows: _cameraRows,
+      trackCorrected: ui.model.byId(layer.internallayerId)?.info.trackCorrected ?? false,
+      vectorReason: fx.name == 'clone_deformer'
+          ? cloneVectorReason(stack, stack.indexOf(fx), ui.model.layers)
+          : null,
+      onOpenInterface: ui.extensions.carrying(fx.name)?.$2.interface_ ?? false
+          ? () => showLfxInterface(context,
+              matchName: fx.name, title: effectLabelOf(fx.name))
+          : null,
+      onOpenShaderGraph: fx.name == 'custom_shader' ? openShader : null,
       stagedValue: _effects.stagedValue,
       onStackChanged: changed,
       onCancelLive: fx.audio ? () => setState(_effects.clear) : null,
@@ -1622,6 +1637,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         if (ui.cutOverlap.value != null) return;
         ui.pickEffect(layer, fx.id, clip: clip,
             order: [for (final e in stack) e.id]);
+        if (fx.name == 'custom_shader' &&
+            _headingTaps.putIfAbsent(fx.id, DoubleTap.new).tap()) {
+          openShader();
+        }
       },
       layer: layer,
       allLayers: ui.model.layers,
@@ -3730,6 +3749,7 @@ class _EffectSection extends StatelessWidget {
   Widget _pointsRow(BuildContext context, String port, String label,
       BridgeOutputRef? from) {
     final t = ThemeScope.of(context).theme;
+    final layer = clip == null ? this.layer : this.layer.forGraph(clip);
     final node = BridgeNodeRef.effect(info.id);
     final to = BridgeInputRef.param(node: node, port: port);
     return fxTwoColumnRow(

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
+import 'package:lumit_flutter/state/effect_target.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/fx_section.dart'
@@ -1433,6 +1434,47 @@ void main() {
       await tester.pump();
       expect(find.byKey(ValueKey<String>('fx-driven-$effect-radius')),
           findsNothing);
+    });
+
+    testWidgets("a clip's card shows its wires and opens its shader's graph",
+        (tester) async {
+      final p = withLayer();
+      final id = p.layer.getClips().single.id;
+      p.layer.addClipEffect(clip: id, name: 'blur');
+      p.layer.addClipEffect(clip: id, name: 'custom_shader');
+      final worn = p.layer.forGraph(id);
+      final [blur, shader] = [
+        for (final e in p.layer.getClipEffects(clip: id, onCompClock: true))
+          e.id()
+      ];
+      final made = worn.newDriver(name: 'wiggle');
+      worn.setGraph(
+        drivers: [made],
+        wiring: BridgeGraphWiring(
+          edges: [
+            BridgeGraphEdge(
+              from: BridgeOutputRef.driver(node: made.id(), port: 'value'),
+              to: BridgeInputRef.param(
+                  node: BridgeNodeRef.effect(blur), port: 'radius'),
+            ),
+          ],
+          layout: const [],
+          exposed: const [],
+          groups: const [],
+          outUnwired: false,
+        ),
+      );
+      await mount(tester, p);
+      p.uiState.selectTimelineClip(p.layer, id);
+      await tester.pump();
+
+      expect(find.byKey(ValueKey<String>('fx-driven-$blur-radius')),
+          findsOneWidget);
+      final open = find.byKey(ValueKey<String>('fx-open-graph-$shader'));
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      final entry = p.uiState.shaderGraphEntry.value!;
+      expect((entry.effect, entry.layer), (shader, worn));
     });
 
     // -------------------------------------------------------------------
