@@ -45,6 +45,7 @@ import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/check.dart';
+import 'package:lumit_flutter/src/rust/api/export/forecast.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart'
     show BridgeLayerKind, BridgeLayerSwitch;
 import 'package:lumit_flutter/src/rust/api/mixer.dart' show BridgeLoudnessTarget;
@@ -73,6 +74,8 @@ import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
 import '../state/dock.dart' show Panel;
 import '../state/export_session.dart';
+import 'export_ending.dart';
+import 'export_queue_frb.dart' show fileSize;
 import 'settings_rows.dart' show byteSize;
 import 'settings_window_frb.dart';
 import 'status_line_frb.dart';
@@ -397,7 +400,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
   String? _faultsPath;
   Object? _faultsAsked;
   bool _seeThrough = false;
-  (int, bool, bool, bool)? _looked;
+  BridgeExportForecast? _forecast;
+  Timer? _forecastTimer;
+  (int, int, bool, bool, bool)? _looked;
+  Timer? _lookTimer;
   bool _allChecks = false;
   bool _openFolder = false;
   bool _makeANoise = false;
@@ -945,6 +951,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _lookTimer?.cancel();
+    _forecastTimer?.cancel();
+    cancelExportForecast();
     final host = widget.host;
     if (host?.exportSession case final session?) {
       if (identical(session.page, this)) session.page = null;
@@ -1024,12 +1033,13 @@ class _ExportDialogState extends State<ExportSettingsBody>
   }
 
   double? get _fileBytes {
-    // A bit rate the encoder chose for itself is not a number this dialog may
-    // multiply out, so the estimate simply is not offered — a file with a
-    // picture whose rate nobody set has no size anyone can state.
+    if (_forecast?.bytes case final bytes?) return bytes.toDouble();
     if (_caps.video && _bitrateBps <= 0 || _compFps <= 0) return null;
     final (start, end) = _range;
-    final bits = (_caps.video ? _bitrateBps : 0) + (_sounds ? _audioRate : 0);
+    final sound = _caps.audioBitRate || _caps.audioDepths.length < 2
+        ? _audioRate
+        : _audioSampleRate * _audioDepth * _audioChannels;
+    final bits = (_caps.video ? _bitrateBps : 0) + (_sounds ? sound : 0);
     return bits * (end - start).clamp(0, 1 << 30) / _compFps / 8;
   }
 
@@ -1041,23 +1051,122 @@ class _ExportDialogState extends State<ExportSettingsBody>
     // engine counts them.
     final frames =
         _rate == _compFps ? span : (seconds * _rate).round().clamp(1, 1 << 30);
-    final (width, height) = _outputSize;
-    final line = l10n.exportSummary(
-      '$frames',
-      seconds.toStringAsFixed(1),
-      '$width',
-      '$height',
-      _formatRate(_rate),
-    );
-    // Megabytes under a gigabyte, and nothing at all under a megabyte: an
-    // estimate of nought is no estimate.
-    final megabytes = (_fileBytes ?? 0) / 1e6;
-    if (megabytes < 1) return line;
-    final size = megabytes >= 1000
-        ? l10n.exportSummarySize((megabytes / 1000).toStringAsFixed(1))
-        : l10n.exportSummarySizeMb('${megabytes.round()}');
-    return '$line · $size';
+    return l10n.exportSummary('$frames', seconds.toStringAsFixed(1));
   }
+
+  Widget _ending(LumitTheme t) {
+    final trouble =
+        _waiting ?? _refused ?? (_check.isNotEmpty ? _check : _remoteSummary);
+    final bytes = (_caps.video ? _forecast?.bytes : _fileBytes?.round()) ?? 0;
+    final size = fileSize(bytes);
+    final takes = _forecast?.seconds;
+    final room = _remoteStays ? null : _faults?.room;
+    final lines = [
+      if (bytes > 0)
+        _forecast?.under ?? false
+            ? l10n.exportUnder(size)
+            : l10n.exportAbout(size),
+      if (takes != null) _takes(takes),
+    ];
+    final more = [
+      ...lines.skip(1),
+      if (room != null) l10n.exportFree(byteSize(room.toInt())),
+    ].join(' \u00b7 ');
+    final most = 999.9.toStringAsFixed(1);
+    return ExportEnding(
+      first: lines.firstOrNull ?? '',
+      second: more,
+      said: trouble == null
+          ? _lacksLine(t) ??
+              (lines.isNotEmpty
+                  ? null
+                  : Text(_summary,
+                      key: const ValueKey('export-summary'),
+                      style: t.body.copyWith(color: t.textSecondary)))
+          : Text(trouble,
+              key: const ValueKey('export-summary'),
+              style: t.body),
+      firsts: [
+        _summary,
+        l10n.exportAbout('$most ${l10n.unitMb}'),
+        l10n.exportUnder('$most ${l10n.unitMb}'),
+      ],
+      seconds: [
+        [
+          l10n.exportTakesMinutes('59'),
+          l10n.exportFree('$most ${l10n.unitGb}'),
+        ].join(' \u00b7 '),
+      ],
+      actions: _actions,
+    );
+  }
+
+  List<HouseButton> get _actions => [
+        if (_waiting != null)
+          HouseButton(
+            key: const ValueKey('export-footage-cancel'),
+            onPressed: _stopWaiting,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(l10n.cancel),
+          ),
+        if (_refusedForAddon)
+          HouseButton(
+            key: const ValueKey('export-open-addons'),
+            onPressed: () => unawaited(showSettingsWindowFrb(context,
+                initialPage: SettingsPage.addons)),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(l10n.openAddons),
+          ),
+        if (widget.queued != null) ...[
+          HouseButton(
+            key: const ValueKey('export-cancel-queued'),
+            onPressed: () {
+              drop();
+              widget.onClose();
+            },
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(l10n.cancel),
+          ),
+          HouseButton(
+            key: const ValueKey('export-save-queued'),
+            primary: true,
+            autofocus: widget.host == null,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            onPressed: _canQueue ? _saveQueued : null,
+            child: Text(_failedItem ? l10n.exportQueueAgain : l10n.save),
+          ),
+        ] else ...[
+          // Another computer's queue is its own, so there is nothing to
+          // add to here.
+          if (_on.isEmpty)
+            HouseButton(
+              key: const ValueKey('export-add-to-queue'),
+              onPressed: _canQueue ? () => _queue(start: false) : null,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(l10n.exportAddToQueue),
+            ),
+          if (_on.isNotEmpty ||
+              widget.host?.exportSession.delivery.active == null)
+            HouseButton(
+              key: const ValueKey('export-start'),
+              primary: true,
+              autofocus: widget.host == null,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              onPressed: !_canQueue
+                  ? null
+                  : _on.isEmpty
+                      ? () => _queue(start: true)
+                      : _send,
+              child: Text(l10n.exportAction),
+            ),
+        ],
+      ];
+
+  String _takes(double seconds) => seconds < 55
+      ? l10n.exportTakesSeconds('${max(1, seconds.round())}')
+      : seconds < 3600
+          ? l10n.exportTakesMinutes('${max(1, (seconds / 60).round())}')
+          : l10n.exportTakesHours((seconds / 3600).toStringAsFixed(1));
 
   BridgeExportLoudness? get _loudness {
     final pick = _loudnessPick;
@@ -1175,7 +1284,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
     _check = widget.comp.exportSpecCheck(spec: spec);
     _recomputeAlso();
     unawaited(_lookForFaults());
-    unawaited(_lookThrough());
+    _reckon();
+    _lookTimer?.cancel();
+    _lookTimer = Timer(const Duration(milliseconds: 250), _lookThrough);
     final ui = widget.host;
     if (ui == null || kIsWeb) return;
     final source = _preview = ExportSource(widget.comp, (at, playback) {
@@ -1202,6 +1313,43 @@ class _ExportDialogState extends State<ExportSettingsBody>
     });
   }
 
+  void _reckon([Duration after = const Duration(milliseconds: 700)]) {
+    _forecastTimer?.cancel();
+    cancelExportForecast();
+    _forecast = null;
+    if (kIsWeb ||
+        widget.queued != null ||
+        _on.isNotEmpty ||
+        !_picture ||
+        _check.isNotEmpty) {
+      return;
+    }
+    final spec = _spec;
+    try {
+      _forecast = widget.comp.exportForecastKnown(spec: spec);
+    } catch (_) {
+      return;
+    }
+    if (_forecast != null) return;
+    late final Timer asked;
+    asked = _forecastTimer = Timer(after, () async {
+      final BridgeExportForecast? found;
+      try {
+        found = await widget.comp.exportForecast(spec: spec);
+      } catch (_) {
+        return;
+      }
+      if (!mounted || !identical(asked, _forecastTimer)) return;
+      if (found == null) {
+        _looked = null;
+        _reckon(const Duration(seconds: 2));
+      } else {
+        unawaited(_lookThrough());
+        setState(() => _forecast = found);
+      }
+    });
+  }
+
   Future<void> _lookForFaults() async {
     final asked = _faultsAsked = Object();
     final path = _path;
@@ -1220,13 +1368,12 @@ class _ExportDialogState extends State<ExportSettingsBody>
   Future<void> _lookThrough() async {
     if (widget.host == null || kIsWeb) return;
     final (first, last) = _range;
-    final frame = (first + last) ~/ 2;
-    final look = (frame, _honourSolo, _effects, _renderGuides);
+    final look = (first, last, _honourSolo, _effects, _renderGuides);
     if (look == _looked) return;
     _looked = look;
     try {
-      final seen =
-          await widget.comp.exportSeeThrough(spec: _spec, frame: frame);
+      final seen = await widget.comp
+          .exportSeeThrough(spec: _spec, frame: (first + last) ~/ 2);
       if (!mounted || look != _looked) return;
       if (seen != _seeThrough) setState(() => _seeThrough = seen);
     } catch (_) {
@@ -1281,78 +1428,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
         ),
         Column(mainAxisSize: MainAxisSize.min, children: [
           _checkLines(t),
-          dialogFooter(
-            t,
-            summary: _waiting ??
-                _refused ??
-                (_check.isNotEmpty ? _check : _remoteSummary ?? _summary),
-            leading: _waiting == null && _refused == null && _check.isEmpty
-                ? _lacksLine(t)
-                : null,
-            keyPrefix: 'export',
-            actions: [
-              if (_waiting != null)
-                HouseButton(
-                  key: const ValueKey('export-footage-cancel'),
-                  onPressed: _stopWaiting,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(l10n.cancel),
-                ),
-              if (_refusedForAddon)
-                HouseButton(
-                  key: const ValueKey('export-open-addons'),
-                  onPressed: () => unawaited(showSettingsWindowFrb(context,
-                      initialPage: SettingsPage.addons)),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(l10n.openAddons),
-                ),
-              if (widget.queued != null)
-                HouseButton(
-                  key: const ValueKey('export-cancel-queued'),
-                  onPressed: () {
-                    drop();
-                    widget.onClose();
-                  },
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(l10n.cancel),
-                ),
-              if (widget.queued != null)
-                HouseButton(
-                  key: const ValueKey('export-save-queued'),
-                  primary: true,
-                  autofocus: widget.host == null,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  onPressed: _canQueue ? _saveQueued : null,
-                  child: Text(_failedItem ? l10n.exportQueueAgain : l10n.save),
-                )
-              else ...[
-                // Another computer's queue is its own, so there is nothing to
-                // add to here.
-                if (_on.isEmpty)
-                  HouseButton(
-                    key: const ValueKey('export-add-to-queue'),
-                    onPressed: _canQueue ? () => _queue(start: false) : null,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text(l10n.exportAddToQueue),
-                  ),
-                ListenableBuilder(
-                  listenable: widget.host?.exportSession.delivery ?? const AlwaysStoppedAnimation(0),
-                  builder: (context, button) => _on.isEmpty && widget.host?.exportSession.delivery.active != null
-                      ? const SizedBox.shrink() : button!,
-                  child: HouseButton(
-                  key: const ValueKey('export-start'),
-                  primary: true,
-                  autofocus: widget.host == null,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  onPressed: !_canQueue
-                      ? null
-                      : _on.isEmpty
-                          ? () => _queue(start: true)
-                          : _send,
-                  child: Text(l10n.exportAction),
-                )),
-              ],
-            ],
+          ListenableBuilder(
+            listenable: widget.host?.exportSession.delivery ??
+                const AlwaysStoppedAnimation(0),
+            builder: (context, _) => _ending(t),
           ),
         ]),
       ],
@@ -1367,7 +1446,6 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   String _foldReading(ExportSection section) {
     final (width, height) = _outputSize;
-    final (start, end) = _range;
     return switch (section) {
       ExportSection.composition => [
           _qualityLabel(_quality),
@@ -1382,10 +1460,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
             _Span.region => l10n.exportSpanRegion,
             _Span.custom => l10n.custom,
           },
-          if (_span != _Span.workArea) '$start–${end - 1}',
-          '${_clock(start)}–${_clock(end - 1)}',
-          '${_formatRate(_rate)} ${l10n.unitFps}',
-          _timecode(end - start, _compFps),
+          _summary,
+          if (_rate != _compFps) '${_formatRate(_rate)} ${l10n.unitFps}',
         ],
       ExportSection.picture => [
           _alphaChannel ? l10n.exportChannelsRgbAlpha : l10n.exportChannelsRgb,
@@ -3625,16 +3701,12 @@ class _ExportDialogState extends State<ExportSettingsBody>
     if (_on.isEmpty || _on == '*') return null;
     final fit = _fits[_on];
     if (fit is! BridgeRemoteFit_Lacks) return null;
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: LumitTooltip(
-        message: [...fit.plugins, ...fit.fonts, ...fit.models].join(', '),
-        child: Text(
-          _lacks(fit),
-          key: const ValueKey('export-summary'),
-          style: dialogMono(t).copyWith(color: t.warning),
-          overflow: TextOverflow.ellipsis,
-        ),
+    return LumitTooltip(
+      message: [...fit.plugins, ...fit.fonts, ...fit.models].join(', '),
+      child: Text(
+        _lacks(fit),
+        key: const ValueKey('export-summary'),
+        style: t.body.copyWith(color: t.warning),
       ),
     );
   }

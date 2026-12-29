@@ -540,6 +540,7 @@ impl CloneToPoints {
         lt: f64,
         points: Option<usize>,
     ) -> Vec<Option<Planned>> {
+        let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
         let stored = Self::stored(e, lt);
         let rows = Self::rows(e);
         let of = stored.pictures(rows.len(), stored.per_clone_in(e, doc, comp), points);

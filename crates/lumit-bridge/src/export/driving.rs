@@ -222,6 +222,7 @@ fn launch(
     #[cfg(not(target_arch = "wasm32"))]
     let handle = {
         crate::framecache::governor::publish_machine();
+        crate::api::export::forecast::cancel_export_forecast();
         crate::render::make_room();
         lumit_render::export::start(
             doc.clone(),
@@ -396,7 +397,13 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
         .queue
         .iter()
         .map(|item| super::QueueRow {
-            facts: item.facts.clone(),
+            facts: facts::Facts {
+                project: match &item.source {
+                    Source::Document(doc) => doc.id,
+                    _ => item.facts.project,
+                },
+                ..item.facts.clone()
+            },
             kept: !matches!(item.source, Source::Finished),
             held: item.paused,
             armed: item.armed,

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 pub mod dynamic;
 pub mod lanes;
 mod run;
+pub use run::travelled;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum SideInterp {
