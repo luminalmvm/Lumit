@@ -1605,35 +1605,9 @@ class _ExportQueueState extends State<ExportQueueBody> {
     }
   }
 
-  void _again(CompositionReference comp, BridgeExportQueueItem item) {
-    final spec = exportQueueSpec(id: item.id);
-    if (spec == null) return;
-    final done = item.state is BridgeExportQueueState_Done;
-    final path = done &&
-            exportPathTaken(
-                path: item.path,
-                codec: item.codec,
-                captions: spec.captions,
-                also: spec.also)
-        ? exportFreePath(
-            path: item.path,
-            codec: item.codec,
-            captions: spec.captions,
-            also: spec.also)
-        : item.path;
-    try {
-      comp.queueExport(spec: spec, path: path, start: true);
-    } catch (error) {
-      context.read<LumitState>().postNotice(
-          comp.addonNeeded(spec: spec) != null
-              ? l10n.exportAddonMissing
-              : '$error',
-          error: true);
-      return;
-    }
-    if (!done) exportQueueRemove(id: item.id);
-    statusLineExportStarted.value++;
-  }
+  void _again(CompositionReference comp, BridgeExportQueueItem item) =>
+      exportItemAgain(context, comp, item,
+          over: item.state is! BridgeExportQueueState_Done);
 
   Widget _actionMark(LumitTheme t, BridgeExportQueueItem item) {
     final comp = _compOf(item);

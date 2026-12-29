@@ -11,6 +11,7 @@ import '../src/rust/api/export/preview.dart';
 import '../src/rust/api/export/strip.dart';
 import '../src/rust/api/state.dart';
 import '../l10n/strings.dart';
+import '../shell/status_line_frb.dart' show statusLineExportStarted;
 import 'app_state.dart';
 import 'export_delivery.dart';
 import 'dock.dart';
@@ -56,7 +57,7 @@ Future<void> openExportPage({
       ui.workspace.activePreset == WorkspacePreset.audio ||
       nle && (!panels.contains(Panel.timeline) || ui.isCutEditing);
   if (ui.playing.value) ui.stopPlayback(restorePlayhead: false);
-  if (cut && ui.workspace.activePreset != WorkspacePreset.export) {
+  if (ui.workspace.activePreset != WorkspacePreset.export) {
     ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
   }
   if (comp != null) {
@@ -80,29 +81,68 @@ Future<void> openExportPage({
       session.opened.value = queued;
     }
   }
-  if (comp == null || ui.workspace.activePreset == WorkspacePreset.export) {
-    revealExportPanel(ui, Panel.exportQueue);
-  }
+  revealExportPanel(ui, Panel.exportQueue);
   if (comp != null) revealExportPanel(ui, Panel.exportSettings);
 }
 
-/// Bring an export panel to the front. Outside the Export workspace one that
-/// isn't open yet joins the Timeline's tabs, so exporting from a compositing
-/// workspace leaves the rest of it where it was.
-void revealExportPanel(LumitUiState ui, Panel panel) {
-  final dock = ui.split;
-  final panes = panesIn(dock);
-  final timeline = panes.where((p) => p.panel == Panel.timeline).firstOrNull;
-  final existing = panes.where((p) => p.panel == panel).firstOrNull;
-  final pane = existing ?? panel.pane();
-  if (timeline != null &&
-      ui.workspace.activePreset != WorkspacePreset.export &&
-      groupOf(dock, timeline)?.children.any((p) => p.id == pane) != true) {
-    movePanel(dock, pane, timeline, DropPosition.stack, added: existing == null);
-    ui.workspace.touch();
+void exportAgain(BuildContext context, CompositionReference comp) {
+  BridgeExportQueueItem? last;
+  for (final item in kIsWeb ? const [] : exportQueueList()) {
+    if (item.comp == comp.internalid &&
+        item.group == null &&
+        item.state is! BridgeExportQueueState_Waiting &&
+        item.id > (last?.id ?? -1)) {
+      last = item;
+    }
   }
+  final over = context.read<LumitUiState>().exportSession.over;
+  if (last == null ||
+      !exportItemAgain(context, comp, last, over: over.contains(comp))) {
+    unawaited(openExportPage(context: context, comp: comp));
+  }
+}
+
+bool exportItemAgain(
+    BuildContext context, CompositionReference comp, BridgeExportQueueItem item,
+    {required bool over}) {
+  final spec = exportQueueSpec(id: item.id);
+  if (spec == null) return false;
+  final taken = !over &&
+      exportPathTaken(
+          path: item.path,
+          codec: item.codec,
+          captions: spec.captions,
+          also: spec.also);
+  final path = taken
+      ? exportFreePath(
+          path: item.path,
+          codec: item.codec,
+          captions: spec.captions,
+          also: spec.also)
+      : item.path;
+  try {
+    comp.queueExport(spec: spec, path: path, start: true);
+  } catch (error) {
+    context.read<LumitState>().postNotice(
+        comp.addonNeeded(spec: spec) != null
+            ? l10n.exportAddonMissing
+            : '$error',
+        error: true);
+    return true;
+  }
+  if (item.state is BridgeExportQueueState_Failed) {
+    exportQueueRemove(id: item.id);
+  }
+  statusLineExportStarted.value++;
+  return true;
+}
+
+void revealExportPanel(LumitUiState ui, Panel panel) {
   ui.revealPanel(panel);
-  if (!shownMaximised(dock, ui.maximisedPane.value, pane)) {
+  final pane =
+      panesIn(ui.split).where((p) => p.panel == panel).firstOrNull ??
+          panel.pane();
+  if (!shownMaximised(ui.split, ui.maximisedPane.value, pane)) {
     ui.maximisedPane.value = null;
   }
 }
@@ -122,6 +162,7 @@ class ExportSession extends ChangeNotifier {
   final LumitUiState _ui;
   final LumitState _app;
   final delivery = ExportDelivery();
+  final over = <CompositionReference>{};
   final rows = ValueNotifier<List<BridgeExportQueueItem>>(const []);
   Timer? _queueTimer;
   bool _closed = false;

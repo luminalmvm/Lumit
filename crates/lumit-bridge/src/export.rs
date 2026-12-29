@@ -458,8 +458,6 @@ pub(crate) fn to_export_spec(
             AlphaMode::Premultiplied
         },
         colour_space: ColourSpace::from_stored_name(&spec.colour_space),
-        // Anything but "high" is the bilinear default, blank included — an
-        // unrecognised filter name must not silently change what is written.
         resample: if spec.resample == "high" {
             lumit_core::pixels::Resample::High
         } else {

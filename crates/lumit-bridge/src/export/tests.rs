@@ -12,6 +12,7 @@ fn the_untouched_fields_mean_the_composition_s_own() {
     assert_eq!(resolved.target, None, "zero size is the comp's own frame");
     assert_eq!(resolved.fps, None, "zero rate is the comp's own");
     assert_eq!(resolved.range, None, "a negative range is the work area");
+    assert_eq!(resolved.resample, lumit_core::pixels::Resample::High);
 
     let spec = BridgeExportSpec {
         width: 1920,
