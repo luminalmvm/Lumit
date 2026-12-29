@@ -52,7 +52,8 @@ pub enum State {
 
 /// The program picked in Settings, tried before anything on the machine.
 static CHOSEN: Mutex<Option<PathBuf>> = Mutex::new(None);
-static ADDON: OnceLock<fn() -> Option<(PathBuf, String)>> = OnceLock::new();
+type Program = fn() -> Option<(PathBuf, String)>;
+static ADDON: OnceLock<Program> = OnceLock::new();
 /// The last Blender found, so each conversion doesn't go looking again.
 static FOUND: Mutex<Option<Blender>> = Mutex::new(None);
 static STATES: Mutex<Option<HashMap<PathBuf, State>>> = Mutex::new(None);
@@ -89,7 +90,7 @@ pub fn look_again() {
     CHOICES.fetch_add(1, Ordering::Relaxed);
 }
 
-pub fn use_addon(program: fn() -> Option<(PathBuf, String)>) {
+pub fn use_addon(program: Program) {
     let _ = ADDON.set(program);
 }
 
