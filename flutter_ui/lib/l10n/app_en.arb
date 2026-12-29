@@ -9263,6 +9263,10 @@
   "@keyRampTheSpeedFromThePlayhead": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
+  "keyShowTheSpeedGraph": "Show the speed graph",
+  "@keyShowTheSpeedGraph": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
   "keyGoToTheEnd": "Go to the end",
   "@keyGoToTheEnd": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
@@ -14220,7 +14224,7 @@
   },
   "tipSpeedGraph": "Speed graph",
   "@tipSpeedGraph": {
-    "description": "Tooltip: show how fast the value changes. One or two words."
+    "description": "Tooltip and menu row: show how fast the value changes. One or two words."
   },
   "tipStopAnimating": "Stop animating",
   "@tipStopAnimating": {
@@ -15075,10 +15079,6 @@
   "shapeDeformDetail": "Deform detail",
   "@shapeDeformDetail": {
     "description": "Timeline row under a shape layer's art: how many times for each bump the noise is read along the path. Fewer bends the outline more broadly."
-  },
-  "retimePickLayer": "Pick a layer",
-  "@retimePickLayer": {
-    "description": "Empty state of the graph in the Retiming workspace: no layer is selected, so there is no Retime to draw."
   },
   "retimeRamp": "Ramp…",
   "@retimeRamp": {
@@ -16049,17 +16049,17 @@
   "@workspaceColour": {
     "description": "The name of a panel arrangement, tuned for grading."
   },
-  "workspaceEdit": "Edit",
-  "@workspaceEdit": {
-    "description": "The name of a panel arrangement, tuned for cutting."
+  "workspaceCompositing": "Compositing",
+  "@workspaceCompositing": {
+    "description": "The name of the main panel arrangement, for layers, effects and animation. The same word as in the Compositing timeline."
   },
   "workspaceEffects": "Effects",
   "@workspaceEffects": {
-    "description": "The name of a panel arrangement, tuned for working on effects."
+    "description": "A layer's Effects heading in the timeline. Also the name of a saved panel arrangement for working on effects."
   },
   "workspaceRetiming": "Retiming",
   "@workspaceRetiming": {
-    "description": "The name of a panel arrangement, tuned for shaping how things move: the Easing panel down the right and a tall Timeline. 'Retiming' is the gerund of the Lumit term Retime — keep it a noun for the kind of work."
+    "description": "The name of a saved panel arrangement for changing the speed of things. 'Retiming' is the gerund of the Lumit term Retime — keep it a noun for the kind of work."
   },
   "workspaceCut": "NLE",
   "@workspaceCut": {
@@ -19556,6 +19556,27 @@
   "@exportQueueSettings": {
     "description": "Export queue window: tooltip on the mark that opens a waiting item's export settings."
   },
+  "panelExportTimeline": "Export timeline",
+  "@panelExportTimeline": {
+    "description": "Panel name: the composition's finished frames and sound over time, with the ends of what is exported."
+  },
+  "exportEditIn": "Edit in {workspace}",
+  "@exportEditIn": {
+    "description": "Export timeline: button that goes back to the workspace the composition was last edited in.",
+    "placeholders": {
+      "workspace": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTimelineStart": "Start",
+  "@exportTimelineStart": {
+    "description": "Export timeline: the handle on the first frame that is exported."
+  },
+  "exportTimelineEnd": "End",
+  "@exportTimelineEnd": {
+    "description": "Export timeline: the handle on the last frame that is exported."
+  },
   "panelExportSettings": "Export settings",
   "@panelExportSettings": {
     "description": "Panel name: the settings a composition is exported with."
@@ -19563,6 +19584,15 @@
   "exportQueueNotWaiting": "No longer waiting",
   "@exportQueueNotWaiting": {
     "description": "Export dialog, opened from a queue item: shown in the footer when the item started or was removed before its changes were saved."
+  },
+  "exportStartedUnchanged": "{file} has started, so nothing was changed",
+  "@exportStartedUnchanged": {
+    "description": "Notice when a waiting row started exporting while its settings were open with changes not yet saved. {file} is a file name.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
   },
   "exportPickTitle": "Add compositions",
   "@exportPickTitle": {
@@ -25764,9 +25794,9 @@
   "@firstRunLumit": {
     "description": "First-run screen: Lumit's own shortcuts, the first of three choices beside After Effects and Vegas. The product name, so leave it as it is."
   },
-  "firstRunWorkspaceEdit": "Animate layers and effects",
-  "@firstRunWorkspaceEdit": {
-    "description": "First-run screen: under the Edit workspace's card, what it is for. Short."
+  "firstRunWorkspaceCompositing": "Animate layers and effects",
+  "@firstRunWorkspaceCompositing": {
+    "description": "First-run screen: under the Compositing workspace's card, what it is for. Short."
   },
   "firstRunWorkspaceCut": "Cut footage on tracks",
   "@firstRunWorkspaceCut": {

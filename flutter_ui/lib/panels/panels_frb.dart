@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../shell/export_controls.dart';
 import '../shell/export_dialog_frb.dart' show ExportSettingsPanel;
 import '../shell/export_queue_frb.dart' show ExportQueuePanel;
+import 'export_timeline_frb.dart';
 import 'package:lumit_flutter/main.dart' show LumitUiState;
 import 'package:lumit_flutter/panels/debug_panel.dart';
 import 'package:provider/provider.dart';
@@ -79,6 +80,7 @@ const Set<Panel> _leftToRight = {
   Panel.audio,
   Panel.audioTimeline,
   Panel.cutTimeline,
+  Panel.exportTimeline,
   Panel.retime,
   Panel.expressions,
   Panel.align,
@@ -164,6 +166,7 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.align => const AlignPanel(),
       Panel.exportSettings => const ExportSettingsPanel(),
       Panel.exportQueue => const ExportQueuePanel(),
+      Panel.exportTimeline => const ExportTimelinePanel(),
       Panel.debug => const DebugPanel(),
       Panel.extension => ExtensionPanel(slot: pane.instance),
     };

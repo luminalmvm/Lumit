@@ -17,23 +17,20 @@ speed, ramps between speeds, holds a frame or runs backwards.
 
 | Way | Where | Works on |
 | --- | --- | --- |
+| [**Speed graph**](#the-graph-editor) | **Layer ▸ Retime ▸ Speed graph**, a layer's right-click menu in the Timeline, **Retime ▸ Speed graph** on a clip, and `Ctrl`+`Alt`+`Shift`+`R` | Footage and Precomp layers, and clips |
 | [**Speed envelope**](#speed-on-a-clip) | **Retime ▸ Speed envelope** on a clip | Clips |
 | [**Speed…**](#speed-on-a-clip) | **Retime ▸ Speed…** on a clip | Clips |
 | [**Retime**](#retime-on-a-layer) | **Layer ▸ Retime ▸ Enable Retime**, `Ctrl+Alt+T` | Clips, Footage and Precomp layers |
 | [**Stretch…**](#stretch) | **Retime ▸ Stretch…** on a layer's right-click menu in the Timeline, or `Shift`+drag either end | Footage and Precomp layers |
 | [**Freeze frame**](#freeze-a-frame) | **Layer ▸ Retime ▸ Freeze frame**, a layer's right-click menu in the Timeline, the Retime panel, and `Ctrl`+`Shift`+`R` | Footage and Precomp layers, and clips |
-| [**Ramp…**](#the-retiming-workspace) | **Layer ▸ Retime ▸ Ramp…**, the Retime panel, and `Ctrl`+`Alt`+`R` | Footage and Precomp layers, and clips |
+| [**Ramp…**](#the-retime-panel) | **Layer ▸ Retime ▸ Ramp…**, the Retime panel, and `Ctrl`+`Alt`+`R` | Footage and Precomp layers, and clips |
 | [**Reverse**](#play-backwards) | **Layer ▸ Retime ▸ Reverse**, a layer's right-click menu in the Timeline, and the Retime panel | Footage and Precomp layers, and clips |
 | [**Freeze frame…**](#freeze-a-frame) | A clip's right-click menu | Clips |
-| [**Retime panel**](#the-retiming-workspace) | **Window ▸ Panels ▸ Retime**, and the **Retiming** workspace | Footage and Precomp layers, and clips |
+| [**Retime panel**](#the-retime-panel) | **Window ▸ Panels ▸ Retime**, and the stack in the **Compositing** workspace | Footage and Precomp layers, and clips |
 | [**Interpret footage…**](#interpret-footage) | The Project panel's right-click menu | Footage items |
 | [**Posterize time**](/effects/temporal/posterize-time/) | **Effect ▸ Temporal** | Any layer |
 
-## The Retiming workspace
-
-Choosing **Retiming** brings up the graph editor on the speed graph, with the selected layer's
-Retime on it. A layer with no Retime offers **Enable Retime** on the empty graph. Choosing the
-workspace changes nothing in the project.
+## The Retime panel
 
 The **Retime** panel works on the selected layers, or on the clips picked in the NLE timeline:
 
@@ -69,7 +66,8 @@ Each clip in a [Sequence layer](/use/sequence-layers/) has its own Retime. Show 
 with **Clips** in the Compositing Timeline, or select a clip in the NLE Timeline. Choose
 **Retime ▸ Enable Retime** from the clip menu to make its source timing keyframable.
 Open the clip's chevron or press `U` to reach its Retime keyframes. The Retime property
-can reveal its curve in **Graph** from its context menu.
+can reveal its curve in **Graph** from its context menu, and **Retime ▸ Speed graph** on the
+clip opens it on its speed.
 
 Choose **Retime ▸ Speed envelope** on a clip to show a line in per cent. The NLE Timeline
 draws it across the clip. The Compositing Timeline draws it under the sequence strip.
@@ -175,7 +173,13 @@ curve keeps its shape.
 
 ## The graph editor
 
-Select the Retime row and open the [graph editor](/use/graph-editor/) (`Shift+F3`).
+**Speed graph** opens the graph editor on the speed of the selected layer or clip, with the
+**Retime** panel beside it. It is on **Layer ▸ Retime** (`Ctrl`+`Alt`+`Shift`+`R`), on a
+layer's right-click menu and under **Retime** on a clip's. On a Sequence layer of several
+clips it opens the clip under the playhead. A layer or clip with no Retime is given one. The
+speed mark beside a retimed layer's name does the same.
+
+Or select the Retime row and open the [graph editor](/use/graph-editor/) (`Shift+F3`).
 **Value**, **Speed** and **Acceleration**, in the graph's top right corner, pick the graph.
 
 | Graph | Shows |
@@ -189,7 +193,7 @@ Select the Retime row and open the [graph editor](/use/graph-editor/) (`Shift+F3
 **Settings ▸ Timeline ▸ Editing ▸ Retime opens to Speed** makes the speed graph a speed
 envelope in per cent, the same as a clip's, and opens the Retime row straight into it. With
 it off, the speed graph is the ordinary one of any property, with **Keyframe speed…**
-on a key's menu. The **Retiming** workspace draws the envelope whatever the setting says.
+on a key's menu. **Speed graph** draws the envelope whatever the setting says.
 
 In the speed graph, with a Footage or Precomp layer selected, a right-click on the empty plot
 starts with **Freeze frame** and **Ramp…**, at the playhead.

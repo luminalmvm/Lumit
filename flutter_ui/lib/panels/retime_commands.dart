@@ -254,6 +254,80 @@ List<RetimeClip> retimeClips(LumitUiState ui, {Set<String>? selection}) {
   ];
 }
 
+VoidCallback? speedGraphRow(BuildContext context, LumitUiState ui,
+    {BridgeLayerEntry? on}) {
+  bool isRow(BridgeLayerEntry entry, LayerReference? layer) =>
+      entry.layer.internallayerId == layer?.internallayerId;
+  final rows = on != null
+      ? [on]
+      : ([
+          for (final entry in ui.model.heldLayers)
+            if (ui.selectedLayerIds.contains(entry.layer.internallayerId)) entry,
+        ]..sort((a, b) =>
+          (isRow(a, ui.selectedLayer.value) ? 0 : 1) -
+          (isRow(b, ui.selectedLayer.value) ? 0 : 1)));
+  final picked = retimeClips(ui);
+  if (on == null && picked.isNotEmpty) return _speedOfClip(context, ui, picked.first);
+  for (final entry in rows) {
+    final clips = [
+      if (!entry.info.clips
+          .any((c) => ui.timelineClipIds.value.contains('${c.id}')))
+        for (final clip in entry.info.clips)
+          if (canRetimeClip(clip)) (layer: entry.layer, clip: clip),
+    ];
+    final clip = picked.where((c) => isRow(entry, c.layer)).firstOrNull ??
+        clips.where((c) => frameUnder(ui, c) != null).firstOrNull ??
+        (clips.length == 1 ? clips.first : null);
+    final show = clip != null
+        ? _speedOfClip(context, ui, clip)
+        : canRetime(entry) && !entry.info.switches.locked
+            ? () => showLayerSpeed(context, entry)
+            : null;
+    if (show != null) return show;
+  }
+  return null;
+}
+
+VoidCallback? _speedOfClip(
+    BuildContext context, LumitUiState ui, RetimeClip item) {
+  final row = ui.model.byId(item.layer.internallayerId);
+  return !item.clip.retimed && (row?.info.switches.locked ?? false)
+      ? null
+      : () => showClipSpeed(context, item);
+}
+
+void showClipSpeed(BuildContext context, RetimeClip item) {
+  if (!item.clip.retimed) enableClipRetime(context, [item]);
+  _uiOf(context)
+    ..selectTimelineClip(item.layer, item.clip.id)
+    ..requestRevealInGraph(retimePath(clipFoldPrefix(item.clip.id)),
+        speed: true);
+}
+
+void showLayerSpeed(BuildContext context, BridgeLayerEntry entry) {
+  final ui = _uiOf(context);
+  final id = entry.layer.internallayerId;
+  if (!ui.selectedLayerIds.contains(id)) ui.setSelection([entry.layer]);
+  if (entry.info.retime == null) setRetime(context, [entry], true);
+  ui.requestRevealInGraph(retimePath('$id'), speed: true);
+}
+
+VoidCallback? retimedRow(BuildContext context, BridgeLayerEntry entry) {
+  if (entry.info.retime != null) return () => showLayerSpeed(context, entry);
+  final clips = [
+    for (final clip in entry.info.clips)
+      if (clip.retimed) (layer: entry.layer, clip: clip),
+  ];
+  if (clips.isEmpty) return null;
+  return () {
+    final ui = _uiOf(context);
+    showClipSpeed(
+        context,
+        clips.where((c) => frameUnder(ui, c) != null).firstOrNull ??
+            clips.first);
+  };
+}
+
 void toggleClipRetime(BuildContext context, List<RetimeClip> clips, bool on) {
   if (on) {
     enableClipRetime(context, clips);

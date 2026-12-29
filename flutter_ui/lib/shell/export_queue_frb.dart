@@ -24,7 +24,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb, setEquals;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
@@ -130,6 +130,10 @@ class _ExportQueueState extends State<ExportQueueBody> {
   Timer? _poll;
   ExportSession? _session;
   void _received() => _refresh(poll: true);
+
+  void _looked() {
+    if (mounted) setState(() {});
+  }
   final _scroll = ScrollController();
 
   /// The open project's compositions by id, so a waiting row can open its
@@ -181,6 +185,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
     if (widget.docked && widget.list == null && !kIsWeb) {
       final session = _session = context.read<LumitUiState>().exportSession;
       session.rows.addListener(_received);
+      session.look.addListener(_looked);
       session.watchQueue();
       scheduleMicrotask(session.refresh);
     } else {
@@ -192,6 +197,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
   @override
   void dispose() {
     _session?.rows.removeListener(_received);
+    _session?.look.removeListener(_looked);
     _session?.releaseQueue();
     _poll?.cancel();
     _copiedFor?.cancel();
@@ -405,6 +411,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
               ),
             GestureDetector(
                 behavior: HitTestBehavior.translucent,
+                onTap: _session?.pickComposition,
                 onSecondaryTapUp: (up) => _queueMenu(up.globalPosition),
                 child: Padding(
                   padding: exportBodyPaddingForQueue,
@@ -660,6 +667,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
       if (!setEquals(ids, _pending(exportQueueList())) || exportQueueGoesOn()) {
         return;
       }
+      _session?.keep();
       exportQueueStart();
       statusLineExportStarted.value++;
       if (mounted) _refresh();
@@ -668,6 +676,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
   }
 
   void _start() {
+    if (_session?.keep() == false) return;
     _unschedule();
     exportQueueStart();
     // Wake the status line, which polls only while an export is live.
@@ -833,7 +842,8 @@ class _ExportQueueState extends State<ExportQueueBody> {
   Widget _lineFace(LumitTheme t, _Line line) {
     final item = line.item;
     if (item == null) return _runFace(t, line);
-    final row = _opensFolder(item, _rowFace(t, item));
+    final face = _rowFace(t, item);
+    final row = _session == null ? _opensFolder(item, face) : face;
     return line.inRun
         ? Padding(
             padding: const EdgeInsetsDirectional.only(start: _runIndent),
@@ -1060,8 +1070,9 @@ class _ExportQueueState extends State<ExportQueueBody> {
     final done = own && item.state is BridgeExportQueueState_Done;
     final ready = done && !kIsWeb && !item.facts.missing;
     final newest = ready && !item.facts.earlier && id == _newest;
-    final comp = _comps[item.comp.toString()];
+    final comp = _compOf(item);
     final stale = item.facts.edited && comp != null;
+    final picked = _session?.looked?.id == id;
     final spec = ThemeScope.of(context).motion.swap;
     final format = switch (item.codec) {
       'h264' => 'H.264',
@@ -1099,7 +1110,8 @@ class _ExportQueueState extends State<ExportQueueBody> {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(t.m.rSm),
-        color: t.textPrimary.withValues(alpha: active ? 0.075 : 0.035 * lit),
+        color: t.textPrimary.withValues(
+            alpha: picked ? 0.11 : active ? 0.075 : 0.035 * lit),
       ),
       child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1235,9 +1247,31 @@ class _ExportQueueState extends State<ExportQueueBody> {
     app.postNotice(l10n.exportToProjectDone(_leaf(item.path)));
   }
 
+  int? _stepped;
+
+  void _step(BridgeExportQueueItem from, int by) {
+    final own = [
+      for (final line in _lines)
+        if (line.item case final item? when item.job.isEmpty) item,
+    ];
+    final at = own.indexWhere((item) => item.id == from.id) + by;
+    if (at < 0 || at >= own.length) return;
+    _session!.pick(own[at]);
+    if (_session!.look.value == own[at].id) {
+      setState(() => _stepped = own[at].id);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _stepped = null);
+    }
+  }
+
   Widget _rowFace(LumitTheme t, BridgeExportQueueItem item) => _MenuKeyRow(
       open: (at) => _showMenu(t, item, at),
+      press: _session == null ? null : () => _session!.pick(item),
+      step: _session == null ? null : (by) => _step(item, by),
+      back: _session?.pickComposition,
+      wanted: _stepped == item.id,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _session == null ? null : () => _session!.pick(item),
         onSecondaryTapDown: (press) => _showMenu(t, item, press.globalPosition),
         child: HoverMark(
           cursor: MouseCursor.defer,
@@ -1331,16 +1365,18 @@ class _ExportQueueState extends State<ExportQueueBody> {
         ),
       ));
 
+  CompositionReference? _compOf(BridgeExportQueueItem item) =>
+      item.facts.elsewhere ? null : _comps[item.comp.toString()];
+
   bool _canRevise(BridgeExportQueueItem item) =>
-      item.activity?.canRevise == true &&
-      _comps.containsKey(item.comp.toString());
+      item.activity?.canRevise == true && _compOf(item) != null;
 
   String _resumeLabel(BridgeExportQueueItem item) =>
       !_canRevise(item) ? l10n.exportResumeOriginal :
       _session?.delivery.edited == false ? l10n.exportResume : l10n.exportResumeEdits;
 
   void _takeEdit(BridgeExportQueueItem item) {
-    final comp = _comps[item.comp.toString()];
+    final comp = _compOf(item);
     try {
       if (comp != null && comp.updateExportSnapshot(id: item.id)) return;
     } catch (_) {}
@@ -1365,7 +1401,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
   }
 
   void _showMenu(LumitTheme t, BridgeExportQueueItem item, Offset at) {
-    final comp = _comps[item.comp.toString()];
+    final comp = _compOf(item);
     final running = item.state is BridgeExportQueueState_Running;
     final waiting = item.state is BridgeExportQueueState_Waiting;
     final done = item.state is BridgeExportQueueState_Done;
@@ -1598,7 +1634,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
   }
 
   Widget _actionMark(LumitTheme t, BridgeExportQueueItem item) {
-    final comp = _comps[item.comp.toString()];
+    final comp = _compOf(item);
     const size = Size(dialogCloseGlyph + 8, exportQueueRow);
     final open = item.state is BridgeExportQueueState_Waiting ||
         item.state is BridgeExportQueueState_Failed;
@@ -2153,9 +2189,19 @@ bool _asksMenu(KeyEvent event) =>
             HardwareKeyboard.instance.isShiftPressed));
 
 class _MenuKeyRow extends StatefulWidget {
-  const _MenuKeyRow({required this.open, required this.child});
+  const _MenuKeyRow(
+      {required this.open,
+      this.press,
+      this.step,
+      this.back,
+      this.wanted = false,
+      required this.child});
 
   final void Function(Offset at) open;
+  final VoidCallback? press;
+  final void Function(int by)? step;
+  final bool Function()? back;
+  final bool wanted;
   final Widget child;
 
   @override
@@ -2164,13 +2210,70 @@ class _MenuKeyRow extends StatefulWidget {
 
 class _MenuKeyRowState extends State<_MenuKeyRow> {
   bool _focused = false;
+  final _node = FocusNode();
+
+  @override
+  void didUpdateWidget(_MenuKeyRow old) {
+    super.didUpdateWidget(old);
+    if (!widget.wanted || old.wanted) return;
+    _node.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final edge in const [
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ]) {
+        Scrollable.ensureVisible(context, alignmentPolicy: edge);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return Focus(
+      focusNode: _node,
       onFocusChange: (has) => setState(() => _focused = has),
       onKeyEvent: (node, event) {
+        final press = widget.press;
+        final by = switch (event.logicalKey) {
+          LogicalKeyboardKey.arrowUp => -1,
+          LogicalKeyboardKey.arrowDown => 1,
+          _ => 0,
+        };
+        final keys = HardwareKeyboard.instance;
+        if (node.hasPrimaryFocus &&
+            event is! KeyUpEvent &&
+            !keys.isMetaPressed &&
+            !keys.isControlPressed &&
+            !keys.isAltPressed &&
+            !keys.isShiftPressed) {
+          if (by != 0 && widget.step != null) {
+            widget.step!(by);
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.escape &&
+              widget.back?.call() == true) {
+            return KeyEventResult.handled;
+          }
+        }
+        if (press != null &&
+            node.hasPrimaryFocus &&
+            event is KeyDownEvent &&
+            [
+              LogicalKeyboardKey.enter,
+              LogicalKeyboardKey.numpadEnter,
+              LogicalKeyboardKey.space,
+            ].contains(event.logicalKey)) {
+          press();
+          return KeyEventResult.handled;
+        }
         final box = context.findRenderObject();
         if (!_asksMenu(event) || box is! RenderBox) {
           return KeyEventResult.ignored;

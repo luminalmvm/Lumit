@@ -814,6 +814,14 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
           }, enabled: playhead >= start && playhead < end),
           if (canRetimeClip(clip))
             _flyout(close, 'ctl-menu-speed', l10n.retime, [
+              _row(close, 'ctl-menu-speed-graph', l10n.tipSpeedGraph, () {
+                if (native != null) {
+                  showLayerSpeed(context, native);
+                } else {
+                  showClipSpeed(context, (layer: track.entry.layer, clip: clip));
+                }
+              }, action: 'layer.retime.speed'),
+              const MenuDivider(),
               if (native == null ? !clip.retimed : native.info.retime == null)
                 _row(close, 'ctl-menu-retime-enable', l10n.menuEnableRetime, () {
                   if (native != null) {
@@ -822,10 +830,6 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     enableClipRetime(context, [(layer: track.entry.layer, clip: clip)]);
                   }
                 }),
-              if (native?.info.retime != null || native == null && clip.retimed)
-                _row(close, 'ctl-menu-retime-graph', l10n.paramMenuRevealInGraph,
-                    () => ui.requestRevealInGraph(retimePath(native == null
-                        ? clipFoldPrefix(clip.id) : native.layer.internallayerId.toString()))),
               if (speedEnvelopeRow != null)
                 speedEnvelopeRow(() => close(null)),
               if (cutSpeedShown case final shown? when speedEnvelopeRow == null)
