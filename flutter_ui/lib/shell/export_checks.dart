@@ -24,10 +24,13 @@ extension _Checks on _ExportDialogState {
   BridgeExportFaults? get _found =>
       widget.file == null ? _faults : widget.file!.faults;
 
-  BridgeExportFaults? get _inTheWay =>
-      (widget.file != null || _faultsPath == _path) && _found?.there != null
-          ? _found
-          : null;
+  BridgeExportFaults? get _inTheWay {
+    final (file, list) = (widget.file, widget.list);
+    final asked = file == null || list == null
+        ? _faultsPath == _path
+        : list.standing(file, list.rows) == null;
+    return asked && _found?.there != null ? _found : null;
+  }
 
   bool get _overwrites {
     final file = widget.file;

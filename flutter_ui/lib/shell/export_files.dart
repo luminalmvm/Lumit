@@ -769,10 +769,8 @@ class _ExportFilesState extends State<ExportFiles> {
             add(
                 'export-add-comp',
                 l10n.exportPickAdd,
-                (close) => _comps(close, others, (comp) {
-                      _list.addComp(comp);
-                      _session.show(comp);
-                    })),
+                (close) => _comps(close, others,
+                    (comp) => _session.addComp(_list, comp))),
         ]),
       ),
     );
@@ -811,7 +809,7 @@ class _ExportFilesState extends State<ExportFiles> {
               codec: 'png_still', at: widget.ui.playheadFrame.value)),
       row('wav', l10n.exportSoundOnly, () => ExportFile(codec: 'wav')),
       row('stems', l10n.exportStemsFile, () => ExportFile(codec: 'wav_stems'),
-          on: buses > 0),
+          on: buses.isNotEmpty),
       row('captions', l10n.exportCaptions, () => ExportFile(codec: 'srt'),
           on: comp.hasCaptions()),
     ];

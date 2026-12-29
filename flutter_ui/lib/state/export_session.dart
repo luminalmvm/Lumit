@@ -86,7 +86,7 @@ Future<void> openExportPage({
 Future<void> exportAgain(
     BuildContext context, CompositionReference comp) async {
   final app = context.read<LumitState>();
-  if (!kIsWeb && ExportList.lastOf(comp) != null) {
+  if (!kIsWeb && (ExportList.lastOf(comp)?.folder.isNotEmpty ?? false)) {
     final list = ExportList.of(comp, app, folder: '');
     try {
       for (final job in await list.jobsFor(list.files)) {
@@ -122,21 +122,11 @@ bool exportItemAgain(
     {required bool over}) {
   final spec = exportQueueSpec(id: item.id);
   if (spec == null) return false;
-  final taken = !over &&
-      exportPathTaken(
-          path: item.path,
-          codec: item.codec,
-          captions: spec.captions,
-          also: spec.also);
-  final path = taken
-      ? exportFreePath(
-          path: item.path,
-          codec: item.codec,
-          captions: spec.captions,
-          also: spec.also)
-      : item.path;
   try {
-    comp.queueExport(spec: spec, path: path, start: true);
+    comp.queueExport(
+        spec: spec,
+        path: over ? item.path : comp.exportUntaken(spec: spec, path: item.path),
+        start: true);
   } catch (error) {
     context.read<LumitState>().postNotice(
         comp.addonNeeded() ? l10n.exportAddonMissing : '$error',
@@ -207,6 +197,9 @@ class ExportSession extends ChangeNotifier {
     final items = exportQueueList();
     observeQueue(items);
     rows.value = items;
+    for (final list in _lists) {
+      list.saw(items);
+    }
     _open();
     _scheduleQueue();
   }
@@ -254,6 +247,13 @@ class ExportSession extends ChangeNotifier {
         ..insert(0, list);
     }
     return list;
+  }
+
+  void addComp(ExportList list, CompositionReference comp) {
+    final own = _lists.where((l) => l != list && l.holds(comp)).firstOrNull;
+    list.addComp(comp,
+        own: own?.groups.firstWhere((g) => g.comp == comp));
+    show(comp);
   }
 
   void pickFile(ExportList list, ExportFile file) {

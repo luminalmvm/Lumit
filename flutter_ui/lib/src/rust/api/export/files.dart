@@ -23,9 +23,12 @@ BridgeExportSpec exportSpecShared(
         .crateApiExportFilesExportSpecShared(from: from, onto: onto);
 
 BridgeExportSpec exportSpecElsewhere(
-        {required BridgeExportSpec spec, int? width, int? height}) =>
+        {required BridgeExportSpec spec,
+        int? width,
+        int? height,
+        BridgeExportLoudness? loudness}) =>
     BridgeLib.instance.api.crateApiExportFilesExportSpecElsewhere(
-        spec: spec, width: width, height: height);
+        spec: spec, width: width, height: height, loudness: loudness);
 
 BridgeExportSpec exportSpecJob(
         {required BridgeExportSpec spec,
@@ -34,6 +37,9 @@ BridgeExportSpec exportSpecJob(
         required bool openFolder}) =>
     BridgeLib.instance.api.crateApiExportFilesExportSpecJob(
         spec: spec, also: also, makeANoise: makeANoise, openFolder: openFolder);
+
+BridgeExportSpec? exportSpecCaptions({required BridgeExportSpec spec}) =>
+    BridgeLib.instance.api.crateApiExportFilesExportSpecCaptions(spec: spec);
 
 List<BridgeExportFile> exportSpecRows({required BridgeExportSpec spec}) =>
     BridgeLib.instance.api.crateApiExportFilesExportSpecRows(spec: spec);
@@ -94,8 +100,9 @@ class BridgeExportName {
   final String after;
   final String codec;
   final BridgeCaptionsOut captions;
-  final List<BridgeExportAlso> also;
+  final List<String> stems;
   final bool over;
+  final String landed;
 
   const BridgeExportName({
     required this.folder,
@@ -104,8 +111,9 @@ class BridgeExportName {
     required this.after,
     required this.codec,
     required this.captions,
-    required this.also,
+    required this.stems,
     required this.over,
+    required this.landed,
   });
 
   @override
@@ -116,8 +124,9 @@ class BridgeExportName {
       after.hashCode ^
       codec.hashCode ^
       captions.hashCode ^
-      also.hashCode ^
-      over.hashCode;
+      stems.hashCode ^
+      over.hashCode ^
+      landed.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -130,6 +139,7 @@ class BridgeExportName {
           after == other.after &&
           codec == other.codec &&
           captions == other.captions &&
-          also == other.also &&
-          over == other.over;
+          stems == other.stems &&
+          over == other.over &&
+          landed == other.landed;
 }

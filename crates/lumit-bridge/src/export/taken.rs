@@ -1,9 +1,9 @@
-use super::{
-    captions_out, export_format, first_file, queue_list, with_format_extension, QueueRowState,
-};
-use crate::api::export::{BridgeCaptionsOut, BridgeExportAlso};
+use super::{captions_out, export_format, first_file, to_export_spec, with_format_extension};
+use crate::api::export::{BridgeCaptionsOut, BridgeExportAlso, BridgeExportSpec};
+use lumit_core::model::Composition;
 use lumit_render::export::captions::{sidecar_taken, CaptionsOut};
 use lumit_render::export::format::ExportFormat;
+use lumit_render::export::sound_only::{stem_files, stem_names};
 use std::path::{Path, PathBuf};
 
 /// `out_path` with its format's ending, or the first free numbered name
@@ -40,72 +40,137 @@ pub(crate) fn taken_by_another(
     also: &[BridgeExportAlso],
     except: Option<u32>,
 ) -> bool {
-    in_the_way(out_path, codec, captions, also, except).is_some()
+    let writes = Writes {
+        codec,
+        captions,
+        also,
+        stems: &[],
+    };
+    in_the_way(out_path, &writes, except).is_some()
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Writes<'a> {
+    pub codec: &'a str,
+    pub captions: BridgeCaptionsOut,
+    pub also: &'a [BridgeExportAlso],
+    pub stems: &'a [String],
+}
+
+impl Writes<'_> {
+    fn whole(&self, path: &str) -> Vec<(String, String)> {
+        let stems = matches!(export_format(self.codec), Ok(ExportFormat::Stems(_)));
+        (!stems)
+            .then(|| (path.to_owned(), self.codec.to_owned()))
+            .into_iter()
+            .chain(super::also::paths(path, self.also))
+            .collect()
+    }
+
+    fn captions(&self) -> CaptionsOut {
+        match export_format(self.codec) {
+            Ok(ExportFormat::Captions(file)) => CaptionsOut::File(file),
+            _ => captions_out(self.captions),
+        }
+    }
+
+    fn stem_files(&self, path: &str) -> Vec<PathBuf> {
+        export_format(self.codec)
+            .map(|format| stem_files(self.stems, Path::new(path), format))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn files(&self, out_path: &str) -> Vec<String> {
+        let path = with_format_extension(out_path, self.codec);
+        let whole = self.whole(&path).into_iter().flat_map(|(path, codec)| {
+            let frame = matches!(export_format(&codec), Ok(ExportFormat::Images(_)))
+                .then(|| first_file(&path, &codec));
+            std::iter::once(PathBuf::from(path)).chain(frame)
+        });
+        let captions = match self.captions() {
+            CaptionsOut::File(file) => Some(Path::new(&path).with_extension(file.extension())),
+            _ => None,
+        };
+        whole
+            .chain(captions)
+            .chain(self.stem_files(&path))
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    pub(crate) fn there(&self, out_path: &str) -> Option<PathBuf> {
+        let path = with_format_extension(out_path, self.codec);
+        let captions = self.captions();
+        let beside = || match captions {
+            CaptionsOut::File(file) if sidecar_taken(Path::new(&path), captions) => {
+                Some(Path::new(&path).with_extension(file.extension()))
+            }
+            _ => None,
+        };
+        let whole = self.whole(&path);
+        let mut whole = whole.iter().map(|(path, codec)| first_file(path, codec));
+        whole
+            .find(|path| path.exists())
+            .or_else(beside)
+            .or_else(|| self.stem_files(&path).into_iter().find(|p| p.exists()))
+    }
+
+    pub(crate) fn claimed(&self, out_path: &str, by: &[String]) -> Option<String> {
+        let mut files = self.files(out_path).into_iter();
+        files.find(|file| by.iter().any(|other| same_file(file, other)))
+    }
+}
+
+pub(crate) fn stems_of(comp: &Composition, spec: &BridgeExportSpec) -> Vec<String> {
+    to_export_spec(spec, comp.width, comp.height)
+        .map(|spec| stem_names(comp, &spec))
+        .unwrap_or_default()
+}
+
+pub(crate) fn untaken_by(comp: &Composition, spec: &BridgeExportSpec, path: &str) -> String {
+    let writes = Writes {
+        codec: &spec.codec,
+        captions: spec.captions,
+        also: &spec.also,
+        stems: &stems_of(comp, spec),
+    };
+    let taken = |path: &str| in_the_way(path, &writes, None).is_some();
+    let path = with_format_extension(path, &spec.codec);
+    if taken(&path) {
+        free_beside(path, taken)
+    } else {
+        path
+    }
 }
 
 pub(crate) fn in_the_way(
     out_path: &str,
-    codec: &str,
-    captions: BridgeCaptionsOut,
-    also: &[BridgeExportAlso],
+    writes: &Writes<'_>,
     except: Option<u32>,
 ) -> Option<PathBuf> {
-    let path = with_format_extension(out_path, codec);
-    let format = export_format(codec);
-    let files: Vec<_> = (!matches!(format, Ok(ExportFormat::Stems(_))))
-        .then(|| (path.clone(), codec.to_owned()))
-        .into_iter()
-        .chain(super::also::paths(&path, also))
-        .collect();
-    let there = files
-        .iter()
-        .map(|(p, c)| first_file(p, c))
-        .find(|p| p.exists());
-    let captions = match format {
-        Ok(ExportFormat::Captions(file)) => CaptionsOut::File(file),
-        _ => captions_out(captions),
-    };
-    let beside = || match captions {
-        CaptionsOut::File(format) if sidecar_taken(Path::new(&path), captions) => {
-            Some(Path::new(&path).with_extension(format.extension()))
-        }
-        _ => None,
-    };
-    let queued = || {
-        let rows = queue_list();
-        let waiting = rows.iter().filter(|row| {
-            Some(row.id) != except
-                && matches!(
-                    row.state,
-                    QueueRowState::Waiting | QueueRowState::Running { .. }
-                )
-        });
-        let theirs: Vec<_> = waiting
-            .flat_map(|row| std::iter::once(&row.out_path).chain(&row.also))
-            .collect();
-        let taken = files
-            .iter()
-            .find(|(p, _)| theirs.iter().any(|t| same_file(t, p)));
-        taken.map(|(p, _)| PathBuf::from(p))
-    };
-    there.or_else(beside).or_else(queued)
+    writes.there(out_path).or_else(|| {
+        let queued = super::driving::finished::to_be_written(except);
+        writes.claimed(out_path, &queued).map(PathBuf::from)
+    })
 }
 
-#[cfg(feature = "media")]
-pub(super) fn beside(path: &Path, before: &str) -> Option<PathBuf> {
-    let name = format!("{}{before}", path.file_stem()?.to_str()?);
-    let ending = path.extension()?.to_str()?;
-    let mut found: Vec<_> = std::fs::read_dir(path.parent()?)
-        .ok()?
+pub(super) fn beside(path: &Path, before: &str) -> Vec<PathBuf> {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let name = format!("{stem}{before}");
+    let folder = path.parent().map(std::fs::read_dir);
+    let mut found: Vec<_> = folder
+        .and_then(Result::ok)
+        .into_iter()
+        .flatten()
         .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|p| p.extension().is_some_and(|e| e == ending))
+        .filter(|p| p.extension() == path.extension())
         .filter(|p| {
             p.file_name()
                 .is_some_and(|n| n.to_string_lossy().starts_with(&name))
         })
         .collect();
     found.sort();
-    found.into_iter().next()
+    found
 }
 
 pub(super) fn same_file(a: &str, b: &str) -> bool {

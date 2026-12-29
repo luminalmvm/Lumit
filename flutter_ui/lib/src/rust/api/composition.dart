@@ -2330,6 +2330,12 @@ class CompositionReference {
               size: size,
               space: space);
 
+  String exportUntaken(
+          {required BridgeExportSpec spec, required String path}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportUntaken(
+              that: this, spec: spec, path: path);
+
   /// Slide each of the given layers by its own number of frames, as one
   /// batch: what releasing a Ctrl+Alt drag on a selection's bar commits,
   /// which fans the bars out rather than moving them together. Each layer

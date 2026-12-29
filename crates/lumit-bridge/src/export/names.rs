@@ -60,6 +60,28 @@ fn sanitise_windows_filename(raw: &str) -> String {
     }
 }
 
+const MOST_BYTES: usize = 200;
+
+pub(super) fn writable(stem: &str, after: &str) -> String {
+    let after = cut(after, MOST_BYTES / 2);
+    let name = format!("{}{after}", cut(stem, MOST_BYTES - after.len()));
+    let device = name.split('.').next().unwrap_or_default().to_uppercase();
+    let numbered = |of: &str| {
+        let n = device.strip_prefix(of).and_then(|n| n.parse().ok());
+        n.is_some_and(|n: u8| (1..=9).contains(&n))
+    };
+    let kept = ["CON", "PRN", "AUX", "NUL"].contains(&device.as_str());
+    if kept || numbered("COM") || numbered("LPT") {
+        format!("_{name}")
+    } else {
+        name
+    }
+}
+
+fn cut(text: &str, room: usize) -> &str {
+    text.get(..text.floor_char_boundary(room)).unwrap_or(text)
+}
+
 pub(super) fn today() -> String {
     today_utc_date()
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -35,6 +36,8 @@ typedef ExportJob = ({
   BridgeExportSpec spec,
   String path,
 });
+
+typedef _Slot = (ExportGroup, ExportFile, (String, int, int), String);
 
 enum ExportStanding { waiting, paused, running, done }
 
@@ -102,6 +105,7 @@ class ExportFile {
   bool under = false;
   double? seconds;
   List<int> jobs = const [];
+  List<String> unfilled = const [];
 
   String get format => draft?.spec.codec ?? codec ?? '';
 
@@ -119,7 +123,7 @@ class ExportGroup {
   int width = 0;
   int height = 0;
   double fps = 0;
-  int buses = 0;
+  List<String> buses = const [];
   bool seeThrough = false;
   late ExportTiming timing;
 
@@ -133,10 +137,12 @@ class ExportGroup {
     if (files.any((f) => exportIsStems(f.format))) buses = busesOf(comp);
   }
 
-  static int busesOf(CompositionReference comp) => comp
-      .getLayers()
-      .where((l) => l.getInfo().kind == BridgeLayerKind.bus)
-      .length;
+  static List<String> busesOf(CompositionReference comp) => [
+        for (final layer in comp.getLayers())
+          if (layer.getInfo() case final info
+              when info.kind == BridgeLayerKind.bus)
+            info.name,
+      ];
 
   ExportDraft? get lead => files.map((f) => f.draft).nonNulls.firstOrNull;
 
@@ -178,7 +184,7 @@ class ExportGroup {
 
   int countOf(ExportFile file) =>
       spansOf(file).length *
-      (exportIsStems(file.format) && buses > 0 ? buses : 1);
+      (exportIsStems(file.format) ? max(1, buses.length) : 1);
 
   (int, int) sizeOf(BridgeExportSpec spec) {
     final caps = exportFormatCaps(codec: spec.codec);
@@ -286,26 +292,27 @@ class ExportList extends ChangeNotifier {
 
   void take(ExportFile file, ExportDraft draft) {
     final of = groupOf(file);
-    final was = file.draft;
     file.draft = draft;
-    if (was == null || _shared(was) != _shared(draft)) {
-      for (final other in files) {
-        final had = other.draft;
-        if (other == file || had == null) continue;
-        final mine = of.files.contains(other);
-        if (!mine && had.on == draft.on && had.stays == draft.stays) continue;
-        other.jobs = const [];
-        other.draft = (
-          spec: mine ? _withShared(draft, had.spec) : had.spec,
-          path: null,
-          over: null,
-          span: mine ? draft.span : had.span,
-          range: mine ? draft.range : had.range,
-          divisor: had.divisor,
-          on: draft.on,
-          stays: draft.stays,
-        );
+    for (final other in files) {
+      final had = other.draft;
+      if (other == file || had == null) continue;
+      final mine = of.files.contains(other);
+      if (mine
+          ? _shared(had) == _shared(draft)
+          : had.on == draft.on && had.stays == draft.stays) {
+        continue;
       }
+      other.jobs = const [];
+      other.draft = (
+        spec: mine ? _withShared(draft, had.spec) : had.spec,
+        path: null,
+        over: null,
+        span: mine ? draft.span : had.span,
+        range: mine ? draft.range : had.range,
+        divisor: had.divisor,
+        on: draft.on,
+        stays: draft.stays,
+      );
     }
     changed();
   }
@@ -336,7 +343,7 @@ class ExportList extends ChangeNotifier {
   }
 
   static Object _shared(ExportDraft draft) => (
-        draft.span,
+        draft.span == ExportSpan.region ? ExportSpan.custom : draft.span,
         draft.on,
         draft.stays,
         draft.range,
@@ -413,22 +420,28 @@ class ExportList extends ChangeNotifier {
     changed();
   }
 
-  void addComp(CompositionReference comp) {
+  bool holds(CompositionReference comp) => groups.any((g) => g.comp == comp);
+
+  void addComp(CompositionReference comp, {ExportGroup? own}) {
+    _read();
     if (front(comp)) return changed();
-    final last = lastOf(comp);
+    if (own != null && own.lead == null) own = null;
+    final last = own == null ? lastOf(comp) : null;
     final next = ExportGroup(
       comp,
-      last != null
+      own != null
+          ? [for (final file in own.files) _joined(file)]
+          : last != null
           ? _filesOf(last)
           : [
               for (final file in group.files)
                 if (!exportIsLone(file.format) && file.draft != null)
                   ExportFile(
                     name: file.name.contains(exportNameComp) ? file.name : '',
-                    draft: _elsewhere(file.draft!, comp),
+                    draft: _elsewhere(file.draft!, group.comp, comp),
                   ),
             ],
-      over: last?.over ?? false,
+      over: own?.over ?? last?.over ?? false,
     )..read();
     if (next.files.isEmpty) next.files.add(ExportFile());
     groups.add(next);
@@ -436,14 +449,36 @@ class ExportList extends ChangeNotifier {
     changed();
   }
 
-  static ExportDraft _elsewhere(ExportDraft draft, CompositionReference comp) {
+  ExportFile _joined(ExportFile file) {
+    final copy = file.copy();
+    final (had, here) = (copy.draft, group.lead);
+    if (had != null && here != null) {
+      copy.draft = (
+        spec: had.spec,
+        path: null,
+        over: null,
+        span: had.span,
+        range: had.range,
+        divisor: had.divisor,
+        on: here.on,
+        stays: here.stays,
+      );
+    }
+    return copy;
+  }
+
+  static ExportDraft _elsewhere(
+      ExportDraft draft, CompositionReference from, CompositionReference comp) {
     final settings = comp.getSettings();
     final part = draft.divisor;
+    final aim = _aimOf(from);
     return (
       spec: exportSpecElsewhere(
           spec: draft.spec,
           width: part == 1 ? null : (settings.width / part).round(),
-          height: part == 1 ? null : (settings.height / part).round()),
+          height: part == 1 ? null : (settings.height / part).round(),
+          loudness:
+              draft.spec.loudness == aim ? _aimOf(comp) : draft.spec.loudness),
       path: null,
       over: null,
       span: ExportSpan.wholeComp,
@@ -452,6 +487,14 @@ class ExportList extends ChangeNotifier {
       on: draft.on,
       stays: draft.stays,
     );
+  }
+
+  static BridgeExportLoudness? _aimOf(CompositionReference comp) {
+    final target = comp.loudnessTarget();
+    return target == null
+        ? null
+        : BridgeExportLoudness(
+            lufs: target.lufs, truePeakDb: target.truePeakDb);
   }
 
   void removeGroup(ExportGroup of) {
@@ -475,22 +518,42 @@ class ExportList extends ChangeNotifier {
     });
   }
 
+  final _deleted = <(int, ExportGroup)>[];
+
   void _read() {
-    for (final group in groups.toList()) {
-      try {
-        group.read();
-      } catch (_) {
-        if (groups.length < 2) return;
-        groups.remove(group);
-        if (!files.contains(open)) open = files.first;
-      }
+    _usual = null;
+    for (final (at, group) in _deleted.toList()) {
+      if (!_reads(group)) continue;
+      _deleted.remove((at, group));
+      groups.insert(min(at, groups.length), group);
+    }
+    for (final (at, group) in groups.toList().indexed) {
+      if (_reads(group)) continue;
+      if (groups.length < 2) return;
+      groups.remove(group);
+      _deleted.insert(0, (at, group));
+      if (!files.contains(open)) open = files.first;
     }
   }
 
-  String get usual {
-    final template = exportDefaultsGet().filenameTemplate.trim();
-    return template.isEmpty ? exportNameComp : template;
+  static bool _reads(ExportGroup group) {
+    try {
+      group.read();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
+
+  String? _usual;
+
+  String get usual => _usual ??= () {
+        final template = exportDefaultsGet()
+            .filenameTemplate
+            .trim()
+            .replaceFirst(RegExp(r'\.mp4$', caseSensitive: false), '');
+        return template.isEmpty ? exportNameComp : template;
+      }();
 
   List<(String, String)> wordsOf(ExportFile file) {
     final of = groupOf(file);
@@ -538,48 +601,58 @@ class ExportList extends ChangeNotifier {
     return '$folder${folder.contains('\\') ? '\\' : '/'}$name';
   }
 
-  List<(ExportGroup, ExportFile, (String, int, int))> _slots(
-          Iterable<ExportFile> which) =>
-      [
-        for (final of in groups)
-          for (final file in of.files)
-            if (file.draft != null && which.contains(file))
-              for (final span in of.spansOf(file)) (of, file, span),
-      ];
+  Future<List<_Slot>> _place(Iterable<ExportFile> which) async {
+    final slots = [
+      for (final of in groups)
+        for (final file in of.files)
+          if (file.draft != null)
+            for (final (at, span) in of.spansOf(file).indexed)
+              if (which.contains(file))
+                (of, file, span, '')
+              else if (file.lands.elementAtOrNull(at) case final landed?)
+                (of, file, span, landed),
+    ];
+    final paths = await exportNames(files: [
+      for (final (of, file, span, landed) in slots)
+        BridgeExportName(
+          folder: folder,
+          name: file.name.isEmpty ? usual : file.name,
+          words: wordsOf(file),
+          after: _after(of, file, span),
+          codec: file.format,
+          captions: file.draft!.spec.captions,
+          stems: exportIsStems(file.format) ? of.buses : const [],
+          over: of.over,
+          landed: landed,
+        ),
+    ]);
+    return [
+      for (final (i, (of, file, span, landed)) in slots.indexed)
+        if (landed.isEmpty) (of, file, span, paths[i]),
+    ];
+  }
 
-  Future<List<String>> _paths(
-          List<(ExportGroup, ExportFile, (String, int, int))> slots) =>
-      exportNames(files: [
-        for (final (of, file, span) in slots)
-          BridgeExportName(
-            folder: folder,
-            name: file.name.isEmpty ? usual : file.name,
-            words: wordsOf(file),
-            after: _after(of, file, span),
-            codec: file.format,
-            captions: file.draft!.spec.captions,
-            also: const [],
-            over: of.over,
-          ),
-      ]);
+  bool _land(List<_Slot> slots) {
+    final found = <ExportFile, List<String>>{};
+    for (final (_, file, _, path) in slots) {
+      (found[file] ??= []).add(path);
+    }
+    var moved = false;
+    for (final MapEntry(key: file, value: lands) in found.entries) {
+      if (listEquals(file.lands, lands)) continue;
+      file.lands = lands;
+      moved = true;
+    }
+    return moved;
+  }
 
   Future<void> _name() async {
     final asked = ++_naming;
     try {
-      final slots = _slots(files.where((f) => f.jobs.isEmpty).toList());
-      final paths = await _paths(slots);
+      final slots = await _place(todo(rows));
       if (_gone || asked != _naming) return;
-      final found = <ExportFile, List<String>>{};
-      for (final (at, (_, file, _)) in slots.indexed) {
-        (found[file] ??= []).add(paths[at]);
-      }
-      var moved = false;
-      for (final MapEntry(key: file, value: lands) in found.entries) {
-        if (listEquals(file.lands, lands)) continue;
-        file.lands = lands;
-        moved = true;
-      }
-      if (moved) notifyListeners();
+      _renders = _rendersOf(slots);
+      if (_land(slots)) notifyListeners();
     } catch (_) {
       return;
     }
@@ -597,8 +670,9 @@ class ExportList extends ChangeNotifier {
         final draft = file.draft;
         if (draft == null) continue;
         try {
+          final path = of.over ? file.lands.firstOrNull : null;
           file.faults = await of.comp
-              .exportFaults(spec: draft.spec, path: wanted(file));
+              .exportFaults(spec: draft.spec, path: path ?? wanted(file));
         } catch (_) {
           continue;
         }
@@ -609,7 +683,7 @@ class ExportList extends ChangeNotifier {
     if (!_gone) notifyListeners();
   }
 
-  static String? _flagOf(
+  String? _flagOf(
       ExportGroup of, ExportFile file, BridgeExportSpec spec) {
     final found = file.faults;
     if (found == null || exportIsCaptions(spec.codec)) return null;
@@ -626,7 +700,7 @@ class ExportList extends ChangeNotifier {
       return l10n.exportCheckAlpha(name);
     }
     final there = found.there;
-    return there != null && of.over && !found.own
+    return there != null && of.over && !found.own && standing(file, rows) == null
         ? l10n.exportCheckOverwrites(there)
         : null;
   }
@@ -638,6 +712,7 @@ class ExportList extends ChangeNotifier {
     BridgeExportSpec? next;
     CompositionReference? of;
     var found = false;
+    final few = count <= _mostSampled;
     for (final group in groups) {
       for (final file in group.files) {
         final draft = file.draft;
@@ -650,8 +725,9 @@ class ExportList extends ChangeNotifier {
         final flat = _flatBytes(group, file);
         if (flat != null) {
           file.bytes = flat;
-        } else if (draft.on.isEmpty && !kIsWeb && !exportIsLone(file.format) ||
-            exportIsStill(file.format)) {
+        } else if (few &&
+            (draft.on.isEmpty && !kIsWeb && !exportIsLone(file.format) ||
+                exportIsStill(file.format))) {
           var (size, time) = (0, 0.0);
           var (sized, timed) = (true, true);
           for (final (_, start, end) in group.spansOf(file)) {
@@ -696,6 +772,8 @@ class ExportList extends ChangeNotifier {
     }
   }
 
+  static const _mostSampled = 64;
+
   int _watchers = 0;
 
   void watch() {
@@ -722,7 +800,7 @@ class ExportList extends ChangeNotifier {
         : (spec.audioRate == 0 ? 48000 : spec.audioRate) *
             (spec.audioDepth == 0 ? 16 : spec.audioDepth) *
             (spec.audioChannels == 1 ? 1 : 2);
-    final many = exportIsStems(spec.codec) ? of.buses : 1;
+    final many = exportIsStems(spec.codec) ? of.buses.length : 1;
     return (rate * many * frames / of.fps / 8).round();
   }
 
@@ -736,6 +814,38 @@ class ExportList extends ChangeNotifier {
           : which.fold<int>(0, (sum, f) => sum + (f.bytes ?? 0));
 
   static bool _weightless(ExportFile file) => exportIsCaptions(file.format);
+
+  List<BridgeExportQueueItem> rows = const [];
+  (ExportJob, int)? _coming;
+
+  void expect(ExportJob job) => _coming =
+      (job, exportQueueList().fold(-1, (most, row) => max(most, row.id)));
+
+  void saw(List<BridgeExportQueueItem> now) {
+    final before = (todo(rows), _unfinished(rows));
+    rows = now;
+    if (_coming case (final job, final after)?) {
+      final row = now
+          .where((r) => r.id > after && r.path == job.path)
+          .firstOrNull;
+      if (row != null) {
+        _coming = null;
+        sent(job, row.id);
+      }
+    }
+    if (!listEquals(before.$1, todo(rows)) ||
+        !listEquals(before.$2, _unfinished(rows))) {
+      changed();
+    }
+  }
+
+  static List<String> _unfinished(List<BridgeExportQueueItem> rows) => [
+        for (final row in rows)
+          if (row.state
+              case BridgeExportQueueState_Waiting() ||
+                  BridgeExportQueueState_Running())
+            row.path,
+      ];
 
   List<ExportFile> todo(List<BridgeExportQueueItem> rows) =>
       files.where((f) => standing(f, rows) == null).toList();
@@ -784,22 +894,36 @@ class ExportList extends ChangeNotifier {
     return done / mine.length;
   }
 
-  Future<List<ExportJob>> jobsFor(Iterable<ExportFile> which) async {
-    _read();
-    final slots = _slots(which.toList());
-    final paths = await _paths(slots);
+  double? get seconds {
+    var sum = 0.0;
+    for (final (job, _) in _renders) {
+      var most = 0.0;
+      for (final file in job.files) {
+        if (_weightless(file)) continue;
+        final took = file.seconds ?? (file.bytes == null ? null : 0.0);
+        if (took == null) return null;
+        most = max(most, took / job.group.spansOf(file).length);
+      }
+      sum += most;
+    }
+    return sum;
+  }
+
+  List<(ExportJob, List<BridgeExportAlso>)> _renders = const [];
+
+  List<(ExportJob, List<BridgeExportAlso>)> _rendersOf(List<_Slot> slots) {
     final left = [
-      for (final (at, (of, file, (_, start, end))) in slots.indexed)
+      for (final (of, file, (_, start, end), path) in slots)
         (
           group: of,
           file: file,
           span: (start, end),
           spec: exportSpecOver(
               spec: file.draft!.spec, first: start, end: end),
-          path: paths[at],
+          path: path,
         ),
     ];
-    final jobs = <(ExportJob, List<BridgeExportAlso>)>[];
+    final renders = <(ExportJob, List<BridgeExportAlso>)>[];
     while (left.isNotEmpty) {
       final lead = left.removeAt(0);
       final near = lead.file.draft!.on.isNotEmpty
@@ -821,7 +945,7 @@ class ExportList extends ChangeNotifier {
           if (yes) left[near[i]],
       ].take(_mostAlong).toList();
       left.removeWhere(along.contains);
-      jobs.add((
+      renders.add((
         (
           group: lead.group,
           files: [lead.file, for (final other in along) other.file],
@@ -836,6 +960,34 @@ class ExportList extends ChangeNotifier {
         ],
       ));
     }
+    return renders;
+  }
+
+  Future<List<ExportJob>> jobsFor(Iterable<ExportFile> which) async {
+    _read();
+    which.forEach(touched);
+    _coming = null;
+    final slots = await _place(which);
+    _land(slots);
+    final jobs = [
+      for (final (job, also) in _rendersOf(slots)) ...[
+        (job, also),
+        for (final (_, file, (_, start, end), path) in slots)
+          if (job.files.skip(1).contains(file) &&
+              job.spec.rangeStartFrame == start &&
+              job.spec.rangeEndFrame == end)
+            if (exportSpecCaptions(spec: file.draft!.spec) case final spec?)
+              (
+                (
+                  group: job.group,
+                  files: [file],
+                  spec: exportSpecOver(spec: spec, first: start, end: end),
+                  path: '${_stem(path)}.${spec.codec}',
+                ),
+                const <BridgeExportAlso>[],
+              ),
+      ],
+    ];
     bool some(bool Function(BridgeExportSpec) test) =>
         jobs.any((job) => test(job.$1.spec));
     final noise = some((spec) => spec.makeANoise);
@@ -857,9 +1009,11 @@ class ExportList extends ChangeNotifier {
 
   static const _mostAlong = 3;
 
+  static String _stem(String path) =>
+      path.replaceFirst(RegExp(r'\.[^./\\]+$'), '');
+
   static String? _suffix(String lead, String other) {
-    String stem(String path) => path.replaceFirst(RegExp(r'\.[^./\\]+$'), '');
-    final (of, to) = (stem(lead), stem(other));
+    final (of, to) = (_stem(lead), _stem(other));
     if (!to.startsWith(of)) return null;
     final suffix = to.substring(of.length);
     return suffix.contains(_unwritable) ? null : suffix;
@@ -867,9 +1021,7 @@ class ExportList extends ChangeNotifier {
 
   void sent(ExportJob job, int id) {
     for (final file in job.files) {
-      file
-        ..jobs = [...file.jobs, id]
-        ..lands = file.lands.isEmpty ? [job.path] : file.lands;
+      file.jobs = [...file.jobs, id];
     }
   }
 

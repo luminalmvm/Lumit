@@ -906,12 +906,14 @@ pub(crate) fn frame_file(path: &str, codec: &str, n: usize) -> std::path::PathBu
             return lumit_media::encode::sequence_frame_path(std::path::Path::new(path), n);
         }
         Ok(ExportFormat::Stems(_)) => {
-            if let Some(stem) = taken::beside(std::path::Path::new(path), " - ") {
+            let stems = taken::beside(std::path::Path::new(path), " - ");
+            if let Some(stem) = stems.into_iter().next() {
                 return stem;
             }
         }
         Ok(ExportFormat::Captions(_)) if !std::path::Path::new(path).exists() => {
-            if let Some(file) = taken::beside(std::path::Path::new(path), ".") {
+            let files = taken::beside(std::path::Path::new(path), ".");
+            if let Some(file) = files.into_iter().next() {
                 return file;
             }
         }

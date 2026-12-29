@@ -9,12 +9,15 @@ import 'package:lumit_flutter/shell/export_files.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/mixer.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/export_plan.dart';
 import 'package:lumit_flutter/state/export_session.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
+import 'export_harness.dart';
 import 'frb_test_support.dart';
 
 void main() {
@@ -238,6 +241,108 @@ void main() {
       expect(again.files.map((f) => f.format),
           list().files.map((f) => f.format));
       expect(again.files.last.name, 'Sound');
+    });
+
+    check('adding a file leaves the one already sent alone', (tester) async {
+      await tap(tester, 'export-add-to-queue');
+      expect(rows(), hasLength(1));
+      await add(tester, 'still');
+      expect(names().first, 'Titles.mp4');
+      await tap(tester, 'export-add-to-queue');
+      expect(rows().map((r) => r.codec), ['hevc', 'png_still']);
+    });
+
+    check('a file taken out of the queue can be sent again', (tester) async {
+      ExportStanding? standing() =>
+          list().standing(list().open, exportQueueList());
+      for (final _ in [1, 2]) {
+        await tap(tester, 'export-add-to-queue');
+        expect(names(), ['Titles.mp4']);
+        expect(standing(), ExportStanding.waiting);
+        exportQueueRemove(id: rows().single.id);
+        ui.exportSession.refresh();
+        await shown(tester);
+        expect(standing(), isNull);
+      }
+    });
+
+    check('Overwrite never puts one file of the list over another',
+        (tester) async {
+      list().overwrite(list().open, true);
+      await add(tester, 'preset-Master');
+      await rename(tester, 1, 'Titles');
+      expect(names(), ['Titles.mp4', 'Titles_2.mp4']);
+      await tap(tester, 'export-add-to-queue');
+      await tester.tap(find.byKey(const ValueKey('export-file-1')));
+      await shown(tester);
+      await tap(tester, 'export-make-a-noise');
+      expect(names(), ['Titles_3.mp4', 'Titles_4.mp4']);
+      for (final row in rows()) {
+        exportQueueRemove(id: row.id);
+      }
+      ui.exportSession.refresh();
+      await shown(tester);
+      expect(names(), ['Titles.mp4', 'Titles_2.mp4']);
+    });
+
+    check('videos sharing a render each get a captions file', (tester) async {
+      ExportFile file(String codec) => ExportFile(draft: (
+            spec: plainSpec(
+                codec: codec, end: 10, captions: BridgeCaptionsOut.srt),
+            path: null,
+            over: null,
+            span: ExportSpan.custom,
+            range: (0, 10),
+            divisor: 1,
+            on: '',
+            stays: false,
+          ));
+      final two = ExportList([
+        ExportGroup(comp, [file('h264'), file('prores_hq')])
+      ], app: state, folder: folder.path);
+      addTearDown(two.dispose);
+      final jobs = (await tester.runAsync(() => two.jobsFor(two.files)))!;
+      expect(jobs.map((job) => job.path.split(RegExp(r'[/\\]')).last),
+          ['Titles.mp4', 'Titles_2.srt']);
+      expect(jobs.first.spec.also.single.suffix, '_2');
+      expect(jobs.last.files, [two.files.last]);
+    });
+
+    check('a composition brings its own files and comes back with undo',
+        (tester) async {
+      final other = state.project!.newComposition(name: 'Teaser');
+      other.setLoudnessTarget(
+          target: const BridgeLoudnessTarget(lufs: -14, truePeakDb: -1));
+      final third = state.project!.newComposition(name: 'End card');
+      third.setLoudnessTarget(
+          target: const BridgeLoudnessTarget(lufs: -23, truePeakDb: -2));
+      state.notifyDocumentChanged();
+      ui.setSelectedComp(other);
+      await shown(tester);
+      final own = ui.exportSession.listOf(other);
+      own.rename(own.open, 'Short cut');
+      ui.setSelectedComp(comp);
+      await shown(tester);
+
+      final both = list();
+      ui.exportSession.addComp(both, other);
+      await shown(tester);
+      expect(both.open.draft!.spec.loudness?.lufs, -14);
+      ui.exportSession.addComp(both, third);
+      await shown(tester);
+      expect(both.open.draft!.spec.loudness?.lufs, -23);
+      expect(names(), ['Titles.mp4', 'Short cut.mp4', 'End card.mp4']);
+
+      ui.exportSession.show(comp);
+      await shown(tester);
+      ItemReference.composition(other).delete();
+      state.notifyDocumentChanged();
+      await shown(tester);
+      expect(names(), ['Titles.mp4', 'End card.mp4']);
+      state.project!.undo();
+      state.notifyDocumentChanged();
+      await shown(tester);
+      expect(names(), ['Titles.mp4', 'Short cut.mp4', 'End card.mp4']);
     });
 
     check('a file already there gets the next number', (tester) async {

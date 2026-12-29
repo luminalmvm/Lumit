@@ -1,4 +1,4 @@
-use super::{BridgeCaptionsOut, BridgeExportAlso, BridgeExportSpec};
+use super::{BridgeCaptionsOut, BridgeExportAlso, BridgeExportLoudness, BridgeExportSpec};
 use crate::api::{composition::CompositionReference, BridgeError};
 use crate::export::list;
 use flutter_rust_bridge::frb;
@@ -28,8 +28,9 @@ pub struct BridgeExportName {
     pub after: String,
     pub codec: String,
     pub captions: BridgeCaptionsOut,
-    pub also: Vec<BridgeExportAlso>,
+    pub stems: Vec<String>,
     pub over: bool,
+    pub landed: String,
 }
 
 #[frb(sync)]
@@ -51,6 +52,7 @@ pub fn export_spec_elsewhere(
     spec: BridgeExportSpec,
     width: Option<u32>,
     height: Option<u32>,
+    loudness: Option<BridgeExportLoudness>,
 ) -> BridgeExportSpec {
     BridgeExportSpec {
         width: width.unwrap_or(spec.width),
@@ -61,6 +63,7 @@ pub fn export_spec_elsewhere(
         crop_right: 0,
         use_region_of_interest: false,
         region: Vec::new(),
+        loudness,
         ..spec
     }
 }
@@ -81,6 +84,11 @@ pub fn export_spec_job(
 }
 
 #[frb(sync)]
+pub fn export_spec_captions(spec: BridgeExportSpec) -> Option<BridgeExportSpec> {
+    list::captions_beside(spec)
+}
+
+#[frb(sync)]
 pub fn export_spec_rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
     list::rows(spec)
 }
@@ -98,6 +106,16 @@ impl CompositionReference {
             .iter()
             .map(|other| list::from_one_render(&lead, other, size))
             .collect())
+    }
+
+    #[frb(sync)]
+    pub fn export_untaken(
+        &self,
+        spec: BridgeExportSpec,
+        path: String,
+    ) -> Result<String, BridgeError> {
+        let comp = self.composition()?;
+        Ok(crate::export::taken::untaken_by(&comp, &spec, &path))
     }
 
     #[frb(sync)]

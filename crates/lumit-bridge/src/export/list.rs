@@ -1,39 +1,51 @@
 use super::caps::format_caps;
-use super::names::filled;
-use super::taken::{free_beside, path_taken, same_file};
+use super::driving::finished::to_be_written;
+use super::names::{filled, writable};
+use super::taken::{free_beside, Writes};
 use super::with_format_extension;
 use crate::api::export::files::{BridgeExportFile, BridgeExportList, BridgeExportName};
 use crate::api::export::{BridgeCaptionsOut, BridgeExportSpec};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use uuid::Uuid;
 
 const MOST_KEPT: usize = 200;
 const VERSION: &str = "{version}";
 
+fn writes(file: &BridgeExportName) -> Writes<'_> {
+    Writes {
+        codec: &file.codec,
+        captions: file.captions,
+        also: &[],
+        stems: &file.stems,
+    }
+}
+
 pub(crate) fn names(asked: &[BridgeExportName]) -> Vec<String> {
-    let mut ours: Vec<(bool, String)> = Vec::new();
+    let landed = |file: &&BridgeExportName| !file.landed.is_empty();
+    let mut claims = to_be_written(None);
+    for file in asked.iter().filter(landed) {
+        claims.extend(writes(file).files(&file.landed));
+    }
     let mut named_as = Vec::new();
     for file in asked {
-        let stems = file.codec.ends_with("_stems");
-        let beside = |path: &str| {
-            let ending = match file.captions {
-                BridgeCaptionsOut::Srt => "srt",
-                BridgeCaptionsOut::Vtt => "vtt",
-                BridgeCaptionsOut::Burn | BridgeCaptionsOut::Embed => return None,
-            };
-            let path = Path::new(path).with_extension(ending);
-            Some(path.to_string_lossy().into_owned())
+        if landed(&file) {
+            named_as.push(file.landed.clone());
+            continue;
+        }
+        let writes = writes(file);
+        let claimed = |path: &str| writes.claimed(path, &claims).is_some();
+        let taken = |path: &str| claimed(path) || writes.there(path).is_some();
+        let in_the_way = |path: &str| {
+            if file.over {
+                claimed(path)
+            } else {
+                taken(path)
+            }
         };
-        let listed = |path: &str| {
-            ours.iter()
-                .any(|(of_stems, other)| *of_stems == stems && same_file(other, path))
-        };
-        let in_list = |path: &str| listed(path) || beside(path).is_some_and(|p| listed(&p));
-        let taken =
-            |path: &str| in_list(path) || path_taken(path, &file.codec, file.captions, &file.also);
         let named = |version: &str| {
             let stem = filled(&file.name, &file.words).replace(VERSION, version);
-            let path = Path::new(&file.folder).join(format!("{stem}{}", file.after));
+            let path = Path::new(&file.folder).join(writable(&stem, &file.after));
             with_format_extension(&path.to_string_lossy(), &file.codec)
         };
         let path = if file.name.contains(VERSION) {
@@ -44,19 +56,13 @@ pub(crate) fn names(asked: &[BridgeExportName]) -> Vec<String> {
         } else {
             named("")
         };
-        let clear = if file.over {
-            !in_list(&path)
+        let path = if in_the_way(&path) {
+            free_beside(path, in_the_way)
         } else {
-            !taken(&path)
-        };
-        let path = if clear {
             path
-        } else {
-            free_beside(path, taken)
         };
-        ours.extend(beside(&path).map(|path| (false, path)));
-        named_as.push(path.clone());
-        ours.push((stems, path));
+        claims.extend(writes.files(&path));
+        named_as.push(path);
     }
     named_as
 }
@@ -74,8 +80,9 @@ pub(crate) fn rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
             alpha_channel: spec.alpha_channel && caps.alpha,
             audio_depth: if depth { spec.audio_depth } else { 0 },
             captions: match spec.captions {
-                BridgeCaptionsOut::Embed if caps.subtitles => BridgeCaptionsOut::Embed,
-                _ => BridgeCaptionsOut::Burn,
+                _ if !caps.video => BridgeCaptionsOut::Burn,
+                BridgeCaptionsOut::Embed if !caps.subtitles => BridgeCaptionsOut::Srt,
+                same => same,
             },
             also: Vec::new(),
             stems: false,
@@ -102,6 +109,22 @@ pub(crate) fn rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
         .map(|(name, spec)| BridgeExportFile { name, spec })
         .collect()
 }
+
+pub(crate) fn captions_beside(spec: BridgeExportSpec) -> Option<BridgeExportSpec> {
+    let codec = match spec.captions {
+        BridgeCaptionsOut::Srt => "srt",
+        BridgeCaptionsOut::Vtt => "vtt",
+        BridgeCaptionsOut::Burn | BridgeCaptionsOut::Embed => return None,
+    };
+    Some(BridgeExportSpec {
+        codec: codec.to_owned(),
+        captions: BridgeCaptionsOut::Burn,
+        also: Vec::new(),
+        stems: false,
+        ..spec
+    })
+}
+
 pub(crate) fn shared(from: &BridgeExportSpec, onto: BridgeExportSpec) -> BridgeExportSpec {
     BridgeExportSpec {
         range_start_frame: from.range_start_frame,
@@ -135,6 +158,7 @@ pub(crate) fn from_one_render(
     };
     lead.format.resumable()
         && other.format.resumable()
+        && lead.captions == other.captions
         && !lead.stems
         && spec_for(&lead, &also) == other
 }
@@ -179,6 +203,8 @@ pub(crate) fn keep(comp: Uuid, list: BridgeExportList) {
 }
 
 fn keep_at(path: &Path, comp: Uuid, list: BridgeExportList) {
+    static KEEPING: Mutex<()> = Mutex::new(());
+    let _one = KEEPING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut kept = read(path);
     kept.comps.retain(|(of, _)| *of != comp);
     kept.comps.insert(0, (comp, list));
@@ -205,8 +231,9 @@ mod tests {
             after: String::new(),
             codec: codec.into(),
             captions: BridgeCaptionsOut::Burn,
-            also: Vec::new(),
+            stems: Vec::new(),
             over: false,
+            landed: String::new(),
         }
     }
 
@@ -283,6 +310,66 @@ mod tests {
 
     #[test]
     #[cfg(feature = "media")]
+    fn a_stem_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let stems = |name: &str| BridgeExportName {
+            stems: vec!["Music".into(), "Voice".into()],
+            ..named(dir.path(), name, "wav_stems")
+        };
+        let sound = named(dir.path(), "cut - Voice", "wav");
+        let both = [stems("cut"), sound.clone(), stems("cut")];
+        assert_eq!(leaves(&both), ["cut.wav", "cut - Voice_2.wav", "cut_2.wav"]);
+        assert_eq!(
+            leaves(&[sound, stems("cut")]),
+            ["cut - Voice.wav", "cut_2.wav"]
+        );
+        std::fs::write(dir.path().join("cut - Music.wav"), b"finished").unwrap();
+        assert_eq!(leaves(&[stems("cut")]), ["cut_2.wav"]);
+        assert_eq!(leaves(&[stems("take {version}")]), ["take v1.wav"]);
+        std::fs::write(dir.path().join("take v1 - Voice.wav"), b"finished").unwrap();
+        assert_eq!(leaves(&[stems("take {version}")]), ["take v2.wav"]);
+        let over = BridgeExportName {
+            over: true,
+            ..stems("cut")
+        };
+        assert_eq!(leaves(&[over]), ["cut.wav"]);
+    }
+
+    #[test]
+    #[cfg(feature = "media")]
+    fn overwriting_keeps_off_the_files_already_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        std::fs::write(at("cut.mp4"), b"the first").unwrap();
+        std::fs::write(at("cut_2.mp4"), b"the second").unwrap();
+        let file = BridgeExportName {
+            over: true,
+            ..named(dir.path(), "cut", "h264")
+        };
+        let sent = |name: &str| BridgeExportName {
+            landed: at(name),
+            ..file.clone()
+        };
+        let second = [sent("cut.mp4"), file.clone()];
+        assert_eq!(leaves(&second), ["cut.mp4", "cut_2.mp4"]);
+        let first = [file.clone(), sent("cut_2.mp4")];
+        assert_eq!(leaves(&first), ["cut.mp4", "cut_2.mp4"]);
+    }
+
+    #[test]
+    fn a_name_can_be_written_on_every_disk() {
+        assert_eq!(writable("Titles", " - Verse"), "Titles - Verse");
+        assert_eq!(writable("con", ""), "_con");
+        assert_eq!(writable("Com3.final", ""), "_Com3.final");
+        assert_eq!(writable("Com30", ""), "Com30");
+        assert_eq!(writable("CON", " - Verse"), "CON - Verse");
+        let long = writable(&"音".repeat(300), " - Verse");
+        assert!(long.len() <= 200 && long.ends_with("音 - Verse"));
+        assert!(writable("a", &"b".repeat(400)).len() < 200);
+    }
+
+    #[test]
+    #[cfg(feature = "media")]
     fn files_written_beside_another_become_rows_of_their_own() {
         let also = |codec: &str, suffix: &str| BridgeExportAlso {
             codec: codec.into(),
@@ -294,6 +381,7 @@ mod tests {
             audio_depth: 24,
             also: vec![also("h264", "_small"), also("png", "")],
             stems: true,
+            captions: BridgeCaptionsOut::Embed,
             ..BridgeExportSpec::default()
         });
         let said: Vec<_> = found
@@ -312,6 +400,16 @@ mod tests {
         assert_eq!(
             (found[0].spec.audio_depth, found[1].spec.audio_depth),
             (24, 0)
+        );
+        let captions: Vec<_> = found.iter().map(|f| f.spec.captions).collect();
+        assert_eq!(
+            captions,
+            [
+                BridgeCaptionsOut::Embed,
+                BridgeCaptionsOut::Embed,
+                BridgeCaptionsOut::Srt,
+                BridgeCaptionsOut::Burn,
+            ]
         );
         assert!(found
             .iter()
@@ -332,6 +430,17 @@ mod tests {
         let alike = |a: &BridgeExportSpec, b: &BridgeExportSpec| from_one_render(a, b, (640, 360));
         assert!(alike(&of("h264"), &of("hevc")));
         assert!(alike(&of("h264"), &of("prores_hq")));
+        let captioned = |codec: &str, captions| BridgeExportSpec {
+            captions,
+            ..of(codec)
+        };
+        let (srt, embed) = (BridgeCaptionsOut::Srt, BridgeCaptionsOut::Embed);
+        assert!(alike(&captioned("h264", srt), &captioned("hevc", srt)));
+        assert!(!alike(&captioned("h264", srt), &of("hevc")));
+        assert!(!alike(&captioned("h264", embed), &of("png")));
+        let beside = captions_beside(captioned("hevc", srt)).unwrap();
+        assert_eq!(beside.codec, "srt");
+        assert!(captions_beside(of("hevc")).is_none());
         assert!(!alike(&of("h264"), &of("gif")));
         assert!(!alike(&of("h264"), &of("wav")));
         let own = BridgeExportSpec {

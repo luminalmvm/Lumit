@@ -178,9 +178,7 @@ extension _ListFooter on _ExportDialogState {
       }
       final bytes = list.sizeOf(todo) ?? 0;
       final size = fileSize(bytes);
-      final seconds = todo.every((f) => f.seconds != null || f.bytes != null)
-          ? todo.fold(0.0, (sum, f) => sum + (f.seconds ?? 0))
-          : 0.0;
+      final seconds = list.seconds ?? 0;
       final room = _remoteStays ? null : _found?.room;
       return line(
           bytes <= 0

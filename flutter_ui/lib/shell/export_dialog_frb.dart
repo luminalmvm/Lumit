@@ -1032,6 +1032,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_exportKey);
+    if (_waiting != null) widget.list?.busy = false;
     _refreshTimer?.cancel();
     _lookTimer?.cancel();
     _forecastTimer?.cancel();
@@ -1381,7 +1382,14 @@ class _ExportDialogState extends State<ExportSettingsBody>
     // be delivered is a question about this project's colour config.
     _check = widget.comp.exportSpecCheck(spec: spec);
     if (widget.list case final list?) {
-      if (_ready) list.take(widget.file!, _draft);
+      if (_ready) {
+        list.take(widget.file!, _draft);
+        widget.file!.unfilled = [
+          for (final field in _metadata)
+            if (field.name != null && field.value.text.trim().isEmpty)
+              field.key,
+        ];
+      }
       _path = list.wanted(widget.file!);
     } else {
       _recomputeAlso();
@@ -3189,8 +3197,11 @@ class _ExportDialogState extends State<ExportSettingsBody>
             path: path,
             parts: _footage == _footageFrames,
             start: start);
+        if (job != null) widget.list!.expect(job);
       }
     } catch (error) {
+      _jobs.clear();
+      widget.list?.busy = false;
       setState(() => _refused = '$error');
       return;
     }
@@ -3252,7 +3263,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
           _waitTimer?.cancel();
           if (start) statusLineExportStarted.value++;
           setState(() => _waiting = null);
-          if (widget.list != null) return _nextJob(start);
+          if (widget.list != null) {
+            widget.host!.exportSession.refresh();
+            return _nextJob(start);
+          }
           return _queued();
         case BridgeShareFetching_Failed():
           return failed(l10n.exportFootageFailed);
@@ -3400,6 +3414,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
     if (draft != null || list.groupOf(file).lead != null) {
       _takeBack(draft ?? list.joining(file, _draft));
     }
+    _metadata.addAll(file.unfilled.map(_MetaField.own));
     _dirty = false;
     _ready = true;
     list.asked = widget.asked;
