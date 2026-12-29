@@ -273,6 +273,17 @@ fn built_ins() -> Vec<BuiltIn> {
             sixty,
             clear(ExportFormat::Video(VideoCodec::Vp9)),
         ),
+        row(
+            "LED wall",
+            Group::Live,
+            "HAP Q",
+            Frame::Comp,
+            None,
+            ExportSpec {
+                audio_depth: AudioDepth::TwentyFour,
+                ..plain(ExportFormat::Video(VideoCodec::HapQ))
+            },
+        ),
     ]
 }
 
@@ -543,6 +554,7 @@ mod tests {
                 (Some((270, 480)), None),
             ),
             ("Stream overlay", (None, Some(60.0)), (None, None)),
+            ("LED wall", (None, None), (None, None)),
             ("Master", (None, None), (None, None)),
             (
                 "YouTube 1080p60",

@@ -149,12 +149,13 @@ default.
 | | **Vertical** | An H.264 .mp4 at 1080×1920 for TikTok, Reels and Shorts. A composition of another shape has black bars. |
 | | **GIF** | A looping GIF up to 480 pixels on its longer side, with transparency kept. |
 | Live | **Stream overlay** | A VP9 .webm at the composition's own size, with transparency kept. |
+| | **LED wall** | A HAP Q .mov at the composition's own size, for LED walls, projection and media servers. |
 
 These ship with Lumit and cannot be changed. The list shows the size or format beside a name
 that does not say it, and your own presets under **Yours**.
 
-A preset never raises the frame rate. The ones under **Post** and **Live** stop at 60 fps, and
-**GIF** at 25. All of them resize at **High** and write 48 kHz stereo, brought to the
+A preset never raises the frame rate. **Stream overlay** and the ones under **Post** stop at
+60 fps, and **GIF** at 25. All of them resize at **High** and write 48 kHz stereo, brought to the
 composition's [loudness target](/use/mixing/#loudness) when it has one. **Sound only** greys
 when the composition has no sound.
 
