@@ -58,6 +58,12 @@ class _TileQueue {
   }
 }
 
+@visibleForTesting
+void forgetUnfinishedAssetPictures() {
+  _TileQueue.running = 0;
+  _TileQueue.tasks.clear();
+}
+
 Future<ui.Image?> _pixels(BridgeRenderedFrame? f) async {
   if (f == null || f.width == 0 || f.height == 0) return null;
   final result = Completer<ui.Image>();
