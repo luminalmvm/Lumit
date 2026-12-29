@@ -366,6 +366,7 @@ class CutTrackPainter extends CustomPainter {
               sound: sound);
         }
       }
+      final previews = stable && zoomPreviews?.active == true ? zoomPreviews : null;
       final lifted = <int>[];
       final corners = <(double, bool, double)>[];
       final edges = ClipEdgeRuns(canvas, size.height, inset: cutClipInset);
@@ -386,6 +387,7 @@ class CutTrackPainter extends CustomPainter {
             ? cutPlacedBox(axis, clip, sound: sound)
             : cutPreviewBox(axis, clip, preview, held, sound: sound);
         if (left > viewLeft + viewWidth || left + width < viewLeft) continue;
+        previews?.flushOverlap(canvas, left);
         if (width <= clipDetailWidth && (!moving || !motion!.partlyShown(clip))) {
           final id = clip.id.toString();
           if (held?.clips.contains(id) != true && mark?.clips.contains(id) != true &&
@@ -406,7 +408,7 @@ class CutTrackPainter extends CustomPainter {
             i + 1 < hi ? spanAt(i + 1)?.$1 : null, corners);
         _clipBox(canvas, clip, span, box, held, mark, sound: sound, fades: fades,
             crop: moving ? motion!.leadingCrop(clip) * axis.perFrame : 0,
-            animate: moving);
+            animate: moving, previews: previews);
         if (moving) {
           final closing = motion!.closing(clip);
           if (closing != null) {
@@ -415,6 +417,7 @@ class CutTrackPainter extends CustomPainter {
         }
       }
       edges.flush();
+      previews?.flush(canvas);
       // Where two clips overlap the overlap is the transition, a dissolve
       // on a picture track and a crossfade on a sound track: the join,
       // drawn as an X across the stretch both play, each side in the curve
@@ -750,7 +753,7 @@ class CutTrackPainter extends CustomPainter {
   void _clipBox(Canvas canvas, BridgeClip clip, (num, num) span, Rect box, CutDrag? held,
       CutHover? mark,
       {required bool sound, bool leaving = false, double crop = 0,
-      bool animate = false, (double, double)? fades}) {
+      bool animate = false, (double, double)? fades, CutZoomPreviews? previews}) {
     var endCrop = 0.0;
     if (leaving || animate) {
       final (view, wide) = _view(box.left, box.width);
@@ -770,10 +773,8 @@ class CutTrackPainter extends CustomPainter {
     );
     final local = clip.stripFrames(fps);
     final keyed = local.isNotEmpty || layerMarks.frames.isNotEmpty;
-    final previews = zoomPreviews;
-    if (previews != null && previews.active && !box.isEmpty &&
-        box.width < clipEdgeWidth + 16 && crop == 0 && clip.copy == null &&
-        held == null && !keyed && !leaving && !animate && _clocked == null &&
+    if (previews != null && !box.isEmpty &&
+        box.width < clipEdgeWidth + 16 && clip.copy == null && !keyed && _clocked == null &&
         !spectral && clip.solid == null && !clip.sourceIsComp &&
         !clip.sourceIsAdjustment && !clip.retimed &&
         fades.$1 == 0 && fades.$2 == 0) {
