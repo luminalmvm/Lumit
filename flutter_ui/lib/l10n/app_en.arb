@@ -33273,9 +33273,32 @@
       }
     }
   },
-  "editTextureLines": "Model lines",
+  "editTextureFolder": "{model} textures",
+  "@editTextureFolder": {
+    "description": "Name of the Project panel folder that holds what Edit texture makes for one 3D model.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "editTexturePicture": "{material} picture",
+  "@editTexturePicture": {
+    "description": "Name of the footage item holding the model file's own picture for a material, made by Edit texture. Also the name of the file on disk.",
+    "placeholders": {
+      "material": {
+        "type": "String"
+      }
+    }
+  },
+  "editTextureLines": "{material} lines",
   "@editTextureLines": {
-    "description": "Name of the guide layer in the composition Edit texture makes, showing where the model's faces sit on the picture."
+    "description": "Name of the guide layer in the composition Edit texture makes, showing where the model's faces sit on the picture. Also the name of the file on disk.",
+    "placeholders": {
+      "material": {
+        "type": "String"
+      }
+    }
   },
   "editTextureFailed": "Couldn't make a texture for this material.",
   "@editTextureFailed": {

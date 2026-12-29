@@ -29296,8 +29296,8 @@ fn wire__crate__api__layer__layer_reference_edit_texture_impl(
             let api_material = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeEffectInstance>,
             >>::sse_decode(&mut deserializer);
-            let api_comp_name = <String>::sse_decode(&mut deserializer);
-            let api_lines_name = <String>::sse_decode(&mut deserializer);
+            let api_names =
+                <crate::api::model_texture::BridgeTextureNames>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, BridgeError>((move || {
@@ -29320,8 +29320,7 @@ fn wire__crate__api__layer__layer_reference_edit_texture_impl(
                     let output_ok = crate::api::layer::LayerReference::edit_texture(
                         &api_that,
                         &*api_material_guard,
-                        api_comp_name,
-                        api_lines_name,
+                        api_names,
                     )?;
                     Ok(output_ok)
                 })())
@@ -61868,6 +61867,22 @@ impl SseDecode for crate::api::assets::BridgeTextStyle {
     }
 }
 
+impl SseDecode for crate::api::model_texture::BridgeTextureNames {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_folder = <String>::sse_decode(deserializer);
+        let mut var_comp = <String>::sse_decode(deserializer);
+        let mut var_picture = <String>::sse_decode(deserializer);
+        let mut var_lines = <String>::sse_decode(deserializer);
+        return crate::api::model_texture::BridgeTextureNames {
+            folder: var_folder,
+            comp: var_comp,
+            picture: var_picture,
+            lines: var_lines,
+        };
+    }
+}
+
 impl SseDecode for crate::api::cache::BridgeTierBudget {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -85979,6 +85994,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::assets::BridgeTextStyle>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::model_texture::BridgeTextureNames {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.folder.into_into_dart().into_dart(),
+            self.comp.into_into_dart().into_dart(),
+            self.picture.into_into_dart().into_dart(),
+            self.lines.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::model_texture::BridgeTextureNames
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::model_texture::BridgeTextureNames>
+    for crate::api::model_texture::BridgeTextureNames
+{
+    fn into_into_dart(self) -> crate::api::model_texture::BridgeTextureNames {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::cache::BridgeTierBudget {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -96902,6 +96940,16 @@ impl SseEncode for crate::api::assets::BridgeTextStyle {
         <f64>::sse_encode(self.plate_padding, serializer);
         <f64>::sse_encode(self.plate_radius, serializer);
         <bool>::sse_encode(self.plate_lines, serializer);
+    }
+}
+
+impl SseEncode for crate::api::model_texture::BridgeTextureNames {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.folder, serializer);
+        <String>::sse_encode(self.comp, serializer);
+        <String>::sse_encode(self.picture, serializer);
+        <String>::sse_encode(self.lines, serializer);
     }
 }
 

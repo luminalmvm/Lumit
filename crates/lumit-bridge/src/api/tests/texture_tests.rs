@@ -47,7 +47,15 @@ impl Modelled {
     fn edit(&self, material: usize) -> CompositionReference {
         let materials = self.model.get_materials().expect("materials");
         self.model
-            .edit_texture(&materials[material], "Texture".into(), "Lines".into())
+            .edit_texture(
+                &materials[material],
+                crate::api::model_texture::BridgeTextureNames {
+                    folder: "Wall textures".into(),
+                    comp: format!("{material} texture"),
+                    picture: format!("{material} picture"),
+                    lines: format!("Part {material}"),
+                },
+            )
             .expect("a texture to edit")
     }
 
@@ -110,6 +118,24 @@ fn editing_a_texture_starts_from_the_same_picture_in_one_undo_step() {
     assert!(was.chunks(4).any(|p| p[0] > 60 && p[2] < 60));
     m.edit(0);
     m.edit(1);
+    let doc = m.doc();
+    let folders: Vec<_> = (doc.items.iter())
+        .filter_map(|i| match i {
+            lumit_core::model::ProjectItem::Folder(f) if f.name == "Wall textures" => Some(f),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(folders.len(), 1);
+    assert_eq!(folders[0].children.len(), 6);
+    let lines: Vec<_> = (doc.items.iter())
+        .filter_map(|i| match i {
+            lumit_core::model::ProjectItem::Footage(f) if f.name.starts_with("Part") => Some(f),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines.iter().all(|f| f.sequence.is_none()));
+    assert_ne!(lines[0].media.absolute_path, lines[1].media.absolute_path);
     let now = m.frame(&m.doc(), &dir.path().join("after.png"));
     let now = now.expect("a frame");
     let off = was.iter().zip(&now).filter(|(a, b)| a.abs_diff(**b) > 6);

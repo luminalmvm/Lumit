@@ -86,6 +86,7 @@ import 'api/mixer.dart';
 import 'api/model.dart';
 import 'api/model_patch.dart';
 import 'api/model_rows.dart';
+import 'api/model_texture.dart';
 import 'api/multicam.dart';
 import 'api/multicam/grid.dart';
 import 'api/multicam/make.dart';
@@ -3460,8 +3461,7 @@ abstract class BridgeLibApi extends BaseApi {
   Future<CompositionReference> crateApiLayerLayerReferenceEditTexture(
       {required LayerReference that,
       required BridgeEffectInstance material,
-      required String compName,
-      required String linesName});
+      required BridgeTextureNames names});
 
   void crateApiLayerLayerReferenceEnableWordTiming(
       {required LayerReference that, required UuidValue clip});
@@ -29154,16 +29154,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   Future<CompositionReference> crateApiLayerLayerReferenceEditTexture(
       {required LayerReference that,
       required BridgeEffectInstance material,
-      required String compName,
-      required String linesName}) {
+      required BridgeTextureNames names}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_layer_reference(that, serializer);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
             material, serializer);
-        sse_encode_String(compName, serializer);
-        sse_encode_String(linesName, serializer);
+        sse_encode_box_autoadd_bridge_texture_names(names, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 782, port: port_);
       },
@@ -29173,7 +29171,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceEditTextureConstMeta,
-      argValues: [that, material, compName, linesName],
+      argValues: [that, material, names],
       apiImpl: this,
     ));
   }
@@ -29181,7 +29179,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiLayerLayerReferenceEditTextureConstMeta =>
       const TaskConstMeta(
         debugName: "layer_reference_edit_texture",
-        argNames: ["that", "material", "compName", "linesName"],
+        argNames: ["that", "material", "names"],
       );
 
   @override
@@ -47800,6 +47798,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeTextureNames dco_decode_box_autoadd_bridge_texture_names(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_texture_names(raw);
+  }
+
+  @protected
   BridgeTimelineControls dco_decode_box_autoadd_bridge_timeline_controls(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -56364,6 +56368,20 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeTextureNames dco_decode_bridge_texture_names(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return BridgeTextureNames(
+      folder: dco_decode_String(arr[0]),
+      comp: dco_decode_String(arr[1]),
+      picture: dco_decode_String(arr[2]),
+      lines: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
   BridgeTierBudget dco_decode_bridge_tier_budget(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -62504,6 +62522,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_bridge_text_style(deserializer));
+  }
+
+  @protected
+  BridgeTextureNames sse_decode_box_autoadd_bridge_texture_names(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_texture_names(deserializer));
   }
 
   @protected
@@ -71772,6 +71797,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeTextureNames sse_decode_bridge_texture_names(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_folder = sse_decode_String(deserializer);
+    var var_comp = sse_decode_String(deserializer);
+    var var_picture = sse_decode_String(deserializer);
+    var var_lines = sse_decode_String(deserializer);
+    return BridgeTextureNames(
+        folder: var_folder,
+        comp: var_comp,
+        picture: var_picture,
+        lines: var_lines);
+  }
+
+  @protected
   BridgeTierBudget sse_decode_bridge_tier_budget(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_usedBytes = sse_decode_CastedPrimitive_u_64(deserializer);
@@ -80172,6 +80212,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_box_autoadd_bridge_texture_names(
+      BridgeTextureNames self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_texture_names(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_bridge_timeline_controls(
       BridgeTimelineControls self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -87225,6 +87272,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_f_64(self.platePadding, serializer);
     sse_encode_f_64(self.plateRadius, serializer);
     sse_encode_bool(self.plateLines, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_texture_names(
+      BridgeTextureNames self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.folder, serializer);
+    sse_encode_String(self.comp, serializer);
+    sse_encode_String(self.picture, serializer);
+    sse_encode_String(self.lines, serializer);
   }
 
   @protected

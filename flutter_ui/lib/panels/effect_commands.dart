@@ -16,6 +16,8 @@ import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgeNodeRef;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/src/rust/api/template.dart' show BridgeRowKind;
+import 'package:lumit_flutter/src/rust/api/model_texture.dart'
+    show BridgeTextureNames;
 import 'package:lumit_flutter/src/rust/api/model.dart'
     show listMaterialPresets, materialPreset;
 import 'package:provider/provider.dart';
@@ -326,12 +328,18 @@ class EffectCommands {
     final material =
         instances().where((e) => e.id() == info.id).firstOrNull;
     if (material == null) return;
+    final name = info.customName ?? effectLabelOf(info.name);
+    final model = (ui.model.byId(layer.internallayerId)?.info.name ?? name)
+        .replaceFirst(RegExp(r'\.[A-Za-z0-9]{1,5}$'), '');
     try {
       final made = await layer.editTexture(
           material: material,
-          compName: l10n.editTextureName(
-              info.customName ?? effectLabelOf(info.name)),
-          linesName: l10n.editTextureLines);
+          names: BridgeTextureNames(
+            folder: l10n.editTextureFolder(model),
+            comp: l10n.editTextureName(name),
+            picture: l10n.editTexturePicture(name),
+            lines: l10n.editTextureLines(name),
+          ));
       onStackChanged();
       ui.setSelectedComp(made);
     } catch (_) {
