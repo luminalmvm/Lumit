@@ -5581,15 +5581,17 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetShapePathKeys(
           that: this, id: id, keys: keys);
 
-  /// Change this solid layer's colour and size. With `all_layers`, or when
-  /// no other layer uses the solid, the solid itself is edited. Otherwise
-  /// the layer gets a solid of its own with the new settings and the others
-  /// keep theirs. On a shared solid the name stays the layer's own and never
-  /// renames it. One undo step.
+  /// Change this solid layer's colour and size, or its clip `clip`'s. With
+  /// `all_layers`, or when nothing else uses the solid, the solid itself is
+  /// edited. Otherwise the layer or clip gets a solid of its own with the new
+  /// settings and the others keep theirs. On a shared solid the name stays
+  /// the layer's own and never renames it. One undo step.
   void setSolidSettings(
-          {required BridgeSolidDef definition, required bool allLayers}) =>
+          {required BridgeSolidDef definition,
+          required bool allLayers,
+          UuidValue? clip}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetSolidSettings(
-          that: this, definition: definition, allLayers: allLayers);
+          that: this, definition: definition, allLayers: allLayers, clip: clip);
 
   /// A solo safe layer keeps sounding while another layer is soloed.
   void setSoloSafe({required bool enabled}) => BridgeLib.instance.api

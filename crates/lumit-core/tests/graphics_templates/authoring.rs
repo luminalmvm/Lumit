@@ -525,6 +525,17 @@ fn every_kind_of_row_reads_back_what_was_written() {
             },
             Value::Point(vec![5.0, 6.0]),
         ),
+        (
+            Target::Transform {
+                layer: kit.plate,
+                props: vec![
+                    TransformProp::GrazingColourR,
+                    TransformProp::GrazingColourG,
+                    TransformProp::GrazingColourB,
+                ],
+            },
+            colour(0.5),
+        ),
         (param(&kit, kit.blur, "radius"), Value::Number(12.0)),
         (
             param(&kit, kit.blur, "repeat_edge_pixels"),

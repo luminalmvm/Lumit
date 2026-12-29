@@ -3,10 +3,11 @@
 use flutter_rust_bridge::frb;
 use lumit_core::anim::Animation;
 use lumit_core::model::own_colour::{
-    own_solid_ops, redrawn, set_solid_ops, solid_users, OWN_COLOUR,
+    own_solid_ops, redrawn, set_solid_ops, solid_is_shared, solid_users, OWN_COLOUR,
 };
 use lumit_core::model::{Document, Layer, LayerKind, LinearColour, ProjectItem};
 use lumit_core::ops::Op;
+use lumit_core::sequence::ClipSource;
 use uuid::Uuid;
 
 use crate::api::{
@@ -81,6 +82,16 @@ fn solid_of(doc: &Document, layer: &Layer) -> Option<Uuid> {
     layer.own_solid(doc).map(|solid| solid.id)
 }
 
+fn solid_in(layer: &Layer, clip: Uuid) -> Option<Uuid> {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return None;
+    };
+    match clips.iter().find(|c| c.id == clip)?.source {
+        ClipSource::Solid(def) => Some(def),
+        _ => None,
+    }
+}
+
 impl LayerReference {
     /// How many layers draw this layer's solid, this one included. Zero for a
     /// layer that is not a solid. A duplicated layer shares its original's
@@ -91,19 +102,24 @@ impl LayerReference {
         Ok(solid_of(&doc, &self.item()?).map_or(0, |def| solid_users(&doc, def) as u32))
     }
 
-    /// Change this solid layer's colour and size. With `all_layers`, or when
-    /// no other layer uses the solid, the solid itself is edited. Otherwise
-    /// the layer gets a solid of its own with the new settings and the others
-    /// keep theirs. On a shared solid the name stays the layer's own and never
-    /// renames it. One undo step.
+    /// Change this solid layer's colour and size, or its clip `clip`'s. With
+    /// `all_layers`, or when nothing else uses the solid, the solid itself is
+    /// edited. Otherwise the layer or clip gets a solid of its own with the new
+    /// settings and the others keep theirs. On a shared solid the name stays
+    /// the layer's own and never renames it. One undo step.
     #[frb(sync)]
     pub fn set_solid_settings(
         &self,
         definition: BridgeSolidDef,
         all_layers: bool,
+        clip: Option<Uuid>,
     ) -> Result<(), BridgeError> {
         let (doc, layer) = (self.document()?, self.item()?);
-        let def = solid_of(&doc, &layer).ok_or(BridgeError::NotConvertible)?;
+        let def = match clip {
+            Some(id) => solid_in(&layer, id),
+            None => solid_of(&doc, &layer),
+        }
+        .ok_or(BridgeError::NotConvertible)?;
         let Some(ProjectItem::Solid(old)) = doc.item(def) else {
             return Err(BridgeError::InvalidItem);
         };
@@ -114,7 +130,7 @@ impl LayerReference {
         let colour = linear_of(definition.colour);
         let (width, height) = (definition.width.max(1), definition.height.max(1));
 
-        let shared = solid_users(&doc, def) > 1;
+        let shared = solid_is_shared(&doc, def, clip);
         if all_layers || !shared {
             // The name in this window is the layer's, so it never renames a
             // shared solid.
@@ -138,13 +154,16 @@ impl LayerReference {
         own.colour = colour;
         own.width = width;
         own.height = height;
-        let mut ops = own_solid_ops(&doc, self.comp_id, self.layer_id, own);
+        let mut ops = own_solid_ops(&doc, self.comp_id, self.layer_id, clip, own);
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
         let canvas = (f64::from(comp.width), f64::from(comp.height));
         let size = |w, h| (f64::from(w), f64::from(h));
         for op in &mut ops {
             if let Op::SetSequenceClips { clips, .. } = op {
-                for clip in clips {
+                for clip in clips
+                    .iter_mut()
+                    .filter(|c| clip.is_none_or(|id| c.id == id))
+                {
                     clip.resize_shown(size(old.width, old.height), size(width, height), canvas);
                 }
             }
@@ -188,8 +207,8 @@ impl LayerReference {
                     .ok_or(BridgeError::InvalidItem)?
                     .clone();
                 own.colour = now;
-                if solid_users(&doc, own.id) > 1 {
-                    own_solid_ops(&doc, self.comp_id, self.layer_id, own)
+                if solid_is_shared(&doc, own.id, None) {
+                    own_solid_ops(&doc, self.comp_id, self.layer_id, None, own)
                 } else {
                     set_solid_ops(own)
                 }
@@ -245,7 +264,7 @@ pub(crate) fn stage_solid(
     let Some(def) = shown else {
         return;
     };
-    let shared = solid_users(doc, def) > 1;
+    let shared = solid_is_shared(doc, def, None);
     let Some(ProjectItem::Solid(solid)) = doc.item_mut(def) else {
         return;
     };
@@ -264,7 +283,7 @@ pub(crate) fn stage_solid(
     {
         l.kind = match &l.kind {
             LayerKind::Sequence { clips } => LayerKind::Sequence {
-                clips: redrawn(clips, id).into(),
+                clips: redrawn(clips, None, id).into(),
             },
             _ => LayerKind::Solid { def: id },
         };

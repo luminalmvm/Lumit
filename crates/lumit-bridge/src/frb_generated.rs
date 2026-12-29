@@ -35539,12 +35539,14 @@ fn wire__crate__api__layer__layer_reference_set_solid_settings_impl(
             let api_definition =
                 <crate::api::assets::BridgeSolidDef>::sse_decode(&mut deserializer);
             let api_all_layers = <bool>::sse_decode(&mut deserializer);
+            let api_clip = <Option<uuid::Uuid>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok = crate::api::layer::LayerReference::set_solid_settings(
                     &api_that,
                     api_definition,
                     api_all_layers,
+                    api_clip,
                 )?;
                 Ok(output_ok)
             })())

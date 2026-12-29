@@ -4208,7 +4208,8 @@ abstract class BridgeLibApi extends BaseApi {
   void crateApiLayerLayerReferenceSetSolidSettings(
       {required LayerReference that,
       required BridgeSolidDef definition,
-      required bool allLayers});
+      required bool allLayers,
+      UuidValue? clip});
 
   void crateApiLayerLayerReferenceSetSoloSafe(
       {required LayerReference that, required bool enabled});
@@ -34422,13 +34423,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   void crateApiLayerLayerReferenceSetSolidSettings(
       {required LayerReference that,
       required BridgeSolidDef definition,
-      required bool allLayers}) {
+      required bool allLayers,
+      UuidValue? clip}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_layer_reference(that, serializer);
         sse_encode_box_autoadd_bridge_solid_def(definition, serializer);
         sse_encode_bool(allLayers, serializer);
+        sse_encode_opt_Uuid(clip, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 966)!;
       },
       codec: SseCodec(
@@ -34437,7 +34440,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceSetSolidSettingsConstMeta,
-      argValues: [that, definition, allLayers],
+      argValues: [that, definition, allLayers, clip],
       apiImpl: this,
     ));
   }
@@ -34445,7 +34448,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiLayerLayerReferenceSetSolidSettingsConstMeta =>
       const TaskConstMeta(
         debugName: "layer_reference_set_solid_settings",
-        argNames: ["that", "definition", "allLayers"],
+        argNames: ["that", "definition", "allLayers", "clip"],
       );
 
   @override

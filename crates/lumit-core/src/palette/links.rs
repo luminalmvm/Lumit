@@ -317,7 +317,7 @@ fn solid_ops(doc: &Document, comp: Uuid, after: &Coloured, together: bool) -> Ve
     if together || solid_users(doc, solid.id) <= 1 {
         set_solid_ops(solid.clone())
     } else {
-        own_solid_ops(doc, comp, after.layer.id, solid.clone())
+        own_solid_ops(doc, comp, after.layer.id, None, solid.clone())
     }
 }
 

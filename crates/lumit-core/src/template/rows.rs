@@ -22,7 +22,7 @@ use crate::shape::modifier::ShapeEntry;
 use crate::shape::ShapeItem;
 
 /// Whether `props` are the three rows of a colour kept as transform rows: a
-/// light's, or the haze's.
+/// light's, the haze's or a material's grazing colour.
 fn is_colour(props: &[TransformProp]) -> bool {
     matches!(
         props,
@@ -34,6 +34,10 @@ fn is_colour(props: &[TransformProp]) -> bool {
             TransformProp::HazeColourR,
             TransformProp::HazeColourG,
             TransformProp::HazeColourB
+        ] | [
+            TransformProp::GrazingColourR,
+            TransformProp::GrazingColourG,
+            TransformProp::GrazingColourB
         ]
     )
 }

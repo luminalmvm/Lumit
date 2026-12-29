@@ -2,6 +2,7 @@ use uuid::Uuid;
 
 use super::{Document, Layer, LayerKind, LinearColour, ProjectItem, SolidDef, TransformProp};
 use crate::anim::{Animation, Property};
+use crate::comp_graph::GraphNode;
 use crate::ops::{AutoFolderKind, Op};
 use crate::sequence::{Clip, ClipSource};
 
@@ -77,19 +78,38 @@ impl Layer {
     }
 }
 
+fn draws(layer: &Layer, def: Uuid) -> usize {
+    match &layer.kind {
+        LayerKind::Solid { def: d } => usize::from(*d == def),
+        LayerKind::Sequence { clips } => clips
+            .iter()
+            .filter(|c| c.sources().any(|s| s == ClipSource::Solid(def)))
+            .count(),
+        _ => 0,
+    }
+}
+
+fn reads(doc: &Document, def: Uuid) -> usize {
+    doc.comps()
+        .filter_map(|comp| comp.graph.as_ref())
+        .flat_map(|graph| &graph.nodes)
+        .filter(|node| matches!(node, GraphNode::Read { item, .. } if *item == def))
+        .count()
+}
+
 #[must_use]
 pub fn solid_users(doc: &Document, def: Uuid) -> usize {
-    doc.comps()
-        .flat_map(|comp| &comp.layers)
-        .map(|layer| match &layer.kind {
-            LayerKind::Solid { def: d } => usize::from(*d == def),
-            LayerKind::Sequence { clips } => {
-                let mut drawn = clips.iter().flat_map(|c| c.sources());
-                usize::from(drawn.any(|s| s == ClipSource::Solid(def)))
-            }
-            _ => 0,
-        })
-        .sum()
+    let layers = doc.comps().flat_map(|comp| &comp.layers);
+    layers.filter(|layer| draws(layer, def) > 0).count() + reads(doc, def)
+}
+
+#[must_use]
+pub fn solid_is_shared(doc: &Document, def: Uuid, clip: Option<Uuid>) -> bool {
+    if clip.is_none() {
+        return solid_users(doc, def) > 1;
+    }
+    let layers = doc.comps().flat_map(|comp| &comp.layers);
+    layers.map(|layer| draws(layer, def)).sum::<usize>() + reads(doc, def) > 1
 }
 
 #[must_use]
@@ -104,16 +124,24 @@ pub fn set_solid_ops(solid: SolidDef) -> Vec<Op> {
 }
 
 #[must_use]
-pub fn redrawn(clips: &[Clip], def: Uuid) -> Vec<Clip> {
+pub fn redrawn(clips: &[Clip], only: Option<Uuid>, def: Uuid) -> Vec<Clip> {
     let mut clips = clips.to_vec();
     for clip in &mut clips {
-        clip.source = ClipSource::Solid(def);
+        if only.is_none_or(|id| clip.id == id) {
+            clip.source = ClipSource::Solid(def);
+        }
     }
     clips
 }
 
 #[must_use]
-pub fn own_solid_ops(doc: &Document, comp: Uuid, layer: Uuid, mut own: SolidDef) -> Vec<Op> {
+pub fn own_solid_ops(
+    doc: &Document,
+    comp: Uuid,
+    layer: Uuid,
+    clip: Option<Uuid>,
+    mut own: SolidDef,
+) -> Vec<Op> {
     let (folder, mut ops) = crate::edits::ensure_auto_folder_ops(doc, AutoFolderKind::Solids);
     let added = ops
         .iter()
@@ -133,7 +161,7 @@ pub fn own_solid_ops(doc: &Document, comp: Uuid, layer: Uuid, mut own: SolidDef)
         Some(LayerKind::Sequence { clips }) => Op::SetSequenceClips {
             comp,
             layer,
-            clips: redrawn(clips, id),
+            clips: redrawn(clips, clip, id),
         },
         _ => Op::SetLayerKind {
             comp,
