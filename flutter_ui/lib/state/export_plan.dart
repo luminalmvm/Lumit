@@ -266,6 +266,10 @@ class ExportList extends ChangeNotifier {
   bool _gone = false;
   bool _due = false;
   int _naming = 0;
+  int _asking = 0;
+
+  bool get settled => !_due && !busy && _asking == 0;
+
   Timer? _reckoning;
   int _reckoned = 0;
 
@@ -648,6 +652,7 @@ class ExportList extends ChangeNotifier {
 
   Future<void> _name() async {
     final asked = ++_naming;
+    _asking++;
     try {
       final slots = await _place(todo(rows));
       if (_gone || asked != _naming) return;
@@ -655,6 +660,8 @@ class ExportList extends ChangeNotifier {
       if (_land(slots)) notifyListeners();
     } catch (_) {
       return;
+    } finally {
+      _asking--;
     }
     _checking?.cancel();
     if (_watchers < 1) return;
@@ -665,6 +672,11 @@ class ExportList extends ChangeNotifier {
   Timer? _checking;
 
   Future<void> _checkAll(int asked) async {
+    _asking++;
+    await _look(asked).whenComplete(() => _asking--);
+  }
+
+  Future<void> _look(int asked) async {
     for (final of in groups.toList()) {
       for (final file in of.files.toList()) {
         final draft = file.draft;

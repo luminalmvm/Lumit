@@ -221,7 +221,7 @@ extension _ListFooter on _ExportDialogState {
       final left = session.delivery.left;
       final words =
           running != null ? l10n.exportingNotice : l10n.exportQueueWaiting;
-      return line(left == null ? words : exportMinutesLeft(left), files,
+      return line(left == null ? words : exportLeftAlone(left), files,
           [button('export-start', words, null)]);
     }
     if (waits.isNotEmpty) {

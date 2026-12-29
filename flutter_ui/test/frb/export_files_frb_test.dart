@@ -50,7 +50,7 @@ void main() {
   Future<void> shown(WidgetTester tester) async {
     for (var i = 0; i < 2; i++) {
       await tester.pump();
-      await settleFrb(tester);
+      await settleFrb(tester, until: () => ui.exportSession.settled);
       await tester.pump(const Duration(milliseconds: 300));
     }
   }
@@ -117,15 +117,18 @@ void main() {
           {Size size = const Size(1000, 900)}) =>
       testWidgets(name, (tester) async {
         await open(tester, size: size);
-        await body(tester);
-        for (final row in rows()) {
-          exportQueueCancel(id: row.id);
-          exportQueueRemove(id: row.id);
+        try {
+          await body(tester);
+        } finally {
+          for (final row in rows()) {
+            exportQueueCancel(id: row.id);
+            exportQueueRemove(id: row.id);
+          }
+          ui.exportSession.observeQueue(const []);
+          ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+          await tester.pumpWidget(const SizedBox());
+          await settleFrb(tester);
         }
-        ui.exportSession.observeQueue(const []);
-        ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
-        await tester.pumpWidget(const SizedBox());
-        await settleFrb(tester);
       });
 
   group('Files of an export', () {
