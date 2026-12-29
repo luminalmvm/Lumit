@@ -101,10 +101,18 @@ void main() {
   BridgeExportQueueItem row(int id) =>
       exportQueueList().singleWhere((item) => item.id == id);
 
+  void check(String name, Future<void> Function(WidgetTester tester) body) =>
+      testWidgets(name, (tester) async {
+        await open(tester);
+        await body(tester);
+        ui.exportSession.observeQueue(const []);
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+        await tester.pumpWidget(const SizedBox());
+        await settleFrb(tester);
+      });
+
   group('Export timeline', () {
-    testWidgets('the handles set the range by mouse and by keyboard',
-        (tester) async {
-      await open(tester);
+    check('the handles set the range by mouse and by keyboard', (tester) async {
       expect(settings(), (0, frames));
       expect(asked, isNotEmpty);
       expect(asked.toSet(), hasLength(asked.length));
@@ -133,9 +141,7 @@ void main() {
       expect(settings(), (0, 1));
     });
 
-    testWidgets('a region is exported alone until it is pressed again',
-        (tester) async {
-      await open(tester);
+    check('a region is exported alone until it is pressed again', (tester) async {
       await tester.tap(find.text('Chorus'));
       await tester.pump();
       expect(settings(), (24, 72));
@@ -145,8 +151,7 @@ void main() {
       expect(settings(), (0, frames));
     });
 
-    testWidgets('a waiting row is trimmed on its own', (tester) async {
-      await open(tester);
+    check('a waiting row is trimmed on its own', (tester) async {
       final first = queue('first', from: 10, to: 60);
       final second = queue('second', from: 0, to: frames);
       ui.exportSession.refresh();
@@ -176,9 +181,7 @@ void main() {
       expect(ui.exportSession.shown?.range, (0, frames));
     });
 
-    testWidgets('the export being made is followed until something else is picked',
-        (tester) async {
-      await open(tester);
+    check('the export being made is followed until something else is picked', (tester) async {
       final session = ui.exportSession;
       final first = queue('first', from: 0, to: 40);
       final second = queue('second', from: 0, to: 40);
@@ -241,9 +244,7 @@ void main() {
       expect(find.byKey(_start), findsOneWidget);
     });
 
-    testWidgets('Edit in goes back at the same frame, and Export returns',
-        (tester) async {
-      await open(tester);
+    check('Edit in goes back at the same frame, and Export returns', (tester) async {
       final id = queue('first', from: 10, to: 60);
       ui.exportSession.refresh();
       await tester.pump();
