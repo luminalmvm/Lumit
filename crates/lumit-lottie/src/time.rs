@@ -96,16 +96,16 @@ impl Timebase {
             return Vec::new();
         }
         let mut out = vec![a];
-        let mut f = a.floor() + 1.0;
-        // Bounded: a property is sampled across one layer's span, and the
-        // cap keeps a runaway span (a typo of an hour at 240 fps) finite.
-        let cap = a + MAX_SAMPLES as f64;
-        while f < b && f < cap {
+        let step = ((b - a) / MAX_SAMPLES as f64).ceil().max(1.0);
+        let mut f = a.floor() + step;
+        // Bounded: a property is sampled across one layer's span, and wider
+        // steps keep a runaway span (a typo of an hour at 240 fps) finite.
+        while f < b {
             out.push(f);
-            f += 1.0;
+            f += step;
         }
         if b > a {
-            out.push(b.min(cap));
+            out.push(b);
         }
         out
     }
@@ -140,5 +140,19 @@ mod tests {
             end: 0.41,
         };
         assert_eq!(part.frame_count(), 11);
+    }
+
+    #[test]
+    fn a_very_high_rate_is_still_sampled_to_the_end() {
+        let base = Timebase {
+            fps: 10_000.0,
+            rate: FrameRate::new(10_000, 1).unwrap(),
+            start: 0.0,
+            end: 60.0,
+        };
+        let grid = base.grid(0.0, 60.0);
+        assert!(grid.len() <= MAX_SAMPLES + 1);
+        assert_eq!(grid.last(), Some(&600_000.0));
+        assert_eq!(base.grid(0.0, 1.0).len(), 10_001);
     }
 }
