@@ -67,6 +67,7 @@ fn a_part_clear_picture_looks_the_same_once_brought_back() {
         (ExportFormat::Video(VideoCodec::ProRes4444), "4444.mov"),
         (ExportFormat::Video(VideoCodec::ProRes4444Xq), "xq.mov"),
         (ExportFormat::Video(VideoCodec::QtAnimation), "rle.mov"),
+        (ExportFormat::Video(VideoCodec::HapAlpha), "hap.mov"),
         (ExportFormat::Video(VideoCodec::Vp9), "vp9.webm"),
         (ExportFormat::Images(ImageFormat::Png), "image.png"),
         (ExportFormat::Images(ImageFormat::Tiff), "image.tiff"),
