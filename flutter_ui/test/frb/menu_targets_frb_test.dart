@@ -21,9 +21,9 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
-import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/source_asks.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show DragValueField;
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -149,9 +149,6 @@ void main() {
     expect(ui.selectPropertyRequest.value,
         retimePath('${plain.internallayerId}'));
     expect(ui.selectPropertyShowsSpeed, isTrue);
-    expect(panelVisible(ui.split, Panel.retime), isTrue);
-    expect(groupOf(ui.split, Panel.retime.pane())!.isOpen(Panel.retime.pane()),
-        isTrue);
 
     ui.model.refresh();
     BridgeLayerEntry entry(LayerReference l) => ui.model.heldLayers
@@ -175,6 +172,51 @@ void main() {
     final solid = row.getClips().singleWhere((c) => c.solid != null);
     ui.selectTimelineClips({'${solid.id}'}, primary: '${solid.id}');
     expect(speedGraphRow(context, ui, on: entry(row)), isNull);
+  });
+
+  testWidgets('a layer\'s menu asks for a speed, and for how long to freeze',
+      (tester) async {
+    final p = freshProject();
+    final ui = p.uiState;
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    ui.setSelectedComp(comp);
+    final layer = comp.addPrecompLayer(
+        comp: project.newComposition(name: 'Inner'));
+    ui.model.refresh();
+    ui.setSelection([layer]);
+    ui.scrubTo(10);
+    final context = await _host(tester, p);
+    BridgeLayerEntry entry() => ui.model.byId(layer.internallayerId)!;
+    Future<void> pick(String label) async {
+      layerMenuEntries(context, p.state, ui, entry())
+          .firstWhere((e) => e.label == l10n.retime)
+          .children!
+          .firstWhere((e) => e.label == label)
+          .onPressed!();
+      await tester.pumpAndSettle();
+    }
+
+    final out = entry().info.outFrame;
+    await pick(l10n.menuClipSpeed);
+    await tester.tap(find.byKey(const ValueKey('speed-chip-50')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('stretch-confirm')));
+    await tester.pumpAndSettle();
+    expect(averageSpeed(entry(), ui.model.fps), closeTo(50, .1));
+    expect(entry().info.outFrame, out);
+
+    await pick(l10n.cutFreezeFrame);
+    tester
+        .widget<DragValueField>(find.byKey(const ValueKey('hold-length')))
+        .onChanged(3);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('hold-go')));
+    await tester.pumpAndSettle();
+    expect(ui.workspace.interface.retimeHoldSeconds, 3);
+    final keys = retimeKeysOf(entry());
+    expect(evaluateKeys(keys, 10 / ui.model.fps),
+        closeTo(evaluateKeys(keys, 2.9), 1e-3));
   });
 
   testWidgets('a layer that takes no new speed keeps no other from it',

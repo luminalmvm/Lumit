@@ -33,7 +33,9 @@ def Xform "Room" (
         over "Seat" { token visibility = "invisible" }
     }
 
-    def "Gone" (active = false) { def Cube "Box" { } }
+    // Kept in the file, { and turned off.
+    /* def Cube "Old" { */
+    def "Gone" (active = false) { def Cube "Box" { } } // the end
 }
 "##;
 
@@ -720,4 +722,15 @@ fn a_usd_scene_opens_without_the_parts_it_cannot_find() {
     assert_eq!(scene.missing, ["Torn", "bad.usdc", "gone.usda"]);
     assert_eq!(scene.bounds.max, [0.02; 3]);
     assert_eq!(scene.materials[0].name, "Paint");
+}
+
+#[test]
+fn a_usd_scene_lists_only_files_it_could_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let zip = [b"PK\x05\x06".as_slice(), &[0; 18]].concat();
+    std::fs::write(dir.path().join("other.zip"), zip).unwrap();
+    let path = dir.path().join("room.usda");
+    let text = "#usda 1.0\ndef \"Room\" (references = @other.zip[a]@) {}\n";
+    std::fs::write(&path, text).unwrap();
+    assert!(crate::dependants(&path).is_empty());
 }

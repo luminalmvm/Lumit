@@ -88,12 +88,17 @@ Future<void> exportAgain(
   final app = context.read<LumitState>();
   if (!kIsWeb && (ExportList.lastOf(comp)?.folder.isNotEmpty ?? false)) {
     final list = ExportList.of(comp, app, folder: '');
+    BridgeExportSpec? spec;
     try {
       for (final job in await list.jobsFor(list.files)) {
-        comp.queueExport(spec: job.spec, path: job.path, start: true);
+        spec = job.spec;
+        comp.queueExport(spec: spec, path: job.path, start: true);
       }
     } catch (error) {
-      app.postNotice(comp.addonNeeded() ? l10n.exportAddonMissing : '$error',
+      app.postNotice(
+          spec != null && comp.addonNeeded(spec: spec) != null
+              ? l10n.exportAddonMissing
+              : '$error',
           error: true);
     } finally {
       list.dispose();
@@ -129,7 +134,9 @@ bool exportItemAgain(
         start: true);
   } catch (error) {
     context.read<LumitState>().postNotice(
-        comp.addonNeeded() ? l10n.exportAddonMissing : '$error',
+        comp.addonNeeded(spec: spec) != null
+            ? l10n.exportAddonMissing
+            : '$error',
         error: true);
     return true;
   }

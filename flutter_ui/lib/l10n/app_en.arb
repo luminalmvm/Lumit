@@ -706,9 +706,9 @@
   "@projectTooNew": {
     "description": "Bottom-strip notice when a project file would not open because a newer version of Lumit saved it."
   },
-  "blenderNotFound": "No 3D app found",
-  "@blenderNotFound": {
-    "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and no copy of Blender, the separate 3D program that reads it, was found on this computer. The same wording as the no 3D app badge in the Project panel."
+  "importAddonMissing": "An addon this file needs is not installed",
+  "@importAddonMissing": {
+    "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and neither the addon that reads it nor a 3D app of the user's own is on this computer. The Addons page opens at the addon's row at the same time."
   },
   "projectOpenElsewhere": "This project is already open in another Lumit window",
   "@projectOpenElsewhere": {
@@ -12244,9 +12244,9 @@
   "@projectItemConverting": {
     "description": "Project panel row badge, beside the item name: this 3D model is being turned into a form Lumit reads by the user's Blender, which takes a while the first time. Lower case, one word, like the other row badges."
   },
-  "projectItemNoBlender": "no 3D app",
-  "@projectItemNoBlender": {
-    "description": "Warning badge beside a 3D model in the Project panel that opens through a separate 3D program (a .blend, USD, Alembic file) when none was found on this computer. Lower case first word, like the other row badges. Clicking it opens Settings at the 3D app row."
+  "projectItemNeedsAddon": "needs addon",
+  "@projectItemNeedsAddon": {
+    "description": "Warning badge beside a 3D model in the Project panel that only opens with an addon (a .blend file) when the addon isn't installed. Lower case, like the other row badges. Clicking it opens the Addons page in Settings at that addon's row."
   },
   "exportModelsUnread": "Can't read {names}",
   "@exportModelsUnread": {
@@ -12273,9 +12273,9 @@
   "@tipProjectNoImporter": {
     "description": "Tooltip on the unreadable badge of a Project panel 3D model whose file type the Blender found has no importer for, as with Collada files on Blender 5. Blender is a product name; keep it as it is."
   },
-  "tipProjectNoBlender": "3D app",
-  "@tipProjectNoBlender": {
-    "description": "Tooltip on the no 3D app badge of a Project panel 3D model. Clicking the badge opens Settings at the 3D app row."
+  "blendAddon": "Blender import",
+  "@blendAddon": {
+    "description": "The name of the addon that opens .blend files. Tooltip on the needs addon badge of a Project panel 3D model, and the 3D app row in Settings when the addon is what opens them. A product name, not translated."
   },
   "menuEditInBlender": "Edit in 3D app",
   "@menuEditInBlender": {
@@ -15082,7 +15082,7 @@
   },
   "retimeRamp": "Ramp…",
   "@retimeRamp": {
-    "description": "Retime panel button and Retime row menu: opens a small box that ramps the speed from the playhead."
+    "description": "Retime row and Layer menus: opens a small box that ramps the speed from the playhead."
   },
   "retimeRampTo": "To",
   "@retimeRampTo": {
@@ -15106,7 +15106,7 @@
   },
   "retimeFreeze": "Freeze frame",
   "@retimeFreeze": {
-    "description": "Retime panel button and the Retime and layer menus: holds the frame under the playhead for the length last set, then carries on."
+    "description": "Layer and graph menus, and the button of the box that asks how long: holds the frame under the playhead for the length last set, then carries on."
   },
   "stretchTitle": "Stretch",
   "@stretchTitle": {
@@ -15611,6 +15611,11 @@
   "unitSymbolPx": "px",
   "@unitSymbolPx": {
     "description": "The unit rider beside an effect parameter's value when the number is a distance in pixels at composition size. Abbreviated because it sits in a narrow column beside the number.",
+    "type": "text"
+  },
+  "unitSymbolPerSecond": "a sec",
+  "@unitSymbolPerSecond": {
+    "description": "The unit rider beside an effect parameter's value when the number is so many a second, such as the frames of film that run past. Lower case, and as short as it can be.",
     "type": "text"
   },
   "unitSymbolSeconds": "s",
@@ -24845,6 +24850,10 @@
   "@addonTaskSegmentation": {
     "description": "Settings window, Addons: what a model pack does, shown on its row. This one traces the thing you clicked on."
   },
+  "addonTaskFiles": "3D files",
+  "@addonTaskFiles": {
+    "description": "Settings window, Addons: what the addon that opens .blend files is for, shown on its row after its licence and size."
+  },
   "addonTaskVoice": "Voice isolation",
   "@addonTaskVoice": {
     "description": "Settings window, Addons: what a model pack does, shown on its row. This one keeps speech and turns everything else down."
@@ -31272,7 +31281,7 @@
   },
   "settingsBlender": "3D app",
   "@settingsBlender": {
-    "description": "Settings window: row naming the separate 3D program that model files Lumit cannot read itself (.blend, USD, Alembic) are converted with. Its buttons choose another program or go back to the one found."
+    "description": "Settings window: row naming the separate 3D program that model files Lumit cannot read itself (.blend) are converted with. Its buttons choose another program or go back to the one found."
   },
   "settingsBlenderNotFound": "Not found",
   "@settingsBlenderNotFound": {
@@ -41314,7 +41323,7 @@
   },
   "fxCurl": "Curl",
   "@fxCurl": {
-    "description": "Effect controls: a control on Scratches."
+    "description": "Effect controls: a slider on Film strip, how far the film bends away at both ends."
   },
   "fxJitter": "Jitter",
   "@fxJitter": {
@@ -42546,6 +42555,70 @@
   "fxPullOutOfFocus": "Pull out of focus",
   "@fxPullOutOfFocus": {
     "description": "Effect presets: a Depth of field pro move from sharp to out of focus."
+  },
+  "fxFilmStrip": "Film strip",
+  "@fxFilmStrip": {
+    "description": "Effect name in the Add effect menu: the layer's frames printed on a length of film that runs past."
+  },
+  "fxFramesInView": "Frames in view",
+  "@fxFramesInView": {
+    "description": "Effect controls: a slider on Film strip, how many frames of film fit along the layer."
+  },
+  "fxRun": "Run",
+  "@fxRun": {
+    "description": "Effect controls: the group on Film strip that moves the film along: Position, Speed and Movement."
+  },
+  "fxFrameByFrame": "Frame by frame",
+  "@fxFrameByFrame": {
+    "description": "Effect controls: a choice of Movement on Film strip: the film is pulled down one frame at a time and held, as in a projector."
+  },
+  "fxEachFrame": "Each frame",
+  "@fxEachFrame": {
+    "description": "Effect controls: a dropdown on Film strip, what each frame of film shows."
+  },
+  "fxItsOwnMoment": "Its own moment",
+  "@fxItsOwnMoment": {
+    "description": "Effect controls: a choice of Each frame on Film strip: a frame of film holds one frame of the clip."
+  },
+  "fxPlaysTheClip": "Plays the clip",
+  "@fxPlaysTheClip": {
+    "description": "Effect controls: a choice of Each frame on Film strip: the clip plays inside every frame of film, each a little after the last."
+  },
+  "fxWholePicture": "Whole picture",
+  "@fxWholePicture": {
+    "description": "Effect controls: a choice of Fit on Film strip: the whole picture is shown inside the frame, with black beside it."
+  },
+  "fxEdgePrinting": "Edge printing",
+  "@fxEdgePrinting": {
+    "description": "Effect controls: a switch on Film strip for the words, frame numbers and bars printed along the film's edges."
+  },
+  "fxSoundtrack": "Soundtrack",
+  "@fxSoundtrack": {
+    "description": "Effect controls: a switch on Film strip for the soundtrack down the side of the film."
+  },
+  "fxBacklight": "Backlight",
+  "@fxBacklight": {
+    "description": "Effect controls: a slider on Film strip, how bright the light through the film is."
+  },
+  "fx70Mm": "70 mm",
+  "@fx70Mm": {
+    "description": "Effect controls: a choice of Format on Film strip, and the name of one of its presets."
+  },
+  "fxLightTable": "Light table",
+  "@fxLightTable": {
+    "description": "Effect controls: a preset on Film strip: slides lying on a light table."
+  },
+  "fxProjector": "Projector",
+  "@fxProjector": {
+    "description": "Effect controls: a preset on Film strip: film pulled through a projector's gate."
+  },
+  "fxHomeMovie": "Home movie",
+  "@fxHomeMovie": {
+    "description": "Effect controls: a preset on Film strip: a worn Super 8 home movie."
+  },
+  "fxStep": "Step",
+  "@fxStep": {
+    "description": "Effect controls: a counter on Film strip, how many frames of the clip lie between one frame of film and the next."
   },
   "keyShowGuides": "Show or hide guides",
   "@keyShowGuides": {

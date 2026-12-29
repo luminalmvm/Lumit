@@ -73,7 +73,7 @@ fn preset_drags_address_existing_rows_and_preserve_depth_in_flat_views() {
 
     for (_, name, text, _) in PRESETS {
         let mut effects = crate::preset::from_json(text).unwrap().effects;
-        fit(text, &mut effects, (540, 960), (540, 960));
+        fit(text, &mut effects, (540, 960), [540.0, 960.0]);
         start_at(&mut effects, 0.5);
         systems::settle(&mut effects);
         for e in effects {

@@ -103,9 +103,6 @@ enum Panel {
   exportQueue,
   exportTimeline,
 
-  /// How fast the selected layer plays and the commands that change it.
-  retime,
-
   captions,
 
   /// The fronted composition's controls, as a copy of it will show them,
@@ -137,7 +134,6 @@ enum Panel {
         Panel.paragraph => l10n.panelParagraph,
         Panel.expressions => l10n.panelExpressions,
         Panel.stagger => l10n.panelStagger,
-        Panel.retime => l10n.retime,
         Panel.notes => l10n.panelNotes,
         Panel.transcript => l10n.panelTranscript,
         Panel.align => l10n.panelAlign,
@@ -240,8 +236,11 @@ sealed class DockNode {
     final children = <DockPane>[];
     final open = <PaneId>{};
     final shares = <PaneId, double>{};
+    var front = j['active'] as int? ?? 0;
+    final fronted = front;
     for (var i = 0; i < raw.length; i++) {
       final pane = _read(raw[i] as Map<String, dynamic>);
+      if (pane is! DockPane && i < fronted) front--;
       if (pane is! DockPane) continue;
       children.add(pane);
       if (wasOpen.contains(i)) open.add(pane.id);
@@ -253,7 +252,8 @@ sealed class DockNode {
     if (children.isEmpty) return null;
     // Clamped, because the tab that was fronted may be one of the dropped
     // ones — and a group opening on a tab that is not there is a blank panel.
-    final active = (j['active'] as int? ?? 0).clamp(0, children.length - 1);
+    final active = front.clamp(0, children.length - 1);
+    if (wasOpen.isNotEmpty && open.isEmpty) open.add(children[active].id);
     return DockTabs(
       children,
       active: active,
@@ -657,7 +657,6 @@ DockSplit defaultLayout() => DockSplit(
                 DockPane(Panel.effectsAndPresets),
                 DockPane(Panel.presets),
                 DockPane(Panel.easing),
-                DockPane(Panel.retime),
                 DockPane(Panel.align),
                 DockPane(Panel.expressions),
                 DockPane(Panel.notes),
@@ -702,9 +701,6 @@ const _formerLayouts = {
   'down(across(tabs(project, effectControls, effectsAndPresets, presets) 0.2, '
       'viewer 0.58, stack(easing, stagger, expressions) 0.22) 0.55, '
       'timeline 0.45)',
-  'down(across(tabs(project, effectControls, effectsAndPresets, presets) 0.2, '
-      'viewer 0.58, stack(retime 1.4, easing, stagger, expressions) 0.22) 0.55, '
-      'timeline 0.45)',
 };
 
 /// Whether [root] is one of the arrangements Compositing took the place of,
@@ -747,7 +743,7 @@ String _placesIn(DockNode node) {
 /// Each one carries the panels its work reaches for, and the ones it reaches
 /// for less sit shut in a stack rather than being left out: a shut panel
 /// costs one header line. Project and Effect controls stay full height, tabbed
-/// on the left, wherever a workspace has a left column. Easing and Retime are
+/// on the left, wherever a workspace has a left column. Easing is
 /// Compositing's, Graph and Node are Nodes', and the Audio panel is Audio's.
 /// Hierarchy is in none of them, as it is a thing you go and look at rather
 /// than work beside.

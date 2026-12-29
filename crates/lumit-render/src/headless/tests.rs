@@ -710,6 +710,7 @@ mod cache;
 mod clip_shutter;
 mod depths;
 mod edges;
+mod film_strip;
 mod fixtures;
 use audio_driven::audio_driven_doc;
 use fixtures::*;

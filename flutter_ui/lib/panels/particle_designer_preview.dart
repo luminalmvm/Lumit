@@ -516,10 +516,12 @@ extension _Preview on _ParticleDesignerState {
                       PositionedDirectional(
                         start: 8,
                         top: 6,
-                        child: Text(
-                          l10n.particleCapped((_amount * 100).round()),
-                          key: const ValueKey('particle-designer-capped'),
-                          style: t.small.copyWith(color: t.textSecondary),
+                        child: GlassChip(
+                          child: Text(
+                            l10n.particleCapped((_amount * 100).round()),
+                            key: const ValueKey('particle-designer-capped'),
+                            style: t.small.copyWith(color: t.textSecondary),
+                          ),
                         ),
                       ),
                     if (tiles == null && !split && !_playing)

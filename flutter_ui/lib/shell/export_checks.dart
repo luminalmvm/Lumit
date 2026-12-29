@@ -122,6 +122,9 @@ extension _Checks on _ExportDialogState {
             [String? fix, VoidCallback? mend]) =>
         (tone: tone, id: id, text: text, fix: fix, mend: mend);
     return [
+      if (_refusal.isNotEmpty)
+        line(_Tone.error, 'refused', _refusal,
+            _addon != null ? l10n.openAddons : null, _openAddons),
       if (wants != null && room != null && wants > room)
         line(
             _Tone.error,

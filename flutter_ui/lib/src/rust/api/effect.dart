@@ -1564,6 +1564,7 @@ enum BridgeUnit {
   degrees,
   seconds,
   frames,
+  perSecond,
   ;
 }
 
