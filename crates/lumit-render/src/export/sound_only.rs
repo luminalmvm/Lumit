@@ -144,13 +144,19 @@ pub(super) fn write_stems(
     Ok(written)
 }
 
-pub fn stem_files(comp: &Composition, out_path: &Path, spec: &ExportSpec) -> Vec<PathBuf> {
+pub fn stem_names(comp: &Composition, spec: &ExportSpec) -> Vec<String> {
+    let buses = comp.layers.iter().filter(|l| l.is_bus());
+    let writes = spec.stems && carries_sound(spec);
+    buses
+        .filter(|_| writes)
+        .map(|bus| bus.name.clone())
+        .collect()
+}
+
+pub fn stem_files(names: &[String], out_path: &Path, format: ExportFormat) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    if spec.stems && carries_sound(spec) {
-        for bus in comp.layers.iter().filter(|l| l.is_bus()) {
-            let format = stem_format(spec.format);
-            files.push(next_stem(out_path, &bus.name, format, &files));
-        }
+    for name in names {
+        files.push(next_stem(out_path, name, stem_format(format), &files));
     }
     files
 }
@@ -171,7 +177,7 @@ fn next_stem(out_path: &Path, bus: &str, format: AudioFormat, had: &[PathBuf]) -
 /// beside a picture whose sound is PCM, AAC in an `.m4a` beside the rest.
 fn stem_format(format: ExportFormat) -> AudioFormat {
     match format {
-        ExportFormat::Audio(f) => f,
+        ExportFormat::Audio(f) | ExportFormat::Stems(f) => f,
         ExportFormat::Video(c) if c.intra() => AudioFormat::Wav,
         _ => AudioFormat::M4a,
     }

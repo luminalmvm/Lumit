@@ -20,10 +20,10 @@ pub(super) fn plan(
     visited: &mut Vec<Uuid>,
 ) {
     let doc = ctx.doc;
-    if ctx.strips >= DEEPEST || !cells::wears(doc, layer) {
+    if !cells::wears(doc, layer) {
         return;
     }
-    let ctx = &PlanContext {
+    let within = |film: bool| PlanContext {
         shaders: None,
         held: None,
         seen_through: None,
@@ -32,15 +32,15 @@ pub(super) fn plan(
         between: &[],
         filed: None,
         inputs: None,
-        strips: ctx.strips + 1,
+        strips: ctx.strips + u8::from(film),
         ..*ctx
     };
     let mut planned = Vec::new();
     for at in drawn {
         let (own, t) = cells::on_own_clock(comp, clocks, layer.id, &at);
-        for (strip, t) in cells::drawn(doc, &own, layer, t) {
-            for cell in cells::of(doc, &own, layer, strip, t) {
-                if planned.contains(&cell) {
+        for (effect, t) in cells::drawn(doc, &own, layer, t) {
+            for cell in cells::of(doc, &own, layer, effect, t) {
+                if planned.contains(&cell) || cell.film && ctx.strips >= DEEPEST {
                     continue;
                 }
                 let mut seen = cell.seen(doc, &own);
@@ -48,7 +48,15 @@ pub(super) fn plan(
                     seen = cell.alone(seen);
                 }
                 let from = jobs.len();
-                collect::walk(ctx, &seen, cell.at, &[], jobs, visited, false);
+                collect::walk(
+                    &within(cell.film),
+                    &seen,
+                    cell.at,
+                    &[],
+                    jobs,
+                    visited,
+                    false,
+                );
                 for job in &mut jobs[from..] {
                     job.layer = named(job.layer, cell.name());
                     job.needs_host = true;

@@ -8,9 +8,8 @@ use uuid::Uuid;
 use super::{feed_f64, feed_interp, feed_layer, feed_planes, feed_roto, Quality, SourceStamper};
 
 /// **The moments an effect shows its own input at** (Timewarp,
-/// `lumit_core::fx::moments`): the layer built again at each, or on an
-/// adjustment layer every layer below it, fed as they are at that moment. The
-/// moments are the ones the builder renders, from the same code.
+/// `lumit_core::fx::moments`): the layer built again at each, fed as it is at
+/// that moment. The moments are the ones the builder renders, from the same code.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn feed_own_moments(
     h: &mut blake3::Hasher,
@@ -52,15 +51,9 @@ pub(crate) fn feed_own_moments(
         crate::lights::feed_view_then(h, doc, seen, stamper);
         let (tau, comp) = (m.time, &*clocks.on_clock(comp, m.on));
         feed_f64(h, tau);
-        // The layer itself is built at every moment, in its span or not. The
-        // layers below an adjustment are drawn as the comp draws them there,
-        // their own moments with them.
-        if !layer.is_adjustment() {
-            let lt = lumit_core::time::layer_time(tau, layer.start_offset.0);
-            feed_layer(h, doc, comp, layer, tau, lt, quality, stamper, visited)?;
-            continue;
-        }
-        feed_below(h, doc, comp, below, tau, quality, stamper, visited)?;
+        // The layer itself is built at every moment, in its span or not.
+        let lt = lumit_core::time::layer_time(tau, layer.start_offset.0);
+        feed_layer(h, doc, comp, layer, tau, lt, quality, stamper, visited)?;
     }
     Some(())
 }
@@ -78,23 +71,24 @@ fn feed_cells(
 ) -> Option<()> {
     use lumit_core::fx::{cells, effects::film_strip::DEEPEST};
     let within = visited.iter().rev().take_while(|id| id.is_max()).count();
-    if within >= usize::from(DEEPEST) || !cells::wears(doc, layer) {
+    if !cells::wears(doc, layer) {
         return Some(());
     }
     let clocks = GroupClocks::new(comp);
     let (own, t_own) = cells::on_own_clock(comp, &clocks, layer.id, &Moment::plain(t));
     let on = clocks.on(layer.id, t);
     let mut named = Vec::new();
-    for (strip, at) in cells::drawn(doc, &own, layer, t_own) {
-        for cell in cells::of(doc, &own, layer, strip, at) {
-            if named.contains(&cell) {
+    for (effect, at) in cells::drawn(doc, &own, layer, t_own) {
+        for cell in cells::of(doc, &own, layer, effect, at) {
+            if named.contains(&cell) || cell.film && within >= usize::from(DEEPEST) {
                 continue;
             }
             h.update(b"cell/");
-            visited.push(Uuid::max());
+            let depth = visited.len();
+            visited.extend(cell.film.then(Uuid::max));
             let seen = cell.seen(doc, &own);
             let name = super::comp_key_visited(doc, &seen, cell.at, quality, stamper, visited);
-            visited.pop();
+            visited.truncate(depth);
             h.update(&name?.0.to_le_bytes());
             if on.is_some() {
                 let (view, then) = clocks.seen_then(comp, &Moment { time: cell.at, on }, t);

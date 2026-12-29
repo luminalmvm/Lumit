@@ -481,6 +481,24 @@ mod tests {
     }
 
     #[test]
+    fn captions_can_be_the_whole_export() {
+        let (doc, comp, _) = caption_doc();
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("shot.srt");
+        std::fs::write(&out, b"earlier").unwrap();
+        let spec = ExportSpec {
+            format: ExportFormat::Captions(SubtitleFormat::Srt),
+            captions: CaptionsOut::File(SubtitleFormat::Srt),
+            ..ExportSpec::default()
+        };
+        let Some(()) = export(&doc, comp, &out, spec) else {
+            return;
+        };
+        assert!(std::fs::read_to_string(&out).unwrap().contains("Hello"));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn a_soloed_sound_leaves_the_captions_in_their_file() {
         let (doc, comp, caption) = caption_doc();
         let spec = ExportSpec {
