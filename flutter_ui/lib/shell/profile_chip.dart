@@ -15,6 +15,7 @@ import '../state/profiles.dart';
 import '../theme/brand.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/pro_button.dart';
 import 'library_parts.dart';
 import 'library_window.dart' show showLibrary;
 import 'portfolio_window.dart' show portfolioOffered, showPortfolio;
@@ -419,74 +420,34 @@ Future<void> openSubscriptionPage(LumitState app, AccountState account) async {
   }
 }
 
-class _ProInvite extends StatefulWidget {
+class _ProInvite extends StatelessWidget {
   final VoidCallback onSee;
   const _ProInvite({required this.onSee});
 
   @override
-  State<_ProInvite> createState() => _ProInviteState();
-}
-
-class _ProInviteState extends State<_ProInvite> {
-  bool _hover = false;
-
-  @override
   Widget build(BuildContext context) {
-    final scope = ThemeScope.of(context);
-    final t = scope.theme;
-    final radius = BorderRadius.circular(
-        math.max(t.tokens.rSm, t.tokens.rMd));
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        key: const ValueKey('profile-pro'),
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onSee,
-        child: AnimatedContainer(
-          duration: scope.motion.hoverIn.duration,
-          curve: scope.motion.hoverIn.curve,
-          padding: const EdgeInsets.all(1),
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                for (final stop in brandProSweep)
-                  stop.withValues(alpha: _hover ? 0.9 : 0.45),
-              ],
-            ),
+    final t = ThemeScope.of(context).theme;
+    return ProButton(
+      key: const ValueKey('profile-pro'),
+      onPressed: onSee,
+      radius: t.m.rMd,
+      face: Color.lerp(t.m.panel, t.m.raised, 0.45),
+      padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(l10n.proCardTitle),
+              const Spacer(),
+              Text(l10n.proCardAction,
+                  style: t.small.copyWith(color: t.textSecondary)),
+            ],
           ),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              color: Color.alphaBlend(
-                  brandKeyJade.withValues(alpha: _hover ? 0.10 : 0.06),
-                  t.surface2),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(l10n.proCardTitle,
-                        style: t.bodyStrong.copyWith(color: t.textPrimary)),
-                    const Spacer(),
-                    Text(l10n.proCardAction,
-                        style: t.small.copyWith(
-                            color: _hover ? t.textPrimary : t.textSecondary)),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(l10n.proCardLine,
-                    style: t.small.copyWith(color: t.textSecondary)),
-              ],
-            ),
-          ),
-        ),
+          const SizedBox(height: 3),
+          Text(l10n.proCardLine,
+              style: t.small.copyWith(color: t.textSecondary)),
+        ],
       ),
     );
   }

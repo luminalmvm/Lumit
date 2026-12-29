@@ -20,6 +20,7 @@ import '../state/external_links.dart';
 import '../theme/brand.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/pro_button.dart';
 import '../widgets/wave.dart';
 import 'backups_window.dart' show showBackups;
 import 'dialog_frame.dart';
@@ -544,16 +545,14 @@ class _ProWindowState extends State<_ProWindow>
           style: t.small.copyWith(
               color: warning ? t.warning : t.textSecondary, height: 1.4),
         );
-    Widget action(String id, String label, VoidCallback? onPressed,
-            {bool primary = true}) =>
-        SizedBox(
-          key: id == 'buy' ? _buyBox : null,
-          height: 30,
-          child: HouseButton(
-            key: ValueKey<String>('pro-$id'),
-            primary: primary,
+    Widget buy(String label, VoidCallback? onPressed) => SizedBox(
+          key: _buyBox,
+          height: 34,
+          child: ProButton(
+            key: const ValueKey('pro-buy'),
+            filled: true,
             onPressed: onPressed,
-            child: Text(label),
+            child: Center(child: Text(t.kickerCase(label))),
           ),
         );
 
@@ -590,14 +589,9 @@ class _ProWindowState extends State<_ProWindow>
         const SizedBox(height: 14),
       ],
       if (preview)
-        action(
-            'buy',
-            l10n.proSignInPreview,
-            () => unawaited(showSignIn(context)))
+        buy(l10n.proSignInPreview, () => unawaited(showSignIn(context)))
       else if (onSale)
-        action(
-            'buy',
-            account == null ? l10n.proSignInFirst : l10n.proBuy,
+        buy(account == null ? l10n.proSignInFirst : l10n.proBuy,
             _busy ? null : () => unawaited(_buy()))
       else
         note(config == null ? l10n.signInErrorOffline : l10n.proNotOnSale,

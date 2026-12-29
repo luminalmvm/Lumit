@@ -80,6 +80,7 @@ rest are in `widgets/` and `shell/`.
 | For | Use |
 |---|---|
 | Buttons | `HouseButton` (`primary`, `frameless`, `active`, `small`) |
+| Lumit Pro buttons | `ProButton` (`widgets/pro_button.dart`), `filled` for the one that buys it |
 | Ticks and choices | `HouseCheckbox`, `HouseToggle`, `HouseRadio`, `HouseCard` |
 | Text and numbers | `HouseTextField`, `DragValueField`, `HouseSlider` |
 | Angles | `TurnsAndDegreesField`, `AngleDial` (`widgets/angle_dial.dart`) |
