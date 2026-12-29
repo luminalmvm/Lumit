@@ -60910,6 +60910,20 @@ impl SseDecode for crate::api::cache::BridgeVramCacheStats {
     }
 }
 
+impl SseDecode for crate::api::footage::analysis::BridgeWaveformWindow {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_first = <u32>::sse_decode(deserializer);
+        let mut var_last = <u32>::sse_decode(deserializer);
+        let mut var_source = <WaveformSource>::sse_decode(deserializer);
+        return crate::api::footage::analysis::BridgeWaveformWindow {
+            first: var_first,
+            last: var_last,
+            source: var_source,
+        };
+    }
+}
+
 impl SseDecode for crate::api::keymap::BridgeWheelAction {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -64495,17 +64509,6 @@ impl SseDecode for Option<UnpackDrag> {
     }
 }
 
-impl SseDecode for Option<WaveformSource> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(<WaveformSource>::sse_decode(deserializer));
-        } else {
-            return None;
-        }
-    }
-}
-
 impl SseDecode for Option<RustOpaqueMoi<crate::api::place::PendingMedia>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -65987,6 +65990,19 @@ impl SseDecode for Option<crate::api::viewer_pacing::BridgeViewerPacing> {
     }
 }
 
+impl SseDecode for Option<crate::api::footage::analysis::BridgeWaveformWindow> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::footage::analysis::BridgeWaveformWindow>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::composition::CompositionReference> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -66502,21 +66518,6 @@ impl SseDecode
 impl SseDecode
     for (
         crate::api::footage::analysis::BridgeAnalysisStatus,
-        Option<WaveformSource>,
-    )
-{
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_field0 =
-            <crate::api::footage::analysis::BridgeAnalysisStatus>::sse_decode(deserializer);
-        let mut var_field1 = <Option<WaveformSource>>::sse_decode(deserializer);
-        return (var_field0, var_field1);
-    }
-}
-
-impl SseDecode
-    for (
-        crate::api::footage::analysis::BridgeAnalysisStatus,
         Option<crate::api::layer::BridgeAudioPeaks>,
         bool,
     )
@@ -66529,6 +66530,22 @@ impl SseDecode
             <Option<crate::api::layer::BridgeAudioPeaks>>::sse_decode(deserializer);
         let mut var_field2 = <bool>::sse_decode(deserializer);
         return (var_field0, var_field1, var_field2);
+    }
+}
+
+impl SseDecode
+    for (
+        crate::api::footage::analysis::BridgeAnalysisStatus,
+        Option<crate::api::footage::analysis::BridgeWaveformWindow>,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 =
+            <crate::api::footage::analysis::BridgeAnalysisStatus>::sse_decode(deserializer);
+        let mut var_field1 =
+            <Option<crate::api::footage::analysis::BridgeWaveformWindow>>::sse_decode(deserializer);
+        return (var_field0, var_field1);
     }
 }
 
@@ -84617,6 +84634,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::cache::BridgeVramCacheStats>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::footage::analysis::BridgeWaveformWindow {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.first.into_into_dart().into_dart(),
+            self.last.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::footage::analysis::BridgeWaveformWindow
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::footage::analysis::BridgeWaveformWindow>
+    for crate::api::footage::analysis::BridgeWaveformWindow
+{
+    fn into_into_dart(self) -> crate::api::footage::analysis::BridgeWaveformWindow {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::keymap::BridgeWheelAction {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -95006,6 +95045,15 @@ impl SseEncode for crate::api::cache::BridgeVramCacheStats {
     }
 }
 
+impl SseEncode for crate::api::footage::analysis::BridgeWaveformWindow {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.first, serializer);
+        <u32>::sse_encode(self.last, serializer);
+        <WaveformSource>::sse_encode(self.source, serializer);
+    }
+}
+
 impl SseEncode for crate::api::keymap::BridgeWheelAction {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -97734,16 +97782,6 @@ impl SseEncode for Option<UnpackDrag> {
     }
 }
 
-impl SseEncode for Option<WaveformSource> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <WaveformSource>::sse_encode(value, serializer);
-        }
-    }
-}
-
 impl SseEncode for Option<RustOpaqueMoi<crate::api::place::PendingMedia>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -98902,6 +98940,16 @@ impl SseEncode for Option<crate::api::viewer_pacing::BridgeViewerPacing> {
     }
 }
 
+impl SseEncode for Option<crate::api::footage::analysis::BridgeWaveformWindow> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::footage::analysis::BridgeWaveformWindow>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::composition::CompositionReference> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -99343,19 +99391,6 @@ impl SseEncode
 impl SseEncode
     for (
         crate::api::footage::analysis::BridgeAnalysisStatus,
-        Option<WaveformSource>,
-    )
-{
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <crate::api::footage::analysis::BridgeAnalysisStatus>::sse_encode(self.0, serializer);
-        <Option<WaveformSource>>::sse_encode(self.1, serializer);
-    }
-}
-
-impl SseEncode
-    for (
-        crate::api::footage::analysis::BridgeAnalysisStatus,
         Option<crate::api::layer::BridgeAudioPeaks>,
         bool,
     )
@@ -99365,6 +99400,21 @@ impl SseEncode
         <crate::api::footage::analysis::BridgeAnalysisStatus>::sse_encode(self.0, serializer);
         <Option<crate::api::layer::BridgeAudioPeaks>>::sse_encode(self.1, serializer);
         <bool>::sse_encode(self.2, serializer);
+    }
+}
+
+impl SseEncode
+    for (
+        crate::api::footage::analysis::BridgeAnalysisStatus,
+        Option<crate::api::footage::analysis::BridgeWaveformWindow>,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::footage::analysis::BridgeAnalysisStatus>::sse_encode(self.0, serializer);
+        <Option<crate::api::footage::analysis::BridgeWaveformWindow>>::sse_encode(
+            self.1, serializer,
+        );
     }
 }
 

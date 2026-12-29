@@ -76,7 +76,11 @@ class TimelineSourceWaves {
         final (status, index) = await asset.source
             .openWaveformSource(first: first, last: last, streams: streams, multiwave: multiwave);
         if (!asset.accept(status) || index == null) return null;
-        return (samples) => index.columns(samples: samples);
+        return (
+          first: index.first,
+          last: index.last,
+          query: (samples) => index.source.columns(samples: samples),
+        );
       },
       restore: (page, pages, background) async {
         final (status, count, bytes) = await asset.source.cachedWaveformRun(

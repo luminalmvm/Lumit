@@ -109,6 +109,9 @@ visible range so adjacent columns stay distinct near the end of a long edit.
   padded to a full page. Group and plane totals follow as min, max and
   squared energy triples (`f64`).
   Values are little-endian. Verify the page digest before using cached totals.
+  `open_waveform_source` returns the inclusive range of contiguous, verified
+  pages held by the handle. Other clips using the same recording, streams and
+  frequency setting can use that handle within those bounds.
 - `audio_mix_peaks` reads the prepared mix for the current edit. Zero peaks
   mean silence. An empty result means the mix is pending or the bus has gone.
 

@@ -52,7 +52,7 @@ void main() {
     final (_, index) = await handle.openWaveformSource(
         first: 0, last: 0, streams: const [], multiwave: true);
     for (final cells in [1, 32, frequency.buckets]) {
-      final columns = index!.columns(
+      final columns = index!.source.columns(
           samples: Float64List.fromList([0, cells * 64.0]));
       expect(columns.length, 3 * planes);
       for (var c = 0; c < planes; c++) {

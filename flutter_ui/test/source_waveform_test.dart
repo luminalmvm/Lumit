@@ -315,7 +315,9 @@ void main() {
           warm: (0, 1024), open: (first, last) {
         final next = Completer<SourceWaveQuery?>();
         opens.add(next);
-        return next.future;
+        return next.future.then((query) => query == null
+            ? null
+            : (first: first, last: last, query: query));
       });
       waves.keep({'clip'});
     }
@@ -424,13 +426,13 @@ void main() {
         step, (p, samples, _) async {
       if (samples) await ready.future;
       return page(p, samples);
-    }, open: (_, __) async => (edges) {
+    }, open: (first, last) async => (first: first, last: last, query: (Float64List edges) {
           final signal = Float32List((edges.length - 1) * 3);
           for (var x = 0; x < edges.length - 1; x++) {
             if (edges[x] >= 12224) signal[x * 3 + 1] = 1;
           }
           return signal;
-        });
+        }));
     views.keep({'clip'});
     await tester.pump();
     Future<int> alpha(int x) async {
@@ -536,10 +538,10 @@ void main() {
         open: (first, last) async {
           opens++;
           if (built.isEmpty) return null;
-          return (edges) {
+          return (first: first, last: last, query: (Float64List edges) {
             queries++;
             return Float32List((edges.length - 1) * 3);
-          };
+          });
         });
     views.keep({'id'});
     await tester.pump();
