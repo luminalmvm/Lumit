@@ -4580,9 +4580,11 @@ class TransformCard extends StatelessWidget {
     required this.onChanged,
     required this.open,
     required this.onToggle,
+    this.ownColour = true,
     this.filter = '',
   });
 
+  final bool ownColour;
   final String filter;
 
   @override
@@ -4613,6 +4615,7 @@ class TransformCard extends StatelessWidget {
       onSeek: onSeek,
       onChanged: onChanged,
       twoColumn: true,
+      ownColour: ownColour,
       filter: needle,
     ).rows(context);
     final crop = artwork == null && const {

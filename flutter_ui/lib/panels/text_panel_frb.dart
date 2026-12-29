@@ -26,6 +26,7 @@ import 'palette_use.dart' show giveMovingFill, movingFillAt;
 import 'param_row_menu.dart';
 import 'clip_artwork_binding.dart';
 import 'text_target.dart';
+import 'transform_rows_frb.dart' show TransformRowFrb, ownColourGroup;
 
 const _usualSizes = [24, 36, 48, 72, 96, 120, 150, 200, 300, 400];
 
@@ -51,6 +52,8 @@ class _TextPanelFrbState extends State<TextPanelFrb>
   final Map<String, List<String>> _faces = {};
 
   bool _more = false;
+
+  final _fillOn = GlobalKey();
 
   final _features = TextEditingController();
   final _featureFocus = ControlFocusNode();
@@ -241,48 +244,8 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                     change: (v) => restyle((s) => s.copyWith(tracking: v)),
                   ),
                 ),
-                textCell(
-                  t,
-                  l10n.toolFill,
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      HouseCheckbox(
-                        key: const ValueKey('text-fill-on'),
-                        value: style.fillOn,
-                        onChanged: (on) => commitText(
-                            ui, target, restyle((s) => s.copyWith(fillOn: on))),
-                      ),
-                      const SizedBox(width: 8),
-                      ValueListenableBuilder(
-                        valueListenable: ui.playheadFrame,
-                        builder: (context, frame, _) {
-                          final moving = target.artwork == null &&
-                                  target.layers.isNotEmpty
-                              ? movingFillAt(ui, target.layers.first, frame)
-                              : null;
-                          return _swatch(
-                            named: named(BridgeRowKind.textFill, l10n.toolFill),
-                            keyName: 'text-fill',
-                            linked: _linked(context, target, 'fill'),
-                            colour:
-                                moving?.over(document.fill) ?? document.fill,
-                            // White, as a new Text layer is set.
-                            resetTo: const PickedColour(1, 1, 1),
-                            onPicked: (c) {
-                              if (target.artwork == null &&
-                                  giveMovingFill(ui, target.layers, c)) {
-                                return;
-                              }
-                              commitText(ui, target,
-                                  (d) => d.copyWith(fill: c.over(d.fill)));
-                            },
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
+                _fillRow(ui, target, flat,
+                    named(BridgeRowKind.textFill, l10n.toolFill)),
                 textCell(
                   t,
                   l10n.toolStroke,
@@ -907,6 +870,73 @@ class _TextPanelFrbState extends State<TextPanelFrb>
     );
   }
 
+  Widget _fillRow(
+      LumitUiState ui, TextTarget target, bool flat, ControlRow? named) {
+    final document = target.document;
+    final artwork = widget.artwork;
+    final layer = target.layers.firstOrNull;
+    final info = artwork?.info ??
+        (layer == null ? null : ui.model.byId(layer.internallayerId)?.info);
+    final comp = artwork?.source ?? ui.selectedComp;
+    final keyed = flat &&
+        layer != null &&
+        comp != null &&
+        info?.transform.ownColour != null;
+    Widget cell(Widget swatch) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            HouseCheckbox(
+              key: _fillOn,
+              value: document.style.fillOn,
+              onChanged: (on) => commitText(
+                  ui, target, restyle((s) => s.copyWith(fillOn: on))),
+            ),
+            const SizedBox(width: 8),
+            swatch,
+          ],
+        );
+    final swatch = ValueListenableBuilder(
+      valueListenable: ui.playheadFrame,
+      builder: (context, frame, _) {
+        final moving = target.artwork == null && layer != null
+            ? movingFillAt(ui, layer, frame)
+            : null;
+        return _swatch(
+          named: named,
+          mark: !keyed,
+          keyName: 'text-fill',
+          linked: _linked(context, target, 'fill'),
+          colour: moving?.over(document.fill) ?? document.fill,
+          // White, as a new Text layer is set.
+          resetTo: const PickedColour(1, 1, 1),
+          onPicked: (c) {
+            if (target.artwork == null && giveMovingFill(ui, target.layers, c)) {
+              return;
+            }
+            commitText(
+                ui, target, (d) => d.copyWith(fill: c.over(d.fill)));
+          },
+        );
+      },
+    );
+    if (!keyed) {
+      return textCell(
+          ThemeScope.of(context).theme, l10n.toolFill, cell(swatch));
+    }
+    return TransformRowFrb(
+      comp: comp,
+      layer: layer,
+      artwork: artwork,
+      transform: info!.transform,
+      group: ownColourGroup(info.kind),
+      playheadFrame: ui.playheadFrame.value,
+      onSeek: artwork?.seek ?? ui.scrubTo,
+      onChanged: ui.model.refresh,
+      twoColumn: true,
+      control: (own) => cell(artwork == null ? swatch : own),
+    );
+  }
+
   bool _linked(BuildContext context, TextTarget target, String slot) =>
       target.artwork == null &&
       target.layers.isNotEmpty &&
@@ -922,6 +952,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
     PickedColour? resetTo,
     ControlRow? named,
     bool linked = false,
+    bool mark = true,
   }) {
     final now = PickedColour(colour.r, colour.g, colour.b);
     final shown = now.clipped;
@@ -937,7 +968,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         onPicked: onPicked,
       ),
       named,
-      mark: true,
+      mark: mark,
       reset: resetTo == null ? null : () => onPicked(resetTo),
       canReset: resetTo == null || resetTo.clipped != shown,
       colour: () => now,

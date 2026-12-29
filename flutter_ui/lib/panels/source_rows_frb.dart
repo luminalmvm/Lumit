@@ -62,10 +62,10 @@ class SourceRowsFrb extends StatefulWidget {
     this.artwork,
     required this.open,
     required this.onToggle,
-    this.sizeAndFill = true,
+    this.size = true,
   });
 
-  final bool sizeAndFill;
+  final bool size;
 
   @override
   State<SourceRowsFrb> createState() => _SourceRowsFrbState();
@@ -124,7 +124,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       if (info.kind == BridgeLayerKind.precomp) ..._cameraRows(t),
         if (info.textSource case final text? when !info.captionRow) ..._textRows(t, text),
       if ((info.source, info.solidSource) case (ItemReference_Solid(:final field0), final definition?))
-        ..._solidRows(context, t, field0, definition, widget.onChanged),
+        ..._solidRows(context, t, field0, definition, widget.onChanged).skip(1),
       if (widget.artwork == null) ..._retimeRows(t),
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
@@ -144,7 +144,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       String? body,
       String? expression,
       double? size,
-      BridgeColourRgba? fill,
       // Sentinel-free: the path is a nullable value whose "clear me" is null,
       // so clearing it is asked for by passing `clearPath` rather than by a
       // null nobody can tell from "leave it alone".
@@ -169,7 +168,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           keys: keys ?? document.keys,
           number: number ?? document.number,
           size: size ?? document.size,
-          fill: fill ?? document.fill,
+          fill: document.fill,
           path: clearPath ? null : (path ?? document.path),
           pathOffset: pathOffset ?? document.pathOffset,
           // Carried through untouched: the animators are edited on their own
@@ -230,7 +229,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           onChanged: widget.onChanged,
         ),
       ),
-      if (widget.sizeAndFill)
+      if (widget.size)
       _row(
         t,
         l10n.size,
@@ -244,17 +243,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             decimals: 1,
             onChanged: (v) => write(size: v.toDouble()),
           ),
-        ),
-      ),
-      if (widget.sizeAndFill)
-      _row(
-        t,
-        l10n.toolFill,
-        _sourceSwatch(
-          context, t,
-          keyName: 'src-text-fill',
-          colour: document.fill,
-          onPicked: (c) => write(fill: c),
         ),
       ),
       // **Text on a path**: the words run along one of the layer's own

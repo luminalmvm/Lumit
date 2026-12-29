@@ -482,7 +482,7 @@ List<TransformGroup> transformGroups({
 TransformGroup ownColourGroup(BridgeLayerKind kind) {
   final text = kind == BridgeLayerKind.text || kind == BridgeLayerKind.model;
   return TransformGroup(
-      l10n.transformColour,
+      text ? l10n.toolFill : l10n.transformColour,
       const [
         TransformAxis(BridgeTransformProp.ownColourR, min: 0),
         TransformAxis(BridgeTransformProp.ownColourG, min: 0),
@@ -532,6 +532,8 @@ class TransformRowsFrb extends StatelessWidget {
 
   final bool twoColumn;
 
+  final bool ownColour;
+
   const TransformRowsFrb({
     super.key,
     required this.comp,
@@ -553,6 +555,7 @@ class TransformRowsFrb extends StatelessWidget {
     this.rowHeight,
     this.rowPadding = const EdgeInsets.symmetric(vertical: 2),
     this.twoColumn = false,
+    this.ownColour = true,
     this.filter = '',
   });
 
@@ -610,7 +613,7 @@ class TransformRowsFrb extends StatelessWidget {
         twoNode: twoNode,
         light: light,
         material: material,
-        ownColour: transform.ownColour != null)) {
+        ownColour: ownColour && transform.ownColour != null)) {
       if (filter.isNotEmpty &&
           !engineLabel(group.label).toLowerCase().contains(filter)) {
         continue;
@@ -710,6 +713,8 @@ class TransformRowFrb extends StatefulWidget {
   /// row sits inside its own group.
   final String? nameGroup;
 
+  final Widget Function(Widget swatch)? control;
+
   const TransformRowFrb({
     super.key,
     required this.comp,
@@ -729,6 +734,7 @@ class TransformRowFrb extends StatefulWidget {
     this.graphColours,
     this.twoColumn = false,
     this.nameGroup,
+    this.control,
   });
 
   @override
@@ -1201,7 +1207,10 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   Widget _cell(BridgeTransform transform, TransformAxis axis, int frame,
       {bool fixed = true, required TransformGroup group}) {
-    if (group.colour) return _swatch(transform, group, frame);
+    if (group.colour) {
+      final swatch = _swatch(transform, group, frame);
+      return widget.control?.call(swatch) ?? swatch;
+    }
     final scalar = read(transform, axis.prop).baseCurve;
     final partners = [
       if (group.isLinked)
@@ -1371,6 +1380,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         // not rounded to what a screen shows.
         initial: exact,
         linear: true,
+        resetTo: group.control == BridgeRowKind.textFill
+            ? const PickedColour(1, 1, 1)
+            : null,
         scale: ColourScale.unit,
         max: 64,
         onPreview: (p) {
