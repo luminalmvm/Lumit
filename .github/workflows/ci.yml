@@ -366,12 +366,18 @@ jobs:
       # Test files run as isolates of one process and share its engine. Opening a
       # project clears that engine's registry, so the files that do it are tagged
       # and run one at a time, in the next job.
+      #
+      # libopenmpt, inside libavformat, turns the processor's alignment checks on for
+      # a moment as it loads. One of the Dart profiler's signals landing there ends the
+      # process, so both jobs load the library before the profiler starts.
+      # A preload that isn't there is only a warning, so `realpath -e` stops the job.
       - name: flutter test
         working-directory: flutter_ui
         run: |
           sudo sysctl -w kernel.core_pattern=/tmp/core.%p
           ulimit -c unlimited
-          flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh engine)
+          preload=$(realpath -e "$FFMPEG_LIBS_DIR/libavformat.so.63")
+          LD_PRELOAD=$preload flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh engine)
       - name: What a crashed test process was doing
         if: failure()
         run: |
@@ -417,7 +423,9 @@ jobs:
       - uses: ./.github/actions/flutter
       - name: flutter test (files that open a project, one at a time)
         working-directory: flutter_ui
-        run: flutter test --concurrency=1 $(../scripts/ci/dart-tests.sh project)
+        run: |
+          preload=$(realpath -e "$FFMPEG_LIBS_DIR/libavformat.so.63")
+          LD_PRELOAD=$preload flutter test --concurrency=1 $(../scripts/ci/dart-tests.sh project)
       # The one step that compiles the Linux runner. WebKit's own sandbox is not
       # always allowed on a hosted runner, so it is off here and nowhere else.
       - name: An extension's page on a real window
