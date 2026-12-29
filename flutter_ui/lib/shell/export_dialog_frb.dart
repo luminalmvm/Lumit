@@ -2487,7 +2487,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
         _row(
           t,
           l10n.exportCrop,
-          Row(children: [
+          Wrap(runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
             _cropWell(t, 'top', l10n.exportCropTop, _cropTop,
                 (v) => _cropTop = v, _compHeight),
             _cropWell(t, 'left', l10n.exportCropLeft, _cropLeft,
@@ -2496,8 +2497,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
                 (v) => _cropBottom = v, _compHeight),
             _cropWell(t, 'right', l10n.exportCropRight, _cropRight,
                 (v) => _cropRight = v, _compWidth),
-            const SizedBox(width: 8),
-            Flexible(
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 12),
               child: HouseCheckbox(
                 key: const ValueKey('export-use-region'),
                 value: _useRegion,
@@ -2506,18 +2507,12 @@ class _ExportDialogState extends State<ExportSettingsBody>
                     _picture ? (on) => _edit(() => _useRegion = on) : null,
               ),
             ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: Text(
-                  l10n.exportFinalSize('$width', '$height'),
-                  key: const ValueKey('export-final-size'),
-                  style: dialogMono(t)
-                      .copyWith(color: _picture ? null : t.textDisabled),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+            Text(
+              l10n.exportFinalSize('$width', '$height'),
+              key: const ValueKey('export-final-size'),
+              style: dialogMono(t)
+                  .copyWith(color: _picture ? null : t.textDisabled),
+              overflow: TextOverflow.ellipsis,
             ),
           ]),
           dimmed: dim,
