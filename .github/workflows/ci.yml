@@ -436,12 +436,13 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1920x1080x24" \
             flutter test integration_test/extension_page_test.dart -d linux
-      - name: A floating window beside the main one
+      - name: Floating windows open beside the main one, and close
         if: ${{ !cancelled() }}
         working-directory: flutter_ui
         run: |
+          flutter build linux --debug -t integration_test/floating_windows.dart
           xvfb-run -a -s "-screen 0 1920x1080x24" \
-            flutter test integration_test/floating_window_test.dart -d linux
+            timeout 90 build/linux/x64/debug/bundle/lumit_flutter
       # Only a release build compiles the Dart ahead of time and strips the icon
       # fonts. The engine inside it is the debug one built above.
       - name: The release app builds
