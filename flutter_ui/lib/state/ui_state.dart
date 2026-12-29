@@ -4812,7 +4812,17 @@ class LumitUiState extends ChangeNotifier {
 
   bool get canOpenInSource => hasSourceView || currentViewerPane != null;
 
+  void _keepPaneOnScreen() {
+    const timelines = {Panel.timeline, Panel.cutTimeline, Panel.audioTimeline};
+    final pane = activePane.value, open = panesIn(split);
+    if (pane == null || open.contains(pane)) return;
+    activePane.value = timelines.contains(pane.panel)
+        ? open.where((p) => timelines.contains(p.panel)).firstOrNull
+        : null;
+  }
+
   void _onPresetApplied() {
+    _keepPaneOnScreen();
     _noteCompWorkspace();
     model.refreshIfMoved();
     if (workspace.activePreset == WorkspacePreset.nodes && clipGraph.value == null) {
