@@ -75,6 +75,13 @@ impl<'a> Reader<'a> {
             .map_err(|_| self.too_large())
     }
 
+    pub fn brief(&mut self, bytes: usize) -> Result<(), SceneError> {
+        if bytes as u64 > self.budget.bytes_remaining() {
+            return Err(self.too_large());
+        }
+        self.step(0, bytes / 8)
+    }
+
     /// Read a whole file, never more than the budget has left.
     pub fn read_file(&mut self, file: &Path) -> Result<Vec<u8>, SceneError> {
         let bytes = lumit_ingress::read_capped(file, self.budget.bytes_remaining()).map_err(

@@ -447,7 +447,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   bool _honourSolo = true;
   int _depth = 8;
   bool _alphaChannel = false;
-  bool _straightAlpha = false;
+  bool _straightAlpha = true;
 
   /// A GIF's own choices: the dither (0 diffusion, 1 pattern, 2 none), a
   /// palette for each frame, and how many times it plays, 0 for forever.
@@ -920,7 +920,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   }
 
   int _written(int side) =>
-      _caps.video && !_images && _caps.maxFps == 0 ? max(2, side & ~1) : side;
+      _caps.video && !_caps.anySize ? max(2, side & ~1) : side;
 
   /// The rate the file is written at: the one chosen, held to the fastest the
   /// format plays.
@@ -1929,8 +1929,12 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                 label: (alpha) => alpha
                     ? l10n.exportChannelsRgbAlpha
                     : l10n.exportChannelsRgb,
-                onChanged:
-                    _caps.alpha ? (a) => _edit(() => _alphaChannel = a) : null,
+                onChanged: _caps.alpha
+                    ? (a) => _edit(() {
+                          _alphaChannel = a;
+                          _straightAlpha = _caps.straightAlpha;
+                        })
+                    : null,
               ),
             ),
             dimmed: dim,
@@ -2997,6 +3001,10 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   void _fit() {
     final caps = exportFormatCaps(codec: _format.key);
     if (!caps.alpha) _alphaChannel = false;
+    if (_format.key == 'hap_alpha') _alphaChannel = true;
+    if (caps.straightAlpha != _caps.straightAlpha) {
+      _straightAlpha = caps.straightAlpha;
+    }
     int held(List<int> offered, int now) => offered.isEmpty
         ? now
         : offered.lastWhere((v) => v <= now, orElse: () => offered.first);

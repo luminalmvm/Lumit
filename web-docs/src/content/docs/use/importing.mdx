@@ -299,13 +299,18 @@ A USD file opens with the other files it is made of: layers, references, payload
 variants it has chosen. Meshes, cubes, spheres, cylinders, cones, capsules, planes, cameras,
 instances, skeletons, blend shapes and moving points come in, and so do materials made with
 **USD Preview Surface**. A material made any other way comes in plain grey under its own
-name. These are left out, and the rest of the file still opens:
+name, and a skewed part is straightened. These are left out, and the rest of the file still opens:
 
 - lights, curves, points, volumes, patches and text;
 - subdivision, creases and displacement;
 - visibility that changes over time, and instances that move on their own;
 - value clips, splines and in-between blend shapes;
-- parts marked as a proxy or a guide.
+- a colour set on a group instead of a mesh, a mesh's own opacity, and a material given to a
+  collection or forced on from a parent;
+- the tiles of a tiled picture after the first, and a bias on a picture;
+- cylinders and capsules whose two ends differ, and instances made inactive;
+- parts marked as a proxy or a guide;
+- a change to a class made in a file between the one opened and the one that uses the class.
 
 A file it names that can't be found puts a `missing` badge on the row.
 

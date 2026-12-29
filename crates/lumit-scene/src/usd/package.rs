@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ops::{Deref, Range};
 use std::rc::Rc;
 
@@ -34,20 +35,21 @@ impl From<Vec<u8>> for Bytes {
 
 pub(super) struct Package {
     bytes: Bytes,
-    files: Vec<(String, Range<usize>)>,
+    first: Option<String>,
+    files: HashMap<String, Range<usize>>,
 }
 
 impl Package {
     pub fn open(r: &mut Reader, bytes: Bytes) -> Result<Self, SceneError> {
-        let mut files = Vec::new();
+        let (mut first, mut files) = (None, HashMap::new());
         let half = |at: usize| {
             let found = bytes.get(at..at.checked_add(2)?)?;
             Some(usize::from(u16::from_le_bytes(found.try_into().ok()?)))
         };
         let word = |at: usize| Some(half(at)? | half(at + 2)? << 16);
         let last = bytes.len().saturating_sub(END_SIZE);
-        let first = last.saturating_sub(usize::from(u16::MAX));
-        let end = (first..=last)
+        let earliest = last.saturating_sub(usize::from(u16::MAX));
+        let end = (earliest..=last)
             .rev()
             .find(|&at| bytes[at..].starts_with(END));
         let Some((count, mut at)) = end.and_then(|end| Some((half(end + 10)?, word(end + 16)?)))
@@ -70,17 +72,23 @@ impl Package {
                 return Err(r.fail("the file is damaged"));
             };
             r.step(1, 0)?;
-            r.take(64 + name.len())?;
+            r.take(128 + name.len() * 2)?;
             if stored && bytes.get(range.clone()).is_some() {
-                files.push((String::from_utf8_lossy(name).into_owned(), range));
+                let name = String::from_utf8_lossy(name).into_owned();
+                first.get_or_insert_with(|| name.clone());
+                files.entry(name).or_insert(range);
             }
             at = next;
         }
-        Ok(Self { bytes, files })
+        Ok(Self {
+            bytes,
+            first,
+            files,
+        })
     }
 
     pub fn first(&self) -> Option<&str> {
-        self.files.first().map(|f| f.0.as_str())
+        self.first.as_deref()
     }
 
     pub fn find(&self, beside: &str, named: &str) -> Option<(&str, Bytes)> {
@@ -98,11 +106,8 @@ impl Package {
             }
             parts.join("/")
         };
-        let found = [from(folder), from("")];
-        let mut found = found
-            .iter()
-            .flat_map(|n| self.files.iter().filter(move |f| f.0 == *n));
-        let (name, range) = found.next()?;
+        let mut found = [from(folder), from("")].into_iter();
+        let (name, range) = found.find_map(|n| self.files.get_key_value(&n))?;
         let bytes = Bytes {
             all: self.bytes.all.clone(),
             range: self.bytes.range.start + range.start..self.bytes.range.start + range.end,

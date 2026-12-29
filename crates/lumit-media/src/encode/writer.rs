@@ -82,8 +82,8 @@ impl Encoder {
                 )?;
 
                 let mut dst = AVFrame::new();
-                dst.set_width(track.width);
-                dst.set_height(track.height);
+                dst.set_width(src.width);
+                dst.set_height(src.height);
                 dst.set_format(*encode_pix_fmt);
                 dst.alloc_buffer()
                     .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;

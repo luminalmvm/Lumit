@@ -1,10 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use super::layer::{Clock, Held, Join, Layer, Link, Prop, Spec, Value, JOINS};
 use super::package::{Bytes, Package};
-use super::{binary, package, text};
+use super::{binary, package, text, Key};
 use crate::files::{find, relative, Reader};
 use crate::SceneError;
 
@@ -12,7 +12,10 @@ const DEEPEST: usize = 256;
 const VARIANT: u8 = 2;
 const LAST: u8 = 9;
 const NODE_WORK: usize = 2048;
+const FIND_WORK: usize = 1 << 14;
 const FIRST_TILE: &str = "1001";
+const FAR: usize = 1 << 24;
+const NESTED: usize = 32;
 
 struct Opened {
     layer: Rc<Layer>,
@@ -22,10 +25,12 @@ struct Opened {
 
 pub(super) struct Stage {
     layers: Vec<Opened>,
+    asked: HashMap<(usize, String), Option<usize>>,
     opened: HashMap<(PathBuf, String), Option<usize>>,
     packages: HashMap<PathBuf, Option<Rc<Package>>>,
     stacks: HashMap<usize, Rc<Vec<(usize, Clock)>>>,
-    prims: HashMap<String, Option<Rc<Prim>>>,
+    prims: HashMap<(usize, String), Option<Rc<Prim>>>,
+    within: usize,
     pub files: Vec<PathBuf>,
 }
 
@@ -60,7 +65,7 @@ pub(super) struct Attr<'a> {
     from: usize,
 }
 
-fn told(r: &mut Reader, error: SceneError, named: &str) -> Result<(), SceneError> {
+pub(super) fn told(r: &mut Reader, error: SceneError, named: &str) -> Result<(), SceneError> {
     match error {
         SceneError::Read { .. } => r.miss(named),
         other => Err(other),
@@ -71,10 +76,12 @@ impl Stage {
     pub fn open(r: &mut Reader) -> Result<Self, SceneError> {
         let mut stage = Self {
             layers: Vec::new(),
+            asked: HashMap::new(),
             opened: HashMap::new(),
             packages: HashMap::new(),
             stacks: HashMap::new(),
             prims: HashMap::new(),
+            within: 0,
             files: Vec::new(),
         };
         let bytes: Bytes = r.read_file(r.path)?.into();
@@ -128,6 +135,7 @@ impl Stage {
         from: usize,
         asset: &str,
     ) -> Result<Option<(PathBuf, Option<String>)>, SceneError> {
+        r.step(0, FIND_WORK)?;
         let Opened { file, inside, .. } = &self.layers[from];
         let (named, inner) = match asset.strip_suffix(']').and_then(|a| a.split_once('[')) {
             Some((named, inner)) => (named, Some(inner)),
@@ -151,18 +159,15 @@ impl Stage {
             return Ok(Some((file, None)));
         }
         if !self.packages.contains_key(&file) {
-            let bytes = self.load(r, &file)?;
-            let package = bytes.map(|bytes| Package::open(r, bytes)).transpose()?;
-            self.packages.insert(file.clone(), package.map(Rc::new));
+            self.packages.insert(file.clone(), None);
+            let bytes = r.read_file(&file)?;
+            let package = Package::open(r, bytes.into())?;
+            self.packages.insert(file.clone(), Some(Rc::new(package)));
+            self.files.push(file.clone());
         }
         let package = self.packages.get(&file).and_then(Option::as_ref);
         let name = package.and_then(|p| Some(p.find("", inner.or(p.first())?)?.0.to_owned()));
         Ok(name.map(|name| (file, Some(name))))
-    }
-
-    fn load(&mut self, r: &mut Reader, file: &Path) -> Result<Option<Bytes>, SceneError> {
-        self.files.push(file.to_path_buf());
-        r.read_file(file).map(|bytes| Some(bytes.into()))
     }
 
     pub fn fetch(
@@ -170,19 +175,23 @@ impl Stage {
         r: &mut Reader,
         from: usize,
         asset: &str,
-    ) -> Result<Option<Bytes>, SceneError> {
+    ) -> Result<Option<(Bytes, Option<PathBuf>)>, SceneError> {
         let asset = asset.replace("<UDIM>", FIRST_TILE);
         let found = match self.place(r, from, &asset) {
-            Ok(Some((file, None))) => self.load(r, &file),
+            Ok(Some((file, None))) => {
+                let bytes = r.read_file(&file);
+                bytes.map(|bytes| Some((bytes.into(), Some(file))))
+            }
             Ok(Some((file, Some(inside)))) => {
                 let package = self.packages.get(&file).and_then(Option::as_ref);
-                Ok(package.and_then(|p| p.find("", &inside)).map(|f| f.1))
+                let found = package.and_then(|p| p.find("", &inside));
+                Ok(found.map(|(_, bytes)| (bytes, None)))
             }
             Ok(None) => Ok(None),
             Err(e) => Err(e),
         };
         match found {
-            Ok(Some(bytes)) => return Ok(Some(bytes)),
+            Ok(Some(found)) => return Ok(Some(found)),
             Ok(None) => r.miss(&asset)?,
             Err(e) => told(r, e, &asset)?,
         }
@@ -190,6 +199,22 @@ impl Stage {
     }
 
     fn linked(
+        &mut self,
+        r: &mut Reader,
+        from: usize,
+        asset: &str,
+    ) -> Result<Option<usize>, SceneError> {
+        let ask = (from, asset.to_owned());
+        if let Some(&known) = self.asked.get(&ask) {
+            return Ok(known);
+        }
+        r.take(64 + asset.len())?;
+        let found = self.link(r, from, asset)?;
+        self.asked.insert(ask, found);
+        Ok(found)
+    }
+
+    fn link(
         &mut self,
         r: &mut Reader,
         from: usize,
@@ -212,16 +237,20 @@ impl Stage {
                 let package = self.packages.get(&file).and_then(Option::as_ref);
                 Ok(package.and_then(|p| p.find("", inside)).map(|f| f.1))
             }
-            None => self.load(r, &file),
+            None => r.read_file(&file).map(|bytes| Some(bytes.into())),
         };
         self.opened.insert(key, None);
+        let used = inside.is_none().then(|| file.clone());
         let made = match bytes {
             Ok(Some(bytes)) => self.add(r, bytes, file, inside),
             Ok(None) => return Ok(None),
             Err(e) => Err(e),
         };
         match made {
-            Ok(made) => Ok(Some(made)),
+            Ok(made) => {
+                self.files.extend(used);
+                Ok(Some(made))
+            }
             Err(e) => told(r, e, asset).map(|()| None),
         }
     }
@@ -233,7 +262,7 @@ impl Stage {
         let mut stack: Vec<(usize, Clock)> = Vec::new();
         let mut left = vec![(top, Clock::default())];
         while let Some((at, clock)) = left.pop() {
-            r.step(1, 0)?;
+            r.step(1, stack.len())?;
             if stack.iter().any(|s| s.0 == at) {
                 continue;
             }
@@ -257,7 +286,16 @@ impl Stage {
     }
 
     pub fn prim(&mut self, r: &mut Reader, path: &str) -> Result<Option<Rc<Prim>>, SceneError> {
-        if let Some(found) = self.prims.get(path) {
+        self.prim_of(r, 0, path)
+    }
+
+    fn prim_of(
+        &mut self,
+        r: &mut Reader,
+        top: usize,
+        path: &str,
+    ) -> Result<Option<Rc<Prim>>, SceneError> {
+        if let Some(found) = self.prims.get(&(top, path.to_owned())) {
             return Ok(found.clone());
         }
         let mut at = 0;
@@ -265,13 +303,15 @@ impl Stage {
         while at <= path.len() {
             let next = path[at..].find('/').map_or(path.len(), |n| at + n);
             let here = &path[..next];
-            let made = match self.prims.get(here) {
+            let key = (top, here.to_owned());
+            let made = match self.prims.get(&key) {
                 Some(found) => found.clone(),
                 None => {
-                    r.take(256 + here.len() * 2)?;
-                    let made = self.compose(r, here, &path[at..next], above.as_deref())?;
+                    r.take(256 + here.len() * 3)?;
+                    self.prims.insert(key.clone(), None);
+                    let made = self.compose(r, top, here, &path[at..next], above.as_deref())?;
                     let made = made.map(Rc::new);
-                    self.prims.insert(here.into(), made.clone());
+                    self.prims.insert(key, made.clone());
                     made
                 }
             };
@@ -287,6 +327,7 @@ impl Stage {
     fn compose(
         &mut self,
         r: &mut Reader,
+        top: usize,
         path: &str,
         name: &str,
         above: Option<&Prim>,
@@ -296,10 +337,14 @@ impl Stage {
             return Err(r.too_large());
         }
         let mut nodes = match above {
-            Some(above) => above.nodes.iter().map(|n| n.child(name)).collect(),
+            Some(above) => {
+                let work = above.nodes.iter().map(|n| 1 + n.opinions.len());
+                r.step(0, work.sum())?;
+                above.nodes.iter().map(|n| n.child(name)).collect()
+            }
             None => {
-                let stack = self.stack(r, 0)?;
-                vec![self.node(Vec::new(), &stack, "", "", Clock::default())]
+                let stack = self.stack(r, top)?;
+                vec![self.node(r, Vec::new(), &stack, "", "", Clock::default())?]
             }
         };
         if nodes.iter().all(|n| n.opinions.is_empty()) {
@@ -311,20 +356,25 @@ impl Stage {
         while varied < nodes.len() {
             while joined < nodes.len() {
                 let node = nodes[joined].clone();
+                if node.rank.len() > DEEPEST {
+                    return Err(r.too_large());
+                }
                 r.step(0, NODE_WORK)?;
-                r.take(200 + node.at.len() + node.opinions.len() * 40)?;
+                let paths = node.at.len() * 2 + path.len();
+                r.take(200 + paths + node.rank.len() * 24 + node.opinions.len() * 40)?;
                 self.join(r, &node, deep, path, &mut nodes)?;
                 joined += 1;
             }
             let node = nodes[varied].clone();
             varied += 1;
-            let mut done: Vec<&str> = Vec::new();
+            let mut done: HashSet<&str> = HashSet::new();
             for (set, ..) in node.specs().flat_map(|(_, s)| &s.sets) {
-                if done.contains(&set.as_str()) {
+                if !done.insert(set) {
                     continue;
                 }
-                r.step(0, nodes.len())?;
-                done.push(set);
+                let work = nodes.iter().flat_map(Node::specs);
+                let work = work.map(|(_, s)| 1 + s.sets.len() + s.chosen.len());
+                r.step(0, work.sum())?;
                 let choice = chosen.entry(set.clone()).or_insert_with(|| {
                     let mut order: Vec<&Node> = nodes.iter().collect();
                     order.sort_by(|a, b| a.rank.cmp(&b.rank));
@@ -337,7 +387,7 @@ impl Stage {
                     continue;
                 };
                 let mut made = node.clone();
-                made.rank.push((VARIANT, usize::MAX - deep, done.len()));
+                made.rank.push((VARIANT, FAR - deep, done.len()));
                 made.opinions.clear();
                 for (o, spec) in node.specs() {
                     let found = spec.sets.iter().find(|s| s.0 == *set && s.1 == *choice);
@@ -370,7 +420,7 @@ impl Stage {
         for (k, (join, _)) in JOINS.iter().enumerate() {
             let mut links: Vec<(usize, Link)> = Vec::new();
             for (n, (_, spec)) in node.specs().enumerate().rev() {
-                spec.joins[k].over(n, &mut links);
+                spec.joins[k].over(r, &mut links, |l| (n, l.clone()))?;
             }
             for (index, (by, link)) in links.into_iter().enumerate() {
                 let by = &node.opinions[by];
@@ -420,25 +470,71 @@ impl Stage {
                             5
                         }
                     };
-                    rank.push((kind, usize::MAX - deep, index));
-                    let made = self.node(rank, &stack, &target, path, clock);
-                    if !made.opinions.is_empty() {
-                        nodes.push(made);
-                    }
+                    rank.push((kind, FAR - deep, index));
+                    let mut made = vec![self.node(r, rank, &stack, &target, path, clock)?];
+                    self.passed_on(r, &mut made, deep, clock)?;
+                    r.step(0, nodes.len().saturating_mul(made.len()))?;
+                    let same = |a: &Node, b: &Node| a.stack == b.stack && a.at == b.at;
+                    made.retain(|n| !n.opinions.is_empty() && !nodes.iter().any(|m| same(m, n)));
+                    nodes.extend(made);
                 }
             }
         }
         Ok(())
     }
 
+    fn passed_on(
+        &mut self,
+        r: &mut Reader,
+        made: &mut Vec<Node>,
+        deep: usize,
+        clock: Clock,
+    ) -> Result<(), SceneError> {
+        let (top, to) = (made[0].stack, made[0].to.clone());
+        let Some((above, name)) = made[0].at.rsplit_once('/').filter(|a| !a.0.is_empty()) else {
+            return Ok(());
+        };
+        if self.within == NESTED {
+            return Err(r.too_large());
+        }
+        self.within += 1;
+        let above = self.prim_of(r, top, above);
+        self.within -= 1;
+        let Some(above) = above? else {
+            return Ok(());
+        };
+        let mut passed = Vec::new();
+        for node in above.nodes.iter().filter(|n| !n.rank.is_empty()) {
+            r.step(0, node.opinions.len())?;
+            let mut node = node.child(name);
+            for o in &mut node.opinions {
+                o.clock = o.clock.under(clock);
+            }
+            let last = node.rank[0].0 == LAST;
+            for step in node.rank.iter_mut().filter(|s| s.0 != LAST) {
+                step.1 = step.1 + above.deep + 1 - deep;
+            }
+            node.rank.splice(0..0, made[0].rank.iter().copied());
+            if last {
+                node.rank.insert(0, (LAST, 0, 0));
+            }
+            (node.from, node.to) = (node.at.as_str().into(), to.clone());
+            passed.push(node);
+        }
+        made.extend(passed);
+        Ok(())
+    }
+
     fn node(
         &self,
+        r: &mut Reader,
         rank: Vec<(u8, usize, usize)>,
         stack: &[(usize, Clock)],
         at: &str,
         to: &str,
         clock: Clock,
-    ) -> Node {
+    ) -> Result<Node, SceneError> {
+        r.step(0, stack.len().saturating_mul(1 + at.len() / 16))?;
         let opinions = stack.iter().filter_map(|&(k, under)| {
             let layer = &self.layers[k].layer;
             Some(Opinion {
@@ -448,14 +544,14 @@ impl Stage {
                 clock: under.under(clock),
             })
         });
-        Node {
+        Ok(Node {
             rank,
             stack: stack.first().map_or(0, |s| s.0),
             at: at.into(),
             from: at.into(),
             to: to.into(),
             opinions: opinions.collect(),
-        }
+        })
     }
 }
 
@@ -509,8 +605,9 @@ impl Prim {
         active != Some(false) && defined.is_some_and(|s| !s.2.class)
     }
 
-    pub fn key(&self) -> Vec<(usize, usize)> {
-        self.specs().map(|(_, o, _)| (o.layer, o.spec)).collect()
+    pub fn key(&self) -> Key {
+        let mine = self.specs().map(|(_, o, _)| (o.layer, o.spec, o.clock));
+        mine.collect()
     }
 
     pub fn inside(&self) -> Vec<&str> {
@@ -548,13 +645,24 @@ impl Prim {
         all.find_map(what)
     }
 
-    pub fn targets(&self, name: &str) -> Vec<String> {
-        let mut all = self.specs();
-        let found = all.find_map(|(node, _, spec)| {
-            let targets = spec.props.get(name)?.targets.as_ref()?;
-            Some(targets.iter().map(|t| node.mapped(t)).collect())
-        });
-        found.unwrap_or_default()
+    pub fn targets(&self, r: &mut Reader, name: &str) -> Result<Vec<String>, SceneError> {
+        let mut lists = Vec::new();
+        for (node, _, spec) in self.specs() {
+            let list = spec.props.get(name).and_then(|p| p.targets.as_ref());
+            lists.extend(list.map(|list| (node, list)));
+            if list.is_some_and(|list| list.whole) {
+                break;
+            }
+        }
+        let mut found = Vec::new();
+        for (node, list) in lists.into_iter().rev() {
+            let mapped = |link: &Link| Link {
+                path: node.mapped(&link.path),
+                ..Link::default()
+            };
+            list.over(r, &mut found, |link| (0, mapped(link)))?;
+        }
+        Ok(found.into_iter().map(|(_, link)| link.path).collect())
     }
 }
 
@@ -569,7 +677,12 @@ impl Attr<'_> {
         samples.map(|s| self.clock.at(s.0))
     }
 
-    pub fn at(&self, r: &mut Reader, time: f64) -> Result<Option<Value>, SceneError> {
+    pub fn at(
+        &self,
+        r: &mut Reader,
+        time: f64,
+        turning: bool,
+    ) -> Result<Option<Value>, SceneError> {
         let samples = &self.prop.samples;
         let read = |r: &mut Reader, held: &Held| {
             let value = self.layer.value(r, held)?;
@@ -593,7 +706,7 @@ impl Attr<'_> {
             return Ok(first);
         }
         Ok(match read(r, &next.1)? {
-            Some(next) => Some(value.blend(&next, share)),
+            Some(next) => Some(value.blend(&next, share, turning)),
             None => first,
         })
     }
