@@ -124,7 +124,9 @@ bool exportItemAgain(
     comp.queueExport(spec: spec, path: path, start: true);
   } catch (error) {
     context.read<LumitState>().postNotice(
-        comp.addonNeeded() ? l10n.exportAddonMissing : '$error',
+        comp.addonNeeded(spec: spec) != null
+            ? l10n.exportAddonMissing
+            : '$error',
         error: true);
     return true;
   }

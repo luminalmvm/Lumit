@@ -121,6 +121,7 @@ import 'package:lumit_flutter/state/addons.dart';
 import 'package:lumit_flutter/state/extensions.dart';
 import 'package:lumit_flutter/state/addons_engine.dart';
 import 'package:lumit_flutter/state/comp_model.dart';
+import 'package:lumit_flutter/state/model_watch.dart';
 import 'package:lumit_flutter/state/control_surfaces.dart';
 import 'package:lumit_flutter/state/grade_target.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
@@ -1130,12 +1131,10 @@ class LumitUiState extends ChangeNotifier {
       } else {
         setSelection([target.entry.layer]);
       }
-      if (speed) revealPanel(Panel.retime);
       revealPanel(Panel.cutTimeline);
       cutCurveRequest.value = path;
       return;
     }
-    if (speed) revealPanel(Panel.retime);
     revealPanel(Panel.timeline);
     selectPropertyShowsGraph = true;
     requestSelectProperty(path);
@@ -4276,6 +4275,7 @@ class LumitUiState extends ChangeNotifier {
     model.dispose();
     cacheChanged.dispose();
     solveLanded.dispose();
+    models.dispose();
     previewTier.dispose();
     viewerFrameid.dispose();
     selectedLayer.removeListener(_syncSelection);
@@ -5550,8 +5550,7 @@ class LumitUiState extends ChangeNotifier {
 
   ValueListenable<UuidValue?> get gradeNode => grade.node;
 
-  /// Every picture clip picked in the Cut timeline, the pressed one first: what
-  /// the Retime panel works on.
+  /// Every picture clip picked in the Cut timeline, the pressed one first.
   ValueListenable<List<ClipSelection>> get cutClips => _timelineSelection.pictures;
 
   /// The overlap Effect controls is showing the rows of, by its incoming clip.
@@ -6524,7 +6523,7 @@ class LumitUiState extends ChangeNotifier {
   /// so moving the same thing again starts as a draft.
   final Map<int, (String?, int?, BridgeModelDisplay)> _slowMove = {};
 
-  final ValueNotifier<String?> modelTrouble = ValueNotifier(null);
+  late final ModelWatch models = ModelWatch(requestFrame);
 
   void _moved() {
     final draft = draftView.value;

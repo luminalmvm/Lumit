@@ -11,6 +11,7 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
+import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/time_readout.dart';
 import 'clip_curve_clock.dart' show CurvePlacement;
@@ -197,13 +198,7 @@ class _RetimeRowState extends State<RetimeRow> {
                       ),
                       if (_speedAt(frame) case final speed?) ...[
                         const SizedBox(width: 8),
-                        Text(
-                          '${speedText(speed, fine: false)}'
-                          '${l10n.unitSymbolPercent}',
-                          key: const ValueKey('tl-retime-speed'),
-                          style: t.mono.copyWith(
-                              fontSize: wellTextSize, color: t.textMuted),
-                        ),
+                        _speed(t, ui, speed, frame),
                       ],
                     ],
                   ),
@@ -300,8 +295,45 @@ class _RetimeRowState extends State<RetimeRow> {
     );
   }
 
-  /// The map's speed at comp frame [frame], in per cent, or null where it is
-  /// playing at 100% or isn't keyed.
+  Widget _speed(LumitTheme t, LumitUiState ui, double speed, int frame) {
+    String words(num v) =>
+        '${speedText(v.toDouble(), fine: false)}${l10n.unitSymbolPercent}';
+    final write = _speedWriter(ui, frame);
+    if (write == null) {
+      return Text(words(speed),
+          key: const ValueKey('tl-retime-speed'),
+          style: t.mono.copyWith(fontSize: wellTextSize, color: t.textMuted));
+    }
+    return DragValueField(
+      key: const ValueKey('tl-retime-speed'),
+      value: speed,
+      min: -10000,
+      max: 10000,
+      decimals: 2,
+      suffix: l10n.unitSymbolPercent,
+      reading: words,
+      bare: true,
+      stageLive: false,
+      onChanged: write,
+    );
+  }
+
+  ValueChanged<num>? _speedWriter(LumitUiState ui, int frame) {
+    if (widget.scalar is! BridgeScalar_Keyframed) return null;
+    if (widget.placement?.clip case final clip?) {
+      final item = (layer: widget.layer, clip: clip);
+      return frameUnder(ui, item, frame) == null
+          ? null
+          : (v) => setClipsSpeedAtPlayhead(context, [item], v.toDouble());
+    }
+    final targets = retimeTargetsOf(ui, widget.layer);
+    return targets.any((e) => ui.covers(e, frame))
+        ? (v) => setSpeedAtPlayhead(context, targets, v.toDouble())
+        : null;
+  }
+
+  /// The map's speed at comp frame [frame], in per cent, or null where it
+  /// isn't keyed.
   double? _speedAt(int frame) {
     final scalar = widget.scalar.baseCurve;
     if (scalar is! BridgeScalar_Keyframed) return null;
@@ -311,10 +343,9 @@ class _RetimeRowState extends State<RetimeRow> {
     if (keys.isEmpty) return null;
     final first = rationalSeconds(keys.first.time);
     final at = frame / fps;
-    final speed =
-        evaluateKeysSpeed(keys, (at - first).abs() < 1e-6 ? first + 1e-6 : at) *
-            100;
-    return (speed - 100).abs() < 0.05 ? null : speed;
+    return evaluateKeysSpeed(
+            keys, (at - first).abs() < 1e-6 ? first + 1e-6 : at) *
+        100;
   }
 
   /// A source time in seconds as a whole source frame, and back.

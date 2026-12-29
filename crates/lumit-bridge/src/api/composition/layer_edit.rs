@@ -419,7 +419,7 @@ impl LayerReference {
         fx::builtins::point_self_layer_params_at(&mut instance, layer);
         fx::builtins::spread_on_art(&mut instance, &row.kind);
         lumit_core::scene_layer::start_on(&row.kind, &mut instance);
-        self.seed_extract_channels(&mut instance);
+        self.seed_extract_channels(None, &mut instance);
         let mut graph = row.graph.clone();
         if fx::catalogue::BUILTIN_DEFS
             .get(name)

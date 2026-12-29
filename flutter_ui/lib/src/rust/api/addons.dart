@@ -146,13 +146,14 @@ class BridgeAddon {
           devices == other.devices;
 }
 
-/// Which of the two things an addon is.
+/// Which of the three things an addon is.
 enum BridgeAddonKind {
   /// ONNX Runtime and its provider libraries. Exactly one may be installed.
   runtime,
 
   /// One analysis model, with its licence and its tensor contract.
   model,
+  program,
   ;
 }
 

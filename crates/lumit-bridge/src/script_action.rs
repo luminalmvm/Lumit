@@ -46,10 +46,7 @@ pub(crate) fn press(project: Uuid, a: Action, stop: &AtomicBool) -> Result<(), S
     let item = layer
         .item()
         .map_err(|_| ScriptError::NotFound("The layer has gone.".into()))?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|fx| fx.id == a.effect)
+    let fx = lumit_core::planes::sources::instance(&item, a.effect)
         .ok_or_else(|| ScriptError::NotFound("The effect has gone.".into()))?;
     let name = fx.effect.match_name.as_str();
     if !matches!(
@@ -70,7 +67,7 @@ pub(crate) fn press(project: Uuid, a: Action, stop: &AtomicBool) -> Result<(), S
         ));
     }
     let id = if name == lumit_core::track::CAMERA_TRACK {
-        lumit_core::track::tracked_source_id(&item)
+        lumit_core::track::tracked_source_id(&lumit_core::planes::sources::played(&item, a.effect))
             .ok_or_else(|| ScriptError::BadArgs("The camera needs a source.".into()))?
     } else {
         a.effect

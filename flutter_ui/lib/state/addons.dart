@@ -45,7 +45,9 @@ const String addonCatalogueUrl =
 
 /// The two kinds of addon (docs/impl/addons.md §2). The runtime is the library
 /// every model needs; a model pack is one model and its licence.
-enum AddonKind { runtime, model }
+enum AddonKind { runtime, model, program }
+
+const blendAddonId = 'blend-import';
 
 enum RuntimeState {
   missing,
@@ -184,7 +186,7 @@ class Addon {
         files?.fold<int>(0, (n, item) => n + AddonService._size(item)) ?? 0;
     return Addon(
       id: id,
-      kind: json['kind'] == 'runtime' ? AddonKind.runtime : AddonKind.model,
+      kind: AddonKind.values.asNameMap()[json['kind']] ?? AddonKind.model,
       name: _text(json['name']),
       version: _text(json['version']),
       summary: _text(json['summary']),
@@ -415,13 +417,14 @@ class AddonService extends ChangeNotifier {
   ///
   /// None when this machine has no runtime and the catalogue has none for it,
   /// as on an Intel Mac, since a pack could only ever read Needs runtime.
-  List<Addon> get available =>
-      !hasRuntime && runtimeOffered == null
-          ? const []
-          : [
-              for (final e in _entries)
-                if (e.kind != AddonKind.runtime && _worthOffering(e)) e
-            ];
+  List<Addon> get available => [
+        for (final e in _entries)
+          if (e.kind != AddonKind.runtime && canRun(e) && _worthOffering(e)) e
+      ];
+
+  bool runsAlone(Addon offer) => offer.kind == AddonKind.program || hasRuntime;
+
+  bool canRun(Addon offer) => runsAlone(offer) || runtimeOffered != null;
 
   bool _worthOffering(Addon offer) {
     final here = installedById(offer.id);
@@ -539,7 +542,13 @@ class AddonService extends ChangeNotifier {
       _fail(AddonFailure.manifest);
       return;
     }
-    final names = packFileNames(manifest, platformKey);
+    final List<String> names;
+    try {
+      names = packFileNames(manifest, platformKey);
+    } catch (_) {
+      _fail(AddonFailure.manifest);
+      return;
+    }
     if (names.isEmpty) {
       _fail(AddonFailure.unsupported);
       return;
@@ -561,6 +570,19 @@ class AddonService extends ChangeNotifier {
 
     final downloads = <Map<String, dynamic>>[];
     try {
+      if (entry.kind == AddonKind.program) {
+        final download = downloadsFor(manifest, platformKey)!.single;
+        final problem = await verifySha256(beside.single,
+            sha256: download['sha256'] as String, size: _size(download));
+        if (problem != null) {
+          _fail(problem == verifyChecksum
+              ? AddonFailure.checksum
+              : AddonFailure.incomplete);
+          return;
+        }
+        await _handOver(manifest, [beside.single.path], discard: const []);
+        return;
+      }
       for (var i = 0; i < beside.length; i++) {
         final digest = await crypto.sha256.bind(beside[i].openRead()).first;
         downloads.add(<String, dynamic>{
@@ -659,7 +681,9 @@ class AddonService extends ChangeNotifier {
         final bytes = await downloadedBytes(started);
         if (bytes <= _size(downloads[i])) here += bytes;
       }
-      final room = await hasRoom(whole - here);
+      final unpacked =
+          entry.kind == AddonKind.program ? runtimeBytes(entry) : 0;
+      final room = await hasRoom(whole - here + unpacked);
       if (_cancelRequested) {
         _idle();
         return;
@@ -823,7 +847,7 @@ String defaultPlatformKey() {
   return '${parts.first}-$architecture';
 }
 
-/// Read the catalogue: `{ "format": 1, "addons": [ <manifest>, ... ] }`.
+/// Read the catalogue: `{ "format": 1, "addons": [ <manifest>, ... ], "programs": [ ... ] }`.
 ///
 /// Null when it is not that shape at all, which the page reports as a
 /// catalogue this build cannot read. Entries with nothing for [platformKey] are
@@ -843,8 +867,9 @@ List<Addon>? parseCatalogue(
   if (json is! Map<String, dynamic>) return null;
   final addons = json['addons'];
   if (addons is! List) return null;
+  final programs = json['programs'];
   final out = <Addon>[];
-  for (final raw in addons) {
+  for (final raw in [...addons, if (programs is List) ...programs]) {
     final addon = Addon.fromManifest(raw, platform: platformKey);
     if (addon == null || _cuda(addon, platformKey)?['enabled'] == true) {
       continue;
@@ -907,6 +932,9 @@ List<String> packFileNames(Map<String, dynamic> manifest, String platformKey) {
   for (final download in downloadsFor(manifest, platformKey) ?? const []) {
     final dest = download['dest'];
     if (dest is String && dest.isNotEmpty) out.add(dest);
+    if (download['unpack'] == 'folder') {
+      out.add(Uri.parse(download['url'] as String).pathSegments.last);
+    }
     final entries = download['entries'];
     if (entries is Map) {
       for (final name in entries.values) {
