@@ -1212,6 +1212,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-resize')));
       await tester.pumpAndSettle();
       await pick('export-resample', 'Fast');
+      expect(
+          tester.getSize(find.byKey(const ValueKey('export-use-region'))).width,
+          greaterThan(100));
       await pick('export-colour-space', 'Rec. 2020');
       await pick('export-audio-sample-rate', '44.100 kHz');
       await pick('export-audio-layout', 'Mono');
