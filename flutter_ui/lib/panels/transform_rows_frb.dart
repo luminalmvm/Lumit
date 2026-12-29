@@ -36,6 +36,7 @@ import '../state/file_dialogs.dart' show pickPresetToOpen;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/template.dart' show BridgeRowKind;
 import 'package:provider/provider.dart';
 
 import '../l10n/engine_labels.dart';
@@ -114,6 +115,8 @@ class TransformGroup {
 
   final bool colour;
 
+  final BridgeRowKind? control;
+
   const TransformGroup(
     this.label,
     this.axes, {
@@ -121,6 +124,7 @@ class TransformGroup {
     this.mode = BridgeAxisMode.combined,
     this.section = TransformSection.transform,
     this.colour = false,
+    this.control = BridgeRowKind.transform,
   });
 
   bool get isLinked => mode == BridgeAxisMode.linked && axes.length > 1;
@@ -439,15 +443,7 @@ List<TransformGroup> transformGroups({
       TransformAxis(BridgeTransformProp.opacity,
           suffix: '%', min: 0, max: 100, decimals: 0, speed: 0.5),
     ]),
-    if (ownColour)
-      TransformGroup(
-          l10n.transformColour,
-          const [
-            TransformAxis(BridgeTransformProp.ownColourR, min: 0),
-            TransformAxis(BridgeTransformProp.ownColourG, min: 0),
-            TransformAxis(BridgeTransformProp.ownColourB, min: 0),
-          ],
-          colour: true),
+    if (ownColour) ownColourGroup(kind),
     // How a 3D layer takes the comp's lights, as After Effects has it. A null
     // has no picture to light, and a model's or a 3D shape's materials have
     // their own rows.
@@ -481,6 +477,19 @@ List<TransformGroup> transformGroups({
           colour: true),
     ],
   ];
+}
+
+TransformGroup ownColourGroup(BridgeLayerKind kind) {
+  final text = kind == BridgeLayerKind.text || kind == BridgeLayerKind.model;
+  return TransformGroup(
+      l10n.transformColour,
+      const [
+        TransformAxis(BridgeTransformProp.ownColourR, min: 0),
+        TransformAxis(BridgeTransformProp.ownColourG, min: 0),
+        TransformAxis(BridgeTransformProp.ownColourB, min: 0),
+      ],
+      colour: true,
+      control: text ? BridgeRowKind.textFill : null);
 }
 
 /// A layer's transform rows, all of them.
@@ -1710,7 +1719,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     final canDefault = defaults.every((d) => d != null);
     // Position and the Anchor go back where the Layer menu's Reset puts them,
     // worked out on the press. A camera or a light was placed, so has none.
-    final placed = canDefault
+    final placed = canDefault || group.control != BridgeRowKind.transform
         ? null
         : widget.artwork?.placement.entry ?? _ui.model.heldLayers
             .where((e) =>
@@ -1743,8 +1752,10 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     }
 
     return ParamMenu(
-      control: widget.placement == null ? ControlRow(widget.comp,
-          transformControlRow(widget.layer.internallayerId, group)) : null,
+      control: switch (transformControlRow(widget.layer.internallayerId, group)) {
+        final row? when widget.placement == null => ControlRow(widget.comp, row),
+        _ => null,
+      },
       linkTo: (link) => _linkRef(link, group, cells),
       linkFrom: _link(group, transform),
       own: group.pair != null || _turnsIn3d(group)

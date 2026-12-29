@@ -1,3 +1,4 @@
+use lumit_core::anim::{Animation, Keyframe, SideInterp};
 use lumit_core::edits::base_layer;
 use lumit_core::fx::params::Unit;
 use lumit_core::model::{Folder, LayerKind, ProjectItem, TransformGroup, TransformProp};
@@ -7,6 +8,7 @@ use lumit_core::template::{
     self, author, rows, ControlKind, Fit, MaskRow, Picture, Setting, ShapeRow, Target, TextRow,
     Value,
 };
+use lumit_core::time::Rational;
 use uuid::Uuid;
 
 use crate::kit::{self, secs, Kit};
@@ -361,6 +363,35 @@ fn a_write_to_the_template_is_the_ops_a_hand_would_make() {
 
     assert!(author::ops(&kit.doc, kit.tpl, &[]).is_empty());
     assert!(author::ops(&kit.doc, Uuid::now_v7(), &settings).is_empty());
+}
+
+#[test]
+fn a_fill_control_reads_and_replaces_a_moving_fill() {
+    let (mut kit, _) = kit::kit_with_template();
+    let fill = text_row(&kit, TextRow::Fill);
+    let comp = kit.doc.comp_mut(kit.tpl).unwrap();
+    let title = comp.layers.iter_mut().find(|l| l.id == kit.title).unwrap();
+    title.transform.own_colour[1].animation = Animation::Keyframed(vec![Keyframe {
+        time: Rational::ZERO,
+        value: 0.25,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    }]);
+    let Some(Value::Colour([_, g, ..])) = rows::read(&kit.doc, kit.comp(), &fill) else {
+        panic!("a fill reads as a colour");
+    };
+    assert_eq!(g, 0.25);
+
+    let red = Value::Colour([1.0, 0.0, 0.0, 1.0]);
+    let set = Setting {
+        target: fill.clone(),
+        value: red.clone(),
+    };
+    for op in author::ops(&kit.doc, kit.tpl, &[set]) {
+        ops::apply(&mut kit.doc, &op).unwrap();
+    }
+    assert_eq!(rows::read(&kit.doc, kit.comp(), &fill), Some(red));
+    assert!(kit::layer_named(kit.comp(), "Title").own_colour_is_plain());
 }
 
 #[test]

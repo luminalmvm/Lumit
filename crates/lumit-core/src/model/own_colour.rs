@@ -11,7 +11,7 @@ pub const OWN_COLOUR: [TransformProp; 3] = [
     TransformProp::OwnColourB,
 ];
 
-pub(super) fn unset() -> Box<[Property; 3]> {
+pub(crate) fn unset() -> Box<[Property; 3]> {
     Box::new([Property::zero(), Property::zero(), Property::zero()])
 }
 
