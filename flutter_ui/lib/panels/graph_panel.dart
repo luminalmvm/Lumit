@@ -4294,25 +4294,52 @@ Widget graphToolbarFold(List<FoldItem> items, {required Key markKey}) =>
 /// Public for the reason [GraphNodeFrame] is: all three canvases lay their
 /// boxes out the same way.
 class GraphBoxStack extends Stack {
-  const GraphBoxStack({super.key, super.children})
+  final bool card;
+
+  const GraphBoxStack({super.key, super.children, this.card = false})
       : super(clipBehavior: Clip.none);
 
   @override
   RenderStack createRenderObject(BuildContext context) => _RenderBoxStack(
+        card: card,
         alignment: alignment,
         textDirection: textDirection ?? Directionality.maybeOf(context),
         fit: fit,
         clipBehavior: clipBehavior,
       );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderStack renderObject) {
+    super.updateRenderObject(context, renderObject);
+    (renderObject as _RenderBoxStack).card = card;
+  }
 }
 
 class _RenderBoxStack extends RenderStack {
+  bool _card;
+
+  set card(bool value) {
+    if (_card == value) return;
+    _card = value;
+    markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  @override
+  bool get isRepaintBoundary => _card;
+
+  @override
+  Rect get paintBounds => isRepaintBoundary
+      ? super.paintBounds.inflate(graphSocketSize)
+      : super.paintBounds;
+
   _RenderBoxStack({
+    required bool card,
     super.alignment,
     super.textDirection,
     super.fit,
     super.clipBehavior,
-  });
+  }) : _card = card;
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {

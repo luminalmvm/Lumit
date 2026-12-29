@@ -1648,8 +1648,8 @@ class _ShaderNodeCard extends StatelessWidget {
       key: ValueKey<String>('shader-node-${box.node.id}'),
       width: box.rect.width,
       height: box.rect.height,
-      child: Stack(
-        clipBehavior: Clip.none,
+      child: GraphBoxStack(
+        card: true,
         children: [
           Positioned.fill(
             child: GraphNodeFrame(selected: selected),
