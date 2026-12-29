@@ -54,6 +54,7 @@ pub(crate) fn format_caps(codec: &str) -> BridgeFormatCaps {
         max_fps: caps.max_fps.unwrap_or(0),
         // The page writes no subtitles either.
         subtitles: caps.subtitles && !web,
+        any_size: caps.any_size,
     }
 }
 

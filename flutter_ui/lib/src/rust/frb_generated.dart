@@ -49671,8 +49671,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeFormatCaps dco_decode_bridge_format_caps(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return BridgeFormatCaps(
       video: dco_decode_bool(arr[0]),
       audio: dco_decode_bool(arr[1]),
@@ -49689,6 +49689,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       colourSpaces: dco_decode_list_String(arr[12]),
       maxFps: dco_decode_u_32(arr[13]),
       subtitles: dco_decode_bool(arr[14]),
+      anySize: dco_decode_bool(arr[15]),
     );
   }
 
@@ -64344,6 +64345,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_colourSpaces = sse_decode_list_String(deserializer);
     var var_maxFps = sse_decode_u_32(deserializer);
     var var_subtitles = sse_decode_bool(deserializer);
+    var var_anySize = sse_decode_bool(deserializer);
     return BridgeFormatCaps(
         video: var_video,
         audio: var_audio,
@@ -64359,7 +64361,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         metadata: var_metadata,
         colourSpaces: var_colourSpaces,
         maxFps: var_maxFps,
-        subtitles: var_subtitles);
+        subtitles: var_subtitles,
+        anySize: var_anySize);
   }
 
   @protected
@@ -80844,6 +80847,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_list_String(self.colourSpaces, serializer);
     sse_encode_u_32(self.maxFps, serializer);
     sse_encode_bool(self.subtitles, serializer);
+    sse_encode_bool(self.anySize, serializer);
   }
 
   @protected
