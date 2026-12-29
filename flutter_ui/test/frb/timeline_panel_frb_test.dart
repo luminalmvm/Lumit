@@ -2209,6 +2209,46 @@ void main() {
           reason: 'one undo returns to the span before the drag');
     });
 
+    testWidgets('a double-click on the work area fits the layers, then clears',
+        (tester) async {
+      final p = withComp();
+      p.comp.addSolidLayer();
+      final layer = p.comp.getLayers().single;
+      final frames = p.comp.durationFrames();
+      final end = frames ~/ 2;
+      BridgeSpan span(int from, int to) => BridgeSpan(
+          inPoint: p.comp.timeOfFrame(frame: from),
+          outPoint: p.comp.timeOfFrame(frame: to),
+          startOffset: p.comp.timeOfFrame(frame: 0));
+      layer.setSpan(span: span(2, end));
+      p.comp.addSolidLayer().setSpan(span: span(frames + 5, frames + 10));
+      p.comp.addBusLayer();
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      Future<void> twice() async {
+        final at =
+            tester.getCenter(find.byKey(const ValueKey('tl-work-area')));
+        await tester.tapAt(at);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tapAt(at);
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+
+      await twice();
+      expect(workAreaFrames(p.comp), (start: 2, end: end, whole: false));
+      expect(p.comp.getMarkers(), isEmpty);
+      await twice();
+      expect(p.comp.getWorkArea(), isNull);
+
+      layer.setSpan(span: span(0, frames));
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      final before = p.state.project!.revision();
+      await twice();
+      expect(p.state.project!.revision(), before,
+          reason: 'nothing to fit leaves no undo step');
+    });
+
     /// **The line is the pointer's, never the picture's** (P1's rule, applied
     /// to the playhead itself; the owner's "dragging the playhead over
     /// uncached areas is visually laggy").
