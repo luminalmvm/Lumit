@@ -176,8 +176,8 @@ pub fn follow_copies(doc: &Document, old: &[Layer], copies: &mut [Layer]) {
             .find(|(old, new)| source == *old || source == *new)
             .map(|(_, new)| *new)
     };
-    let mut effects = copies.iter().flat_map(worn);
-    if !effects.any(|e| followed(e).is_some()) {
+    let mut copied = copies.iter();
+    if !copied.any(|c| worn(c).any(|e| followed(e).is_some())) {
         return;
     }
     let numbers = numbers_between(doc, old.iter().zip(&*copies));
