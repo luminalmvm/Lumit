@@ -30,6 +30,7 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/layout_selector.dart';
 import 'audio_meters_feed.dart';
 import 'audio_routes_frb.dart';
 import 'graph_maths.dart' show keyframeAmong;
@@ -527,11 +528,16 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
         ];
         final desk = _desk = [...sounding, ...buses];
         _soundingCount = sounding.length;
-        return LayoutBuilder(
-          builder: (context, box) {
-            final height = math.max(box.maxHeight, _deskFloor);
-            final loudness = _loudnessRoom(box.maxWidth, desk.length,
-                sounding.isNotEmpty && buses.isNotEmpty);
+        final full = _fullRack(desk, buses.isNotEmpty);
+        return LayoutSelector<({RackLayout rack, bool fits, bool loudness})>(
+          select: (box) => (
+            rack: full.atHeight(math.max(box.maxHeight, _deskFloor)),
+            fits: box.maxHeight >= _deskFloor,
+            loudness: _loudnessRoom(box.maxWidth, desk.length,
+                sounding.isNotEmpty && buses.isNotEmpty),
+          ),
+          builder: (context, layout) {
+            final (:rack, :fits, :loudness) = layout;
             final row = Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -543,15 +549,14 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
                     child: desk.isEmpty
                         ? _empty(t, comp)
                         : _stripList(context, comp, desk, sounding.length,
-                            buses.length, height),
+                            buses.length, rack),
                   ),
                 ),
                 MasterStrip(
                   comp: comp,
                   feed: _feed,
                   width: _masterWidth + (loudness ? _loudnessWidth : 0),
-                  rackHeight: _rack(desk, buses.isNotEmpty, height).rows *
-                      rackRow,
+                  rackHeight: rack.rows * rackRow,
                   loudness: loudness,
                   onChanged: _changed,
                 ),
@@ -559,7 +564,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
             );
             return Container(
               color: t.m.sunk,
-              child: box.maxHeight >= _deskFloor
+              child: fits
                   ? row
                   : ClipRect(
                       child: OverflowBox(
@@ -593,11 +598,10 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
       );
 
   Widget _stripList(BuildContext context, CompositionReference comp,
-      List<BridgeLayerEntry> desk, int layerCount, int busCount, double height) {
+      List<BridgeLayerEntry> desk, int layerCount, int busCount, RackLayout rack) {
     final reveal = ThemeScope.of(context).motion;
     final t = ThemeScope.of(context).theme;
     final app = Provider.of<LumitState>(context, listen: false);
-    final rack = _rack(desk, busCount > 0, height);
     final silenced = soloSilenced(desk);
     final gap = layerCount > 0 && busCount > 0 ? _busGap : 0.0;
     final scope = RackScope(
@@ -634,13 +638,13 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
       padding: const EdgeInsets.only(right: _deskGap),
       child: Listener(
         onPointerSignal: _wheel,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final width =
-                _width = _stripWidthIn(box.maxWidth - gap, desk.length);
+        child: LayoutSelector<double>(
+          select: (box) => box.maxWidth,
+          builder: (context, room) {
+            final width = _width = _stripWidthIn(room - gap, desk.length);
             return HouseScrollbar(
               controller: _strips,
-              thumbVisibility: width * desk.length + gap > box.maxWidth + 0.5,
+              thumbVisibility: width * desk.length + gap > room + 0.5,
               child: EdgeFade(
                 reach: _fadeReach,
                 child: ListView(
@@ -672,24 +676,14 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   /// + row, while the panel is tall enough to leave the faders their throw,
   /// else one counting row each. Every strip takes the tallest, so the faders
   /// stand level.
-  RackLayout _rack(List<BridgeLayerEntry> desk, bool sendable, double height) {
+  RackLayout _fullRack(List<BridgeLayerEntry> desk, bool sendable) {
     var fx = 0, sends = 0;
     for (final e in desk) {
       fx = math.max(fx, inserts(e.info).length);
       sends = math.max(sends, e.info.sends.length);
     }
-    final insertRows = fx + 1;
-    final sendRows = sendable ? sends + 1 : 0;
-    final room = height - _stripFixed - _faderFloor;
-    if (height >= _tallDesk && (insertRows + sendRows) * rackRow <= room) {
-      return RackLayout(
-          expanded: true, insertRows: insertRows, sendRows: sendRows);
-    }
-    final short = height < _stripFixed + _faderFloor + 2 * rackRow;
     return RackLayout(
-        expanded: false,
-        insertRows: short ? 0 : 1,
-        sendRows: short || !sendable ? 0 : 1);
+        expanded: true, insertRows: fx + 1, sendRows: sendable ? sends + 1 : 0);
   }
 
   bool _loudnessRoom(double width, int count, bool gap) {
@@ -701,6 +695,17 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
 
 extension on RackLayout {
   int get rows => insertRows + sendRows;
+
+  RackLayout atHeight(double height) {
+    final room = height - _stripFixed - _faderFloor;
+    if (height >= _tallDesk && rows * rackRow <= room) return this;
+    if (room < 2 * rackRow) {
+      return const RackLayout(expanded: false, insertRows: 0, sendRows: 0);
+    }
+    return sendRows > 0
+        ? const RackLayout(expanded: false, insertRows: 1, sendRows: 1)
+        : const RackLayout(expanded: false, insertRows: 1, sendRows: 0);
+  }
 }
 
 const double _stripWidth = 58;
