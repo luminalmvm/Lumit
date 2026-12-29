@@ -3,7 +3,7 @@ use uuid::Uuid;
 use super::{Document, Layer, LayerKind, LinearColour, ProjectItem, SolidDef, TransformProp};
 use crate::anim::{Animation, Property};
 use crate::ops::{AutoFolderKind, Op};
-use crate::sequence::ClipSource;
+use crate::sequence::{Clip, ClipSource};
 
 pub const OWN_COLOUR: [TransformProp; 3] = [
     TransformProp::OwnColourR,
@@ -22,12 +22,29 @@ pub(super) fn is_unset(p: &Box<[Property; 3]>) -> bool {
 
 impl Layer {
     #[must_use]
+    pub fn own_solid<'a>(&self, doc: &'a Document) -> Option<&'a SolidDef> {
+        crate::planes::sources::item(doc, self).and_then(|id| doc.solid(id))
+    }
+
+    #[must_use]
     pub fn own_colour(&self, doc: &Document) -> Option<LinearColour> {
         match &self.kind {
             LayerKind::Text { document } => document.style.fill_on.then_some(document.fill),
-            LayerKind::Solid { def } => doc.solid(*def).map(|solid| solid.colour),
-            _ => None,
+            _ => self.own_solid(doc).map(|solid| solid.colour),
         }
+    }
+
+    #[must_use]
+    pub fn clip_colour(
+        &self,
+        doc: &Document,
+        base: LinearColour,
+        read: &dyn Fn(&Property) -> f64,
+    ) -> LinearColour {
+        if self.own_colour_is_plain() || self.own_solid(doc).is_none() {
+            return base;
+        }
+        self.shaded(base, read)
     }
 
     #[must_use]
@@ -87,6 +104,15 @@ pub fn set_solid_ops(solid: SolidDef) -> Vec<Op> {
 }
 
 #[must_use]
+pub fn redrawn(clips: &[Clip], def: Uuid) -> Vec<Clip> {
+    let mut clips = clips.to_vec();
+    for clip in &mut clips {
+        clip.source = ClipSource::Solid(def);
+    }
+    clips
+}
+
+#[must_use]
 pub fn own_solid_ops(doc: &Document, comp: Uuid, layer: Uuid, mut own: SolidDef) -> Vec<Op> {
     let (folder, mut ops) = crate::edits::ensure_auto_folder_ops(doc, AutoFolderKind::Solids);
     let added = ops
@@ -100,10 +126,20 @@ pub fn own_solid_ops(doc: &Document, comp: Uuid, layer: Uuid, mut own: SolidDef)
         item: Box::new(ProjectItem::Solid(own)),
     });
     ops.push(crate::edits::file_into_folder_op(doc, folder, id));
-    ops.push(Op::SetLayerKind {
-        comp,
-        layer,
-        kind: Box::new(LayerKind::Solid { def: id }),
+    let held = doc
+        .comp(comp)
+        .and_then(|c| c.layers.iter().find(|l| l.id == layer));
+    ops.push(match held.map(|l| &l.kind) {
+        Some(LayerKind::Sequence { clips }) => Op::SetSequenceClips {
+            comp,
+            layer,
+            clips: redrawn(clips, id),
+        },
+        _ => Op::SetLayerKind {
+            comp,
+            layer,
+            kind: Box::new(LayerKind::Solid { def: id }),
+        },
     });
     ops
 }

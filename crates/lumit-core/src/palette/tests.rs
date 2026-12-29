@@ -334,4 +334,20 @@ fn a_linked_solid_and_light_follow_and_leave_an_unlinked_layer_alone() {
     layers[4].extra.clear();
     turn(&mut doc, green);
     assert_eq!(shown(&doc), [green, white, white, green, red]);
+
+    let layers = &mut doc.comp_mut(comp).unwrap().layers;
+    for at in [0, 1] {
+        layers[at] = crate::sequence::placement::as_sequence(&layers[at])
+            .unwrap()
+            .unwrap();
+    }
+    link(&mut doc, 1, "fill");
+    assert_eq!(shown(&doc), [green, green, white, green, red]);
+    turn(&mut doc, [1.0, 0.0, 0.0]);
+    assert_eq!(shown(&doc), [red, red, white, red, red]);
+    let cut = doc.comp(comp).unwrap().layers[1].clone();
+    assert!(matches!(&cut.kind, LayerKind::Sequence { .. }));
+    assert_eq!(links::live(&doc, &cut).len(), 1);
+    doc.palettes.clear();
+    assert!(links::live(&doc, &cut).is_empty());
 }

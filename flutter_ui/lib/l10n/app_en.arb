@@ -42650,7 +42650,7 @@
   "@palettePointLinks": {
     "description": "Menu row on a palette: every colour in the project that is linked to a palette takes the colour in the same place of this one."
   },
-  "paletteNotLinked": "This colour can't be linked",
+  "paletteNotLinked": "This colour can’t be linked",
   "@paletteNotLinked": {
     "description": "Notice after double-clicking a palette colour to link the selected property to it, when the property has keyframes or is one that can't follow a palette."
   },
@@ -42658,7 +42658,7 @@
   "@paletteNoLinks": {
     "description": "Notice after choosing Use for linked colours when the project has no linked colours that would change."
   },
-  "paletteNoProperty": "Select a colour or a layer with a fill first",
+  "paletteNoProperty": "No colour selected",
   "@paletteNoProperty": {
     "description": "Notice when a palette's colour is clicked with no colour property selected in the Timeline to give it to."
   },

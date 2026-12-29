@@ -2881,8 +2881,11 @@ fn comp_walk(
                                     .iter()
                                     .any(|group| group.needs_native_raster())
                                 && !clip.effects.iter().any(|e| e.enabled);
+                            let colour = layer.clip_colour(doc, sd.colour, &|p| {
+                                p.value_at_with_context(lt, context.clone())
+                            });
                             let (rgba, tex_w, tex_h, natural) =
-                                kept_raster::solid(sd.colour, sd.width, sd.height, plain);
+                                kept_raster::solid(colour, sd.width, sd.height, plain);
                             return Some((
                                 DrawSource::Pixels {
                                     rgba,

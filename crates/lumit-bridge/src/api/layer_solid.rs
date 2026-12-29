@@ -2,10 +2,11 @@
 
 use flutter_rust_bridge::frb;
 use lumit_core::anim::Animation;
-use lumit_core::model::own_colour::{own_solid_ops, set_solid_ops, solid_users, OWN_COLOUR};
+use lumit_core::model::own_colour::{
+    own_solid_ops, redrawn, set_solid_ops, solid_users, OWN_COLOUR,
+};
 use lumit_core::model::{Document, Layer, LayerKind, LinearColour, ProjectItem};
 use lumit_core::ops::Op;
-use lumit_core::sequence::{Clip, ClipSource};
 use uuid::Uuid;
 
 use crate::api::{
@@ -77,15 +78,7 @@ pub(crate) fn stage_own_colour(
 }
 
 fn solid_of(doc: &Document, layer: &Layer) -> Option<Uuid> {
-    lumit_core::planes::sources::item(doc, layer).filter(|id| doc.solid(*id).is_some())
-}
-
-fn redrawn(clips: &[Clip], def: Uuid) -> Vec<Clip> {
-    let mut clips = clips.to_vec();
-    for clip in &mut clips {
-        clip.source = ClipSource::Solid(def);
-    }
-    clips
+    layer.own_solid(doc).map(|solid| solid.id)
 }
 
 impl LayerReference {
@@ -146,27 +139,14 @@ impl LayerReference {
         own.width = width;
         own.height = height;
         let mut ops = own_solid_ops(&doc, self.comp_id, self.layer_id, own);
-        if let LayerKind::Sequence { clips } = &layer.kind {
-            let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
-            let canvas = (f64::from(comp.width), f64::from(comp.height));
-            let size = |w, h| (f64::from(w), f64::from(h));
-            for op in &mut ops {
-                let id = match op {
-                    Op::SetLayerKind { kind, .. } => match **kind {
-                        LayerKind::Solid { def } => def,
-                        _ => continue,
-                    },
-                    _ => continue,
-                };
-                let mut clips = redrawn(clips, id);
-                for clip in &mut clips {
+        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+        let canvas = (f64::from(comp.width), f64::from(comp.height));
+        let size = |w, h| (f64::from(w), f64::from(h));
+        for op in &mut ops {
+            if let Op::SetSequenceClips { clips, .. } = op {
+                for clip in clips {
                     clip.resize_shown(size(old.width, old.height), size(width, height), canvas);
                 }
-                *op = Op::SetSequenceClips {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    clips,
-                };
             }
         }
         self.commit(Op::Batch { ops })
@@ -202,16 +182,18 @@ impl LayerReference {
                     graph: None,
                 }]
             }
-            LayerKind::Solid { def } => {
-                let mut own = doc.solid(*def).ok_or(BridgeError::InvalidItem)?.clone();
+            _ => {
+                let mut own = layer
+                    .own_solid(&doc)
+                    .ok_or(BridgeError::InvalidItem)?
+                    .clone();
                 own.colour = now;
-                if solid_users(&doc, *def) > 1 {
+                if solid_users(&doc, own.id) > 1 {
                     own_solid_ops(&doc, self.comp_id, self.layer_id, own)
                 } else {
                     set_solid_ops(own)
                 }
             }
-            _ => Vec::new(),
         })
     }
 }

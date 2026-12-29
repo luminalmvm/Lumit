@@ -811,7 +811,9 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   Widget _target(KeptPalette palette, int at, Widget child) =>
       DragTarget<BoardDrag>(
         onWillAcceptWithDetails: (d) =>
-            d.data.from.key != palette.key || d.data.index != at,
+            d.data.from.key == palette.key
+                ? d.data.index != at
+                : palette.colours.length < 64,
         onAcceptWithDetails: (d) => _drop(d.data, palette, at),
         builder: (context, over, _) =>
             DropZone(lit: over.isNotEmpty, child: child),

@@ -89,7 +89,7 @@ pub(crate) fn still_input_key(
     if clocked(stack) {
         return None;
     }
-    let moves = !layer.masks.is_empty() || !layer.paint.is_empty();
+    let moves = !layer.masks.is_empty() || !layer.paint.is_empty() || !layer.own_colour_is_plain();
     let lt = match moves {
         true => lumit_core::time::layer_time(t_comp, layer.start_offset.0),
         false => 0.0,

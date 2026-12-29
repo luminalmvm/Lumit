@@ -100,20 +100,7 @@ pub(super) fn feed_source(
             }
             Some(sd) => {
                 h.update(b"solid/");
-                let colour = if layer.own_colour_is_plain() {
-                    sd.colour
-                } else {
-                    let context = Arc::new(ExpressionContext {
-                        document: doc.clone(),
-                        comp: Some(owner.id),
-                        layer: Some(layer.id),
-                        comp_time: own,
-                        current_depth: 0,
-                        inputs: None,
-                    });
-                    layer.shaded(sd.colour, &|p| p.value_at_with_context(lt, context.clone()))
-                };
-                for c in colour.0 {
+                for c in solid_colour(doc, owner, layer, sd.colour, (lt, own)).0 {
                     h.update(&c.to_le_bytes());
                 }
                 h.update(&sd.width.to_le_bytes());
@@ -393,7 +380,7 @@ pub(super) fn feed_source(
                             feed_f64(h, st);
                         }
                     }
-                    ClipSource::Solid(def) => feed_solid(h, doc, def),
+                    ClipSource::Solid(def) => feed_solid(h, doc, (owner, layer), def, (lt, own)),
                     ClipSource::Adjustment => {
                         h.update(b"adjustment-clip");
                     }
@@ -835,15 +822,38 @@ pub(super) fn feed_depth(
     }
 }
 
+fn solid_colour(
+    doc: &Arc<Document>,
+    owner: &Composition,
+    layer: &lumit_core::model::Layer,
+    base: lumit_core::model::LinearColour,
+    (lt, comp_time): (f64, f64),
+) -> lumit_core::model::LinearColour {
+    if layer.own_colour_is_plain() {
+        return base;
+    }
+    let context = Arc::new(ExpressionContext {
+        document: doc.clone(),
+        comp: Some(owner.id),
+        layer: Some(layer.id),
+        comp_time,
+        current_depth: 0,
+        inputs: None,
+    });
+    layer.clip_colour(doc, base, &|p| p.value_at_with_context(lt, context.clone()))
+}
+
 pub(super) fn feed_solid(
     h: &mut blake3::Hasher,
-    doc: &lumit_core::model::Document,
+    doc: &Arc<Document>,
+    (owner, layer): (&Composition, &lumit_core::model::Layer),
     def: uuid::Uuid,
+    times: (f64, f64),
 ) {
     h.update(b"seq-solid/");
     match doc.solid(def) {
         Some(sd) => {
-            for ch in sd.colour.0 {
+            for ch in solid_colour(doc, owner, layer, sd.colour, times).0 {
                 h.update(&ch.to_le_bytes());
             }
             h.update(&sd.width.to_le_bytes());

@@ -948,10 +948,15 @@ fn a_layer_keys_by_the_shade_on_its_own_colour() {
     let mut doc = Document::new();
     let def = solid.id;
     doc.items.push(lumit_core::model::ProjectItem::Solid(solid));
-    let shaded = |solid: bool, weight: Option<f64>| {
+    let shaded = |kind: usize, weight: Option<f64>| {
         let mut l = text_layer("Lumit", 0.0, 10.0, 0.0);
-        if solid {
+        if kind > 0 {
             l.kind = LayerKind::Solid { def };
+        }
+        if kind > 1 {
+            l = lumit_core::sequence::placement::as_sequence(&l)
+                .unwrap()
+                .unwrap();
         }
         if let Some(weight) = weight {
             for p in l.transform.own_colour.iter_mut() {
@@ -971,8 +976,8 @@ fn a_layer_keys_by_the_shade_on_its_own_colour() {
         }
         key(&doc, &comp_with(vec![l]), 1.0)
     };
-    for solid in [false, true] {
-        assert_ne!(shaded(solid, None), shaded(solid, Some(50.0)));
-        assert_ne!(shaded(solid, Some(50.0)), shaded(solid, Some(60.0)));
+    for kind in 0..3 {
+        assert_ne!(shaded(kind, None), shaded(kind, Some(50.0)));
+        assert_ne!(shaded(kind, Some(50.0)), shaded(kind, Some(60.0)));
     }
 }

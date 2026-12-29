@@ -349,7 +349,8 @@ pub(super) fn feed_layer_clocked(
                         }
                         ClipSource::Comp(_) | ClipSource::Adjustment => None,
                         ClipSource::Solid(def) => {
-                            feed_solid(h, doc, def);
+                            let times = (at, clocks.comp_time(layer.id, t));
+                            feed_solid(h, doc, (comp, layer), def, times);
                             return;
                         }
                     };

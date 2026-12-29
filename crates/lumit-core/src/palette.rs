@@ -118,8 +118,15 @@ impl Found<'_> {
             }
             LayerKind::Sequence { clips } => {
                 for clip in clips.iter() {
-                    if let ClipSource::Solid(id) | ClipSource::Comp(id) = clip.source {
-                        self.item(id, t);
+                    match clip.source {
+                        ClipSource::Solid(id) => {
+                            if let Some(solid) = self.doc.solid(id) {
+                                let read = |p: &crate::anim::Property| p.value_at(t);
+                                self.linear(layer.clip_colour(self.doc, solid.colour, &read));
+                            }
+                        }
+                        ClipSource::Comp(id) => self.item(id, t),
+                        _ => {}
                     }
                     if clip.fx {
                         for effect in &clip.effects {

@@ -284,4 +284,43 @@ void main() {
     expect(tester.getSize(tile), isNot(before));
     expect(project.projectPalettes().single.board, isNotEmpty);
   }, skip: !engineAvailable);
+
+  testWidgets('a full palette keeps its colours when another is dropped on it',
+      (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    const red = BridgeSwatch(r: 1, g: 0, b: 0, a: 1, name: '');
+    const blue = BridgeSwatch(r: 0, g: 0, b: 1, a: 1, name: '');
+    project.setProjectPalettes(palettes: [
+      freshPalette('Spare', const [red]),
+      freshPalette('Full', List.filled(64, blue)),
+      freshPalette('Room', const [blue]),
+    ]);
+    final [spare, full, room] = project.projectPalettes();
+    p.uiState.workspace.paletteUse = false;
+    await tester.pumpWidget(hostPanel(
+      child: const PalettesPanelFrb(),
+      state: p.state,
+      uiState: p.uiState,
+    ));
+    await settleFrb(tester);
+    Offset chip(BridgePalette palette) => tester
+        .getCenter(find.byKey(ValueKey('palette-colour-${palette.id}-0')));
+    Future<void> dropOn(BridgePalette onto) async {
+      final from = chip(spare), to = chip(onto);
+      final drag = await tester.startGesture(from);
+      await drag.moveTo(Offset.lerp(from, to, 0.5)!);
+      await tester.pump();
+      await drag.moveTo(to);
+      await tester.pump();
+      await drag.up();
+      await settleFrb(tester);
+    }
+
+    await dropOn(full);
+    await dropOn(room);
+    final [_, stillFull, grown] = project.projectPalettes();
+    expect(stillFull.colours, full.colours);
+    expect([for (final c in grown.colours) c.r], [1, 0]);
+  }, skip: !engineAvailable);
 }

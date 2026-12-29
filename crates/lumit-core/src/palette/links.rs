@@ -33,13 +33,9 @@ pub struct Coloured {
 impl Coloured {
     #[must_use]
     pub fn of(doc: &Document, layer: &Layer) -> Self {
-        let solid = match &layer.kind {
-            LayerKind::Solid { def } => doc.solid(*def).cloned(),
-            _ => None,
-        };
         Self {
             layer: layer.clone(),
-            solid,
+            solid: layer.own_solid(doc).cloned(),
         }
     }
 }
@@ -100,7 +96,7 @@ fn held<'a>(on: &'a mut Coloured, owner: Uuid, slot: &str) -> Option<Held<'a>> {
                 "stroke" => Some(Held::Plain(&mut document.style.stroke)),
                 _ => None,
             },
-            LayerKind::Solid { .. } if plain && slot == "fill" => {
+            LayerKind::Solid { .. } | LayerKind::Sequence { .. } if plain && slot == "fill" => {
                 solid.as_mut().map(|solid| Held::Plain(&mut solid.colour))
             }
             LayerKind::Light { light } => match slot {
@@ -201,7 +197,7 @@ pub fn live(doc: &Document, layer: &Layer) -> Vec<ColourLink> {
     let mut on = Coloured::of(doc, layer);
     links
         .into_iter()
-        .filter(|link| alive(&mut on, link))
+        .filter(|link| resolved(link, &doc.palettes).is_some() && alive(&mut on, link))
         .collect()
 }
 
@@ -291,7 +287,7 @@ fn linked_together(doc: &Document, def: Uuid) -> bool {
     let mut to = None;
     let mut layers = 0;
     for layer in doc.comps().flat_map(|comp| &comp.layers) {
-        if !matches!(&layer.kind, LayerKind::Solid { def: d } if *d == def) {
+        if layer.own_solid(doc).is_none_or(|solid| solid.id != def) {
             continue;
         }
         layers += 1;
