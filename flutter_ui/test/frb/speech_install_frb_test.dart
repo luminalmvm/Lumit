@@ -48,7 +48,7 @@ const _whisper = {
 final _body = utf8.encode('a model');
 
 Map<String, Object?> _pack(String id, String name, int size, String task,
-        Map<String, Object?> model) =>
+        Map<String, Object?> model, {List<String>? files}) =>
     {
       'format': 1,
       'id': id,
@@ -61,13 +61,14 @@ Map<String, Object?> _pack(String id, String name, int size, String task,
       'platforms': {
         'any': {
           'downloads': [
-            {
-              'url': 'https://example.invalid/$id.onnx',
-              'sha256': crypto.sha256.convert(_body).toString(),
-              'size': _body.length,
-              'unpack': 'file',
-              'dest': '$id.onnx',
-            }
+            for (final file in files ?? ['$id.onnx'])
+              {
+                'url': 'https://example.invalid/$file',
+                'sha256': crypto.sha256.convert(_body).toString(),
+                'size': _body.length,
+                'unpack': 'file',
+                'dest': file,
+              }
           ],
         },
       },
@@ -233,16 +234,23 @@ void main() {
   testWidgets('an installed Qwen model asks only for the timing it lacks',
       (tester) async {
     const id = 'qwen3-asr-1-7b';
-    final file = File('${scratch.path}/$id.onnx')..writeAsBytesSync(_body);
+    const files = [
+      'encoder.onnx',
+      'decoder.onnx',
+      'pieces.json',
+      'silero_vad.onnx',
+    ];
+    final file = File('${scratch.path}/part')..writeAsBytesSync(_body);
     await tester.runAsync(() => addonInstall(
         manifest: jsonEncode(_pack(
-            id, 'Qwen3 ASR 1.7B', 7, 'speech', {'arch': 'qwen-large'})),
-        files: [file.path]));
+            id, 'Qwen3 ASR 1.7B', 7, 'speech', {'arch': 'qwen-large'},
+            files: files)),
+        files: [for (final _ in files) file.path]));
     addTearDown(() => addonRemove(id: id));
 
     await open(tester, _options(language: 'en', model: id));
-    expect(tick(id), findsNothing);
-    expect(ticked(tester), {'nemotron-align-v2'});
+    expect(tester.widget<HouseCheckbox>(tick(id)).onChanged, isNull);
+    expect(ticked(tester), {id, 'nemotron-align-v2'});
     expect(go(tester).onPressed, isNotNull);
   });
 
