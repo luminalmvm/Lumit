@@ -43,8 +43,8 @@ impl<T: 'static> View<T> {
 
 #[derive(Default)]
 pub struct Points {
-    pub(crate) tracked: HashMap<Uuid, Arc<track_points::Baked>>,
-    pub(crate) baked: HashMap<Uuid, Arc<bake_points::Baked>>,
+    pub tracked: HashMap<Uuid, Arc<track_points::Baked>>,
+    pub baked: HashMap<Uuid, Arc<bake_points::Baked>>,
 }
 
 thread_local! {

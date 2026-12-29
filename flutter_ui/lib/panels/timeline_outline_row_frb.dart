@@ -839,7 +839,7 @@ class _OutlineRowState extends State<OutlineRow> {
           // layer's interpolation policy rather than a `BridgeLayerSwitch`,
           // because that is what flow *is* underneath ("the option surfaces
           // the policy").
-          ModeCell.flow => hasFlow(info.kind)
+          ModeCell.flow => hasFlow(info)
               ? _switch(context, id, 'flow', info.flow!=null, null,
                   mark: LumitIcons.flow,
                   tip: info.flow!=null ? l10n.tipFlowOn : l10n.tipFlowOff,

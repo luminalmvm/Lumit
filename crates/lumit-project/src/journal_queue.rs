@@ -63,13 +63,17 @@ fn write(pending: Option<JournalFile>, lines: &mut Vec<u8>) {
     lines.clear();
 }
 
-pub(crate) fn line(mut op: Op) -> Result<String, serde_json::Error> {
-    each_media(&mut op, &mut |media| {
+pub fn keep_paths(op: &mut Op) {
+    each_media(op, &mut |media| {
         if !media.absolute_path.is_empty() {
             let whole = media.absolute_path.clone().into();
             media.extra.insert("absolute_path".into(), whole);
         }
     });
+}
+
+pub(crate) fn line(mut op: Op) -> Result<String, serde_json::Error> {
+    keep_paths(&mut op);
     serde_json::to_string(&op).map(|line| line + "\n")
 }
 

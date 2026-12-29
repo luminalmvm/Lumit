@@ -72,6 +72,7 @@ pub fn start(
     // throwaway snapshot, never on the project (docs/06 §7.2).
     let doc = apply_render_overrides(&doc, &spec.render_options()).unwrap_or(doc);
     let doc = super::captions::leave_out(&doc, comp, &spec).unwrap_or(doc);
+    let doc = super::rate::drawn(&doc, comp, &spec).unwrap_or(doc);
     let c = doc.comp(comp).ok_or("composition missing")?;
     if !matches!(spec.format, ExportFormat::Video(_)) {
         return Err(format!("export: unknown format '{codec}'"));
@@ -88,6 +89,7 @@ pub fn start(
     )?;
     let mut renderer = HeadlessRenderer::new().map_err(|e| format!("export renderer: {e}"))?;
     renderer.refuse_substitution();
+    renderer.keep_time(span.clock);
     renderer.sync_colour(&doc);
     spec.check_with_colour(renderer.colour())?;
     renderer.set_colour_output(spec.colour_space.ocio_name().map(str::to_owned));
@@ -123,7 +125,7 @@ pub fn start(
         total: span.total,
     });
     let export = WebExport {
-        analyses: crate::retained::ExportAnalyses::current(&doc),
+        analyses: crate::retained::ExportAnalyses::current(&doc).read_back(&doc),
         pack,
         doc,
         comp,
@@ -211,7 +213,7 @@ impl WebExport {
 
     fn start_frame(&mut self) -> Result<(), String> {
         let quality = self.spec.render.quality;
-        let src = self.span.source(self.started) as u64;
+        let src = self.span.drawn(self.started) as u64;
         let stand_ins = lumit_media::stand_ins();
         let coming = self
             .renderer
@@ -230,7 +232,7 @@ impl WebExport {
         // The page decodes the next frame's footage while this one comes
         // off the card.
         if self.started < self.span.total {
-            let next = self.span.source(self.started) as u64;
+            let next = self.span.drawn(self.started) as u64;
             for want in self
                 .renderer
                 .prefetch_wants(&self.doc, self.comp, next, quality)

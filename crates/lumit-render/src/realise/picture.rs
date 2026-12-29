@@ -722,7 +722,9 @@ impl Realiser<'_> {
             return key;
         };
         let space = match source {
-            DrawSource::Pixels { colour_space, .. } => colour_space.as_deref(),
+            DrawSource::Pixels { colour_space, .. } | DrawSource::Resident { colour_space, .. } => {
+                colour_space.as_deref()
+            }
             _ => None,
         };
         let colour = format!("{}/{space:?}", config.hash);

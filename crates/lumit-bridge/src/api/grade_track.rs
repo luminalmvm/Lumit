@@ -224,10 +224,16 @@ impl LayerReference {
         };
         let (stack, zero, source, home) = match shown {
             None => {
-                let source = match layer.kind {
-                    LayerKind::Footage { item } => Source::Footage(item),
-                    LayerKind::Precomp { comp } => Source::Comp(comp),
-                    _ => return Err(BridgeError::NotFootage),
+                let source = match &layer.kind {
+                    LayerKind::Precomp { comp } => Source::Comp(*comp),
+                    LayerKind::Sequence { clips }
+                        if clips.iter().all(|c| c.placement.is_some()) =>
+                    {
+                        Source::Comp(comp.id)
+                    }
+                    _ => lumit_core::planes::sources::file(layer)
+                        .map(Source::Footage)
+                        .ok_or(BridgeError::NotFootage)?,
                 };
                 (&layer.effects, offset, source, InstanceHome::Effects)
             }
@@ -514,3 +520,6 @@ fn write_keys(
     }
     Ok(())
 }
+
+#[cfg(all(test, feature = "media"))]
+mod tests;

@@ -1,9 +1,9 @@
 //! Layer settings on a solid layer: one layer, or every layer using the solid.
 
 use flutter_rust_bridge::frb;
-use lumit_core::model::{Document, LayerKind, ProjectItem};
+use lumit_core::model::{Document, Layer, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
-use lumit_core::sequence::ClipSource;
+use lumit_core::sequence::{Clip, ClipSource};
 use uuid::Uuid;
 
 use crate::api::{
@@ -14,8 +14,7 @@ use crate::api::{
     BridgeError,
 };
 
-/// How many layers, in every composition, draw the solid `def`. A Sequence
-/// layer counts once for each clip of it.
+/// How many layers, in every composition, draw the solid `def`.
 fn users(doc: &Document, def: Uuid) -> u32 {
     let mut n = 0;
     for item in &doc.items {
@@ -25,16 +24,27 @@ fn users(doc: &Document, def: Uuid) -> u32 {
         for layer in &comp.layers {
             n += match &layer.kind {
                 LayerKind::Solid { def: d } => u32::from(*d == def),
-                LayerKind::Sequence { clips } => clips
-                    .iter()
-                    .flat_map(|c| c.sources())
-                    .filter(|s| matches!(s, ClipSource::Solid(d) if *d == def))
-                    .count() as u32,
+                LayerKind::Sequence { clips } => {
+                    let mut drawn = clips.iter().flat_map(|c| c.sources());
+                    u32::from(drawn.any(|s| s == ClipSource::Solid(def)))
+                }
                 _ => 0,
             };
         }
     }
     n
+}
+
+fn solid_of(doc: &Document, layer: &Layer) -> Option<Uuid> {
+    lumit_core::planes::sources::item(doc, layer).filter(|id| doc.solid(*id).is_some())
+}
+
+fn redrawn(clips: &[Clip], def: Uuid) -> Vec<Clip> {
+    let mut clips = clips.to_vec();
+    for clip in &mut clips {
+        clip.source = ClipSource::Solid(def);
+    }
+    clips
 }
 
 impl LayerReference {
@@ -43,10 +53,8 @@ impl LayerReference {
     /// solid, as a solid dragged in from the Project panel does.
     #[frb(sync)]
     pub fn solid_layer_count(&self) -> Result<u32, BridgeError> {
-        let LayerKind::Solid { def } = self.item()?.kind else {
-            return Ok(0);
-        };
-        Ok(users(&*self.document()?, def))
+        let doc = self.document()?;
+        Ok(solid_of(&doc, &self.item()?).map_or(0, |def| users(&doc, def)))
     }
 
     /// Change this solid layer's colour and size. With `all_layers`, or when
@@ -60,10 +68,8 @@ impl LayerReference {
         definition: BridgeSolidDef,
         all_layers: bool,
     ) -> Result<(), BridgeError> {
-        let LayerKind::Solid { def } = self.item()?.kind else {
-            return Err(BridgeError::NotConvertible);
-        };
-        let doc = self.document()?;
+        let (doc, layer) = (self.document()?, self.item()?);
+        let def = solid_of(&doc, &layer).ok_or(BridgeError::NotConvertible)?;
         let Some(ProjectItem::Solid(old)) = doc.item(def) else {
             return Err(BridgeError::InvalidItem);
         };
@@ -113,10 +119,26 @@ impl LayerReference {
             item: Box::new(ProjectItem::Solid(own)),
         });
         ops.push(lumit_core::edits::file_into_folder_op(&doc, folder, id));
-        ops.push(Op::SetLayerKind {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            kind: Box::new(LayerKind::Solid { def: id }),
+        ops.push(match &layer.kind {
+            LayerKind::Sequence { clips } => {
+                let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+                let canvas = (f64::from(comp.width), f64::from(comp.height));
+                let mut clips = redrawn(clips, id);
+                let size = |w, h| (f64::from(w), f64::from(h));
+                for clip in &mut clips {
+                    clip.resize_shown(size(old.width, old.height), size(width, height), canvas);
+                }
+                Op::SetSequenceClips {
+                    comp: self.comp_id,
+                    layer: self.layer_id,
+                    clips,
+                }
+            }
+            _ => Op::SetLayerKind {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                kind: Box::new(LayerKind::Solid { def: id }),
+            },
         });
         self.commit(Op::Batch { ops })
     }
@@ -162,15 +184,12 @@ pub(crate) fn stage_solid(
     colour: BridgeColourRgba,
     all_layers: bool,
 ) {
-    let def = match doc
+    let shown = doc
         .comp(layer.comp_id)
         .and_then(|c| c.layers.iter().find(|l| l.id == layer.layer_id))
-    {
-        Some(lumit_core::model::Layer {
-            kind: LayerKind::Solid { def },
-            ..
-        }) => *def,
-        _ => return,
+        .and_then(|l| solid_of(doc, l));
+    let Some(def) = shown else {
+        return;
     };
     let shared = users(doc, def) > 1;
     let Some(ProjectItem::Solid(solid)) = doc.item_mut(def) else {
@@ -189,6 +208,11 @@ pub(crate) fn stage_solid(
         .comp_mut(layer.comp_id)
         .and_then(|c| c.layers.iter_mut().find(|l| l.id == layer.layer_id))
     {
-        l.kind = LayerKind::Solid { def: id };
+        l.kind = match &l.kind {
+            LayerKind::Sequence { clips } => LayerKind::Sequence {
+                clips: redrawn(clips, id).into(),
+            },
+            _ => LayerKind::Solid { def: id },
+        };
     }
 }

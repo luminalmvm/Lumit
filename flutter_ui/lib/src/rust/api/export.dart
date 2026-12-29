@@ -5,6 +5,7 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import 'export/finished.dart';
 import 'export/session.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
@@ -491,6 +492,7 @@ class BridgeExportQueueItem {
 
   /// The files written beside `path`, in full.
   final List<String> also;
+  final BridgeExportFacts facts;
 
   const BridgeExportQueueItem({
     this.armed = false,
@@ -512,6 +514,7 @@ class BridgeExportQueueItem {
     required this.state,
     required this.job,
     required this.also,
+    required this.facts,
   });
 
   @override
@@ -534,7 +537,8 @@ class BridgeExportQueueItem {
       fps.hashCode ^
       state.hashCode ^
       job.hashCode ^
-      also.hashCode;
+      also.hashCode ^
+      facts.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -559,7 +563,8 @@ class BridgeExportQueueItem {
           fps == other.fps &&
           state == other.state &&
           job == other.job &&
-          also == other.also;
+          also == other.also &&
+          facts == other.facts;
 }
 
 @freezed
@@ -626,8 +631,8 @@ class BridgeExportSpec {
   /// `peak_mbps` (VBR).
   final bool constantBitrate;
 
-  /// Output frame rate; zero means the composition's own. A different rate
-  /// resamples by nearest comp frame over the same wall-clock span.
+  /// Output frame rate; zero means the composition's own. At a different rate
+  /// each frame is drawn at its own time over the same wall-clock span.
   final double fps;
 
   /// Export range start, in comp frames. Negative means the default — the

@@ -208,6 +208,7 @@ lumit-ofx-testplug = { path = "../lumit-ofx-testplug" }
 # a still and a running clip are the two sides of the wrap rule, and
 # nothing but real media can tell them apart. Skips itself with no ffmpeg.
 lumit-media = { path = "../lumit-media", features = ["test-fixtures"] }
+lumit-gpu = { path = "../lumit-gpu", features = ["test-fixtures"] }
 
 # The bridge is the one crate that cannot inherit the workspace's
 # `unsafe_code = "deny"`: flutter_rust_bridge's generated glue crosses a C ABI

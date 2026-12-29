@@ -153,7 +153,7 @@ pub struct PlaneKey {
     /// The frames are a comp's, rendered, and not a file's. Nothing in the
     /// name says what that comp looked like when it was read, so pressing
     /// Analyse reads it again rather than believing the file from last time.
-    rendered: bool,
+    rendered: Option<[u8; 16]>,
 }
 
 /// Bump when a record's meaning changes. Old files then hash to a different
@@ -828,23 +828,24 @@ pub fn job_for_comp(
     comp: Uuid,
     analyse: bool,
 ) -> Option<PlaneJob> {
+    let id = doc.id;
     Some(PlaneJob {
         open: Box::new(move || {
             crate::track::CompLuma::open_at(doc, comp, 1.0)
                 .map(|f| Box::new(f) as Box<dyn RotoFrames>)
         }),
         analyse,
-        ..warm_job_for_comp(fx, comp)?
+        ..warm_job_for_comp(fx, id, comp)?
     })
 }
 
 /// The warm pass's half of [`job_for_comp`]: the name of the file and nothing
 /// to open, since a warm pass reads a sidecar and never a frame.
-fn warm_job_for_comp(fx: &EffectInstance, comp: Uuid) -> Option<PlaneJob> {
+fn warm_job_for_comp(fx: &EffectInstance, doc: Uuid, comp: Uuid) -> Option<PlaneJob> {
     let settings = PlaneSettings::of(fx)?;
     Some(PlaneJob {
         instance: fx.id,
-        key: Some(PlaneKey::rendered(fx.id, comp, settings)),
+        key: Some(PlaneKey::rendered(doc, fx.id, comp, settings)),
         settings,
         open: Box::new(|| None),
         analyse: false,
@@ -885,7 +886,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<PlaneJob> {
                 _ if found.peek().is_none() => continue,
                 ClipSource::Footage(media) => media,
                 ClipSource::Comp(nested) => {
-                    out.extend(found.filter_map(|fx| warm_job_for_comp(fx, nested)));
+                    out.extend(found.filter_map(|fx| warm_job_for_comp(fx, doc.id, nested)));
                     continue;
                 }
                 ClipSource::Solid(_) | ClipSource::Adjustment => continue,

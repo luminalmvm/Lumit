@@ -116,6 +116,12 @@ impl GpuContext {
         }
     }
 
+    pub(super) fn let_go_of_uniforms(&self) {
+        if let Ok(mut pool) = self.uniform_pool.0.lock() {
+            pool.clear();
+        }
+    }
+
     pub(super) fn release_uniforms(&self) {
         if let Some(mut arena) = self.frame_uniforms.take() {
             arena.staging.clear();

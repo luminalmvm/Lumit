@@ -238,6 +238,134 @@ fn a_project_shared_both_ways_reads_each_machines_own_files() {
 }
 
 #[test]
+fn a_change_of_file_on_one_machine_never_loses_the_others_own() {
+    let root = std::env::temp_dir().join(format!("lumit-own-files-{}", Uuid::now_v7()));
+    let (one, other) = (Machine::new(&root, "one"), Machine::new(&root, "other"));
+    let hosted = one.store(one.project());
+    let host = host(
+        hosted.clone(),
+        "Host",
+        LOOPBACK,
+        0,
+        None,
+        None,
+        None,
+        quiet(),
+    )
+    .unwrap();
+    let (document, joining) =
+        join(host.invite("127.0.0.1"), "Guest", Some(other.0.clone())).unwrap();
+    let joined = other.store(document);
+    let _guest = joining.start(joined.clone(), quiet()).unwrap();
+    let kept = |what: &str| {
+        until(what, || {
+            holds(&hosted.snapshot(), &one, "clip.mov", "warm.cube")
+                && holds(&joined.snapshot(), &other, "clip.mov", "warm.cube")
+        });
+    };
+    kept("each has its own to begin with");
+
+    let print = |store: &DocumentStore| match store.snapshot().item(CLIP) {
+        Some(ProjectItem::Footage(clip)) => clip.media.fingerprint.clone(),
+        _ => None,
+    };
+    for machine in [&one, &other] {
+        std::fs::write(machine.0.join("clip.mov"), "rendered again").unwrap();
+    }
+    let media = Box::new(other.media("clip.mov"));
+    joined.commit(Op::SetMediaRef { id: CLIP, media }).unwrap();
+    until("the host hears", || print(&hosted) == print(&joined));
+    kept("each has its own copy of the new render");
+    joined.undo().unwrap();
+    until("the host hears", || print(&hosted) == print(&joined));
+    kept("each still has it once that is undone");
+
+    for name in ["only here.mov", "only here.ocio"] {
+        std::fs::write(other.0.join(name), name).unwrap();
+    }
+    let media = |name: &str| Box::new(other.media(name));
+    let proxy = Box::new(lumit_core::model::ProxyRef {
+        media: other.media("only here.mov"),
+        ..joined.snapshot().proxies[&CLIP].clone()
+    });
+    let changes = [
+        Op::SetMediaRef {
+            id: CLIP,
+            media: media("only here.mov"),
+        },
+        Op::SetItemProxy {
+            id: CLIP,
+            proxy: Some(proxy),
+        },
+        Op::SetItemProxy {
+            id: CLIP,
+            proxy: None,
+        },
+        Op::SetColourConfig {
+            config: Some(media("only here.ocio")),
+        },
+        Op::SetColourConfig { config: None },
+        Op::RemoveItem { id: CLIP },
+    ];
+    for (n, change) in changes.into_iter().enumerate() {
+        let what = format!("{n} {}", change.name());
+        joined.commit(change).unwrap();
+        joined.undo().unwrap();
+        rename(&joined, COMP, &what);
+        until("the host has the change and its undo", || {
+            hosted.snapshot().item(COMP).map(ProjectItem::name) == Some(&what)
+        });
+        kept(&what);
+    }
+
+    std::fs::create_dir(other.0.join("smaller")).unwrap();
+    std::fs::write(other.0.join("smaller/clip.mov"), "smaller").unwrap();
+    let media = Box::new(MediaRef {
+        relative_path: "smaller/clip.mov".into(),
+        ..other.media("smaller/clip.mov")
+    });
+    joined.commit(Op::SetMediaRef { id: CLIP, media }).unwrap();
+    until("the host hears of a smaller copy of the clip", || {
+        print(&hosted) == print(&joined)
+    });
+    assert!(missing(&hosted.snapshot(), CLIP), "it is another clip");
+    joined.undo().unwrap();
+    kept("each has its own clip back");
+    drop(host);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn footage_a_host_never_saved_comes_back_with_its_file() {
+    let root = std::env::temp_dir().join(format!("lumit-never-saved-{}", Uuid::now_v7()));
+    let (one, other) = (Machine::new(&root, "one"), Machine::new(&root, "other"));
+    let start = |store: &Arc<DocumentStore>, port, key| {
+        let store = store.clone();
+        crate::host::host(store, "Host", LOOPBACK, port, key, None, None, quiet()).unwrap()
+    };
+    let hosted = one.store(one.project());
+    let shared = start(&hosted, 0, None);
+    let file = Document::clone(&shared.saving().0);
+    let item = Box::new(one.clip(LATER, "later.mov"));
+    hosted.commit(Op::AddItem { index: 0, item }).unwrap();
+    let media = Box::new(one.media("again.mov"));
+    hosted.commit(Op::SetMediaRef { id: CLIP, media }).unwrap();
+    let (key, port) = (shared.key(), shared.port());
+    drop(shared);
+
+    let hosted = one.store(file);
+    let shared = start(&hosted, port, Some(key));
+    assert_eq!(shared.restored(), 2);
+    let doc = hosted.snapshot();
+    assert_eq!(clip_of(&doc, LATER), Some(one.at("later.mov")));
+    assert_eq!(clip_of(&doc, CLIP), Some(one.at("again.mov")));
+    let (guests, _) = join(shared.invite("127.0.0.1"), "Guest", Some(other.0.clone())).unwrap();
+    assert_eq!(clip_of(&guests, LATER), Some(other.at("later.mov")));
+    shared.stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn an_edit_the_host_will_not_take_is_told_to_the_guest_that_made_it() {
     let hosted = Arc::new(DocumentStore::new(Document::new()));
     let shared = add_solid(&hosted, "before");

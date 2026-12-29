@@ -1,6 +1,7 @@
 use super::{slot, BridgeExportSpec, Item, ItemState, Run, Source, Uuid};
 use lumit_core::{model::Document, ops::Op};
 use lumit_render::export::resume::folder::clear_left;
+use lumit_render::retained::ExportAnalyses;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +13,7 @@ use std::sync::{mpsc, Arc, OnceLock};
 const QUEUE: &str = "queue-v1.json";
 const UNREADABLE: &str = "queue-v1.unreadable.json";
 const SNAPSHOT: &str = ".queued.lum";
+const FINISHED: usize = 50;
 
 type Group = (u32, String, bool);
 
@@ -37,22 +39,39 @@ struct Job {
     version: Vec<Op>,
     #[serde(default)]
     group: Option<u32>,
+    #[serde(default)]
+    facts: super::facts::Facts,
+}
+
+impl Job {
+    fn done(&self) -> bool {
+        matches!(self.state, ItemState::Done { .. })
+    }
 }
 
 #[derive(Default)]
 struct Queue {
     groups: Vec<Group>,
-    jobs: Vec<(Arc<Document>, Job)>,
+    jobs: Vec<(Option<Arc<Document>>, Job)>,
 }
 
 impl Queue {
     fn capture(run: &Run) -> Self {
+        let others = lumit_project::shared_footage_dir().map(|dir| dir.join("exports"));
+        let another =
+            |path: &str| (others.as_ref()).is_some_and(|dir| Path::new(path).starts_with(dir));
+        let done = |item: &Item| matches!(item.state, ItemState::Done { .. });
+        let mut over = run.queue.iter().filter(|item| done(item)).count();
+        over = over.saturating_sub(FINISHED);
         let mut jobs = Vec::new();
         for item in &run.queue {
-            let Source::Document(doc) = &item.source else {
-                continue;
+            let doc = match &item.source {
+                Source::Document(doc) => Some(doc.clone()),
+                Source::Finished => None,
+                Source::Job { .. } => continue,
             };
-            if matches!(item.state, ItemState::Done { .. }) {
+            if done(item) && (over > 0 || another(&item.out_path)) {
+                over = over.saturating_sub(1);
                 continue;
             }
             let job = Job {
@@ -65,8 +84,9 @@ impl Queue {
                 paused: item.paused,
                 version: item.version.clone(),
                 group: item.group,
+                facts: item.facts.clone(),
             };
-            jobs.push((doc.clone(), job));
+            jobs.push((doc, job));
         }
         let groups = run
             .groups
@@ -90,12 +110,20 @@ impl Queue {
             if interrupted {
                 stopped.extend(Path::new(&job.path).parent().map(Path::to_path_buf));
             }
+            let ended = matches!(job.state, ItemState::Done { .. } | ItemState::Failed(_));
             run.queue.push(Item {
                 id: run.next_id,
                 relinks: Vec::new(),
-                kept: None,
+                kept: doc
+                    .is_some()
+                    .then(|| ExportAnalyses::on_disk(crate::closing::is_open)),
                 comp_name: job.comp_name,
-                source: Source::Document(doc),
+                facts: super::facts::Facts {
+                    known: doc.is_none(),
+                    earlier: ended,
+                    ..job.facts
+                },
+                source: doc.map_or(Source::Finished, Source::Document),
                 comp: job.comp,
                 spec: job.spec,
                 out_path: job.path,
@@ -140,9 +168,11 @@ impl Store {
             let Ok(job) = serde_json::from_value::<Job>(job) else {
                 continue;
             };
-            if let Some(doc) = self.document(&job.document) {
+            if job.document.is_empty() && job.done() {
+                jobs.push((None, job));
+            } else if let Some(doc) = self.document(&job.document) {
                 if doc.comp(job.comp).is_some() {
-                    jobs.push((doc, job));
+                    jobs.push((Some(doc), job));
                 }
             }
         }
@@ -163,15 +193,26 @@ impl Store {
     }
 
     fn save(&mut self, queue: Queue) -> Result<(), String> {
-        let Queue { groups, jobs } = queue;
-        self.held
-            .retain(|(held, _)| jobs.iter().any(|(doc, _)| Arc::ptr_eq(doc, held)));
+        let Queue { groups, mut jobs } = queue;
+        for (doc, job) in &mut jobs {
+            if job.done() && job.group.is_none() {
+                if let Some(doc) = doc.take().filter(|_| !job.facts.known) {
+                    job.facts.read(&doc, job.comp, &job.spec, true);
+                }
+            }
+        }
+        self.held.retain(|(held, _)| {
+            jobs.iter()
+                .any(|(doc, _)| doc.as_ref().is_some_and(|doc| Arc::ptr_eq(doc, held)))
+        });
         let mut saved = Saved {
             groups,
             jobs: Vec::with_capacity(jobs.len()),
         };
         for (doc, mut job) in jobs {
-            job.document = self.snapshot(&doc)?;
+            if let Some(doc) = doc {
+                job.document = self.snapshot(&doc)?;
+            }
             let job = serde_json::to_value(job).map_err(|e| e.to_string())?;
             saved.jobs.push(job);
         }

@@ -110,6 +110,12 @@ impl Store {
         self.maps.clear();
     }
 
+    pub(super) fn start_again(&mut self) {
+        self.ahead.clear();
+        self.live.clear();
+        self.scratch = Arc::default();
+    }
+
     fn map_named(&mut self, name: u128) -> Option<Map> {
         let at = self.maps.iter().position(|(n, _)| *n == name)?;
         let kept = self.maps.remove(at)?;

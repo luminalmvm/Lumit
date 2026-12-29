@@ -71,7 +71,7 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
         };
         // A comp answers a warm pass and nobody else: it may have been edited
         // since the file was written, and Analyse is how it is read again.
-        let rendered = key.is_some_and(|k| k.rendered);
+        let rendered = key.is_some_and(|k| k.rendered.is_some());
         // A folder is filled by Analyse, so a press with one set always goes
         // on to the frames, where the kept ones cost a file check each.
         if !job.analyse || (satisfied && !rendered && job.folder.is_none()) {

@@ -74,7 +74,7 @@ impl LastRun {
     ) -> f64 {
         let context = Arc::new(context);
         if Language::of(&property.extra) != Language::JavaScript {
-            return property.value_at_with_context(t, context);
+            return super::super::evaluate_property_at(text, Some(context), &property.extra, t);
         }
         let (context, t, _restore) = ahead::taken(Some(context), t);
         let context = context.as_deref();

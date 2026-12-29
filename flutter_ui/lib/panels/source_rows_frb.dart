@@ -36,7 +36,7 @@ import 'clip_artwork_binding.dart';
 import 'content_expression.dart';
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
-import 'layer_fold_frb.dart' show ClipSourceField, textSourcePath;
+import 'layer_fold_frb.dart' show ClipSourceField, picksFrames, textSourcePath;
 import 'keyframe_controls_frb.dart';
 
 class SourceRowsFrb extends StatefulWidget {
@@ -624,7 +624,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   /// group. Choosing Nearest or Blend here turns it off, since they are the
   /// same setting underneath.
   List<Widget> _retimeRows(LumitTheme t) {
-    if (widget.info.kind != BridgeLayerKind.footage) return const [];
+    if (!picksFrames(widget.info)) return const [];
     // Flow has its own switch; a layer that is on it shows Nearest here, which
     // is what it falls back to whenever flow cannot help.
     const choices = [BridgeRetimeInterp.nearest, BridgeRetimeInterp.blend];
