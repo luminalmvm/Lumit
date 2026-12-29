@@ -11,6 +11,7 @@ import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/files.dart';
 import 'package:lumit_flutter/src/rust/api/export/strip.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
@@ -86,9 +87,14 @@ void main() {
   }
 
   int queue(String name,
-      {required int from, required int to, CompositionReference? of}) {
+      {required int from,
+      required int to,
+      CompositionReference? of,
+      List<BridgeExportAlso> also = const []}) {
+    final spec = exportSpecOver(spec: plainSpec(end: to), first: from, end: to);
     final id = (of ?? comp).queueExport(
-        spec: exportSpecOver(spec: plainSpec(end: to), first: from, end: to),
+        spec: exportSpecJob(
+            spec: spec, also: also, makeANoise: false, openFolder: false),
         path: '${Directory.systemTemp.path}/$name.mp4',
         start: false);
     addTearDown(() {
@@ -258,7 +264,13 @@ void main() {
       await settleFrb(tester);
       final first = queue('first', from: 10, to: 60);
       final second = queue('second', from: 0, to: 40);
-      final third = queue('third', from: 0, to: 40, of: other);
+      final small = BridgeExportAlso(
+          codec: 'h264',
+          suffix: '_small',
+          spec: exportSpecElsewhere(
+              spec: plainSpec(end: 40), width: 640, height: 360));
+      final third =
+          queue('third', from: 0, to: 40, of: other, also: [small]);
       ui.exportSession.refresh();
       await shown(tester);
       expect(find.byKey(_save), findsNothing);
@@ -286,12 +298,13 @@ void main() {
       expect(ui.exportSession.looked, isNull);
       expect((noise(tester), settings()), (true, own));
 
-      await tap(tester, find.text('third.mp4'));
+      await tap(tester, find.byKey(ValueKey('export-queue-item-$third')));
       expect(ui.selectedComp, other);
       expect(noise(tester), isFalse);
       await tap(tester, find.byKey(_noise));
       await tap(tester, find.byKey(_save));
       expect(kept(third), isTrue);
+      expect(exportQueueSpec(id: third)!.also.single.spec?.width, 640);
       expect(noise(tester), isFalse);
       ui.setSelectedComp(comp);
       await shown(tester);

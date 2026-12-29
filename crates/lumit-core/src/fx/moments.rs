@@ -51,15 +51,19 @@ pub fn stack_own_moments(
         return None;
     }
     let (i, e, def) = effects.iter().enumerate().find_map(|(i, e)| {
-        if !e.enabled || e.effect.namespace != EffectNamespace::Builtin {
-            return None;
-        }
-        let def = crate::fx::builtins::def(&e.effect.match_name)?;
-        let shows = def.wants_own_moments(e, owner) && !film_strip::live(e);
-        shows.then_some((i, e, def))
+        let def = shown_by(e, owner).filter(|_| !film_strip::live(e))?;
+        Some((i, e, def))
     })?;
     let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
     def.own_moments(e, lt, markers).map(|m| (i, m))
+}
+
+#[must_use]
+pub(crate) fn shown_by(e: &EffectInstance, owner: uuid::Uuid) -> Option<&'static dyn EffectDef> {
+    if !e.enabled || e.effect.namespace != EffectNamespace::Builtin {
+        return None;
+    }
+    crate::fx::builtins::def(&e.effect.match_name).filter(|def| def.wants_own_moments(e, owner))
 }
 
 /// Whether an op of `def` takes a slot in its layer's list of layer pictures:
@@ -73,7 +77,7 @@ pub fn takes_layer_pictures(def: &dyn EffectDef) -> bool {
 
 /// The moments `layer` of `comp` is built again at for an effect on it that
 /// shows its own input at other moments, on the clock of the groups round it.
-/// Empty for nearly every layer, and for one out of its span now.
+/// Empty for nearly every layer, one out of its span, and an adjustment layer.
 #[must_use]
 pub fn own_moments_at(
     doc: &crate::model::Document,
@@ -90,6 +94,9 @@ pub fn own_moments_at(
     let lt = clocks.local_time_at(layer, at);
     let on = clocks.on(layer.id, frame).or(at.on);
     let layer = &*crate::grade::groups::seen_at(doc, layer, lt);
+    if layer.is_adjustment() {
+        return Vec::new();
+    }
     let markers = crate::fx::markers::MarkerContext::for_layer(comp, layer);
     let _on = crate::expression::OnLayer::of(layer, lt);
     stack_own_moments(layer.id, &layer.effects, layer.switches.fx, lt, &markers).map_or_else(
