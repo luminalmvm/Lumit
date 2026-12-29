@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use lumit_core::expression::ExpressionContext;
+use lumit_core::expression::{ExpressionContext, OnLayer};
 use lumit_core::model::parent_placement::{own_clock, placements_on_clocks};
 
 /// The world placement matrix of `layer`'s parent chain within `comp` at comp
@@ -51,6 +51,8 @@ pub(crate) fn own_placement(
     t_comp: f64,
     context: &Arc<ExpressionContext>,
 ) -> [[f32; 4]; 4] {
+    let shape = matches!(layer.kind, lumit_core::model::LayerKind::Shape { .. });
+    let _on = shape.then(|| OnLayer::reading((**context).clone(), layer, t_comp));
     let read = lumit_core::model::context_reader(context, t_comp);
     let mut p = lumit_core::model::placement(layer, t_comp, &read);
     face_camera(layer, context, &mut p);

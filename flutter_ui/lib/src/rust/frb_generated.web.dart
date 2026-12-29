@@ -49,7 +49,6 @@ import 'api/effect_presets.dart';
 import 'api/export.dart';
 import 'api/export/check.dart';
 import 'api/export/finished.dart';
-import 'api/export/forecast.dart';
 import 'api/export/preview.dart';
 import 'api/export/session.dart';
 import 'api/expressions.dart';
@@ -225,9 +224,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       get rust_arc_decrement_strong_count_RecordedAudioPtr => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio;
 
-  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_SamplingPtr => wire
-      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling;
-
   CrossPlatformFinalizerArg
       get rust_arc_decrement_strong_count_SilenceScanPtr => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSilenceScan;
@@ -328,11 +324,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   RecordedAudio
       dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
-          dynamic raw);
-
-  @protected
-  Sampling
-      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
           dynamic raw);
 
   @protected
@@ -566,11 +557,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   RecordedAudio
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
-          dynamic raw);
-
-  @protected
-  Sampling
-      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
           dynamic raw);
 
   @protected
@@ -846,10 +832,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportDefaults dco_decode_box_autoadd_bridge_export_defaults(
-      dynamic raw);
-
-  @protected
-  BridgeExportForecast dco_decode_box_autoadd_bridge_export_forecast(
       dynamic raw);
 
   @protected
@@ -1795,9 +1777,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportFaults dco_decode_bridge_export_faults(dynamic raw);
-
-  @protected
-  BridgeExportForecast dco_decode_bridge_export_forecast(dynamic raw);
 
   @protected
   BridgeExportLoudness dco_decode_bridge_export_loudness(dynamic raw);
@@ -4038,10 +4017,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
-  BridgeExportForecast? dco_decode_opt_box_autoadd_bridge_export_forecast(
-      dynamic raw);
-
-  @protected
   BridgeExportLoudness? dco_decode_opt_box_autoadd_bridge_export_loudness(
       dynamic raw);
 
@@ -4700,11 +4675,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
-  Sampling
-      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
-          SseDeserializer deserializer);
-
-  @protected
   SilenceScan
       sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSilenceScan(
           SseDeserializer deserializer);
@@ -4938,11 +4908,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   RecordedAudio
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
-          SseDeserializer deserializer);
-
-  @protected
-  Sampling
-      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
           SseDeserializer deserializer);
 
   @protected
@@ -5256,10 +5221,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportDefaults sse_decode_box_autoadd_bridge_export_defaults(
-      SseDeserializer deserializer);
-
-  @protected
-  BridgeExportForecast sse_decode_box_autoadd_bridge_export_forecast(
       SseDeserializer deserializer);
 
   @protected
@@ -6381,10 +6342,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportFaults sse_decode_bridge_export_faults(
-      SseDeserializer deserializer);
-
-  @protected
-  BridgeExportForecast sse_decode_bridge_export_forecast(
       SseDeserializer deserializer);
 
   @protected
@@ -9057,10 +9014,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
-  BridgeExportForecast? sse_decode_opt_box_autoadd_bridge_export_forecast(
-      SseDeserializer deserializer);
-
-  @protected
   BridgeExportLoudness? sse_decode_opt_box_autoadd_bridge_export_loudness(
       SseDeserializer deserializer);
 
@@ -9784,11 +9737,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void
-      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
-          Sampling self, SseSerializer serializer);
-
-  @protected
-  void
       sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSilenceScan(
           SilenceScan self, SseSerializer serializer);
 
@@ -10021,11 +9969,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
           RecordedAudio self, SseSerializer serializer);
-
-  @protected
-  void
-      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
-          Sampling self, SseSerializer serializer);
 
   @protected
   void
@@ -10338,10 +10281,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_export_defaults(
       BridgeExportDefaults self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_box_autoadd_bridge_export_forecast(
-      BridgeExportForecast self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_export_loudness(
@@ -11519,10 +11458,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_export_faults(
       BridgeExportFaults self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bridge_export_forecast(
-      BridgeExportForecast self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_export_loudness(
@@ -14372,10 +14307,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportActivity? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_export_forecast(
-      BridgeExportForecast? self, SseSerializer serializer);
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_export_loudness(
       BridgeExportLoudness? self, SseSerializer serializer);
 
@@ -15215,18 +15146,6 @@ class BridgeLibWire implements BaseWire {
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
               ptr);
 
-  void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
-          int ptr) =>
-      wasmModule
-          .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
-              ptr);
-
-  void rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
-          int ptr) =>
-      wasmModule
-          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
-              ptr);
-
   void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSilenceScan(
           int ptr) =>
       wasmModule
@@ -15436,14 +15355,6 @@ extension type BridgeLibWasmModule._(JSObject _) implements JSObject {
 
   external void
       rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
-          int ptr);
-
-  external void
-      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
-          int ptr);
-
-  external void
-      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSampling(
           int ptr);
 
   external void

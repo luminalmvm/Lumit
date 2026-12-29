@@ -292,8 +292,7 @@ pub(crate) fn feed_shape(doc: &Document, l: &Layer, h: &mut blake3::Hasher) -> b
 /// Whether a row of `e` not in `skip` is an expression, or `e` is the
 /// Expression box.
 fn has_expression(e: &EffectInstance, skip: &[&str]) -> bool {
-    let expressed =
-        |p: &crate::anim::Property| matches!(p.animation, crate::anim::Animation::Expression(_));
+    let expressed = |p: &crate::anim::Property| p.animation.has_expression();
     e.effect.match_name == "expression"
         || e.params
             .iter()
@@ -406,8 +405,7 @@ fn feed_view(
         };
         crate::feed_json::feed_json(h, l);
         let mut rows = options.point_of_interest.iter().chain([zoom]);
-        expressed |= feed_place(comp, layer, l, h)
-            || rows.any(|p| matches!(p.animation, crate::anim::Animation::Expression(_)));
+        expressed |= feed_place(comp, layer, l, h) || rows.any(|p| p.animation.has_expression());
     }
     expressed
 }
