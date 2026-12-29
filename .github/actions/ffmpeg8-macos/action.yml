@@ -257,6 +257,15 @@ runs:
           echo "::warning::No formula digest is pinned, so this build executed Ruby out of homebrew-core's history without checking it. Pin it: set the ffmpeg8-macos action's formula-sha256 input to $digest (and read the formula on this run first)."
         fi
 
+        # HAP is written with Snappy, which the formula leaves out.
+        sed -i '' -e 's/^  depends_on "opus"$/&\
+          depends_on "snappy"/' -e 's/^      --enable-libopus$/&\
+              --enable-libsnappy/' "$formula"
+        if [ "$(grep -c snappy "$formula")" != 2 ]; then
+          echo "::error::Snappy did not go into the ffmpeg@8.1.2 formula."
+          exit 1
+        fi
+
         brew install --only-dependencies --formula "$tap/ffmpeg@8.1.2" || true
         for dep in $(brew deps --formula --include-build --full-name "$tap/ffmpeg@8.1.2"); do
           brew link --overwrite "$dep" >/dev/null 2>&1 || true
@@ -345,4 +354,8 @@ runs:
           echo "::error::Linking these would be a struct-layout mismatch that compiles."
           exit 1
         fi
+        "${{ steps.keg.outputs.prefix }}/bin/ffmpeg" -hide_banner -h encoder=hap | grep hap_q || {
+          echo "::error::This FFmpeg cannot write HAP."
+          exit 1
+        }
         echo "FFmpeg ${{ steps.keg.outputs.version }}, libavutil $avutil - matches the ffmpeg8 feature."
