@@ -25,6 +25,7 @@ import 'clip_fades.dart' show clipFadeGain;
 import 'copy_ends.dart';
 import 'cut_silence.dart';
 import 'cut_timeline_tracks.dart';
+import 'cut_zoom_previews.dart';
 import 'cut_track_panes.dart';
 import 'cut_edit_motion.dart';
 import 'cut_row_motion.dart';
@@ -131,6 +132,7 @@ class CutTrackPainter extends CustomPainter {
   double get radius => look.m.timeline.barRadius;
 
   final List<double> tops;
+  final CutZoomPreviews? zoomPreviews;
   final ClipSelectionMotion? selectionMotion;
   final String? selectedCut;
   final ({String row, int start, int end})? gap;
@@ -141,6 +143,7 @@ class CutTrackPainter extends CustomPainter {
 
   CutTrackPainter({
     this.tops = const [],
+    this.zoomPreviews,
     this.selectionMotion,
     this.selectedCut,
     this.gap,
@@ -767,6 +770,30 @@ class CutTrackPainter extends CustomPainter {
     );
     final local = clip.stripFrames(fps);
     final keyed = local.isNotEmpty || layerMarks.frames.isNotEmpty;
+    final previews = zoomPreviews;
+    if (previews != null && previews.active && !box.isEmpty &&
+        box.width < clipEdgeWidth + 16 && crop == 0 && clip.copy == null &&
+        held == null && !keyed && !leaving && !animate && _clocked == null &&
+        !spectral && clip.solid == null && !clip.sourceIsComp &&
+        !clip.sourceIsAdjustment && !clip.retimed &&
+        fades.$1 == 0 && fades.$2 == 0) {
+      final id = clip.id.toString();
+      final source = sound ? sourceWaves.previewOf(id) : strips.previewOf(id);
+      final (view, wide) = _view(box.left, box.width);
+      if (source != null && box.left >= view && box.right <= view + wide &&
+          !currentSelection().contains(id) && overClip.value != id &&
+          mark?.clips.contains(id) != true && dropOn.value != id &&
+          gain.value?.clip != id && (selectionMotion?.amount(id, false) ?? 0) == 0 &&
+          (sound || _bandOf(clip, box) == 0)) {
+        final version = (track, sound ? soundLook : look, waveformStyle,
+            source, box.height, _quiet(sound: sound));
+        previews.paint(canvas, box, id, version, (target) {
+          _clipBody(target, clip, span, box, held, mark, sound: sound,
+              crop: 0, fades: (0, 0), keyed: false);
+        });
+        return;
+      }
+    }
     _clipBody(canvas, clip, span, box, held, mark, sound: sound, crop: crop, fades: fades, keyed: keyed);
     if (keyed) {
       _clipKeys(canvas, local, clip, span, box, sound: sound,

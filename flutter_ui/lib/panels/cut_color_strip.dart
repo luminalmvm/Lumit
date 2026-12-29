@@ -405,8 +405,13 @@ class _StripDrawing {
   }
 
   (Picture, bool) _record(double left, double right) {
-    final recorder = PictureRecorder(), ink = Paint();
-    final canvas = Canvas(recorder);
+    final recorder = PictureRecorder();
+    final drawn = _paint(Canvas(recorder), left, right);
+    return (recorder.endRecording(), drawn);
+  }
+
+  bool _paint(Canvas canvas, double left, double right) {
+    final ink = Paint();
     var drawn = false;
     for (final (s, lo, hi, exposed) in _ink(left, right)) {
       double time(double px) => s.time(from + px / scale);
@@ -433,10 +438,10 @@ class _StripDrawing {
       canvas.drawRect(rect, ink);
       drawn = true;
     }
-    return (recorder.endRecording(), drawn);
+    return drawn;
   }
 
-  bool draw(Canvas canvas, Iterable<_Arrival> arrivals, double now) {
+  bool draw(Canvas canvas, Iterable<_Arrival> arrivals, double now, bool changing) {
     final active = <({double left, double right, double revealed})>[];
     for (final a in arrivals) {
       for (final (l, r) in _affected(a.source, a.first, a.last)) {
@@ -488,8 +493,12 @@ class _StripDrawing {
     }
     var drawn = false;
     for (var i = 0; i * _tileWidth < width; i++) {
-      final tile = tiles.putIfAbsent(i,
-          () => _record(i * _tileWidth, math.min((i + 1) * _tileWidth, width)));
+      final l = i * _tileWidth, r = math.min(l + _tileWidth, width);
+      if (changing && feathers.isEmpty) {
+        drawn = _paint(canvas, l, r) || drawn;
+        continue;
+      }
+      final tile = tiles.putIfAbsent(i, () => _record(l, r));
       if (!tile.$2) continue;
       drawn = true;
       if (feathers.isEmpty) {
@@ -533,7 +542,16 @@ class _StripDrawing {
 class CutColorStrips {
   final CutColorStore store;
   final TimelineAssets assets;
-  final VoidCallback refresh, repaint;
+  final VoidCallback refresh, _repaint;
+  int _revision = 0;
+
+  int? previewOf(String id) =>
+      _arrivals.isEmpty && _visible.contains(id) ? _revision : null;
+
+  void repaint() {
+    _revision++;
+    _repaint();
+  }
   final _media = <FootageReference, _Media>{};
   final _angles = <LayerReference, _AngleMedia>{};
   bool _angleChanged = false;
@@ -555,7 +573,7 @@ class CutColorStrips {
   final _resting = <CutFrameColors>{};
   bool _busy = false, _paused = false, _disposed = false;
 
-  CutColorStrips(this.store, this.assets, this.refresh, this.repaint,
+  CutColorStrips(this.store, this.assets, this.refresh, this._repaint,
       TickerProvider vsync) {
     _ticker = vsync.createTicker((elapsed) {
       _now = _started + elapsed.inMicroseconds / 1000;
@@ -896,12 +914,13 @@ class CutColorStrips {
       clip.retimed ? clock.identity : null,
       nested == null ? 0 : assets.clocks.version,
       from,
-      view.size,
+      view.width,
       pxPerSecond,
       on?.key
     );
     var drawing = _pictures[id];
-    if (drawing == null || drawing.geometry != geometry || !drawing.valid) {
+    final changing = drawing != null && drawing.geometry != geometry;
+    if (drawing == null || changing || !drawing.valid) {
       drawing?.dispose();
       final row =
           _View(clip, direct, nested?.angle, nested?.sources ?? const {},assets.clocks,clock);
@@ -929,7 +948,10 @@ class CutColorStrips {
     }
     canvas.save();
     canvas.translate(view.left, view.top);
-    final drawn = drawing.draw(canvas, _arrivals, _now);
+    if (view.height != drawing.height) {
+      canvas.scale(1, view.height / drawing.height);
+    }
+    final drawn = drawing.draw(canvas, _arrivals, _now, changing);
     canvas.restore();
     return drawn;
   }

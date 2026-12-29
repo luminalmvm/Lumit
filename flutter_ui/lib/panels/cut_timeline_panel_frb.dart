@@ -113,6 +113,8 @@ import 'audio_timeline_clips_frb.dart' show audioClipGainY, audioClipHeader;
 import 'clip_fade_popover.dart' show fadeShapeLabel, showClipFadePopover;
 import 'clip_fades.dart';
 import 'cut_timeline_lane.dart';
+import 'cut_zoom_previews.dart';
+import 'timeline_memory.dart';
 import 'timeline_panel_frb.dart' show TimelineEditorState, TimelineProperties;
 import 'cut_silence.dart';
 import 'cut_clipboard.dart';
@@ -278,6 +280,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   final ZoomAnchoredScrollController _hLane = ZoomAnchoredScrollController();
 
   late final SmoothZoom _zoomMotion;
+  late final _zoomPreviews = CutZoomPreviews(TimelineMemory.of(_ui!));
   var _zoomAnchor = (frame: 0.0, fromX: 0.0, toX: 0.0);
   bool _zoomAnchorHeld = false;
   bool _pullingBackZoom = false;
@@ -625,6 +628,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _edge.dispose();
     _dropOn.dispose();
     _reorderTo.dispose();
+    _zoomPreviews.dispose();
     _zoomMotion.dispose();
     _vOutline.dispose();
     _vLane.dispose();
@@ -1991,6 +1995,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _onZoomTick() {
+    if (_zoomMotion.moving || _zoomAnchorHeld) {
+      _zoomPreviews.begin(View.of(context).devicePixelRatio);
+    } else {
+      _zoomPreviews.end();
+    }
     if (_laneFrames <= 0) return;
     _hLane.hold(ZoomAnchor(
       frame: _zoomAnchor.frame,
@@ -2034,6 +2043,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   void _zoomDragEnd() {
     _zoomAnchorHeld = false;
+    if (!_zoomMotion.moving) _zoomPreviews.end();
     _queueRefresh();
   }
 
@@ -3279,7 +3289,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       }),
       _row((_) => close(), 'ctl-region-zoom', l10n.zoomToRegion, () {
         _navigateTo(start.toDouble(), (end - start).toDouble(), pan: false);
-        _zoomAnchorHeld = false;
+        _zoomDragEnd();
       }),
       _row((_) => close(), 'ctl-region-loop', l10n.cutLoopRegion, () {
         select();
@@ -3761,7 +3771,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (end <= start) return;
     if (zoom) {
       _navigateTo(start.toDouble(), (end-start).toDouble(), pan: false);
-      _zoomAnchorHeld = false;
+      _zoomDragEnd();
     } else {
       ui.cutTimeSelection.value = (comp: comp.internalid, start: start, end: end);
     }
@@ -4180,6 +4190,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final fps = ui.model.fps;
     _bindTools(ui);
     if (_tracksComp != comp) {
+      _zoomAnchorHeld = false;
+      _zoomPreviews.end(repaint: false);
       _wordRows.clear();
       _foldAnchor = null;
       _pictureFoldLeading = 0;
@@ -5713,6 +5725,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                   CutTrackPainter painterOn(TimelineAxis axis) => CutTrackPainter(
                                     gap: _gapSelection?.row == track.id ? _gapSelection : null,
                                     tops: _tops,
+                                    zoomPreviews: _zoomPreviews,
                                     selectionMotion: feedback,
                                     motion: _edits,
                                     flight: _flight,
@@ -5760,9 +5773,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     repaint: Listenable.merge([
                                       _hLane,
                                       _drag,
+                                      _zoomPreviews,
                                       if (!track.sound) _pictures,
                                       if (_edits.affects(track.id)) _edits.clock,
-                                      if (_layout.clock.isAnimating) _layout.clock,
+                                      if (_layout.turning) _layout.clock,
                                       feedback,
                                       _sourceWaves.animationFor(_tracks[i].id),
                                       _silence,
