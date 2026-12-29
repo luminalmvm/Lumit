@@ -8457,6 +8457,7 @@ fn wgsl_drop_shadow_matches_the_cpu_oracle() {
             knockout: p.knockout,
             invert: p.invert,
             inner: p.inner,
+            twin: p.twin,
         }
     };
 
@@ -14956,6 +14957,7 @@ fn the_matte_scales_the_drop_shadow_opacity() {
         knockout: p.knockout,
         invert: p.invert,
         inner: p.inner,
+        twin: p.twin,
     };
     check_matte_claim(
         &ctx,

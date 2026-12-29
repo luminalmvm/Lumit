@@ -365,7 +365,6 @@ fn satin(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effect
     fx.float(conv, "chromeFX/blur", "softness", 1.0, 0.0);
     fx.toggle(conv, "chromeFX/invert", "invert");
     interior_blend(&mut fx, conv, "chromeFX/mode2");
-    unrendered(&mut fx, conv);
     fx.done()
 }
 

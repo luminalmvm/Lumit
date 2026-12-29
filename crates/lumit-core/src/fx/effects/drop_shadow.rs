@@ -113,6 +113,7 @@ impl DropShadow {
             knockout: false,
             invert: false,
             inner: false,
+            twin: false,
         }
     }
 }

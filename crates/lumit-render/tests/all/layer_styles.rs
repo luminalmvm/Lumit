@@ -392,6 +392,13 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
         choose(&mut s, "source", 1);
         s
     };
+    let satin_inverted = {
+        let mut s = style("style_satin", &[("distance", 4.0), ("softness", 3.0)]);
+        for p in s.params.iter_mut().filter(|p| p.id == "invert") {
+            p.value = EffectValue::Bool(true);
+        }
+        s
+    };
     let stroke_centre = {
         let mut s = style("style_stroke", &[("size", 3.5), ("opacity", 80.0)]);
         choose(&mut s, "position", 2);
@@ -420,6 +427,11 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
             "style_inner_shadow",
             &[("distance", 4.0), ("softness", 3.0)],
         )],
+        vec![style(
+            "style_satin",
+            &[("distance", 4.0), ("softness", 3.0)],
+        )],
+        vec![satin_inverted],
         vec![style("style_stroke", &[("size", 3.0)])],
         vec![stroke_centre],
     ] {

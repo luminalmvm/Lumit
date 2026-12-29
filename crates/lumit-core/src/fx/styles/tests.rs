@@ -127,6 +127,7 @@ fn spread_at_full_hardens_the_shadow() {
         knockout: false,
         invert: false,
         inner: false,
+        twin: false,
     };
     let ramps = |spread: f32| {
         let mut px = square(w, h, 1.0);

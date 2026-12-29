@@ -140,6 +140,7 @@ impl DropShadowStyle {
             knockout: self.knockout,
             invert: false,
             inner: false,
+            twin: false,
         }
     }
 }
@@ -299,6 +300,7 @@ impl OuterGlow {
             knockout: false,
             invert: false,
             inner: false,
+            twin: false,
         }
     }
 }
@@ -496,11 +498,36 @@ pub struct Satin {
     pub mix: f32,
 }
 
+impl Satin {
+    #[must_use]
+    pub fn packed(self) -> cpu::DropShadowParams {
+        let (sin, cos) = self.direction.to_radians().sin_cos();
+        let [r, g, b, _] = self.satin_colour;
+        cpu::DropShadowParams {
+            colour: [r, g, b],
+            opacity: (self.opacity / 100.0).clamp(0.0, 1.0),
+            offset: [self.distance * sin, self.distance * -cos],
+            softness_px: self.softness.max(0.0),
+            shadow_only: false,
+            mix: (self.mix / 100.0).clamp(0.0, 1.0),
+            spread_scale: 1.0,
+            knockout: false,
+            invert: self.invert,
+            inner: true,
+            twin: true,
+        }
+    }
+}
+
 pub struct SatinDef;
 
 impl EffectDef for SatinDef {
     fn schema(&self) -> &'static EffectSchema {
         &<Satin as EffectMetadata>::SCHEMA
+    }
+
+    fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
+        cpu::drop_shadow(rgba, w, h, &Satin::read(p).packed());
     }
 }
 
@@ -588,6 +615,7 @@ impl InnerGlow {
             knockout: false,
             invert: self.source == 0,
             inner: true,
+            twin: false,
         }
     }
 }
@@ -693,6 +721,7 @@ impl InnerShadow {
             knockout: false,
             invert: true,
             inner: true,
+            twin: false,
         }
     }
 }
