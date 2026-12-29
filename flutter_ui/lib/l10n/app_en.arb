@@ -23146,10 +23146,6 @@
   "@projectRemoveTranscript": {
     "description": "Project panel's right-click menu on footage that has been transcribed: take the written-down words away."
   },
-  "addonTaskSpeech": "Speech",
-  "@addonTaskSpeech": {
-    "description": "Settings ▸ Addons: what a model pack does, for a pack that hears speech."
-  },
   "captionsEmphasise": "Emphasise",
   "@captionsEmphasise": {
     "description": "Captions panel, right-click on a word in a caption: show that word in the style's emphasis colour."
@@ -24688,17 +24684,103 @@
   "@settingsPageAddons": {
     "description": "Settings window: name of a page in the sidebar, the optional downloads that add a model runtime and model packs."
   },
-  "settingsGroupAddonRuntime": "Runtime",
-  "@settingsGroupAddonRuntime": {
-    "description": "Settings window, Addons: the heading over the one row about the library every model pack needs to run."
+  "settingsGroupAddonModels": "Models",
+  "@settingsGroupAddonModels": {
+    "description": "Settings window, Addons: the heading over what every model shares, such as the runtime and the device it runs on."
+  },
+  "addonGroupDepth": "Depth maps",
+  "@addonGroupDepth": {
+    "description": "Settings window, Addons: a tab and the heading it goes to, the models behind the Depth map effect."
+  },
+  "addonGroupInterpolation": "Frame interpolation",
+  "@addonGroupInterpolation": {
+    "description": "Settings window, Addons: a tab and the heading it goes to, the models that draw the frames in between when footage is slowed down."
+  },
+  "addonGroupSpeakers": "Speaker detection",
+  "@addonGroupSpeakers": {
+    "description": "Settings window, Addons: a heading inside the Transcription tab, the models that tell the speakers of a recording apart."
+  },
+  "addonGroupImport": "3D import",
+  "@addonGroupImport": {
+    "description": "Settings window, Addons: a tab and the heading it goes to, the addons that open other 3D files."
+  },
+  "addonNonCommercial": "Non-commercial",
+  "@addonNonCommercial": {
+    "description": "Settings window, Addons: after an addon's licence, when the licence forbids commercial use."
+  },
+  "addonTrainingData": "Non-commercial training data",
+  "@addonTrainingData": {
+    "description": "Settings window, Addons: after an addon's licence, when it was trained on pictures whose terms forbid commercial use."
+  },
+  "addonLicenceAnd": "{list} and {last}",
+  "@addonLicenceAnd": {
+    "description": "Settings window, Addons: the licences of an addon that is under several at once. {list} is all but the last, with commas between.",
+    "placeholders": {
+      "list": {
+        "type": "String",
+        "example": "CC-BY-4.0, MIT"
+      },
+      "last": {
+        "type": "String",
+        "example": "Apache-2.0"
+      }
+    }
+  },
+  "addonLicenceOr": "{list} or {last}",
+  "@addonLicenceOr": {
+    "description": "Settings window, Addons: the licences of an addon that can be used under any one of them. {list} is all but the last, with commas between.",
+    "placeholders": {
+      "list": {
+        "type": "String",
+        "example": "MIT"
+      },
+      "last": {
+        "type": "String",
+        "example": "Apache-2.0"
+      }
+    }
+  },
+  "settingsAddonsTotal": "{count, plural, =1{1 installed} other{{count} installed}}, {size}",
+  "@settingsAddonsTotal": {
+    "description": "Settings window, Addons: the line under the list, how many addons are installed and the room they take.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "5"
+      },
+      "size": {
+        "type": "String",
+        "example": "946 MB"
+      }
+    }
+  },
+  "settingsAddonsFirst": "The first addon adds the runtime, {size}",
+  "@settingsAddonsFirst": {
+    "description": "Settings window, Addons: the line under the list before anything is installed. The first model fetches the model runtime with it.",
+    "placeholders": {
+      "size": {
+        "type": "String",
+        "example": "222 MB"
+      }
+    }
+  },
+  "settingsAddonsListFrom": "Couldn't refresh. List from {when}.",
+  "@settingsAddonsListFrom": {
+    "description": "Settings window, Addons: the line under the list when the newest one could not be fetched, so an older one is shown. A Try again button follows.",
+    "placeholders": {
+      "when": {
+        "type": "String",
+        "example": "4 October"
+      }
+    }
+  },
+  "settingsAddonsNoList": "Lumit could not reach the list.",
+  "@settingsAddonsNoList": {
+    "description": "Settings window, Addons: shown when the list of addons could not be fetched and there is no older one to show. A Try again button follows."
   },
   "settingsGroupAddonsInstalled": "Installed",
   "@settingsGroupAddonsInstalled": {
-    "description": "Settings window, Addons: the heading over the model packs that are on this machine."
-  },
-  "settingsGroupAddonsAvailable": "Available",
-  "@settingsGroupAddonsAvailable": {
-    "description": "Settings window, Addons: the heading over the catalogue, the model packs that can be fetched."
+    "description": "Settings window, Addons: the switch at the end of the row of tabs, which leaves only the installed addons in the list."
   },
   "settingsAddonsRuntime": "Model runtime",
   "@settingsAddonsRuntime": {
@@ -24753,21 +24835,9 @@
   "@settingsAddonsBroken": {
     "description": "Settings window, Addons: shown beside an installed pack whose files are gone or the wrong size, so it will not run."
   },
-  "settingsAddonsCatalogue": "Catalogue",
-  "@settingsAddonsCatalogue": {
-    "description": "Settings window, Addons: the name of the row whose button reads the list of addons Lumit publishes."
-  },
-  "settingsAddonsCheck": "Check for addons",
-  "@settingsAddonsCheck": {
-    "description": "Settings window, Addons: the button that fetches the list of addons. Nothing is fetched until it is pressed."
-  },
-  "settingsAddonsNoneInstalled": "No model packs are installed.",
-  "@settingsAddonsNoneInstalled": {
-    "description": "Settings window, Addons: stands in for the installed list when it is empty. Lumit works fully without any of them."
-  },
-  "settingsAddonsInstallFromFile": "Install from file",
+  "settingsAddonsInstallFromFile": "Install from file…",
   "@settingsAddonsInstallFromFile": {
-    "description": "Settings window, Addons: the name of the row that installs a pack from disk rather than from the catalogue."
+    "description": "Settings window, Addons: the button that installs an addon or an extension from a file on this computer."
   },
   "settingsResolveLink": "DaVinci Resolve link",
   "@settingsResolveLink": {
@@ -24780,48 +24850,6 @@
   "settingsAddonsShow": "Show",
   "@settingsAddonsShow": {
     "description": "Settings window, Addons: the button that opens the addons folder in the file manager."
-  },
-  "settingsAddonsPackDetail": "{licence}, {size}, {task}",
-  "@settingsAddonsPackDetail": {
-    "description": "Settings window, Addons: the line under an installed pack. The licence is a short name such as MIT, the size is a number of megabytes, and the task is what the pack does.",
-    "placeholders": {
-      "licence": {
-        "type": "String"
-      },
-      "size": {
-        "type": "String"
-      },
-      "task": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsAddonsOfferDetail": "{licence}, {size}",
-  "@settingsAddonsOfferDetail": {
-    "description": "Settings window, Addons: the line under a pack the catalogue offers. The licence is a short name such as MIT and the size is what the download weighs.",
-    "placeholders": {
-      "licence": {
-        "type": "String"
-      },
-      "size": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsAddonsOfferTerms": "{licence}, {size}. {notes}",
-  "@settingsAddonsOfferTerms": {
-    "description": "Settings window, Addons: the line under a pack the catalogue offers terms for, most often a training set whose terms differ from the code's. The notes are the catalogue's own sentence and are not translated.",
-    "placeholders": {
-      "licence": {
-        "type": "String"
-      },
-      "size": {
-        "type": "String"
-      },
-      "notes": {
-        "type": "String"
-      }
-    }
   },
   "settingsAddonsLicence": "Licence",
   "@settingsAddonsLicence": {
@@ -24867,33 +24895,9 @@
   "@settingsAddonsFailedRemove": {
     "description": "Settings window, Addons: shown when an addon's folder could not be deleted, which is what happens while the model runtime it holds is in use."
   },
-  "addonTaskSynthesis": "Frame synthesis",
-  "@addonTaskSynthesis": {
-    "description": "Settings window, Addons: what a model pack does, shown on its row. This one invents the frame between two real ones."
-  },
-  "addonTaskDepth": "Depth",
-  "@addonTaskDepth": {
-    "description": "Settings window, Addons: what a model pack does, shown on its row. This one guesses how far away every pixel is."
-  },
-  "addonTaskMatte": "Matte",
-  "@addonTaskMatte": {
-    "description": "Settings window, Addons: what a model pack does, shown on its row. This one cuts the subject out of its background."
-  },
-  "addonTaskSegmentation": "Segmentation",
-  "@addonTaskSegmentation": {
-    "description": "Settings window, Addons: what a model pack does, shown on its row. This one traces the thing you clicked on."
-  },
-  "addonTaskFiles": "3D files",
-  "@addonTaskFiles": {
-    "description": "Settings window, Addons: what the addon that opens .blend files is for, shown on its row after its licence and size."
-  },
-  "addonTaskVoice": "Voice isolation",
-  "@addonTaskVoice": {
-    "description": "Settings window, Addons: what a model pack does, shown on its row. This one keeps speech and turns everything else down."
-  },
   "fileTypeAddon": "Addon description",
   "@fileTypeAddon": {
-    "description": "File dialogue: the name of the addon.json file type, when picking a pack to install from disk."
+    "description": "File dialogue: the name of the files an addon or an extension is installed from, an addon.json or a .lfx package."
   },
   "flowEngine": "Engine",
   "@flowEngine": {
@@ -26889,10 +26893,6 @@
   "@pluginsScanning": {
     "description": "The Scan again button's label while Lumit is looking for plugins. The button can't be pressed then."
   },
-  "settingsExtensionsInstall": "Install from a folder",
-  "@settingsExtensionsInstall": {
-    "description": "Row title in the Extensions section of the Addons page, beside a Choose button that opens a folder picker."
-  },
   "settingsExtensionsFolder": "Extensions folder",
   "@settingsExtensionsFolder": {
     "description": "Row title in the Extensions section of the Addons page, beside a Show button that opens the folder installed extensions are kept in."
@@ -26985,9 +26985,9 @@
       }
     }
   },
-  "extensionNotOne": "No extension.json in that folder",
+  "extensionNotOne": "No extension.json in that file",
   "@extensionNotOne": {
-    "description": "Bottom-strip notice when the folder picked to install an extension from is not an extension. extension.json is a file name and is not translated."
+    "description": "Bottom-strip notice when the .lfx package chosen to install is not an extension. extension.json is a file name and is not translated."
   },
   "extensionNewer": "Needs Lumit {version} or newer",
   "@extensionNewer": {
@@ -27077,51 +27077,6 @@
         "type": "String"
       }
     }
-  },
-  "extensionInstallsTo": "Installs to",
-  "@extensionInstallsTo": {
-    "description": "Heading of the box in the install window that shows the folder an extension package will be installed into, beside a Change button."
-  },
-  "changeEllipsis": "Change…",
-  "@changeEllipsis": {
-    "description": "Button that opens a dialogue to pick something other than what is shown beside it."
-  },
-  "extensionPackageMade": "{name} package saved",
-  "@extensionPackageMade": {
-    "description": "Bottom-strip notice after Settings has saved an extension as a .lfx package file.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "fileTypeExtensionPackage": "Lumit extension",
-  "@fileTypeExtensionPackage": {
-    "description": "File dialogue: the name of the .lfx file type, an extension packed as one file."
-  },
-  "settingsExtensionsInstallPackage": "Install a package",
-  "@settingsExtensionsInstallPackage": {
-    "description": "Row title in the Extensions section of the Addons page, beside a Choose button that opens a file picker for a .lfx package."
-  },
-  "settingsExtensionsMakePackage": "Make a package",
-  "@settingsExtensionsMakePackage": {
-    "description": "Row title in the Extensions section of the Addons page, beside a Choose button: pick an extension's folder, then where to save it as one .lfx file to share."
-  },
-  "settingsGroupExtensionFolders": "Extension folders",
-  "@settingsGroupExtensionFolders": {
-    "description": "Section heading on the Addons page of Settings: the folders Lumit looks in for extensions."
-  },
-  "settingsExtensionsMachineFolder": "Machine-wide folder",
-  "@settingsExtensionsMachineFolder": {
-    "description": "Row title in the Extension folders section of Settings: the folder shared by every account on this computer, where an extension's own installer may put it. Its path is shown underneath."
-  },
-  "settingsExtensionsFolderNotAdded": "Couldn't add that folder. It may be in the list already.",
-  "@settingsExtensionsFolderNotAdded": {
-    "description": "Error notice in Settings when a folder chosen under Add a folder could not be added to the extension folders."
-  },
-  "settingsExtensionsAddFolder": "Add a folder",
-  "@settingsExtensionsAddFolder": {
-    "description": "Row title in the Extension folders section of Settings, beside a Choose button: pick another folder for Lumit to look in for extensions."
   },
   "effectFromExtension": "From an extension",
   "@effectFromExtension": {
@@ -39448,7 +39403,7 @@
   },
   "firstRunRecommended": "Recommended",
   "@firstRunRecommended": {
-    "description": "First-run screen: a quiet word after Lumit's own default in a row of choices, such as the Lumit shortcuts or the Studio style. It is the one to keep unless you want another. One word."
+    "description": "A quiet word after the one to keep unless you want another. One word. First-run screen: after Lumit's own default in a row of choices, such as the Lumit shortcuts. Settings window, Addons: after an addon's name."
   },
   "proWaitingCancel": "Not now",
   "@proWaitingCancel": {
@@ -41307,15 +41262,6 @@
   "settingsAddonsRestart": "The runtime changes after a restart",
   "@settingsAddonsRestart": {
     "description": "Why updates and removal are locked while a model is loaded."
-  },
-  "settingsAddonsWithRuntime": "{size} including the runtime",
-  "@settingsAddonsWithRuntime": {
-    "description": "Combined download for a first model.",
-    "placeholders": {
-      "size": {
-        "type": "String"
-      }
-    }
   },
   "textEmojiStyle": "Emoji style",
   "@textEmojiStyle": {

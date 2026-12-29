@@ -5,38 +5,49 @@ sidebar:
   order: 20
 ---
 
-A **package** is one `.lfx` file: an extension's folder as a zip, with `extension.json` at
-its root. It carries everything the folder does: the page and its effects.
+A **package** is one `.lfx` file: an extension's folder as a zip. It carries everything the
+folder does: the page and its effects.
 
 ## Making one
 
-**Settings ▸ Addons ▸ Extensions ▸ Make a package** takes the folder, checks it as an install
-would, and saves `<id>.lfx` where you choose.
+**1. Zip the extension's folder.**
 
-- A package is held to the same limits as a folder: 4,096 files and 512 MB.
-- Links, and files and folders whose names start with a dot, are left out.
-- The effects are checked as an install would check them: the category, the `api`, the
-  passes, and that each `shader` and interface page is inside the folder.
-- An [OFX plugin's](/make/ofx-plugins/) bundle with no library for the computer making the
-  package is refused.
-- The package is read back as an install would read it before it is kept.
+- On macOS, right-click it and choose **Compress**.
+- On Windows, right-click it and choose **Compress to ▸ ZIP File**, or **Send to ▸
+  Compressed (zipped) folder**.
+- On Linux, run `zip -r tape.zip tape` beside it.
+
+**2. Rename the zip** so it ends in `.lfx`, such as `tape.lfx`. On Windows, turn on **File
+name extensions** in File Explorer's **View** menu first.
+
+**3. Double-click it** to try it. Lumit checks it as it reads it.
+
+- `extension.json` is at the root of the zip, or in the one folder there.
+- A package holds at most 4,096 files and 512 MB, 16 folders deep.
+- Files and folders whose names start with a dot, and the `__MACOSX` folder macOS adds, are
+  left out.
+- The category, the `api` and the passes of each effect are checked, and that its `shader`
+  and interface page are in the package.
 
 ## Installing one
 
 A package installs with a double-click, by dropping it on the window, or from **Settings ▸
-Addons ▸ Extensions ▸ Install a package**. Double-clicking a package while Lumit is open
+Addons ▸ Install from file…**. Double-clicking a package while Lumit is open
 sends it to the open Lumit.
 
 The install window lists what the package adds, as **Add effects: Blinds**, and what it
 asks to be allowed. One carrying an OFX plugin says **Run its own code on this computer**.
-**Installs to** shows the folder it goes in, and **Change…** picks another, which Lumit
-then looks in as well. One extension installs at a time.
+It goes in the [Extensions folder](/use/extensions/#the-extensions-folder). One extension
+installs at a time.
 
 A package is refused when it holds a link, a file that would land outside its folder, two
 files whose names differ only in case, or a name Windows cannot write.
 
 Installing a package again replaces the extension and reads its shaders again, and an open
-project draws with the new ones at once.
+project draws with the new ones at once. The whole folder is replaced, with anything in it
+that the package leaves out, such as `.git`. A package inside the folder it would replace is
+refused, and so is one whose folder there has another `id` or an `extension.json` that
+breaks a rule.
 
 A project that uses an effect whose extension isn't installed opens, leaves the picture
 alone and keeps every value. The effect's heading names the extension to install.
