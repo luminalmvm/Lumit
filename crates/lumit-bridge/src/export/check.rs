@@ -7,7 +7,9 @@ use lumit_core::model::{
 };
 use lumit_core::time::{CompTime, Rational};
 use lumit_render::export::format::ExportFormat;
-use lumit_render::export::{apply_render_overrides, own_footage, sound_only, ExportSpec};
+use lumit_render::export::{
+    apply_render_overrides, frame_span, own_footage, sound_only, ExportSpec,
+};
 use lumit_render::headless::AudioJobsBuilder;
 use uuid::Uuid;
 
@@ -61,16 +63,25 @@ impl Asked<'_> {
         found
     }
 
-    pub(crate) fn see_through(&self, frame: u32) -> bool {
-        self.delivered()
-            .filter(|(doc, _)| {
-                doc.comp(self.comp)
-                    .is_some_and(|c| c.background.0[..3] == [0.0; 3])
+    pub(crate) fn see_through(&self, middle: u32, quiet: impl Fn() -> bool) -> bool {
+        let Some((doc, spec)) = self.delivered() else {
+            return false;
+        };
+        let Some(comp) = doc
+            .comp(self.comp)
+            .filter(|c| c.background.0[..3] == [0.0; 3])
+        else {
+            return false;
+        };
+        let (first, end) = frame_span(comp, &spec);
+        let quarter = (end - first) / 4;
+        let around = [first + quarter, end - 1 - quarter];
+        std::iter::once(u64::from(middle))
+            .chain(around.map(|at| at as u64).into_iter().filter(|_| quiet()))
+            .any(|frame| {
+                preset_picture(&doc, self.comp, frame, 128, PreviewAlpha::Straight)
+                    .is_some_and(|(rgba, ..)| rgba.chunks_exact(4).any(|px| px[3] < 250))
             })
-            .and_then(|(doc, _)| {
-                preset_picture(&doc, self.comp, frame.into(), 128, PreviewAlpha::Straight)
-            })
-            .is_some_and(|(rgba, ..)| rgba.chunks_exact(4).any(|px| px[3] < 250))
     }
 
     fn missing(&self, found: &mut BridgeExportFaults) {

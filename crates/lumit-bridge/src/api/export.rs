@@ -15,6 +15,7 @@
 
 pub mod check;
 pub mod finished;
+pub mod forecast;
 pub mod preview;
 pub mod session;
 pub mod strip;

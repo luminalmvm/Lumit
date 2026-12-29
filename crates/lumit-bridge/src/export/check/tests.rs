@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::anim::{Animation, Keyframe, SideInterp};
 use lumit_core::edits::base_layer;
 use lumit_core::model::{FootageItem, LinearColour, MediaRef, SolidDef, TransformGroup};
 use lumit_core::sequence::{Clip, ClipSource};
@@ -140,48 +141,92 @@ fn a_fault_is_found_and_its_fix_clears_it() {
     assert_eq!(found.missing_name, "clip.mov");
 }
 
+fn seen(
+    (width, height): (u32, u32),
+    solid: (u32, u32),
+    quiet: bool,
+    change: impl Fn(&mut Composition),
+) -> Option<bool> {
+    let colour = SolidDef {
+        id: Uuid::now_v7(),
+        name: "Colour".into(),
+        colour: LinearColour([0.2, 0.4, 0.6, 1.0]),
+        width: solid.0,
+        height: solid.1,
+        extra: serde_json::Map::new(),
+    };
+    let mut comp = scene(vec![layer(LayerKind::Solid { def: colour.id })]);
+    (comp.width, comp.height) = (width, height);
+    change(&mut comp);
+    let (id, middle) = (comp.id, (comp.duration.0.to_f64() * 15.0) as u32);
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Solid(colour));
+    doc.items.push(ProjectItem::Composition(Arc::new(comp)));
+    let doc = Arc::new(doc);
+    crate::render::thumbnail(&doc, id, 0, 0.1)?;
+    let asked = Asked {
+        project: Uuid::nil(),
+        doc,
+        comp: id,
+        spec: &BridgeExportSpec::default(),
+    };
+    Some(asked.see_through(middle, || quiet))
+}
+
 #[test]
 fn only_a_title_over_the_default_black_is_see_through() {
-    let sizes = [(1920, 1080), (1366, 768), (1000, 777), (607, 1080)];
-    for (width, height) in sizes {
-        let shows = |across: u32, down: u32, behind: LinearColour| {
-            let colour = SolidDef {
-                id: Uuid::now_v7(),
-                name: "Colour".into(),
-                colour: LinearColour([0.2, 0.4, 0.6, 1.0]),
-                width: across,
-                height: down,
-                extra: serde_json::Map::new(),
-            };
-            let mut comp = scene(vec![layer(LayerKind::Solid { def: colour.id })]);
-            (comp.width, comp.height) = (width, height);
-            comp.background = behind;
-            let id = comp.id;
-            let mut doc = Document::new();
-            doc.items.push(ProjectItem::Solid(colour));
-            doc.items.push(ProjectItem::Composition(Arc::new(comp)));
-            let doc = Arc::new(doc);
-            crate::render::thumbnail(&doc, id, 60, 0.1)?;
-            let spec = BridgeExportSpec::default();
-            let asked = Asked {
-                project: Uuid::nil(),
-                doc,
-                comp: id,
-                spec: &spec,
-            };
-            Some(asked.see_through(60))
-        };
-        let (black, blue) = (LinearColour::BLACK, LinearColour([0.0, 0.0, 0.5, 1.0]));
-        let Some(title) = shows(width / 2, height / 4, black) else {
+    for size in [(1920, 1080), (1366, 768), (1000, 777), (607, 1080)] {
+        let title = (size.0 / 2, size.1 / 4);
+        let Some(over_black) = seen(size, title, false, |_| ()) else {
             eprintln!("no graphics adapter; skipping");
             return;
         };
-        assert!(title, "a title, {width} by {height}");
-        let picked = shows(width / 2, height / 4, blue);
-        assert_eq!(picked, Some(false), "a picked background");
-        let full = shows(width, height, black);
-        assert_eq!(full, Some(false), "{width} by {height}");
+        assert!(over_black, "a title, {size:?}");
+        let blue = |comp: &mut Composition| {
+            comp.background = LinearColour([0.0, 0.0, 0.5, 1.0]);
+        };
+        assert_eq!(seen(size, title, true, blue), Some(false), "a background");
+        assert_eq!(seen(size, size, true, |_| ()), Some(false), "{size:?}");
     }
+}
+
+#[test]
+fn a_gap_away_from_the_middle_is_see_through_and_a_fade_is_not() {
+    let size = (640, 360);
+    let short =
+        |comp: &mut Composition| comp.layers[0].out_point = CompTime(Rational::new(5, 2).unwrap());
+    let Some(gap) = seen(size, size, true, short) else {
+        eprintln!("no graphics adapter; skipping");
+        return;
+    };
+    assert!(gap, "nothing in the last quarter");
+    let busy = seen(size, size, false, short);
+    assert_eq!(
+        busy,
+        Some(false),
+        "only the middle while something else draws"
+    );
+
+    let fades = |comp: &mut Composition| {
+        comp.duration = Duration(seconds(10));
+        let layer = &mut comp.layers[0];
+        layer.out_point = CompTime(seconds(10));
+        let keys = [(0, 0.0), (1, 100.0), (9, 100.0), (10, 0.0)];
+        layer.transform.opacity.animation = Animation::Keyframed(
+            keys.map(|(at, value)| Keyframe {
+                time: seconds(at),
+                value,
+                interp_in: SideInterp::Linear,
+                interp_out: SideInterp::Linear,
+            })
+            .into(),
+        );
+    };
+    assert_eq!(
+        seen(size, size, true, fades),
+        Some(false),
+        "a fade at each end"
+    );
 }
 
 #[test]
