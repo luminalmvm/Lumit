@@ -187,19 +187,23 @@ fn a_picture_kept_from_the_last_frame_is_the_one_made_afresh() {
             if above {
                 layer.effects.insert(0, turned.clone());
             }
-            let [(kept, few), (afresh, many)] = [Some(4), None].map(|before| {
+            let mut drawn = |frames: &[u64]| {
                 let parts = s.r.parts.as_ref().unwrap();
                 parts.flow.take();
                 parts.fx_cache.borrow_mut().clear();
-                if let Some(frame) = before {
-                    s.draw(&[&layer], frame);
+                let mut all = Vec::new();
+                for &frame in frames {
+                    let rgba = s.draw(&[&layer], frame);
+                    let flow = &s.r.parts.as_ref().unwrap().flow;
+                    all.push((rgba, flow.borrow().film_cells()));
                 }
-                let made = s.r.gpu.work_textures_made();
-                let rgba = s.draw(&[&layer], 5);
-                (rgba, s.r.gpu.work_textures_made() - made)
-            });
+                all
+            };
+            let afresh = drawn(&[5]).remove(0).0;
+            let [(_, before), (kept, after)] = drawn(&[4, 5]).try_into().unwrap();
             assert!(kept == afresh, "{kind} {above}");
-            assert!(few + 3 <= many, "{kind} {above}: {few} {many}");
+            let new = after.iter().filter(|id| !before.contains(id)).count();
+            assert!(new * 2 < before.len(), "{kind} {above}: {new} {before:?}");
         }
     }
 }

@@ -449,6 +449,12 @@ impl super::CompositeFlow {
         held
     }
 
+    #[cfg(test)]
+    pub(crate) fn film_cells(&self) -> Vec<u128> {
+        let kept = self.neighbours.kept.iter();
+        kept.filter(|k| k.read.6.is_some()).map(|k| k.id).collect()
+    }
+
     /// Fail a frame whose model will not paint rather than draw it with the
     /// built-in engine. Set on the renderer an export writes through.
     pub fn refuse_substitution(&mut self) {
