@@ -79,15 +79,15 @@ To use another timeline here, open it from the **Window** menu and dock it.
 1. Front the composition, or select it in the Project panel.
 2. Choose **File ▸ Export…**, or press `Ctrl+M`.
 3. Pick a preset, or set the fields yourself.
-4. Press **Export**. If you have not chosen where to write with **Browse…**,
-   it asks.
+4. Choose the folder at the foot of the panel.
+5. Press **Export**, or `Ctrl+Enter`. With no folder chosen, it asks.
 
 **Composition ▸ Add to export queue…** (`Ctrl+M`) opens the same page. **Export** sets
 that item running. **Add to queue** leaves it waiting for **Start queue**, even if another
 export is running.
 
-`Ctrl+Alt+M` exports the composition again with the settings of its last export, without
-opening anything. It writes a new file with the next free number, unless the last export was
+`Ctrl+Alt+M` exports the composition again, with every file of its last export, without
+opening anything. The new files get the next free number, unless the last export was
 set to overwrite. A composition that has no finished or failed export in the queue opens
 **Export** instead.
 
@@ -97,8 +97,8 @@ set to overwrite. A composition that has no finished or failed export in the que
 When the file is already there, or the first frame of a sequence is, the export is given
 a number instead: `name_2`, `name_3` and so on. A line above the buttons says so, and
 **Overwrite** on it replaces the file when the export starts. **Keep both** goes back to the
-number. A caption file, a stem or an **Also write** file that is already there counts too. A name
-you agreed to replace in the save window is replaced.
+number. A caption file or a stem that is already there counts too. **Overwrite** holds for every
+file of the composition.
 
 An export never writes over footage the composition uses. It stops and names the file.
 
@@ -107,10 +107,53 @@ another of your computers. See [Export on another computer](/use/remote-export/)
 
 Lumit writes the mix in small blocks, even when you export a long programme or separate stems. For a short range it starts close to the first frame when it can. Effects, ducking and the master limiter can require earlier sound, so you still hear a reverb tail or a gain change that began before the range.
 
+## Files
+
+The list at the top of the Settings panel holds every file the export writes. Click a file to
+set its own preset, format, picture and sound under the list. The range, **Quality**, the
+overrides in **Time** and **When done** are shared by all the files of a composition.
+
+- **Add a file** adds one from a preset, or **Still at the playhead**, **Sound only**,
+  **Stems, a file for each bus** or **Captions**. Stems need a bus, and captions a caption layer
+  of the composition's own.
+- **Add a composition** exports another composition in the same press. Each keeps its own files
+  and range. Click its name to open it.
+- The range beside the composition's name is the work area, the whole composition, the edit,
+  one named region, or **A file for each region**, which puts the region's name after the
+  file's.
+- Double-click a file to rename it, or press `Enter` or `F2` on it. Typing an ending such as
+  `.mov` changes the format.
+- The three dots, or a right-click, hold **Rename**, **Duplicate**, **Move up** and **Remove**.
+  `Delete` removes a file too. The last one stays.
+- The up and down arrows move between files.
+
+A name can hold these words in braces. Type `{` for the list.
+
+| Word | What it becomes |
+| --- | --- |
+| `{comp}` | The composition's name. |
+| `{preset}` | The preset's name. |
+| `{date}` | The date in UTC, as `2027-01-31`. |
+| `{project}` | The project's name. |
+| `{size}` | The size in pixels, as `1920x1080`. |
+| `{fps}` | The frame rate. |
+| `{format}` | The format, such as `ProRes 422 HQ`. |
+| `{version}` | `v1`, or the next version not already in the folder. |
+
+A still takes its frame from the playhead when it is added. **Frame**, in **Time**, holds it, and
+**Use playhead** takes the playhead's again. Its timecode goes after its name.
+
+Up to four files with the same range, size and rate are written from the same frames, where their
+formats allow.
+
+A file shows how far it has got once it is queued, then its size. Change a setting and only that file
+is exported by the next press. The list and the folder are remembered with the composition, for the next
+time it is opened.
+
 ## Export settings
 
-The top of the Settings panel holds the preset, the format (video, image sequence or audio only),
-where to write, and whether to make a noise or open the folder when it finishes. The rest
+Under the list are the preset, the format (video, image sequence, audio only, a still, stems or
+captions), and whether to make a noise or open the folder when it finishes. The rest
 folds away under it. A shut section reads out what it is set to, and one you open stays open
 until you close Lumit.
 
@@ -125,13 +168,12 @@ until you close Lumit.
 
 The frame rate starts as the composition’s own. **Entire edit** runs from zero
 through the last picture or sound, including any gaps. It is the default with
-automatic duration. Choose the whole composition to include a fixed ending,
-**Work area** to use the composition’s working range, or **Custom** to enter
-frame numbers. A time selection on the NLE timeline opens as **Selected region**.
-Changing the export span leaves the composition and its work area untouched.
+automatic duration. Choose the whole composition to include a fixed ending, or
+**Work area** to use the composition’s working range. A time selection on the NLE timeline
+opens as the range. Changing the range leaves the composition and its work area untouched.
 
-The footer states what pressing the button would produce: frames, length, size and rate.
-Above them are the size of the file and how long the export takes, worked out by exporting a
+The footer holds the folder, then the number of files, their size, how long the export takes
+and the room left on the drive. The size and the time are worked out by exporting a
 few short pieces of the composition once the settings have been still for a moment. **Under**
 means the picture needs less than its bit rate allows. No size shows when the pieces can't
 tell, and neither shows for a GIF or an animated WebP that takes over two seconds. The working out stops while the Viewer plays, and there is no time for a sound file,
@@ -194,8 +236,7 @@ or **When done**.
 **Set as default** remembers the preset and format showing as what the page opens on
 next time. Where exports are written lives in **Edit ▸ Settings ▸ Export**: ask each time,
 beside the project, or always the same folder, with a filename template. The template
-takes `{comp}`, `{preset}` and `{date}`, the date as `YYYY-MM-DD` in UTC, and names the
-file where the destination gives a folder. **Browse…** suggests `export.<extension>`.
+takes the words listed under [Files](#files), and names every file you have not named yourself.
 Beside the project asks each time until the project has been saved.
 
 ## What each format can hold
@@ -257,8 +298,7 @@ exactly. A WebP is written at no more than 60 frames a second.
 An image sequence writes one numbered file per frame beside the name you chose:
 `name.00001.png`, `name.00002.png` and so on, counting from 1 whichever frame the span
 starts on. Nothing is written under the name itself. A sequence has no container to carry
-metadata, so that section is disabled. A still is an image sequence with a span of one
-frame.
+metadata, so that section is disabled. For one frame, add **Still at the playhead**.
 
 An OpenEXR sequence is written scene-linear, with no colour transform and nothing clipped.
 
@@ -274,20 +314,12 @@ encoded in software. On macOS every export is encoded in software.
 ### Output
 
 - **Format**: **Video**, **Image sequence** or **Audio only**, then the formats of that kind.
-- **Write to**: the file, chosen with **Browse…**. A change of format changes its
-  extension, and any setting the new format cannot write goes to one it can. A right-click on the file has **Copy path**, **Browse…** and **Show in
-  folder**.
-- **Also write**: up to three more files from the same frames, each a video or an image
-  sequence, written beside the file as `<file name><suffix>.<extension>`. **Add a file**
-  adds one and **Remove** takes it off. **Add a file** is absent while the format is a GIF,
-  a WebP or audio only, and a file added before the format was changed to one of those is
-  refused until it is removed. Each takes the export's span, rate, size, crop,
-  depth, colour space and sound. A format that cannot carry them is not offered, and one
-  that no longer can is refused by name. Its bitrate is always automatic, and an alpha
-  channel, sound depth or embedded captions it cannot carry are left out, not refused. Two
-  files with the same extension need different suffixes. Caption files and stems are
-  written beside the main file only. An export sent to another computer writes the main
-  file only.
+  Any setting the new format cannot write goes to one it can.
+- **Write to** and **Also write**: shown for a waiting row of the queue. **Browse…** picks the
+  file. **Also write** holds up to three more files from the same frames, each a video or an
+  image sequence, written beside it as `<file name><suffix>.<extension>`. Each takes the
+  export's range, rate, size, crop, depth, colour space and sound, with an automatic bit rate.
+  Two files with the same extension need different suffixes.
 - **When done**: **Make a noise** plays a sound, and **Open folder** opens the folder the
   file was written to.
 
@@ -319,8 +351,9 @@ hide, is left out. A caption layer inside a precomp stays in the picture.
 
 ### Time
 
-- **Span**: the work area, the whole composition, or *Custom*, which shows **Frames** for
-  the first and last frame.
+- **Span**: shown for a waiting row of the queue. The work area, the whole composition, or
+  *Custom*, which shows **Frames** for the first and last frame.
+- **Frame**: shown for a still.
 - **Frame rate**: the composition's, or *Custom*, from 1 to 240. At another rate the
   composition is drawn at each written frame's own time, over the same length of time, and
   its motion blur follows that rate. Footage keeps its own frames, and anything counted in
@@ -396,11 +429,9 @@ A composition with a
 target starts on **Target**, with the target's true peak, unless a preset of your own or a
 queued export names its own Loudness, **Off** included.
 
-**Stems**, shown when the composition has a bus, writes **A file for each bus** beside the
-export, named `<file name> - <bus name>`. A stem is the bus after its own fader, without the
-master's fader, limiter or loudness, over the export's span. Beside an audio-only export it
-takes the same format, beside a ProRes, HAP or QuickTime Animation file it is a WAV, and
-beside any other video an M4A.
+**Stems, a file for each bus** in the [list of files](#files) writes a WAV or an M4A of each bus,
+named `<file name> - <bus name>`. A stem is the bus after its own fader, without the
+master's fader, limiter or loudness, over the export's range.
 A character a file name cannot hold becomes `_`. Stopping the export removes the stems it
 wrote.
 
