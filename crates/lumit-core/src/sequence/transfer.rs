@@ -255,6 +255,9 @@ pub(super) fn channels() -> impl Iterator<Item = TransformProp> {
         TransformProp::Metal,
         TransformProp::LightTransmission,
         TransformProp::Reflection,
+        TransformProp::OwnColourR,
+        TransformProp::OwnColourG,
+        TransformProp::OwnColourB,
     ])
 }
 

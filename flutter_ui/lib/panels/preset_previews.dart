@@ -266,6 +266,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
   }
 
   void _request() {
+    if (widget.item.kind == PresetKind.palettes) return;
     if (_loading || _failed || _playing || _edge < 0) return;
     final frame = _position == null ? -1 : widget.item.sampleFrame(_position!);
     if (frame < 0 &&
@@ -404,6 +405,16 @@ class _PresetPreviewState extends State<_PresetPreview> {
   }
 
   Widget _face(LumitTheme t) {
+    if (widget.item.kind == PresetKind.palettes) {
+      return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final c in presetColours(widget.item))
+              Expanded(
+                  child: ColoredBox(
+                      color: PickedColour(c.r, c.g, c.b).clipped)),
+          ]);
+    }
     final template = widget.item.template;
     if (_strip != null && template != null && _position != null) {
       final shape =

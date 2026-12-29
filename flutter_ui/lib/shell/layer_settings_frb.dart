@@ -27,7 +27,9 @@ import 'package:provider/provider.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../panels/layer_fold_frb.dart' show asOneUndoStep;
+import '../panels/palette_use.dart' show giveMovingFill, movingFillAt;
 import '../state/staged_edit.dart';
+import '../state/ui_state.dart' show LumitUiState;
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
@@ -56,10 +58,32 @@ Future<bool> showLayerSettingsFrb({
   }
 
   final project = Provider.of<LumitState>(context, listen: false).project;
+  final ui = Provider.of<LumitUiState>(context, listen: false);
+  final still = definition;
+  final now = still == null
+      ? null
+      : movingFillAt(ui, layer, ui.playheadFrame.value);
+  final moving = still == null || now == null
+      ? null
+      : BridgeColourRgba(r: now.r, g: now.g, b: now.b, a: still.colour.a);
+  if (still != null && moving != null) {
+    definition = BridgeSolidDef(
+        name: still.name,
+        colour: moving,
+        width: still.width,
+        height: still.height);
+  }
   final staged = StagedEdit();
   void preview(BridgeColourRgba colour, bool all) {
     final def = definition;
     if (def == null) return;
+    if (moving != null) {
+      staged.tick(
+          project,
+          () => giveMovingFill(
+              ui, [layer], PickedColour(colour.r, colour.g, colour.b)));
+      return;
+    }
     staged.tick(
         project,
         () => layer.setSolidSettings(
@@ -90,7 +114,19 @@ Future<bool> showLayerSettingsFrb({
               layer.rename(name: wanted);
             }
             if (solid != null && def != null && def != definition) {
-              layer.setSolidSettings(definition: def, allLayers: all);
+              layer.setSolidSettings(
+                  definition: moving == null || still == null
+                      ? def
+                      : BridgeSolidDef(
+                          name: def.name,
+                          colour: still.colour,
+                          width: def.width,
+                          height: def.height),
+                  allLayers: all);
+              if (moving != null && def.colour != moving) {
+                giveMovingFill(ui, [layer],
+                    PickedColour(def.colour.r, def.colour.g, def.colour.b));
+              }
             }
           });
         } catch (_) {

@@ -53,7 +53,6 @@ import 'export_dialog_frb.dart'
 import 'export_pick_frb.dart';
 import 'export_queue_rows.dart';
 import 'pro_window.dart' show writtenBytes;
-import 'profile_chip.dart' show proSweep;
 import 'review_link_parts.dart' show reviewTag;
 import 'settings_account.dart' show askBefore;
 import 'settings_rows.dart' show byteSize;
@@ -2045,7 +2044,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
             ],
           ),
           const SizedBox(height: 3),
-          HouseProgressBar(fraction: fraction, height: 2, fill: proSweep),
+          HouseProgressBar(fraction: fraction, height: 2, pro: true),
         ],
       );
 

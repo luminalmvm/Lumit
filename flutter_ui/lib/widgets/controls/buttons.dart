@@ -12,7 +12,7 @@ import 'motion.dart';
 
 /// Enter, numpad Enter and Space, once per press (never on key repeat) —
 /// what "press the focused control" means for every house control.
-const Map<ShortcutActivator, Intent> _activateShortcuts = {
+const Map<ShortcutActivator, Intent> activateShortcuts = {
   SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
       ActivateIntent(),
   SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false):
@@ -55,7 +55,7 @@ class _ControlTapState extends State<ControlTap> {
     final m = ThemeScope.of(context).theme.m;
     return FocusableActionDetector(
       focusNode: _focus,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onTap();
@@ -224,7 +224,7 @@ class _HouseButtonState extends State<HouseButton> {
       enabled: enabled,
       autofocus: widget.autofocus,
       mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onPressed?.call();
@@ -463,7 +463,7 @@ class _HouseCheckboxState extends State<HouseCheckbox> {
     if (onChanged == null) return labelled(0);
     return FocusableActionDetector(
       focusNode: _focusNode,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           onChanged(!widget.value);
@@ -510,7 +510,7 @@ class _HouseToggleState extends State<HouseToggle> {
     final m = scope.theme.m;
     return FocusableActionDetector(
       focusNode: _focusNode,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onChanged(!widget.value);
@@ -624,7 +624,7 @@ class _HouseRadioState extends State<HouseRadio> {
     return FocusableActionDetector(
       focusNode: _focusNode,
       enabled: widget.enabled,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onChanged?.call();

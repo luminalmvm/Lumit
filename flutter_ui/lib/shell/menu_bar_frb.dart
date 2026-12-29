@@ -4384,7 +4384,7 @@ class _MenuListState extends State<_MenuList> {
         if (item.pro != null)
           const Padding(
             padding: EdgeInsetsDirectional.only(start: 16),
-            child: Opacity(opacity: 0.6, child: ProBadge()),
+            child: ProBadge(open: true),
           ),
         if (shortcut != null)
           Padding(
