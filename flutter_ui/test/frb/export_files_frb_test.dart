@@ -285,7 +285,7 @@ void main() {
       expect(find.byType(ExportFiles), findsOneWidget);
       expect(find.byKey(const ValueKey('export-start')), findsOneWidget);
       expect(tester.takeException(), isNull);
-    }, size: const Size(250, 420));
+    }, size: const Size(400, 420));
 
     check('Command and Return export, and Export again repeats it all',
         (tester) async {

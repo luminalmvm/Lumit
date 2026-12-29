@@ -584,6 +584,7 @@ class ExportList extends ChangeNotifier {
       return;
     }
     _checking?.cancel();
+    if (_watchers < 1) return;
     _checking =
         Timer(const Duration(milliseconds: 150), () => _checkAll(asked));
   }
@@ -706,6 +707,7 @@ class ExportList extends ChangeNotifier {
     _watchers--;
     if (_watchers > 0) return;
     _reckoning?.cancel();
+    _checking?.cancel();
     cancelExportForecast();
   }
 
