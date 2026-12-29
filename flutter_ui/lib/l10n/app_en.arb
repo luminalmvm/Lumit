@@ -24601,7 +24601,7 @@
   },
   "settingsAddonsInstallFromFile": "Install from file",
   "@settingsAddonsInstallFromFile": {
-    "description": "Settings window, Addons: the name of the row that installs a pack from disk rather than from the catalogue."
+    "description": "Settings window, Addons: the name of the row that installs a pack from disk rather than from the catalogue, and of the one that installs an extension from a .lfx package."
   },
   "settingsResolveLink": "DaVinci Resolve link",
   "@settingsResolveLink": {
@@ -26723,10 +26723,6 @@
   "@pluginsScanning": {
     "description": "The Scan again button's label while Lumit is looking for plugins. The button can't be pressed then."
   },
-  "settingsExtensionsInstall": "Install from a folder",
-  "@settingsExtensionsInstall": {
-    "description": "Row title in the Extensions section of the Addons page, beside a Choose button that opens a folder picker."
-  },
   "settingsExtensionsFolder": "Extensions folder",
   "@settingsExtensionsFolder": {
     "description": "Row title in the Extensions section of the Addons page, beside a Show button that opens the folder installed extensions are kept in."
@@ -26819,9 +26815,9 @@
       }
     }
   },
-  "extensionNotOne": "No extension.json in that folder",
+  "extensionNotOne": "No extension.json in that file",
   "@extensionNotOne": {
-    "description": "Bottom-strip notice when the folder picked to install an extension from is not an extension. extension.json is a file name and is not translated."
+    "description": "Bottom-strip notice when the .lfx package chosen to install is not an extension. extension.json is a file name and is not translated."
   },
   "extensionNewer": "Needs Lumit {version} or newer",
   "@extensionNewer": {
@@ -26912,50 +26908,13 @@
       }
     }
   },
-  "extensionInstallsTo": "Installs to",
-  "@extensionInstallsTo": {
-    "description": "Heading of the box in the install window that shows the folder an extension package will be installed into, beside a Change button."
-  },
   "changeEllipsis": "Change…",
   "@changeEllipsis": {
     "description": "Button that opens a dialogue to pick something other than what is shown beside it."
   },
-  "extensionPackageMade": "{name} package saved",
-  "@extensionPackageMade": {
-    "description": "Bottom-strip notice after Settings has saved an extension as a .lfx package file.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "fileTypeExtensionPackage": "Lumit extension",
   "@fileTypeExtensionPackage": {
     "description": "File dialogue: the name of the .lfx file type, an extension packed as one file."
-  },
-  "settingsExtensionsInstallPackage": "Install a package",
-  "@settingsExtensionsInstallPackage": {
-    "description": "Row title in the Extensions section of the Addons page, beside a Choose button that opens a file picker for a .lfx package."
-  },
-  "settingsExtensionsMakePackage": "Make a package",
-  "@settingsExtensionsMakePackage": {
-    "description": "Row title in the Extensions section of the Addons page, beside a Choose button: pick an extension's folder, then where to save it as one .lfx file to share."
-  },
-  "settingsGroupExtensionFolders": "Extension folders",
-  "@settingsGroupExtensionFolders": {
-    "description": "Section heading on the Addons page of Settings: the folders Lumit looks in for extensions."
-  },
-  "settingsExtensionsMachineFolder": "Machine-wide folder",
-  "@settingsExtensionsMachineFolder": {
-    "description": "Row title in the Extension folders section of Settings: the folder shared by every account on this computer, where an extension's own installer may put it. Its path is shown underneath."
-  },
-  "settingsExtensionsFolderNotAdded": "Couldn't add that folder. It may be in the list already.",
-  "@settingsExtensionsFolderNotAdded": {
-    "description": "Error notice in Settings when a folder chosen under Add a folder could not be added to the extension folders."
-  },
-  "settingsExtensionsAddFolder": "Add a folder",
-  "@settingsExtensionsAddFolder": {
-    "description": "Row title in the Extension folders section of Settings, beside a Choose button: pick another folder for Lumit to look in for extensions."
   },
   "effectFromExtension": "From an extension",
   "@effectFromExtension": {

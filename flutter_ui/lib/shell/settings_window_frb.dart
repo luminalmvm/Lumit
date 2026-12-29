@@ -3280,6 +3280,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   List<Widget?> _extensionRows(LumitTheme t, LumitUiState ui) {
     final service = ui.extensions;
+    final own = service.scanFolders.own;
     return [
       for (final extension in service.installed)
         _extensionRow(t, ui, extension),
@@ -3295,7 +3296,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ),
       _row(
         t,
-        l10n.settingsExtensionsInstallPackage,
+        l10n.settingsAddonsInstallFromFile,
         HouseButton(
           key: const ValueKey('settings-extension-install-package'),
           small: true,
@@ -3308,30 +3309,27 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       ),
       _row(
         t,
-        l10n.settingsExtensionsInstall,
+        l10n.settingsExtensionsFolder,
         HouseButton(
-          key: const ValueKey('settings-extension-install'),
+          key: const ValueKey('settings-extension-show-folder'),
           small: true,
-          onPressed: service.busy
-              ? null
-              : () => unawaited(installExtensionFromFolder(
-                  context, context.read<LumitState>(), service)),
-          child: Text(l10n.chooseEllipsis, style: t.small),
+          onPressed: own == null ? null : () => unawaited(_showFolder(own)),
+          child: Text(l10n.settingsAddonsShow, style: t.small),
         ),
+        description: own ?? '',
       ),
-      _row(
-        t,
-        l10n.settingsExtensionsMakePackage,
-        HouseButton(
-          key: const ValueKey('settings-extension-make-package'),
-          small: true,
-          onPressed: service.busy
-              ? null
-              : () => unawaited(makeExtensionPackage(
-                  context.read<LumitState>(), service)),
-          child: Text(l10n.chooseEllipsis, style: t.small),
+      for (final folder in service.scanFolders.extra)
+        _row(
+          t,
+          folder,
+          HouseButton(
+            key: ValueKey<String>('settings-extension-folder-remove-$folder'),
+            small: true,
+            frameless: true,
+            onPressed: () => unawaited(service.removeFolder(folder)),
+            child: Text(l10n.settingsAddonsRemove, style: t.small),
+          ),
         ),
-      ),
       _row(
         t,
         service.silentPlugins > 0
@@ -3353,62 +3351,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     ];
   }
 
-  /// Where extensions are found: Lumit's own folder, the machine-wide ones
-  /// and the ones the person added, in the order they are scanned.
-  List<Widget?> _extensionFolderRows(LumitTheme t, ExtensionService service) {
-    final folders = service.scanFolders;
-    final own = folders.own;
-    return [
-      _row(
-        t,
-        l10n.settingsExtensionsFolder,
-        HouseButton(
-          key: const ValueKey('settings-extension-show-folder'),
-          small: true,
-          onPressed: own == null ? null : () => revealInFolder(path: own),
-          child: Text(l10n.settingsAddonsShow, style: t.small),
-        ),
-        description: own ?? '',
-      ),
-      if (folders.machine.isNotEmpty)
-        _row(
-          t,
-          l10n.settingsExtensionsMachineFolder,
-          const SizedBox.shrink(),
-          description: folders.machine.join('\n'),
-        ),
-      for (final folder in folders.extra)
-        _row(
-          t,
-          folder,
-          HouseButton(
-            key: ValueKey<String>('settings-extension-folder-remove-$folder'),
-            small: true,
-            frameless: true,
-            onPressed: () async {
-              await service.removeFolder(folder);
-            },
-            child: Text(l10n.settingsAddonsRemove, style: t.small),
-          ),
-        ),
-      _row(
-        t,
-        l10n.settingsExtensionsAddFolder,
-        HouseButton(
-          key: const ValueKey('settings-extension-folder-add'),
-          small: true,
-          onPressed: () async {
-            final folder = await pickFolder();
-            if (folder == null || await service.addFolder(folder)) return;
-            if (!mounted) return;
-            context
-                .read<LumitState>()
-                .postNotice(l10n.settingsExtensionsFolderNotAdded, error: true);
-          },
-          child: Text(l10n.chooseEllipsis, style: t.small),
-        ),
-      ),
-    ];
+  Future<void> _showFolder(String folder) async {
+    await Directory(folder).create(recursive: true);
+    revealInFolder(path: folder);
   }
 
   void _addonsChanged() {
@@ -3524,17 +3469,13 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               small: true,
               onPressed: service.folder == null
                   ? null
-                  : () => revealInFolder(path: service.folder!),
+                  : () => unawaited(_showFolder(service.folder!)),
               child: Text(l10n.settingsAddonsShow, style: t.small),
             ),
           ),
         ]
       ),
       (l10n.settingsGroupExtensions, _extensionRows(t, ui)),
-      (
-        l10n.settingsGroupExtensionFolders,
-        _extensionFolderRows(t, ui.extensions)
-      ),
     ]);
   }
 

@@ -11,7 +11,7 @@ web page, and effects: [LFX effects](/make/lfx-effects/) and
 
 ## Your first extension
 
-Hello is a panel with one button. It is two files in a folder.
+Hello is a panel with one button. It is two files in a folder called `hello`.
 
 `extension.json`:
 
@@ -36,10 +36,10 @@ Hello is a panel with one button. It is two files in a folder.
 </script>
 ```
 
-**1. Choose Settings ▸ Addons ▸ Extensions ▸ Install from a folder** and pick the folder.
-A window lists what the extension can do.
+**1. Choose Settings ▸ Addons ▸ Extensions ▸ Extensions folder ▸ Show**, and put the
+`hello` folder in it.
 
-**2. Press Install.**
+**2. Close Settings and open Settings ▸ Addons again.** Hello has a row.
 
 **3. Choose Window ▸ Extensions ▸ Hello.** Its panel opens.
 
@@ -88,7 +88,7 @@ permission Lumit does not know, an `entry` outside the folder, or a host that is
 name is refused. A field Lumit does not know is ignored.
 
 A folder holds at most 4,096 files and 512 MB, 16 folders deep, and `extension.json` is at
-most 1 MB. Links in the folder are not copied.
+most 1 MB. A package that holds a link is refused.
 
 ## The page
 

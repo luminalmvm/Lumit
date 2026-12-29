@@ -480,16 +480,11 @@ Future<String?> pickStylePackageSaveLocation(String suggestedName) async {
       suggestedName);
 }
 
-XTypeGroup _extensionPackageGroup() => XTypeGroup(
-    label: l10n.fileTypeExtensionPackage, extensions: const ['lfx']);
-
 Future<String?> pickExtensionPackage() async {
-  final file = await _openFile(acceptedTypeGroups: [_extensionPackageGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [
+    XTypeGroup(label: l10n.fileTypeExtensionPackage, extensions: const ['lfx'])
+  ]);
   return file?.path;
-}
-
-Future<String?> pickExtensionPackageSaveLocation(String suggestedName) async {
-  return _pickSave(_extensionPackageGroup(), suggestedName);
 }
 
 Future<String?> pickKeymapSaveLocation() async {

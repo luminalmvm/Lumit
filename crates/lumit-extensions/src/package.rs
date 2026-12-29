@@ -1,31 +1,19 @@
-//! Packages: one `.lfx` file holding an extension's folder, zipped, with its
-//! manifest at the root. Making one judges the folder first, and reading one
-//! applies the same caps as a folder and refuses any file that would land
-//! outside it.
+//! Packages: one `.lfx` file holding an extension's folder, zipped by hand,
+//! with its manifest at the root or in the one folder there. Reading one
+//! applies the caps and refuses any file that would land outside it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::{
-    check_files, dir, inspect, invalid, parse, put_in_place, ExtensionError, Installed, Manifest,
+    check_files, dir, invalid, parse, put_in_place, ExtensionError, Installed, Manifest,
     MANIFEST_FILE, MAX_BYTES, MAX_DEPTH, MAX_FILES, MAX_MANIFEST, SLOT,
 };
-
-pub const PACKAGE_EXTENSION: &str = "lfx";
-
-/// The folder in an OFX bundle that holds this computer's binary, as the
-/// plugin host reads it.
-#[cfg(windows)]
-const ARCH_DIR: &str = "Win64";
-#[cfg(target_os = "macos")]
-const ARCH_DIR: &str = "MacOS";
-#[cfg(all(not(windows), not(target_os = "macos")))]
-const ARCH_DIR: &str = "Linux-x86-64";
 
 fn not_a_package() -> ExtensionError {
     invalid("this file is not an extension package")
@@ -77,9 +65,6 @@ fn open(path: &Path) -> Result<Package, ExtensionError> {
         return Err(ExtensionError::TooLarge);
     }
     let mut zip = ZipArchive::new(file).map_err(|_| not_a_package())?;
-    if zip.len() > MAX_FILES {
-        return Err(ExtensionError::TooLarge);
-    }
     let mut files = BTreeMap::new();
     // Names as a case-blind disk sees them, so two can't land on one file.
     let mut folded = BTreeSet::new();
@@ -90,20 +75,36 @@ fn open(path: &Path) -> Result<Package, ExtensionError> {
             return Err(invalid("a package cannot hold links"));
         }
         let name = entry.name().map_err(|_| not_a_package())?;
-        let Some(name) = plain(&name) else {
+        // Windows PowerShell's Compress-Archive writes backslashes.
+        let Some(name) = plain(&name.replace('\\', "/")) else {
             return Err(invalid("the package has a file outside its own folder"));
         };
-        if entry.is_dir() {
+        // A folder's hidden files, and what a Mac's Compress puts beside it.
+        let hidden = name
+            .split('/')
+            .any(|part| part.starts_with('.') || part == "__MACOSX");
+        if entry.is_dir() || hidden {
             continue;
         }
         bytes = bytes.saturating_add(entry.size());
-        if bytes > MAX_BYTES {
+        if bytes > MAX_BYTES || files.len() == MAX_FILES {
             return Err(ExtensionError::TooLarge);
         }
         if !folded.insert(name.to_lowercase()) {
             return Err(invalid("the package has two files of one name"));
         }
         files.insert(name, (index, entry.size()));
+    }
+    // Zipping the folder itself puts everything inside one folder of its name.
+    if !files.contains_key(MANIFEST_FILE) {
+        let first = files.keys().next().and_then(|name| name.split_once('/'));
+        let top = first.map(|(top, _)| format!("{top}/")).unwrap_or_default();
+        if files.keys().all(|name| name.starts_with(&top)) {
+            files = files
+                .into_iter()
+                .map(|(name, at)| (name[top.len()..].to_owned(), at))
+                .collect();
+        }
     }
     let &(index, size) = files
         .get(MANIFEST_FILE)
@@ -137,33 +138,24 @@ pub fn read_package(path: &Path) -> Result<Manifest, ExtensionError> {
     open(path).map(|package| package.manifest)
 }
 
-/// Install the package at `path` into `into`, or Lumit's own folder, over
-/// one of the same id there. Unpacked to one side and moved into place
-/// whole, as a folder's install is.
+/// Install the package at `path` into Lumit's own folder, over one of the
+/// same id there. Unpacked to one side and moved into place whole.
 ///
 /// # Errors
 /// What [`read_package`] refuses, another install running, or files that
 /// would not write.
-pub fn install_package(path: &Path, into: Option<&Path>) -> Result<Installed, ExtensionError> {
+pub fn install_package(path: &Path) -> Result<Installed, ExtensionError> {
+    install_into(path, &dir().ok_or(ExtensionError::NoFolder)?)
+}
+
+fn install_into(path: &Path, into: &Path) -> Result<Installed, ExtensionError> {
     let Package {
         mut zip,
         files,
         manifest,
     } = open(path)?;
     let _slot = SLOT.try_lock().map_err(|_| ExtensionError::Busy)?;
-    let into = match into {
-        Some(into) => {
-            let there = into.join(&manifest.id);
-            if there.exists()
-                && !crate::read_manifest(&there).is_ok_and(|other| other.id == manifest.id)
-            {
-                return Err(invalid("a folder of that name is there already"));
-            }
-            into.to_path_buf()
-        }
-        None => dir().ok_or(ExtensionError::NoFolder)?,
-    };
-    let place = put_in_place(&into, &manifest.id, |built| {
+    let place = put_in_place(into, &manifest.id, |built| {
         for (name, &(index, size)) in &files {
             let target = built.join(name);
             if let Some(parent) = target.parent() {
@@ -239,46 +231,6 @@ pub(crate) fn write_zip(folder: &Path, files: &[String], out: &Path) -> Result<(
     Ok(())
 }
 
-/// Make a package of the extension in `folder` at `out`, after judging the
-/// folder as an install would, checking each OFX bundle has a binary for
-/// this computer, and then reading the package back the way an install
-/// will, so a bad one is caught by its author.
-///
-/// # Errors
-/// What [`inspect`] or [`read_package`] refuses, or a file that would not
-/// write. Nothing is left at `out` then.
-pub fn pack(folder: &Path, out: &Path) -> Result<Manifest, ExtensionError> {
-    let manifest = inspect(folder)?;
-    for effect in &manifest.effects {
-        let Some(bundle) = &effect.ofx else {
-            continue;
-        };
-        let binaries = folder.join(bundle).join("Contents").join(ARCH_DIR);
-        let built = fs::read_dir(binaries).into_iter().flatten().flatten();
-        if !built
-            .map(|entry| entry.path())
-            .any(|path| path.extension().is_some_and(|ext| ext == "ofx"))
-        {
-            return Err(ExtensionError::Invalid(format!(
-                "the {} effect's bundle has no plugin for this computer in Contents/{ARCH_DIR}",
-                effect.id
-            )));
-        }
-    }
-    let mut files = Vec::new();
-    gather(folder, "", 0, &mut files, &mut 0)?;
-    let mut part = out.as_os_str().to_owned();
-    part.push(".part");
-    let part = PathBuf::from(part);
-    let made = write_zip(folder, &files, &part)
-        .and_then(|()| read_package(&part))
-        .and_then(|_| fs::rename(&part, out).map_err(ExtensionError::from));
-    if made.is_err() {
-        let _ = fs::remove_file(&part);
-    }
-    made.map(|()| manifest)
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -330,12 +282,12 @@ mod tests {
         ));
         for refused in [&climbs, &clashes, &device] {
             assert!(matches!(
-                install_package(refused, Some(&store)),
+                install_into(refused, &store),
                 Err(ExtensionError::Invalid(_))
             ));
         }
         assert!(matches!(
-            install_package(&crowded, Some(&store)),
+            install_into(&crowded, &store),
             Err(ExtensionError::TooLarge)
         ));
         assert!(!root.join("outside.txt").exists());
