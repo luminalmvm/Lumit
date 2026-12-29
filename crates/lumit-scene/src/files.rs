@@ -1,8 +1,8 @@
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use lumit_ingress::Budget;
+use lumit_ingress::{Budget, Limits};
 
 use crate::{Image, SceneError};
 
@@ -161,6 +161,28 @@ impl<'a> Reader<'a> {
             rgba8: picture.into_raw(),
         }))
     }
+}
+
+pub(crate) fn is_picture(file: &Path) -> bool {
+    use image::ImageFormat::{Bmp, Ico, Pnm};
+    let mut start = Vec::new();
+    let read = std::fs::File::open(file).and_then(|f| f.take(16).read_to_end(&mut start));
+    if read.is_err() {
+        return false;
+    }
+    match image::guess_format(&start) {
+        Ok(Bmp | Ico | Pnm) | Err(_) => start.starts_with(b"\xABKTX ") || draws(file),
+        Ok(_) => true,
+    }
+}
+
+fn draws(file: &Path) -> bool {
+    let cancel = AtomicBool::new(false);
+    let mut r = Reader::new(file, Budget::new(Limits::MODEL), &cancel);
+    let picture = r
+        .read_file(file)
+        .and_then(|bytes| r.decode(&bytes, &file.to_string_lossy()));
+    picture.is_ok_and(|picture| picture.is_some())
 }
 
 pub(crate) fn relative(named: &str) -> &str {
