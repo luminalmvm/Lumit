@@ -128,7 +128,7 @@ Future<void> _workspaceAndExport() async {
   await pause(2.5);
   // ignore: avoid_print
   print('DEBUG VISIBLE ${panelVisible(ui.split, Panel.debug)}');
-  await captureUi('workspace.png');
+  await captureUi('compositing-workspace.png');
 
   // ---- Shot: the export settings ------------------------------------------
   await openExportForShots(_context, ui.selectedComp!);

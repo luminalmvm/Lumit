@@ -1,7 +1,7 @@
 ---
 import { Image } from "astro:assets";
 import type { StarlightRouteData } from "@astrojs/starlight/route-data";
-import workspace from "../../assets/shots/workspace.png";
+import workspace from "../../assets/shots/compositing-workspace.png";
 
 type Link = Extract<StarlightRouteData["sidebar"][number], { type: "link" }>;
 
@@ -26,12 +26,12 @@ type Region = {
 };
 
 const map: Region[] = [
-  { id: "toolbar", href: "/panels/toolbar/", box: [2, 30, 636, 60], c: "azure", tag: "after" },
-  { id: "workspaces", href: "/use/workspaces/", name: "Workspaces", box: [1300, 31, 1704, 58], c: "amber", tag: "before" },
-  { id: "project", href: "/panels/project/", box: [0, 62, 375, 656], c: "mint", tag: "at", at: [14, 578] },
-  { id: "viewer", href: "/panels/viewer/", box: [380, 62, 1357, 656], c: "violet", tag: "at", at: [398, 98] },
-  { id: "effects", href: "/panels/effects-presets/", box: [1366, 62, 1704, 582], c: "coral", tag: "at", at: [1700, 393], end: true },
-  { id: "timeline", href: "/panels/timeline/", box: [0, 660, 1704, 941], c: "teal", tag: "at", at: [14, 866] },
+  { id: "toolbar", href: "/panels/toolbar/", box: [2, 30, 686, 60], c: "azure", tag: "after" },
+  { id: "workspaces", href: "/use/workspaces/", name: "Workspaces", box: [1356, 31, 1704, 58], c: "amber", tag: "before" },
+  { id: "project", href: "/panels/project/", box: [0, 62, 375, 631], c: "mint", tag: "at", at: [14, 560] },
+  { id: "viewer", href: "/panels/viewer/", box: [380, 62, 1325, 631], c: "violet", tag: "at", at: [398, 98] },
+  { id: "effects", href: "/panels/effects-presets/", box: [1331, 62, 1704, 487], c: "coral", tag: "at", at: [1700, 393], end: true },
+  { id: "timeline", href: "/panels/timeline/", box: [0, 636, 1704, 941], c: "teal", tag: "at", at: [14, 895] },
 ];
 
 const regions = map.map((region) => {
@@ -53,7 +53,7 @@ const regionFor = new Map(regions.map((r) => [r.href, r]));
   <figure class="shot">
     <Image
       src={workspace}
-      alt="The Edit workspace: toolbar, Project, Viewer, Effects & presets and Timeline."
+      alt="The Compositing workspace: toolbar, Project, Viewer, Effects and Timeline."
       widths={[640, 960, 1280, W]}
       sizes="(min-width: 72rem) calc(100vw - 30rem), calc(100vw - 2.5rem)"
     />
