@@ -4233,17 +4233,20 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final frames = comp.durationFrames();
     var (first, last) = (frames, 0);
     for (final entry in model.layers) {
-      if (!entry.info.hasTimelineSpan) continue;
+      final info = entry.info;
+      if (!info.hasTimelineSpan || info.kind == BridgeLayerKind.bus) continue;
       final (from, to) = shownEnds(entry, model.fps);
-      first = min(first, from.round());
-      last = max(last, to.round());
+      final (start, end) = (max(0, from.round()), min(frames, to.round()));
+      if (end <= start) continue;
+      first = min(first, start);
+      last = max(last, end);
     }
-    first = max(0, first);
-    last = min(frames, last);
     final now = workAreaFrames(comp);
     final fitted = now.start == first && now.end == last;
+    final whole = last <= first || fitted || first == 0 && last == frames;
+    if (whole && comp.getWorkArea() == null) return;
     comp.setWorkArea(
-        span: last <= first || fitted || first == 0 && last == frames
+        span: whole
             ? null
             : BridgeSpan(
                 inPoint: comp.timeOfFrame(frame: first),
