@@ -7,6 +7,7 @@
 // before it ran.
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -16,7 +17,10 @@ import 'package:lumit_flutter/panels/caption_styles.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'export_harness.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/lib.dart';
 import 'package:lumit_flutter/state/preset_export.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
@@ -90,6 +94,55 @@ void main() {
       expect(face(tester, 'export-preset'), 'YouTube 4K60',
           reason: 'not the first built-in, which is what it opens on when '
               'nothing has been said');
+    });
+
+    testWidgets('the panel says how big the file is and how long it takes',
+        (tester) async {
+      exportDefaultsSet(
+        defaults: const BridgeExportDefaults(
+          preset: '',
+          codec: 'prores_422',
+          filenameTemplate: '',
+          destination: exportDestinationAsk,
+          folder: '',
+        ),
+      );
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(
+          name: 'Small',
+          settings: BridgeCompSettings(
+              name: 'Small',
+              width: 64,
+              height: 36,
+              fpsNum: 10,
+              fpsDen: 1,
+              duration: const BridgeRational(num: 1, den: 1),
+              background: F32Array4(Float32List.fromList([0, 0, 0, 1])),
+              shutterAngle: 180,
+              motionBlurSamples: 16,
+              motionBlurLimit: 128));
+      comp.addSolidLayer();
+      await tester.pumpWidget(hostPanel(
+        child: ExportSettingsBody(
+          comp: comp,
+          project: p.state.project,
+          colour: p.uiState.colourSummary,
+          picker: null,
+          region: null,
+          cut: false,
+          selection: null,
+          onClose: () {},
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(700, 900),
+      ));
+      final said = find.textContaining(RegExp(r'^About \S+ [KM]?B · Takes 1 s\n10 '));
+      expect(said, findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+      await settleFrb(tester,
+          maxRounds: 1500, until: () => said.evaluate().isNotEmpty);
+      expect(said, findsOneWidget);
     });
 
     testWidgets('a queued export keeps the caption files already there',

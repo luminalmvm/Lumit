@@ -14,13 +14,15 @@ use crate::headless::HeadlessRenderer;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Forecast {
     pub bytes: Option<u64>,
+    pub under: bool,
     pub seconds: f64,
 }
 
 const SPEND: f64 = 2.0;
 const MOST: f64 = 8.0;
-const RUN: usize = 30;
-const PLACES: usize = 4;
+const RATED: (usize, usize) = (4, 30);
+const STORED: (usize, usize) = (8, 15);
+const FEW: usize = 3;
 
 struct Pass {
     bytes: Vec<f64>,
@@ -57,35 +59,46 @@ pub fn forecast(
             outputs::spec_for(quiet, also),
         ));
     }
+    let rated = files.iter().any(|(_, file)| file.format.caps().bit_rate);
+    let (places, run) = if rated { RATED } else { STORED };
     renderer.set_transparent_background(spec.channels == Channels::RgbAlpha);
     let mut pass = |places, run| pass(renderer, doc, id, &files, (places, run), cancel);
     let mut look = || {
-        let Some(stills) = pass(PLACES, 1)? else {
+        let Some(stills) = pass(places, 1)? else {
             return Ok(None);
         };
-        let least = stills.each * RUN.min(stills.total) as f64;
-        if least > MOST {
-            return Ok(Some(Forecast {
-                bytes: None,
-                seconds: stills.each * stills.total as f64,
-            }));
-        }
-        let places = ((SPEND / least) as usize).clamp(1, PLACES);
-        Ok(pass(places, RUN)?.map(|runs| {
-            let long = runs.total as f64 / runs.fps;
-            let bytes = files.iter().enumerate().map(|(n, (_, file))| {
-                let sampled = whole(file.format, (places, &stills, &runs), n);
-                let most = file
-                    .resolved_bitrate(size, runs.fps)
-                    .filter(|_| runs.drawn < runs.total)
-                    .map(|(rate, _)| rate as f64 / 8.0 * long);
-                let picture = most.map_or(sampled, |most| sampled.min(most));
-                (picture + sound(spec, file.format) / 8.0 * long) as u64
-            });
-            Forecast {
-                bytes: Some(bytes.sum()),
-                seconds: runs.each * runs.total as f64,
-            }
+        let afford = (SPEND / stills.each) as usize;
+        let (places, run) = match rated {
+            true => ((afford / run).clamp(1, places), run),
+            false => (places, (afford / places).clamp(FEW, run)),
+        };
+        let dear = stills.each * (places * run).min(stills.total) as f64 > MOST;
+        let ran = match dear {
+            true => None,
+            false => match pass(places, run)? {
+                None => return Ok(None),
+                ran => ran,
+            },
+        };
+        let runs = ran.as_ref().unwrap_or(&stills);
+        let long = runs.total as f64 / runs.fps;
+        let sizes = files.iter().enumerate().map(|(n, (_, file))| {
+            let sampled = whole(file.format, &stills, runs, n);
+            let rate = file.resolved_bitrate(size, runs.fps);
+            let (picture, under) = match rate {
+                _ if runs.drawn >= runs.total => (sampled, false),
+                _ if dear && (file.format.caps().bit_rate || grows(file.format)) => return None,
+                Some((rate, _)) => settled(sampled, rate as f64 / 8.0 * long)?,
+                None if file.format.caps().bit_rate => return None,
+                None => (sampled, false),
+            };
+            Some((picture + sound(spec, file.format) / 8.0 * long, under))
+        });
+        let sizes: Option<Vec<_>> = sizes.collect();
+        Ok(Some(Forecast {
+            bytes: sizes.as_ref().map(|s| s.iter().map(|s| s.0 as u64).sum()),
+            under: sizes.is_some_and(|s| s.iter().any(|s| s.1)),
+            seconds: runs.each * runs.total as f64,
         }))
     };
     let found = look();
@@ -106,18 +119,28 @@ fn sound(spec: &ExportSpec, format: ExportFormat) -> f64 {
     }
 }
 
-fn whole(format: ExportFormat, (places, stills, runs): (usize, &Pass, &Pass), n: usize) -> f64 {
+fn settled(sampled: f64, rate: f64) -> Option<(f64, bool)> {
+    match sampled / rate {
+        full if full >= 0.8 => Some((rate, false)),
+        light if light < 0.5 => Some((rate, true)),
+        _ => None,
+    }
+}
+
+fn grows(format: ExportFormat) -> bool {
+    matches!(format, ExportFormat::Gif | ExportFormat::Webp { .. })
+}
+
+fn whole(format: ExportFormat, stills: &Pass, runs: &Pass, n: usize) -> f64 {
     let (sampled, drawn, total) = (runs.bytes[n], runs.drawn as f64, runs.total as f64);
     if runs.drawn >= runs.total {
         return sampled;
     }
-    if !matches!(format, ExportFormat::Gif | ExportFormat::Webp { .. }) {
+    if !grows(format) {
         return sampled / drawn * total;
     }
-    let first = stills.bytes[n] / stills.drawn as f64;
-    let places = places as f64;
-    let later = ((sampled - first * places) / (drawn - places)).max(0.0);
-    first + later * (total - 1.0)
+    let (first, few) = (stills.bytes[n], stills.drawn as f64);
+    first + ((sampled - first) / (drawn - few)).max(0.0) * (total - few)
 }
 
 fn picked(total: usize, places: usize, run: usize) -> Vec<usize> {
@@ -202,6 +225,14 @@ mod tests {
             assert_eq!(found.len(), 120);
             assert!(found.windows(2).all(|w| w[0] < w[1]) && found[119] < total);
         }
+    }
+
+    #[test]
+    fn a_light_picture_is_only_said_to_be_under_its_bit_rate() {
+        assert_eq!(settled(11.0, 10.0), Some((10.0, false)));
+        assert_eq!(settled(8.0, 10.0), Some((10.0, false)));
+        assert_eq!(settled(6.5, 10.0), None);
+        assert_eq!(settled(2.0, 10.0), Some((10.0, true)));
     }
 
     #[test]
