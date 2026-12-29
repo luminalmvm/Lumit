@@ -17,6 +17,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/activity.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/export_session.dart';
 
 import 'export_harness.dart';
@@ -139,7 +140,9 @@ void main() {
     expect(await again(), hasLength(3));
     expect(second.readAsBytesSync().length, greaterThan(100));
     expect(dir.listSync(), hasLength(2));
+    session.uiState.workspace.applyWorkspacePreset(WorkspacePreset.edit);
     await tester.pumpWidget(const SizedBox());
+    await settleFrb(tester);
   });
 
   test('cancelling after a revision preserves the prior delivery', () async {
