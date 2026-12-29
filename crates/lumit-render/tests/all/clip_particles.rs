@@ -129,7 +129,9 @@ fn a_force_on_a_clip_pushes_what_it_pushes_from_a_layer() {
 
 #[test]
 fn particles_on_a_clip_have_their_handles() {
-    let (doc, comp) = with(particles(true), true);
+    let mut e = particles(true);
+    set(&mut e, "emitter_shape", EffectValue::Choice(3));
+    let (doc, comp) = with(e, true);
     let l = &doc.comp(comp).unwrap().layers[0];
     let (layer, effect) = (l.id, l.effects[0].id);
     let worn = on_a_clip(&doc, comp);
