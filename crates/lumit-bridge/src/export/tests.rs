@@ -185,6 +185,12 @@ fn a_part_of_a_megabit_and_a_max_size_come_back_as_they_went() {
     let fits = rate(&of(0.0, 10_000_000));
     assert!((900_000..1_000_000).contains(&fits), "{fits}");
     assert_eq!(rate(&of(0.0, 100_000)), 0);
+    let master = BridgeExportSpec {
+        codec: "prores_hq".into(),
+        ..of(0.0, 10_000_000)
+    };
+    let master = to_export_spec(&master, 1920, 1080).unwrap();
+    assert_eq!(master.bitrate, lumit_render::export::Bitrate::Auto);
 }
 
 /// `export_audio_rates` is one list standing in for every format's, so it is

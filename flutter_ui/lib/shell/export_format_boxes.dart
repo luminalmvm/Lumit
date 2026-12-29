@@ -43,7 +43,7 @@ const Map<String, String> _alsoCalled = {
 
 final Map<String, BridgeFormatCaps> _capsRead = {};
 
-BridgeFormatCaps _capsOf(String key) =>
+BridgeFormatCaps exportCapsOf(String key) =>
     _capsRead[key] ??= exportFormatCaps(codec: key);
 
 const Map<String, double> _pixelBytes = {
@@ -105,7 +105,7 @@ String? exportFormatKey(String codec, String container, [String? sound]) {
   for (final s in [if (sound != null) sound, usual]) {
     if (container == home && s == usual) return codec;
     final key = '$codec.$container.$s';
-    if (_capsOf(key).video) return key;
+    if (exportCapsOf(key).video) return key;
   }
   return null;
 }
@@ -192,14 +192,14 @@ class ExportFormatBoxes extends StatelessWidget {
       '${exportFormatName(codec)} ${_alsoCalled[codec] ?? ''} '
       '${_named(containers)}';
 
-  Widget? _mark(String codec) => _capsOf(codec).alpha
+  Widget? _mark(String codec) => exportCapsOf(codec).alpha
       ? const glyph.LumitIcon(LumitIcons.transparency, size: 12)
       : null;
 
   String _spoken(String codec, String? needs, String? size) => [
         exportFormatName(codec),
         if (needs != null) needs,
-        if (_capsOf(codec).alpha) l10n.exportCodecKeepsTransparency,
+        if (exportCapsOf(codec).alpha) l10n.exportCodecKeepsTransparency,
         if (size != null) size,
       ].join(', ');
 

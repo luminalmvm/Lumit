@@ -628,11 +628,15 @@ pub(super) fn queue_update(id: u32, spec: &BridgeExportSpec, out_path: &str) -> 
     if matches!(item.source, Source::Job { .. }) {
         return Err(GONE.to_owned());
     }
+    let out_path = with_format_extension(out_path, &spec.codec);
+    if item.spec == *spec && item.out_path == out_path {
+        return Ok(());
+    }
     changed();
     item.facts = facts::Facts::default();
     item.left = None;
     item.spec = spec.clone();
-    item.out_path = with_format_extension(out_path, &spec.codec);
+    item.out_path = out_path;
     Ok(())
 }
 

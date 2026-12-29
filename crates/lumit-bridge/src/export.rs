@@ -302,6 +302,7 @@ pub(crate) fn to_export_spec(
     let default_spec = ExportSpec::default();
     let format = export_format(&spec.codec)?;
     let still = matches!(format, ExportFormat::Still(_));
+    let sized = format.caps().bit_rate && format.video_codec().is_some();
     let mut metadata = Metadata::new();
     for field in &spec.metadata {
         metadata.set(&field.key, &field.value);
@@ -310,7 +311,7 @@ pub(crate) fn to_export_spec(
         format,
         target: (spec.width > 0 && spec.height > 0).then_some((spec.width, spec.height)),
         bitrate: match (spec.bitrate_auto, spec.bitrate_mbps) {
-            _ if spec.max_bytes > 0 => Bitrate::MaxSize {
+            _ if spec.max_bytes > 0 && sized => Bitrate::MaxSize {
                 bytes: spec.max_bytes.into(),
                 aim: spec.max_bytes.into(),
             },

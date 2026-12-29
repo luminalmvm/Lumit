@@ -315,6 +315,36 @@ void main() {
       expect((noise(tester), settings()), (true, own));
     });
 
+    check('a look at a row leaves its settings as they were', (tester) async {
+      String said(int id) {
+        final s = exportQueueSpec(id: id)!;
+        return [
+          s.preset, s.codec, s.width, s.height, s.bitrateMbps, s.peakMbps,
+          s.maxBytes, s.bitrateAuto, s.constantBitrate, s.fps,
+          s.rangeStartFrame, s.rangeEndFrame, s.includeAudio, s.audioBitRate,
+          s.audioRate, s.audioDepth, s.audioChannels, s.depth, s.alphaChannel,
+          s.straightAlpha, s.colourSpace, s.resample, s.cropTop, s.cropLeft,
+          s.cropBottom, s.cropRight, s.fill, s.useRegionOfInterest,
+          for (final m in s.metadata) '${m.key}=${m.value}',
+          s.qualityDivisor, s.effects, s.honourSolo, s.renderGuides,
+          s.motionBlur, s.retimeBlend, s.useProxies, s.makeANoise,
+          s.openFolder, s.gifDither, s.gifPalettePerFrame, s.gifPlays,
+          s.captions, s.loudness?.lufs, s.stems, s.also.length,
+        ].join('|');
+      }
+
+      final first = queue('first', from: 0, to: 40);
+      queue('second', from: 0, to: 40);
+      ui.exportSession.refresh();
+      await shown(tester);
+      final before = (said(first), row(first).path);
+      await tap(tester, find.text('first.mp4'));
+      await tap(tester, find.byKey(_noise));
+      await tap(tester, find.byKey(_noise));
+      await tap(tester, find.text('second.mp4'));
+      expect((said(first), row(first).path), before);
+    });
+
     check('a change that cannot be saved stays with its row', (tester) async {
       final first = queue('first', from: 0, to: 40);
       queue('second', from: 0, to: 40);

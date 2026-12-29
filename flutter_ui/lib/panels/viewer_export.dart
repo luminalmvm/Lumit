@@ -167,9 +167,15 @@ class _ExportViewerState extends State<ExportViewer> {
       final result =
           await source.comp.encodedPreview(spec: spec, playback: playback);
       if (!mounted || generation != _revision || result.isEmpty) return;
-      final left = other == null
-          ? null
-          : await source.comp.encodedPreview(spec: other, playback: playback);
+      List<BridgeRenderedFrame>? left;
+      if (other != null) {
+        try {
+          left =
+              await source.comp.encodedPreview(spec: other, playback: playback);
+        } catch (e) {
+          debugPrint('Export preview: $e');
+        }
+      }
       if (!mounted || generation != _revision) return;
       final sides = [result, if (left != null) left];
       if (sides.any((frames) => frames.isEmpty)) return;

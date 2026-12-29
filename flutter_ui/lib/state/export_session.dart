@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 import 'dart:ui' as pixels;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -11,7 +12,7 @@ import '../src/rust/api/export/preview.dart';
 import '../src/rust/api/export/strip.dart';
 import '../src/rust/api/state.dart';
 import '../l10n/strings.dart';
-import '../shell/export_dialog_frb.dart' show exportDefaultFolder;
+import '../shell/export_dialog_frb.dart' show exportCapsOf, exportDefaultFolder;
 import '../shell/status_line_frb.dart' show statusLineExportStarted;
 import 'app_state.dart';
 import 'export_delivery.dart';
@@ -276,7 +277,7 @@ class ExportSession extends ChangeNotifier {
       list.group.files.contains(file) &&
       file.draft != null &&
       [file, list.open].every((f) =>
-          !exportIsStill(f.format) && exportFormatCaps(codec: f.format).video);
+          !exportIsStill(f.format) && exportCapsOf(f.format).video);
 
   void pairFile(ExportList list, ExportFile file) {
     if (!canPair(list, file)) return;
@@ -433,12 +434,12 @@ class ExportSession extends ChangeNotifier {
       final of = list.group;
       return ExportSource(of.comp, (at, playback) {
         final spec = file.draft!.spec;
-        final (start, end) = of.range;
         final fps = of.rateOf(spec);
+        final most = of.spansOf(file).map((s) => s.$3 - s.$2).reduce(max);
         return _sampled(spec, of.range, at, playback,
             size: of.sizeOf(spec),
             fps: fps,
-            frames: ((end - start) * fps / of.fps).round());
+            frames: (most * fps / of.fps).round());
       }, range: of.range);
     }
     return null;

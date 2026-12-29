@@ -148,7 +148,7 @@ extension _Checks on _ExportDialogState {
         line(
             _Tone.error,
             'room',
-            l10n.exportCheckRoom(byteSize(wants.round()), byteSize(room.toInt())),
+            l10n.exportCheckRoom(fileSize(wants.round()), fileSize(room.toInt())),
             l10n.exportCheckFolder,
             widget.list == null ? _choose : _pickFolder),
       if (_limits && _bitrateBps <= 0)

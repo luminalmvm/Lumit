@@ -242,7 +242,7 @@ Future<T?> showLumitPopup<T>({
   final rtl = (direction == TextDirection.rtl) != hangsFromEnd;
   final completer = Completer<T?>();
   final flipped = ValueNotifier<bool>(false);
-  final tops = keepsTop ? <Size, double>{} : null;
+  final held = keepsTop ? <Size, (bool, double)>{} : null;
   final ghost = GlobalKey();
   late OverlayEntry entry;
   late _PopupHandle handle;
@@ -338,7 +338,7 @@ Future<T?> showLumitPopup<T>({
           Positioned.fill(
             child: CustomSingleChildLayout(
               delegate: _PopupLayout(anchor,
-                  above: above, flipped: flipped, rtl: rtl, tops: tops),
+                  above: above, flipped: flipped, rtl: rtl, held: held),
               child: EdgeFade(
                 axis: Axis.vertical,
                 child: SingleChildScrollView(
@@ -558,9 +558,9 @@ class _PopupLayout extends SingleChildLayoutDelegate {
   /// Whether [anchor] is the popup's top right corner rather than its left.
   final bool rtl;
 
-  final Map<Size, double>? tops;
+  final Map<Size, (bool, double)>? held;
   const _PopupLayout(this.anchor,
-      {this.above, this.flipped, this.rtl = false, this.tops});
+      {this.above, this.flipped, this.rtl = false, this.held});
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
@@ -572,20 +572,24 @@ class _PopupLayout extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final over = above;
+    final was = held?[size];
     final up = over != null &&
-        anchor.dy + childSize.height > size.height &&
-        over > size.height - anchor.dy;
+        (was?.$1 ??
+            anchor.dy + childSize.height > size.height &&
+                over > size.height - anchor.dy);
     final flip = flipped;
     if (flip != null && flip.value != up) {
       // After the frame, as a rebuild cannot be asked for during layout.
       SchedulerBinding.instance.addPostFrameCallback((_) => flip.value = up);
     }
-    final top = (up ? over - childSize.height : anchor.dy)
+    var top = (up ? over - childSize.height : anchor.dy)
         .clamp(0.0, (size.height - childSize.height).clamp(0.0, 1e6));
+    if (was != null) top = min(top, was.$2);
+    held?[size] = (up, top);
     final left = rtl ? anchor.dx - childSize.width : anchor.dx;
     return Offset(
       left.clamp(0.0, (size.width - childSize.width).clamp(0.0, 1e6)),
-      tops?.update(size, (was) => min(was, top), ifAbsent: () => top) ?? top,
+      top,
     );
   }
 

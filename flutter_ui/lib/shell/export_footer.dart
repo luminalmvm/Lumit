@@ -183,7 +183,7 @@ extension _ListFooter on _ExportDialogState {
                       : l10n.exportAbout(size),
           [
             if (seconds > 0) _takes(seconds),
-            if (room != null) l10n.exportFree(byteSize(room.toInt())),
+            if (room != null) l10n.exportFree(fileSize(room.toInt())),
           ].join(' \u00b7 '),
           actions);
     }

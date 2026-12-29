@@ -124,4 +124,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(picked, 'Ash');
   });
+
+  testWidgets('a list that grows and shrinks again keeps its search still',
+      (tester) async {
+    final all = [for (var i = 0; i < 16; i++) 'Row $i'];
+    await tester.pumpWidget(host(Align(
+      alignment: const Alignment(0, 0.3),
+      child: BareDropdown<String>(
+        value: all.first,
+        options: all.take(2).toList(),
+        label: (o) => o,
+        find: (terms) => switch (terms) {
+          [] => (all.take(2).toList(), null),
+          ['all'] => (all, null),
+          _ => (all.take(1).toList(), null),
+        },
+        onChanged: (_) {},
+      ),
+    )));
+    Rect menu() => tester.getRect(find.byType(FloatSurface));
+    Future<void> type(String words) async {
+      await tester.enterText(find.byType(HouseTextField), words);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.byType(BareDropdown<String>));
+    await tester.pumpAndSettle();
+    final opened = menu();
+    await type('all');
+    final grown = menu();
+    expect(grown.top, lessThan(opened.top));
+    expect(grown.bottom, 600);
+    await type('one');
+    expect(menu().top, grown.top);
+    expect(menu().height, lessThan(opened.height));
+  });
 }

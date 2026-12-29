@@ -635,6 +635,7 @@ class _ExportFilesState extends State<ExportFiles> {
   }
 
   void _remove(ExportFile file) {
+    _session.beside.value = null;
     _list.remove(file);
     setState(() => _stepped = _list.open);
     WidgetsBinding.instance.addPostFrameCallback((_) => _stepped = null);
@@ -898,6 +899,7 @@ class _ExportFilesState extends State<ExportFiles> {
             next.name = _list.nameFor(exportEnding(made.codec));
           }
         }
+        _session.beside.value = null;
         _list.add(next);
       },
     ).open(context);

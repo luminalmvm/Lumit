@@ -94,7 +94,6 @@ import 'export_ending.dart';
 import 'export_files.dart';
 import 'export_queue_frb.dart' show exportLeftAlone, fileSize;
 import 'export_queue_rows.dart' show exportHaltedWhy, exportTook;
-import 'settings_rows.dart' show byteSize;
 import 'settings_window_frb.dart';
 import 'status_line_frb.dart';
 
@@ -1136,12 +1135,17 @@ class _ExportDialogState extends State<ExportSettingsBody>
         ? _audioRate
         : _audioSampleRate * _audioDepth * _audioChannels;
     final bits = (_caps.video ? _bitrateBps : 0) + (_sounds ? sound : 0);
-    return bits * (end - start).clamp(0, 1 << 30) / _compFps / 8;
+    return _held(_caps, bits * (end - start).clamp(0, 1 << 30) / _compFps / 8);
   }
+
+  double _held(BridgeFormatCaps caps, double bytes) =>
+      _hasMaxSize && caps.bitRate && caps.video
+          ? min(bytes, _maxSize * 1e6)
+          : bytes;
 
   double? _bytesAs(String codec) {
     if (_compFps <= 0) return null;
-    final caps = _capsOf(codec);
+    final caps = exportCapsOf(codec);
     final (start, end) = _range;
     final seconds = (end - start).clamp(0, 1 << 30) / _compFps;
     final (width, height) = _outputSize;
@@ -1163,7 +1167,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
                     frames: (seconds * rate).round())
                 .toInt() /
             8;
-    return picture <= 0 ? null : (picture + sound) * seconds;
+    return picture <= 0 ? null : _held(caps, (picture + sound) * seconds);
   }
 
   String get _summary {
@@ -1192,7 +1196,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
     ];
     final more = [
       ...lines.skip(1),
-      if (room != null) l10n.exportFree(byteSize(room.toInt())),
+      if (room != null) l10n.exportFree(fileSize(room.toInt())),
     ].join(' \u00b7 ');
     final (:sizes, :rest) = _widest;
     return ExportEnding(
@@ -1320,7 +1324,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
       height: own ? 0 : height,
       bitrateMbps: _bitrate,
       peakMbps: _peak,
-      maxBytes: _limits ? (_maxSize * 1e6).round() : 0,
+      maxBytes: _hasMaxSize ? (_maxSize * 1e6).round() : 0,
       bitrateAuto: _autoBitrate,
       constantBitrate: _constantBitrate,
       fps: _ownRate ? _fps : 0,
@@ -3465,6 +3469,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
     if (caps.straightAlpha != _caps.straightAlpha) {
       _straightAlpha = caps.straightAlpha;
     }
+    if (_captions == BridgeCaptionsOut.embed && !caps.subtitles) {
+      _captions = BridgeCaptionsOut.burn;
+    }
     int held(List<int> offered, int now) => offered.isEmpty
         ? now
         : offered.lastWhere((v) => v <= now, orElse: () => offered.first);
@@ -3601,7 +3608,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   @override
   void ending(String extension) {
     if (extension == _format.extension) return;
-    if (_videoFile && _videoContainers.contains(extension)) {
+    if (!_lone && exportContainers.contains(extension)) {
       _setFormat(_formatOf(exportInContainer(_format.key, extension,
           clear: _seeThrough || _alphaChannel))!);
       return;
@@ -3793,13 +3800,13 @@ class _ExportDialogState extends State<ExportSettingsBody>
             'export.${_format.extension}',
             extension: _format.extension,
             label: _videoFile ? l10n.exportTypeVideo : _format.pickerLabel,
-            also: _videoFile ? _videoContainers : const [],
+            also: _lone ? const [] : _videoContainers,
             numbered: _format.type == ExportOutputType.imageSequence,
           );
     if (path == null) return;
     final typed = path.split('.').last.toLowerCase();
     _edit(() {
-      if (_videoFile &&
+      if (!_lone &&
           typed != _format.extension &&
           exportContainers.contains(typed)) {
         _format = _formatOf(exportInContainer(_format.key, typed,

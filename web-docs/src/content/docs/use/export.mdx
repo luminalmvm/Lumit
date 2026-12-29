@@ -300,8 +300,8 @@ MKV, ProRes 422 HQ for MOV, or ProRes 4444 where the picture is transparent, VP9
 or WAV.
 
 Type in either list to search it. The codec list stays in its container. The container list finds
-codecs too, and picks both at once: *prores* then `Enter` is a MOV with ProRes 422 HQ, and *hevc
-mov* is a MOV with HEVC. The arrow keys move through both lists.
+codecs too, and picks both at once: *prores* then `Enter` is a MOV with ProRes 422 HQ, or stays
+an MKV in one, and *hevc mov* is a MOV with HEVC. The arrow keys move through both lists.
 
 A name typed in the list of files or in **Browse…** that ends in `.mp4`, `.mov`, `.mkv` or `.webm` changes the container.
 
@@ -404,7 +404,7 @@ encoded in software. On macOS every export is encoded in software.
 | **Proxies** | *Use no proxies*, or *Use all proxies*. See [Proxies](/use/proxies/). |
 | **Guide layers** | *All off*, or *Current settings*, which writes the [guide layers](/use/layers/#guide-layers) too. |
 | **Colour depth** | The same setting as **Depth** in Picture. |
-| **Captions** | Drawn when the composition has a caption layer of its own. *Burn in*, an *SRT file* or *WebVTT file* beside the export, one per caption layer, or *In the video file*, which only an MP4 or MOV holds. |
+| **Captions** | Drawn when the composition has a caption layer of its own. *Burn in*, an *SRT file* or *WebVTT file* beside the export, one per caption layer, or *In the video file*, which only an MP4, MOV or MKV holds. |
 
 An audio-only export takes none of these.
 
@@ -569,7 +569,8 @@ plugin still misses it the export fails, naming the plugin.
 
 A video or image sequence that stops partway keeps the frames already written, whether a frame
 could not be drawn, the drive filled up or Lumit closed. Its row says why, and how many are kept.
-**Carry on** goes on from there. Frames after the last keyframe are drawn again. After a full
+**Carry on** goes on from there, and **Show layer** goes to the layer that could not be drawn.
+Frames after the last keyframe are drawn again. After a full
 drive, **Change folder** carries on in another folder. Carrying on writes a new file beside the
 frames kept, so the drive needs room for the whole file. Without it, the row says how much is
 needed. Frames whose footage has changed since are drawn again.

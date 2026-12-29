@@ -177,3 +177,22 @@ fn an_unreadable_queue_is_set_aside_and_the_next_one_saved() {
     assert_eq!(snapshots(dir.path()), 0);
     assert_eq!(std::fs::read(backup).unwrap(), b"mine");
 }
+
+#[test]
+fn a_kept_export_outlives_an_update_that_changes_nothing() {
+    let (doc, comp) = project();
+    let mut row = item(9_001, &doc, comp, ItemState::Waiting);
+    row.facts.missing = true;
+    super::super::slot().lock().unwrap().queue.push(row);
+    let row = || {
+        let run = super::super::slot().lock().unwrap();
+        let item = run.queue.iter().find(|item| item.id == 9_001).unwrap();
+        (item.facts.missing, item.out_path.clone())
+    };
+    let same = BridgeExportSpec::default();
+    super::super::queue_update(9_001, &same, "out_9001.mp4").unwrap();
+    assert!(row().0, "nothing was read again");
+    super::super::queue_update(9_001, &same, "other.mp4").unwrap();
+    assert_eq!(row(), (false, "other.mp4".into()));
+    super::super::queue_remove(9_001);
+}

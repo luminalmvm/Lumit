@@ -55,7 +55,6 @@ import 'export_queue_rows.dart';
 import 'pro_window.dart' show writtenBytes;
 import 'review_link_parts.dart' show reviewTag;
 import 'settings_account.dart' show askBefore;
-import 'settings_rows.dart' show byteSize;
 import 'status_line_frb.dart';
 
 const double exportQueueWidth = 800;
@@ -1277,13 +1276,22 @@ class _ExportQueueState extends State<ExportQueueBody> {
     final folder = await pickFolder();
     final spec = exportQueueSpec(id: item.id);
     if (folder == null || spec == null || !mounted) return;
+    final path = '$folder/${_leaf(item.path)}';
+    final taken = exportPathTaken(
+        path: path,
+        codec: item.codec,
+        captions: spec.captions,
+        also: spec.also,
+        except: item.id);
     _carryOn(
         item,
-        exportFreePath(
-            path: '$folder/${_leaf(item.path)}',
-            codec: item.codec,
-            captions: spec.captions,
-            also: spec.also));
+        taken
+            ? exportFreePath(
+                path: path,
+                codec: item.codec,
+                captions: spec.captions,
+                also: spec.also)
+            : path);
   }
 
   Future<void> _copy(int id) async {
@@ -2229,11 +2237,11 @@ String clockTime(int seconds) {
 }
 
 /// A file's size, in kilobytes under one megabyte.
-String fileSize(int bytes) => bytes < 1 << 20
-    ? '${(bytes / 1024).ceil()} ${l10n.unitKb}'
-    : bytes < 10 << 20
-        ? '${(bytes / (1 << 20)).toStringAsFixed(1)} ${l10n.unitMb}'
-        : byteSize(bytes);
+String fileSize(int bytes) => bytes < 1e6
+    ? '${(bytes / 1e3).ceil()} ${l10n.unitKb}'
+    : bytes < 1e9
+        ? '${(bytes / 1e6).toStringAsFixed(bytes < 1e7 ? 1 : 0)} ${l10n.unitMb}'
+        : '${(bytes / 1e9).toStringAsFixed(1)} ${l10n.unitGb}';
 
 const EdgeInsets exportBodyPaddingForQueue =
     EdgeInsets.fromLTRB(14, 10, 14, 12);

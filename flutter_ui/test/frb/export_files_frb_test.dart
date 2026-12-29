@@ -256,6 +256,13 @@ void main() {
       await join(1);
       await tap(tester, 'export-file-1');
       expect((list().open, session.pair), (second, null));
+      await tap(tester, 'export-file-0');
+      await join(1);
+      focusRow(tester, 1);
+      await shown(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await shown(tester);
+      expect(session.beside.value, isNull);
     });
 
     check('each region is a file of its own', (tester) async {
@@ -527,6 +534,18 @@ void main() {
       expect(key('export-check-low'), findsOneWidget);
       await tap(tester, 'export-check-fix-low');
       expect((spec().width, spec().height, spec().maxBytes), (640, 360, 500000));
+
+      for (final (ending, codec) in [
+        ('gif', 'gif'),
+        ('mov', 'prores_hq'),
+        ('mp4', 'h264'),
+      ]) {
+        ui.exportSession.page!.ending(ending);
+        await shown(tester);
+        expect((spec().codec, spec().maxBytes), (codec, 500000));
+        expect(key('export-max-size'),
+            codec == 'h264' ? findsOneWidget : findsNothing);
+      }
 
       await tester.ensureVisible(key('export-bitrate-custom'));
       await tap(tester, 'export-bitrate-custom');
