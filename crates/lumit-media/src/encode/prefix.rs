@@ -40,6 +40,9 @@ impl Encoder {
     }
 
     pub fn leave(&mut self) {
+        if self.closed {
+            return;
+        }
         if let Some(v) = self.video.as_mut() {
             let _ = v.ctx.send_frame(None);
             let _ = drain_packets(&mut v.ctx, &mut self.output, 0, true);

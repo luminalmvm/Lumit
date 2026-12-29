@@ -5,8 +5,8 @@ use std::path::Path;
 const BLOCK: u64 = 8 << 20;
 
 pub(super) fn room_for_index(path: &Path, samples: u64) -> io::Result<()> {
-    let mut file = File::options().append(true).open(path)?;
-    let length = file.metadata()?.len();
+    let mut file = File::options().write(true).open(path)?;
+    let length = file.seek(SeekFrom::End(0))?;
     let mut wanted = io::repeat(0).take(samples * 64 + (1 << 20));
     let written = io::copy(&mut wanted, &mut file);
     file.set_len(length)?;
@@ -152,6 +152,7 @@ mod tests {
                 continue;
             }
             encoder.finish().unwrap();
+            encoder.leave();
             let index = crate::index::build_frame_index(&path).unwrap();
             assert_eq!(index.frame_count(), 600, "{name}");
             if codec != VideoCodec::Vp9 {

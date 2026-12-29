@@ -687,6 +687,7 @@ pub struct Encoder {
     subtitles: Vec<subtitles::SubtitleStream>,
     indexed_last: Option<std::path::PathBuf>,
     finished: bool,
+    closed: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]

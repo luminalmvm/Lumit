@@ -193,6 +193,7 @@ impl Encoder {
             let sounds = 1 + self.more_audio.len() as u64;
             super::front::room_for_index(path, frames * (1 + 2 * sounds)).map_err(failed)?;
         }
+        self.closed = true;
         self.output
             .write_trailer()
             .map_err(at("finishing the file"))?;

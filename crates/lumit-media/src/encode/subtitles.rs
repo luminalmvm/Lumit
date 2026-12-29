@@ -182,6 +182,9 @@ pub(super) fn open_using(
     if sound.past_riff {
         header_opts = dict_set(header_opts, "rf64", "auto");
     }
+    if video.is_some() {
+        header_opts = dict_set(header_opts, "flush_packets", "1");
+    }
     output
         .write_header(&mut header_opts)
         .map_err(at("writing the header"))?;
@@ -194,6 +197,7 @@ pub(super) fn open_using(
         subtitles,
         indexed_last: recoverable.then(|| path.to_path_buf()),
         finished: false,
+        closed: false,
     })
 }
 
