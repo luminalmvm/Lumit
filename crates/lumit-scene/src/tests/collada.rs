@@ -82,6 +82,20 @@ fn a_dae_file_opens_with_its_picture_and_its_bones_turning() {
     close(corner(0.5, 1), [1.0, 0.0, 0.0]);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_picture_that_cannot_be_read_is_left_out() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("arm.dae");
+    let beside = dir.path().join("wood grain.bmp");
+    std::fs::write(&path, ARM).unwrap();
+    std::fs::write(&beside, picture()).unwrap();
+    std::fs::set_permissions(&beside, std::fs::Permissions::from_mode(0)).unwrap();
+    let scene = crate::read_native(&path, Limits::MODEL, &AtomicBool::new(false)).unwrap();
+    assert_eq!(scene.missing.len(), 1, "{:?}", scene.missing);
+}
+
 #[test]
 fn a_dae_curve_bends_as_its_tangents_say() {
     let tangents = r##"<source id="in"><float_array id="ina" count="4">0 0 0.5 360</float_array>
