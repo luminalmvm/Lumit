@@ -453,13 +453,13 @@ Future<String?> pickTemplateDataSaveLocation(String suggestedName) async {
       '$suggestedName.csv');
 }
 
-XTypeGroup _addonGroup() =>
-    XTypeGroup(label: l10n.fileTypeAddon, extensions: const ['json']);
-
-/// Pick the `addon.json` of a pack to install from disk, with the files it
+/// Pick an extension's package, or the `addon.json` of a pack with the files it
 /// names sitting beside it. Null when cancelled.
-Future<String?> pickAddonManifest() async {
-  final file = await _openFile(acceptedTypeGroups: [_addonGroup()]);
+Future<String?> pickAddonOrExtension() async {
+  final file = await _openFile(acceptedTypeGroups: [
+    XTypeGroup(
+        label: l10n.fileTypeAddon, extensions: const ['lfx', 'json']),
+  ]);
   return file?.path;
 }
 
@@ -478,13 +478,6 @@ Future<String?> pickStylePackageSaveLocation(String suggestedName) async {
       XTypeGroup(
           label: l10n.fileTypeStyle, extensions: const [styleFileExtension]),
       suggestedName);
-}
-
-Future<String?> pickExtensionPackage() async {
-  final file = await _openFile(acceptedTypeGroups: [
-    XTypeGroup(label: l10n.fileTypeExtensionPackage, extensions: const ['lfx'])
-  ]);
-  return file?.path;
 }
 
 Future<String?> pickKeymapSaveLocation() async {

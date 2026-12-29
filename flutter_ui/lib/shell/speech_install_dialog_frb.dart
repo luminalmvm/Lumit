@@ -304,7 +304,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     _service.addListener(_changed);
     _service.refresh();
     _read();
-    if (_service.entries.isEmpty) unawaited(_service.check());
+    if (!_service.fresh) unawaited(_service.check());
   }
 
   @override
@@ -531,7 +531,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
                       style: t.body),
             )
           else ...[
-            group(l10n.addonTaskSpeech, BridgeSpeechGroup.recognition),
+            group(l10n.speechPreferences, BridgeSpeechGroup.recognition),
             if (_of(BridgeSpeechGroup.wordTiming).isNotEmpty)
               group(l10n.speechWordTiming, BridgeSpeechGroup.wordTiming),
             if (_of(BridgeSpeechGroup.speakers).isNotEmpty)

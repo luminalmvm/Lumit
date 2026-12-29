@@ -5,12 +5,13 @@
 // the list, its languages and the set ticked for a recording all come from it.
 
 import 'dart:convert';
-import 'dart:io' show Directory;
+import 'dart:io' show Directory, File;
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/speech_install_dialog_frb.dart';
+import 'package:lumit_flutter/src/rust/api/addons.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
 import 'package:lumit_flutter/state/addons.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
@@ -227,6 +228,22 @@ void main() {
     await tester.tap(tick('omni-align-300m'));
     await tester.pumpAndSettle();
     expect(ticked(tester), {'gigaam-v4'});
+  });
+
+  testWidgets('an installed Qwen model asks only for the timing it lacks',
+      (tester) async {
+    const id = 'qwen3-asr-1-7b';
+    final file = File('${scratch.path}/$id.onnx')..writeAsBytesSync(_body);
+    await tester.runAsync(() => addonInstall(
+        manifest: jsonEncode(_pack(
+            id, 'Qwen3 ASR 1.7B', 7, 'speech', {'arch': 'qwen-large'})),
+        files: [file.path]));
+    addTearDown(() => addonRemove(id: id));
+
+    await open(tester, _options(language: 'en', model: id));
+    expect(tick(id), findsNothing);
+    expect(ticked(tester), {'nemotron-align-v2'});
+    expect(go(tester).onPressed, isNotNull);
   });
 
   testWidgets('a Qwen recording needs timing for its own language',

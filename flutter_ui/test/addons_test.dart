@@ -6,6 +6,7 @@
 // walking an install through its stages, refusing a file that is not the one
 // that was published, stopping part way, and taking a pack away again.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide Platform;
 
@@ -191,7 +192,7 @@ void main() {
       expect(service.failure, isNull);
       expect([for (final e in service.entries) e.id], ['runtime', 'rife']);
       expect(service.runtimeOffered?.name, 'ONNX Runtime');
-      expect([for (final e in service.available) e.id], ['rife'],
+      expect([for (final e in service.listed) e.id], ['rife'],
           reason: 'the runtime has its own section');
       final rife = service.entries.last;
       expect(rife.kind, AddonKind.model);
@@ -278,7 +279,7 @@ void main() {
         }),
       );
       await service.check();
-      final offer = service.available.single;
+      final offer = service.listed.single;
       expect(offer.kind, AddonKind.program);
       expect(service.runsAlone(offer), isTrue);
 
@@ -411,6 +412,111 @@ void main() {
               .listSync(recursive: true)
               .whereType<File>(),
           isEmpty);
+    });
+  });
+
+  group('the kept list', () {
+    test('is drawn at once, and nothing is installed from it', () async {
+      final first = serviceWith()..open();
+      await first.check();
+      expect(first.fresh, isTrue);
+
+      final asked = Completer<String>();
+      final service = serviceWith(fetch: (_) => asked.future)..open();
+      expect([for (final e in service.listed) e.id], ['rife']);
+      expect(service.fresh, isFalse);
+
+      final done = service.queue('rife');
+      await pumpEventQueue();
+      expect(service.isWaiting('rife'), isTrue);
+      expect(installs, isEmpty);
+
+      asked.complete(indexJson());
+      await done;
+      expect(installs, hasLength(1));
+    });
+
+    test('stays when there is no network, and says how old it is', () async {
+      await serviceWith().check();
+
+      final service = serviceWith(fetch: (_) async => throw 'offline')..open();
+      await service.check();
+      expect([for (final e in service.listed) e.id], ['rife']);
+      expect(service.listFailure, AddonFailure.network);
+      expect(service.listedOn, isNotNull);
+
+      await service.queue('rife');
+      expect(service.failureOf('rife'), AddonFailure.network);
+      expect(installs, isEmpty);
+    });
+  });
+
+  group('more than one at a time', () {
+    test('they are fetched in turn, and one still waiting can be stopped',
+        () async {
+      late AddonService service;
+      service = serviceWith(
+        download: chunked(between: () {
+          service.queue(blendAddonId);
+          expect(service.isWaiting(blendAddonId), isTrue);
+          service.stop(blendAddonId);
+          expect(service.isWaiting(blendAddonId), isFalse);
+          expect(service.canRemove('rife'), isFalse);
+          expect(service.canRemove('elsewhere'), isTrue);
+        }),
+      );
+      await service.check();
+      await service.queue('rife');
+      expect(service.stage, AddonStage.done);
+      expect(installs, hasLength(1));
+    });
+
+    test('one that fails says so on its own row, and the next still comes',
+        () async {
+      final service = serviceWith(
+        fetch: (_) async => jsonEncode({
+          ...jsonDecode(indexJson()) as Map<String, dynamic>,
+          'programs': [program],
+        }),
+        download: (url, into, {required onProgress, required cancelled}) =>
+            url.path.contains('rife')
+                ? throw 'the line went'
+                : chunked()(url, into,
+                    onProgress: onProgress, cancelled: cancelled),
+      );
+      await service.check();
+      final first = service.queue('rife');
+      final second = service.queue(blendAddonId);
+      await Future.wait([first, second]);
+
+      expect(service.failureOf('rife'), AddonFailure.network);
+      expect(service.failureOf(blendAddonId), isNull);
+      expect(jsonDecode(installs.single.manifest), program);
+    });
+
+    test('a first model counts the runtime it brings with it', () async {
+      final seen = <(int, int)>[];
+      var state = RuntimeState.missing;
+      late AddonService service;
+      service = AddonService(
+        list: () => scan,
+        remove: removed.add,
+        runtime: () => RuntimeStatus(state: state),
+        folder: () => scratch.path,
+        fetch: (_) async => indexJson(),
+        platformKey: 'windows-x86_64',
+        download:
+            chunked(between: () => seen.add((service.fetched, service.toFetch))),
+        install: (manifest, files) async {
+          state = RuntimeState.present;
+          scan = [...scan, Addon.fromManifest(jsonDecode(manifest))!];
+        },
+      );
+      await service.check();
+      await service.queue('rife');
+
+      expect([for (final a in scan) a.id], ['runtime', 'rife']);
+      expect(seen, [for (var i = 1; i <= 8; i++) (i * 512, 4096)]);
     });
   });
 

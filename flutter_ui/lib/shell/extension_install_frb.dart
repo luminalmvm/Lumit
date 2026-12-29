@@ -7,7 +7,6 @@ import 'package:lumit_flutter/src/rust/api/extensions.dart';
 
 import '../l10n/strings.dart';
 import '../state/extensions.dart';
-import '../state/file_dialogs.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
 
@@ -32,13 +31,6 @@ String extensionOutcomeText(BridgeExtensionOutcome outcome) =>
       BridgeExtensionOutcome_Busy() => l10n.extensionBusy,
       BridgeExtensionOutcome_Failed() => l10n.extensionFailed,
     };
-
-Future<void> installExtensionFromPackage(
-    BuildContext context, LumitState app, ExtensionService service) async {
-  final path = await pickExtensionPackage();
-  if (path == null || !context.mounted) return;
-  await installExtensionPackage(context, app, service, path);
-}
 
 Future<void> installExtensionPackage(BuildContext context, LumitState app,
     ExtensionService service, String path) async {
