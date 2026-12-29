@@ -239,17 +239,19 @@ class ExportSession extends ChangeNotifier {
   final drafts = <Object, ExportDraft>{};
   ExportPage? page;
 
-  final _lists = <CompositionReference, ExportList>{};
-  ExportList? _list;
+  final _lists = <ExportList>[];
 
   ExportList listOf(CompositionReference comp) {
-    final now = _list;
-    if (now != null && now.front(comp)) return now;
-    final kept = _lists[comp];
-    if (kept != null && kept.front(comp)) return _list = kept;
-    return _list = _lists[comp] = ExportList.of(comp, _app,
-        folder: exportDefaultFolder(exportDefaultsGet(),
-            projectPath: _app.project?.path()));
+    final list = _lists.where((l) => l.front(comp)).firstOrNull ??
+        ExportList.of(comp, _app,
+            folder: exportDefaultFolder(exportDefaultsGet(),
+                projectPath: _app.project?.path()));
+    if (_lists.firstOrNull != list) {
+      _lists
+        ..remove(list)
+        ..insert(0, list);
+    }
+    return list;
   }
 
   void pickFile(ExportList list, ExportFile file) {
@@ -599,7 +601,7 @@ class ExportSession extends ChangeNotifier {
     _clear();
     target.dispose();
     opened.dispose();
-    for (final list in _lists.values) {
+    for (final list in _lists) {
       list.dispose();
     }
     super.dispose();

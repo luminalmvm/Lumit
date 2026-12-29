@@ -605,7 +605,7 @@ class ExportList extends ChangeNotifier {
         file.flag = _flagOf(of, file, draft.spec);
       }
     }
-    notifyListeners();
+    if (!_gone) notifyListeners();
   }
 
   static String? _flagOf(
