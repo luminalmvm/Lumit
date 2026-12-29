@@ -10,6 +10,7 @@ import 'package:lumit_flutter/panels/waveform_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import 'package:lumit_flutter/src/rust/api/footage/analysis.dart';
+import 'package:lumit_flutter/theme/theme.dart' show LumitTheme;
 
 SourceWavePage page(int index, bool samples) {
   final width = samples ? 1 : 64;
@@ -382,6 +383,41 @@ void main() {
     await tester.pump();
     expect(listEquals(await paint(0, 1024), full), isTrue);
     waves.dispose();
+  });
+
+  testWidgets('neighbouring waveforms survive an incomplete shared window',
+      (tester) async {
+    final views = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
+    final reads = <(int, int)>[];
+    final painted = <(int, int)>[];
+    for (final (id, at) in [('one', 0.0), ('two', 3.0)]) {
+      views.want(id, 'track', 'file', (t) => t + at, 0, 1, .01,
+          (_, __, ___) => throw StateError('unexpected page request'),
+          open: (first, last) async {
+        reads.add((first, last));
+        if (first != last) return null;
+        return (
+          first: first,
+          last: last,
+          query: (Float64List edges) {
+            painted.add((first, edges.first.round()));
+            return Float32List((edges.length - 1) * 3);
+          }
+        );
+      });
+    }
+    views.keep({'one', 'two'});
+    await tester.pump();
+    expect(reads, [(0, 1), (0, 0), (1, 1)]);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
+    for (final id in ['one', 'two']) {
+      views.paint(canvas, id, const Rect.fromLTWH(0, 0, 100, 64),
+          0, 100, .01, 0, 0, LumitTheme.opaqueWhite);
+    }
+    recorder.endRecording().dispose();
+    expect(painted, [(0, 0), (1, 144000)]);
+    views.dispose();
   });
 
   testWidgets('a quiet lead-in stays visible at the clip edge', (tester) async {

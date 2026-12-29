@@ -22,6 +22,7 @@ const _rate = 48000;
 const _block = 64;
 const _cells = 2048;
 const _group = 32;
+const _indexPages = 8192;
 typedef SourceWavePage = (BridgeAnalysisStatus, BridgeAudioPeaks?, bool);
 typedef SourceWaveRead = Future<SourceWavePage> Function(
     int page, bool samples, bool background);
@@ -34,6 +35,15 @@ typedef _Extent = ({Object source, int first, int last, int bands});
 
 extension on _Extent {
   int get pages => (last - first + 1) * bands;
+
+  _Extent? union(_Extent next) {
+    if (source != next.source || bands != next.bands ||
+        first > next.last + 1 || last < next.first - 1) {
+      return null;
+    }
+    return (source: source, bands: bands,
+        first: math.min(first, next.first), last: math.max(last, next.last));
+  }
 
   bool covers(_Extent other) =>
       source == other.source && bands == other.bands &&
@@ -113,7 +123,7 @@ class SourceWaveStore implements TimelinePool {
           _indexes.removeWhere((key, _) => loaded.covers(key));
           _indexes[loaded] = result.query;
           var pages = _indexes.keys.fold(0, (n, key) => n + key.pages);
-          while (_indexes.length > 1 && (_indexes.length > 8 || pages > 8192)) {
+          while (_indexes.length > 1 && (_indexes.length > 8 || pages > _indexPages)) {
             final first = _indexes.keys.first;
             _indexes.remove(first);
             pages -= first.pages;
@@ -292,6 +302,7 @@ class SourceWaveViews {
   final _queue = <_Key, (SourceWaveRead, bool)>{};
   final _running = <_Key>{};
   final _opening = <_Extent, Set<String>>{};
+  final _pending = <(_Extent, SourceWaveOpen)>[];
   final _unavailable = <_Extent>{};
   final _newPeaks = <Object>{};
   final _failed = <_Key, DateTime>{};
@@ -430,8 +441,44 @@ class SourceWaveViews {
       return;
     }
     _opening[extent] = {id};
-    store._open(extent, open).then((query) => _opened(extent, query),
-        onError: (Object _) => _opened(extent, null));
+    _pending.add((extent, open));
+  }
+
+  void _openPending() {
+    var start = 0;
+    while (start < _pending.length) {
+      final (first, open) = _pending[start];
+      var range = first;
+      var end = start + 1;
+      while (end < _pending.length) {
+        final joined = range.union(_pending[end].$1);
+        if (joined == null || joined.pages > _indexPages) break;
+        range = joined;
+        end++;
+      }
+      final parts = end == start + 1 ? null : _pending.sublist(start, end);
+      _openRange(range, open, parts);
+      start = end;
+    }
+    _pending.clear();
+  }
+
+  Future<void> _openRange(_Extent range, SourceWaveOpen open,
+      [List<(_Extent, SourceWaveOpen)>? parts]) async {
+    final query = await store._open(range, open)
+        .onError((Object _, StackTrace __) => null);
+    if (_disposed) return;
+    if (parts == null) {
+      _opened(range, query);
+      return;
+    }
+    for (final (extent, read) in parts) {
+      if (query == null && extent != range) {
+        _openRange(extent, read);
+      } else {
+        _opened(extent, query);
+      }
+    }
   }
 
   void _opened(_Extent extent, SourceWaveQuery? query) {
@@ -463,6 +510,7 @@ class SourceWaveViews {
   }
 
   void keep(Set<String> visible) {
+    _openPending();
     final before = _views.length;
     _views.removeWhere((id, _) => !visible.contains(id));
     if (_unavailable.isNotEmpty) {
@@ -596,6 +644,7 @@ class SourceWaveViews {
         _prepare(entry.key, view);
       }
     }
+    _openPending();
   }
 
   void _pump() {
@@ -965,6 +1014,7 @@ class SourceWaveViews {
     _disposed = true;
     _ticker.dispose();
     _queue.clear();
+    _pending.clear();
     _views.clear();
   }
 }
