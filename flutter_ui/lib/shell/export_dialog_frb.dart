@@ -85,7 +85,7 @@ import '../state/export_plan.dart';
 import '../state/export_session.dart';
 import 'export_ending.dart';
 import 'export_files.dart';
-import 'export_queue_frb.dart' show exportMinutesLeft, fileSize;
+import 'export_queue_frb.dart' show exportLeftAlone, fileSize;
 import 'export_queue_rows.dart' show exportTook;
 import 'settings_rows.dart' show byteSize;
 import 'settings_window_frb.dart';

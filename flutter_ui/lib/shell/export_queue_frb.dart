@@ -505,7 +505,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                   summary: empty
                       ? ''
                       : [
-                          if (left != null) exportMinutesLeft(left),
+                          if (left != null) exportLeftAlone(left),
                           if (!widget.docked)
                             l10n.exportQueueSummary(
                               '${waiting + sentWaiting.length + arrivingWaiting}',
@@ -2187,6 +2187,11 @@ String exportMinutesLeft(double exact) {
   return minutes < 120
       ? l10n.exportLeftMinutes('$minutes')
       : l10n.exportLeftHours('${(minutes / 60).round()}');
+}
+
+String exportLeftAlone(double exact) {
+  final words = exportMinutesLeft(exact);
+  return words.replaceRange(0, 1, words[0].toUpperCase());
 }
 
 bool _asksMenu(KeyEvent event) =>
