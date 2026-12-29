@@ -24739,6 +24739,164 @@
   "@exportAddonMissing": {
     "description": "Export dialogue footer, in place of the summary: a layer asks for a model engine this machine cannot run, so the export is refused rather than written with something else."
   },
+  "exportChecks": "Before exporting",
+  "@exportChecks": {
+    "description": "Export panel: what a screen reader calls the lines above the Export button that say what may go wrong with the export."
+  },
+  "exportCheckMissing": "{count, plural, =1{{name} is missing} other{{count} files are missing}}",
+  "@exportCheckMissing": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: files the composition uses that can't be found. The button beside it is relinkEllipsis.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckSolo": "{count, plural, =1{Solo leaves out 1 layer} other{Solo leaves out {count} layers}}",
+  "@exportCheckSolo": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: layers that won't be in the file because another layer has Solo on. The button beside it is exportCheckIgnoreSolo.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportCheckIgnoreSolo": "Ignore solo",
+  "@exportCheckIgnoreSolo": {
+    "description": "Button beside exportCheckSolo: export every layer, whatever has Solo on."
+  },
+  "exportCheckQuality": "{quality} quality",
+  "@exportCheckQuality": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the picture is drawn at less than full quality. {quality} is exportQualityHalf, exportQualityThird or exportQualityQuarter, and the button beside it is exportQualityFull.",
+    "placeholders": {
+      "quality": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckEffects": "Effects are off",
+  "@exportCheckEffects": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the file is made without any effects. The button beside it is exportCheckTurnOn."
+  },
+  "exportCheckTurnOn": "Turn on",
+  "@exportCheckTurnOn": {
+    "description": "Button beside exportCheckEffects: export with effects."
+  },
+  "exportCheckOneFrame": "One frame long",
+  "@exportCheckOneFrame": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the range chosen is a single frame. The button beside it is exportSpanWholeComp."
+  },
+  "exportCheckBefore": "Nothing shows before {time}",
+  "@exportCheckBefore": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the range starts before the first layer. {time} is a timecode, and the button beside it is exportCheckStart.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckStart": "Start there",
+  "@exportCheckStart": {
+    "description": "Button beside exportCheckBefore: start the export where the first layer does."
+  },
+  "exportCheckAfter": "Nothing shows after {time}",
+  "@exportCheckAfter": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the range runs on past the last layer. {time} is a timecode, and the button beside it is exportCheckEnd.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckEnd": "End there",
+  "@exportCheckEnd": {
+    "description": "Button beside exportCheckAfter: end the export where the last layer does."
+  },
+  "exportCheckMuted": "Every sound layer is muted",
+  "@exportCheckMuted": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong. The button beside it is tipTransportUnmute."
+  },
+  "exportCheckThere": "{name} is already there",
+  "@exportCheckThere": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: a file of that name is there, so the export is given a number after its name. The button beside it is exportOverwrite.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckOverwrites": "Overwrites {name}",
+  "@exportCheckOverwrites": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the file already there is replaced. The button beside it is exportKeepBoth.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckAlpha": "Transparency turns black in {name}",
+  "@exportCheckAlpha": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the composition has see-through parts and the file being written can't hold them, or isn't set to. The button beside it is exportCheckKeepAlpha or exportCheckUse.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckKeepAlpha": "Keep alpha",
+  "@exportCheckKeepAlpha": {
+    "description": "Button beside exportCheckAlpha: write the transparency too."
+  },
+  "exportCheckUse": "Use {format}",
+  "@exportCheckUse": {
+    "description": "Button beside exportCheckAlpha, for a format that can't hold transparency: change to one that can. {format} is a format's name, such as ProRes 4444.",
+    "placeholders": {
+      "format": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckBars": "Black bars in {name}",
+  "@exportCheckBars": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the size chosen is another shape than the composition.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckRoom": "Needs {size}, {free} free",
+  "@exportCheckRoom": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the file won't fit on the drive. Both are sizes, such as 4.2 GB. The button beside it is exportCheckFolder.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "free": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckFolder": "Change folder",
+  "@exportCheckFolder": {
+    "description": "Button beside exportCheckRoom: choose where the file goes."
+  },
+  "exportCheckMore": "{count} more",
+  "@exportCheckMore": {
+    "description": "Export panel, under the first of the lines above the Export button: shows the rest.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportCheckFewer": "Show fewer",
+  "@exportCheckFewer": {
+    "description": "Export panel, under the lines above the Export button: puts all but the first away."
+  },
   "exportOverwriteTitle": "File exists",
   "@exportOverwriteTitle": {
     "description": "Title of the window asked before an export would write over a file that is already there."
