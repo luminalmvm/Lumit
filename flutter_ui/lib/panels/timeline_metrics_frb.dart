@@ -590,6 +590,7 @@ List<LayerRow> layerRows({
   Map<String, NamedReveal> namedReveals = const {},
   Set<String> captionLayers = const {},
   Map<String, Map<String, DrivenParam>> driven = const {},
+  Map<String, DrivenParam> clipDriven = const {},
   Map<String, String> busNames = const {},
   Map<String, RevealFilter> reveal = const {},
   Map<String, bool> revealFolds = const {},
@@ -651,10 +652,11 @@ List<LayerRow> layerRows({
         query = cutClipReveal[prefix];
       }
       final placementRows = query == null
-          ? clipFoldRows(clip: placement, open: open, programmeLayer: entry)
+          ? clipFoldRows(clip: placement, open: open, programmeLayer: entry, driven: clipDriven)
           : revealedClipRows(entry, placement, query.filter,
               folds: revealFolds, width: compWidth, height: compHeight,
               picked: query.picked,
+              driven: clipDriven,
               keepHeader: query.artwork != null);
       if (placementRows.isEmpty) continue;
       final heading = placementRows.first as FoldGroupRow;

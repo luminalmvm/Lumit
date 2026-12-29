@@ -19,7 +19,6 @@ fn solid() -> Layer {
     })
 }
 
-#[cfg(feature = "media")]
 fn sound(item: Uuid) -> Layer {
     let mut sound = layer(LayerKind::Footage { item });
     sound.audio_only = true;
@@ -71,7 +70,6 @@ fn footage(file: &Path) -> ProjectItem {
     })
 }
 
-#[cfg(feature = "media")]
 fn tone(file: &Path) {
     let samples = [0u8, 16].repeat(4800);
     let mut wav = b"RIFF".to_vec();
@@ -258,7 +256,6 @@ fn the_frames_where_nothing_shows_are_left_out() {
 }
 
 #[test]
-#[cfg(feature = "media")]
 fn sound_that_is_all_muted_is_said() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("music.wav");
@@ -274,7 +271,6 @@ fn sound_that_is_all_muted_is_said() {
 }
 
 #[test]
-#[cfg(feature = "media")]
 fn a_file_in_the_way_is_named_and_left_alone() {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
@@ -296,7 +292,6 @@ fn a_file_in_the_way_is_named_and_left_alone() {
 }
 
 #[test]
-#[cfg(feature = "media")]
 fn a_stem_in_the_way_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
@@ -323,4 +318,37 @@ fn a_stem_in_the_way_is_named() {
     std::fs::write(at("shot - Music.wav"), b"finished").unwrap();
     let found = asked(&[], &[&comp], &at("shot.wav"), &alone);
     assert_eq!(found.there.as_deref(), Some("shot - Music.wav"));
+}
+
+#[test]
+fn only_a_model_the_export_draws_is_asked_about() {
+    let item = Uuid::now_v7();
+    let settings = Default::default();
+    let model = layer(LayerKind::Model { item, settings });
+    let mut inner = scene(vec![model]);
+    let nested = layer(LayerKind::Precomp { comp: inner.id });
+    let mut outer = scene(vec![nested, solid()]);
+    let asked = |outer: &Composition, inner: &Composition, range| {
+        let mut doc = Document::new();
+        for comp in [outer, inner] {
+            let comp = Arc::new(comp.clone());
+            doc.items.push(ProjectItem::Composition(comp));
+        }
+        let spec = ExportSpec {
+            range: Some(range),
+            ..Default::default()
+        };
+        !models(&doc, outer.id, &spec).is_empty()
+    };
+    assert!(asked(&outer, &inner, (0, 120)));
+
+    outer.layers[0].in_point = CompTime(seconds(2));
+    assert!(!asked(&outer, &inner, (0, 60)));
+    assert!(asked(&outer, &inner, (0, 61)));
+
+    inner.layers[0].switches.visible = false;
+    assert!(!asked(&outer, &inner, (0, 120)));
+    inner.layers[0].switches.visible = true;
+    outer.layers[1].switches.solo = true;
+    assert!(!asked(&outer, &inner, (0, 120)));
 }

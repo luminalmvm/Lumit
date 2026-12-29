@@ -703,7 +703,7 @@ pub fn fingerprint(
 }
 
 fn fingerprint_of(
-    doc: &Document,
+    doc: &Arc<Document>,
     comp: &Composition,
     layer: &Layer,
     effect: Uuid,
@@ -714,6 +714,12 @@ fn fingerprint_of(
         crate::feed_json::feed_json(h, value);
         h.update(&[0]);
     }
+    let held = |l: &&Layer| l.id == layer.id && l.effects.iter().any(|e| e.id == effect);
+    let worn = crate::planes::dressed::around(doc, comp.id, effect);
+    let own = worn.comp(comp.id).filter(|_| !Arc::ptr_eq(&worn, doc));
+    let layer = own
+        .and_then(|c| c.layers.iter().find(held))
+        .unwrap_or(layer);
     let at = layer.effects.iter().position(|e| e.id == effect)?;
     let mut h = blake3::Hasher::new();
     h.update(b"lumit-bake/1/");

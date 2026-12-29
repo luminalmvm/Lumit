@@ -337,3 +337,85 @@ Connections:  {
         .any(|c| c.node == node("A") && c.path == lumit_scene::Path::Translation));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_model_lists_only_files_it_could_use() {
+    let dir = folder("listed");
+    let model = dir.join("model");
+    std::fs::create_dir_all(&model).unwrap();
+    for file in [
+        "own",
+        "own.txt",
+        "own.bin",
+        "model/notes.txt",
+        "model/scene.bin",
+    ] {
+        std::fs::write(dir.join(file), "words").unwrap();
+    }
+    for file in ["paint.bmp", "model/inside.bmp"] {
+        std::fs::write(dir.join(file), bitmap([1, 2, 3])).unwrap();
+    }
+    let targa = [
+        &[0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0][..],
+        &[1, 2, 3],
+    ];
+    let pictures: [(&str, &[u8]); 5] = [
+        ("a.dds", b"DDS |"),
+        ("a.exr", b"\x76\x2f\x31\x01"),
+        ("a.hdr", b"#?RADIANCE\n"),
+        ("a.ktx2", b"\xABKTX 20\xBB\r\n\x1A\n"),
+        ("a.tga", &targa.concat()),
+    ];
+    let words: [(&str, &[u8]); 4] = [
+        ("words.tga", b"hi\ntell them now of the day"),
+        ("words.png", b"words"),
+        ("words.bmp", b"BMW is a car"),
+        ("words.ppm", b"P3 is a road"),
+    ];
+    for (file, bytes) in pictures.iter().chain(&words) {
+        std::fs::write(model.join(file), bytes).unwrap();
+    }
+    let named = |names: &[&str]| {
+        let all = names.iter();
+        let all = all.map(|name| format!(r#"{{"byteLength":1,"uri":"{name}"}}"#));
+        all.collect::<Vec<_>>().join(",")
+    };
+    let gltf = model.join("scene.gltf");
+    let buffers = named(&["scene.bin", "../own.bin", "../own.txt", "notes.txt"]);
+    let mut images = vec![
+        "inside.bmp",
+        "../paint.bmp",
+        "../own",
+        "../own.txt",
+        "notes.txt",
+    ];
+    images.extend(pictures.iter().chain(&words).map(|(file, _)| file));
+    let images = named(&images);
+    std::fs::write(
+        &gltf,
+        format!(r#"{{"asset":{{"version":"2.0"}},"buffers":[{buffers}],"images":[{images}]}}"#),
+    )
+    .unwrap();
+    let mut used = vec!["../paint.bmp"];
+    used.extend(pictures.map(|(file, _)| file));
+    used.extend(["inside.bmp", "scene.bin"]);
+    let used: Vec<_> = used.iter().map(|name| model.join(name)).collect();
+    assert_eq!(lumit_scene::dependants(&gltf), used);
+
+    let obj = model.join("scene.obj");
+    std::fs::write(
+        &obj,
+        "mtllib ../own.txt\nmtllib scene.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nusemtl a\nf 1 2 3\n",
+    )
+    .unwrap();
+    std::fs::write(
+        model.join("scene.mtl"),
+        "newmtl a\nKd 1 1 1\nmap_Kd ../own.txt\nmap_Ke inside.bmp\n",
+    )
+    .unwrap();
+    assert_eq!(
+        lumit_scene::dependants(&obj),
+        ["inside.bmp", "scene.mtl"].map(|name| model.join(name))
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

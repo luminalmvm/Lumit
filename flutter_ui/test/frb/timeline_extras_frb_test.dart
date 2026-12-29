@@ -370,7 +370,7 @@ void main() {
       final p = withComp();
       p.comp.addAdjustmentLayer();
       addMarkerFrb(p.comp, frame: 10);
-      addMarkerFrb(p.comp, frame: 60);
+      addMarkerFrb(p.comp, frame: 900);
       writeMarkers(p.comp,
           [for (final m in p.comp.getMarkers()) m.withLabel('Hit')]);
       await mount(tester, p);
@@ -379,7 +379,13 @@ void main() {
       await tester.drag(
           find.byKey(ValueKey<String>('tl-marker-$id')), const Offset(80, 0));
       await tester.pumpAndSettle();
-      expect(p.comp.getMarkers(), hasLength(2));
+      final frames = {
+        for (final m in p.comp.getMarkers())
+          m.id: p.comp.frameAtTime(time: m.time)
+      };
+      expect(frames, hasLength(2));
+      expect(frames.remove(id), inExclusiveRange(10, 900));
+      expect(frames.values, [900]);
     });
 
     testWidgets('a marker flag drags along the ruler', (tester) async {

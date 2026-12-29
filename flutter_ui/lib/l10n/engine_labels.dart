@@ -4515,6 +4515,8 @@ String addonTask(String task) {
       return l10n.transcriptStageSpeakers;
     case 'voice':
       return l10n.addonTaskVoice;
+    case 'files':
+      return l10n.addonTaskFiles;
     default:
       return task;
   }

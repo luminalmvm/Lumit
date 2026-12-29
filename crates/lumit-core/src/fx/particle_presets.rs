@@ -605,10 +605,9 @@ pub fn fit(
     text: &str,
     effects: &mut [crate::model::EffectInstance],
     comp: (u32, u32),
-    (w, h): (u32, u32),
+    size: [f64; 2],
 ) {
     use crate::model::EffectValue;
-    let size = [f64::from(w), f64::from(h)];
     let k = f64::from(comp.1) / MADE_FOR[1];
     if (k == 1.0 && size == MADE_FOR) || k <= 0.0 || !PRESETS.iter().any(|p| p.2 == text) {
         return;

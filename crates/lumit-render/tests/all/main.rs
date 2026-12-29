@@ -1,6 +1,7 @@
 mod below_a_time_effect;
 mod centre_pixel;
 mod clip_effects;
+mod clip_particles;
 mod clip_wipes;
 mod cloud_in_the_scene;
 mod cloud_while_dragging;

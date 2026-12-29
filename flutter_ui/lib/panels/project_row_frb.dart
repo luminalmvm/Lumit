@@ -23,6 +23,7 @@ import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../icons/icons.dart';
 import '../l10n/strings.dart';
+import '../state/addons.dart' show blendAddonId;
 import '../state/drag_payloads.dart';
 import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
@@ -32,7 +33,8 @@ import '../widgets/drag_out.dart';
 import '../widgets/name_direction.dart';
 import '../widgets/middle_ellipsis.dart';
 import '../widgets/twirl_sweep.dart';
-import '../shell/settings_window_frb.dart' show showSettingsWindowFrb;
+import '../shell/settings_window_frb.dart'
+    show SettingsPage, showSettingsWindowFrb;
 import 'project_columns_frb.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, showLabelPicker;
 
@@ -799,7 +801,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
             ('converting-$id', l10n.projectItemConverting, null)
           ],
         BridgeBlenderState_NoBlender() => [
-            ('no-blender-$id', l10n.projectItemNoBlender, t.warning)
+            ('needs-addon-$id', l10n.projectItemNeedsAddon, t.warning)
           ],
         BridgeBlenderState_Failed() || BridgeBlenderState_NoImporter() => [
             ('blender-failed-$id', l10n.projectItemUndecodable, t.warning)
@@ -917,14 +919,14 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                     ),
                   ),
                 )
-              else if (key.startsWith('no-blender-'))
+              else if (key.startsWith('needs-addon-'))
                 LumitTooltip(
-                  message: l10n.tipProjectNoBlender,
+                  message: l10n.blendAddon,
                   child: GestureDetector(
                     key: ValueKey<String>(key),
                     behavior: HitTestBehavior.opaque,
                     onTap: () => showSettingsWindowFrb(context,
-                        row: l10n.settingsBlender),
+                        initialPage: SettingsPage.addons, row: blendAddonId),
                     child: HouseBadge(label: label, hue: colour, dot: false),
                   ),
                 )

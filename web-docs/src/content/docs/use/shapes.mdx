@@ -38,7 +38,7 @@ using the same rows as a shape layer. The artwork controls also appear in
 **Effect controls**. Hold `Alt` with a Video track header selected
 to draw a mask that affects the whole track.
 
-With a shape layer selected the tools add a shape to it. Hold `Alt` to draw a
+With a shape layer selected the tools add a shape to it. Hold `Alt` before you drag to draw a
 [mask](/use/masks/) on it instead. With any other layer selected the tools draw a mask.
 
 | Tool | Draws |
@@ -49,8 +49,10 @@ With a shape layer selected the tools add a shape to it. Hold `Alt` to draw a
 | **Polygon** | Five sides, with a point at the top. |
 | **Star** | Five points, with one at the top. |
 
-`Q` again steps to the next shape tool. `Shift` keeps the width and height equal. A drag
-under four pixels draws nothing.
+`Q` again steps to the next shape tool. `Shift` keeps the width and height equal. `Alt` grows the shape
+on every side from where the drag began, and `Alt`+`Shift` does both. When `Alt` has chosen a
+mask, let it go and press it again to grow the mask from its middle. A drag under four pixels
+draws nothing.
 
 ### The Pen
 
@@ -146,7 +148,7 @@ Under a shape, in order:
 | --- | --- |
 | **Combine** | How the shape joins the one above it. On a shape with another directly above it. |
 | **Fill** | The colour inside the path. |
-| **Gradient** | Flat, Linear, Radial or Angle. |
+| **Gradient** | Flat, Linear, Radial or Angle. `Alt`-click the fill or stroke colour, here or in the toolbar, to step through them. |
 | **Gradient colour**, **Gradient stops** | The colour the ramp ends at, and the ramp's editor. With a ramp. |
 | **Colour mixing** | How the ramp mixes between its colours: Project, OKLab, OKLCh or RGB. With a ramp that is not on Project, or with **Show every Colour mixing row** on. |
 | **Stroke** | The outline's colour. |

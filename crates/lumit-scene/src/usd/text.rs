@@ -106,7 +106,13 @@ impl<'a> Text<'a, '_, '_> {
         loop {
             match bytes.get(self.at) {
                 Some(b' ' | b'\t' | b'\r' | b'\n' | b',' | b';') => self.at += 1,
-                Some(b'#') => {
+                Some(b'/') if bytes[self.at..].starts_with(b"/*") => {
+                    self.at += 2;
+                    self.until("*/")?;
+                }
+                Some(&mark @ (b'#' | b'/'))
+                    if mark == b'#' || bytes.get(self.at + 1) == Some(&mark) =>
+                {
                     let line = bytes[self.at..].iter().position(|&b| b == b'\n');
                     self.at = line.map_or(bytes.len(), |n| self.at + n);
                 }

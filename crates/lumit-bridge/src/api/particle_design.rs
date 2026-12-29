@@ -5,6 +5,7 @@ use flutter_rust_bridge::frb;
 use lumit_core::anim::Property;
 use lumit_core::fx::effects::particulate::design;
 use lumit_core::model::{Document, EffectInstance, EffectValue, LinearColour};
+use lumit_core::planes::sources;
 use lumit_eval::epoch::{Epoch, EpochToken};
 use uuid::Uuid;
 
@@ -109,7 +110,7 @@ impl LayerReference {
         count: u32,
         wide: bool,
     ) -> Result<Vec<BridgeEffectInstance>, BridgeError> {
-        let offset = self.item()?.start_offset.0;
+        let offset = self.graph_subject()?.start_offset.0;
         let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
         let locked: Vec<&str> = locked.iter().map(String::as_str).collect();
         Ok((0..count.min(MOST_VARIANTS))
@@ -126,7 +127,7 @@ impl LayerReference {
         text: String,
         at_frame: i64,
     ) -> Result<Vec<BridgeEffectInstance>, BridgeError> {
-        let offset = self.item()?.start_offset.0;
+        let offset = self.graph_subject()?.start_offset.0;
         Ok(self
             .systems_from(&text, at_frame)?
             .into_iter()
@@ -151,22 +152,11 @@ fn scaled(p: &mut Property, by: f64) {
     p.animation.scale_values(by);
 }
 
-fn cap(doc: &mut Arc<Document>, at: (Uuid, Uuid), frame: u64, tile: bool) -> f64 {
-    let ids: Vec<Uuid> = doc
-        .comp(at.0)
-        .and_then(|c| c.layers.iter().find(|l| l.id == at.1))
-        .map(|l| {
-            l.effects
-                .iter()
-                .filter(|e| physical(e))
-                .map(|e| e.id)
-                .collect()
-        })
-        .unwrap_or_default();
+fn cap(doc: &mut Arc<Document>, at: (Uuid, Uuid), ids: &[Uuid], frame: u64, tile: bool) -> f64 {
     let frame = i64::try_from(frame).unwrap_or(i64::MAX);
     let counts: Vec<(Uuid, u64)> = ids
-        .into_iter()
-        .filter_map(|id| {
+        .iter()
+        .filter_map(|&id| {
             lumit_render::sim::phys_box::most_alive(doc, at.0, at.1, id, frame)
                 .map(|n| (id, u64::from(n)))
         })
@@ -183,7 +173,7 @@ fn cap(doc: &mut Arc<Document>, at: (Uuid, Uuid), frame: u64, tile: bool) -> f64
     else {
         return 1.0;
     };
-    for e in &mut layer.effects {
+    for e in sources::stack_mut(layer, ids.first().copied().unwrap_or_default()) {
         let Some(n) = counts.iter().find(|(id, _)| *id == e.id).map(|(_, n)| *n) else {
             continue;
         };
@@ -200,9 +190,13 @@ fn cap(doc: &mut Arc<Document>, at: (Uuid, Uuid), frame: u64, tile: bool) -> f64
     by
 }
 
-fn tile_frame(l: &lumit_core::model::Layer, rate: lumit_core::time::FrameRate, frame: u64) -> u64 {
-    let begins = l
-        .effects
+fn tile_frame(
+    stack: &[EffectInstance],
+    zero: lumit_core::time::Rational,
+    rate: lumit_core::time::FrameRate,
+    frame: u64,
+) -> u64 {
+    let begins = stack
         .iter()
         .filter(|e| physical(e))
         .filter_map(|e| e.float_at("begin_at", 0.0))
@@ -212,7 +206,7 @@ fn tile_frame(l: &lumit_core::model::Layer, rate: lumit_core::time::FrameRate, f
     } else {
         0.0
     };
-    let last = (l.start_offset.0.to_f64() + begins + TILE_SECONDS) * rate.fps();
+    let last = (zero.to_f64() + begins + TILE_SECONDS) * rate.fps();
     if last.is_finite() && last >= 0.0 {
         frame.min(last.ceil() as u64)
     } else {
@@ -266,6 +260,12 @@ impl CompositionReference {
             comp.background = LinearColour::BLACK;
         }
         let mut found = false;
+        let zero = layer.graph_subject()?.start_offset.0;
+        let ids: Vec<Uuid> = staged
+            .iter()
+            .filter(|e| physical(&e.effect))
+            .map(BridgeEffectInstance::id)
+            .collect();
         for l in &mut comp.layers {
             let ours = l.id == layer.layer_id;
             found |= ours;
@@ -275,19 +275,17 @@ impl CompositionReference {
             if !ours {
                 continue;
             }
-            l.effects = staged
-                .iter()
-                .map(BridgeEffectInstance::get_effects)
-                .collect();
-            for e in l.effects.iter_mut().filter(|e| physical(e)) {
+            layer.wear(l, &staged);
+            let stack = sources::stack_mut(l, ids.first().copied().unwrap_or_default());
+            for e in stack.iter_mut().filter(|e| physical(e)) {
                 if dragging || tile {
                     lighter_air(e);
                 }
             }
             if tile {
-                frame = tile_frame(l, rate, frame);
+                frame = tile_frame(stack, zero, rate, frame);
             }
-            if let Some(head) = l.effects.iter_mut().find(|e| physical(e)).filter(|_| solo) {
+            if let Some(head) = stack.iter_mut().find(|e| physical(e)).filter(|_| solo) {
                 for p in &mut head.params {
                     if p.id == "composite_on_original" {
                         p.value = EffectValue::Bool(false);
@@ -299,7 +297,7 @@ impl CompositionReference {
             return Err(BridgeError::InvalidLayer);
         }
         let mut document = Arc::new(document);
-        let amount = cap(&mut document, (self.id, layer.layer_id), frame, tile);
+        let amount = cap(&mut document, (self.id, layer.layer_id), &ids, frame, tile);
         let scale = (f64::from(max_edge.max(1)) / f64::from(longest)).clamp(1e-4, 1.0) as f32;
         let (card, ram) = machine();
         let drawn = crate::render::with_ready(|r| {

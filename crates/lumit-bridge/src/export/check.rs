@@ -157,6 +157,63 @@ impl Asked<'_> {
     }
 }
 
+pub(crate) fn addon_missing(
+    doc: &Arc<Document>,
+    comp: Uuid,
+    spec: &BridgeExportSpec,
+) -> Option<&'static str> {
+    let asked = Asked {
+        project: doc.id,
+        doc: doc.clone(),
+        comp,
+        spec,
+    };
+    let delivered = asked.delivered();
+    if (delivered.iter()).any(|(_, spec)| matches!(spec.format, ExportFormat::Audio(_))) {
+        return None;
+    }
+    let unopened = delivered.is_some_and(|(doc, spec)| {
+        let mut models = models(&doc, comp, &spec).into_iter();
+        models.any(|item| lumit_render::model::needs_addon(&doc, item))
+    });
+    if unopened {
+        return Some(crate::api::blender::ADDON);
+    }
+    let flow = !lumit_render::decode::addon_needs(doc).is_empty();
+    flow.then_some(lumit_ml::runtime::RUNTIME_ID)
+}
+
+fn models(doc: &Document, comp: Uuid, spec: &ExportSpec) -> Vec<Uuid> {
+    let mut comps = vec![comp];
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(&id) = comps.get(at) {
+        at += 1;
+        let Some(scene) = doc.comp(id) else {
+            continue;
+        };
+        let solo = any_picture_solo(scene);
+        let timed = at == 1 && scene.graph.is_none() && GroupClocks::new(scene).is_empty();
+        let (start, end) = frame_span(scene, spec);
+        let frame = |t| usize::try_from(scene.frame_rate.frame_from(CompTime(t))).unwrap_or(0);
+        let shows = |l: &&Layer| {
+            l.switches.visible
+                && !l.graph.out_unwired
+                && (!solo || l.switches.solo)
+                && (!timed
+                    || drawn(l).is_some_and(|(from, to)| frame(from) < end && frame(to) > start))
+        };
+        for layer in scene.layers.iter().filter(shows) {
+            match layer.kind {
+                LayerKind::Model { item, .. } if !found.contains(&item) => found.push(item),
+                LayerKind::Precomp { comp } if !comps.contains(&comp) => comps.push(comp),
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
 fn muted(doc: &Arc<Document>, comp: &Composition, sound: &mut AudioJobsBuilder) -> Vec<Uuid> {
     let layers = || comp.layers.iter().filter(|l| l.audio_only && !l.is_bus());
     if layers().any(|l| l.switches.audible) || !sound.audio_jobs(doc, comp).is_empty() {
@@ -197,6 +254,6 @@ fn drawn(layer: &Layer) -> Option<(Rational, Rational)> {
     (from < to).then_some((from, to))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "media"))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

@@ -8069,10 +8069,13 @@ fn wire__crate__api__composition__composition_reference_addon_needed_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that =
                 <crate::api::composition::CompositionReference>::sse_decode(&mut deserializer);
+            let api_spec = <crate::api::export::BridgeExportSpec>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Result::<_, ()>::Ok(
-                    crate::api::composition::CompositionReference::addon_needed(&api_that),
+                    crate::api::composition::CompositionReference::addon_needed(
+                        &api_that, api_spec,
+                    ),
                 )?;
                 Ok(output_ok)
             })())
@@ -49709,6 +49712,7 @@ impl SseDecode for crate::api::addons::BridgeAddonKind {
         return match inner {
             0 => crate::api::addons::BridgeAddonKind::Runtime,
             1 => crate::api::addons::BridgeAddonKind::Model,
+            2 => crate::api::addons::BridgeAddonKind::Program,
             _ => unreachable!("Invalid variant for BridgeAddonKind: {}", inner),
         };
     }
@@ -50508,9 +50512,11 @@ impl SseDecode for crate::api::blender::BridgeBlender {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_path = <String>::sse_decode(deserializer);
         let mut var_version = <String>::sse_decode(deserializer);
+        let mut var_addon = <bool>::sse_decode(deserializer);
         return crate::api::blender::BridgeBlender {
             path: var_path,
             version: var_version,
+            addon: var_addon,
         };
     }
 }
@@ -70680,6 +70686,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::addons::BridgeAddonKind {
         match self {
             Self::Runtime => 0.into_dart(),
             Self::Model => 1.into_dart(),
+            Self::Program => 2.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -71825,6 +71832,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::blender::BridgeBlender {
         [
             self.path.into_into_dart().into_dart(),
             self.version.into_into_dart().into_dart(),
+            self.addon.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -87232,6 +87240,7 @@ impl SseEncode for crate::api::addons::BridgeAddonKind {
             match self {
                 crate::api::addons::BridgeAddonKind::Runtime => 0,
                 crate::api::addons::BridgeAddonKind::Model => 1,
+                crate::api::addons::BridgeAddonKind::Program => 2,
                 _ => {
                     unimplemented!("");
                 }
@@ -87812,6 +87821,7 @@ impl SseEncode for crate::api::blender::BridgeBlender {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.path, serializer);
         <String>::sse_encode(self.version, serializer);
+        <bool>::sse_encode(self.addon, serializer);
     }
 }
 
