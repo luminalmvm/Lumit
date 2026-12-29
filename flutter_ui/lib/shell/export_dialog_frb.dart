@@ -396,6 +396,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   String? _faultsPath;
   Object? _faultsAsked;
   bool _seeThrough = false;
+  (int, bool, bool, bool)? _looked;
   bool _allChecks = false;
   bool _openFolder = false;
   bool _makeANoise = false;
@@ -634,7 +635,6 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     if (spec != null && item != null) _reopen(spec, item.path);
     widget.host?.cutTimeSelection.addListener(_followRegion);
     widget.host?.model.addListener(_scheduleRefresh);
-    unawaited(_lookThrough());
   }
 
   Timer? _refreshTimer;
@@ -701,8 +701,8 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       _span = _Span.wholeComp;
     }
     _readRegion(ui, select: false);
+    _looked = null;
     _edit(() {});
-    unawaited(_lookThrough());
   }
 
   void _readRegion(LumitUiState ui, {required bool select}) {
@@ -1062,6 +1062,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     _check = widget.comp.exportSpecCheck(spec: spec);
     _recomputeAlso();
     unawaited(_lookForFaults());
+    unawaited(_lookThrough());
     final ui = widget.host;
     if (ui == null || kIsWeb) return;
     final source = _preview = ExportSource(widget.comp, (at, playback) {
@@ -1106,10 +1107,15 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   Future<void> _lookThrough() async {
     if (widget.host == null || kIsWeb) return;
     final (first, last) = _range;
+    final frame = (first + last) ~/ 2;
+    final look = (frame, _honourSolo, _effects, _renderGuides);
+    if (look == _looked) return;
+    _looked = look;
     try {
-      final seen = await widget.comp
-          .exportSeeThrough(spec: _spec, frame: (first + last) ~/ 2);
-      if (mounted && seen != _seeThrough) setState(() => _seeThrough = seen);
+      final seen =
+          await widget.comp.exportSeeThrough(spec: _spec, frame: frame);
+      if (!mounted || look != _looked) return;
+      if (seen != _seeThrough) setState(() => _seeThrough = seen);
     } catch (_) {
     }
   }

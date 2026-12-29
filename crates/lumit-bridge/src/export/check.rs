@@ -16,6 +16,7 @@ use crate::api::export::check::BridgeExportFaults;
 use crate::api::export::BridgeExportSpec;
 use crate::api::footage::FootageReference;
 use crate::footage::Here;
+use crate::render::{preset_picture, PreviewAlpha};
 
 pub(crate) struct Asked<'a> {
     pub project: Uuid,
@@ -59,6 +60,18 @@ impl Asked<'_> {
             self.place(path, except, (&doc, comp, &spec), &mut sound, &mut found);
         }
         found
+    }
+
+    pub(crate) fn see_through(&self, frame: u32) -> bool {
+        self.delivered()
+            .filter(|(doc, _)| {
+                doc.comp(self.comp)
+                    .is_some_and(|c| c.background.0[..3] == [0.0; 3])
+            })
+            .and_then(|(doc, _)| {
+                preset_picture(&doc, self.comp, frame.into(), 128, PreviewAlpha::Straight)
+            })
+            .is_some_and(|(rgba, ..)| rgba.chunks_exact(4).any(|px| px[3] < 250))
     }
 
     fn missing(&self, found: &mut BridgeExportFaults) {

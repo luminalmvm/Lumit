@@ -198,7 +198,7 @@ impl Limits {
     /// picture at 4K decodes to a few gigabytes; 6 GiB admits it and stops a
     /// file that claims a mesh larger than any graphics card holds.
     pub const MODEL: Limits = Limits {
-        bytes: 6 << 30,
+        bytes: if usize::BITS > 32 { 6 << 30 } else { 2 << 30 },
         items: 1_000_000,
         depth: 64,
         work: 1 << 32,

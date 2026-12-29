@@ -53,11 +53,25 @@ impl<'a> Reader<'a> {
         }
     }
 
+    pub fn miss(&mut self, name: &str) -> Result<(), SceneError> {
+        self.take(name.len().saturating_add(24))?;
+        self.missing.push(name.to_string());
+        Ok(())
+    }
+
     /// Charge `bytes` to the budget, and stop if the user has given up.
     pub fn take(&mut self, bytes: usize) -> Result<(), SceneError> {
         self.check()?;
         self.budget
             .take_bytes(bytes as u64)
+            .map_err(|_| self.too_large())
+    }
+
+    pub fn step(&mut self, items: usize, work: usize) -> Result<(), SceneError> {
+        self.check()?;
+        let items = self.budget.take_items(items as u64);
+        items
+            .and_then(|()| self.budget.take_work(work as u64))
             .map_err(|_| self.too_large())
     }
 
@@ -87,10 +101,18 @@ impl<'a> Reader<'a> {
             self.take(bytes.len())?;
             return Ok(Some(bytes));
         }
-        match find(&self.dir, &lumit_ingress::unescape(uri)) {
+        self.open(&lumit_ingress::unescape(uri), uri)
+    }
+
+    pub fn fetch_beside(&mut self, uri: &str) -> Result<Option<Vec<u8>>, SceneError> {
+        self.open(relative(&lumit_ingress::unescape(uri)), uri)
+    }
+
+    fn open(&mut self, named: &str, uri: &str) -> Result<Option<Vec<u8>>, SceneError> {
+        match find(&self.dir, named) {
             Some(file) => self.read_file(&file).map(Some),
             None => {
-                self.missing.push(uri.to_string());
+                self.miss(uri)?;
                 Ok(None)
             }
         }
@@ -106,7 +128,7 @@ impl<'a> Reader<'a> {
             reader.set_format(named);
         }
         let Ok(mut reader) = reader.with_guessed_format() else {
-            self.missing.push(name.to_string());
+            self.miss(name)?;
             return Ok(None);
         };
         let mut limits = image::Limits::default();
@@ -116,7 +138,7 @@ impl<'a> Reader<'a> {
             Ok(picture) => picture.into_rgba8(),
             Err(image::ImageError::Limits(_)) => return Err(self.too_large()),
             Err(_) => {
-                self.missing.push(name.to_string());
+                self.miss(name)?;
                 return Ok(None);
             }
         };
@@ -126,6 +148,14 @@ impl<'a> Reader<'a> {
             height: picture.height(),
             rgba8: picture.into_raw(),
         }))
+    }
+}
+
+pub(crate) fn relative(named: &str) -> &str {
+    if named.contains(':') || named.starts_with(['/', '\\']) {
+        named.rsplit(['/', '\\']).next().unwrap_or(named)
+    } else {
+        named
     }
 }
 
