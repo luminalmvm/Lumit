@@ -412,7 +412,6 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // that was never zoomed is `dispose` — which builds a ticker against a
     // widget that has already left the tree, and throws.
     _zoomMotion = AnimationController(vsync: this)
-      ..addListener(() => setState(() {}))
       ..addStatusListener((status) {
         // The picture is rendered at the size it is *shown* at, so the frame in
         // hand is the wrong resolution once the magnification has changed.
@@ -481,6 +480,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     _unbind();
     _changes?.cancel();
     _zoomMotion.dispose();
+    _shownPercent.dispose();
     _snapshot?.dispose();
     _snapshotViews.remove(widget.view.engineId);
     super.dispose();
@@ -766,7 +766,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             name: settings.name,
             host: _menus,
             zoom: _zoom,
-            shownScale: _shownScale,
+            shownPercent: _shownPercent,
             look: ui.viewerLook,
             showToneMap: ui.workspace.interface.showToneMap,
             onToneMap: ui.toggleViewerToneMap,
@@ -828,7 +828,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               ? const []
               : viewerPickers(
                   zoom: _zoom,
-                  shownScale: _shownScale,
+                  shownPercent: _shownPercent,
                   look: ui.viewerLook,
                   showToneMap: ui.workspace.interface.showToneMap,
                   onToneMap: ui.toggleViewerToneMap,
@@ -841,7 +841,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       ),
     );
 
-    final stage = LayoutBuilder(
+    Widget pictureStage() => LayoutBuilder(
       key: const ValueKey('viewer-stage'),
       builder: (context, constraints) {
         final size = facts.size;
@@ -995,6 +995,10 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // The strips above and below the picture, in whichever arrangement is set:
     // the drawing's header above and bar below, or the one gathered strip at
     // the top or at the bottom.
+    final stage = AnimatedBuilder(
+      animation: _zoomMotion,
+      builder: (_, child) => pictureStage(),
+    );
     final above = <Widget>[
       if (header != null) header,
       if (!split && (arrangement == ViewerBars.top || deck)) bar
@@ -1300,21 +1304,12 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       LumitUiState state, Rect fitted, BridgeCompSize size, double fit) {
     if (size.width == 0) return;
     final shown = fitted.width / size.width;
-    if (shown != _shownScale) {
-      _shownScale = shown;
-      // The bar and the header are built *above* the layout builder that
-      // measures the picture, so the magnification they read is last frame's.
-      // Nothing else redraws them when only the panel's size changed, and the
-      // percentage in the readout would sit at whatever it was until a frame
-      // happened to arrive. After the frame, never during it: this runs inside
-      // a layout, where a `setState` is an assertion rather than a rebuild.
-      // A zoom in flight already rebuilds the panel every tick, so it needs
-      // no second build, and the tick it lands on is not in flight.
-      if (!_zoomMotion.isAnimating) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() {});
-        });
-      }
+    _shownScale = shown;
+    final percent = (shown * 100).round();
+    if (percent != _shownPercent.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _shownPercent.value = percent;
+      });
     }
     state.reportViewerScale(
       _shownScale > fit ? _shownScale : fit,
@@ -1330,6 +1325,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// Kept because the bar is built outside the layout builder that measures it,
   /// and a zoom has to know where it is flying *from*.
   double _shownScale = 1;
+  final _shownPercent = ValueNotifier<int>(100);
 
   /// How much of the stage the rulers are standing on: [viewerRulerBand] down
   /// the top and left edges while they are up, nothing at all otherwise.

@@ -9,6 +9,7 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
@@ -26,6 +27,7 @@ import '../state/workspace.dart' show ViewerLook;
 import '../theme/materials.dart' show CurrentMark;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/layout_selector.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_menus.dart';
 
@@ -179,7 +181,7 @@ class ViewerHeader extends StatelessWidget {
 
   /// The magnification actually on screen, which is what the face reads when a
   /// wheel notch has left the listed steps behind.
-  final double shownScale;
+  final ValueListenable<int> shownPercent;
 
   final ViewerLook look;
 
@@ -204,7 +206,7 @@ class ViewerHeader extends StatelessWidget {
     this.name,
     this.host,
     required this.zoom,
-    required this.shownScale,
+    required this.shownPercent,
     required this.look,
     required this.showToneMap,
     required this.onToneMap,
@@ -223,8 +225,9 @@ class ViewerHeader extends StatelessWidget {
               padding:
                   EdgeInsets.symmetric(horizontal: viewerStripPaddingFor(t)) +
                       room,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
+              child: LayoutSelector<bool>(
+                select: (box) => box.maxWidth < _headerMinimum,
+                builder: (context, compact) {
                   // The panel's name, a kicker like every other container label
                   // (§7.1), and lit because this is the container rather than one of
                   // several tabs in it.
@@ -265,7 +268,7 @@ class ViewerHeader extends StatelessWidget {
                   final pickers = viewerPickers(
                     viewId: viewId,
                     zoom: zoom,
-                    shownScale: shownScale,
+                    shownPercent: shownPercent,
                     look: look,
                     showToneMap: showToneMap,
                     onToneMap: onToneMap,
@@ -275,7 +278,7 @@ class ViewerHeader extends StatelessWidget {
                   final height = viewerStripHeightFor(t);
                   final innerHeight = height - (detached ? 2 : 0);
                   return DockPaneHandle(
-                    child: constraints.maxWidth < _headerMinimum
+                    child: compact
                         ? viewerControlRows([
                             title,
                             ...viewerPickerControls(pickers),
@@ -322,7 +325,7 @@ Widget viewerControlRows(List<Widget> controls, double height, bool detached) =>
 /// in this same order.
 List<Widget> viewerPickers({
   required double? zoom,
-  required double shownScale,
+  required ValueListenable<int> shownPercent,
   required ViewerLook look,
   required bool showToneMap,
   required VoidCallback onToneMap,
@@ -339,24 +342,27 @@ List<Widget> viewerPickers({
       _rightClick(
         host,
         (ui, host, close) => viewerZoomRows(ui, host, close),
-        BareDropdown<int>(
-          key: const ValueKey('viewer-zoom'),
-          dense: true,
-          // -1: a wheel zoom between the listed steps; the face then reads the
-          // true percentage and the menu still offers the steps.
-          value: viewerZoomSteps.indexOf(zoom),
-          options: [for (var i = 0; i < viewerZoomSteps.length; i++) i],
-          label: (i) => i == -1
-              ? '${(shownScale * 100).round()}%'
-              : viewerZoomSteps[i] == null
-                  ? l10n.menuFit
-                  : '${(viewerZoomSteps[i]! * 100).round()}%',
-          // Fit is a rule, so the face also says what it comes to. This is the
-          // one place the picture's magnification is read.
-          face: zoom == null
-              ? _ZoomFace(percent: '${(shownScale * 100).round()}%')
-              : null,
-          onChanged: (i) => onZoom(viewerZoomSteps[i]),
+        ValueListenableBuilder<int>(
+          valueListenable: shownPercent,
+          builder: (_, percent, child) => BareDropdown<int>(
+            key: const ValueKey('viewer-zoom'),
+            dense: true,
+            // -1: a wheel zoom between the listed steps; the face then reads the
+            // true percentage and the menu still offers the steps.
+            value: viewerZoomSteps.indexOf(zoom),
+            options: [for (var i = 0; i < viewerZoomSteps.length; i++) i],
+            label: (i) => i == -1
+                ? '$percent%'
+                : viewerZoomSteps[i] == null
+                    ? l10n.menuFit
+                    : '${(viewerZoomSteps[i]! * 100).round()}%',
+            // Fit is a rule, so the face also says what it comes to. This is the
+            // one place the picture's magnification is read.
+            face: zoom == null
+                ? _ZoomFace(percent: '$percent%')
+                : null,
+            onChanged: (i) => onZoom(viewerZoomSteps[i]),
+          ),
         ),
       ),
       const SizedBox(width: viewerHeaderGap),

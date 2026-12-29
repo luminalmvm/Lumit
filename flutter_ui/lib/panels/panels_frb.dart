@@ -121,19 +121,25 @@ class LookHeld extends StatelessWidget {
   }
 }
 
+Widget _viewer(PaneId pane) {
+  final viewer = ViewerPanelFrb(pane: pane);
+  if (pane.instance != 0) return viewer;
+  return LayoutBuilder(
+    builder: (context, size) => Column(children: [
+      Expanded(child: viewer),
+      ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: size.maxHeight * 0.55),
+        child: const ExportControls(),
+      ),
+    ]),
+  );
+}
+
 Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.project => const ProjectPanelFrb(),
       // The one panel that can be in the arrangement more than once, so the
       // pane is what tells it which views it holds.
-      Panel.viewer => pane.instance == 0 ? LayoutBuilder(
-        builder: (context, size) => Column(children: [
-          Expanded(child: ViewerPanelFrb(pane: pane)),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: size.maxHeight * 0.55),
-            child: const ExportControls(),
-          ),
-        ]),
-      ) : ViewerPanelFrb(pane: pane),
+      Panel.viewer => _viewer(pane),
       Panel.timeline => const TimelinePanelFrb(),
       Panel.effectControls => const EffectControlsPanelFrb(),
       Panel.properties => const PropertiesPanelFrb(),
