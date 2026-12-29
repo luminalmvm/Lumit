@@ -34,7 +34,6 @@
 //! dialogue disables rather than offering choices no file would honour.
 
 use crate::err_json;
-use serde_json::{json, Value};
 
 mod also;
 pub(crate) mod caps;
