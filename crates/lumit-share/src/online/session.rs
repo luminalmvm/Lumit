@@ -517,7 +517,7 @@ impl Inner {
         let mut line = self.line.lock();
         // Not for a copy that is closing: what is on its way has to be what
         // was noted as on its way.
-        if self.stop.load(Ordering::Relaxed) || line.link != link || line.head != base {
+        if self.stop.load(Ordering::Relaxed) || line.link != link {
             return None;
         }
         // What the server adds the count to for the last edit it has had

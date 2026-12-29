@@ -814,14 +814,14 @@ void main() {
       expect(p.uiState.selectedComp?.internalid, comp.internalid);
     });
 
-    testWidgets('the Window menu applies the four workspace presets',
+    testWidgets('the Window menu applies the workspace presets',
         (tester) async {
       final p = await mount(tester);
 
-      await choose(tester, 'Window', 'Effects', under: 'Workspace');
+      await choose(tester, 'Window', 'Nodes', under: 'Workspace');
       await tester.pump();
       expect(panelsIn(p.uiState.split),
-          panelsIn(presetLayout(WorkspacePreset.effects)));
+          panelsIn(presetLayout(WorkspacePreset.nodes)));
       expect(p.uiState.split.toJson(),
           isNot(presetLayout(WorkspacePreset.colour).toJson()),
           reason: 'the presets are genuinely different arrangements');

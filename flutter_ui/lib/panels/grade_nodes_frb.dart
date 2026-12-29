@@ -33,7 +33,7 @@ import '../state/clipboard.dart';
 import '../state/dock.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
-import '../state/keymap.dart' show wheelDelta;
+import '../state/keymap.dart' show claimWheel, wheelDelta;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
@@ -936,8 +936,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
     return KeyEventResult.ignored;
   }
 
-  void _wheel(PointerSignalEvent event, ({double zoom, Offset at}) view) {
-    if (event is! PointerScrollEvent) return;
+  void _wheel(PointerScrollEvent event, ({double zoom, Offset at}) view) {
     view = _view ?? view;
     final zoom =
         (view.zoom * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.3, 2.0);
@@ -1131,7 +1130,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
     if (dragged != null) drop = _dropIndex(l, _dragAt, dragged);
     return Listener(
       onPointerDown: (_) => _focus.requestFocus(),
-      onPointerSignal: (e) => _wheel(e, view),
+      onPointerSignal: (e) => claimWheel(e, (e) => _wheel(e, view)),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onPanUpdate: (d) => setState(() {

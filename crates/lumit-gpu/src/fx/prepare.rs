@@ -2,6 +2,45 @@ use super::FxEngine;
 use crate::GpuContext;
 use std::sync::LazyLock;
 
+fn at_once() -> usize {
+    let roomy = std::thread::available_parallelism().is_ok_and(|threads| threads.get() > 4);
+    if roomy && !cfg!(target_os = "macos") {
+        2
+    } else {
+        1
+    }
+}
+
+fn few_at_once(
+    few: usize,
+    count: usize,
+    checkpoint: &impl Fn() -> bool,
+    build: &(impl Fn(usize) + Sync),
+) -> bool {
+    (0..count).step_by(few).all(|first| {
+        checkpoint() && {
+            std::thread::scope(|scope| {
+                for at in first + 1..(first + few).min(count) {
+                    let beside = std::thread::Builder::new().name("lumit-warm-pipelines".into());
+                    if beside.spawn_scoped(scope, move || build(at)).is_err() {
+                        build(at);
+                    }
+                }
+                build(first);
+            });
+            true
+        }
+    })
+}
+
+pub(super) fn side_by_side(
+    count: usize,
+    checkpoint: &impl Fn() -> bool,
+    build: impl Fn(usize) + Sync,
+) -> bool {
+    few_at_once(at_once(), count, checkpoint, &build)
+}
+
 impl FxEngine {
     pub(crate) fn prepare_builtins(
         &self,
@@ -23,8 +62,10 @@ impl FxEngine {
             LazyLock::force(&self.matte_mix),
             LazyLock::force(&self.blend_mix),
         );
-        for pipeline in &self.builtins {
-            prepare!(LazyLock::force(pipeline));
+        if !side_by_side(self.builtins.len(), checkpoint, |at| {
+            LazyLock::force(&self.builtins[at]);
+        }) {
+            return false;
         }
         prepare!(
             self.audio_spectrum.get(ctx),
@@ -75,5 +116,52 @@ impl FxEngine {
             super::volumetric::build(ctx, &self.haze),
         );
         checkpoint() && self.prepare_hologram(ctx, checkpoint) && self.prepare_foil(ctx, checkpoint)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::few_at_once;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn shaders_build_two_at_a_time_and_none_runs_through_a_checkpoint() {
+        for count in [0, 1, 2, 7] {
+            let built: Vec<AtomicUsize> = (0..count).map(|_| AtomicUsize::new(0)).collect();
+            let running = AtomicUsize::new(0);
+            let checks = AtomicUsize::new(0);
+            let checkpoint = || {
+                assert_eq!(running.load(SeqCst), 0);
+                checks.fetch_add(1, SeqCst);
+                true
+            };
+            assert!(few_at_once(2, count, &checkpoint, &|at| {
+                running.fetch_add(1, SeqCst);
+                let beside = at ^ 1;
+                let asked = Instant::now();
+                built[at].fetch_add(1, SeqCst);
+                while beside < count && built[beside].load(SeqCst) == 0 {
+                    assert!(
+                        asked.elapsed() < Duration::from_secs(20),
+                        "{at} built alone"
+                    );
+                    std::thread::yield_now();
+                }
+                running.fetch_sub(1, SeqCst);
+            }));
+            assert!(built.iter().all(|times| times.load(SeqCst) == 1));
+            assert_eq!(checks.load(SeqCst), count.div_ceil(2));
+        }
+    }
+
+    #[test]
+    fn a_refused_checkpoint_stops_the_rest() {
+        let (checks, built) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let twice = || checks.fetch_add(1, SeqCst) < 2;
+        assert!(!few_at_once(2, 9, &twice, &|_| {
+            built.fetch_add(1, SeqCst);
+        }));
+        assert_eq!(built.load(SeqCst), 4);
     }
 }

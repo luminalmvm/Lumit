@@ -490,7 +490,7 @@ void main() {
     project.undo();
     ui.model.refresh();
     ui.audioLinked.value = true;
-    ui.activePane.value = Panel.retime.pane();
+    ui.activePane.value = Panel.easing.pane();
     await ramp();
     expect(picture.getClips().single.retime, sound.getClips().single.retime);
     project.undo();

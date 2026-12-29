@@ -28,6 +28,7 @@ import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
 import '../shell/over_budget_window.dart';
+import '../state/effect_target.dart';
 import '../state/file_dialogs.dart';
 import '../state/preview_throttle.dart';
 import '../state/workspace.dart' show writeWhole;
@@ -423,10 +424,11 @@ class _ParticleDesignerState extends State<ParticleDesigner>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final picked = ui.pickedEffects.value;
     final layer = widget.layer.internallayerId;
+    final owner = widget.layer.graphTarget.path;
     final frame = ui.playheadFrame.value;
     final wires = <String, BridgeParticleWires>{};
     for (final s in _systems) {
-      if (picked.layer != '$layer' || !picked.effects.contains(s.id)) continue;
+      if (picked.layer != owner || !picked.effects.contains(s.id)) continue;
       try {
         final w = widget.layer
             .getParticleWires(effect: s.id, atFrame: frame, staged: _stack());

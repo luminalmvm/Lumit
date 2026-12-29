@@ -28,7 +28,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/panels/shape_entries.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show shapeItemWith;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show retimePath, shapeItemWith;
 import 'package:lumit_flutter/widgets/time_readout.dart';
 
 import 'frb_test_support.dart';
@@ -188,6 +189,22 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('tl-view-lanes')));
       await tester.pumpAndSettle();
       expect(find.byType(GraphEditorFrb), findsNothing);
+    });
+
+    testWidgets('Speed graph opens the graph on the speed curve',
+        (tester) async {
+      final p = withComp();
+      final inner = p.state.project!.newComposition(name: 'Inner');
+      final layer = p.comp.addPrecompLayer(comp: inner)
+        ..toggleRetimeProperty();
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      p.uiState.requestRevealInGraph(retimePath('${layer.internallayerId}'),
+          speed: true);
+      await tester.pumpAndSettle();
+      final graph = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb));
+      expect(graph.lens, GraphLens.speed);
+      expect(graph.channels.single.retime, isTrue);
     });
 
     /// **Cutting a retimed layer gives each half an end of its own.**
@@ -433,6 +450,56 @@ void main() {
           reason: 'and its layer is still there');
       expect(find.text('Masks'), findsNothing,
           reason: 'the heading goes with the last mask under it');
+    });
+
+    testWidgets('Delete with the Masks heading picked removes every mask',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      await openMaskRow(tester, p, layer, 'Ellipse');
+      layer.duplicateMasks(masks: [layer.getMasks().single.id]);
+      p.uiState.model.refresh();
+      p.uiState.setSelection([layer]);
+      p.uiState.activePane.value = Panel.timeline.pane();
+      await tester.pumpAndSettle();
+      expect(layer.getMasks(), hasLength(2));
+
+      await tester.tap(find.text('Masks'));
+      await tester.pump();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pumpAndSettle();
+      expect(layer.getMasks(), isEmpty);
+      expect(p.comp.getLayers(), hasLength(1));
+      p.state.project!.undo();
+      expect(layer.getMasks(), hasLength(2));
+    });
+
+    testWidgets('A mask picked under the Masks heading is the only one to go',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      await openMaskRow(tester, p, layer, 'Ellipse');
+      final first = layer.getMasks().single.id;
+      layer.duplicateMasks(masks: [first]);
+      p.uiState.model.refresh();
+      p.uiState.activePane.value = Panel.timeline.pane();
+      await tester.pumpAndSettle();
+      final heading = '${layer.internallayerId}/masks';
+
+      p.uiState.selectedProperties.value = [heading];
+      await tester.pump();
+      await tester.tap(find.text('Ellipse').first, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedProperties.value, isNot(contains(heading)));
+      await tester.tapAt(const Offset(1270, 590));
+      await tester.pumpAndSettle();
+
+      p.uiState.selectedProperties.value = [heading, '$heading/$first'];
+      await tester.pump();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pumpAndSettle();
+      expect(layer.getMasks(), hasLength(1));
+      expect(layer.getMasks().single.id, isNot(first));
     });
 
     /// **A feather per point is switched on from the mask's own menu, and
@@ -721,6 +788,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(layer.getShapeContents().modifiers.first.kind,
           const BridgeShapeModifierKind.offset(BridgeScalar.static_(-4)));
+
+      final fill =
+          find.byKey(ValueKey<String>('tl-shape-fillColour-$itemId'));
+      await tester.ensureVisible(fill);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tap(fill);
+      await tester.pumpAndSettle();
+      await tester.tap(fill);
+      await tester.pumpAndSettle();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      expect(item().gradient, 2);
+      expect(item().gradientStartY, item().gradientEndY,
+          reason: 'laid out from the middle, as Radial is from the dropdown');
 
       await tester
           .tap(find.byKey(ValueKey<String>('tl-shape-gradient-$itemId')));
@@ -1273,6 +1353,20 @@ void main() {
       await tester.tap(find.text('Remove expression'));
       await tester.pumpAndSettle();
       expect(keys(), held, reason: 'an expression just begun takes nothing');
+
+      p.uiState.playheadFrame.value = 10;
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tl-retime-speed')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.descendant(
+              of: find.byKey(const ValueKey('tl-retime-speed')),
+              matching: find.byType(EditableText)),
+          '50');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('50%'), findsOneWidget);
+      expect(keys(), hasLength(3), reason: 'a point at the playhead');
     });
 
     testWidgets('editing an animated value edits the key under the playhead',
@@ -2207,6 +2301,46 @@ void main() {
       p.state.project!.undo();
       expect(workAreaFrames(p.comp), equals(before),
           reason: 'one undo returns to the span before the drag');
+    });
+
+    testWidgets('a double-click on the work area fits the layers, then clears',
+        (tester) async {
+      final p = withComp();
+      p.comp.addSolidLayer();
+      final layer = p.comp.getLayers().single;
+      final frames = p.comp.durationFrames();
+      final end = frames ~/ 2;
+      BridgeSpan span(int from, int to) => BridgeSpan(
+          inPoint: p.comp.timeOfFrame(frame: from),
+          outPoint: p.comp.timeOfFrame(frame: to),
+          startOffset: p.comp.timeOfFrame(frame: 0));
+      layer.setSpan(span: span(2, end));
+      p.comp.addSolidLayer().setSpan(span: span(frames + 5, frames + 10));
+      p.comp.addBusLayer();
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      Future<void> twice() async {
+        final at =
+            tester.getCenter(find.byKey(const ValueKey('tl-work-area')));
+        await tester.tapAt(at);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tapAt(at);
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+
+      await twice();
+      expect(workAreaFrames(p.comp), (start: 2, end: end, whole: false));
+      expect(p.comp.getMarkers(), isEmpty);
+      await twice();
+      expect(p.comp.getWorkArea(), isNull);
+
+      layer.setSpan(span: span(0, frames));
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      final before = p.state.project!.revision();
+      await twice();
+      expect(p.state.project!.revision(), before,
+          reason: 'nothing to fit leaves no undo step');
     });
 
     /// **The line is the pointer's, never the picture's** (P1's rule, applied

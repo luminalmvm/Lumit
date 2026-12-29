@@ -35,6 +35,7 @@ use uuid::Uuid;
 mod analyse_tests;
 mod animator_tests;
 mod beat_tests;
+mod blend_addon_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
 mod film_strip_tests;
@@ -6421,8 +6422,9 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
         "an export that names a missing addon is refused: {refused:?}"
     );
     assert!(!target.exists(), "and nothing was written");
-    assert!(
-        comp.addon_needed(),
+    assert_eq!(
+        comp.addon_needed(BridgeExportSpec::default()).as_deref(),
+        Some(lumit_ml::runtime::RUNTIME_ID),
         "and the dialogue can tell this refusal from the encoder's"
     );
 
@@ -6444,8 +6446,9 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
             ..layer.get_flow_params().expect("read")
         })
         .expect("back to the built-in engine");
-    assert!(
-        !comp.addon_needed(),
+    assert_eq!(
+        comp.addon_needed(BridgeExportSpec::default()),
+        None,
         "a document that asks for no model needs no addon, on any machine"
     );
     lumit_ml::store::with_dir(None);

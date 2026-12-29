@@ -6,13 +6,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show stillColour;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show shapeItemWith, stillColour;
 import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/shell/tool_bar_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/settings.dart' show ToolBarPosition;
 import 'package:lumit_flutter/state/tools.dart';
@@ -295,6 +297,34 @@ void main() {
       p.state.project!.undo();
       expect((art().strokeWidth as BridgeScalar_Keyframed).field0,
           hasLength(2));
+
+      final plain = shapeItemWith(art(), fillHidden: false);
+      layer.setShapeContents(contents: [
+        BridgeShapeEntry(
+            depth: 0,
+            kind: BridgeShapeEntryKind.item(shapeItemWith(plain,
+                id: UuidValue.fromString(const Uuid().v4())))),
+        BridgeShapeEntry(
+            depth: 0,
+            kind: BridgeShapeEntryKind.item(shapeItemWith(plain,
+                gradient: 1,
+                stroke: stillColour(
+                    const BridgeColourRgba(r: 0, g: 0, b: 0, a: 1))))),
+      ], at: null);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      final wells = find.byWidgetPredicate((w) =>
+          w is Container && w.constraints?.maxWidth == 20);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tap(wells.at(0));
+      await tester.pumpAndSettle();
+      await tester.tap(wells.at(1));
+      await tester.pumpAndSettle();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      final [bare, outlined] = layer.getShapeContents().items.toList();
+      expect((bare.gradient, outlined.gradient), (2, 2));
+      expect(bare.stroke, isNull);
+      expect(outlined.strokeGradient?.kind, 1);
 
       p.uiState.setSelection(const []);
       p.uiState.tools.setPaint(ToolGroup.shape, fillOn: false);

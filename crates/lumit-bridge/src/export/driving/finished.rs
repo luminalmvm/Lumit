@@ -84,15 +84,14 @@ pub(crate) fn again(id: u32) -> Option<u32> {
         let item = guard.queue.iter().find(|item| item.id == id)?;
         match &item.source {
             Source::Document(doc) => Ok(doc.clone()),
-            Source::Finished => Err(item.comp),
+            Source::Finished => Err((item.facts.clone(), item.comp)),
             Source::Job { .. } => return None,
         }
     };
     let doc = match kept_doc {
         Ok(doc) => doc,
-        Err(comp) => {
-            facts::current(comp).filter(|doc| lumit_render::decode::addon_needs(doc).is_empty())?
-        }
+        Err((facts, comp)) => facts::current(&facts, comp)
+            .filter(|doc| lumit_render::decode::addon_needs(doc).is_empty())?,
     };
     let open = crate::closing::is_open;
     let kept = (!open(doc.id)).then(|| ExportAnalyses::on_disk(open));
