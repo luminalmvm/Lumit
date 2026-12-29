@@ -774,7 +774,7 @@ class CutTrackPainter extends CustomPainter {
     final local = clip.stripFrames(fps);
     final keyed = local.isNotEmpty || layerMarks.frames.isNotEmpty;
     if (previews != null && !box.isEmpty &&
-        box.width < clipEdgeWidth + 16 && clip.copy == null && !keyed && _clocked == null &&
+        box.width < 104 && clip.copy == null && !keyed && _clocked == null &&
         !spectral && clip.solid == null && !clip.sourceIsComp &&
         !clip.sourceIsAdjustment && !clip.retimed &&
         fades.$1 == 0 && fades.$2 == 0) {
@@ -790,8 +790,9 @@ class CutTrackPainter extends CustomPainter {
             source, box.height, _quiet(sound: sound));
         previews.paint(canvas, box, id, version, (target) {
           _clipBody(target, clip, span, box, held, mark, sound: sound,
-              crop: 0, fades: (0, 0), keyed: false);
-        });
+              crop: 0, fades: (0, 0), keyed: false, caption: false);
+        }, overlay: box.width < _labelWidth ? null :
+            () => _clipLabel(canvas, clip, box, sound: sound));
         return;
       }
     }
@@ -831,7 +832,8 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBody(Canvas canvas, BridgeClip clip, (num, num) span, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, required double crop, required (double, double) fades, required bool keyed}) {
+      {required bool sound, required double crop, required (double, double) fades,
+      required bool keyed, bool caption = true}) {
     final id = clip.id.toString();
     // The clip's own colour where it has one, else its angle's, else its
     // track's.
@@ -845,7 +847,6 @@ class CutTrackPainter extends CustomPainter {
     if (held != null) _reach(canvas, clip, box, held);
     final picked = currentSelection().contains(id);
     final quiet = _quiet(sound: sound);
-    final ink = look.ink(label, quiet);
     final face = sound ? soundLook : look;
     final strip = sound
         ? _soundHeader(box)
@@ -866,7 +867,6 @@ class CutTrackPainter extends CustomPainter {
     paintCopyEnds(canvas, box, clip.copy,
         pxPerSecond: fps > 0 ? axis.perFrame * fps.round() : 0,
         ink: look.m.sunk);
-    final header = keyed ? clipKeyHeader(box.height, strip) : strip > 0 ? strip : null;
     final bool compact;
     if (sound) {
       if (!spectral || held != null) _wave(canvas, clip, span, box, held, label);
@@ -899,19 +899,9 @@ class CutTrackPainter extends CustomPainter {
       }
       _opacityLine(canvas, clip, box);
     }
-    const inset = clipEdgeWidth + 4;
-    if (box.width >= inset + 12) {
-      final caption = track.headerBox(clip,
-          crop > 0 ? Rect.fromLTRB(box.left + crop, box.top, box.right, box.bottom) : box,
-          axis.perFrame, motion?.span);
-      final from = _glyph(canvas, clip, caption, sound: sound,
-          ink: ink, from: inset, band: header);
-      if (!compact && (header == null || header >= clipNameSize)) {
-        final chips = _chips(canvas, clip, caption,
-            from: from, band: header);
-        _name(canvas, shownClipStripName(clip), caption,
-            ink: ink, gainDb: clip.gain is BridgeScalar_Keyframed ? 0 : clip.gainDb, band: header, room: chips, from: from);
-      }
+    if (caption && box.width >= _labelWidth) {
+      _clipLabel(canvas, clip, box, sound: sound, crop: crop,
+          keyed: keyed, compact: compact);
     }
     _paintFade(canvas, box, clip, fades.$1, rising: true, sound: sound);
     _paintFade(canvas, box, clip, fades.$2, rising: false, sound: sound);
@@ -930,6 +920,28 @@ class CutTrackPainter extends CustomPainter {
   /// A picture clip's opacity as a line across it, once it is below full or
   /// while it is dragged: at the top for full, at the foot for none. At full
   /// it is the box's own top edge, where the pointer still finds it.
+  static const _labelInset = clipEdgeWidth + 4;
+  static const _labelWidth = _labelInset + 12;
+
+  void _clipLabel(Canvas canvas, BridgeClip clip, Rect box,
+      {required bool sound, double crop = 0, bool keyed = false, bool? compact}) {
+    final strip = sound ? _soundHeader(box) : cutPictureHeader(box.height);
+    final header = keyed ? clipKeyHeader(box.height, strip) : strip > 0 ? strip : null;
+    final ink = look.ink(_labelOf(clip, sound: sound), _quiet(sound: sound));
+    compact ??= sound ? strip == 0 : strip == box.height;
+    final caption = track.headerBox(clip,
+        crop > 0 ? Rect.fromLTRB(box.left + crop, box.top, box.right, box.bottom) : box,
+        axis.perFrame, motion?.span);
+    final from = _glyph(canvas, clip, caption, sound: sound,
+        ink: ink, from: _labelInset, band: header);
+    if (!compact && (header == null || header >= clipNameSize)) {
+      final chips = _chips(canvas, clip, caption,
+          from: from, band: header);
+      _name(canvas, shownClipStripName(clip), caption,
+          ink: ink, gainDb: clip.gain is BridgeScalar_Keyframed ? 0 : clip.gainDb, band: header, room: chips, from: from);
+    }
+  }
+
   void _opacityLine(Canvas canvas, BridgeClip clip, Rect box) {
     final live = gain.value;
     final mine = live != null && live.clip == clip.id.toString();

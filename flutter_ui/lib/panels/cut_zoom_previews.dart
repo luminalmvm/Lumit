@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'timeline_memory.dart';
 
 typedef _PreviewKey = (String, int);
-typedef _Cell = (_PreviewKey, Object, ui.Rect, ui.Rect);
+typedef _Cell = (_PreviewKey, Object, ui.Rect, ui.Rect, VoidCallback?);
 typedef _Page = ({ui.Image image, int bytes, List<_PreviewKey> keys});
 
 class CutZoomPreviews extends ChangeNotifier implements TimelinePool {
@@ -15,8 +15,10 @@ class CutZoomPreviews extends ChangeNotifier implements TimelinePool {
 
   final TimelineMemory _memory;
   static const _maxWidth = 2048;
-  static const _step = 1.5;
-  static final _logStep = math.log(_step);
+  static const _compact = 1.5;
+  static const _labelled = 1.2;
+  static final _logCompact = math.log(_compact);
+  static final _logLabelled = math.log(_labelled);
   final _images =
       <_PreviewKey, ({Object source, ui.Image image, ui.Rect cell})>{};
   final _pages = Queue<_Page>();
@@ -81,21 +83,26 @@ class CutZoomPreviews extends ChangeNotifier implements TimelinePool {
     picture.dispose();
     final keys = <_PreviewKey>[];
     _pages.add((image: image, bytes: row.bytes, keys: keys));
-    for (final (key, source, tile, box) in row.entries) {
+    for (final (key, source, tile, box, overlay) in row.entries) {
       keys.add(key);
       _images[key] = (source: source, image: image, cell: tile);
       canvas.drawImageRect(image, tile, box, _paint);
+      overlay?.call();
     }
   }
 
   void paint(ui.Canvas canvas, ui.Rect box, String id, Object source,
-      void Function(ui.Canvas) draw) {
-    final key = (id, (math.log(box.width) / _logStep).floor());
+      void Function(ui.Canvas) draw,
+      {VoidCallback? overlay}) {
+    final fine = overlay != null;
+    final step = fine ? _logLabelled : _logCompact;
+    final key = (id, (math.log(box.width) / step).floor());
     if (_images[key] case final cached? when cached.source == source) {
       canvas.drawImageRect(cached.image, cached.cell, box, _paint);
+      overlay?.call();
       return;
     }
-    final w = (box.width * _scale * _step).ceil();
+    final w = (box.width * _scale * (fine ? _labelled : _compact)).ceil();
     final h = (box.height * _scale).ceil();
     if (_row case final row?
         when row.width + w + 2 > _maxWidth || row.height != h) {
@@ -105,11 +112,13 @@ class CutZoomPreviews extends ChangeNotifier implements TimelinePool {
     final limit = _memory.limit ~/ 8;
     if (w <= 0 || w + 2 > _maxWidth || h <= 0 || cost > limit) {
       draw(canvas);
+      overlay?.call();
       return;
     }
     while ((bytes + cost > limit || cost > _memory.available) && evict()) {}
     if (bytes + cost > limit || cost > _memory.available) {
       draw(canvas);
+      overlay?.call();
       return;
     }
     final row = _row ??= _Strip(h);
@@ -123,7 +132,7 @@ class CutZoomPreviews extends ChangeNotifier implements TimelinePool {
       ..translate(-box.left, -box.top);
     draw(row.canvas);
     row.canvas.restore();
-    row.entries.add((key, source, tile, box));
+    row.entries.add((key, source, tile, box, overlay));
     row.width += w + 2;
     row.right = box.right;
     row.bytes += cost;
