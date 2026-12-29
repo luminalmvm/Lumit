@@ -6,6 +6,7 @@ use lumit_core::model::{
     any_picture_solo, Composition, Document, Layer, LayerKind, LightKind, ProjectItem,
 };
 use lumit_core::time::{CompTime, Rational};
+use lumit_render::export::format::ExportFormat;
 use lumit_render::export::{
     apply_render_overrides, frame_span, own_footage, sound_only, ExportSpec,
 };
