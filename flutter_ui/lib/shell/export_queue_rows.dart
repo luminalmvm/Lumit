@@ -12,7 +12,9 @@ import '../l10n/strings.dart';
 import '../state/export_session.dart';
 import '../state/platform.dart'
     if (dart.library.js_interop) '../state/platform_web.dart';
+import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'dialog_frame.dart' show dialogCloseGlyph;
 import 'export_queue_frb.dart' show fileSize;
 import 'pro_window.dart' show writtenDay;
 
@@ -156,6 +158,24 @@ class _ExportRowPictureState extends State<ExportRowPicture>
   }
 }
 
+Widget exportMark(
+        LumitTheme t, String icon, String label, VoidCallback? press,
+        {Key? key}) =>
+    LumitTooltip(
+      message: label,
+      child: HouseButton(
+        key: key,
+        small: true,
+        frameless: true,
+        padding: const EdgeInsets.all(4),
+        onPressed: press,
+        child: glyph.LumitIcon(icon,
+            size: dialogCloseGlyph,
+            colour: press == null ? t.textDisabled : t.textMuted,
+            semanticLabel: label),
+      ),
+    );
+
 String exportDoneLine(BridgeExportQueueItem item) {
   final state = item.state as BridgeExportQueueState_Done;
   final facts = item.facts;
@@ -178,10 +198,12 @@ String _when(BridgeExportFacts facts, int seconds) {
   if (facts.ended > 0 && days > 12) {
     return days < 36 ? l10n.backupDayYesterday : writtenDay(at);
   }
-  return seconds < 60
-      ? l10n.exportTookSeconds('${seconds < 1 ? 1 : seconds}')
-      : l10n.exportTookMinutes('${seconds ~/ 60}', '${seconds % 60}');
+  return exportTook(seconds);
 }
+
+String exportTook(int seconds) => seconds < 60
+    ? l10n.exportTookSeconds('${seconds < 1 ? 1 : seconds}')
+    : l10n.exportTookMinutes('${seconds ~/ 60}', '${seconds % 60}');
 
 Future<bool> copyExport(int id) async {
   final files = await exportQueueFiles(id: id);

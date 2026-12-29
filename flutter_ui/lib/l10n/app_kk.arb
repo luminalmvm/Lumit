@@ -265,7 +265,6 @@
   "exportSpanFrames": "Кадрлар",
   "exportSpanWholeComp": "Бүкіл композиция",
   "exportSpanWorkArea": "Жұмыс аймағы · {from}–{to}",
-  "exportSummarySize": "≈ {size} GB",
   "exportType": "Түрі",
   "exportTypeAudioOnly": "Тек аудио",
   "exportTypeImageSequence": "Кескіндер тізбегі",

@@ -684,9 +684,7 @@ class BridgeExportSpec {
   final String colourSpace;
 
   /// The filter a resized frame is resampled with: `high` for
-  /// Lanczos-3, anything else — blank included — for the bilinear default
-  /// every Lumit export has always used. Blank rather than `fast` as the
-  /// unset value, so a caller that never sets it cannot change a byte.
+  /// Lanczos-3, anything else, blank included, for bilinear.
   final String resample;
 
   /// Pixels taken off each edge, at composition size.
@@ -789,7 +787,7 @@ class BridgeExportSpec {
     required this.alphaChannel,
     required this.straightAlpha,
     required this.colourSpace,
-    this.resample = r"",
+    this.resample = r"high",
     required this.cropTop,
     required this.cropLeft,
     required this.cropBottom,

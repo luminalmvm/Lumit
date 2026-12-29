@@ -225,3 +225,39 @@ fn a_part_matte_follows_the_copy_a_precompose_makes() {
     assert_ne!(copy, read);
     assert_eq!(e.text("parts"), Some(number(copy).as_str()));
 }
+
+#[test]
+fn a_frame_already_made_is_used_until_it_changes() {
+    use crate::render::{held_still, quality_for, with_ready};
+
+    let host = Headless::new_project();
+    let args = serde_json::json!({ "name": "Shot", "width": 64, "height": 32 });
+    let made = lumit_script::dispatch(&host, "comp.new", args).unwrap();
+    let comp = Uuid::try_parse(made["id"].as_str().unwrap()).unwrap();
+    let doc = host.store.snapshot();
+    let quality = quality_for(1.0);
+    let Some(key) = with_ready(|r| r.frame_key(&doc, comp, 3, quality)).flatten() else {
+        eprintln!("no graphics adapter; skipping");
+        return;
+    };
+    let _guard = crate::framecache::test_guard();
+    assert_eq!(held_still(&doc, comp, 3, 16), None);
+    let at = lumit_render::headless::FrameProvenance {
+        comp,
+        frame: 3,
+        scale_q: 1000,
+        quality,
+    };
+    let pink = [255, 0, 255, 255].repeat(64 * 32);
+    crate::framecache::put_rendered(key, at, 64, 32, &pink);
+    let (width, height, rgba) = held_still(&doc, comp, 3, 16).unwrap();
+    assert_eq!((width, height), (16, 8));
+    assert_eq!(rgba, [255, 0, 255, 255].repeat(16 * 8));
+    assert_eq!(held_still(&doc, comp, 4, 16), None);
+
+    let solid = serde_json::json!({
+        "comp": "Shot", "kind": "solid", "colour": [1.0, 0.5, 0.0], "width": 21, "height": 13
+    });
+    lumit_script::dispatch(&host, "layer.add", solid).unwrap();
+    assert_eq!(held_still(&host.store.snapshot(), comp, 3, 16), None);
+}

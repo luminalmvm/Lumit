@@ -113,6 +113,38 @@ void main() {
     expect(controller.offset, 120, reason: 'the scroll offset survived');
   });
 
+  testWidgets('a pane made too narrow and wide again keeps its State',
+      (tester) async {
+    final controller = ScrollController(keepScrollOffset: false);
+    addTearDown(controller.dispose);
+    Future<void> at(double width) => tester.pumpWidget(Directionality(
+          textDirection: TextDirection.ltr,
+          child: ThemeScope(
+            theme: LumitTheme.dark(),
+            animationLevel: AnimationLevel.none,
+            showTooltips: false,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: width,
+                height: 300,
+                child:
+                    PanelFloor(minWidth: 200, child: _ScrollBody(controller)),
+              ),
+            ),
+          ),
+        ));
+
+    await at(300);
+    controller.jumpTo(120);
+    final before = tester.state(find.byType(_ScrollBody));
+    for (final width in [150.0, 300.0]) {
+      await at(width);
+      expect(identical(tester.state(find.byType(_ScrollBody)), before), isTrue);
+      expect(controller.offset, 120);
+    }
+  });
+
   /// Airyzz's rule (663b6cc, restored after a merge overwrote it): invisible
   /// panels are not built — not at all before first shown, and not again
   /// while hidden, however often the dock itself rebuilds.

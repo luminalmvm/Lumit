@@ -63,7 +63,6 @@ const double compRowHeight = 30;
 const double compSizeWell = 80;
 const double compDurationWell = 120;
 const double compSamplesWell = 60;
-const double compRateList = 90;
 
 const Size compSwatch = Size(20, 16);
 const double compShutterGap = 24;
@@ -442,7 +441,6 @@ class _CompSettingsBody extends StatefulWidget {
 
 class _CompSettingsBodyState extends State<_CompSettingsBody> {
   late final TextEditingController _name;
-  late final TextEditingController _fps;
   late final TextEditingController _duration;
   late final TextEditingController _start;
   bool _scaleContents = true;
@@ -467,12 +465,8 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     super.initState();
     final s = widget.initial;
     _name = TextEditingController(text: s.name);
-    _fps = TextEditingController(text: formatRate(s.fpsNum, s.fpsDen))
-      // The list beside the field names whatever the field says, so it has to
-      // follow every keystroke — not wait for the field to be submitted, which
-      // would leave it naming the rate before last.
-      ..addListener(_rateEdited);
-    _shown = _timesAt((s.fpsNum, s.fpsDen));
+    _rate = (s.fpsNum, s.fpsDen);
+    _shown = _timesAt(_rate);
     _duration = TextEditingController(text: _shown.duration);
     _start = TextEditingController(text: _shown.start);
     _width = s.width;
@@ -491,24 +485,19 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         start: timecodeOfDuration(widget.initialStart, rate.$1, rate.$2),
       );
 
-  (int, int) get _rate {
-    final was = (widget.initial.fpsNum, widget.initial.fpsDen);
-    return _fps.text == formatRate(was.$1, was.$2)
-        ? was
-        : parseRate(_fps.text) ?? was;
-  }
+  late (int, int) _rate;
 
   bool _keeps(String text, String shown) =>
       widget.onLive != null &&
       text == shown &&
       _rate == (widget.initial.fpsNum, widget.initial.fpsDen);
 
-  void _rateEdited() {
-    final now = _timesAt(_rate);
+  void _setRate((int, int) rate) {
+    final now = _timesAt(rate);
     if (_duration.text == _shown.duration) _duration.text = now.duration;
     if (_start.text == _shown.start) _start.text = now.start;
     _shown = now;
-    setState(() {});
+    setState(() => _rate = rate);
   }
 
   final StagedEdit _staged = StagedEdit();
@@ -527,29 +516,16 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   void dispose() {
     _staged.cancel();
     _name.dispose();
-    _fps.dispose();
     _duration.dispose();
     _start.dispose();
     super.dispose();
   }
 
-  String? get _presetLabel {
-    final rate = parseRate(_fps.text);
-    if (rate == null) return null;
-    return compRatePresets
-        .where((p) => p.$2 == rate.$1 && p.$3 == rate.$2)
-        .map((p) => p.$1)
-        .firstOrNull;
-  }
-
   (String, int, int, int, int)? get _compPreset {
-    final rate = parseRate(_fps.text);
-    if (rate == null) return null;
     for (final preset in compPresets) {
       if (preset.$2 == _width &&
           preset.$3 == _height &&
-          preset.$4 == rate.$1 &&
-          preset.$5 == rate.$2) {
+          (preset.$4, preset.$5) == _rate) {
         return preset;
       }
     }
@@ -587,6 +563,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   }
 
   void _confirm() {
+    takeTyping(context);
     _staged.cancel();
     final settings = _settings();
     final rate = (settings.fpsNum, settings.fpsDen);
@@ -754,8 +731,8 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         setState(() {
           _width = preset.$2;
           _height = preset.$3;
-          _fps.text = formatRate(preset.$4, preset.$5);
         });
+        _setRate((preset.$4, preset.$5));
       },
     );
   }
@@ -833,34 +810,17 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
           SizedBox(
             width: compSizeWell,
             height: dialogControlHeight,
-            child: HouseTextField(
+            child: RateField(
               key: const ValueKey('comp-fps'),
-              controller: _fps,
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              rate: _rate,
               fill: t.surface0,
-              // The drawing right-aligns every numeric well it draws, and the
-              // rate is one: the digits line up with the size wells above it
-              // and the shutter angle below.
-              textAlign: TextAlign.right,
-              onSubmitted: (_) => _confirm(),
+              live: true,
+              onChanged: _setRate,
+              onSubmitted: _confirm,
             ),
           ),
           const SizedBox(width: 6),
           Text(l10n.unitFps, style: dialogMono(t)),
-          const Spacer(),
-          dialogDropdown<String>(
-            t,
-            id: 'comp-fps-presets',
-            // A rate of one's own reads as "Custom" rather than as an empty
-            // invitation: the list is where you *change* the rate, and what it
-            // shows is what the field beside it currently says.
-            value: _presetLabel ?? l10n.custom,
-            options: [...compRatePresets.map((p) => p.$1)],
-            label: (s) => s,
-            onChanged: (picked) => setState(() => _fps.text = picked),
-            width: compRateList,
-          ),
         ],
       );
 
@@ -915,7 +875,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         const SizedBox(width: 6),
         Flexible(
           child: ListenableBuilder(
-            listenable: Listenable.merge([_duration, _fps]),
+            listenable: _duration,
             builder: (context, _) {
               final rate = _rate;
               final duration = _readDuration(rate);
@@ -1082,20 +1042,93 @@ String formatRate(int num, int den) {
 /// 24000/1001. Anything else is read on the thousandths grid and reduced, so
 /// 12.5 is 25/2 rather than 12500/1000.
 (int, int)? parseRate(String text) {
-  final value = parseNumberField(text.trim())?.toDouble();
-  if (value == null || value <= 0 || value > 1000000) return null;
+  final typed = _bareRate(text);
+  final value = parseNumberField(typed)?.toDouble();
+  if (value == null || value <= 0 || value > maxRate) return null;
+  final pair = RegExp(r'^(\d{1,9})\s*/\s*(\d{1,9})$').firstMatch(typed);
+  if (pair != null) return lowestTerms(int.parse(pair[1]!), int.parse(pair[2]!));
   final ntsc = value * 1.001;
   final whole = ntsc.round();
+  final exact = whole * 1000 / 1001;
+  final toHundredths = RegExp(r'^\d+\.\d\d$').hasMatch(typed) &&
+      (exact.toStringAsFixed(2) == typed ||
+          (exact * 100).floor() == (value * 100).round());
   if ((value - value.round()).abs() > 0.0005 &&
       whole > 0 &&
-      (ntsc - whole).abs() < 0.001) {
-    final g = _gcd(whole * 1000, 1001);
-    return (whole * 1000 ~/ g, 1001 ~/ g);
+      ((ntsc - whole).abs() < 0.001 || toHundredths)) {
+    return lowestTerms(whole * 1000, 1001);
   }
-  const den = 1000;
-  final num = (value * den).round();
-  final g = _gcd(num, den);
-  return (num ~/ g, den ~/ g);
+  return lowestTerms(math.max(1, (value * 1000).round()), 1000);
+}
+
+const double maxRate = 10000;
+
+String _bareRate(String text) => pointForComma(text
+    .toLowerCase()
+    .replaceAll(l10n.unitFps.toLowerCase(), '')
+    .replaceAll('fps', '')
+    .trim());
+
+String rateText(num fps) => fixedText(fps, 3).replaceFirst(RegExp(r'\.?0+$'), '');
+
+num? readRate(String text) => switch (parseRate(text)) {
+      (final num, final den) => num / den,
+      null => switch (parseNumberField(_bareRate(text))) {
+          final value? when value > maxRate => value,
+          _ => null,
+        },
+    };
+
+class RateField extends StatelessWidget {
+  final (int, int) rate;
+  final ValueChanged<(int, int)> onChanged;
+  final ValueChoice? word;
+  final double min;
+  final double max;
+  final Color? fill;
+  final bool live;
+  final VoidCallback? onSubmitted;
+  final ValueChanged<bool>? onTyped;
+
+  const RateField({
+    super.key,
+    required this.rate,
+    required this.onChanged,
+    this.word,
+    this.min = 0.001,
+    this.max = maxRate,
+    this.fill,
+    this.live = false,
+    this.onSubmitted,
+    this.onTyped,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fps = rate.$2 == 0 ? 0.0 : rate.$1 / rate.$2;
+    void write(num v) => onChanged(v == fps ? rate : fractionOf(v));
+    return DragValueField(
+      name: l10n.frameRate,
+      value: fps,
+      min: min,
+      max: max,
+      speed: 0.25,
+      detent: 1,
+      decimals: 3,
+      reading: rateText,
+      read: readRate,
+      fill: fill,
+      stageLive: false,
+      choices: [
+        if (word case final word?) word,
+        for (final (_, num, den) in compRatePresets) ValueChoice(num / den),
+      ],
+      onChanged: write,
+      onChangeLive: live ? write : null,
+      onSubmitted: onSubmitted,
+      onTyped: onTyped,
+    );
+  }
 }
 
 String timecodeOfDuration(BridgeRational seconds, int fpsNum, int fpsDen) {

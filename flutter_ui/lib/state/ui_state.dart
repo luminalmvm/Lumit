@@ -1300,6 +1300,7 @@ class LumitUiState extends ChangeNotifier {
     // that ever appeared during playback.
     previewProgress.stop();
     audioNotices.restart();
+    stopAudioPreview?.call();
     _playFrom(comp, playheadFrame.value);
     playing.value = true;
   }
@@ -4390,7 +4391,7 @@ class LumitUiState extends ChangeNotifier {
     final leaving = _selectedComp?.internalid;
     final arriving = reference?.internalid;
     final moved = arriving != leaving;
-    if (moved) exportSession.target.value = null;
+    if (moved) exportSession.leaveComp();
     if (moved && !nested) _timelinePath.clear();
     if (moved) {
       _app.sendHeldTyping();
@@ -4498,6 +4499,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   ViewerSurface? _beginSource(String? item) {
+    stopAudioPreview?.call();
     _sourceRequest++;
     if (sourcePlaying.value) sourcePlayToggle?.call();
     showSourceView();
@@ -4542,6 +4544,7 @@ class LumitUiState extends ChangeNotifier {
   /// before. Nothing without a source view on screen.
   void openFootageViewAt(FootageReference footage, BridgeRational at,
       {BridgeRational? markIn, BridgeRational? markOut}) {
+    stopAudioPreview?.call();
     _sourceRequest++;
     if (sourcePlaying.value) sourcePlayToggle?.call();
     showSourceView();
@@ -4762,6 +4765,7 @@ class LumitUiState extends ChangeNotifier {
   VoidCallback? sourcePlayToggle;
 
   VoidCallback? sourceStop;
+  VoidCallback? stopAudioPreview;
 
   final ValueNotifier<bool> sourcePlaying = ValueNotifier(false);
 
@@ -4806,6 +4810,7 @@ class LumitUiState extends ChangeNotifier {
   bool get canOpenInSource => hasSourceView || currentViewerPane != null;
 
   void _onPresetApplied() {
+    _noteCompWorkspace();
     model.refreshIfMoved();
     if (workspace.activePreset == WorkspacePreset.nodes && clipGraph.value == null) {
       final pick = cutClip.value;
@@ -7005,12 +7010,20 @@ class LumitUiState extends ChangeNotifier {
   /// written to — the sessions are keyed by path — so this is a no-op until it
   /// has been saved once.
   void rememberSession() {
+    _noteCompWorkspace();
     // Restoring moves the fronted comp and the selection, and each of those
     // moves would be written back — over the very session being read.
     if (_restoring || _app.awaitingRecovery) return;
     final path = _app.project?.path();
     if (path == null) return;
     workspace.rememberSession(path, session());
+  }
+
+  void _noteCompWorkspace() {
+    if (_restoring) return;
+    if (_selectedComp case final comp?) {
+      workspace.noteCompWorkspace(comp.internalid.toString());
+    }
   }
 
   void _writeSession() {
@@ -7063,6 +7076,7 @@ class LumitUiState extends ChangeNotifier {
         guides: {
           for (final e in guidesByComp.entries) e.key: List.of(e.value),
         },
+        compWorkspaces: Map.of(workspace.compWorkspaces),
         stars: projectStars.toList(),
         posters: Map.of(projectPosters),
         recentItems: List.of(recentProjectItems),
@@ -7102,6 +7116,7 @@ class LumitUiState extends ChangeNotifier {
     final json = session().toJson()
       ..['dock'] = withoutWindows(workspace.dock)
       ..remove('setup_docks')
+      ..remove('comp_workspaces')
       ..remove('user_workspace')
       ..remove('borrowed');
     return jsonEncode(json);
@@ -7187,6 +7202,7 @@ class LumitUiState extends ChangeNotifier {
       regionsOfInterest.clear();
       viewerOverlaysByComp.clear();
       guidesByComp.clear();
+      workspace.compWorkspaces.clear();
       projectStars.clear();
       projectPosters.clear();
       recentProjectItems.clear();
@@ -7297,6 +7313,8 @@ class LumitUiState extends ChangeNotifier {
       compViews.addEntries(
         session.compViews.entries.where((e) => known.containsKey(e.key)),
       );
+      workspace.compWorkspaces.addEntries(session.compWorkspaces.entries
+          .where((e) => known.containsKey(e.key)));
       folds.restore(session.folds);
       // The views, both halves: what each shows and its lock out of the
       // project, the layout out of the workspace. Before the comps are
@@ -7473,5 +7491,7 @@ class _NodePlayhead extends ValueListenable<int> {
 class ExportSource {
   final CompositionReference comp;
   final BridgeExportSpec? Function(int, bool) sample;
-  ExportSource(this.comp, this.sample);
+  final (int, int) range;
+  final void Function(int start, int end)? mark;
+  ExportSource(this.comp, this.sample, {required this.range, this.mark});
 }

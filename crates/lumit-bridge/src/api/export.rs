@@ -7,16 +7,18 @@
 //! than one — `start`, `poll`, `cancel` — and why nothing here returns a
 //! finished file.
 //!
-//! Only one export runs at a time, because two exports competing for the same
-//! GPU would make both slower and neither predictable. The rest wait in the
-//! **queue**: `queue_export` adds one (with the document snapshotted there and
-//! then, docs/06 §7.1), `export_queue_list` reads the whole list and turns it
-//! over, and `export_queue_cancel`/`export_queue_remove` take one out.
+//! Only one export runs at a time, because two on the same GPU would both be
+//! slower. The rest wait in the **queue**: `queue_export` adds one (with the
+//! document snapshotted there and then, docs/06 §7.1), `export_queue_list` reads
+//! the list, and `export_queue_cancel`/`export_queue_remove` take one out.
 
 pub mod check;
+pub mod files;
 pub mod finished;
+pub mod forecast;
 pub mod preview;
 pub mod session;
+pub mod strip;
 use flutter_rust_bridge::frb;
 use serde_json::Value;
 
@@ -99,10 +101,8 @@ pub struct BridgeExportSpec {
     /// container cannot *state* is refused too, rather than written unlabelled.
     pub colour_space: String,
     /// The filter a resized frame is resampled with: `high` for
-    /// Lanczos-3, anything else — blank included — for the bilinear default
-    /// every Lumit export has always used. Blank rather than `fast` as the
-    /// unset value, so a caller that never sets it cannot change a byte.
-    #[frb(default = "")]
+    /// Lanczos-3, anything else, blank included, for bilinear.
+    #[frb(default = "high")]
     pub resample: String,
     /// Pixels taken off each edge, at composition size.
     pub crop_top: u32,
@@ -244,7 +244,7 @@ impl Default for BridgeExportSpec {
             alpha_channel: false,
             straight_alpha: true,
             colour_space: String::new(),
-            resample: String::new(),
+            resample: "high".to_owned(),
             crop_top: 0,
             crop_left: 0,
             crop_bottom: 0,

@@ -22,6 +22,7 @@ import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show Caret, MenuRow;
 import 'package:lumit_flutter/widgets/escape_ladder.dart';
 import 'package:uuid/uuid.dart';
 
@@ -537,6 +538,54 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
       expect(asked, 1);
+    });
+
+    testWidgets('a box with words keeps I and O, and gives the keys back',
+        (tester) async {
+      final p = await mount(tester);
+      p.uiState.selectedLayer.value = p.uiState.selectedComp!.addSolidLayer();
+      p.uiState.playheadFrame.value = 9;
+      await tester.pumpAndSettle();
+      final zoom = find.byKey(const ValueKey('viewer-zoom'));
+      final editor =
+          find.descendant(of: zoom, matching: find.byType(EditableText));
+      Finder reads(String text) =>
+          find.descendant(of: zoom, matching: find.text(text));
+      Future<void> press(Finder at) async {
+        await tester.tap(at, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> plays(String after) async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pump();
+        expect(p.uiState.playing.value, isTrue, reason: after);
+        p.uiState.stopPlayback();
+        p.uiState.playheadFrame.value = 9;
+        await tester.pumpAndSettle();
+      }
+
+      final arrow = find.descendant(of: zoom, matching: find.byType(Caret));
+      await press(arrow);
+      await press(find.descendant(
+          of: find.byType(MenuRow), matching: find.text('100%')));
+      expect(reads('100%'), findsOneWidget);
+      await plays('a pick');
+      await press(find.byKey(const ValueKey('viewer-stage')));
+      expect(reads('100%'), findsOneWidget);
+
+      await press(zoom);
+      for (final key in [LogicalKeyboardKey.keyI, LogicalKeyboardKey.keyO]) {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+        expect(editor, findsOneWidget);
+        expect(p.uiState.playheadFrame.value, 9);
+      }
+      await tester.enterText(editor, 'fit');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(reads('Fit'), findsOneWidget);
+      await plays('Enter');
     });
 
     /// **Ctrl+S did nothing.** `file.save` was in the keymap from the day the

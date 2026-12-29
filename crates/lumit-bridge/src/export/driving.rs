@@ -222,6 +222,7 @@ fn launch(
     #[cfg(not(target_arch = "wasm32"))]
     let handle = {
         crate::framecache::governor::publish_machine();
+        crate::api::export::forecast::cancel_export_forecast();
         crate::render::make_room();
         lumit_render::export::start(
             doc.clone(),
