@@ -43,7 +43,7 @@ void main() {
     draw().add((1500, 800, -200));
     draw().close();
     expect(p.uiState.filmDraw.value, isNull);
-    expect((keys(), p.uiState.penKeys), (4, isEmpty));
+    expect((keys(), p.uiState.penKeys.isEmpty), (4, true));
 
     p.state.undo();
     expect((follows(), deep(), keys()), (false, false, 0));
@@ -95,16 +95,16 @@ void main() {
     }
 
     final path = box().motionPath!;
-    await tap(motionKeyScreen(box(), path.keys[1]));
+    await tap(motionKeyScreen(box(), path.keys[3]));
     final set = (painter().handles3d as List<Handles3d>).single;
-    expect(set.key, 1);
-    final (x, y, z) = headingAt(path, path.keys[1].frame)!;
+    expect(set.key, 3);
+    final (x, y, z) = headingAt(path, path.keys[3].frame)!;
     final (a, b, c) = set.ring!.turns[0];
     final long = Offset(Offset(x, y).distance, z).distance;
     expect((a * x + b * y + c * z) / long, closeTo(1, 1e-6));
 
     final before = keys();
-    final between = (path.keys[1].frame + path.keys[2].frame) ~/ 2;
+    final between = (path.keys[4].frame + path.keys[5].frame) ~/ 2;
     final (u, v, w) = sampleOf(path, between - path.firstFrame);
     final on = compToScreen(box(), u, v, w);
     expect(box().contains(on), isTrue);

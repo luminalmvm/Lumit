@@ -78,8 +78,8 @@ fn a_new_path_is_one_step_and_only_a_picture_layer_is_offered_one() {
     let points = vec![100.0, 100.0, 0.0, 900.0, 300.0, 200.0, 1500.0, 200.0, -50.0];
     layer.lay_drawn_film(info.id, points).expect("drawn");
     let path = layer.motion_path().expect("read").expect("a path");
-    let at = path.keys.iter().map(|k| [k.x, k.y, k.z]);
-    assert_eq!(at.last(), Some([1500.0, 200.0, -50.0]));
+    let end = path.keys.last().map(|k| [k.x, k.y, k.z]);
+    assert_eq!(end, Some([1500.0, 200.0, -50.0]));
     assert!(layer.lay_drawn_film(info.id, vec![f64::NAN; 6]).is_err());
 
     let still = layer.item().expect("the layer").transform;

@@ -149,15 +149,15 @@ fn kept_at(n: i32) -> i32 {
 fn picture(n: i32, uv: vec2<f32>) -> vec3<f32> {
     let i = kept_at(n);
     let slot = s.slots[i / 4][i % 4];
-    var from = vec2<f32>(f32(slot % s.count.z), f32(slot / s.count.z)) * s.cell.xy;
+    var corner = vec2<f32>(f32(slot % s.count.z), f32(slot / s.count.z)) * s.cell.xy;
     var cell = s.cell.xy;
     if (s.count.w != 0) {
         let room = s.bend[CELLS + slot];
-        from = room.xy;
+        corner = room.xy;
         cell = room.zw;
     }
     let half = 0.5 / cell;
-    let p = (from + clamp(uv, half, 1.0 - half) * cell) / s.cell.zw;
+    let p = (corner + clamp(uv, half, 1.0 - half) * cell) / s.cell.zw;
     return shown(textureSampleLevel(pictures, smp, p, 0.0).rgb);
 }
 
@@ -447,6 +447,10 @@ fn lie(part: f32) -> Lie {
     );
 }
 
+fn squared(v: f32) -> f32 {
+    return v * v;
+}
+
 fn sheen(c: vec3<f32>, l: Lie, q: f32, wobble: f32) -> vec3<f32> {
     let wide = s.bend[2].x;
     let cup = s.bend[2].y;
@@ -463,8 +467,8 @@ fn sheen(c: vec3<f32>, l: Lie, q: f32, wobble: f32) -> vec3<f32> {
     let aside = atan2(dot(h, l.across), hn);
     let sun = dot(n, SUN);
     let lit = select(0.60 + 0.20 * min(-sun * 1.25, 1.0), 0.66 + 0.34 * min(sun * 1.25, 1.0), sun > 0.0);
-    let gleam = exp(-pow(along / 0.115, 2.0) - pow(aside / 0.42, 2.0)) * f32(sun > 0.0);
-    let cool = exp(-pow((along - 0.55) / 0.28, 2.0) - aside * aside * 1.2);
+    let gleam = exp(-squared(along / 0.115) - squared(aside / 0.42)) * f32(sun > 0.0);
+    let cool = exp(-squared((along - 0.55) / 0.28) - aside * aside * 1.2);
     let rim = pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 4.0);
     let shine = vec3<f32>(1.0, 0.97, 0.92) * gleam * 0.42 + vec3<f32>(0.62, 0.72, 0.85) * cool * 0.07;
     return c * lit * select(1.0, 0.80, back)
@@ -481,14 +485,14 @@ fn film_sheet(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let part = (p - s.bend[0].zw) / s.cell.xy;
     let q = part.y - 0.5;
-    let from = s.bend[1].x;
+    let start = s.bend[1].x;
     let long = s.bend[1].y;
     let ends = s.bend[1].zw;
     let front = s.bend[2].z;
     let cut = s.bend[2].w > 0.5;
     let px = s.view;
     let x = s.film.x * (0.5 + q * WIDER);
-    let here = from + part.x * long;
+    let here = start + part.x * long;
     let ran = s.close - s.open;
     let flown = s.bend[3].y - s.bend[3].x;
     let wide = (abs(ran) + abs(flown)) * (1.0 + FADE);
