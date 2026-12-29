@@ -224,11 +224,11 @@ impl FilmStrip {
     }
 
     fn view_in_frame(&self, turned: bool, (width, height): (f64, f64)) -> f64 {
-        let view = f64::from(self.view);
-        let (view, along) = match self.across() {
-            true => (if turned { view.max(1.95) } else { view }, width / height),
-            false => (if turned { view.min(1.7) } else { view }, height / width),
+        let (start, along) = match self.across() {
+            true => (1.95, width / height),
+            false => (1.7, height / width),
         };
+        let view = if turned { start } else { f64::from(self.view) };
         let shape = self.shape();
         let least = f64::from(shape.film.width * 1.1 / shape.pitch) * along;
         view.max((least * 20.0).ceil() / 20.0).min(12.0)

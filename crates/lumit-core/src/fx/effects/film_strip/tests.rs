@@ -130,6 +130,10 @@ fn a_strip_keeps_its_holes_in_frame() {
     assert!((view(&across) - 1.95).abs() < 1e-6);
     let back = picked(&across, "direction", EffectValue::Choice(0), wide);
     assert!((view(&back) - 1.7).abs() < 1e-6);
+    let across = picked(&fresh(tall), "direction", EffectValue::Choice(1), tall);
+    assert!((view(&across) - 1.95).abs() < 1e-6);
+    let back = picked(&across, "direction", EffectValue::Choice(0), tall);
+    assert!((view(&back) - 3.6).abs() < 1e-6);
     let near = picked(&fresh(tall), "view", still(1.0), tall);
     assert_eq!(view(&near), 1.0);
 
