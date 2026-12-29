@@ -3046,20 +3046,23 @@ class _ExportDialogState extends State<ExportSettingsBody>
       runSpacing: exportRowGap,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Segment(tall: dialogControlHeight, children: [
-          option('auto', l10n.exportBitRateAuto, _autoBitrate && !_limits, () {
-            _autoBitrate = true;
-            _hasMaxSize = false;
-          }),
-          option('custom', l10n.custom, own, () {
-            if (_bitrate == 0) _bitrate = _bitrateBps / 1e6;
-            _autoBitrate = _hasMaxSize = false;
-          }),
-          if (_caps.video && !kIsWeb)
-            option('max', l10n.exportMaxSize, _limits, () {
-              _autoBitrate = _hasMaxSize = true;
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Segment(tall: dialogControlHeight, children: [
+            option('auto', l10n.exportBitRateAuto, _autoBitrate && !_limits, () {
+              _autoBitrate = true;
+              _hasMaxSize = false;
             }),
-        ]),
+            option('custom', l10n.custom, own, () {
+              if (_bitrate == 0) _bitrate = _bitrateBps / 1e6;
+              _autoBitrate = _hasMaxSize = false;
+            }),
+            if (_caps.video && !kIsWeb)
+              option('max', l10n.exportMaxSize, _limits, () {
+                _autoBitrate = _hasMaxSize = true;
+              }),
+          ]),
+        ),
         if (!own || !_caps.bitRate)
           if (_limits)
             SizedBox(

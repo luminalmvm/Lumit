@@ -275,8 +275,8 @@ class ExportSession extends ChangeNotifier {
       file != list.open &&
       list.group.files.contains(file) &&
       file.draft != null &&
-      [file, list.open]
-          .every((f) => exportFormatCaps(codec: f.format).video);
+      [file, list.open].every((f) =>
+          !exportIsStill(f.format) && exportFormatCaps(codec: f.format).video);
 
   void pairFile(ExportList list, ExportFile file) {
     if (!canPair(list, file)) return;

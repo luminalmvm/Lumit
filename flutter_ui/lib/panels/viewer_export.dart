@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
+import '../l10n/strings.dart';
 import '../src/rust/api/composition.dart';
 import '../shell/export_dialog_frb.dart' show exportFormatName;
 import '../shell/export_queue_frb.dart' show fileSize;
@@ -295,7 +296,8 @@ class _ExportViewerState extends State<ExportViewer> {
           final alike = formats.first == formats.last;
           String name(ExportFile f, String format) => [
                 alike ? list.stemOf(f) : format,
-                if (f.bytes case final bytes?) fileSize(bytes),
+                if (f.bytes case final bytes?)
+                  f.under ? l10n.exportUnder(fileSize(bytes)) : fileSize(bytes),
               ].join(' · ');
           return Stack(children: [
             Positioned(

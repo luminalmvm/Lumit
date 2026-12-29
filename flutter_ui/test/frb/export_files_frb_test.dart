@@ -497,6 +497,7 @@ void main() {
       await tap(tester, 'export-bitrate-max');
       expect((spec().maxBytes, spec().bitrateAuto), (10000000, true));
       expect(key('export-bitrate-encoding'), findsNothing);
+      await type('export-max-size', 500);
       expect(key('export-check-low'), findsNothing);
       await type('export-max-size', 0.5);
       expect(spec().maxBytes, 500000);
@@ -509,6 +510,11 @@ void main() {
       await type('export-bitrate', 0.4);
       expect((spec().bitrateMbps, spec().maxBytes, spec().bitrateAuto),
           (0.4, 0, false));
+      await type('export-bitrate', 8);
+      await settleFrb(tester,
+          maxRounds: 1500, until: () => file.bytes != null);
+      expect(file.under, isTrue);
+      expect(find.text('Under ${fileSize(file.bytes!)}'), findsOneWidget);
       await tap(tester, 'export-bitrate-auto');
       expect(key('export-check-low'), findsNothing);
       expect(key('export-bitrate-encoding'), findsOneWidget);

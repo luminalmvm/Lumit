@@ -64,7 +64,7 @@ struct Room<'a> {
 
 impl Room<'_> {
     fn full(&mut self, written: usize) -> bool {
-        if self.cut.is_none() && written % 16 == 0 {
+        if self.cut.is_none() && written.is_multiple_of(16) {
             let over = |limit| std::fs::metadata(self.path).is_ok_and(|m| m.len() > limit);
             *self.cut = self.limit.is_some_and(over).then_some(written);
         }
