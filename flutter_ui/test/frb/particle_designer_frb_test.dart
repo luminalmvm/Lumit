@@ -220,7 +220,7 @@ void main() {
     List<List<BridgeParamValue>> values(List<BridgeEffectInstance> stack) =>
         [for (final e in stack) e.getInfo().values];
     final head = on(last).single.id();
-    final others = (values(layer.getEffects()), values(on(first)));
+    final others = [values(layer.getEffects()), values(on(first))];
 
     final ui = p.uiState..setSelectedComp(comp);
     ui.model.refresh();
@@ -236,6 +236,7 @@ void main() {
     Finder key(String name) => find.byKey(ValueKey(name));
     Future<void> press(String name) async {
       await tester.ensureVisible(key(name).last);
+      await tester.pump();
       await tester.tap(key(name).last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
@@ -264,7 +265,7 @@ void main() {
             .single
             .time,
         comp.timeOfFrame(frame: 52));
-    expect((values(layer.getEffects()), values(on(first))), others);
+    expect([values(layer.getEffects()), values(on(first))], others);
     expect(project.appliedSteps(), steps + 1);
     project.undo();
     expect(values(on(last)), before);
@@ -278,6 +279,6 @@ void main() {
     await press('fx-system-remove-$second');
     await mouse.removePointer();
     expect([for (final e in on(last)) e.id()], [head]);
-    expect((values(layer.getEffects()), values(on(first))), others);
+    expect([values(layer.getEffects()), values(on(first))], others);
   });
 }

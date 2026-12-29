@@ -8,6 +8,10 @@ import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/state/effect_target.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show clipFoldPrefix, effectPath;
+import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart'
+    show CutTimelinePanelFrb;
 import 'package:lumit_flutter/panels/fx_section.dart'
     show FxDropZone, FxQuiet, FxSection;
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
@@ -1475,6 +1479,17 @@ void main() {
       await tester.tap(open);
       final entry = p.uiState.shaderGraphEntry.value!;
       expect((entry.effect, entry.layer), (shader, worn));
+
+      final clip = clipFoldPrefix(id);
+      p.uiState.folds.timelineOpen.addAll([clip, effectPath(clip, '$blur')]);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          child: const CutTimelinePanelFrb()));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey<String>('fx-driven-$blur-radius')),
+          findsOneWidget);
     });
 
     // -------------------------------------------------------------------
