@@ -1243,7 +1243,7 @@ fn an_added_clip_is_sized_to_the_comp_as_a_dragged_one_is() {
         call(&host, "comp.new", args)
     };
     comp("Inner", 640, 360);
-    comp("Main", 1920, 1080);
+    let main = comp("Main", 1920, 1080);
     let footage = serde_json::from_value(json!({
         "id": Uuid::now_v7(),
         "name": "still",
@@ -1263,7 +1263,8 @@ fn an_added_clip_is_sized_to_the_comp_as_a_dragged_one_is() {
         call(&host, "clip.add", args);
     }
     let doc = host.store().snapshot();
-    let main = doc.comps().find(|c| c.name == "Main").unwrap();
+    let main = Uuid::try_parse(main["id"].as_str().unwrap()).unwrap();
+    let main = doc.comp(main).unwrap();
     let LayerKind::Sequence { clips } = &main.layers[0].kind else {
         panic!("not a row of clips")
     };
