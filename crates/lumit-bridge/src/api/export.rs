@@ -329,6 +329,8 @@ pub struct BridgeFormatCaps {
     /// Can carry captions inside the file as subtitles.
     #[frb(default = false)]
     pub subtitles: bool,
+    #[frb(default = false)]
+    pub any_size: bool,
 }
 
 /// The crop an export actually applies, and the frame it leaves — the answer

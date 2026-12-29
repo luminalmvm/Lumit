@@ -52946,6 +52946,7 @@ impl SseDecode for crate::api::export::BridgeFormatCaps {
         let mut var_colourSpaces = <Vec<String>>::sse_decode(deserializer);
         let mut var_maxFps = <u32>::sse_decode(deserializer);
         let mut var_subtitles = <bool>::sse_decode(deserializer);
+        let mut var_anySize = <bool>::sse_decode(deserializer);
         return crate::api::export::BridgeFormatCaps {
             video: var_video,
             audio: var_audio,
@@ -52962,6 +52963,7 @@ impl SseDecode for crate::api::export::BridgeFormatCaps {
             colour_spaces: var_colourSpaces,
             max_fps: var_maxFps,
             subtitles: var_subtitles,
+            any_size: var_anySize,
         };
     }
 }
@@ -74784,6 +74786,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::export::BridgeFormatCaps {
             self.colour_spaces.into_into_dart().into_dart(),
             self.max_fps.into_into_dart().into_dart(),
             self.subtitles.into_into_dart().into_dart(),
+            self.any_size.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -89164,6 +89167,7 @@ impl SseEncode for crate::api::export::BridgeFormatCaps {
         <Vec<String>>::sse_encode(self.colour_spaces, serializer);
         <u32>::sse_encode(self.max_fps, serializer);
         <bool>::sse_encode(self.subtitles, serializer);
+        <bool>::sse_encode(self.any_size, serializer);
     }
 }
 

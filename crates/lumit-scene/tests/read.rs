@@ -41,7 +41,8 @@ fn a_gltf_triangle_opens() {
     let path = dir.join("triangle.gltf");
     std::fs::write(&path, json).unwrap();
 
-    let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
+    let scene =
+        lumit_scene::read(&path, false, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
     assert_eq!(scene.roots, vec![0]);
     assert_eq!(scene.meshes[0].primitives[0].indices, vec![0, 1, 2]);
     assert_eq!(scene.bounds.min, [0.0, 0.0, -2.0]);
@@ -90,7 +91,8 @@ fn each_side_of_a_mirrored_uv_seam_keeps_its_own_tangents() {
     let path = dir.join("seam.gltf");
     std::fs::write(&path, json).unwrap();
 
-    let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
+    let scene =
+        lumit_scene::read(&path, false, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
     let p = &scene.meshes[0].primitives[0];
     for face in p.indices.chunks_exact(3) {
         let side: f32 = face.iter().map(|&i| p.positions[i as usize][0]).sum();
@@ -126,7 +128,8 @@ fn an_obj_finds_its_mtl_by_name_and_says_what_is_missing() {
     .unwrap();
     let path = model.join("quad.obj");
 
-    let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
+    let scene =
+        lumit_scene::read(&path, false, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
     let triangles: usize = scene
         .meshes
         .iter()
@@ -168,7 +171,8 @@ fn a_targa_and_a_bitmap_reach_the_material_that_names_them() {
     .unwrap();
     std::fs::write(dir.join("paint.bmp"), bitmap(blue_green_red)).unwrap();
 
-    let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
+    let scene =
+        lumit_scene::read(&path, false, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
     assert_eq!(scene.missing, Vec::<String>::new());
     for m in scene
         .materials
@@ -193,7 +197,8 @@ fn a_gltf_draws_the_scene_it_opens_on_and_no_other() {
         "nodes":[{"mesh":0},{"children":[2]},{"mesh":0}],"meshes":[{"primitives":[]}]}"#,
     )
     .unwrap();
-    let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
+    let scene =
+        lumit_scene::read(&path, false, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
     let drawn: Vec<_> = scene.nodes.iter().map(|n| n.mesh).collect();
     assert_eq!(drawn, [None, None, Some(0)]);
     std::fs::remove_dir_all(dir).unwrap();
@@ -219,7 +224,8 @@ fn an_obj_tiles_its_picture_and_cuts_it_with_another() {
     step.extend([0u8, 0, 0, 0, 0, 0, 255, 255, 255]);
     std::fs::write(dir.join("step.tga"), step).unwrap();
 
-    let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
+    let scene =
+        lumit_scene::read(&path, false, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
     let m = scene.materials.iter().find(|m| m.name == "a").unwrap();
     let paint = m.base_colour_texture.unwrap();
     let placed = paint.transform.unwrap();
@@ -315,7 +321,8 @@ Connections:  {
     )
     .unwrap();
 
-    let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
+    let scene =
+        lumit_scene::read(&path, false, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
     let node = |name: &str| scene.nodes.iter().position(|n| n.name == name).unwrap();
     let material = |name: &str| {
         let mesh = &scene.meshes[scene.nodes[node(name)].mesh.unwrap()];
