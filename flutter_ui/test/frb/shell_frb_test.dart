@@ -942,6 +942,18 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    Future<void> pickIn(WidgetTester tester, String box, String option) async {
+      final face = find.byKey(ValueKey<String>('export-$box'));
+      await tester.ensureVisible(face);
+      await tester.tap(face);
+      await tester.pumpAndSettle();
+      final row = find.ancestor(
+          of: find.text(option), matching: find.byType(MenuRow));
+      await tester.ensureVisible(row.last);
+      await tester.tap(row.last);
+      await tester.pumpAndSettle();
+    }
+
     /// What a format can carry decides what is live: an mp4 has
     /// no alpha and only eight bits, a PNG sequence has both but no sound and
     /// no bitrate, and a WAV has no picture at all. Every one of those controls
@@ -976,15 +988,13 @@ void main() {
           isTrue,
           reason: 'the bitrate starts on Auto, which is the preset default');
 
-      await tester.tap(find.byKey(const ValueKey('export-type-imageSequence')));
-      await tester.pumpAndSettle();
+      await pickIn(tester, 'container', 'Image sequence');
       expect(live('export-channels'), isTrue, reason: 'stills carry alpha');
       expect(live('export-depth'), isTrue, reason: 'and either depth');
       expect(live('export-audio'), isFalse,
           reason: 'a folder of stills is mute');
 
-      await tester.tap(find.byKey(const ValueKey('export-type-audioOnly')));
-      await tester.pumpAndSettle();
+      await pickIn(tester, 'container', 'Sound only');
       expect(live('export-audio'), isFalse,
           reason: 'a sound file always has its sound');
       expect(live('export-audio-sample-rate'), isTrue);
@@ -1016,20 +1026,13 @@ void main() {
           ),
         );
       });
-      Future<void> pick(String format) async {
-        await tester.tap(find.byKey(const ValueKey('export-format')));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text(format).last);
-        await tester.tap(find.text(format).last);
-        await tester.pumpAndSettle();
-      }
-
       expect(find.textContaining('1830 × 1078'), findsWidgets);
       expect(find.text('RGB'), findsOneWidget);
-      await pick('HAP Alpha (.mov)');
+      await pickIn(tester, 'container', 'MOV');
+      await pickIn(tester, 'codec', 'HAP Alpha');
       expect(find.textContaining('1831 × 1079'), findsWidgets);
       expect(find.text('RGB + alpha'), findsOneWidget);
-      await pick('HAP Q (.mov)');
+      await pickIn(tester, 'codec', 'HAP Q');
       expect(find.textContaining('1831 × 1079'), findsWidgets);
       expect(find.text('RGB'), findsOneWidget);
 
@@ -1059,10 +1062,10 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await press(find.byKey(const ValueKey('export-type-imageSequence')));
+      await pickIn(tester, 'container', 'Image sequence');
       await press(find.byKey(const ValueKey('export-depth')));
       await press(find.text('16 bit').last);
-      await press(find.byKey(const ValueKey('export-type-video')));
+      await pickIn(tester, 'container', 'MP4');
       expect(
           tester
               .widget<HouseButton>(find.byKey(const ValueKey('export-start')))
@@ -1070,11 +1073,11 @@ void main() {
           isNotNull,
           reason: 'sixteen bits go back to the eight an mp4 holds');
 
-      await press(find.byKey(const ValueKey('export-format')));
-      await press(find.text('ProRes 422 HQ (.mov)').last);
-      await press(find.byKey(const ValueKey('export-type-video')));
-      expect(find.text('ProRes 422 HQ (.mov)'), findsOneWidget,
-          reason: 'the type already chosen keeps its format');
+      await pickIn(tester, 'container', 'MOV');
+      await pickIn(tester, 'codec', 'ProRes 422 HQ');
+      await pickIn(tester, 'container', 'MKV');
+      expect(find.text('ProRes 422 HQ'), findsOneWidget,
+          reason: 'a container that holds the codec keeps it');
 
       await press(find.byKey(const ValueKey('export-preset-save-as')));
       await tester.enterText(
@@ -1085,7 +1088,7 @@ void main() {
       await press(find.byKey(const ValueKey('export-preset-cancel')));
 
       await press(find.byKey(const ValueKey('export-also-add')));
-      await press(find.byKey(const ValueKey('export-type-audioOnly')));
+      await pickIn(tester, 'container', 'Sound only');
       expect(
           tester
               .widget<HouseButton>(find.byKey(const ValueKey('export-start')))
@@ -1114,8 +1117,7 @@ void main() {
       await tester.tapAt(const Offset(1, 1));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('export-type-imageSequence')));
-      await tester.pumpAndSettle();
+      await pickIn(tester, 'container', 'Image sequence');
       await tester.tap(find.byKey(const ValueKey('export-preset-save-as')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -1123,14 +1125,13 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-preset-save')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('export-type-video')));
-      await tester.pumpAndSettle();
-      expect(find.text('H.264 video (.mp4)'), findsOneWidget);
+      await pickIn(tester, 'container', 'MP4');
+      expect(find.text('H.264'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('export-preset')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Test stills').last);
       await tester.pumpAndSettle();
-      expect(find.text('PNG image sequence'), findsOneWidget,
+      expect(find.text('PNG'), findsOneWidget,
           reason: 'the preset carried the format it was saved with');
       expect(find.text('kept.png'), findsOneWidget,
           reason: 'and the file is named for it');
