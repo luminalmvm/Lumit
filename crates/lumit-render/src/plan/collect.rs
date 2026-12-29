@@ -23,6 +23,7 @@ pub(super) fn walk(
         held,
         ..
     } = *ctx;
+    crate::audio_tap::lend();
     let _on = lumit_core::expression::OnLayer::at(
         shared.map_or_else(
             || lumit_core::model::timed_context(comp, t),
@@ -562,6 +563,7 @@ pub(super) fn walk(
                         layer.switches.fx,
                     )
                 {
+                    let _on = lumit_core::expression::OnLayer::of(layer, lt);
                     let window = lumit_core::fx::temporal::stack_temporal_window(
                         &layer.effects,
                         layer.switches.fx,
@@ -840,6 +842,7 @@ pub(super) fn walk(
                     &layer.effects,
                     layer.switches.fx,
                 ) {
+                    let _on = lumit_core::expression::OnLayer::of(layer, lt);
                     let comp_dt = comp.frame_seconds();
                     // Asked at the layer's frame, the unit a plugin counts
                     // in, and the same number the frame key asks at.

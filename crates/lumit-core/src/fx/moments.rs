@@ -54,6 +54,7 @@ pub fn stack_own_moments(
         let def = crate::fx::builtins::def(&e.effect.match_name)?;
         def.wants_own_moments(e, owner).then_some((i, e, def))
     })?;
+    let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
     def.own_moments(e, lt, markers).map(|m| (i, m))
 }
 

@@ -1060,7 +1060,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
     final done = own && item.state is BridgeExportQueueState_Done;
     final ready = done && !kIsWeb && !item.facts.missing;
     final newest = ready && !item.facts.earlier && id == _newest;
-    final comp = _comps[item.comp.toString()];
+    final comp = _compOf(item);
     final stale = item.facts.edited && comp != null;
     final spec = ThemeScope.of(context).motion.swap;
     final format = switch (item.codec) {
@@ -1331,16 +1331,18 @@ class _ExportQueueState extends State<ExportQueueBody> {
         ),
       ));
 
+  CompositionReference? _compOf(BridgeExportQueueItem item) =>
+      item.facts.elsewhere ? null : _comps[item.comp.toString()];
+
   bool _canRevise(BridgeExportQueueItem item) =>
-      item.activity?.canRevise == true &&
-      _comps.containsKey(item.comp.toString());
+      item.activity?.canRevise == true && _compOf(item) != null;
 
   String _resumeLabel(BridgeExportQueueItem item) =>
       !_canRevise(item) ? l10n.exportResumeOriginal :
       _session?.delivery.edited == false ? l10n.exportResume : l10n.exportResumeEdits;
 
   void _takeEdit(BridgeExportQueueItem item) {
-    final comp = _comps[item.comp.toString()];
+    final comp = _compOf(item);
     try {
       if (comp != null && comp.updateExportSnapshot(id: item.id)) return;
     } catch (_) {}
@@ -1365,7 +1367,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
   }
 
   void _showMenu(LumitTheme t, BridgeExportQueueItem item, Offset at) {
-    final comp = _comps[item.comp.toString()];
+    final comp = _compOf(item);
     final running = item.state is BridgeExportQueueState_Running;
     final waiting = item.state is BridgeExportQueueState_Waiting;
     final done = item.state is BridgeExportQueueState_Done;
@@ -1600,7 +1602,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
   }
 
   Widget _actionMark(LumitTheme t, BridgeExportQueueItem item) {
-    final comp = _comps[item.comp.toString()];
+    final comp = _compOf(item);
     const size = Size(dialogCloseGlyph + 8, exportQueueRow);
     final open = item.state is BridgeExportQueueState_Waiting ||
         item.state is BridgeExportQueueState_Failed;
