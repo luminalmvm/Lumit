@@ -1,7 +1,7 @@
 use flutter_rust_bridge::frb;
 use lumit_core::anim::Property;
 use lumit_core::fx::phys::wires::Wires;
-use lumit_core::model::{Document, EffectValue};
+use lumit_core::model::{Document, EffectValue, Layer, LayerKind};
 use lumit_core::planes::sources;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -85,7 +85,7 @@ impl LayerReference {
         at_frame: i64,
         staged: Vec<BridgeEffectInstance>,
     ) -> Result<Option<BridgeParticleWires>, BridgeError> {
-        let doc = self.staged(effect, &staged)?;
+        let doc = self.staged(&staged)?;
         let frame = self.own_frame(&doc, at_frame);
         Ok(
             lumit_render::sim::phys_box::wires(&doc, self.comp_id, self.layer_id, effect, frame)
@@ -99,21 +99,27 @@ impl LayerReference {
         })
     }
 
-    fn staged(
-        &self,
-        effect: Uuid,
-        staged: &[BridgeEffectInstance],
-    ) -> Result<Arc<Document>, BridgeError> {
+    pub(crate) fn wear(&self, layer: &mut Layer, staged: &[BridgeEffectInstance]) {
+        let list = staged
+            .iter()
+            .map(BridgeEffectInstance::get_effects)
+            .collect();
+        if let (Some(id), LayerKind::Sequence { clips }) = (self.graph_clip, &mut layer.kind) {
+            if let Some(clip) = clips.iter_mut().find(|c| c.id == id) {
+                return clip.set_control_stack(list);
+            }
+        }
+        layer.effects = list;
+    }
+
+    fn staged(&self, staged: &[BridgeEffectInstance]) -> Result<Arc<Document>, BridgeError> {
         let mut doc = self.snapshot()?;
         if !staged.is_empty() {
             if let Some(l) = Arc::make_mut(&mut doc)
                 .comp_mut(self.comp_id)
                 .and_then(|c| c.layers.iter_mut().find(|l| l.id == self.layer_id))
             {
-                *sources::stack_mut(l, effect) = staged
-                    .iter()
-                    .map(BridgeEffectInstance::get_effects)
-                    .collect();
+                self.wear(l, staged);
             }
         }
         Ok(doc)
@@ -131,7 +137,7 @@ impl LayerReference {
         let Ok([x, y, z]) = <[f64; 3]>::try_from(to) else {
             return Ok(None);
         };
-        let mut doc = self.staged(effect, &staged)?;
+        let mut doc = self.staged(&staged)?;
         let frame = self.own_frame(&doc, at_frame);
         let wires = |doc: &Arc<Document>| {
             lumit_render::sim::phys_box::wires(doc, self.comp_id, self.layer_id, effect, frame)
