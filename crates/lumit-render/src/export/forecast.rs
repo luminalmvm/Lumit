@@ -11,11 +11,11 @@ use uuid::Uuid;
 use super::{frame, outputs, preview, Channels, ExportEvent, ExportFormat, ExportSpec};
 use crate::headless::HeadlessRenderer;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Forecast {
     pub bytes: Option<u64>,
     pub under: bool,
-    pub seconds: f64,
+    pub seconds: Option<f64>,
 }
 
 const SPEND: f64 = 2.0;
@@ -59,6 +59,10 @@ pub fn forecast(
             outputs::spec_for(quiet, also),
         ));
     }
+    let whole = files.iter().any(|(_, file)| {
+        let format = file.format;
+        matches!(format, ExportFormat::Gif | ExportFormat::Webp { .. })
+    });
     let rated = files.iter().any(|(_, file)| file.format.caps().bit_rate);
     let (places, run) = if rated { RATED } else { STORED };
     renderer.set_transparent_background(spec.channels == Channels::RgbAlpha);
@@ -68,7 +72,11 @@ pub fn forecast(
             return Ok(None);
         };
         let afford = (SPEND / stills.each) as usize;
+        if whole && afford < stills.total {
+            return Ok(Some(Forecast::default()));
+        }
         let (places, run) = match rated {
+            _ if whole => (1, stills.total),
             true => ((afford / run).clamp(1, places), run),
             false => (places, (afford / places).clamp(FEW, run)),
         };
@@ -83,11 +91,11 @@ pub fn forecast(
         let runs = ran.as_ref().unwrap_or(&stills);
         let long = runs.total as f64 / runs.fps;
         let sizes = files.iter().enumerate().map(|(n, (_, file))| {
-            let sampled = whole(file.format, &stills, runs, n);
+            let sampled = runs.bytes[n] * runs.total as f64 / runs.drawn as f64;
             let rate = file.resolved_bitrate(size, runs.fps);
             let (picture, under) = match rate {
                 _ if runs.drawn >= runs.total => (sampled, false),
-                _ if dear && (file.format.caps().bit_rate || grows(file.format)) => return None,
+                Some((_, _)) if dear => return None,
                 Some((rate, _)) => settled(sampled, rate as f64 / 8.0 * long)?,
                 None if file.format.caps().bit_rate => return None,
                 None => (sampled, false),
@@ -98,7 +106,7 @@ pub fn forecast(
         Ok(Some(Forecast {
             bytes: sizes.as_ref().map(|s| s.iter().map(|s| s.0 as u64).sum()),
             under: sizes.is_some_and(|s| s.iter().any(|s| s.1)),
-            seconds: runs.each * runs.total as f64,
+            seconds: Some(runs.each * runs.total as f64),
         }))
     };
     let found = look();
@@ -125,22 +133,6 @@ fn settled(sampled: f64, rate: f64) -> Option<(f64, bool)> {
         light if light < 0.5 => Some((rate, true)),
         _ => None,
     }
-}
-
-fn grows(format: ExportFormat) -> bool {
-    matches!(format, ExportFormat::Gif | ExportFormat::Webp { .. })
-}
-
-fn whole(format: ExportFormat, stills: &Pass, runs: &Pass, n: usize) -> f64 {
-    let (sampled, drawn, total) = (runs.bytes[n], runs.drawn as f64, runs.total as f64);
-    if runs.drawn >= runs.total {
-        return sampled;
-    }
-    if !grows(format) {
-        return sampled / drawn * total;
-    }
-    let (first, few) = (stills.bytes[n], stills.drawn as f64);
-    first + ((sampled - first) / (drawn - few)).max(0.0) * (total - few)
 }
 
 fn picked(total: usize, places: usize, run: usize) -> Vec<usize> {
@@ -245,7 +237,7 @@ mod tests {
         let never = AtomicBool::new(false);
         for (format, fps) in [
             (ExportFormat::Images(ImageFormat::Png), 200.0),
-            (ExportFormat::Gif, 50.0),
+            (ExportFormat::Gif, 10.0),
             (ExportFormat::Video(VideoCodec::ProRes422), 10.0),
         ] {
             let mut asked = spec(format, 64, 36);
@@ -261,7 +253,7 @@ mod tests {
                 .sum();
             let said = found.bytes.unwrap() as f64 / wrote as f64;
             assert!((said - 1.0).abs() < 0.05, "{format:?}: {said}");
-            assert!(found.seconds > 0.0);
+            assert!(found.seconds.unwrap() > 0.0);
             for f in std::fs::read_dir(dir.path()).unwrap() {
                 std::fs::remove_file(f.unwrap().path()).unwrap();
             }

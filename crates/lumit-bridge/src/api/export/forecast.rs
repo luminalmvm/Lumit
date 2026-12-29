@@ -10,7 +10,7 @@ use std::sync::{
 pub struct BridgeExportForecast {
     pub bytes: Option<u64>,
     pub under: bool,
-    pub seconds: f64,
+    pub seconds: Option<f64>,
 }
 
 #[frb(ignore)]
