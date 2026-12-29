@@ -45,7 +45,8 @@ import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
 import '../state/export_session.dart';
 import '../state/external_links.dart';
-import 'export_dialog_frb.dart' show exportNumberWell, exportFormatLabel;
+import 'export_dialog_frb.dart'
+    show exportNumberWell, exportFormatLabel, exportFormatName;
 import 'export_pick_frb.dart';
 import 'export_queue_rows.dart';
 import 'pro_window.dart' show writtenBytes;
@@ -1045,23 +1046,6 @@ class _ExportQueueState extends State<ExportQueueBody> {
 
   static const _dockedHeight = 48.0;
 
-  Widget _mark(LumitTheme t, String icon, String label, VoidCallback press,
-          {Key? key}) =>
-      LumitTooltip(
-        message: label,
-        child: HouseButton(
-          key: key,
-          small: true,
-          frameless: true,
-          padding: const EdgeInsets.all(4),
-          onPressed: press,
-          child: glyph.LumitIcon(icon,
-              size: dialogCloseGlyph,
-              colour: t.textMuted,
-              semanticLabel: label),
-        ),
-      );
-
   Widget _dockedRow(LumitTheme t, BridgeExportQueueItem item, double lit) {
     final id = item.id;
     final active = item.state is BridgeExportQueueState_Running;
@@ -1074,12 +1058,6 @@ class _ExportQueueState extends State<ExportQueueBody> {
     final stale = item.facts.edited && comp != null;
     final picked = _session?.looked?.id == id;
     final spec = ThemeScope.of(context).motion.swap;
-    final format = switch (item.codec) {
-      'h264' => 'H.264',
-      'hevc' => 'H.265',
-      'webp_lossless' || 'webp' => 'WebP',
-      _ => item.codec.replaceAll('_', ' ').toUpperCase(),
-    };
     final failure = switch (item.state) {
       BridgeExportQueueState_Failed() => _status(item),
       _ => null,
@@ -1091,7 +1069,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                 ? l10n.exportEditedSince
                 : [
                     if (waiting && item.held) l10n.remotePaused,
-                    format,
+                    exportFormatName(item.codec),
                     if (item.height > 0 && !exportIsSound(item.codec))
                       '${item.height}p',
                   ].join(' · '));
@@ -1175,7 +1153,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                 else if (waiting || failure != null)
                   _actionMark(t, item),
                 if (ready && !newest)
-                  _mark(
+                  exportMark(
                       t,
                       _copied == id ? LumitIcons.tick : LumitIcons.copy,
                       _copied == id ? l10n.exportCopied : l10n.exportCopyFile,
@@ -1184,14 +1162,14 @@ class _ExportQueueState extends State<ExportQueueBody> {
                 if (done)
                   Builder(
                     builder: (context) =>
-                        _mark(t, LumitIcons.more, l10n.exportPresetMore, () {
+                        exportMark(t, LumitIcons.more, l10n.exportPresetMore, () {
                       final box = context.findRenderObject()! as RenderBox;
                       _showMenu(t, item,
                           box.localToGlobal(Offset(0, box.size.height)));
                     }),
                   )
                 else if (!active)
-                  _mark(t, LumitIcons.close, l10n.exportQueueRemove, () {
+                  exportMark(t, LumitIcons.close, l10n.exportQueueRemove, () {
                     exportQueueRemove(id: id);
                     _refresh();
                   }),
@@ -1263,7 +1241,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
     }
   }
 
-  Widget _rowFace(LumitTheme t, BridgeExportQueueItem item) => _MenuKeyRow(
+  Widget _rowFace(LumitTheme t, BridgeExportQueueItem item) => ExportKeyRow(
       open: (at) => _showMenu(t, item, at),
       press: _session == null ? null : () => _session!.pick(item),
       step: _session == null ? null : (by) => _step(item, by),
@@ -1774,7 +1752,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
               reviewTag(t, doing.otherName),
             ]);
 
-  Widget _jobRow(LumitTheme t, BridgeRemoteJob job) => _MenuKeyRow(
+  Widget _jobRow(LumitTheme t, BridgeRemoteJob job) => ExportKeyRow(
       open: (at) => _jobMenu(job, at),
       child: GestureDetector(
         key: ValueKey<String>('export-queue-job-${job.job}'),
@@ -2162,9 +2140,11 @@ bool _asksMenu(KeyEvent event) =>
         (event.logicalKey == LogicalKeyboardKey.f10 &&
             HardwareKeyboard.instance.isShiftPressed));
 
-class _MenuKeyRow extends StatefulWidget {
-  const _MenuKeyRow(
-      {required this.open,
+class ExportKeyRow extends StatefulWidget {
+  const ExportKeyRow(
+      {super.key,
+      required this.open,
+      this.other,
       this.press,
       this.step,
       this.back,
@@ -2175,19 +2155,20 @@ class _MenuKeyRow extends StatefulWidget {
   final VoidCallback? press;
   final void Function(int by)? step;
   final bool Function()? back;
+  final bool Function(LogicalKeyboardKey key)? other;
   final bool wanted;
   final Widget child;
 
   @override
-  State<_MenuKeyRow> createState() => _MenuKeyRowState();
+  State<ExportKeyRow> createState() => _ExportKeyRowState();
 }
 
-class _MenuKeyRowState extends State<_MenuKeyRow> {
+class _ExportKeyRowState extends State<ExportKeyRow> {
   bool _focused = false;
   final _node = FocusNode();
 
   @override
-  void didUpdateWidget(_MenuKeyRow old) {
+  void didUpdateWidget(ExportKeyRow old) {
     super.didUpdateWidget(old);
     if (!widget.wanted || old.wanted) return;
     _node.requestFocus();
@@ -2234,6 +2215,10 @@ class _MenuKeyRowState extends State<_MenuKeyRow> {
           }
           if (event.logicalKey == LogicalKeyboardKey.escape &&
               widget.back?.call() == true) {
+            return KeyEventResult.handled;
+          }
+          if (event is KeyDownEvent &&
+              widget.other?.call(event.logicalKey) == true) {
             return KeyEventResult.handled;
           }
         }

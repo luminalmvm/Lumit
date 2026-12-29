@@ -21,12 +21,32 @@ extension _Checks on _ExportDialogState {
         [for (final a in _alsoSpec) '${a.codec}${a.suffix}'].join('/'),
       );
 
+  BridgeExportFaults? get _found =>
+      widget.file == null ? _faults : widget.file!.faults;
+
   BridgeExportFaults? get _inTheWay =>
-      _faultsPath == _path && _faults?.there != null ? _faults : null;
+      (widget.file != null || _faultsPath == _path) && _found?.there != null
+          ? _found
+          : null;
 
-  bool get _overwrites => _over == _target && !(_inTheWay?.own ?? false);
+  bool get _overwrites {
+    final file = widget.file;
+    final over = file == null
+        ? _over == _target
+        : widget.list!.groupOf(file).over;
+    return over && !(_inTheWay?.own ?? false);
+  }
 
-  String? get _lands => _overwrites ? _path : _inTheWay?.free ?? _path;
+  void _setOver(bool on) {
+    if (widget.file case final file?) return widget.list!.overwrite(file, on);
+    _edit(() => _over = on ? _target : null);
+  }
+
+  String? get _lands => widget.file != null
+      ? widget.file!.lands.firstOrNull ?? _path
+      : _overwrites
+          ? _path
+          : _inTheWay?.free ?? _path;
 
   bool _taken(String path) => exportPathTaken(
       path: path,
@@ -84,11 +104,11 @@ extension _Checks on _ExportDialogState {
   }
 
   List<_Check> get _checks {
-    final found = _faults;
+    final found = _found;
     final (start, end) = _range;
     final name = _ExportDialogState._leaf(_lands ?? _stayingName);
     final live = widget.queued == null;
-    final wants = _fileBytes;
+    final wants = widget.list?.bytes?.toDouble() ?? _fileBytes;
     final room = _remoteStays ? null : found?.room;
     final there = _remoteStays ? null : _inTheWay;
     final video = _format.type == ExportOutputType.video;
@@ -105,7 +125,7 @@ extension _Checks on _ExportDialogState {
             'room',
             l10n.exportCheckRoom(byteSize(wants.round()), byteSize(room.toInt())),
             l10n.exportCheckFolder,
-            _choose),
+            widget.list == null ? _choose : _pickFolder),
       if (live && found != null) ...[
         if (found.missing.isNotEmpty && _lacking.isEmpty)
           line(
@@ -183,14 +203,14 @@ extension _Checks on _ExportDialogState {
             'there',
             l10n.exportCheckOverwrites(there.there!),
             l10n.exportKeepBoth,
-            () => _edit(() => _over = null)),
+            () => _setOver(false)),
       if (there != null && !_overwrites)
         line(
             _Tone.note,
             'there',
             l10n.exportCheckThere(there.there!),
             there.own ? null : l10n.exportOverwrite,
-            () => _edit(() => _over = _target)),
+            () => _setOver(true)),
       if (_barred) line(_Tone.note, 'bars', l10n.exportCheckBars(name)),
     ];
   }

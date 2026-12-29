@@ -45,6 +45,7 @@ import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/check.dart';
+import 'package:lumit_flutter/src/rust/api/export/files.dart';
 import 'package:lumit_flutter/src/rust/api/export/forecast.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart'
     show BridgeLayerKind, BridgeLayerSwitch;
@@ -73,8 +74,11 @@ import '../widgets/controls.dart';
 import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
 import '../state/dock.dart' show Panel;
+import '../state/export_plan.dart';
 import '../state/export_session.dart';
-import 'export_queue_frb.dart' show fileSize;
+import 'export_files.dart';
+import 'export_queue_frb.dart' show exportMinutesLeft, fileSize;
+import 'export_queue_rows.dart' show exportTook;
 import 'settings_rows.dart' show byteSize;
 import 'settings_window_frb.dart';
 import 'status_line_frb.dart';
@@ -83,6 +87,7 @@ part 'export_rows.dart';
 part 'export_formats.dart';
 part 'export_also.dart';
 part 'export_checks.dart';
+part 'export_footer.dart';
 
 const double exportDialogWidth = 640;
 
@@ -147,9 +152,7 @@ String? exportDefaultPath(BridgeExportDefaults defaults,
     template: defaults.filenameTemplate,
   ).defaultName;
   if (name.isEmpty) return null;
-  final extension = _formats
-      .firstWhere((f) => f.key == codec, orElse: () => _formats.first)
-      .extension;
+  final extension = exportEnding(codec);
   // In the separator the folder itself is written with: a Windows folder
   // keeps its backslashes.
   final file = name.replaceFirst(RegExp(r'\.[A-Za-z0-9]+$'), '.$extension');
@@ -187,7 +190,14 @@ const List<int> _audioRates = [320000, 256000, 192000, 128000];
 
 /// What the export writes. *Still* is not here and will not be: a still is an
 /// image sequence of one frame, which the span already says.
-enum ExportOutputType { video, imageSequence, audioOnly }
+enum ExportOutputType {
+  video,
+  imageSequence,
+  audioOnly,
+  still,
+  stems,
+  captions
+}
 
 enum ExportSection { composition, time, picture, colour, audio, metadata }
 
@@ -195,7 +205,7 @@ enum ExportSection { composition, time, picture, colour, audio, metadata }
 /// in Audio finds it where they left it.
 final Set<ExportSection> exportOpenSections = {};
 
-enum _Span { workArea, wholeComp, edit, region, custom }
+typedef _Span = ExportSpan;
 
 /// The other computer last chosen to export on in this run of Lumit, which
 /// Export on another computer… opens on.
@@ -263,10 +273,14 @@ class ExportSettingsPanel extends StatelessWidget {
         final target = queued == null ? session.target.value : null;
         final request = target?.comp == comp ? target : null;
         final range = ui.activeCutTimeSelection;
-        return Listener(
-          onPointerDown: (_) => session.pickSettings(),
-          child: ExportSettingsBody(
-          key: ValueKey((comp, queued, request?.on, request?.timeRange)),
+        final list =
+            kIsWeb || queued != null ? null : session.listOf(comp);
+        final fresh = list == null || list.asked != request;
+        Widget settings() => ExportSettingsBody(
+          key: ValueKey((comp, queued, list?.open, request)),
+          list: list,
+          file: list?.open,
+          asked: request,
           host: ui,
           comp: comp,
           project: context.read<LumitState>().project,
@@ -274,14 +288,39 @@ class ExportSettingsPanel extends StatelessWidget {
           picker: null,
           region: ui.regionOfInterest,
           cut: request?.cut ?? false,
-          selection: request?.timeRange ??
+          selection: (fresh ? request?.timeRange : null) ??
               (range == null ? null : (start: range.start, end: range.end)),
           queued: queued,
-          on: request?.on,
+          on: fresh ? request?.on : null,
           onClose: () {
             if (session.opened.value == queued) session.pickComposition();
           },
-        ));
+        );
+        return Listener(
+          onPointerDown: (_) => session.pickSettings(),
+          child: list == null
+              ? settings()
+              : LayoutBuilder(
+                  builder: (context, box) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                            maxHeight: max(
+                                exportFilesLeast, box.maxHeight * 0.4)),
+                        child: ExportFiles(
+                            key: ObjectKey(list), list: list, ui: ui),
+                      ),
+                      Expanded(
+                        child: ListenableBuilder(
+                          listenable: list,
+                          builder: (context, _) => settings(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        );
       },
     );
   }
@@ -309,6 +348,9 @@ class ExportSettingsBody extends StatefulWidget {
   /// Where it opens set to export: another computer's id, or `*` for any
   /// free one. Null for this computer.
   final String? on;
+  final ExportList? list;
+  final ExportFile? file;
+  final Object? asked;
   final VoidCallback onClose;
 
   const ExportSettingsBody({
@@ -323,6 +365,9 @@ class ExportSettingsBody extends StatefulWidget {
     required this.selection,
     this.queued,
     this.on,
+    this.list,
+    this.file,
+    this.asked,
     required this.onClose,
   });
 
@@ -354,6 +399,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   _Span _span = _Span.workArea;
   int _rangeStart = 0;
   int _rangeEnd = 1;
+  int _at = 0;
   bool _audio = true;
   int _audioRate = _audioRates.first;
 
@@ -593,22 +639,23 @@ class _ExportDialogState extends State<ExportSettingsBody>
     // than a blank Custom: a fresh dialog showing "Custom" with a bit rate of 0
     // read as broken. A default naming a preset that has since been deleted
     // falls through to the same place rather than opening on nothing.
-    final named = _presets.any((p) => p.name == _defaultPreset);
+    final opensOn = widget.file?.preset ?? _defaultPreset;
+    final named = _presets.any((p) => p.name == opensOn);
     if (named) {
-      _applyPreset(_defaultPreset);
+      _applyPreset(opensOn);
     } else if (_presets.isNotEmpty) {
       _applyPreset(_presets.first.name);
     }
     // The format is remembered separately from the preset: the same settings in
     // a different container is a thing people want, and applying the preset
     // first means an unset codec changes nothing.
-    if (defaults.codec.isNotEmpty) {
-      final format = _formats.where((f) => f.key == defaults.codec).firstOrNull;
-      if (format != null) {
-        _format = format;
-        _fit();
-      }
+    final codec = widget.file?.codec ??
+        (widget.file?.preset == null ? defaults.codec : '');
+    if (_formatOf(codec) case final format?) {
+      _format = format;
+      _fit();
     }
+    _at = (widget.file?.at ?? 0).clamp(0, max(0, _limit - 1));
     // A comp with a loudness target is exported to it unless the preset says
     // otherwise.
     if (_compTarget case final target?
@@ -649,12 +696,15 @@ class _ExportDialogState extends State<ExportSettingsBody>
     _failedItem = item?.state is BridgeExportQueueState_Failed;
     _ofRun = item?.group != null;
     final session = widget.host?.exportSession;
-    final held = session?.drafts.remove(queued ?? widget.comp);
+    final held = widget.list == null
+        ? session?.drafts.remove(queued ?? widget.comp)
+        : null;
     if (spec != null && item != null) {
       _reopen(held?.spec ?? spec, held?.path ?? item.path);
     }
     if (held != null) _takeBack(held);
     session?.page = this;
+    _openFile();
     widget.host?.cutTimeSelection.addListener(_followRegion);
     widget.host?.model.addListener(_scheduleRefresh);
   }
@@ -708,7 +758,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
         _rangeStart = _rangeStart.clamp(0, _limit - 1);
         _rangeEnd = _rangeEnd.clamp(_rangeStart + 1, _limit);
       }
-      if (_span == _Span.workArea && !_hasWorkArea || _span == _Span.edit && _editFrames <= 0) {
+      _at = _at.clamp(0, max(0, _limit - 1));
+      if (_span == _Span.workArea && !_hasWorkArea ||
+          _span == _Span.edit && _editFrames <= 0 ||
+          _span == _Span.regions && _regions.isEmpty) {
         _span = _Span.wholeComp;
       }
       _readRegion(ui, select: false);
@@ -743,7 +796,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   void _showRange() {
     final ui = widget.host;
     if (ui == null || widget.queued != null) return;
-    final (start, end) = _range;
+    final (start, end) = _spanRange;
     final show = _span == _Span.region || _span == _Span.custom;
     _writingRange = true;
     try {
@@ -765,6 +818,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
     _showRange();
   }
 
+  @override
+  void mark(int start, int end) => _mark(start, end);
+
   void _mark(int start, int end) {
     final ui = widget.host;
     if (ui == null || end <= start || start >= _limit || end <= 0) return;
@@ -778,6 +834,24 @@ class _ExportDialogState extends State<ExportSettingsBody>
     ui.scrubTo(start.clamp(0, _limit - 1));
   }
 
+  @override
+  (int, int)? get clips {
+    final ui = widget.host;
+    final ids = ui?.timelineClipIds.value ?? const {};
+    if (ui == null || ids.isEmpty) return null;
+    var (start, end) = (_limit, 0);
+    for (final id in ids) {
+      final placed = ui.model.placement(id);
+      if (placed == null) continue;
+      final clip = placed.clip;
+      final shown = clockOf(placed.entry.layer)?.spansOrEdge(
+          clip.startFrame.toDouble(), clip.endFrame.toDouble());
+      start = min(start, shown?.first.from.floorNear ?? clip.startFrame);
+      end = max(end, shown?.last.to.ceil() ?? clip.endFrame);
+    }
+    return end > start ? (start, end) : null;
+  }
+
   Widget _rangeChoices(LumitTheme t, LumitUiState ui) {
     return ValueListenableBuilder(
       valueListenable: ui.timelineClipIds,
@@ -788,17 +862,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
           if (ids.isNotEmpty)
             HouseButton(
               onPressed: () {
-                var (start, end) = (_limit, 0);
-                for (final id in ids) {
-                  final placed = ui.model.placement(id);
-                  if (placed == null) continue;
-                  final clip = placed.clip;
-                  final shown = clockOf(placed.entry.layer)?.spansOrEdge(
-                      clip.startFrame.toDouble(), clip.endFrame.toDouble());
-                  start = min(start, shown?.first.from.floorNear ?? clip.startFrame);
-                  end = max(end, shown?.last.to.ceil() ?? clip.endFrame);
-                }
-                _mark(start, end);
+                if (clips case final (int, int) of) _mark(of.$1, of.$2);
               },
               child: Text(l10n.cutMarkSelectedClips),
             ),
@@ -907,12 +971,13 @@ class _ExportDialogState extends State<ExportSettingsBody>
         _watchComputers();
       }
       if (_span == _Span.region) return;
-      final span = held.span as _Span;
+      final span = held.span;
       if (span == _Span.custom || span == _Span.region) {
         _span = _Span.custom;
-        _rangeStart = spec.rangeStartFrame.clamp(0, _limit - 1);
-        _rangeEnd = spec.rangeEndFrame.clamp(_rangeStart + 1, _limit);
+        _rangeStart = held.range.$1.clamp(0, _limit - 1);
+        _rangeEnd = held.range.$2.clamp(_rangeStart + 1, _limit);
       } else if (span == _Span.wholeComp ||
+          span == _Span.regions && _regions.isNotEmpty ||
           span == _Span.workArea && _hasWorkArea ||
           span == _Span.edit && _editFrames > 0) {
         _span = span;
@@ -956,16 +1021,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
     final host = widget.host;
     if (host?.exportSession case final session?) {
       if (identical(session.page, this)) session.page = null;
-      if (_dirty) {
-        session.drafts[widget.queued ?? widget.comp] = (
-          spec: _spec,
-          path: _path,
-          over: _over,
-          span: _span,
-          divisor: _resize ? 1 : _divisor,
-          on: _on,
-          stays: _stays,
-        );
+      if (_dirty && widget.list == null) {
+        session.drafts[widget.queued ?? widget.comp] = _draft;
       }
     }
     if (host != null && _preview != null) {
@@ -989,18 +1046,34 @@ class _ExportDialogState extends State<ExportSettingsBody>
     super.dispose();
   }
 
+  ExportDraft get _draft => (
+        spec: _spec,
+        path: _path,
+        over: _over,
+        span: _span,
+        range: _spanRange,
+        divisor: _resize ? 1 : _divisor,
+        on: _on,
+        stays: _stays,
+      );
+
+  bool get _still => _format.type == ExportOutputType.still;
+  bool get _lone => exportIsLone(_format.key);
+
   bool get _images => _format.type == ExportOutputType.imageSequence;
 
   /// Whether the chosen format writes a picture at all. A sound file does not,
   /// so the whole Picture section is drawn **disabled** (docs/15 §12A.3d's
   /// rule, widened from the row to the section).
-  bool get _picture => _caps.video || _images;
+  bool get _picture => _caps.video || _images || _still;
   bool get _sounds => _caps.audio && (_audio || !_picture);
 
   /// The span in comp frames, end exclusive.
-  (int, int) get _range => switch (_span) {
+  (int, int) get _range => _still ? (_at, _at + 1) : _spanRange;
+
+  (int, int) get _spanRange => switch (_span) {
         _Span.workArea => (_workStart, _workEnd),
-        _Span.wholeComp => (0, _compFrames),
+        _Span.wholeComp || _Span.regions => (0, _compFrames),
         _Span.edit => (0, _editFrames),
         _Span.region => _region!,
         _Span.custom => (_rangeStart, _rangeEnd),
@@ -1066,7 +1139,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
       seconds.toStringAsFixed(1),
       '$width',
       '$height',
-      _formatRate(_rate),
+      exportRate(_rate),
     );
     return figures.isEmpty ? line : '$figures\n$line';
   }
@@ -1168,6 +1241,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   void _touch() {
     widget.host?.exportSession.pickSettings();
+    if (widget.file case final file?) widget.list?.touched(file);
     _dirty = true;
   }
 
@@ -1191,9 +1265,14 @@ class _ExportDialogState extends State<ExportSettingsBody>
     // Asked of the composition, not free-standing: whether a colour space can
     // be delivered is a question about this project's colour config.
     _check = widget.comp.exportSpecCheck(spec: spec);
-    _recomputeAlso();
-    unawaited(_lookForFaults());
-    _reckon();
+    if (widget.list case final list?) {
+      if (_ready) list.take(widget.file!, _draft);
+      _path = list.wanted(widget.file!);
+    } else {
+      _recomputeAlso();
+      unawaited(_lookForFaults());
+      _reckon();
+    }
     _lookTimer?.cancel();
     _lookTimer = Timer(const Duration(milliseconds: 250), _lookThrough);
     final ui = widget.host;
@@ -1214,7 +1293,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
           sample: playback
               ? (at, (at + frames).clamp(at + 1, last))
               : (_rate == _compFps ? (at - 2).clamp(first, at) : at, at + 1));
-    }, range: _range, mark: _setRange);
+    }, range: _spanRange, mark: _setRange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && identical(_preview, source)) {
         ui.exportSource.value = source;
@@ -1275,7 +1354,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   }
 
   Future<void> _lookThrough() async {
-    if (widget.host == null || kIsWeb) return;
+    if (widget.host == null || kIsWeb || !_picture) return;
     final (first, last) = _range;
     final look = (first, last, _honourSolo, _effects, _renderGuides);
     if (look == _looked) return;
@@ -1322,22 +1401,21 @@ class _ExportDialogState extends State<ExportSettingsBody>
                     child: _footageGroup(t),
                   ),
                 _essentials(t),
-                if (widget.host case final ui?)
+                if (widget.host case final ui? when widget.list == null)
                   Padding(
                       padding: exportBodyPadding, child: _rangeChoices(t, ui)),
-                _compositionGroup(t),
-                _timeGroup(t),
-                _pictureGroup(t),
-                _colourGroup(t),
-                _audioGroup(t),
-                _metadataGroup(t),
+                if (!_lone || _still) _compositionGroup(t),
+                if (!_lone) _timeGroup(t),
+                if (!_lone || _still) ...[_pictureGroup(t), _colourGroup(t)],
+                if (!_lone || exportIsStems(_format.key)) _audioGroup(t),
+                if (!_lone) _metadataGroup(t),
               ],
             ),
           ),
         ),
         Column(mainAxisSize: MainAxisSize.min, children: [
           _checkLines(t),
-          dialogFooter(
+          if (widget.list != null) _listFooter(t) else dialogFooter(
             t,
             summary: _waiting ??
                 _refused ??
@@ -1430,17 +1508,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
           l10n.exportReadingSize('$width', '$height'),
         ],
       ExportSection.time => [
-          switch (_span) {
-            _Span.workArea =>
-              l10n.exportSpanWorkArea('$_workStart', '${_workEnd - 1}'),
-            _Span.wholeComp => l10n.exportSpanWholeComp,
-            _Span.edit => l10n.exportSpanEdit,
-            _Span.region => l10n.exportSpanRegion,
-            _Span.custom => l10n.custom,
-          },
+          if (widget.list == null) _spanLabel(_span),
           if (_span != _Span.workArea) '$start–${end - 1}',
           '${_clock(start)}–${_clock(end - 1)}',
-          '${_formatRate(_rate)} ${l10n.unitFps}',
+          '${exportRate(_rate)} ${l10n.unitFps}',
           _timecode(end - start, _compFps),
         ],
       ExportSection.picture => [
@@ -1475,7 +1546,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _row(
+            if (!_lone) _row(
               t,
               l10n.exportPreset,
               Row(children: [
@@ -1543,7 +1614,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
               t,
               l10n.exportFormat,
               Row(children: [
-                if (widget.host != null)
+                if (_lone)
+                  const SizedBox.shrink()
+                else if (widget.host != null)
                   Expanded(
                     child: dialogDropdown<ExportOutputType>(
                       t,
@@ -1558,20 +1631,23 @@ class _ExportDialogState extends State<ExportSettingsBody>
                 else
                   for (final type in ExportOutputType.values)
                     if (_formats.any((f) => f.type == type)) _typeChip(t, type),
-                const SizedBox(width: 6),
+                if (!_lone) const SizedBox(width: 6),
                 Expanded(
                   child: dialogDropdown<_Format>(
                     t,
                     id: 'export-format',
                     value: _format,
-                    options:
-                        _formats.where((f) => f.type == _format.type).toList(),
+                    options: [...(_lone ? _loneFormats : _formats)]
+                        .where((f) => f.type == _format.type)
+                        .toList(),
                     label: (f) => f.label,
                     onChanged: _setFormat,
                   ),
                 ),
               ]),
             ),
+            if (_still) _frameRow(t),
+            if (widget.list == null) ...[
             if (_computers.isNotEmpty) ..._remoteRows(t),
             _row(
               t,
@@ -1618,9 +1694,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
               ]),
             ),
             ..._alsoRows(t),
+            ],
             // *When done* is two independent answers: a long export left
             // running wants the sound and the folder both.
-            _row(
+            if (!_lone) _row(
               t,
               l10n.exportWhenDone,
               Wrap(spacing: 16, runSpacing: 6, children: [
@@ -1632,6 +1709,32 @@ class _ExportDialogState extends State<ExportSettingsBody>
             ),
           ],
         ),
+      );
+
+  Widget _frameRow(LumitTheme t) => _row(
+        t,
+        l10n.compGroupFrame,
+        Row(children: [
+          SizedBox(
+            width: exportNumberWell,
+            height: dialogControlHeight,
+            child: DragValueField(
+              key: const ValueKey('export-frame'),
+              value: _at,
+              min: 0,
+              max: max(0, _limit - 1),
+              fill: t.surface0,
+              onChanged: (v) => _edit(() => _at = v.toInt()),
+            ),
+          ),
+          const SizedBox(width: 6),
+          _stripButton(
+              t,
+              'export-frame-playhead',
+              l10n.exportUsePlayhead,
+              () => _edit(() => _at = widget.host!.playheadFrame.value
+                  .clamp(0, max(0, _limit - 1)))),
+        ]),
       );
 
   Widget _presetMore(LumitTheme t) => LumitTooltip(
@@ -1890,6 +1993,34 @@ class _ExportDialogState extends State<ExportSettingsBody>
     );
   }
 
+  @override
+  _Span get span => _span;
+
+  @override
+  List<_Span> get spans => [
+        if (_editFrames > 0 && (_automatic || _editFrames != _compFrames))
+          _Span.edit,
+        if (_region != null) _Span.region,
+        if (_hasWorkArea) _Span.workArea,
+        if (!_automatic || _editFrames == 0 || _span == _Span.wholeComp)
+          _Span.wholeComp,
+        _Span.custom,
+        if (widget.list != null && _regions.isNotEmpty) _Span.regions,
+      ];
+
+  @override
+  void turnTo(_Span span) => _edit(() {
+        final (start, end) = _spanRange;
+        _span = span;
+        if (span == _Span.custom) {
+          _rangeStart = start;
+          _rangeEnd = end;
+        }
+        _showRange();
+      });
+
+  String _spanLabel(_Span span) => exportSpanLabel(span, (_workStart, _workEnd));
+
   Widget _timeGroup(LumitTheme t) {
     final (start, end) = _range;
     return _group(
@@ -1898,36 +2029,16 @@ class _ExportDialogState extends State<ExportSettingsBody>
       l10n.exportGroupTime,
       [
         _columns(
-          _row(
+          widget.list != null ? null : _row(
             t,
             l10n.exportSpan,
             dialogDropdown<_Span>(
               t,
               id: 'export-span',
               value: _span,
-              options: [
-                if (_editFrames > 0 && (_automatic || _editFrames != _compFrames)) _Span.edit,
-                if (_region != null) _Span.region,
-                if (_hasWorkArea) _Span.workArea,
-                if (!_automatic || _editFrames == 0 || _span == _Span.wholeComp) _Span.wholeComp,
-                _Span.custom,
-              ],
-              label: (span) => switch (span) {
-                _Span.workArea =>
-                  l10n.exportSpanWorkArea('$_workStart', '${_workEnd - 1}'),
-                _Span.wholeComp => l10n.exportSpanWholeComp,
-                _Span.edit => l10n.exportSpanEdit,
-                _Span.region => l10n.exportSpanRegion,
-                _Span.custom => l10n.custom,
-              },
-              onChanged: (span) => _edit(() {
-                _span = span;
-                if (span == _Span.custom) {
-                  _rangeStart = start;
-                  _rangeEnd = end;
-                }
-                _showRange();
-              }),
+              options: spans,
+              label: _spanLabel,
+              onChanged: turnTo,
             ),
           ),
           // The value well is a fixed 56 and the list beside it takes whatever
@@ -1945,7 +2056,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
                   options: const [false, true],
                   label: (own) => own
                       ? l10n.custom
-                      : l10n.exportRateComposition(_formatRate(_compFps)),
+                      : l10n.exportRateComposition(exportRate(_compFps)),
                   onChanged: (own) => _edit(() {
                     _ownRate = own;
                     if (!own) _fps = _compFps;
@@ -1970,7 +2081,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
                         fill: t.surface0,
                         onChanged: (v) => _edit(() => _fps = v.toDouble()),
                       )
-                    : _well(t, _formatRate(_rate),
+                    : _well(t, exportRate(_rate),
                         key: const ValueKey('export-fps'),
                         tone: t.textDisabled),
               ),
@@ -2657,7 +2768,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
                   dimmed: dim,
                 ),
         ),
-        if (_hasBus)
+        if (_hasBus && widget.list == null)
           _row(
             t,
             l10n.exportStems,
@@ -2837,14 +2948,14 @@ class _ExportDialogState extends State<ExportSettingsBody>
         dimmed: dimmed,
       );
 
-  Widget _columns(Widget left, Widget? right) => widget.host != null
+  Widget _columns(Widget? left, Widget? right) => widget.host != null
       ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          left,
+          if (left != null) left,
           if (right != null) right,
         ])
       : Row(
         children: [
-          Expanded(child: left),
+          Expanded(child: left ?? const SizedBox.shrink()),
           const SizedBox(width: exportColumnGap),
           Expanded(child: right ?? const SizedBox.shrink()),
         ],
@@ -3009,17 +3120,22 @@ class _ExportDialogState extends State<ExportSettingsBody>
     _waitTimer?.cancel();
     _waitTimer = null;
     if (_footage < 0) context.read<LumitState>().share.cancelFetch();
+    _jobs.clear();
+    widget.list?.busy = false;
     if (mounted) setState(() => _waiting = null);
   }
 
-  void _queueWithFootage(String path, {required bool start}) {
+  void _queueWithFootage(String path,
+      {required bool start, ExportJob? job}) {
     final app = context.read<LumitState>();
+    final comp = job?.group.comp ?? widget.comp;
+    final spec = job?.spec ?? _spec;
     try {
       if (_footage >= 0) {
-        widget.comp.shareAskExport(to: _footage, spec: _spec, path: path);
+        comp.shareAskExport(to: _footage, spec: spec, path: path);
       } else {
-        widget.comp.shareFetchExport(
-            spec: _spec,
+        comp.shareFetchExport(
+            spec: spec,
             path: path,
             parts: _footage == _footageFrames,
             start: start);
@@ -3043,6 +3159,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
         total == 0 ? 0 : (done * 100 / total).round();
     void failed(String why) {
       _waitTimer?.cancel();
+      _jobs.clear();
+      widget.list?.busy = false;
       setState(() {
         _waiting = null;
         _refused = why;
@@ -3063,6 +3181,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
           _waitTimer?.cancel();
           app.postNotice(l10n.exportRemoteDone(_leaf(path)), done: true);
           setState(() => _waiting = null);
+          if (widget.list != null) return _nextJob(start);
           return widget.onClose();
         case BridgeShareAsking_Failed(:final why):
           return failed(switch (why) {
@@ -3083,6 +3202,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
           _waitTimer?.cancel();
           if (start) statusLineExportStarted.value++;
           setState(() => _waiting = null);
+          if (widget.list != null) return _nextJob(start);
           return _queued();
         case BridgeShareFetching_Failed():
           return failed(l10n.exportFootageFailed);
@@ -3110,6 +3230,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
         ExportOutputType.video => l10n.exportTypeVideo,
         ExportOutputType.imageSequence => l10n.exportTypeImageSequence,
         ExportOutputType.audioOnly => l10n.exportTypeAudioOnly,
+        ExportOutputType.still => l10n.exportTypeStill,
+        ExportOutputType.stems => l10n.exportStems,
+        ExportOutputType.captions => l10n.exportCaptions,
       };
 
   Widget _typeChip(LumitTheme t, ExportOutputType type) {
@@ -3204,7 +3327,70 @@ class _ExportDialogState extends State<ExportSettingsBody>
       _change(() => _preset = name);
       return;
     }
-    _takeSpec(stored);
+    final list = widget.list;
+    if (list == null) return _takeSpec(stored);
+    final rows = exportSpecRows(spec: stored);
+    _beside = rows.skip(1).toList();
+    final file = widget.file!;
+    _takeSpec(_ready && list.groupOf(file).files.length > 1
+        ? exportSpecShared(from: _spec, onto: rows.first.spec)
+        : rows.first.spec);
+    _addBeside();
+  }
+
+  bool _ready = false;
+  List<ExportJob> _jobs = [];
+  List<BridgeExportFile> _beside = const [];
+
+  void _openFile() {
+    final list = widget.list;
+    final file = widget.file;
+    if (list == null || file == null) return;
+    final draft = file.draft;
+    if (draft != null || list.groupOf(file).lead != null) {
+      _takeBack(draft ?? list.joining(file, _draft));
+    }
+    _dirty = false;
+    _ready = true;
+    list.asked = widget.asked;
+    _change(() {});
+    draft == null ? _addBeside() : _beside = const [];
+  }
+
+  void _addBeside() {
+    final list = widget.list;
+    final file = widget.file;
+    if (!_ready || list == null || file == null) return;
+    final rows = _beside;
+    _beside = const [];
+    var after = file;
+    for (final row in rows) {
+      final next = ExportFile(
+          name: row.name.isEmpty ? '' : '${list.usual}${row.name}');
+      next.draft = list.joining(file, (
+        spec: row.spec,
+        path: null,
+        over: null,
+        span: _span,
+        range: _spanRange,
+        divisor: 1,
+        on: _on,
+        stays: _stays,
+      ));
+      list.add(next, after: after, pick: false);
+      after = next;
+    }
+  }
+
+  @override
+  void ending(String extension) {
+    if (extension == _format.extension) return;
+    final offered = _lone ? _loneFormats : _formats;
+    final to = offered
+        .where((f) =>
+            f.extension == extension && (!_lone || f.type == _format.type))
+        .firstOrNull;
+    if (to != null) _setFormat(to);
   }
 
   /// Fill every field a preset carries from [stored], its name included.
@@ -3212,10 +3398,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
   void _takeSpec(BridgeExportSpec stored, {bool exact = false}) {
     _change(() {
       _preset = stored.preset;
-      _format = _formats.firstWhere(
-        (f) => f.key == stored.codec,
-        orElse: () => _formats.first,
-      );
+      _at = max(0, stored.rangeStartFrame);
+      _format = _formatOf(stored.codec) ?? _formats.first;
       if (!exact) _retypePath();
       _divisor = 1;
       _resize = stored.width > 0 && stored.height > 0;
@@ -3521,6 +3705,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   void _setOn(String on) {
     _dirty = true;
+    _refused = null;
     setState(() {
       _on = on;
       if (on.isEmpty) _stays = false;
@@ -3579,10 +3764,11 @@ class _ExportDialogState extends State<ExportSettingsBody>
   }
 
   List<Widget> _remoteRows(LumitTheme t) => [
-        _row(
-          t,
-          l10n.remoteExportOn,
-          SizedBox(
+        _row(t, l10n.remoteExportOn, _computerList()),
+        if (_on.isNotEmpty) _landsRow(t),
+      ];
+
+  Widget _computerList() => SizedBox(
             height: dialogControlHeight,
             // Read again as the list is reached for, by pointer or by Tab,
             // so it opens on how each computer stands now.
@@ -3614,18 +3800,18 @@ class _ExportDialogState extends State<ExportSettingsBody>
                 ),
               ),
             ),
-          ),
-        ),
-        if (_on.isNotEmpty)
-          _row(
-            t,
-            l10n.remoteFileGoesTo,
-            Row(children: [
-              _landsChip(t, false, l10n.deviceThisComputer),
-              _landsChip(t, true, _computerName(_on)),
-            ]),
-          ),
-      ];
+          );
+
+  Widget _landsRow(LumitTheme t) => _row(
+        t,
+        l10n.remoteFileGoesTo,
+        Row(children: [
+          _landsChip(t, false, l10n.deviceThisComputer),
+          _landsChip(t, true, _computerName(_on)),
+        ]),
+      );
+
+  void _setStays(bool stays) => _change(() => _stays = stays);
 
   Widget _landsChip(LumitTheme t, bool stays, String label) {
     final on = _stays == stays;
@@ -3636,7 +3822,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
       },
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
-          setState(() => _stays = stays);
+          _setStays(stays);
           return null;
         }),
       },
@@ -3644,7 +3830,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
       builder: (context, lit) => GestureDetector(
         key: ValueKey<String>('export-lands-${stays ? 'there' : 'here'}'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _stays = stays),
+        onTap: () => _setStays(stays),
         child: Container(
           margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -3742,7 +3928,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
 /// A rate as one number: `60`, `23.976` — trailing zeros dropped, so the
 /// ordinary rates read as ordinary numbers.
-String _formatRate(double rate) {
+String exportRate(double rate) {
   final whole = rate.roundToDouble();
   if ((rate - whole).abs() < 0.0005) return '${whole.toInt()}';
   return rate

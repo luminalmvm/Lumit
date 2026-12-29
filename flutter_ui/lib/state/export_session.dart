@@ -11,9 +11,11 @@ import '../src/rust/api/export/preview.dart';
 import '../src/rust/api/export/strip.dart';
 import '../src/rust/api/state.dart';
 import '../l10n/strings.dart';
+import '../shell/export_dialog_frb.dart' show exportDefaultFolder;
 import '../shell/status_line_frb.dart' show statusLineExportStarted;
 import 'app_state.dart';
 import 'export_delivery.dart';
+import 'export_plan.dart';
 import 'dock.dart';
 import 'ui_state.dart';
 
@@ -24,19 +26,15 @@ typedef ExportTarget = ({
   ({int start, int end})? timeRange,
 });
 
-typedef ExportDraft = ({
-  BridgeExportSpec spec,
-  String? path,
-  Object? over,
-  Object span,
-  int divisor,
-  String on,
-  bool stays,
-});
-
 abstract interface class ExportPage {
   int? get row;
   (int, int) get range;
+  ExportSpan get span;
+  List<ExportSpan> get spans;
+  (int, int)? get clips;
+  void turnTo(ExportSpan span);
+  void mark(int start, int end);
+  void ending(String extension);
   void take(int start, int end);
   bool keep();
   bool drop();
@@ -223,6 +221,29 @@ class ExportSession extends ChangeNotifier {
   final opened = ValueNotifier<int?>(null);
   final drafts = <Object, ExportDraft>{};
   ExportPage? page;
+
+  final _lists = <CompositionReference, ExportList>{};
+  ExportList? _list;
+
+  ExportList listOf(CompositionReference comp) {
+    final now = _list;
+    if (now != null && now.front(comp)) return now;
+    final kept = _lists[comp];
+    if (kept != null && kept.front(comp)) return _list = kept;
+    return _list = _lists[comp] = ExportList.of(comp, _app,
+        folder: exportDefaultFolder(exportDefaultsGet(),
+            projectPath: _app.project?.path()));
+  }
+
+  void pickFile(ExportList list, ExportFile file) {
+    list.pick(file);
+    if (list.open == file) show(list.groupOf(file).comp);
+  }
+
+  void show(CompositionReference comp) {
+    pickSettings();
+    _front(comp);
+  }
 
   bool keep() => page?.keep() ?? true;
 
@@ -561,6 +582,9 @@ class ExportSession extends ChangeNotifier {
     _clear();
     target.dispose();
     opened.dispose();
+    for (final list in _lists.values) {
+      list.dispose();
+    }
     super.dispose();
   }
 }

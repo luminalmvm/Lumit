@@ -47,15 +47,35 @@ pub fn export_spec_shared(from: BridgeExportSpec, onto: BridgeExportSpec) -> Bri
 }
 
 #[frb(sync)]
+pub fn export_spec_elsewhere(
+    spec: BridgeExportSpec,
+    width: Option<u32>,
+    height: Option<u32>,
+) -> BridgeExportSpec {
+    BridgeExportSpec {
+        width: width.unwrap_or(spec.width),
+        height: height.unwrap_or(spec.height),
+        crop_top: 0,
+        crop_left: 0,
+        crop_bottom: 0,
+        crop_right: 0,
+        use_region_of_interest: false,
+        region: Vec::new(),
+        ..spec
+    }
+}
+
+#[frb(sync)]
 pub fn export_spec_job(
     spec: BridgeExportSpec,
     also: Vec<BridgeExportAlso>,
-    last: bool,
+    make_a_noise: bool,
+    open_folder: bool,
 ) -> BridgeExportSpec {
     BridgeExportSpec {
         also,
-        make_a_noise: spec.make_a_noise && last,
-        open_folder: spec.open_folder && last,
+        make_a_noise,
+        open_folder,
         ..spec
     }
 }
