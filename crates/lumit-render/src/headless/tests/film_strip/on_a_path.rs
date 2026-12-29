@@ -176,6 +176,35 @@ fn every_picture_on_a_path_shows_its_own_frame() {
 }
 
 #[test]
+fn a_picture_kept_from_the_last_frame_is_the_one_made_afresh() {
+    let Some(mut s) = Scene::new() else {
+        return;
+    };
+    let turned = effect("invert", &[], &[]);
+    for (kind, source) in s.sources() {
+        for above in [false, true] {
+            let mut layer = along(&source, ACROSS_IT, film(&[SMALL], &[]));
+            if above {
+                layer.effects.insert(0, turned.clone());
+            }
+            let [(kept, few), (afresh, many)] = [Some(4), None].map(|before| {
+                let parts = s.r.parts.as_ref().unwrap();
+                parts.flow.take();
+                parts.fx_cache.borrow_mut().clear();
+                if let Some(frame) = before {
+                    s.draw(&[&layer], frame);
+                }
+                let made = s.r.gpu.work_textures_made();
+                let rgba = s.draw(&[&layer], 5);
+                (rgba, s.r.gpu.work_textures_made() - made)
+            });
+            assert!(kept == afresh, "{kind} {above}");
+            assert!(few + 3 <= many, "{kind} {above}: {few} {many}");
+        }
+    }
+}
+
+#[test]
 fn film_that_cannot_follow_is_the_flat_strip() {
     use lumit_core::sequence::{Clip, ClipSource};
     let Some(mut s) = Scene::new() else {

@@ -160,18 +160,58 @@ impl FxEngine {
         atlas
     }
 
+    pub fn film_cell(
+        &self,
+        ctx: &GpuContext,
+        picture: &wgpu::Texture,
+        size: [u32; 2],
+        crop: [f32; 2],
+    ) -> wgpu::Texture {
+        let whole = [0, 0, size[0], size[1]];
+        let one = std::iter::once((whole, Some(picture.clone())));
+        self.packed(ctx, size, crop, one, picture)
+    }
+
+    fn gathered(
+        &self,
+        ctx: &GpuContext,
+        cells: &SheetCells,
+        made: impl Iterator<Item = Option<wgpu::Texture>>,
+        blank: &wgpu::Texture,
+    ) -> wgpu::Texture {
+        let made: Vec<_> = cells.rects.iter().copied().zip(made).collect();
+        let none = made.iter().filter(|(_, cell)| cell.is_none());
+        let none = none.map(|(rect, _)| (*rect, None));
+        let atlas = self.packed(ctx, cells.size, cells.crop, none, blank);
+        for ([x, y, width, height], cell) in made {
+            let Some(cell) = cell else { continue };
+            ctx.encoder("fx-film-cells").copy_texture_to_texture(
+                cell.as_image_copy(),
+                wgpu::TexelCopyTextureInfo {
+                    origin: wgpu::Origin3d { x, y, z: 0 },
+                    ..atlas.as_image_copy()
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        atlas
+    }
+
     pub fn film_sheet(
         &self,
         ctx: &GpuContext,
         mut params: StripParams,
         (lay, parts, size): (&SheetLay, &[SheetPart], [u32; 2]),
         cells: &SheetCells,
-        pictures: impl Iterator<Item = Option<wgpu::Texture>>,
+        made: impl Iterator<Item = Option<wgpu::Texture>>,
         lettering: &Lettering,
     ) -> wgpu::Texture {
         let letters = upload(ctx, lettering);
-        let rects = cells.rects.iter().copied();
-        let atlas = self.packed(ctx, cells.size, cells.crop, rects.zip(pictures), &letters);
+        let atlas = self.gathered(ctx, cells, made, &letters);
         let atlas_size = [atlas.width() as f32, atlas.height() as f32];
         let room = params.bend.iter_mut().skip(CELLS_FROM);
         for (to, rect) in room.zip(&cells.rects) {

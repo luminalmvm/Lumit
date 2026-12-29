@@ -14,7 +14,6 @@ use lumit_scene::{AlphaMode, Material};
 
 use super::raster_scale::Seen;
 use crate::draw::LayerInputDraw;
-use crate::fxops::LayerInput;
 use crate::model::{Behind, ModelDraw};
 use crate::model_material::Look;
 use crate::realise::Realiser;
@@ -459,18 +458,13 @@ impl Realiser<'_> {
         let parts: Vec<SheetPart> = (film.pieces.iter())
             .map(|p| p.part(film.mm, by, size))
             .collect();
-        let picture = |k: usize| {
-            let slot = std::slice::from_ref(film.pictures().get(k)?);
-            match self.several(slot, side[0], side[1], (of[0], of[1]), None) {
-                LayerInput::Several(mut made) => match made.pop()?.0 {
-                    LayerInput::Texture(t) | LayerInput::Named(t, _) => Some(t),
-                    _ => None,
-                },
-                _ => None,
-            }
-        };
-        let pictures = (0..film.finest.len()).map(picture);
         let cells = film.cells(side.map(|v| v as f32), scale, most);
+        let picture = |(slot, [_, _, w, h]): (&LayerInputDraw, &[u32; 4])| {
+            self.film_cell(slot, (side, of), ([*w, *h], cells.crop))
+        };
+        let pictures = film.pictures().iter().map(Some);
+        let pictures = pictures.chain(std::iter::repeat(None)).zip(&cells.rects);
+        let pictures = pictures.map(|(slot, rect)| picture((slot?, rect)));
         let finest = film.finest.iter().copied().fold(0.0, f32::max) * scale;
         let sheet = crate::gpufx_film_strip::sheet(
             (self.fx, &self.ctx),
