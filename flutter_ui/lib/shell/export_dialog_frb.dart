@@ -2369,7 +2369,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
                           : l10n.exportReadingVideoRate(''),
                       fill: t.surface0,
                       decimals: 1,
-                      reading: _megabits,
+                      reading: _typedRate,
                       onChanged: (v) => _edit(() => _peak = v.toDouble()),
                     )
                   : _well(
@@ -3030,6 +3030,12 @@ class _ExportDialogState extends State<ExportSettingsBody>
           .toStringAsFixed(rate >= 0.1 ? 1 : 2)
           .replaceFirst(RegExp(r'\.0+$'), '');
 
+  static String _typed(num value) =>
+      value.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
+
+  static String _typedRate(num rate) =>
+      rate == 0 ? '0' : l10n.exportReadingVideoRate(_typed(rate));
+
   Widget _bitRate(LumitTheme t) {
     Widget option(String id, String name, bool on, VoidCallback pick) =>
         SegmentOption(
@@ -3078,9 +3084,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
                   max: 4000,
                   speed: 0.5,
                   decimals: 1,
-                  reading: (v) => v
-                      .toStringAsFixed(1)
-                      .replaceFirst(RegExp(r'\.0$'), ''),
+                  reading: (v) => '${_typed(v)} ${l10n.unitMb}',
                   suffix: l10n.unitMb,
                   fill: t.surface0,
                   onChanged: (v) => _edit(() => _maxSize = v.toDouble()),
@@ -3106,7 +3110,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
               max: 400,
               speed: 0.5,
               decimals: 1,
-              reading: _megabits,
+              reading: _typedRate,
               suffix:
                   _bitrate == 0 ? null : l10n.exportReadingVideoRate(''),
               fill: t.surface0,
