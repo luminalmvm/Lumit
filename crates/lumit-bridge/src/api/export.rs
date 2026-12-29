@@ -3,9 +3,8 @@
 //! # In plain terms
 //!
 //! Export is the one long-running job in Lumit. It does not block: you start it,
-//! and then you ask how it is getting on. That is why this is three calls rather
-//! than one — `start`, `poll`, `cancel` — and why nothing here returns a
-//! finished file.
+//! and then you ask how it is getting on. Hence three calls, `start`, `poll` and
+//! `cancel`, and nothing here that returns a finished file.
 //!
 //! Only one export runs at a time, because two on the same GPU would both be
 //! slower. The rest wait in the **queue**: `queue_export` adds one (with the
