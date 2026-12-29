@@ -284,10 +284,11 @@ impl Assets {
             };
             issues.insert((issue, label.clone()));
         }
-        let fingerprint = path
-            .as_ref()
-            .filter(|_| present)
-            .and_then(|file| lumit_project::fingerprint_path(file).ok());
+        let found = path.as_ref().filter(|_| present);
+        let fingerprint = found.and_then(|file| lumit_project::fingerprint_path(file).ok());
+        let interpretation = found.map_or_else(Default::default, |file| {
+            lumit_render::source::imported_interpretation(file)
+        });
         self.footage.push(FootageItem {
             id,
             name: label.clone(),
@@ -303,7 +304,7 @@ impl Assets {
             extra: Default::default(),
             colour_space: None,
             source_layer: None,
-            interpretation: Default::default(),
+            interpretation,
         });
         if let Some(path) = path {
             self.paths.insert(path, id);
