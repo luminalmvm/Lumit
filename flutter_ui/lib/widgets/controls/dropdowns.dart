@@ -179,6 +179,8 @@ class BareDropdown<T> extends StatelessWidget {
 
   final Widget? Function(T)? mark;
 
+  final String Function(T)? words;
+
   /// Called with the option under the pointer while the list is open, so it
   /// can be shown before it's picked. The colour scheme list uses it to draw
   /// the interface in the hovered scheme. Only [onChanged] picks anything.
@@ -205,6 +207,7 @@ class BareDropdown<T> extends StatelessWidget {
     this.note,
     this.aside,
     this.mark,
+    this.words,
     this.onPreview,
     this.onPreviewEnd,
   });
@@ -238,45 +241,13 @@ class BareDropdown<T> extends StatelessWidget {
           // with the rows when a list previews themes.
           child: Builder(builder: (context) {
             final t = ThemeScope.of(context).theme;
-            // IntrinsicWidth bounds the stretch: a float in the overlay has
-            // unbounded width, and a stretched Column inside one otherwise
-            // forces an infinite width (the settings-dropdown crash).
-            return IntrinsicWidth(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < options.length; i++) ...[
-                    if (group != null &&
-                        group!(options[i]) != null &&
-                        (i == 0 ||
-                            group!(options[i - 1]) != group!(options[i])))
-                      MenuHeading(group!(options[i])!, top: i == 0 ? 6 : 10),
-                    if (disabledReason?.call(options[i]) case final why?)
-                      LumitTooltip(
-                        message: why,
-                        child: MenuRow(
-                          selected: options[i] == value,
-                          enabled: false,
-                          onPressed: () {},
-                          child: _row(t, options[i]),
-                        ),
-                      )
-                    else
-                      _noted(
-                        note?.call(options[i]),
-                        MenuRow(
-                          selected: options[i] == value,
-                          onPressed: () => close([options[i]]),
-                          onEnter: onPreview == null
-                              ? null
-                              : () => onPreview!(options[i]),
-                          child: _row(t, options[i]),
-                        ),
-                      ),
-                  ],
-                ],
-              ),
+            if (words == null) return _rows(t, options, close);
+            return _Found<T>(
+              options: options,
+              words: (o) => '${label(o)} ${words!(o)}',
+              takes: (o) => disabledReason?.call(o) == null,
+              rows: (shown) => _rows(t, shown, close),
+              onPick: (o) => close([o]),
             );
           }),
         ),
@@ -285,6 +256,50 @@ class BareDropdown<T> extends StatelessWidget {
     onPreviewEnd?.call();
     if (picked != null) onChanged!(picked.single);
   }
+
+  // IntrinsicWidth bounds the stretch: a float in the overlay has
+  // unbounded width, and a stretched Column inside one otherwise
+  // forces an infinite width (the settings-dropdown crash).
+  Widget _rows(
+          LumitTheme t, List<T> options, void Function(List<T>?) close) =>
+      IntrinsicWidth(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < options.length; i++) ...[
+              if (group != null &&
+                  group!(options[i]) != null &&
+                  (i == 0 ||
+                      group!(options[i - 1]) != group!(options[i])))
+                MenuHeading(group!(options[i])!, top: i == 0 ? 6 : 10),
+              if (disabledReason?.call(options[i]) case final why?)
+                LumitTooltip(
+                  message: why,
+                  child: MenuRow(
+                    selected: options[i] == value,
+                    enabled: false,
+                    onPressed: () {},
+                    child: _row(t, options[i]),
+                  ),
+                )
+              else
+                _noted(
+                  note?.call(options[i]),
+                  MenuRow(
+                    selected: options[i] == value,
+                    hoverId: words == null ? null : (options[i],),
+                    onPressed: () => close([options[i]]),
+                    onEnter: onPreview == null
+                        ? null
+                        : () => onPreview!(options[i]),
+                    child: _row(t, options[i]),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      );
 
   Widget _row(LumitTheme t, T option) {
     final words = aside?.call(option);
@@ -304,6 +319,98 @@ class BareDropdown<T> extends StatelessWidget {
 
   static Widget _noted(String? note, Widget row) =>
       note == null ? row : LumitTooltip(message: note, child: row);
+}
+
+Widget _searchBox(
+        TextEditingController query, String hint, VoidCallback onSubmitted) =>
+    Padding(
+      padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
+      child: HouseTextField(
+        controller: query,
+        autofocus: true,
+        hint: hint,
+        onSubmitted: (_) => onSubmitted(),
+      ),
+    );
+
+class _Found<T> extends StatefulWidget {
+  final List<T> options;
+  final String Function(T) words;
+  final bool Function(T) takes;
+  final Widget Function(List<T>) rows;
+  final ValueChanged<T> onPick;
+
+  const _Found({
+    required this.options,
+    required this.words,
+    required this.takes,
+    required this.rows,
+    required this.onPick,
+  });
+
+  @override
+  State<_Found<T>> createState() => _FoundState<T>();
+}
+
+class _FoundState<T> extends State<_Found<T>> {
+  final TextEditingController _query = TextEditingController();
+  late List<T> _shown = widget.options;
+  Size? _size;
+
+  @override
+  void initState() {
+    super.initState();
+    _query.addListener(_find);
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _find() {
+    List<String> split(String text) => text
+        .toLowerCase()
+        .split(RegExp('[ ,]+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    final terms = split(_query.text);
+    setState(() {
+      _size ??= context.size;
+      _shown = [
+        for (final option in widget.options)
+          if (terms.every((term) =>
+              split(widget.words(option)).any((w) => w.startsWith(term))))
+            option,
+      ];
+    });
+    final hits = _shown.where(widget.takes);
+    FloatSurface.litRow(context)?.value =
+        terms.isEmpty || hits.isEmpty ? null : (hits.first,);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _searchBox(_query, l10n.search, () {
+          final lit = FloatSurface.litRow(context)?.value;
+          if (lit is (T,)) widget.onPick(lit.$1);
+        }),
+        if (_shown.isEmpty)
+          MenuHeading(l10n.noMatches)
+        else
+          widget.rows(_shown),
+      ],
+    );
+    final size = _size;
+    return size == null
+        ? IntrinsicWidth(child: list)
+        : SizedBox.fromSize(size: size, child: list);
+  }
 }
 
 /// Options at or above this count get [BareSearchDropdown] instead of the
@@ -449,19 +556,10 @@ class _SearchPickerBodyState extends State<_SearchPickerBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
-            child: HouseTextField(
-              controller: _query,
-              width: 288,
-              autofocus: true,
-              hint: widget.hint,
-              onSubmitted: (_) {
-                final lit = FloatSurface.litRow(context)?.value;
-                if (lit is int) widget.onPick(lit);
-              },
-            ),
-          ),
+          _searchBox(_query, widget.hint, () {
+            final lit = FloatSurface.litRow(context)?.value;
+            if (lit is int) widget.onPick(lit);
+          }),
           Expanded(
             child: _entries.isEmpty
                 ? Center(

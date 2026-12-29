@@ -349,6 +349,7 @@ class _RowsExportState extends State<_RowsExport> {
                       label: (name) => name ?? l10n.templateRowsStill,
                       group: _presets.heading,
                       aside: _presets.beside,
+                      words: _presets.words,
                       onChanged: (name) => setState(() => _preset = name),
                     ),
                   ),

@@ -1318,6 +1318,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                         group: _presets.heading,
                         aside: (p) =>
                             _presetReason(p) ?? _presets.beside(p),
+                        words: _presets.words,
                         disabledReason: _presetReason,
                         onChanged: _applyPreset,
                       ),
