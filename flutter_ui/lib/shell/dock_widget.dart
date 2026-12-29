@@ -481,7 +481,6 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
       }
       final displays = await NativeWindows.displays();
       final main = await NativeWindows.frame();
-      var cascade = 0;
       for (final w in widget.root.windows.toList()) {
         if (!mounted) return;
         if (_hosts.containsKey(w.id) || !widget.root.windows.contains(w)) {
@@ -494,7 +493,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
                 displays: displays,
                 main: main,
                 size: _sizeHints.remove(w.id),
-                cascade: cascade++),
+                cascade: _hosts.length),
             main?.scale ?? 1.0);
       }
     } finally {
