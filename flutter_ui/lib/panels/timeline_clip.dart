@@ -70,7 +70,7 @@ class TimelineLabels {
   TimelineLabels({this.lines = 1});
 
   final int lines;
-  final _cache = <(String, Color?, int?), TextPainter>{};
+  final _cache = <(String, Color?, bool), TextPainter>{};
   TextStyle? _style;
   TextDirection _direction = TextDirection.ltr;
 
@@ -88,17 +88,18 @@ class TimelineLabels {
   }
 
   TextPainter _layout(String text, Color? ink, int? width) {
-    final key = (text, ink, width);
-    final hit = _cache.remove(key);
-    if (_cache.length >= 512) _cache.remove(_cache.keys.first)?.dispose();
-    return _cache[key] = hit ??
-        (TextPainter(
+    final key = (text, ink, width != null);
+    final painter = _cache.remove(key) ??
+        TextPainter(
           text: TextSpan(text: text, style: _style?.copyWith(
               color: ink, fontFamilyFallback: timelineFontFallback)),
           textDirection: _direction,
           maxLines: lines,
           ellipsis: '…',
-        )..layout(maxWidth: width?.toDouble() ?? double.infinity));
+        );
+    if (_cache.length >= 512) _cache.remove(_cache.keys.first)?.dispose();
+    painter.layout(maxWidth: width?.toDouble() ?? double.infinity);
+    return _cache[key] = painter;
   }
 
   void clear() {
