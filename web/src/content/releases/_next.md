@@ -222,3 +222,4 @@ section below, and when the release note is written the lines move into it.
 - A brush stroke on a Precomp layer leaves the rest of the picture alone. It used to cut back anything brighter than white across the whole layer, so highlights can look brighter.
 - Smooth with **Time** above 0.27 seconds reads its input more often, so a quick beat no longer drops in and out.
 - Clone to points in a project last saved before Lumit 0.11 ignores the copied layer's Position, Scale and Rotation again, as it did then, so copies that went missing are back.
+- Clips added by a script are now centred, with footage fitted to the composition. If your script scales them to fit, take that out.
