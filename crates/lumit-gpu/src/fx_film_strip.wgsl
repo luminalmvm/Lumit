@@ -29,6 +29,10 @@ const SLOPE: f32 = 0.43958333;
 const STILL_TAPS: f32 = 2.0;
 const MOST_TAPS: f32 = 32.0;
 const FADE: f32 = 0.4;
+const ROWS: i32 = 8;
+const CELLS: i32 = 128;
+const WIDER: f32 = 1.03;
+const SUN: vec3<f32> = vec3<f32>(-0.2989258, -0.4583529, -0.8369922);
 
 fn sane(c: vec3<f32>) -> vec3<f32> {
     return min(select(vec3<f32>(0.0), c, c > vec3<f32>(0.0)), vec3<f32>(4096.0));
@@ -124,17 +128,41 @@ fn hole(m: Spot) -> f32 {
     return d;
 }
 
+fn wrapped(n: i32, most: i32) -> i32 {
+    return ((n % most) + most) % most;
+}
+
+fn numbered(n: i32) -> i32 {
+    if (s.count.w > 0) {
+        return wrapped(n, s.count.w);
+    }
+    return n;
+}
+
+fn kept_at(n: i32) -> i32 {
+    if (s.count.w != 0) {
+        return wrapped(n, s.count.y);
+    }
+    return clamp(n - s.base - s.low, 0, s.count.y - 1);
+}
+
 fn picture(n: i32, uv: vec2<f32>) -> vec3<f32> {
-    let i = clamp(n - s.base - s.low, 0, s.count.y - 1);
+    let i = kept_at(n);
     let slot = s.slots[i / 4][i % 4];
-    let at = vec2<f32>(f32(slot % s.count.z), f32(slot / s.count.z));
-    let half = 0.5 / s.cell.xy;
-    let p = (at + clamp(uv, half, 1.0 - half)) * s.cell.xy / s.cell.zw;
+    var from = vec2<f32>(f32(slot % s.count.z), f32(slot / s.count.z)) * s.cell.xy;
+    var cell = s.cell.xy;
+    if (s.count.w != 0) {
+        let room = s.bend[CELLS + slot];
+        from = room.xy;
+        cell = room.zw;
+    }
+    let half = 0.5 / cell;
+    let p = (from + clamp(uv, half, 1.0 - half) * cell) / s.cell.zw;
     return shown(textureSampleLevel(pictures, smp, p, 0.0).rgb);
 }
 
 fn letter(m: Spot, v: f32, side: i32) -> f32 {
-    let row = clamp(m.n - s.base - s.low, 0, s.count.y - 1) + side * s.count.y;
+    let row = kept_at(m.n) + side * s.count.y;
     let size = vec2<i32>(textureDimensions(lettering));
     let tall = size.y / (2 * s.count.y);
     let room = vec2<f32>(f32(size.x), f32(tall));
@@ -300,9 +328,13 @@ fn dusty(m: Spot, px: f32, size: f32, wear: f32, under: vec3<f32>) -> vec3<f32> 
     return c;
 }
 
+fn base_of() -> vec3<f32> {
+    return select(vec3<f32>(0.030, 0.026, 0.025), vec3<f32>(0.93, 0.50, 0.235), s.kind.y == 2);
+}
+
 fn film(x: f32, y: f32, px: f32) -> vec4<f32> {
     let turns = floor(y / s.film.y);
-    let m = Spot(s.base + i32(turns), y / s.film.y - turns, x);
+    let m = Spot(numbered(s.base + i32(turns)), y / s.film.y - turns, x);
     let hd = hole(m);
     let ed = min(x, s.film.x - x);
     let cover = clamp(ed / px + 0.5, 0.0, 1.0) * clamp(hd / px + 0.5, 0.0, 1.0);
@@ -310,7 +342,7 @@ fn film(x: f32, y: f32, px: f32) -> vec4<f32> {
         return vec4<f32>(0.0);
     }
     let negative = s.kind.y == 2;
-    let rebate = select(vec3<f32>(0.030, 0.026, 0.025), vec3<f32>(0.93, 0.50, 0.235), negative);
+    let rebate = base_of();
     var c = frame(m, px, rebate, rebate);
     if (s.kind.z != 0) {
         c = sound(m, px, rebate, c);
@@ -394,4 +426,106 @@ fn film_strip(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     textureStore(dst, vec2<i32>(id.xy), out);
+}
+
+struct Lie {
+    at: vec3<f32>,
+    across: vec3<f32>,
+    ahead: vec3<f32>,
+};
+
+fn lie(part: f32) -> Lie {
+    let last = f32(ROWS - 1);
+    let t = clamp(part, 0.0, 1.0) * last;
+    let i = min(i32(t), ROWS - 2) * 3;
+    let f = t - f32(min(i32(t), ROWS - 2));
+    let at = 4 + i;
+    return Lie(
+        mix(s.bend[at].xyz, s.bend[at + 3].xyz, f),
+        normalize(mix(s.bend[at + 1].xyz, s.bend[at + 4].xyz, f)),
+        normalize(mix(s.bend[at + 2].xyz, s.bend[at + 5].xyz, f)),
+    );
+}
+
+fn sheen(c: vec3<f32>, l: Lie, q: f32, wobble: f32) -> vec3<f32> {
+    let wide = s.bend[2].x;
+    let cup = s.bend[2].y;
+    let b = q * 2.0;
+    var n = normalize(cross(l.ahead, l.across) * s.bend[3].w);
+    let at = l.at + l.across * q * wide * WIDER - n * cup * (b * b - 0.4);
+    n = normalize(n + l.across * 4.0 * cup * b / wide);
+    let eye = normalize(-at);
+    let back = dot(n, eye) < 0.0;
+    n = select(n, -n, back);
+    let h = normalize(eye + SUN);
+    let hn = dot(h, n);
+    let along = atan2(dot(h, l.ahead), hn) + wobble;
+    let aside = atan2(dot(h, l.across), hn);
+    let sun = dot(n, SUN);
+    let lit = select(0.60 + 0.20 * min(-sun * 1.25, 1.0), 0.66 + 0.34 * min(sun * 1.25, 1.0), sun > 0.0);
+    let gleam = exp(-pow(along / 0.115, 2.0) - pow(aside / 0.42, 2.0)) * f32(sun > 0.0);
+    let cool = exp(-pow((along - 0.55) / 0.28, 2.0) - aside * aside * 1.2);
+    let rim = pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 4.0);
+    let shine = vec3<f32>(1.0, 0.97, 0.92) * gleam * 0.42 + vec3<f32>(0.62, 0.72, 0.85) * cool * 0.07;
+    return c * lit * select(1.0, 0.80, back)
+        + shine * select(1.0, 0.45, back)
+        + vec3<f32>(0.60, 0.66, 0.74) * rim * 0.22
+        + 0.012;
+}
+
+@compute @workgroup_size(8, 8)
+fn film_sheet(@builtin(global_invocation_id) id: vec3<u32>) {
+    let p = vec2<f32>(id.xy) + 0.5;
+    if (any(p > s.size)) {
+        return;
+    }
+    let part = (p - s.bend[0].zw) / s.cell.xy;
+    let q = part.y - 0.5;
+    let from = s.bend[1].x;
+    let long = s.bend[1].y;
+    let ends = s.bend[1].zw;
+    let front = s.bend[2].z;
+    let cut = s.bend[2].w > 0.5;
+    let px = s.view;
+    let x = s.film.x * (0.5 + q * WIDER);
+    let here = from + part.x * long;
+    let ran = s.close - s.open;
+    let flown = s.bend[3].y - s.bend[3].x;
+    let wide = (abs(ran) + abs(flown)) * (1.0 + FADE);
+    let wanted = ceil((wide + px) / px);
+    let taps = clamp(wanted, STILL_TAPS, MOST_TAPS);
+    let shake = select(0.5, jitter(p), wanted > MOST_TAPS);
+    let ramp = FADE / (1.0 + FADE);
+    let ran_to = (s.open + s.close) * 0.5;
+    let flown_to = (s.bend[3].x + s.bend[3].y) * 0.5;
+    var out = vec4<f32>(0.0);
+    var sum = 0.0;
+    for (var k = 0.0; k < taps; k += 1.0) {
+        let at = (k + shake) / taps;
+        let off = (at - 0.5) * (1.0 + FADE);
+        let share = smoothstep(0.0, ramp, 0.5 - abs(at - 0.5));
+        let e = here - flown_to - off * flown + (at - 0.5) * px;
+        sum += share;
+        var there = share;
+        if (cut) {
+            there *= clamp((e - ends.x) / px + 0.5, 0.0, 1.0) * clamp((ends.y - e) / px + 0.5, 0.0, 1.0);
+        }
+        if (there > 0.0) {
+            out += film(x, front * e + s.run + ran_to + off * ran, px) * there;
+        }
+    }
+    out /= sum;
+    var c = base_of();
+    if (out.a > 0.0) {
+        c = shown(out.rgb / out.a);
+    }
+    if (s.bend[3].z > 0.5) {
+        let y = front * here + s.run;
+        let turns = floor(y / s.film.y);
+        let m = Spot(numbered(s.base + i32(turns)), y / s.film.y - turns, x);
+        let wobble = (grain(m, vec2<f32>(1.3, 1.6) / s.film.x, 70u, px) - 0.5) * 0.16;
+        c = sheen(c, lie(part.x), q, wobble);
+    }
+    let origin = vec2<i32>(s.bend[0].xy);
+    textureStore(dst, origin + vec2<i32>(id.xy), vec4<f32>(light(c), out.a));
 }

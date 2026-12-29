@@ -1046,7 +1046,7 @@ fn apply_context_to_scope(scope: &mut Scope<'_>, context: &ExpressionContext) {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests;
+pub(crate) mod tests;
 
 fn with_javascript<T>(
     expression: &str,

@@ -119,6 +119,9 @@ impl super::motion_blur::Through<'_> {
                 d.rotation_y_deg = 0.0;
             }
             crate::realise::scene::collapsed(d, doc, comp, layer, parent, t_comp);
+            if let crate::draw::DrawSource::Model(m) = &mut d.source {
+                super::film_path::carried(m, parent);
+            }
             d.pre = Some(match d.pre {
                 Some(p) => lumit_gpu::composite::concat_place(parent, p),
                 None => parent,

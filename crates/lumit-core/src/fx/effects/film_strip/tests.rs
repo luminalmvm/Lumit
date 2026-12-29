@@ -153,3 +153,308 @@ fn a_strip_keeps_its_holes_in_frame() {
         assert!(preset.values.iter().any(|v| v.0 == "direction") || set(tall) > 2.0);
     }
 }
+
+mod on_a_path {
+    use super::super::bed::Bed;
+    use super::super::ways::{self, NewPath};
+    use super::*;
+    use crate::expression::tests::{doc_with, driven_layer};
+    use crate::expression::{ExpressionContext, OnLayer};
+    use crate::model::Layer;
+    use crate::time::{CompTime, Rational};
+    use std::sync::Arc;
+
+    const RUN: &[[f64; 3]] = &[[-900.0, 0.0, 0.0], [0.0, 60.0, 200.0], [900.0, 0.0, 0.0]];
+    const RING: &[[f64; 3]] = &[
+        [600.0, 0.0, 0.0],
+        [0.0, 0.0, 600.0],
+        [-600.0, 0.0, 0.0],
+        [0.0, 0.0, -600.0],
+        [600.0, 0.0, 0.0],
+    ];
+
+    fn keyed(values: impl Iterator<Item = f64>) -> Property {
+        let key = |(k, value)| Keyframe {
+            time: Rational::new(k, 1).unwrap(),
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        let mut p = Property::fixed(0.0);
+        p.animation = Animation::Keyframed((0..).zip(values).map(key).collect());
+        p
+    }
+
+    fn worn(path: &[[f64; 3]], values: &[(&str, EffectValue)]) -> Layer {
+        let mut layer = driven_layer("Film", "0");
+        let [x, y, z] = [0, 1, 2].map(|axis| keyed(path.iter().map(|p| p[axis])));
+        let tr = &mut layer.transform;
+        (tr.position_x, tr.position_y, tr.position_z) = (x, y, z);
+        tr.motion_path = crate::motion_path::MotionPath::Curved;
+        layer.switches.three_d = true;
+        let mut e = strip(&[
+            ("follow", EffectValue::Choice(1)),
+            ("direction", EffectValue::Choice(1)),
+        ]);
+        for (id, value) in values {
+            let row = e.params.iter_mut().find(|p| p.id == *id).unwrap();
+            row.value = value.clone();
+        }
+        layer.effects = vec![e];
+        layer
+    }
+
+    fn at<T>(layer: &Layer, t: f64, read: impl Fn(&EffectInstance) -> T) -> T {
+        let (doc, comp) = doc_with(vec![layer.clone()]);
+        let context = ExpressionContext {
+            document: doc,
+            comp: Some(comp),
+            layer: Some(layer.id),
+            comp_time: t,
+            ..ExpressionContext::detached()
+        };
+        let _on = OnLayer::at(Arc::new(context), t);
+        read(&layer.effects[0])
+    }
+
+    fn seen(layer: &Layer, t: f64) -> (Bed, Reel) {
+        let bed = at(layer, t, |e| Bed::of(e, t)).unwrap();
+        (bed, at(layer, t, |e| Reel::of(e, t, 60.0)))
+    }
+
+    fn film(layer: &Layer, t: f64, px: f64) -> f64 {
+        let (bed, reel) = seen(layer, t);
+        bed.film(px, f64::from(reel.base) + f64::from(reel.at))
+    }
+
+    #[test]
+    fn a_strip_that_cannot_follow_is_the_flat_one() {
+        let flat = worn(RUN, &[("follow", EffectValue::Choice(0))]);
+        let want = at(&flat, 1.0, |e| {
+            (Reel::of(e, 1.0, 60.0), reel::times(e, 1.0, 60.0))
+        });
+        assert_eq!(want.0.laps, 0);
+        let mut cases = vec![worn(&RUN[..1], &[]), worn(&[[5.0; 3]; 3], &[])];
+        let follows = worn(RUN, &[]);
+        cases.extend((0..3).map(|k| {
+            let mut layer = follows.clone();
+            match k {
+                0 => layer.switches.three_d = false,
+                1 => layer.adjustment = true,
+                _ => layer.transform.position_y.animation = Animation::Expression("0".into()),
+            }
+            layer
+        }));
+        for (k, layer) in cases.iter().enumerate() {
+            let got = at(layer, 1.0, |e| {
+                (Reel::of(e, 1.0, 60.0), reel::times(e, 1.0, 60.0))
+            });
+            assert_eq!(got, want, "{k}");
+            let named = at(layer, 1.0, |e| reel::run_by(e, "width", 1.0));
+            assert!(named.is_empty(), "{k}");
+        }
+        assert_ne!(at(&follows, 1.0, |e| Reel::of(e, 1.0, 60.0)), want.0);
+
+        let mut twice = follows.clone();
+        let mut second = follows.effects[0].clone();
+        second.id = uuid::Uuid::now_v7();
+        twice.effects.push(second);
+        let laid = |i: usize| at(&twice, 1.0, |_| Bed::of(&twice.effects[i], 1.0).is_some());
+        assert_eq!([laid(0), laid(1)], [true, false]);
+    }
+
+    #[test]
+    fn film_runs_towards_the_end_of_its_path_and_keeps_its_pictures() {
+        for turned in [false, true] {
+            let layer = worn(
+                RUN,
+                &[
+                    ("speed", still(2.0)),
+                    ("turned", EffectValue::Bool(turned)),
+                    ("width", still(120.0)),
+                ],
+            );
+            let (bed, reel) = seen(&layer, 1.0);
+            let later = bed.pitch * 2.0 * 0.5;
+            let (now, then) = (film(&layer, 1.0, 300.0), film(&layer, 1.5, 300.0 + later));
+            assert!((now - then).abs() < 1e-3, "{turned}: {now} {then}");
+            let shown =
+                |t: f64, n: f64| seen(&layer, t).1.shown(n.floor() as i64) + seen(&layer, t).1.now;
+            assert_eq!(shown(1.0, now), shown(1.5, then + 1e-3));
+            assert_eq!(reel.shown(5), reel.shown(5 + 32));
+            assert_eq!(reel.shown(-1), reel.shown(31));
+        }
+    }
+
+    #[test]
+    fn no_more_than_32_pictures_are_asked_for() {
+        for path in [RUN, RING] {
+            for width in [20.0, 60.0, 90.0, 140.0, 300.0] {
+                let layer = worn(path, &[("width", still(width)), ("step", still(1.0))]);
+                let (bed, reel) = seen(&layer, 2.0);
+                let asked = reel.offsets();
+                assert!(asked.len() <= reel::MOST_FRAMES as usize, "{width}");
+                assert_eq!(
+                    at(&layer, 2.0, |e| reel::times(e, 2.0, 60.0)).len(),
+                    asked.len()
+                );
+                for k in 0..500 {
+                    let px = bed.window[0] + (bed.window[1] - bed.window[0]) * f64::from(k) / 499.0;
+                    let n = bed.film(px, f64::from(reel.base) + f64::from(reel.at));
+                    let near = (n - n.round()).abs() < 1e-3;
+                    assert!(
+                        near || asked.contains(&reel.shown(n.floor() as i64)),
+                        "{width} {px}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_loop_holds_whole_frames_and_meets_itself() {
+        let layer = worn(RING, &[("speed", still(0.7))]);
+        let (bed, reel) = seen(&layer, 1.3);
+        assert!(bed.laps > 1 && !bed.cut);
+        assert!((bed.pitch * f64::from(bed.laps) - bed.ribbon.length).abs() < 1e-6);
+        for n in -3..3 {
+            assert_eq!(reel.shown(n), reel.shown(n + i64::from(bed.laps)));
+        }
+        let rows = bed.laid();
+        let ends = [rows[0], rows[rows.len() - 1]];
+        assert!((0..3).all(|k| (ends[0].at[k] - ends[1].at[k]).abs() < 1e-3));
+    }
+
+    #[test]
+    fn film_that_flies_trails_its_layer() {
+        let flies = [
+            ("lay", EffectValue::Choice(1)),
+            ("length", still(4.0)),
+            ("speed", still(0.0)),
+        ];
+        for path in [RUN, RING] {
+            let layer = worn(path, &flies);
+            let (start, _) = seen(&layer, 0.0);
+            assert!(start.window[1].abs() < 1e-6 && start.cut);
+            let (bed, reel) = seen(&layer, 1.5);
+            let [tail, head] = bed.window;
+            assert!((head - tail - 4.0 * bed.pitch).abs() < 1e-6);
+            let on = bed.ribbon.row(head).at;
+            let tr = &layer.transform;
+            let (x, y, z) = crate::motion_path::position(tr, 1.5, false, &|p| p.value_at(1.5));
+            assert!(
+                (0..3).all(|k| (on[k] - [x, y, z][k]).abs() < 40.0),
+                "{on:?}"
+            );
+            assert_eq!(reel.offsets().len(), 4);
+            assert!(bed.flight[0] < 0.0 && bed.flight[1] > 0.0);
+            let slack = bed.flight[1].max(-bed.flight[0]);
+            let rows = bed.laid();
+            assert!((rows[0].along - tail + slack).abs() < 1e-6);
+            assert!((rows[rows.len() - 1].along - head - slack).abs() < 1e-6);
+            assert!(rows.windows(2).all(|w| w[0].along < w[1].along));
+            let n = |t: f64| film(&layer, t, seen(&layer, t).0.window[1]);
+            assert!((n(1.5) - n(0.7)).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn a_key_elsewhere_on_the_path_names_another_picture() {
+        let named = |layer: &Layer| at(layer, 0.0, |e| reel::run_by(e, "width", 0.0));
+        let layer = worn(RUN, &[]);
+        let base = named(&layer);
+        assert!(!base.is_empty());
+        assert_eq!(named(&layer), base);
+        let mut moved = layer.clone();
+        moved.transform.position_y = keyed([0.0, 60.0, 5.0].into_iter());
+        let mut rolled = layer.clone();
+        rolled.transform.rotation_x = keyed([0.0, 0.0, 30.0].into_iter());
+        let mut straight = layer;
+        straight.transform.motion_path = Default::default();
+        for other in [moved, rolled, straight] {
+            assert_ne!(named(&other), base);
+        }
+    }
+
+    fn done(layer: &Layer, path: NewPath) -> Layer {
+        let (doc, id) = doc_with(vec![layer.clone()]);
+        let mut doc = (*doc).clone();
+        let comp = doc.comp(id).unwrap().clone();
+        let mut effects = layer.effects.clone();
+        ways::follow(&mut effects[0], &comp, Some(path));
+        let mut ops = vec![ways::set_effects(id, layer, effects)];
+        ops.extend(ways::lay(&comp, layer, path).unwrap());
+        crate::ops::apply(&mut doc, &crate::ops::Op::Batch { ops }).unwrap();
+        doc.comp(id).unwrap().layers[0].clone()
+    }
+
+    #[test]
+    fn a_new_path_runs_evenly_over_its_layer() {
+        let mut fresh = driven_layer("Film", "0");
+        fresh.effects = vec![strip(&[])];
+        for path in NewPath::ALL {
+            for (from, to) in [(30, 240), (60, 72), (60, 64)] {
+                let at = |n: i64| CompTime(Rational::new(n, 60).unwrap());
+                fresh.start_offset = at(12);
+                (fresh.in_point, fresh.out_point) = (at(from), at(to));
+                let layer = done(&fresh, path);
+                assert!(layer.switches.three_d);
+                assert_ne!(
+                    layer.transform.material.casts_shadows,
+                    crate::model::ShadowMode::Off
+                );
+                let Animation::Keyframed(keys) = &layer.transform.position_x.animation else {
+                    panic!("{path:?}");
+                };
+                assert!(keys.windows(2).all(|pair| pair[0].time < pair[1].time));
+                let ends = [&keys[0], &keys[keys.len() - 1]].map(|k| k.time.to_f64() * 60.0);
+                assert!(
+                    (ends[0] - (from - 12) as f64).abs() < 0.01,
+                    "{path:?} {ends:?}"
+                );
+                assert!(
+                    (ends[1] - (to - 13) as f64).abs() < 0.01,
+                    "{path:?} {ends:?}"
+                );
+                let (bed, _) = seen(&layer, 0.5);
+                assert_eq!(bed.ribbon.closed, path == NewPath::Loop);
+                assert!((bed.ribbon.length) > 1000.0, "{path:?}");
+            }
+            fresh.out_point = CompTime(Rational::new(8, 1).unwrap());
+            let layer = done(&fresh, path);
+            let trail = crate::motion_path::Trail::of(&layer.transform, false).unwrap();
+            let (first, last) = (trail.time(0.0), trail.time(1.0e3));
+            let spot = |k: u32| {
+                let t = first + (last - first) * f64::from(k) / 400.0;
+                let (x, y, z) =
+                    crate::motion_path::position(&layer.transform, t, false, &|p| p.value_at(t));
+                [x, y, z]
+            };
+            let steps: Vec<f64> = (1..=400)
+                .map(|k| {
+                    let (a, b) = (spot(k - 1), spot(k));
+                    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
+                })
+                .collect();
+            let mean = steps.iter().sum::<f64>() / 400.0;
+            let even = steps.iter().all(|s| (s / mean - 1.0).abs() < 0.12);
+            assert!(even, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn a_new_path_keeps_a_width_that_was_chosen() {
+        let width = |layer: &Layer| match layer.effects[0].param("width") {
+            Some(EffectValue::Float(p)) => p.value_at(0.0),
+            _ => 0.0,
+        };
+        let mut fresh = driven_layer("Film", "0");
+        fresh.effects = vec![strip(&[])];
+        let coil = done(&fresh, NewPath::Coil);
+        let looped = done(&coil, NewPath::Loop);
+        let suits = width(&coil) / NewPath::Coil.width();
+        assert!((width(&looped) - NewPath::Loop.width() * suits).abs() <= 1.0);
+        fresh.effects = vec![strip(&[("width", still(77.0))])];
+        assert_eq!(width(&done(&fresh, NewPath::Coil)), 77.0);
+    }
+}

@@ -893,6 +893,34 @@ fn a_film_strip_is_named_by_where_it_sits() {
 }
 
 #[test]
+fn a_film_on_a_path_is_named_by_the_whole_path() {
+    let strip = lumit_core::fx::builtins::instantiate("film_strip").unwrap();
+    let mut shown = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
+    shown.layers[0].switches.three_d = true;
+    shown.layers[0].effects = vec![strip];
+    let named = |follow: u32, bend: f64, roll: f64| {
+        let mut comp = shown.clone();
+        let layer = &mut comp.layers[0];
+        let rows = layer.effects[0].params.iter_mut();
+        for p in rows.filter(|p| p.id == "follow") {
+            p.value = lumit_core::model::EffectValue::Choice(follow);
+        }
+        let tr = &mut layer.transform;
+        tr.position_x = keyed(&[(0, 0.0), (24, 400.0), (72, 900.0)]);
+        tr.position_y = keyed(&[(0, 0.0), (24, bend), (72, 0.0)]);
+        tr.rotation_x = keyed(&[(0, 0.0), (24, roll), (72, 0.0)]);
+        let mut doc = Document::new();
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        key(&doc, &comp, 4.0)
+    };
+    for (bend, roll) in [(80.0, 0.0), (0.0, 30.0)] {
+        assert_eq!(named(0, bend, roll), named(0, 0.0, 0.0), "{bend} {roll}");
+        assert_ne!(named(1, bend, roll), named(1, 0.0, 0.0), "{bend} {roll}");
+    }
+}
+
+#[test]
 fn a_film_strip_is_named_by_the_frames_its_cells_are_cleaned_with() {
     let fresh = |name| lumit_core::fx::builtins::instantiate(name).unwrap();
     let mut strip = fresh("film_strip");

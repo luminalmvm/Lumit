@@ -2,6 +2,8 @@ use super::graph_host::effect;
 use super::*;
 use lumit_core::model::EffectInstance;
 
+mod on_a_path;
+
 pub(super) const WIDE: usize = 480;
 pub(super) const HIGH: usize = 360;
 const ACROSS: usize = 30;

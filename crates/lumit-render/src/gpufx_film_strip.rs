@@ -6,7 +6,7 @@ use lumit_core::fx::effects::film_strip::reel::{Reel, MOST_FRAMES};
 use lumit_core::fx::effects::film_strip::{FilmStrip, MATCH_NAME};
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;
-use lumit_gpu::fx::film_strip::{Lettering, StripParams};
+use lumit_gpu::fx::film_strip::{Lettering, SheetCells, SheetLay, SheetPart, StripParams};
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
@@ -74,6 +74,51 @@ fn laid_out(strip: &FilmStrip, reel: &Reel, (w, h): (u32, u32), slots: &[i32]) -
     }
 }
 
+fn nearest(offsets: &[i32], wanted: i32) -> i32 {
+    let near = |(_, at): &(usize, &i32)| at.abs_diff(wanted);
+    let found = offsets.iter().enumerate().min_by_key(near);
+    found.map_or(0, |(k, _)| k as i32)
+}
+
+pub(crate) fn sheet(
+    (fx, ctx): (&FxEngine, &GpuContext),
+    (strip, reel): (&FilmStrip, &Reel),
+    laid: (&SheetLay, &[SheetPart], [u32; 2]),
+    (cells, pictures, detail): (
+        &SheetCells,
+        impl Iterator<Item = Option<wgpu::Texture>>,
+        f32,
+    ),
+) -> wgpu::Texture {
+    let offsets = reel.offsets();
+    let slots: Vec<i32> = (0..i64::from(MOST_FRAMES))
+        .map(|film| nearest(&offsets, reel.shown(film)))
+        .collect();
+    let round = Reel {
+        base: 0,
+        low: 0,
+        count: MOST_FRAMES,
+        ..*reel
+    };
+    let most = ctx.device.limits().max_texture_dimension_2d;
+    let letters = match strip.edge_printing {
+        true => lettering::sheet(strip, &round, detail, most),
+        false => std::sync::Arc::new(Lettering::default()),
+    };
+    let params = StripParams {
+        base: reel.base,
+        run: reel.at * strip.shape().pitch,
+        count: [
+            i32::from(strip.edge_printing),
+            MOST_FRAMES as i32,
+            1,
+            reel.laps,
+        ],
+        ..laid_out(strip, &round, (1, 1), &slots)
+    };
+    fx.film_sheet(ctx, params, laid, cells, pictures, &letters)
+}
+
 const _: () = assert!(ENTRIES == lumit_gpu::fx::film_strip::BEND_ENTRIES);
 const _: () = assert!(MOST_FRAMES as usize == lumit_gpu::fx::film_strip::MOST_FRAMES);
 
@@ -95,6 +140,7 @@ impl GpuEffect for FilmStripFx {
         let strip = FilmStrip::read(p);
         let reel = Reel::read(p);
         let built = aux.layer_inputs();
+        let drawn = reel.flat(&strip);
         let offsets = reel.offsets();
         let none = offsets == [0] && matches!(built, [None]);
         let handed = match built.len() == offsets.len() && !none {
@@ -108,10 +154,10 @@ impl GpuEffect for FilmStripFx {
                 None => Some(tex.clone()),
             }
         };
-        let slots: Vec<i32> = (0..reel.count)
-            .map(|n| offsets.binary_search(&reel.offset(n)).unwrap_or(0) as i32)
+        let slots: Vec<i32> = (0..drawn.count)
+            .map(|n| nearest(&offsets, drawn.offset(n)))
             .collect();
-        let params = laid_out(&strip, &reel, (w, h), &slots);
+        let params = laid_out(&strip, &drawn, (w, h), &slots);
         let long = if strip.across() { w } else { h } as f32;
         let detail = long / params.view * DETAIL;
         let shape = strip.shape();
@@ -124,7 +170,7 @@ impl GpuEffect for FilmStripFx {
         .map(f32::ceil);
         let most = ctx.device.limits().max_texture_dimension_2d;
         let letters = match strip.edge_printing {
-            true => lettering::sheet(&strip, &reel, detail, most),
+            true => lettering::sheet(&strip, &drawn, detail, most),
             false => std::sync::Arc::new(Lettering::default()),
         };
         let pictures = offsets.iter().map(|&offset| picture(offset));

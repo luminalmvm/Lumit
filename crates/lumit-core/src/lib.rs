@@ -59,6 +59,7 @@ pub mod preset_parts;
 pub mod puppet;
 pub mod read_json;
 pub mod retime;
+pub mod ribbon;
 pub mod roto;
 pub mod routes;
 pub mod scene_layer;

@@ -74,52 +74,135 @@ pub fn trace(
     let solves = crate::track::solve_store().map(|store| (&context.document, store));
     let place = crate::model::parent_space(comp, source, t, &read, solves)
         .map_or(back, |p| p.within(&back));
-    let tr = &source.transform;
-    let mut times = Vec::new();
-    let mut smooth = tr.motion_path == MotionPath::Curved;
-    let axes = [&tr.position_x, &tr.position_y, &tr.position_z];
-    let axes = &axes[..if source.is_3d() { 3 } else { 2 }];
-    if axes.iter().any(|axis| axis.animation.has_expression()) {
-        return Vec::new();
-    }
-    for axis in axes {
-        if let Animation::Keyframed(keys) = axis.animation.base() {
-            smooth &= !keys.iter().any(|k| k.is_hold());
-        }
-        (axis.animation).visit_live_times(&mut |t| times.push(t.to_f64()));
-    }
-    times.sort_by(f64::total_cmp);
-    times.dedup();
-    if times.len() < 2 {
-        return Vec::new();
-    }
-    let keys: Vec<Point> = times
-        .iter()
-        .map(|&time| {
-            let mut p = [0.; 3];
-            for (v, axis) in p.iter_mut().zip(axes) {
-                *v = axis.value_at(time);
-            }
-            p
-        })
-        .collect();
-    let at = |i: usize| keys[i];
     let local = |[x, y, z]: Point| {
         let (x, y, z) = place.point((x, y, z));
         [x, y, z]
     };
-    let mut points = vec![local(keys[0])];
-    for i in 0..keys.len() - 1 {
-        if smooth && keys.len() > 2 {
-            let curve = segment(&at, i, keys.len() - 1);
-            for j in 1..=STEPS {
-                points.push(local(bezier(curve, j as f64 / STEPS as f64)));
-            }
-        } else {
-            points.push(local(keys[i + 1]));
+    let Some(trail) = Trail::of(&source.transform, !source.is_3d()) else {
+        return Vec::new();
+    };
+    let corner = |along: f64| along.fract() == 0.0 || !trail.by_time[along as usize];
+    let drawn = trail.points.iter().zip(&trail.along);
+    let drawn = drawn.filter(|(_, along)| corner(**along));
+    drawn.map(|(p, _)| local(*p)).collect()
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Trail {
+    pub points: Vec<[f64; 3]>,
+    pub along: Vec<f64>,
+    pub closed: bool,
+    keys: Vec<(f64, [f64; 3])>,
+    by_time: Vec<bool>,
+}
+
+fn axes(tr: &TransformGroup, flat: bool) -> Vec<&Property> {
+    let all = [&tr.position_x, &tr.position_y, &tr.position_z];
+    all[..if flat { 2 } else { 3 }].to_vec()
+}
+
+impl Trail {
+    #[must_use]
+    pub fn of(tr: &TransformGroup, flat: bool) -> Option<Self> {
+        let axes = axes(tr, flat);
+        if axes.iter().any(|axis| axis.animation.has_expression()) {
+            return None;
         }
+        let mut times = Vec::new();
+        let mut smooth = tr.motion_path == MotionPath::Curved;
+        for axis in &axes {
+            if let Animation::Keyframed(keys) = axis.animation.base() {
+                smooth &= !keys.iter().any(|k| k.is_hold());
+            }
+            (axis.animation).visit_live_times(&mut |t| times.push(t.to_f64()));
+        }
+        times.sort_by(f64::total_cmp);
+        times.dedup();
+        if times.len() < 2 {
+            return None;
+        }
+        let spot = |time: f64| -> Point {
+            let mut p = [0.; 3];
+            for (v, axis) in p.iter_mut().zip(&axes) {
+                *v = axis.value_at(time);
+            }
+            p
+        };
+        let keys: Vec<(f64, Point)> = times.iter().map(|&t| (t, spot(t))).collect();
+        let (at, last) = (|i: usize| keys[i].1, keys.len() - 1);
+        let mut trail = Self {
+            points: vec![at(0)],
+            along: vec![0.0],
+            closed: last > 2 && dist(at(0), at(last)) <= 1e-6,
+            ..Self::default()
+        };
+        for i in 0..last {
+            let share = |j: usize| j as f64 / STEPS as f64;
+            let (from, to) = (keys[i].0, keys[i + 1].0);
+            let bent = smooth && last > 1;
+            let curve = segment(&at, i, last);
+            let eased: Vec<Point> = match bent {
+                true => (1..=STEPS).map(|j| bezier(curve, share(j))).collect(),
+                false => (1..=STEPS)
+                    .map(|j| spot(from + (to - from) * share(j)))
+                    .collect(),
+            };
+            let by_time = !bent && eased.iter().any(|p| off(at(i), at(i + 1), *p) > 1e-3);
+            if bent || by_time {
+                trail.points.extend(eased);
+                trail.along.extend((1..=STEPS).map(|j| i as f64 + share(j)));
+            } else {
+                trail.points.push(at(i + 1));
+                trail.along.push(i as f64 + 1.0);
+            }
+            trail.by_time.push(by_time);
+        }
+        trail.keys = keys;
+        Some(trail)
     }
-    points
+
+    #[must_use]
+    pub fn time(&self, along: f64) -> f64 {
+        let last = self.by_time.len().saturating_sub(1);
+        let i = (along.max(0.0).floor() as usize).min(last);
+        let at = |i: usize| self.keys.get(i).map_or(0.0, |k| k.0);
+        at(i) + (at(i + 1) - at(i)) * (along - i as f64)
+    }
+
+    #[must_use]
+    pub fn reached(&self, tr: &TransformGroup, flat: bool, lt: f64) -> f64 {
+        let i = self.keys.partition_point(|k| k.0 <= lt);
+        let (Some(i), Some(&(to, b))) = (i.checked_sub(1), self.keys.get(i)) else {
+            return if i == 0 {
+                0.0
+            } else {
+                self.by_time.len() as f64
+            };
+        };
+        let (from, a) = self.keys[i];
+        let chord = sub(b, a);
+        let length = dot(chord, chord);
+        let share = if self.by_time[i] || length <= 1e-18 {
+            (lt - from) / (to - from)
+        } else {
+            let mut p = [0.; 3];
+            for (v, axis) in p.iter_mut().zip(axes(tr, flat)) {
+                *v = axis.value_at(lt);
+            }
+            dot(sub(p, a), chord) / length
+        };
+        i as f64 + share.clamp(0.0, 1.0)
+    }
+}
+
+fn off(a: Point, b: Point, p: Point) -> f64 {
+    let (way, from) = (sub(b, a), sub(p, a));
+    let length = dot(way, way);
+    if length <= 1e-18 {
+        return dot(from, from).sqrt();
+    }
+    let aside = sub(from, scale(way, dot(from, way) / length));
+    dot(aside, aside).sqrt()
 }
 
 /// Position at layer time `lt`, each property read by `read`. A `flat` (2D)

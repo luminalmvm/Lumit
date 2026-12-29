@@ -27,6 +27,44 @@ pub struct StripParams {
     pub bend: [[f32; 4]; BEND_ENTRIES],
 }
 
+pub const SHEET_ROWS: usize = 8;
+const ROWS_FROM: usize = 4;
+const CELLS_FROM: usize = 128;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SheetRow {
+    pub at: [f32; 3],
+    pub across: [f32; 3],
+    pub ahead: [f32; 3],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SheetPart {
+    pub rect: [u32; 4],
+    pub inner: [f32; 4],
+    pub along: [f32; 2],
+    pub px: f32,
+    pub rows: [SheetRow; SHEET_ROWS],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SheetLay {
+    pub ends: [f32; 2],
+    pub cut: bool,
+    pub flight: [f32; 2],
+    pub width: f32,
+    pub cup: f32,
+    pub front: f32,
+    pub across: f32,
+    pub baked: bool,
+}
+
+pub struct SheetCells {
+    pub rects: Vec<[u32; 4]>,
+    pub size: [u32; 2],
+    pub crop: [f32; 2],
+}
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct PackParams {
@@ -74,23 +112,16 @@ impl FxEngine {
         let most = ctx.device.limits().max_texture_dimension_2d;
         let (columns, cell) = sheet(many, cell, most);
         let size = [columns * cell[0], many.div_ceil(columns) * cell[1]];
-        let atlas = work_texture(ctx, size[0], size[1], "fx-film-strip-pictures");
         let letters = upload(ctx, lettering);
-        for (i, picture) in pictures.enumerate() {
-            let i = i as u32;
-            let pack = PackParams {
-                origin: [i % columns * cell[0], i / columns * cell[1]].map(|v| v as i32),
-                size: cell.map(|v| v as i32),
-                crop,
-                blank: i32::from(picture.is_none()),
-                _pad: 0,
-            };
-            let picture = picture.as_ref().unwrap_or(&letters);
-            let groups = cell.map(|side| side.div_ceil(8));
-            let bytes = bytemuck::bytes_of(&pack);
-            let pass = &self.film_strip_pack;
-            self.dispatch_groups(ctx, pass, picture, picture, None, &atlas, groups, bytes);
-        }
+        let rects = (0..many).map(|i| {
+            [
+                i % columns * cell[0],
+                i / columns * cell[1],
+                cell[0],
+                cell[1],
+            ]
+        });
+        let atlas = self.packed(ctx, size, crop, rects.zip(pictures), &letters);
         params.count[2] = columns as i32;
         params.cell = [cell[0], cell[1], size[0], size[1]].map(|v| v as f32);
         let out = work_texture(ctx, w, h, "fx-film-strip-out");
@@ -101,7 +132,87 @@ impl FxEngine {
         ctx.recycle(atlas);
         out
     }
+
+    fn packed(
+        &self,
+        ctx: &GpuContext,
+        size: [u32; 2],
+        crop: [f32; 2],
+        pictures: impl Iterator<Item = ([u32; 4], Option<wgpu::Texture>)>,
+        blank: &wgpu::Texture,
+    ) -> wgpu::Texture {
+        let atlas = work_texture(ctx, size[0], size[1], "fx-film-strip-pictures");
+        for ([x, y, w, h], picture) in pictures {
+            let pack = PackParams {
+                origin: [x, y].map(|v| v as i32),
+                size: [w, h].map(|v| v as i32),
+                crop,
+                blank: i32::from(picture.is_none()),
+                _pad: 0,
+            };
+            let picture = picture.as_ref().unwrap_or(blank);
+            let groups = [w, h].map(|side| side.div_ceil(8));
+            let bytes = bytemuck::bytes_of(&pack);
+            let pass = &self.film_strip_pack;
+            self.dispatch_groups(ctx, pass, picture, picture, None, &atlas, groups, bytes);
+            ctx.flush_if_heavy();
+        }
+        atlas
+    }
+
+    pub fn film_sheet(
+        &self,
+        ctx: &GpuContext,
+        mut params: StripParams,
+        (lay, parts, size): (&SheetLay, &[SheetPart], [u32; 2]),
+        cells: &SheetCells,
+        pictures: impl Iterator<Item = Option<wgpu::Texture>>,
+        lettering: &Lettering,
+    ) -> wgpu::Texture {
+        let letters = upload(ctx, lettering);
+        let rects = cells.rects.iter().copied();
+        let atlas = self.packed(ctx, cells.size, cells.crop, rects.zip(pictures), &letters);
+        let atlas_size = [atlas.width() as f32, atlas.height() as f32];
+        let room = params.bend.iter_mut().skip(CELLS_FROM);
+        for (to, rect) in room.zip(&cells.rects) {
+            *to = rect.map(|v| v as f32);
+        }
+        let out = work_texture(ctx, size[0], size[1], "fx-film-sheet");
+        for part in parts {
+            let [x, y, w, h] = part.rect;
+            params.size = [w as f32, h as f32];
+            params.view = part.px;
+            let [left, top, long, tall] = part.inner;
+            params.cell = [long, tall, atlas_size[0], atlas_size[1]];
+            let head = [
+                [x as f32, y as f32, left, top],
+                [part.along[0], part.along[1], lay.ends[0], lay.ends[1]],
+                [lay.width, lay.cup, lay.front, f32::from(u8::from(lay.cut))],
+                [
+                    lay.flight[0],
+                    lay.flight[1],
+                    f32::from(u8::from(lay.baked)),
+                    lay.across,
+                ],
+            ];
+            let wide = |[x, y, z]: [f32; 3]| [x, y, z, 0.0];
+            let rows = part.rows.iter().flat_map(|r| [r.at, r.across, r.ahead]);
+            let rows = rows.map(wide);
+            for (to, from) in params.bend.iter_mut().zip(head.into_iter().chain(rows)) {
+                *to = from;
+            }
+            let groups = [w, h].map(|side| side.div_ceil(8));
+            let bytes = bytemuck::bytes_of(&params);
+            let pass = &self.film_sheet;
+            self.dispatch_groups(ctx, pass, &atlas, &letters, None, &out, groups, bytes);
+        }
+        ctx.recycle(atlas);
+        out
+    }
 }
+
+const _: () = assert!(ROWS_FROM + 3 * SHEET_ROWS <= CELLS_FROM);
+const _: () = assert!(CELLS_FROM + MOST_FRAMES <= BEND_ENTRIES);
 
 fn upload(ctx: &GpuContext, lettering: &Lettering) -> wgpu::Texture {
     use wgpu::util::DeviceExt;
