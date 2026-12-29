@@ -133,6 +133,7 @@ double dockMinWidth(DockNode node) => switch (node) {
 double panelMinHeight(Panel panel) => switch (panel) {
       Panel.timeline || Panel.audioTimeline || Panel.cutTimeline => 250,
       Panel.audio => 350,
+      Panel.exportTimeline => 180,
       _ => 0,
     };
 

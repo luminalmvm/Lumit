@@ -59,6 +59,8 @@ void main() {
     expect(strip.near(0, 0), isNotNull);
     strip.show(_comp(2), 2, [0, 10, 20], 64);
     expect(strip.near(0, 0), isNull);
+    strip.show(comp, 2, [0, 10, 20], 64);
+    expect(strip.near(0, 0), isNotNull);
     gates.last.complete(null);
     await tester.pump();
   });

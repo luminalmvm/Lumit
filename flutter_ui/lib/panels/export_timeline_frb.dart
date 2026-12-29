@@ -197,7 +197,8 @@ class _ExportTimelinePanelState extends State<ExportTimelinePanel>
                       : () {
                           final last = to.clamp(0, frames);
                           final whole = range == (from, last);
-                          settings!.mark!(whole ? 0 : from, whole ? frames : last);
+                          _ui.exportSource.value?.mark
+                              ?.call(whole ? 0 : from, whole ? frames : last);
                           if (!whole) _ui.scrubTo(from);
                         },
                 ),
@@ -227,6 +228,7 @@ class _ExportTimelinePanelState extends State<ExportTimelinePanel>
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Row(children: [
+        Expanded(child: Row(children: [
         Flexible(
           child: Text(
               row == null
@@ -247,7 +249,7 @@ class _ExportTimelinePanelState extends State<ExportTimelinePanel>
                 style: t.mono.copyWith(fontSize: 11, color: t.textSecondary)),
           ],
         ],
-        const Spacer(),
+        ])),
         const SizedBox(width: 10),
         HouseButton(
           key: const ValueKey('export-timeline-back'),
@@ -479,7 +481,7 @@ class _FilmPainter extends CustomPainter {
     canvas.clipRRect(RRect.fromLTRBR(
         left, 0, right, size.height, Radius.circular(radius)));
     canvas.drawPaint(Paint()..color = blank);
-    final within = axis.framesOfPx(wide / 2);
+    final within = axis.framesOfPx(wide * 2.5);
     final paint = Paint()..filterQuality = FilterQuality.medium;
     for (var i = 0; i < frames.length; i++) {
       final image = strip.near(frames[i], within);

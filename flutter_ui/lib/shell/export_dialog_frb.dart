@@ -719,7 +719,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   void _followRegion() {
     final ui = widget.host;
     if (ui == null || ui.selectedComp != widget.comp) return;
-    if (!_writingRange) _edit(() => _readRegion(ui, select: true));
+    if (!_writingRange) _change(() => _readRegion(ui, select: true));
   }
 
   bool _writingRange = false;
@@ -1332,7 +1332,10 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                         value: _preset,
                         options: ['', ..._presets.map((p) => p.name)],
                         label: (p) => p.isEmpty ? l10n.custom : p,
-                        onChanged: _applyPreset,
+                        onChanged: (name) {
+                          widget.host?.exportSession.pickSettings();
+                          _applyPreset(name);
+                        },
                       ),
                     ),
                   ),
@@ -3020,12 +3023,12 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   /// not a stamp on three of them.
   void _applyPreset(String name) {
     if (name.isEmpty) {
-      _edit(() => _preset = '');
+      _change(() => _preset = '');
       return;
     }
     final stored = exportPresetGet(name: name);
     if (stored == null) {
-      _edit(() => _preset = name);
+      _change(() => _preset = name);
       return;
     }
     _takeSpec(stored);
@@ -3034,7 +3037,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   /// Fill every field a preset carries from [stored], its name included.
   /// [exact] for a queued export's own settings, which name their loudness.
   void _takeSpec(BridgeExportSpec stored, {bool exact = false}) {
-    (exact ? _change : _edit)(() {
+    _change(() {
       _preset = stored.preset;
       _format = _formats.firstWhere(
         (f) => f.key == stored.codec,
@@ -3279,7 +3282,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   void _queued() {
     if (widget.host case final ui?) revealExportPanel(ui, Panel.exportQueue);
     widget.onClose();
-    if (mounted) _edit(() {});
+    if (mounted) _change(() {});
   }
 
   /// Where the file goes, asked for when nothing is chosen yet. Null for none.

@@ -367,6 +367,8 @@ void main() {
     await open(two);
     expect(workspace.compWorkspace(id, nle: false).preset,
         WorkspacePreset.nodes);
+    workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    await settleFrb(tester);
   });
 
   /// **Laying the panels out costs nothing.** Putting an arrangement back is

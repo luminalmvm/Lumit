@@ -11,7 +11,7 @@ typedef ExportStill = Future<ui.Image?> Function(
 
 Future<ui.Image?> _still(CompositionReference comp, int frame, int edge) async {
   final frameRead =
-      await comp.exportStill(frame: BigInt.from(frame), maxEdge: edge);
+      await comp.exportStill(frame: frame, maxEdge: edge);
   return frameRead == null || frameRead.width == 0
       ? null
       : decodeExportFrame(frameRead);
@@ -27,7 +27,9 @@ class ExportStrip extends ChangeNotifier {
 
   final bool Function() resting;
   final ExportStill read;
-  final _pictures = <int, ui.Image>{};
+  static const _keep = 4;
+  final _kept = <CompositionReference, Map<int, ui.Image>>{};
+  Map<int, ui.Image> _pictures = {};
   final _fresh = <int>{};
   List<int> _frames = const [];
   (CompositionReference, int?, int)? _of;
@@ -46,7 +48,7 @@ class ExportStrip extends ChangeNotifier {
   void show(CompositionReference comp, int? revision, List<int> frames, int edge) {
     final of = (comp, revision, edge);
     if (of == _of && listEquals(frames, _frames)) return;
-    if (_of?.$1 != comp) _drop((_) => true);
+    if (_of?.$1 != comp) _turnTo(comp);
     if (_of != of) _fresh.clear();
     _of = of;
     _frames = frames;
@@ -103,6 +105,15 @@ class ExportStrip extends ChangeNotifier {
     picture.dispose();
   }
 
+  void _turnTo(CompositionReference comp) {
+    _kept[comp] = _pictures = _kept.remove(comp) ?? {};
+    while (_kept.length > _keep) {
+      for (final image in _kept.remove(_kept.keys.first)!.values) {
+        image.dispose();
+      }
+    }
+  }
+
   void _put(int frame, ui.Image image) {
     _pictures.remove(frame)?.dispose();
     _pictures[frame] = image;
@@ -118,7 +129,11 @@ class ExportStrip extends ChangeNotifier {
   @override
   void dispose() {
     _gone = true;
-    _drop((_) => true);
+    for (final image in _kept.values.expand((of) => of.values)) {
+      image.dispose();
+    }
+    _kept.clear();
+    _pictures = {};
     super.dispose();
   }
 }
