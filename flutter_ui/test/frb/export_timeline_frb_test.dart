@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/export_timeline_frb.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
@@ -12,6 +13,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/strip.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
 import 'export_harness.dart';
@@ -21,6 +23,9 @@ const _start = ValueKey('export-timeline-start');
 const _end = ValueKey('export-timeline-end');
 const _state = ValueKey('export-timeline-state');
 const _back = ValueKey('export-timeline-back');
+const _noise = ValueKey('export-make-a-noise');
+const _save = ValueKey('export-save-queued');
+const _cancel = ValueKey('export-cancel-queued');
 
 void main() {
   setUpAll(initEngineForTests);
@@ -107,6 +112,49 @@ void main() {
   BridgeExportQueueItem row(int id) =>
       exportQueueList().singleWhere((item) => item.id == id);
 
+  bool noise(WidgetTester tester) =>
+      tester.widget<HouseCheckbox>(find.byKey(_noise)).value;
+
+  bool kept(int id) => exportQueueSpec(id: id)!.makeANoise;
+
+  Future<void> tap(WidgetTester tester, Finder at) async {
+    await tester.tap(at);
+    await shown(tester);
+  }
+
+  BridgeExportQueueItem at(int id, BridgeExportQueueState state) {
+    final item = row(id);
+    return BridgeExportQueueItem(
+        byScript: item.byScript,
+        id: item.id,
+        groupName: item.groupName,
+        comp: item.comp,
+        compName: item.compName,
+        path: item.path,
+        preset: item.preset,
+        codec: item.codec,
+        rangeStartFrame: item.rangeStartFrame,
+        rangeEndFrame: item.rangeEndFrame,
+        height: item.height,
+        fps: item.fps,
+        state: state,
+        job: item.job,
+        also: item.also,
+        facts: item.facts);
+  }
+
+  const running = BridgeExportQueueState.running(
+      frame: 10, total: 40, encoder: '', paused: false);
+
+  void now(int id, List<int> all) {
+    final items = [
+      for (final each in all)
+        at(each, each == id ? running : const BridgeExportQueueState.waiting()),
+    ];
+    ui.exportSession.rows.value = items;
+    ui.exportSession.observeQueue(items);
+  }
+
   void check(String name, Future<void> Function(WidgetTester tester) body) =>
       testWidgets(name, (tester) async {
         await open(tester);
@@ -158,7 +206,6 @@ void main() {
 
       ui.exportSession.target.value = (
         comp: comp,
-        queued: null,
         on: null,
         cut: false,
         timeRange: (start: 0, end: 10),
@@ -182,6 +229,7 @@ void main() {
       expect(find.byKey(_state), findsOneWidget);
       expect(ui.exportSession.shown?.range, (10, 60));
       expect(ui.playheadFrame.value, 10);
+      expect(settings(), (10, 60));
 
       await tester.tap(find.byKey(_start), kind: PointerDeviceKind.mouse);
       await shown(tester);
@@ -189,14 +237,137 @@ void main() {
       expect((row(first).rangeStartFrame, row(first).rangeEndFrame), (11, 60));
       expect((row(second).rangeStartFrame, row(second).rangeEndFrame),
           (0, frames));
-      expect(settings(), (0, frames));
+      expect(settings(), (11, 60));
 
       await tester.tapAt(tester.getTopLeft(find.byType(ExportSettingsPanel)) +
           const Offset(4, 4));
       await shown(tester);
+      expect(ui.exportSession.looked?.id, first);
+      await tester.tapAt(tester.getCenter(find.byType(ExportQueuePanel)));
+      await shown(tester);
       expect(ui.exportSession.looked, isNull);
+      expect(settings(), (0, frames));
       expect(find.byKey(_state), findsNothing);
       expect(ui.exportSession.shown?.range, (0, frames));
+    });
+
+    check('a waiting row keeps what is changed in its settings', (tester) async {
+      final other = state.project!.newComposition(name: 'Teaser');
+      state.notifyDocumentChanged();
+      final first = queue('first', from: 10, to: 60);
+      final second = queue('second', from: 0, to: 40);
+      final third = queue('third', from: 0, to: 40, of: other);
+      ui.exportSession.refresh();
+      await shown(tester);
+      expect(find.byKey(_save), findsNothing);
+      await tap(tester, find.byKey(_noise));
+      await tester.drag(find.byKey(_end), const Offset(-300, 0),
+          kind: PointerDeviceKind.mouse);
+      await shown(tester);
+      final own = settings();
+
+      await tap(tester, find.text('first.mp4'));
+      expect(noise(tester), isFalse);
+      await tap(tester, find.byKey(_noise));
+      expect(kept(first), isFalse);
+      ui.exportSession.trim(row(first), 20, 50);
+      await shown(tester);
+      expect((row(first).rangeStartFrame, row(first).rangeEndFrame), (20, 50));
+      expect((kept(first), noise(tester), settings()), (false, true, (20, 50)));
+
+      await tap(tester, find.text('second.mp4'));
+      expect((kept(first), noise(tester)), (true, false));
+      expect((row(first).rangeStartFrame, row(first).rangeEndFrame), (20, 50));
+      await tap(tester, find.byKey(_noise));
+      await tap(tester, find.byKey(_cancel));
+      expect(kept(second), isFalse);
+      expect(ui.exportSession.looked, isNull);
+      expect((noise(tester), settings()), (true, own));
+
+      await tap(tester, find.text('third.mp4'));
+      expect(ui.selectedComp, other);
+      expect(noise(tester), isFalse);
+      await tap(tester, find.byKey(_noise));
+      await tap(tester, find.byKey(_save));
+      expect(kept(third), isTrue);
+      expect(noise(tester), isFalse);
+      ui.setSelectedComp(comp);
+      await shown(tester);
+      expect((noise(tester), settings()), (true, own));
+    });
+
+    check('a change that cannot be saved stays with its row', (tester) async {
+      final first = queue('first', from: 0, to: 40);
+      queue('second', from: 0, to: 40);
+      ui.exportSession.refresh();
+      await shown(tester);
+      await tap(tester, find.text('first.mp4'));
+      await tap(tester, find.byKey(const ValueKey('export-also-add')));
+      await tester.enterText(
+          find.byKey(const ValueKey('export-also-suffix-0')), 'a/b');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await shown(tester);
+
+      await tap(tester, find.text('second.mp4'));
+      expect(ui.exportSession.looked?.id, first);
+      final why = find.textContaining('cannot be part of a file name');
+      expect(why, findsOneWidget);
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+      await shown(tester);
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
+      ui.exportSession.refresh();
+      await shown(tester);
+      expect(ui.exportSession.looked?.id, first);
+      expect(why, findsOneWidget);
+    });
+
+    check('a row that starts closes its settings', (tester) async {
+      final first = queue('first', from: 0, to: 40);
+      final second = queue('second', from: 0, to: 40);
+      ui.exportSession.refresh();
+      await shown(tester);
+      final said = l10n.exportStartedUnchanged('second.mp4');
+      for (final changed in [false, true]) {
+        await tap(
+            tester,
+            find.descendant(
+                of: find.byType(ExportQueuePanel),
+                matching: find.text('second.mp4')));
+        if (changed) await tap(tester, find.byKey(_noise));
+        now(second, [first, second]);
+        await shown(tester);
+        expect(find.byKey(_save), findsNothing);
+        expect(noise(tester), isFalse);
+        expect(state.notice.value?.message, changed ? said : isNot(said));
+        expect(kept(second), isFalse);
+        ui.exportSession.observeQueue(const []);
+        ui.exportSession.refresh();
+        await shown(tester);
+      }
+    });
+
+    check('the arrows pick rows and stay in the queue', (tester) async {
+      final first = queue('first', from: 0, to: 40);
+      final second = queue('second', from: 0, to: 40);
+      ui.exportSession.refresh();
+      await shown(tester);
+      bool inQueue() =>
+          FocusManager.instance.primaryFocus!.context!
+              .findAncestorWidgetOfExactType<ExportQueuePanel>() !=
+          null;
+      Focus.of(tester.element(find.text('first.mp4'))).requestFocus();
+      await shown(tester);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect((ui.exportSession.looked?.id, inQueue()), (first, true));
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect((ui.exportSession.looked?.id, inQueue()), (second, true));
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect((ui.exportSession.looked?.id, inQueue()), (second, true));
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect((ui.exportSession.looked?.id, inQueue()), (first, true));
+      await press(tester, LogicalKeyboardKey.escape);
+      expect((ui.exportSession.looked, inQueue()), (null, true));
+      expect(find.byKey(_save), findsNothing);
     });
 
     check('the export being made is followed until something else is picked', (tester) async {
@@ -206,53 +377,21 @@ void main() {
       final first = queue('first', from: 0, to: 40);
       final second = queue('second', from: 0, to: 40, of: other);
       session.refresh();
-      BridgeExportQueueItem at(int id, BridgeExportQueueState state) {
-        final item = row(id);
-        return BridgeExportQueueItem(
-            byScript: item.byScript,
-            id: item.id,
-            groupName: item.groupName,
-            comp: item.comp,
-            compName: item.compName,
-            path: item.path,
-            preset: item.preset,
-            codec: item.codec,
-            rangeStartFrame: item.rangeStartFrame,
-            rangeEndFrame: item.rangeEndFrame,
-            height: item.height,
-            fps: item.fps,
-            state: state,
-            job: item.job,
-            also: item.also,
-            facts: item.facts);
-      }
-
-      const running = BridgeExportQueueState.running(
-          frame: 10, total: 40, encoder: '', paused: false);
-      void now(int id) {
-        final items = [
-          for (final each in [first, second])
-            at(each, each == id ? running : const BridgeExportQueueState.waiting()),
-        ];
-        session.rows.value = items;
-        session.observeQueue(items);
-      }
-
-      now(first);
+      now(first, [first, second]);
       await shown(tester);
       expect((session.following, session.looked?.id), (true, first));
       expect(find.byKey(_start), findsNothing);
       expect(find.byKey(_end), findsNothing);
       expect(find.textContaining('%'), findsWidgets);
 
-      now(second);
+      now(second, [first, second]);
       await shown(tester);
       expect((session.following, session.looked?.id), (true, second));
       expect(ui.selectedComp, other);
 
       ui.scrubTo(5);
       expect(session.following, isFalse);
-      now(first);
+      now(first, [first, second]);
       await shown(tester);
       expect((session.following, session.looked?.id), (false, second));
 

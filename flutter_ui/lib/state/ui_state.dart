@@ -4390,7 +4390,7 @@ class LumitUiState extends ChangeNotifier {
     final leaving = _selectedComp?.internalid;
     final arriving = reference?.internalid;
     final moved = arriving != leaving;
-    if (moved) exportSession.target.value = null;
+    if (moved) exportSession.leaveComp();
     if (moved && !nested) _timelinePath.clear();
     if (moved) {
       _app.sendHeldTyping();

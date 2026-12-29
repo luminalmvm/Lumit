@@ -18,11 +18,28 @@ import 'ui_state.dart';
 
 typedef ExportTarget = ({
   CompositionReference comp,
-  int? queued,
   String? on,
   bool cut,
   ({int start, int end})? timeRange,
 });
+
+typedef ExportDraft = ({
+  BridgeExportSpec spec,
+  String? path,
+  Object? over,
+  Object span,
+  int divisor,
+  String on,
+  bool stays,
+});
+
+abstract interface class ExportPage {
+  int? get row;
+  (int, int) get range;
+  void take(int start, int end);
+  bool keep();
+  bool drop();
+}
 
 Future<void> openExportPage({
   required BuildContext context,
@@ -44,21 +61,24 @@ Future<void> openExportPage({
   }
   if (comp != null) {
     final session = ui.exportSession;
-    final over = session.looked?.state;
-    if (queued != null ||
-        timeRange != null ||
-        over is BridgeExportQueueState_Done ||
-        over is BridgeExportQueueState_Failed) {
-      session.pickSettings();
+    final row = exportQueueList().where((r) => r.id == queued).firstOrNull;
+    if (!kIsWeb && row?.state is BridgeExportQueueState_Waiting) {
+      session
+        ..refresh()
+        ..pick(row!);
+    } else if (session._close()) {
+      if (queued != null ||
+          timeRange != null ||
+          session.looked?.state is! BridgeExportQueueState_Running) {
+        session.pickSettings();
+      }
+      session._front(comp);
+      if (queued == null) {
+        session.target.value =
+            (comp: comp, on: on, cut: cut, timeRange: timeRange);
+      }
+      session.opened.value = queued;
     }
-    session._front(comp);
-    ui.exportSession.target.value = (
-      comp: comp,
-      queued: queued,
-      on: on,
-      cut: cut,
-      timeRange: timeRange,
-    );
   }
   if (comp == null || ui.workspace.activePreset == WorkspacePreset.export) {
     revealExportPanel(ui, Panel.exportQueue);
@@ -133,6 +153,7 @@ class ExportSession extends ChangeNotifier {
     final items = exportQueueList();
     observeQueue(items);
     rows.value = items;
+    _open();
     _scheduleQueue();
   }
 
@@ -160,7 +181,38 @@ class ExportSession extends ChangeNotifier {
           r.comp == _ui.selectedComp?.internalid)
       .firstOrNull;
 
+  final opened = ValueNotifier<int?>(null);
+  final drafts = <Object, ExportDraft>{};
+  ExportPage? page;
+
+  bool keep() => page?.keep() ?? true;
+
+  void _open() {
+    final item = looked;
+    if (item?.state is BridgeExportQueueState_Waiting) opened.value = item!.id;
+  }
+
+  bool _close() {
+    if (opened.value == null) return true;
+    if (!keep()) return false;
+    opened.value = null;
+    return true;
+  }
+
+  void leaveComp() {
+    _close();
+    opened.value = null;
+    target.value = null;
+  }
+
+  bool pickComposition() {
+    if (opened.value == null) return false;
+    if (_close()) pickSettings();
+    return true;
+  }
+
   (int, int) rangeOf(BridgeExportQueueItem item) {
+    if (page case final page? when page.row == item.id) return page.range;
     final start = item.activity?.first ?? item.rangeStartFrame;
     final end = item.activity?.end ?? item.rangeEndFrame;
     if (start >= 0 && end > start) return (start, end);
@@ -171,6 +223,7 @@ class ExportSession extends ChangeNotifier {
   void pick(BridgeExportQueueItem item) {
     final comp = _compOf(item);
     if (comp == null || item.job.isNotEmpty) return;
+    if (item.id != opened.value && !_close()) return;
     look.value = item.id;
     _following = item.state is BridgeExportQueueState_Running;
     _drive(() {
@@ -179,12 +232,13 @@ class ExportSession extends ChangeNotifier {
       final at = _ui.playheadFrame.value;
       if (!_following && (at < start || at >= end)) _ui.scrubTo(start);
     });
+    _open();
     notifyListeners();
     _ui.requestFrame();
   }
 
   void pickSettings() {
-    if (look.value == null) return;
+    if (look.value == null || look.value == opened.value) return;
     look.value = null;
     _stopFollowing();
   }
@@ -217,6 +271,7 @@ class ExportSession extends ChangeNotifier {
           id: item.id,
           spec: exportSpecOver(spec: spec, first: start, end: end),
           path: item.path);
+      if (page case final page? when page.row == item.id) page.take(start, end);
     } catch (_) {
       _app.postNotice(l10n.exportQueueNotWaiting, error: true);
     }
@@ -225,7 +280,7 @@ class ExportSession extends ChangeNotifier {
 
   ExportSource? get shown {
     final item = looked;
-    if (item == null) return _ui.exportSource.value;
+    if (item == null || page?.row == item.id) return _ui.exportSource.value;
     final comp = _compOf(item);
     if (comp == null) return null;
     return ExportSource(comp, (at, playback) {
@@ -303,7 +358,7 @@ class ExportSession extends ChangeNotifier {
       if (!kIsWeb && !_polling) _timer = Timer(Duration.zero, _poll);
     } else {
       _timer?.cancel();
-      target.value = null;
+      leaveComp();
       _job = null;
       _paused = false;
       _clear();
@@ -334,16 +389,24 @@ class ExportSession extends ChangeNotifier {
     }
     delivery.read(items,
         available: canRevise && (!held || comp != null), changed: edited);
-    final editing = target.value?.queued;
-    if (editing != null &&
-        !items.any((item) =>
-            item.id == editing &&
-            (item.state is BridgeExportQueueState_Waiting ||
-                item.state is BridgeExportQueueState_Failed))) {
-      target.value = null;
+    if (opened.value case final editing?) {
+      final item = items.where((i) => i.id == editing).firstOrNull;
+      if (item?.state
+          case null ||
+              BridgeExportQueueState_Running() ||
+              BridgeExportQueueState_Done()) {
+        final lost = page?.row == editing && page!.drop();
+        opened.value = null;
+        if (lost && item != null) {
+          _app.postNotice(
+              l10n.exportStartedUnchanged(
+                  item.path.split(RegExp(r'[/\\]')).last),
+              error: true);
+        }
+      }
     }
     if (job?.id != _ran) {
-      if (_ran == null) _following = true;
+      if (_ran == null) _following = _close();
       if (job == null) _following = false;
       if (job != null && _following) look.value = job.id;
       _ran = job?.id;
@@ -458,6 +521,7 @@ class ExportSession extends ChangeNotifier {
     _timer?.cancel();
     _clear();
     target.dispose();
+    opened.dispose();
     super.dispose();
   }
 }

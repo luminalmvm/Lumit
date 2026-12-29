@@ -255,15 +255,18 @@ class ExportSettingsPanel extends StatelessWidget {
     final comp = context.select<LumitUiState, CompositionReference?>((ui) => ui.selectedComp);
     if (comp == null) return const SizedBox.shrink();
     final ui = context.read<LumitUiState>();
-    final range = ui.activeCutTimeSelection;
-    return ValueListenableBuilder<ExportTarget?>(
-      valueListenable: ui.exportSession.target,
-      builder: (context, target, _) {
+    final session = ui.exportSession;
+    return ListenableBuilder(
+      listenable: Listenable.merge([session.target, session.opened]),
+      builder: (context, _) {
+        final queued = session.opened.value;
+        final target = queued == null ? session.target.value : null;
         final request = target?.comp == comp ? target : null;
+        final range = ui.activeCutTimeSelection;
         return Listener(
-          onPointerDown: (_) => ui.exportSession.pickSettings(),
+          onPointerDown: (_) => session.pickSettings(),
           child: ExportSettingsBody(
-          key: ValueKey((comp, request?.queued, request?.on, request?.timeRange)),
+          key: ValueKey((comp, queued, request?.on, request?.timeRange)),
           host: ui,
           comp: comp,
           project: context.read<LumitState>().project,
@@ -273,12 +276,10 @@ class ExportSettingsPanel extends StatelessWidget {
           cut: request?.cut ?? false,
           selection: request?.timeRange ??
               (range == null ? null : (start: range.start, end: range.end)),
-          queued: request?.queued,
+          queued: queued,
           on: request?.on,
           onClose: () {
-            if (request?.queued != null && ui.exportSession.target.value == request) {
-              ui.exportSession.target.value = null;
-            }
+            if (session.opened.value == queued) session.pickComposition();
           },
         ));
       },
@@ -329,7 +330,8 @@ class ExportSettingsBody extends StatefulWidget {
   State<ExportSettingsBody> createState() => _ExportDialogState();
 }
 
-class _ExportDialogState extends State<ExportSettingsBody> {
+class _ExportDialogState extends State<ExportSettingsBody>
+    implements ExportPage {
   final ScrollController _scroll = ScrollController();
 
   String _preset = '';
@@ -646,7 +648,13 @@ class _ExportDialogState extends State<ExportSettingsBody> {
         exportQueueList().where((item) => item.id == queued).firstOrNull;
     _failedItem = item?.state is BridgeExportQueueState_Failed;
     _ofRun = item?.group != null;
-    if (spec != null && item != null) _reopen(spec, item.path);
+    final session = widget.host?.exportSession;
+    final held = session?.drafts.remove(queued ?? widget.comp);
+    if (spec != null && item != null) {
+      _reopen(held?.spec ?? spec, held?.path ?? item.path);
+    }
+    if (held != null) _takeBack(held);
+    session?.page = this;
     widget.host?.cutTimeSelection.addListener(_followRegion);
     widget.host?.model.addListener(_scheduleRefresh);
     unawaited(_lookThrough());
@@ -692,15 +700,20 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   void _refreshSource() {
     final ui = widget.host;
     if (ui == null || ui.selectedComp != widget.comp) return;
+    final held = _range;
     _readTiming();
-    if (_limit > 0) {
-      _rangeStart = _rangeStart.clamp(0, _limit - 1);
-      _rangeEnd = _rangeEnd.clamp(_rangeStart + 1, _limit);
+    if (widget.queued != null) {
+      if (_range != held) _takeRange(held.$1, held.$2);
+    } else {
+      if (_limit > 0) {
+        _rangeStart = _rangeStart.clamp(0, _limit - 1);
+        _rangeEnd = _rangeEnd.clamp(_rangeStart + 1, _limit);
+      }
+      if (_span == _Span.workArea && !_hasWorkArea || _span == _Span.edit && _editFrames <= 0) {
+        _span = _Span.wholeComp;
+      }
+      _readRegion(ui, select: false);
     }
-    if (_span == _Span.workArea && !_hasWorkArea || _span == _Span.edit && _editFrames <= 0) {
-      _span = _Span.wholeComp;
-    }
-    _readRegion(ui, select: false);
     _change(() {});
     unawaited(_lookThrough());
   }
@@ -718,7 +731,11 @@ class _ExportDialogState extends State<ExportSettingsBody> {
 
   void _followRegion() {
     final ui = widget.host;
-    if (ui == null || ui.selectedComp != widget.comp) return;
+    if (ui == null ||
+        ui.selectedComp != widget.comp ||
+        widget.queued != null) {
+      return;
+    }
     if (!_writingRange) _change(() => _readRegion(ui, select: true));
   }
 
@@ -726,7 +743,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
 
   void _showRange() {
     final ui = widget.host;
-    if (ui == null) return;
+    if (ui == null || widget.queued != null) return;
     final (start, end) = _range;
     final show = _span == _Span.region || _span == _Span.custom;
     _writingRange = true;
@@ -740,21 +757,25 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     }
   }
 
-  void _setRange(int start, int end) => _edit(() {
-        _span = start == 0 && end == _compFrames
-            ? _Span.wholeComp
-            : _Span.custom;
-        _rangeStart = start;
-        _rangeEnd = end;
-        _showRange();
-      });
+  void _setRange(int start, int end) => _edit(() => _takeRange(start, end));
+
+  void _takeRange(int start, int end) {
+    _span = start == 0 && end == _compFrames ? _Span.wholeComp : _Span.custom;
+    _rangeStart = start;
+    _rangeEnd = end;
+    _showRange();
+  }
 
   void _mark(int start, int end) {
     final ui = widget.host;
     if (ui == null || end <= start || start >= _limit || end <= 0) return;
-    ui.cutTimeSelection.value = (
-      comp: widget.comp.internalid, start: start.clamp(0, _limit),
-      end: end.clamp(0, _limit));
+    final (from, to) = (start.clamp(0, _limit), end.clamp(0, _limit));
+    if (widget.queued != null) {
+      _setRange(from, to);
+    } else {
+      ui.cutTimeSelection.value =
+          (comp: widget.comp.internalid, start: from, end: to);
+    }
     ui.scrubTo(start.clamp(0, _limit - 1));
   }
 
@@ -827,9 +848,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     _lacking = const [];
     _takeSpec(spec, exact: true);
     _change(() {
-      _ownRate = spec.fps > 0;
-      _fps = spec.fps > 0 ? spec.fps : _compFps;
-      _resize = spec.width > 0 && spec.height > 0;
+      _refill(spec, path);
       final (start, end) = (spec.rangeStartFrame, spec.rangeEndFrame);
       if (start < 0 || end <= start) {
         _span = _hasWorkArea ? _Span.workArea : _Span.wholeComp;
@@ -845,21 +864,85 @@ class _ExportDialogState extends State<ExportSettingsBody> {
         _rangeStart = start;
         _rangeEnd = end;
       }
-      _useRegion = spec.useRegionOfInterest;
-
-      for (final field in spec.metadata) {
-        var target = _metadata.where((m) => m.key == field.key).firstOrNull;
-        if (target == null) {
-          target = _MetaField.own(field.key);
-          _metadata.add(target);
-        }
-        target.value.text = field.value;
-      }
-      _openFolder = spec.openFolder;
-      _makeANoise = spec.makeANoise;
-      _path = path;
       _over = _target;
     });
+  }
+
+  void _refill(BridgeExportSpec spec, String? path) {
+    _ownRate = spec.fps > 0;
+    _fps = spec.fps > 0 ? spec.fps : _compFps;
+    _resize = spec.width > 0 && spec.height > 0;
+    _useRegion = spec.useRegionOfInterest;
+
+    for (final field in spec.metadata) {
+      var target = _metadata.where((m) => m.key == field.key).firstOrNull;
+      if (target == null) {
+        target = _MetaField.own(field.key);
+        _metadata.add(target);
+      }
+      target.value.text = field.value;
+    }
+    _openFolder = spec.openFolder;
+    _makeANoise = spec.makeANoise;
+    _path = path ?? _path;
+  }
+
+  void _takeBack(ExportDraft held) {
+    final spec = held.spec;
+    if (widget.queued == null) _takeSpec(spec, exact: true);
+    _change(() {
+      _dirty = true;
+      _refill(spec, held.path);
+      _over = held.over;
+      if (held.divisor != 1) {
+        _divisor = held.divisor;
+        _resize = false;
+      }
+      if (widget.queued != null) return;
+      if (widget.on == null &&
+          (held.on == '*'
+              ? _computers.length > 1
+              : _computers.any((c) => c.id == held.on))) {
+        _on = held.on;
+        _stays = held.stays;
+        _watchComputers();
+      }
+      if (_span == _Span.region) return;
+      final span = held.span as _Span;
+      if (span == _Span.custom || span == _Span.region) {
+        _span = _Span.custom;
+        _rangeStart = spec.rangeStartFrame.clamp(0, _limit - 1);
+        _rangeEnd = spec.rangeEndFrame.clamp(_rangeStart + 1, _limit);
+      } else if (span == _Span.wholeComp ||
+          span == _Span.workArea && _hasWorkArea ||
+          span == _Span.edit && _editFrames > 0) {
+        _span = span;
+      }
+    });
+  }
+
+  bool _dirty = false;
+
+  @override
+  int? get row => widget.queued;
+
+  @override
+  (int, int) get range => _range;
+
+  @override
+  void take(int start, int end) {
+    _unsaidRange = null;
+    _change(() => _takeRange(start, end));
+  }
+
+  @override
+  bool keep() => !_dirty || row == null || _failedItem || _store();
+
+  @override
+  bool drop() {
+    final lost = _dirty;
+    _dirty = false;
+    return lost;
   }
 
   Float64List? _queuedRegion;
@@ -869,6 +952,20 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   void dispose() {
     _refreshTimer?.cancel();
     final host = widget.host;
+    if (host?.exportSession case final session?) {
+      if (identical(session.page, this)) session.page = null;
+      if (_dirty) {
+        session.drafts[widget.queued ?? widget.comp] = (
+          spec: _spec,
+          path: _path,
+          over: _over,
+          span: _span,
+          divisor: _resize ? 1 : _divisor,
+          on: _on,
+          stays: _stays,
+        );
+      }
+    }
     if (host != null && _preview != null) {
       final source = host.exportSource;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1053,8 +1150,13 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   ExportSource? _preview;
 
   void _edit(VoidCallback change) {
-    widget.host?.exportSession.pickSettings();
+    _touch();
     _change(change);
+  }
+
+  void _touch() {
+    widget.host?.exportSession.pickSettings();
+    _dirty = true;
   }
 
   void _change(VoidCallback change) => setState(() {
@@ -1206,7 +1308,11 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                 ),
               if (widget.queued != null)
                 HouseButton(
-                  onPressed: widget.onClose,
+                  key: const ValueKey('export-cancel-queued'),
+                  onPressed: () {
+                    drop();
+                    widget.onClose();
+                  },
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Text(l10n.cancel),
                 ),
@@ -1214,7 +1320,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                 HouseButton(
                   key: const ValueKey('export-save-queued'),
                   primary: true,
-                  autofocus: true,
+                  autofocus: widget.host == null,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   onPressed: _canQueue ? _saveQueued : null,
                   child: Text(_failedItem ? l10n.exportQueueAgain : l10n.save),
@@ -1333,7 +1439,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                         options: ['', ..._presets.map((p) => p.name)],
                         label: (p) => p.isEmpty ? l10n.custom : p,
                         onChanged: (name) {
-                          widget.host?.exportSession.pickSettings();
+                          _touch();
                           _applyPreset(name);
                         },
                       ),
@@ -3345,6 +3451,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   }
 
   void _setOn(String on) {
+    _dirty = true;
     setState(() {
       _on = on;
       if (on.isEmpty) _stays = false;
@@ -3519,11 +3626,24 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     );
   }
 
-  Future<void> _saveQueued() async {
+  bool _store() {
     final path = _free;
-    final id = widget.queued;
-    if (path == null || id == null) return;
+    if (path == null || !_canQueue) return false;
+    try {
+      exportQueueUpdate(id: widget.queued!, spec: _spec, path: path);
+    } catch (_) {
+      setState(() => _refused = l10n.exportQueueNotWaiting);
+      return false;
+    }
+    _dirty = false;
+    return true;
+  }
+
+  Future<void> _saveQueued() async {
     if (_failedItem) {
+      final path = _free;
+      final id = widget.queued;
+      if (path == null || id == null) return;
       try {
         final copy = _ofRun ? exportQueueAgain(id: id) : null;
         if (copy == null) {
@@ -3536,16 +3656,11 @@ class _ExportDialogState extends State<ExportSettingsBody> {
         return;
       }
       exportQueueRemove(id: id);
+      drop();
       widget.onClose();
-      return;
+    } else if (_store()) {
+      widget.onClose();
     }
-    try {
-      exportQueueUpdate(id: id, spec: _spec, path: path);
-    } catch (_) {
-      setState(() => _refused = l10n.exportQueueNotWaiting);
-      return;
-    }
-    widget.onClose();
   }
 
   String _timecode(int frames, double rate) =>

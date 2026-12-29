@@ -63,8 +63,9 @@ the composition has none. Layers can't be edited here.
   or last frame of the composition.
 - Click a named region above the frames to export only that. Click it again for the whole
   composition.
-- Click a waiting row in the queue to see it here. **Start** and **End** then trim that row
-  and nothing else. A row that is being exported or has finished can't be trimmed.
+- Click a waiting row in the queue to see it here, with its own settings in **Settings**.
+  **Start** and **End** then trim that row and nothing else. A row that is being exported or
+  has finished can't be trimmed.
 - While a file is exported, what is done is lit and the rest is dimmed.
 
 **Edit in** names the workspace the composition was last edited in, and opens it at the
@@ -449,9 +450,12 @@ its frames, stems and captions. That one waits beside the new one, with `.earlie
   [Add several compositions](#add-several-compositions).
 - **Drag a waiting row** to move it up or down. A row that is running, has run, or has
   failed cannot be picked up.
-- **The cog on a waiting or failed row** opens the composition and loads that row
-  into **Settings**. Choose **Save** to update a waiting row or **Cancel** to
-  leave it alone. When the row starts, its settings can no longer be changed.
+- **Click a waiting row**, or its cog, to load it into **Settings**. **Save** updates the row
+  and goes back to the composition's settings. So do `Esc` on the row, a click on an empty part
+  of the queue, and picking another row. **Cancel** goes back without saving. When the row
+  starts, its settings can no longer be changed.
+- **On a row reached with `Tab`**, the up and down arrows pick the row above or below.
+- **The cog on a failed row** loads that row into **Settings**.
 - **Stop after this one** finishes the current file and holds the rest of the queue.
   **Continue queue** includes all waiting jobs that are ready.
 - **Cancel export** under the Viewer stops the current job. The cross on an

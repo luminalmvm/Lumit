@@ -24,7 +24,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb, setEquals;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
@@ -411,6 +411,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
               ),
             GestureDetector(
                 behavior: HitTestBehavior.translucent,
+                onTap: _session?.pickComposition,
                 onSecondaryTapUp: (up) => _queueMenu(up.globalPosition),
                 child: Padding(
                   padding: exportBodyPaddingForQueue,
@@ -666,6 +667,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
       if (!setEquals(ids, _pending(exportQueueList())) || exportQueueGoesOn()) {
         return;
       }
+      _session?.keep();
       exportQueueStart();
       statusLineExportStarted.value++;
       if (mounted) _refresh();
@@ -674,6 +676,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
   }
 
   void _start() {
+    if (_session?.keep() == false) return;
     _unschedule();
     exportQueueStart();
     // Wake the status line, which polls only while an export is live.
@@ -1244,9 +1247,28 @@ class _ExportQueueState extends State<ExportQueueBody> {
     app.postNotice(l10n.exportToProjectDone(_leaf(item.path)));
   }
 
+  int? _stepped;
+
+  void _step(BridgeExportQueueItem from, int by) {
+    final own = [
+      for (final line in _lines)
+        if (line.item case final item? when item.job.isEmpty) item,
+    ];
+    final at = own.indexWhere((item) => item.id == from.id) + by;
+    if (at < 0 || at >= own.length) return;
+    _session!.pick(own[at]);
+    if (_session!.look.value == own[at].id) {
+      setState(() => _stepped = own[at].id);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _stepped = null);
+    }
+  }
+
   Widget _rowFace(LumitTheme t, BridgeExportQueueItem item) => _MenuKeyRow(
       open: (at) => _showMenu(t, item, at),
       press: _session == null ? null : () => _session!.pick(item),
+      step: _session == null ? null : (by) => _step(item, by),
+      back: _session?.pickComposition,
+      wanted: _stepped == item.id,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _session == null ? null : () => _session!.pick(item),
@@ -2165,10 +2187,19 @@ bool _asksMenu(KeyEvent event) =>
             HardwareKeyboard.instance.isShiftPressed));
 
 class _MenuKeyRow extends StatefulWidget {
-  const _MenuKeyRow({required this.open, this.press, required this.child});
+  const _MenuKeyRow(
+      {required this.open,
+      this.press,
+      this.step,
+      this.back,
+      this.wanted = false,
+      required this.child});
 
   final void Function(Offset at) open;
   final VoidCallback? press;
+  final void Function(int by)? step;
+  final bool Function()? back;
+  final bool wanted;
   final Widget child;
 
   @override
@@ -2177,14 +2208,59 @@ class _MenuKeyRow extends StatefulWidget {
 
 class _MenuKeyRowState extends State<_MenuKeyRow> {
   bool _focused = false;
+  final _node = FocusNode();
+
+  @override
+  void didUpdateWidget(_MenuKeyRow old) {
+    super.didUpdateWidget(old);
+    if (!widget.wanted || old.wanted) return;
+    _node.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final edge in const [
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ]) {
+        Scrollable.ensureVisible(context, alignmentPolicy: edge);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return Focus(
+      focusNode: _node,
       onFocusChange: (has) => setState(() => _focused = has),
       onKeyEvent: (node, event) {
         final press = widget.press;
+        final by = switch (event.logicalKey) {
+          LogicalKeyboardKey.arrowUp => -1,
+          LogicalKeyboardKey.arrowDown => 1,
+          _ => 0,
+        };
+        final keys = HardwareKeyboard.instance;
+        if (node.hasPrimaryFocus &&
+            event is! KeyUpEvent &&
+            !keys.isMetaPressed &&
+            !keys.isControlPressed &&
+            !keys.isAltPressed &&
+            !keys.isShiftPressed) {
+          if (by != 0 && widget.step != null) {
+            widget.step!(by);
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.escape &&
+              widget.back?.call() == true) {
+            return KeyEventResult.handled;
+          }
+        }
         if (press != null &&
             node.hasPrimaryFocus &&
             event is KeyDownEvent &&

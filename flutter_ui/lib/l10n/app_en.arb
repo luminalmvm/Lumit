@@ -19546,6 +19546,15 @@
   "@exportQueueNotWaiting": {
     "description": "Export dialog, opened from a queue item: shown in the footer when the item started or was removed before its changes were saved."
   },
+  "exportStartedUnchanged": "{file} has started, so nothing was changed",
+  "@exportStartedUnchanged": {
+    "description": "Notice when a waiting row started exporting while its settings were open with changes not yet saved. {file} is a file name.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
   "exportPickTitle": "Add compositions",
   "@exportPickTitle": {
     "description": "Add compositions window, from the export queue: the window's title."
