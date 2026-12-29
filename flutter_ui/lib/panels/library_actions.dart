@@ -222,32 +222,34 @@ Future<void> _moveLibrary(
 }
 
 Widget _saveTarget(BuildContext context, String parent, Widget child,
-    {VoidCallback? onSaved}) {
+    {VoidCallback? onSaved, bool moves = true}) {
   final app = context.read<LumitState>();
+  Set<String>? own(Object? data) => switch (data) {
+        _FolderMove(:final ids) || _LibraryTemplate(:final ids) => ids,
+        LibraryDragData(:final ids) => ids.toSet(),
+        _ => null,
+      };
+  bool wanted(Object? data) {
+    final ids = own(data);
+    if (ids == null) return droppedProjectItems(data)?.isNotEmpty == true;
+    if (ids.isEmpty) return true;
+    final entries = MediaLibrary.current.entries;
+    for (var id = parent; id.isNotEmpty; id = entries[id]?.parent ?? '') {
+      if (ids.contains(id)) return false;
+    }
+    return moves && ids.any((id) => entries[id]?.parent != parent);
+  }
+
   return MetaData(
       metaData: LibraryReceiver(
           (layer) => _saveSelection(context, parent, layer: layer)),
       behavior: HitTestBehavior.translucent,
       child: DragTarget<Object>(
-          onWillAcceptWithDetails: (d) {
-            if (droppedProjectItems(d.data)?.isNotEmpty == true) return true;
-            if (onSaved != null) return false;
-            final ids = switch (d.data) {
-              _FolderMove(:final ids) || _LibraryTemplate(:final ids) => ids,
-              LibraryDragData(:final ids) => ids.toSet(),
-              _ => null,
-            };
-            if (ids == null) return false;
-            final entries = MediaLibrary.current.entries;
-            for (var id = parent;
-                id.isNotEmpty;
-                id = entries[id]?.parent ?? '') {
-              if (ids.contains(id)) return false;
-            }
-            return ids.isEmpty ||
-                ids.any((id) => entries[id]?.parent != parent);
-          },
+          onWillAcceptWithDetails: (d) => own(d.data) == null
+              ? wanted(d.data)
+              : onSaved == null,
           onAcceptWithDetails: (d) async {
+            if (!wanted(d.data)) return;
             if (d.data
                 case _LibraryTemplate(:final ids) || _FolderMove(:final ids)) {
               await _moveLibrary(app, ids, parent);
@@ -263,7 +265,7 @@ Widget _saveTarget(BuildContext context, String parent, Widget child,
             onSaved?.call();
           },
           builder: (context, over, _) =>
-              _dropFrame(context, over.isNotEmpty, child)));
+              _dropFrame(context, over.any(wanted), child)));
 }
 
 extension _AssetActions on _LibraryContentsState {

@@ -60,8 +60,9 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
     let mut resume = None;
     let found = dir
         .as_deref()
-        .and_then(|d| Some((d, filed::filed(d, &job)?)));
-    if let Some(hit) = found.and_then(|(d, key)| shared::read(d, key)) {
+        .and_then(|d| Some((d, filed::filed(d, &job).or_else(|| filed::lent(d, &job))?)));
+    if let Some((from, hit)) = found.and_then(|(d, key)| Some((key, shared::read(d, key)?))) {
+        filed::note(key, from);
         // A whole run answers anybody, and a partial one answers a warm pass.
         // An **Analyse** over a partial run falls through instead, which is the
         // resume a cancelled run is owed.
@@ -112,6 +113,7 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
             // same minutes to reach the same place.
             if let (Some(key), Some(dir)) = (key, dir.as_deref()) {
                 write_sidecar(dir, key, &run);
+                filed::note(Some(key), key);
             }
             store(instance, run, owns_slot, cancel);
             finish(
