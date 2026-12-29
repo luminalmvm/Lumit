@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use super::*;
 use crate::api::cut::transcript::{
-    BridgeFrameSpan, BridgeRemovedRun, BridgeSpoken, BridgeSpokenKind, BridgeSpokenLook,
-    BridgeWordRun, BridgeWordsEdit,
+    read_script_file, BridgeFrameSpan, BridgeRemovedRun, BridgeSpoken, BridgeSpokenKind,
+    BridgeSpokenLook, BridgeWordRun, BridgeWordsEdit,
 };
 use crate::api::cut::BridgeCutResult;
 use lumit_core::sequence::Clip;
@@ -696,4 +696,28 @@ fn moving_a_spoken_clip_keeps_the_spectrum_connected_through_undo(
     project.undo()?;
     verify(&next)?;
     Ok(())
+}
+
+#[test]
+fn a_long_script_opens_and_one_with_too_many_levels_is_refused() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let read = |pages: usize, levels: usize| {
+        let file = dir.path().join("script.fdx");
+        let page = "<Paragraph Type=\"Action\"><Text>A door opens.</Text></Paragraph>\
+             <Paragraph><DualDialogue><Paragraph Type=\"Dialogue\"><ScriptNote><Paragraph \
+             Type=\"Dialogue\"><Text>a note</Text></Paragraph></ScriptNote><Text>Come</Text>\
+             <Text Style=\"Bold\"> in.</Text></Paragraph></DualDialogue></Paragraph>";
+        let script = format!(
+            "<?xml version=\"1.0\"?><FinalDraft><Content>{}{}{}</Content></FinalDraft>",
+            "<a>".repeat(levels),
+            page.repeat(pages),
+            "</a>".repeat(levels)
+        );
+        std::fs::write(&file, script).expect("script");
+        read_script_file(file.to_string_lossy().into_owned())
+    };
+    let long = read(5_000, 0).expect("opened");
+    assert_eq!(long.lines().count(), 5_000);
+    assert!(long.lines().all(|line| line == "Come in."));
+    assert!(matches!(read(1, 300), Err(BridgeError::ReadFailed)));
 }
