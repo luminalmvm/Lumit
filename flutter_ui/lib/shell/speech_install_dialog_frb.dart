@@ -302,9 +302,8 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
   void initState() {
     super.initState();
     _service.addListener(_changed);
-    _service.refresh();
+    _service.open();
     _read();
-    if (!_service.fresh) unawaited(_service.check());
   }
 
   @override

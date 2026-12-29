@@ -3383,6 +3383,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           service: service,
           wanted: widget.row,
           onInstall: _installAddon,
+          onRemove: _removeAddon,
           onFile: () => unawaited(_installFromFile(ui)),
         ),
       ..._sections(t, first: !whole, [
@@ -3410,6 +3411,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         service: service,
         addon: addon,
         onInstall: _installAddon,
+        onRemove: _removeAddon,
       ),
     );
     if (_saysQuery(addonSearchWords(service, group, addon))) _matched.add(row);
@@ -3494,7 +3496,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             onPressed: service.installing || service.runtimeInUse
                 ? null
                 : () async {
-                    await service.setCuda(!installed);
+                    await _change((service) => service.setCuda(!installed));
                     if (mounted &&
                         !service.cudaInstalled &&
                         ui.workspace.interface.modelDevice == 'CUDA') {
@@ -3539,7 +3541,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                       small: true,
                       onPressed: service.installing || offered == null
                           ? null
-                          : () => unawaited(service.install(offered.id)),
+                          : () => unawaited(_change(
+                              (service) => service.install(offered.id))),
                       child: Text(l10n.settingsAddonsInstall, style: t.small),
                     ),
                   ]
@@ -3556,7 +3559,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                         small: true,
                         onPressed: service.installing || service.runtimeInUse
                             ? null
-                            : () => unawaited(service.install(offered.id)),
+                            : () => unawaited(_change(
+                                (service) => service.install(offered.id))),
                         child: Text(l10n.settingsAddonsUpdate, style: t.small),
                       ),
                     HouseButton(
@@ -3565,7 +3569,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                       frameless: true,
                       onPressed: service.installing || service.runtimeInUse
                           ? null
-                          : () => service.remove(installed.id),
+                          : () => _removeAddon(installed),
                       child: Text(l10n.settingsAddonsRemove, style: t.small),
                     ),
                   ],
@@ -3657,8 +3661,17 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     if (path.toLowerCase().endsWith('.lfx')) {
       return installExtensionPackage(context, app, ui.extensions, path);
     }
-    await ui.addons.installFromFile(path);
-    if (ui.addons.failure case final why?) {
+    await _change((service) => service.installFromFile(path));
+  }
+
+  void _removeAddon(Addon addon) =>
+      unawaited(_change((service) => service.remove(addon.id)));
+
+  Future<void> _change(FutureOr<void> Function(AddonService service) act) async {
+    final app = context.read<LumitState>();
+    final service = _addonService();
+    await act(service);
+    if (service.failure case final why?) {
       app.postNotice(addonFailureText(why), error: true);
     }
   }

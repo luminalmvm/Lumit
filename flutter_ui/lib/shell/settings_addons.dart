@@ -175,6 +175,7 @@ class AddonCatalogue extends StatefulWidget {
 
   final String? wanted;
   final ValueChanged<Addon> onInstall;
+  final ValueChanged<Addon> onRemove;
   final VoidCallback onFile;
 
   const AddonCatalogue({
@@ -182,6 +183,7 @@ class AddonCatalogue extends StatefulWidget {
     required this.service,
     this.wanted,
     required this.onInstall,
+    required this.onRemove,
     required this.onFile,
   });
 
@@ -201,8 +203,11 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
   String? _tab;
 
   String? _pressed;
+  double? _sent;
+  int _goes = 0;
   late String? _wanted = widget.wanted;
   Duration _turned = Duration.zero;
+  (bool, bool) _atEnd = (false, false);
 
   int? _free;
   List<Addon>? _weighed;
@@ -251,6 +256,9 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
 
   void _follow() {
     if (!mounted || !_scroll.hasClients || _groups.isEmpty) return;
+    if (_sent case final sent? when (sent - _scroll.offset).abs() > 1) {
+      _pressed = _sent = null;
+    }
     var now = _pressed;
     if (now == null) {
       final position = _scroll.position;
@@ -264,10 +272,17 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
     }
     if (now == _tab) return;
     setState(() => _tab = now);
+    _centre(now);
+  }
+
+  void _centre(String tab) {
     final spec = ThemeScope.of(context).motion.slide;
-    if (_tabs[now]?.currentContext case final tab?) {
-      unawaited(Scrollable.ensureVisible(tab,
-          alignment: 0.5, duration: spec.duration, curve: spec.curve));
+    if (_tabs[tab]?.currentContext case final button?) {
+      unawaited(Scrollable.of(button).position.ensureVisible(
+          button.findRenderObject()!,
+          alignment: 0.5,
+          duration: spec.duration,
+          curve: spec.curve));
     }
   }
 
@@ -275,14 +290,20 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
     final at = _groups.indexWhere((group) => _tabOf(group.task) == tab);
     if (at < 0) return;
     _pressed = tab;
+    _sent = null;
     _follow();
     final to = math.min(_starts()[at], _scroll.position.maxScrollExtent);
     final spec = ThemeScope.of(context).motion.content;
     if (spec.isStill) {
       _scroll.jumpTo(to);
+      _sent = to;
     } else {
-      unawaited(
-          _scroll.animateTo(to, duration: spec.duration, curve: spec.curve));
+      final go = ++_goes;
+      unawaited(_scroll
+          .animateTo(to, duration: spec.duration, curve: spec.curve)
+          .whenComplete(() {
+        if (go == _goes && _pressed == tab) _sent = to;
+      }));
     }
   }
 
@@ -290,11 +311,47 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
     final row = _wantedKey.currentContext;
     if (!mounted || row == null) return;
     _wanted = null;
-    unawaited(Scrollable.ensureVisible(row, alignment: 0.35));
+    unawaited(_scroll.position
+        .ensureVisible(row.findRenderObject()!, alignment: 0.35));
+  }
+
+  void _uncover(BuildContext row, String title, {bool again = true}) {
+    final box = row.findRenderObject()! as RenderBox;
+    final list = RenderAbstractViewport.of(box) as RenderBox;
+    final heading =
+        lineSize(context, title, _titleStyle(ThemeScope.of(context).theme));
+    final top = box.localToGlobal(Offset.zero, ancestor: list).dy;
+    final by = math.min(
+        top - heading.height - _titlePadding.vertical,
+        math.max(0.0, top + box.size.height - list.size.height));
+    if (by == 0) return;
+    _scroll.jumpTo(
+        (_scroll.offset + by).clamp(0, _scroll.position.maxScrollExtent));
+    if (!again) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (row.mounted) _uncover(row, title, again: false);
+    });
+  }
+
+  bool _drag(ScrollNotification said) {
+    final page = Scrollable.maybeOf(context)?.position;
+    bool leaves(double by) => by < 0 ? _atEnd.$1 : by > 0 && _atEnd.$2;
+    switch (said) {
+      case ScrollStartNotification(dragDetails: _?, :final metrics):
+        _atEnd = (metrics.extentBefore <= 0, metrics.extentAfter <= 0);
+      case OverscrollNotification(dragDetails: _?, :final overscroll)
+          when leaves(overscroll):
+        page?.pointerScroll(overscroll);
+      case ScrollEndNotification(dragDetails: final end?)
+          when page is ScrollPositionWithSingleContext:
+        final speed = -(end.primaryVelocity ?? 0);
+        if (leaves(speed)) page.goBallistic(speed);
+      default:
+    }
+    return true;
   }
 
   void _wheel(PointerSignalEvent event) {
-    _pressed = null;
     if (event is! PointerScrollEvent || !_scroll.hasClients) return;
     final position = _scroll.position;
     final moves = event.scrollDelta.dy < 0
@@ -339,7 +396,10 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _rail(t, {for (final group in all) _tabOf(group.task)}.toList()),
-            Expanded(child: _groups.isEmpty ? _nothing(t) : _list(t)),
+            Expanded(
+                child: _groups.isEmpty
+                    ? _nothing(t)
+                    : FocusTraversalGroup(child: _list(t))),
             _foot(t),
           ],
         ),
@@ -347,65 +407,79 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
     );
   }
 
-  Widget _rail(LumitTheme t, List<String> tabs) => Container(
-        height: _tabsHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 9),
-        decoration:
-            BoxDecoration(border: Border(bottom: BorderSide(color: t.m.line))),
-        child: Row(
-          children: [
-            Expanded(
-              child: TabWheel(
-                count: tabs.length,
-                front: () => math.max(0, tabs.indexOf(_tab ?? '')),
-                onFront: (at) => _go(tabs[at]),
-                child: EdgeFade(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Center(
-                      child: SlideTray(
-                        chip: t.m
-                            .currentBox(context, const {WidgetState.selected}),
-                        child: Row(
-                          children: [
-                            for (final tab in tabs)
-                              KeyedSubtree(
-                                key: _tabs[tab] ??= GlobalKey(),
-                                child: _tabButton(t, tab),
+  Widget _rail(LumitTheme t, List<String> tabs) {
+    final showing = [
+      for (final tab in tabs)
+        if (_groups.any((group) => _tabOf(group.task) == tab)) tab,
+    ];
+    return Container(
+      height: _tabsHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      decoration:
+          BoxDecoration(border: Border(bottom: BorderSide(color: t.m.line))),
+      child: Row(
+        children: [
+          Expanded(
+            child: TabWheel(
+              count: showing.length,
+              front: () => math.max(0, showing.indexOf(_tab ?? '')),
+              onFront: (at) => _go(showing[at]),
+              child: EdgeFade(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Center(
+                    child: SlideTray(
+                      chip: t.m
+                          .currentBox(context, const {WidgetState.selected}),
+                      child: Row(
+                        children: [
+                          for (final tab in tabs)
+                            KeyedSubtree(
+                              key: _tabs[tab] ??= GlobalKey(),
+                              child: Focus(
+                                canRequestFocus: false,
+                                skipTraversal: true,
+                                onFocusChange: (inside) {
+                                  if (inside) _centre(tab);
+                                },
+                                child: _tabButton(
+                                    t, tab, showing.contains(tab)),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-            if (_service.packs.isNotEmpty)
-              Semantics(
-                toggled: _only,
-                child: HouseButton(
-                  key: const ValueKey('settings-addons-installed'),
-                  small: true,
-                  frameless: true,
-                  active: _only,
-                  onPressed: () {
-                    setState(() {
-                      _only = !_only;
-                      _pressed = null;
-                    });
-                    _scroll.jumpTo(0);
-                  },
-                  padding: _tabPadding,
-                  child: _tabName(t, l10n.settingsGroupAddonsInstalled),
-                ),
+          ),
+          if (_service.packs.isNotEmpty)
+            Semantics(
+              toggled: _only,
+              child: HouseButton(
+                key: const ValueKey('settings-addons-installed'),
+                small: true,
+                frameless: true,
+                active: _only,
+                onPressed: () {
+                  setState(() {
+                    _only = !_only;
+                    _pressed = _sent = null;
+                  });
+                  _scroll.jumpTo(0);
+                },
+                padding: _tabPadding,
+                child: _tabName(t, l10n.settingsGroupAddonsInstalled),
               ),
-          ],
-        ),
-      );
+            ),
+        ],
+      ),
+    );
+  }
 
-  Widget _tabButton(LumitTheme t, String tab) => Semantics(
+  Widget _tabButton(LumitTheme t, String tab, bool shows) => Semantics(
         selected: tab == _tab,
         child: HouseButton(
           key: ValueKey<String>('settings-addons-tab-$tab'),
@@ -413,9 +487,7 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
           frameless: true,
           current: tab == _tab,
           padding: _tabPadding,
-          onPressed: _groups.any((group) => _tabOf(group.task) == tab)
-              ? () => _go(tab)
-              : null,
+          onPressed: shows ? () => _go(tab) : null,
           child: _tabName(t, addonTask(tab)),
         ),
       );
@@ -432,15 +504,31 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
       );
 
   Widget _list(LumitTheme t) {
-    Widget row(Addon addon) {
-      final wanted = addon.id == widget.wanted || addon.name == widget.wanted;
-      final row = AddonRow(
+    final wanted = _groups
+        .expand((group) => group.addons)
+        .where((addon) =>
+            addon.id == widget.wanted || addon.name == widget.wanted)
+        .firstOrNull;
+    Widget row(AddonGroup group, Addon addon) {
+      final row = Builder(
         key: ValueKey<String>('settings-addon-${addon.id}'),
-        service: _service,
-        addon: addon,
-        onInstall: widget.onInstall,
+        builder: (context) => Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onFocusChange: (inside) {
+            if (inside) _uncover(context, group.title);
+          },
+          child: AddonRow(
+            service: _service,
+            addon: addon,
+            onInstall: widget.onInstall,
+            onRemove: widget.onRemove,
+          ),
+        ),
       );
-      return wanted ? KeyedSubtree(key: _wantedKey, child: row) : row;
+      return identical(addon, wanted)
+          ? KeyedSubtree(key: _wantedKey, child: row)
+          : row;
     }
 
     Widget inset(List<Widget> rows, {double below = 0}) => Padding(
@@ -452,19 +540,18 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (_) => true,
       child: NotificationListener<ScrollNotification>(
-        onNotification: (_) => true,
+        onNotification: _drag,
         child: EdgeFade(
           axis: Axis.vertical,
           before: false,
           child: Listener(
             onPointerSignal: _wheel,
-            onPointerDown: (_) => _pressed = null,
-            onPointerPanZoomStart: (_) => _pressed = null,
             child: ScrollConfiguration(
               behavior: const HouseScrollBehavior(),
               child: CustomScrollView(
                 key: const ValueKey('settings-addons-list'),
                 controller: _scroll,
+                physics: const ClampingScrollPhysics(),
                 slivers: [
                   for (final (i, group) in _groups.indexed) ...[
                     SliverMainAxisGroup(
@@ -477,14 +564,14 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
                           child: inset([
                             for (final addon
                                 in group.addons.take(group.addons.length - 1))
-                              row(addon),
+                              row(group, addon),
                           ]),
                         ),
                       ],
                     ),
                     SliverToBoxAdapter(
                       key: _sections[group.task]!.$2,
-                      child: inset([row(group.addons.last)],
+                      child: inset([row(group, group.addons.last)],
                           below: i == _groups.length - 1 ? 14 : 8),
                     ),
                   ],
@@ -500,20 +587,25 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
   Widget _heading(LumitTheme t, String title) => Listener(
         behavior: HitTestBehavior.opaque,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-              settingsRowPadding + 1, 13, settingsRowPadding + 1, 5),
+          padding: _titlePadding,
           child: Semantics(
             header: true,
-            child: Text(title,
-                style: t.bodyPrimary
-                    .copyWith(fontSize: 13, fontWeight: FontWeight.w500)),
+            child: Text(title, style: _titleStyle(t)),
           ),
         ),
       );
 
+  static const _titlePadding = EdgeInsets.fromLTRB(
+      settingsRowPadding + 1, 13, settingsRowPadding + 1, 5);
+
+  TextStyle _titleStyle(LumitTheme t) =>
+      t.bodyPrimary.copyWith(fontSize: 13, fontWeight: FontWeight.w500);
+
   Widget _nothing(LumitTheme t) => Center(
-        child: _service.checking
-            ? const DoneMark(done: false)
+        child: _service.listFailure == null
+            ? _service.fresh
+                ? null
+                : const DoneMark(done: false)
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -626,12 +718,14 @@ class AddonRow extends StatefulWidget {
   final AddonService service;
   final Addon addon;
   final ValueChanged<Addon> onInstall;
+  final ValueChanged<Addon> onRemove;
 
   const AddonRow({
     super.key,
     required this.service,
     required this.addon,
     required this.onInstall,
+    required this.onRemove,
   });
 
   @override
@@ -720,29 +814,32 @@ class _AddonRowState extends State<AddonRow> {
         ),
       );
 
-  Widget _stacked(LumitTheme t, {required double below}) => Column(children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Row(children: [
-            Expanded(child: _name(t)),
-            const SizedBox(width: 8),
-            ..._buttons(t),
-          ]),
-        ),
-        Padding(
-          padding: EdgeInsets.only(bottom: below),
-          child: _busy
-              ? _progress(t)
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(width: 44, child: _size(t, TextAlign.start)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _licence(t)),
-                  ],
-                ),
-        ),
-      ]);
+  Widget _stacked(LumitTheme t, {required double below}) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(children: [
+              Expanded(child: _name(t)),
+              const SizedBox(width: 8),
+              ..._buttons(t),
+            ]),
+          ),
+          Padding(
+            padding: EdgeInsets.only(bottom: below),
+            child: _busy
+                ? _progress(t)
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: 44, child: _size(t, TextAlign.start)),
+                      const SizedBox(width: 8),
+                      Expanded(child: _licence(t)),
+                    ],
+                  ),
+          ),
+        ],
+      );
 
   Widget _name(LumitTheme t) => Row(
         children: [
@@ -879,7 +976,7 @@ class _AddonRowState extends State<AddonRow> {
             'remove',
             l10n.settingsAddonsRemove,
             _service.canRemove(_addon.id)
-                ? () => _service.remove(_addon.id)
+                ? () => widget.onRemove(_addon)
                 : null,
             quiet: true),
       if (_service.offers(_addon.id)) ...[

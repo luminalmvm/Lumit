@@ -515,6 +515,7 @@ class AddonService extends ChangeNotifier {
   }
 
   void recall() {
+    _fresh = false;
     if (_entries.isNotEmpty) return;
     try {
       final kept = _kept;
@@ -544,7 +545,6 @@ class AddonService extends ChangeNotifier {
   void open() {
     refresh();
     recall();
-    _fresh = false;
     unawaited(check());
   }
 
@@ -592,37 +592,51 @@ class AddonService extends ChangeNotifier {
     notifyListeners();
     if (_serving) return;
     _serving = true;
-    while (_waiting.isNotEmpty) {
-      await _settled();
-      if (!_fresh) await check();
-      if (_waiting.isEmpty) break;
-      final next = _waiting.removeAt(0);
-      if (_fresh) {
-        _current = next;
-        await install(next);
-        _current = null;
-        if (_stage == AddonStage.failed) {
-          _failed[next] = _failure ?? AddonFailure.refused;
+    try {
+      while (_waiting.isNotEmpty) {
+        if (installing) {
+          await _settled();
+        } else if (!_fresh) {
+          await check();
+          if (_fresh) continue;
+          for (final id in _waiting) {
+            _failed[id] = _listFailure ?? AddonFailure.network;
+          }
+          _waiting.clear();
+        } else {
+          await _serve(_waiting.removeAt(0));
         }
-      } else {
-        _failed[next] = _listFailure ?? AddonFailure.network;
+        notifyListeners();
       }
-      notifyListeners();
+    } finally {
+      _serving = false;
     }
-    _serving = false;
+  }
+
+  Future<void> _serve(String id) async {
+    _current = id;
+    try {
+      await install(id);
+    } catch (_) {
+      _fail(AddonFailure.refused);
+    } finally {
+      _current = null;
+      _before = _after = 0;
+    }
+    if (_stage == AddonStage.failed) {
+      _failed[id] = _failure ?? AddonFailure.refused;
+    }
   }
 
   Future<void> _settled() async {
-    while (installing) {
-      final over = Completer<void>();
-      void look() {
-        if (!installing && !over.isCompleted) over.complete();
-      }
-
-      addListener(look);
-      await over.future;
-      removeListener(look);
+    final over = Completer<void>();
+    void look() {
+      if (!installing && !over.isCompleted) over.complete();
     }
+
+    addListener(look);
+    await over.future;
+    removeListener(look);
   }
 
   void stop(String id) {
@@ -639,10 +653,15 @@ class AddonService extends ChangeNotifier {
       return;
     }
     if (!_fresh) {
+      _cancelRequested = false;
       await check();
       if (!_fresh) return;
       if (installing) {
         _refuse(AddonFailure.busy);
+        return;
+      }
+      if (_cancelRequested) {
+        _idle();
         return;
       }
     }
@@ -774,18 +793,15 @@ class AddonService extends ChangeNotifier {
       _refuse(AddonFailure.busy);
       return;
     }
+    _failure = null;
     try {
       _remove(id);
+      _failed.remove(id);
+      if (!busy) _stage = AddonStage.idle;
     } catch (_) {
       installing
           ? _refuse(AddonFailure.removeRefused)
           : _fail(AddonFailure.removeRefused);
-      return;
-    }
-    _failed.remove(id);
-    if (!busy) {
-      _failure = null;
-      _stage = AddonStage.idle;
     }
     refresh();
   }
@@ -799,9 +815,7 @@ class AddonService extends ChangeNotifier {
   /// Abandon the download in flight. It stops between chunks and the partial
   /// file goes; the offer stands, because nothing about the addon has changed.
   void cancel() {
-    if (_stage != AddonStage.downloading && _stage != AddonStage.verifying) {
-      return;
-    }
+    if (_stage == AddonStage.installing) return;
     _cancelRequested = true;
   }
 
@@ -956,6 +970,7 @@ class AddonService extends ChangeNotifier {
     _discard(discard);
     _stage = AddonStage.done;
     _finished = _working;
+    _failed.remove(_working);
     // A press turned down while this one ran has had its say by now, and the
     // line under the Check row belongs to what just happened.
     _failure = null;
