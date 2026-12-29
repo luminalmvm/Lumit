@@ -74,6 +74,7 @@ import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
 import '../state/dock.dart' show Panel;
 import '../state/export_session.dart';
+import 'export_ending.dart';
 import 'export_queue_frb.dart' show fileSize;
 import 'settings_rows.dart' show byteSize;
 import 'settings_window_frb.dart';
@@ -1056,26 +1057,116 @@ class _ExportDialogState extends State<ExportSettingsBody>
     // engine counts them.
     final frames =
         _rate == _compFps ? span : (seconds * _rate).round().clamp(1, 1 << 30);
-    final (width, height) = _outputSize;
+    return l10n.exportSummary('$frames', seconds.toStringAsFixed(1));
+  }
+
+  Widget _ending(LumitTheme t) {
+    final trouble =
+        _waiting ?? _refused ?? (_check.isNotEmpty ? _check : _remoteSummary);
     final bytes = (_caps.video ? _forecast?.bytes : _fileBytes?.round()) ?? 0;
     final size = fileSize(bytes);
     final takes = _forecast?.seconds;
-    final figures = [
+    final room = _remoteStays ? null : _faults?.room;
+    final lines = [
       if (bytes > 0)
         _forecast?.under ?? false
             ? l10n.exportUnder(size)
             : l10n.exportAbout(size),
       if (takes != null) _takes(takes),
+    ];
+    final more = [
+      ...lines.skip(1),
+      if (room != null) l10n.exportFree(byteSize(room.toInt())),
     ].join(' \u00b7 ');
-    final line = l10n.exportSummary(
-      '$frames',
-      seconds.toStringAsFixed(1),
-      '$width',
-      '$height',
-      _formatRate(_rate),
+    final most = 999.9.toStringAsFixed(1);
+    return ExportEnding(
+      first: lines.firstOrNull ?? '',
+      second: more,
+      said: trouble == null
+          ? _lacksLine(t) ??
+              (lines.isNotEmpty
+                  ? null
+                  : Text(_summary,
+                      key: const ValueKey('export-summary'),
+                      style: t.body.copyWith(color: t.textSecondary)))
+          : Text(trouble,
+              key: const ValueKey('export-summary'),
+              style: t.body),
+      firsts: [
+        _summary,
+        l10n.exportAbout('$most ${l10n.unitMb}'),
+        l10n.exportUnder('$most ${l10n.unitMb}'),
+      ],
+      seconds: [
+        [
+          l10n.exportTakesMinutes('59'),
+          l10n.exportFree('$most ${l10n.unitGb}'),
+        ].join(' \u00b7 '),
+      ],
+      actions: _actions,
     );
-    return figures.isEmpty ? line : '$figures\n$line';
   }
+
+  List<HouseButton> get _actions => [
+        if (_waiting != null)
+          HouseButton(
+            key: const ValueKey('export-footage-cancel'),
+            onPressed: _stopWaiting,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(l10n.cancel),
+          ),
+        if (_refusedForAddon)
+          HouseButton(
+            key: const ValueKey('export-open-addons'),
+            onPressed: () => unawaited(showSettingsWindowFrb(context,
+                initialPage: SettingsPage.addons)),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(l10n.openAddons),
+          ),
+        if (widget.queued != null) ...[
+          HouseButton(
+            key: const ValueKey('export-cancel-queued'),
+            onPressed: () {
+              drop();
+              widget.onClose();
+            },
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(l10n.cancel),
+          ),
+          HouseButton(
+            key: const ValueKey('export-save-queued'),
+            primary: true,
+            autofocus: widget.host == null,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            onPressed: _canQueue ? _saveQueued : null,
+            child: Text(_failedItem ? l10n.exportQueueAgain : l10n.save),
+          ),
+        ] else ...[
+          // Another computer's queue is its own, so there is nothing to
+          // add to here.
+          if (_on.isEmpty)
+            HouseButton(
+              key: const ValueKey('export-add-to-queue'),
+              onPressed: _canQueue ? () => _queue(start: false) : null,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(l10n.exportAddToQueue),
+            ),
+          if (_on.isNotEmpty ||
+              widget.host?.exportSession.delivery.active == null)
+            HouseButton(
+              key: const ValueKey('export-start'),
+              primary: true,
+              autofocus: widget.host == null,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              onPressed: !_canQueue
+                  ? null
+                  : _on.isEmpty
+                      ? () => _queue(start: true)
+                      : _send,
+              child: Text(l10n.exportAction),
+            ),
+        ],
+      ];
 
   String _takes(double seconds) => seconds < 55
       ? l10n.exportTakesSeconds('${max(1, seconds.round())}')
@@ -1343,78 +1434,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
         ),
         Column(mainAxisSize: MainAxisSize.min, children: [
           _checkLines(t),
-          dialogFooter(
-            t,
-            summary: _waiting ??
-                _refused ??
-                (_check.isNotEmpty ? _check : _remoteSummary ?? _summary),
-            leading: _waiting == null && _refused == null && _check.isEmpty
-                ? _lacksLine(t)
-                : null,
-            keyPrefix: 'export',
-            actions: [
-              if (_waiting != null)
-                HouseButton(
-                  key: const ValueKey('export-footage-cancel'),
-                  onPressed: _stopWaiting,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(l10n.cancel),
-                ),
-              if (_refusedForAddon)
-                HouseButton(
-                  key: const ValueKey('export-open-addons'),
-                  onPressed: () => unawaited(showSettingsWindowFrb(context,
-                      initialPage: SettingsPage.addons)),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(l10n.openAddons),
-                ),
-              if (widget.queued != null)
-                HouseButton(
-                  key: const ValueKey('export-cancel-queued'),
-                  onPressed: () {
-                    drop();
-                    widget.onClose();
-                  },
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(l10n.cancel),
-                ),
-              if (widget.queued != null)
-                HouseButton(
-                  key: const ValueKey('export-save-queued'),
-                  primary: true,
-                  autofocus: widget.host == null,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  onPressed: _canQueue ? _saveQueued : null,
-                  child: Text(_failedItem ? l10n.exportQueueAgain : l10n.save),
-                )
-              else ...[
-                // Another computer's queue is its own, so there is nothing to
-                // add to here.
-                if (_on.isEmpty)
-                  HouseButton(
-                    key: const ValueKey('export-add-to-queue'),
-                    onPressed: _canQueue ? () => _queue(start: false) : null,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text(l10n.exportAddToQueue),
-                  ),
-                ListenableBuilder(
-                  listenable: widget.host?.exportSession.delivery ?? const AlwaysStoppedAnimation(0),
-                  builder: (context, button) => _on.isEmpty && widget.host?.exportSession.delivery.active != null
-                      ? const SizedBox.shrink() : button!,
-                  child: HouseButton(
-                  key: const ValueKey('export-start'),
-                  primary: true,
-                  autofocus: widget.host == null,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  onPressed: !_canQueue
-                      ? null
-                      : _on.isEmpty
-                          ? () => _queue(start: true)
-                          : _send,
-                  child: Text(l10n.exportAction),
-                )),
-              ],
-            ],
+          ListenableBuilder(
+            listenable: widget.host?.exportSession.delivery ??
+                const AlwaysStoppedAnimation(0),
+            builder: (context, _) => _ending(t),
           ),
         ]),
       ],
@@ -1429,7 +1452,6 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   String _foldReading(ExportSection section) {
     final (width, height) = _outputSize;
-    final (start, end) = _range;
     return switch (section) {
       ExportSection.composition => [
           _qualityLabel(_quality),
@@ -1444,10 +1466,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
             _Span.region => l10n.exportSpanRegion,
             _Span.custom => l10n.custom,
           },
-          if (_span != _Span.workArea) '$start–${end - 1}',
-          '${_clock(start)}–${_clock(end - 1)}',
-          '${_formatRate(_rate)} ${l10n.unitFps}',
-          _timecode(end - start, _compFps),
+          _summary,
+          if (_rate != _compFps) '${_formatRate(_rate)} ${l10n.unitFps}',
         ],
       ExportSection.picture => [
           _alphaChannel ? l10n.exportChannelsRgbAlpha : l10n.exportChannelsRgb,
@@ -3682,16 +3702,12 @@ class _ExportDialogState extends State<ExportSettingsBody>
     if (_on.isEmpty || _on == '*') return null;
     final fit = _fits[_on];
     if (fit is! BridgeRemoteFit_Lacks) return null;
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: LumitTooltip(
-        message: [...fit.plugins, ...fit.fonts, ...fit.models].join(', '),
-        child: Text(
-          _lacks(fit),
-          key: const ValueKey('export-summary'),
-          style: dialogMono(t).copyWith(color: t.warning),
-          overflow: TextOverflow.ellipsis,
-        ),
+    return LumitTooltip(
+      message: [...fit.plugins, ...fit.fonts, ...fit.models].join(', '),
+      child: Text(
+        _lacks(fit),
+        key: const ValueKey('export-summary'),
+        style: t.body.copyWith(color: t.warning),
       ),
     );
   }
