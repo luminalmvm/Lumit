@@ -92,6 +92,7 @@ import '../widgets/middle_ellipsis.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/drag_out.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/layout_selector.dart';
 import '../widgets/row_marquee.dart';
 import 'project_chrome_frb.dart';
 import 'project_columns_frb.dart';
@@ -2261,9 +2262,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _readingRanges = false;
     if (!mounted) return;
     if (project == _usageState.project &&
-        !mapEquals(
-            _ranges.map((id, parts) => MapEntry(id, parts.join())),
-            found.map((id, parts) => MapEntry(id, parts.join())))) {
+        (_ranges.length != found.length ||
+            found.entries.any((e) => !listEquals(_ranges[e.key], e.value)))) {
       setState(() => _ranges = found);
     }
     if (_rangesStale) {
