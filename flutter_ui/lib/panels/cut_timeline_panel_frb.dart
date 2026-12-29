@@ -1759,12 +1759,23 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   void _queueRefresh() {
     if (_refreshQueued || _sizing) return;
     _refreshQueued = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    void refresh(Duration _) {
       _refreshQueued = false;
-      if (!mounted) return;
-      _refreshPictures();
-    });
-    SchedulerBinding.instance.ensureVisualUpdate();
+      if (mounted) _refreshPictures();
+    }
+
+    final scheduler = SchedulerBinding.instance;
+    if (_hLane.anchor != null &&
+        scheduler.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+      if (scheduler.schedulerPhase == SchedulerPhase.transientCallbacks) {
+        scheduleMicrotask(() => refresh(Duration.zero));
+      } else {
+        scheduler.scheduleFrameCallback(refresh);
+      }
+    } else {
+      scheduler.addPostFrameCallback(refresh);
+      scheduler.ensureVisualUpdate();
+    }
   }
 
   Object? _lastPictureWindow;
@@ -1787,7 +1798,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final timeline = _laneAxis;
     final fps = ui.model.heldFps;
     if (timeline.perFrame <= 0 || fps <= 0) return;
-    final scroll = _hLane.hasClients ? _hLane.offset : 0.0;
+    final anchor = _hLane.anchor;
+    final scroll = anchor == null
+        ? (_hLane.hasClients ? _hLane.offset : 0.0)
+        : _hLane.pendingPixels ?? zoomAnchorOffset(
+            anchor,
+            viewportDimension: _laneViewport,
+            minScrollExtent: 0,
+            maxScrollExtent: max(0, timeline.width - _laneViewport),
+          );
     final scrollEnd = scroll + _laneViewport;
     if (_tops.length != _tracks.length + 1 || _laneHeight <= 0) return;
     final windows = _panes(_laneHeight).map(_visibleRows).toList();
