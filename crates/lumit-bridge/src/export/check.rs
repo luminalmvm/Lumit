@@ -5,6 +5,7 @@ use lumit_core::group::retime::GroupClocks;
 use lumit_core::model::{
     any_picture_solo, Composition, Document, Layer, LayerKind, LightKind, ProjectItem,
 };
+use lumit_core::sequence::{Clip, ClipSource};
 use lumit_core::time::{CompTime, Rational};
 use lumit_render::export::format::ExportFormat;
 use lumit_render::export::{
@@ -205,9 +206,25 @@ fn models(doc: &Document, comp: Uuid, spec: &ExportSpec) -> Vec<Uuid> {
                     || drawn(l).is_some_and(|(from, to)| frame(from) < end && frame(to) > start))
         };
         for layer in scene.layers.iter().filter(shows) {
-            match layer.kind {
-                LayerKind::Model { item, .. } if !found.contains(&item) => found.push(item),
-                LayerKind::Precomp { comp } if !comps.contains(&comp) => comps.push(comp),
+            let at = |t: Rational| t.checked_add(layer.start_offset.0).ok().map(frame);
+            let plays = |clip: &&Clip| {
+                !timed
+                    || layer.retime.is_some()
+                    || at(clip.place_start)
+                        .zip(at(clip.place_end()))
+                        .is_none_or(|(from, to)| from < end && to > start)
+            };
+            match &layer.kind {
+                LayerKind::Model { item, .. } if !found.contains(item) => found.push(*item),
+                LayerKind::Precomp { comp } if !comps.contains(comp) => comps.push(*comp),
+                LayerKind::Sequence { clips } => {
+                    for clip in clips.iter().filter(plays) {
+                        match clip.source {
+                            ClipSource::Comp(comp) if !comps.contains(&comp) => comps.push(comp),
+                            _ => {}
+                        }
+                    }
+                }
                 _ => {}
             }
         }

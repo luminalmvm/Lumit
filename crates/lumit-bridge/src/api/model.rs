@@ -3,6 +3,7 @@
 use flutter_rust_bridge::frb;
 use lumit_core::model::{LayerKind, ProjectItem};
 use lumit_core::model_layer::{ModelSettings, UpAxis};
+use lumit_core::sequence::ClipSource;
 
 use crate::api::effect::BridgeEffectInstance;
 use crate::api::layer::InstanceHome;
@@ -158,6 +159,15 @@ fn drawn_layers(doc: &lumit_core::model::Document, comp: Uuid) -> Vec<&lumit_cor
         for layer in doc.comp(id).map_or(&[][..], |c| &c.layers) {
             match &layer.kind {
                 LayerKind::Precomp { comp } if !seen.contains(comp) => seen.push(*comp),
+                LayerKind::Sequence { clips } => {
+                    for clip in clips {
+                        match clip.source {
+                            ClipSource::Comp(comp) if !seen.contains(&comp) => seen.push(comp),
+                            _ => {}
+                        }
+                    }
+                    layers.push(layer);
+                }
                 _ => layers.push(layer),
             }
         }
