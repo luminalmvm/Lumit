@@ -377,7 +377,8 @@ class _AssetTileState extends State<_AssetTile>
   }
 
   void _tick(Duration elapsed) {
-    final info = facts!;
+    final info = facts;
+    if (info == null) return _stop();
     var seconds = elapsed.inMicroseconds / 1e6;
     if (_sound) {
       final clock = audioClock();
@@ -589,8 +590,8 @@ class _AssetTileState extends State<_AssetTile>
                             !missing &&
                             seconds > 0 &&
                             (audio || count > 1 && facts!.fpsDen > 0))
-                          PositionedDirectional(
-                              start: 4,
+                          Positioned(
+                              left: 4,
                               bottom: 4,
                               child: Focus(
                                   canRequestFocus: false,

@@ -80,12 +80,14 @@ void main() {
 
   Future<void> show(
       WidgetTester tester, ({LumitState state, LumitUiState uiState}) p,
-      {Size size = const Size(640, 760)}) async {
+      {Size size = const Size(640, 760),
+      TextDirection reads = TextDirection.ltr}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(hostPanel(
-        child: ProjectPanelFrb(key: UniqueKey()),
+        child: Directionality(
+            textDirection: reads, child: ProjectPanelFrb(key: UniqueKey())),
         state: p.state,
         uiState: p.uiState,
         size: size));
@@ -429,6 +431,30 @@ void main() {
     await tester.tap(play);
     await tester.pump();
     expect(p.uiState.stopAudioPreview, isNull);
+  });
+
+  testWidgets('Play keeps clear of the time in a right-to-left language',
+      (tester) async {
+    final p = freshProject();
+    final clip = p.state.project!.importFootage(path: _sound('take.wav'));
+    await show(tester, p, reads: TextDirection.rtl);
+    await press(tester, 'project-row-${clip.internalid}');
+    final play = _key('project-preview-play');
+    await settleFrb(tester, until: () => play.evaluate().isNotEmpty);
+    final strip = tester.getRect(_key('asset-selected-strip'));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(strip.center);
+    await tester.pump();
+    final time = find.descendant(
+        of: _key('asset-selected-strip'), matching: find.text('00:00'));
+    expect(time, findsWidgets);
+    for (final at in time.evaluate()) {
+      final box = tester.getRect(find.byWidget(at.widget));
+      expect(tester.getRect(play).overlaps(box), isFalse);
+    }
+    expect(tester.getRect(play).center.dx, lessThan(strip.center.dx));
+    await mouse.removePointer();
   });
 
   testWidgets('a narrow panel puts the folders in a menu', (tester) async {
