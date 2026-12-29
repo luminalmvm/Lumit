@@ -1066,6 +1066,7 @@ Flat
 Flat middle
 Flicker
 Flicker frequency
+Flies along
 Flight
 Flip
 Flip axis
@@ -1765,6 +1766,7 @@ Neon
 Neon tear
 Neon tube
 Neutral
+New path
 Night shift
 Nine blades
 No forces
@@ -2915,6 +2917,7 @@ Turbulent displace
 Turbulent sharp
 Turbulent smooth
 Turn
+Turn over
 Turn points
 Turns
 Twilight
@@ -3074,6 +3077,7 @@ Whiten
 Whiteout
 Whole frame
 Whole frames
+Whole path
 Whole picture
 Whole sound
 Whole view

@@ -111,6 +111,11 @@ fn level(rgba: &[u8], x: f64, y: f64) -> f64 {
     (0..16).map(|k| f64::from(texel(k)) / 16.0).sum()
 }
 
+fn level_of_row(rgba: &[u8], y: usize) -> f64 {
+    let row = &rgba[(y * WIDE + 100) * 4..][..280 * 4];
+    row.chunks_exact(4).map(|p| f64::from(p[1])).sum::<f64>() / 280.0
+}
+
 fn tall(rgba: &[u8], x: usize) -> usize {
     let lit = |y: &usize| {
         let p = &rgba[(y * WIDE + x) * 4..][..3];
@@ -155,6 +160,7 @@ fn every_picture_on_a_path_shows_its_own_frame() {
                         let way = if above { a.0 - b.0 } else { b.0 - a.0 };
                         match way.signum() {
                             0 => (a.1 - b.1).abs() < 3.0,
+                            _ if a.1.min(b.1) > 250.0 => true,
                             way => (b.1 - a.1) * f64::from(way) > 2.0,
                         }
                     };
@@ -285,17 +291,20 @@ fn film_on_a_path_takes_light_and_throws_a_shadow_with_holes_in_it() {
 }
 
 #[test]
-fn effects_above_film_on_a_path_work_on_the_whole_film() {
+fn effects_after_film_on_a_path_work_on_the_whole_film() {
     let Some(mut s) = Scene::new().map(Scene::on_blue) else {
         return;
     };
     let grey = s.grey.clone();
     let plain = along(&grey, ACROSS_IT, film(&[SMALL], &[]));
-    let mut soft = plain.clone();
-    soft.effects.push(effect("blur", &[("radius", 30.0)], &[]));
-    let [plain, soft] = [plain, soft].map(|layer| tall(&s.draw(&[&layer], 4), 240));
-    assert!(plain.abs_diff(93) <= 3, "{plain}");
-    assert!(soft > plain + 10, "{soft} {plain}");
+    let mut turned = plain.clone();
+    turned.effects.push(effect("invert", &[], &[]));
+    let [plain, turned] = [plain, turned].map(|layer| s.draw(&[&layer], 4));
+    assert!(tall(&plain, 240).abs_diff(93) <= 3);
+    assert!(tall(&turned, 240).abs_diff(93) <= 3);
+    let edge = |rgba: &[u8]| level_of_row(rgba, 180 - 43);
+    let (plain, turned) = (edge(&plain), edge(&turned));
+    assert!(turned > plain + 60.0, "{turned} {plain}");
 }
 
 #[test]

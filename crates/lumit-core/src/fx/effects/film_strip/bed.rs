@@ -4,7 +4,9 @@ use super::reel::{self, MOST_FRAMES};
 use super::{live, FilmStrip, MOTION_PATH};
 use crate::fx::effects::grade_group::is_reference;
 use crate::grade::groups;
-use crate::model::{Composition, Document, EffectInstance, EffectNamespace, EffectValue, Layer};
+use crate::model::{
+    Composition, Document, EffectInstance, EffectNamespace, EffectValue, Layer, LayerKind,
+};
 use crate::motion_path::Trail;
 use crate::ribbon::{between, Lay, Ribbon, Row, Way};
 use uuid::Uuid;
@@ -35,11 +37,22 @@ pub(super) fn follows(e: &EffectInstance) -> bool {
 }
 
 fn first(doc: &Document, layer: &Layer) -> Option<Uuid> {
-    let of = |stack: &[EffectInstance]| stack.iter().find(|e| live(e) && follows(e)).map(|e| e.id);
+    let able = |e: &&EffectInstance| live(e) && follows(e) && !on_a_clip(doc, layer, e.id);
+    let of = |stack: &[EffectInstance]| stack.iter().find(able).map(|e| e.id);
     match layer.effects.iter().any(is_reference) {
         true => of(&groups::expanded(doc, &layer.effects, layer.start_offset.0)),
         false => of(&layer.effects),
     }
+}
+
+fn on_a_clip(doc: &Document, layer: &Layer, id: Uuid) -> bool {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return false;
+    };
+    let on = |stack: &[EffectInstance]| {
+        stack.iter().any(|e| e.id == id) || groups::holder(doc, stack, id).is_some()
+    };
+    clips.iter().any(|clip| on(&clip.effects))
 }
 
 fn over_what_is_below(e: &EffectInstance) -> bool {
