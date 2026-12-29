@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kDoubleTapMinTime, kSecondaryButton;
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter/widgets.dart';
@@ -108,12 +109,21 @@ void main() {
       await settleFrb(tester);
     }
 
+    Future<void> settleLibrary(
+        Object? Function(BridgeLibraryPalette) read, List<Object?> want) async {
+      for (var i = 0; i < 100; i++) {
+        if (listEquals((await library()).map(read).toList(), want)) return;
+        await settleFrb(tester);
+      }
+      expect((await library()).map(read), want);
+    }
+
     await copyAgain('close');
     expect(await library(), hasLength(1));
     await copyAgain('both');
-    expect((await library()).map((p) => p.palette.name), ['Scene', 'Scene 2']);
+    await settleLibrary((p) => p.palette.name, ['Scene', 'Scene 2']);
     await copyAgain('replace');
-    expect((await library()).map((p) => p.palette.colours.length), [2, 2]);
+    await settleLibrary((p) => p.palette.colours.length, [2, 2]);
     expect((await library()).first.path, kept.single.path);
 
     await tester.tap(find.byKey(const ValueKey('palettes-library')));
@@ -124,9 +134,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(EditableText).last, 'Dusk');
     await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settleLibrary((p) => p.palette.name, ['Dusk', 'Scene 2']);
     await settleFrb(tester);
     final dusk = (await library()).first;
-    expect(dusk.palette.name, 'Dusk');
     expect(dusk.path, endsWith('Dusk.lumprop'));
     await tester.tap(find.byKey(ValueKey('palette-colour-${dusk.path}-0')));
     await settleFrb(tester,
