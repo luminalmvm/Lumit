@@ -28,6 +28,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/state/workspace.dart';
@@ -246,6 +247,7 @@ class _StopsPreviewProgressState extends State<_StopsPreviewProgress> {
 /// in the process. A file that opens a project carries `@Tags(['opens-project'])`
 /// so CI runs it after the parallel batch, one at a time (`dart_test.yaml`).
 ({LumitState state, LumitUiState uiState}) freshProject() {
+  forgetUnfinishedAssetPictures();
   final state = LumitState()..newProject();
   // A default workspace, deliberately NOT loaded from disk: `Workspace()..load()`
   // reads the developer's own settings file, so a test would assert against
