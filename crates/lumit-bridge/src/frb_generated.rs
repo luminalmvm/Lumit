@@ -52550,10 +52550,12 @@ impl SseDecode for crate::api::export::forecast::BridgeExportForecast {
         let mut var_bytes = <Option<u64>>::sse_decode(deserializer);
         let mut var_under = <bool>::sse_decode(deserializer);
         let mut var_seconds = <Option<f64>>::sse_decode(deserializer);
+        let mut var_rough = <bool>::sse_decode(deserializer);
         return crate::api::export::forecast::BridgeExportForecast {
             bytes: var_bytes,
             under: var_under,
             seconds: var_seconds,
+            rough: var_rough,
         };
     }
 }
@@ -74347,6 +74349,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::export::forecast::BridgeExpor
             self.bytes.into_into_dart().into_dart(),
             self.under.into_into_dart().into_dart(),
             self.seconds.into_into_dart().into_dart(),
+            self.rough.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -89274,6 +89277,7 @@ impl SseEncode for crate::api::export::forecast::BridgeExportForecast {
         <Option<u64>>::sse_encode(self.bytes, serializer);
         <bool>::sse_encode(self.under, serializer);
         <Option<f64>>::sse_encode(self.seconds, serializer);
+        <bool>::sse_encode(self.rough, serializer);
     }
 }
 

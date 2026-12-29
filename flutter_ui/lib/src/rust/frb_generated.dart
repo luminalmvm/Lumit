@@ -49550,12 +49550,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeExportForecast dco_decode_bridge_export_forecast(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeExportForecast(
       bytes: dco_decode_opt_CastedPrimitive_u_64(arr[0]),
       under: dco_decode_bool(arr[1]),
       seconds: dco_decode_opt_box_autoadd_f_64(arr[2]),
+      rough: dco_decode_bool(arr[3]),
     );
   }
 
@@ -64227,8 +64228,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_bytes = sse_decode_opt_CastedPrimitive_u_64(deserializer);
     var var_under = sse_decode_bool(deserializer);
     var var_seconds = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_rough = sse_decode_bool(deserializer);
     return BridgeExportForecast(
-        bytes: var_bytes, under: var_under, seconds: var_seconds);
+        bytes: var_bytes,
+        under: var_under,
+        seconds: var_seconds,
+        rough: var_rough);
   }
 
   @protected
@@ -81076,6 +81081,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_opt_CastedPrimitive_u_64(self.bytes, serializer);
     sse_encode_bool(self.under, serializer);
     sse_encode_opt_box_autoadd_f_64(self.seconds, serializer);
+    sse_encode_bool(self.rough, serializer);
   }
 
   @protected

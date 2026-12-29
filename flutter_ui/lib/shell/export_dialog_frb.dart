@@ -1436,7 +1436,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
     } catch (_) {
       return;
     }
-    if (_forecast != null) return;
+    if (_forecast case final known? when !known.rough) return;
     late final Timer asked;
     asked = _forecastTimer = Timer(after, () async {
       final BridgeExportForecast? found;
@@ -1450,8 +1450,12 @@ class _ExportDialogState extends State<ExportSettingsBody>
         _looked = null;
         _reckon(const Duration(seconds: 2));
       } else {
-        unawaited(_lookThrough());
+        final looked = _lookThrough();
         setState(() => _forecast = found);
+        await looked;
+        if (found.rough && mounted && identical(asked, _forecastTimer)) {
+          _reckon(Duration.zero);
+        }
       }
     });
   }

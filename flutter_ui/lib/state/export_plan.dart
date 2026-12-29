@@ -730,6 +730,7 @@ class ExportList extends ChangeNotifier {
     cancelExportForecast();
     BridgeExportSpec? next;
     CompositionReference? of;
+    (BridgeExportSpec, CompositionReference)? rough;
     var found = false;
     final few = count <= _mostSampled;
     for (final group in groups) {
@@ -765,6 +766,9 @@ class ExportList extends ChangeNotifier {
               if (file == open) break;
               continue;
             }
+            if (known.rough && (rough == null || file == open)) {
+              rough = (spec, group.comp);
+            }
             file.under |= known.under;
             known.bytes == null ? sized = false : size += known.bytes!.toInt();
             known.seconds == null ? timed = false : time += known.seconds!;
@@ -788,6 +792,7 @@ class ExportList extends ChangeNotifier {
     }
     found |= !mapEquals(together, _together);
     if (found) notifyListeners();
+    if (next == null && rough != null) (next, of) = rough;
     if (next case final spec? when _watchers > 0) {
       final comp = of!;
       _reckoning = Timer(after, () async {
