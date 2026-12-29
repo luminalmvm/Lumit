@@ -29,6 +29,7 @@ fn only_a_file_with_alpha_leaves_the_background_out() {
     sp.also = vec![outputs::AlsoWrite {
         format: ExportFormat::Video(VideoCodec::H264),
         suffix: String::new(),
+        own: None,
     }];
     let Some(result) = run_now(&doc, comp, &path, &sp) else {
         return;

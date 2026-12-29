@@ -3519,7 +3519,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
       }
       _also
         ..clear()
-        ..addAll([for (final a in stored.also) _Also(a.codec, a.suffix)]);
+        ..addAll([for (final a in stored.also) _Also(a.codec, a.suffix, a.spec)]);
       _colourSpace = stored.colourSpace;
       _resample = stored.resample;
       _renderGuides = stored.renderGuides;
