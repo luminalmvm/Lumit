@@ -234,12 +234,12 @@ class BareDropdown<T> extends StatelessWidget {
     return dropdownButton(
       t: t,
       dense: dense,
-      onPressed: onChanged == null ? null : () => _open(context),
+      onPressed: onChanged == null ? null : () => open(context),
       face: dropdownFace(t, label(value), face: face, dim: dim),
     );
   }
 
-  Future<void> _open(BuildContext context) async {
+  Future<void> open(BuildContext context) async {
     final box = context.findRenderObject()! as RenderBox;
     final origin = box.localToGlobal(Offset.zero);
     // A one-item list rather than the value itself. The popup answers null when

@@ -19373,6 +19373,14 @@
   "@exportStillAtPlayhead": {
     "description": "Export settings, Add a file menu: one image of the frame the playhead is on."
   },
+  "exportNoBuses": "No buses",
+  "@exportNoBuses": {
+    "description": "Export settings, Add a file menu: beside the greyed Stems row and as its tooltip, when the composition has no mixer bus."
+  },
+  "exportNoCaptions": "No captions",
+  "@exportNoCaptions": {
+    "description": "Export settings, Add a file menu: beside the greyed Captions row and as its tooltip, when the composition has no caption layer of its own."
+  },
   "exportStemsFile": "Stems, a file for each bus",
   "@exportStemsFile": {
     "description": "Export settings, Add a file menu: a sound file for each mixer bus."
