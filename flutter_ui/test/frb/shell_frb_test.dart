@@ -1014,13 +1014,13 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      expect(find.textContaining('1830×1078'), findsWidgets);
+      expect(find.textContaining('1830 × 1078'), findsWidgets);
       expect(find.text('RGB'), findsOneWidget);
       await pick('HAP Alpha (.mov)');
-      expect(find.textContaining('1831×1079'), findsWidgets);
+      expect(find.textContaining('1831 × 1079'), findsWidgets);
       expect(find.text('RGB + alpha'), findsOneWidget);
       await pick('HAP Q (.mov)');
-      expect(find.textContaining('1831×1079'), findsWidgets);
+      expect(find.textContaining('1831 × 1079'), findsWidgets);
       expect(find.text('RGB'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('export-close')));
