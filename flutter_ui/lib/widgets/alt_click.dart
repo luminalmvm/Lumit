@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+import '../state/os_keys.dart';
 
 class AltClick extends StatelessWidget {
   final VoidCallback? onAltClick;
@@ -28,7 +29,7 @@ class _AltPress extends EagerGestureRecognizer {
   @override
   bool isPointerAllowed(PointerDownEvent event) =>
       event.buttons == kPrimaryButton &&
-      HardwareKeyboard.instance.isAltPressed &&
+      altActuallyHeld() &&
       super.isPointerAllowed(event);
 
   @override
