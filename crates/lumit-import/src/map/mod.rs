@@ -880,6 +880,7 @@ fn motion_blur(ae: &Comp) -> MotionBlur {
         shutter_phase: mb.shutter_phase.unwrap_or(default.shutter_phase),
         samples: mb.samples.unwrap_or(default.samples).max(2),
         limit: mb.adaptive_limit.unwrap_or(default.limit),
+        ..default
     }
 }
 

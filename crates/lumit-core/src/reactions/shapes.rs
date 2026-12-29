@@ -250,7 +250,7 @@ pub(super) fn own(
         Seen::Number(p) => Value::Float(read(p) as f32),
         Seen::Colour(c) => {
             let mut now = c.each_ref().map(read);
-            crate::oklab::mix_keys(c, &mut now, t, context.document.colour_mixing);
+            crate::oklab::mix_keys(c, &mut now, t, context.document.colour_mixing, &read);
             Value::Colour(now.map(|v| v as f32))
         }
     })

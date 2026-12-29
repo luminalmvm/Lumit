@@ -173,7 +173,7 @@ const COMPOSITION_CLOCK: &str = "composition_source_clock";
 
 pub fn layer_sound_map(property: &Property, offset: Rational) -> Property {
     let mut map = property.clone();
-    if matches!(map.animation, Animation::Expression(_)) {
+    if map.animation.has_expression() {
         map.extra.insert(
             COMPOSITION_CLOCK.into(),
             serde_json::json!([Rational::ZERO, offset]),
@@ -196,8 +196,12 @@ pub fn source_clock(map: &Property) -> Option<(Rational, Rational)> {
 }
 
 pub fn mapped_time(map: &Property, time: f64) -> f64 {
-    if matches!(map.animation, Animation::Expression(_)) {
+    if map.animation.has_expression() {
         if let Some((local, parent)) = source_clock(map) {
+            let local = match map.animation {
+                Animation::Expression(_) => local,
+                _ => Rational::ZERO,
+            };
             let mut context = crate::expression::ExpressionContext::detached();
             context.comp_time = time + parent.to_f64();
             return map.value_at_with_context(time + local.to_f64(), std::sync::Arc::new(context));

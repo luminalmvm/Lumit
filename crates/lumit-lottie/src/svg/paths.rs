@@ -243,14 +243,8 @@ fn keyed_primitive(p: &ShapePrimitive, shift: f64) -> Option<PathValue> {
         &p.outer_roundness,
         &p.inner_roundness,
     ];
-    if props
-        .iter()
-        .any(|q| matches!(q.animation, lumit_core::anim::Animation::Expression(_)))
-    {
-        return None;
-    }
-    let track =
-        crate::keys::track(&props.iter().map(|q| super::curve(q)).collect::<Vec<_>>()).ok()?;
+    let curves: Option<Vec<_>> = props.iter().map(|q| super::curve(q)).collect();
+    let track = crate::keys::track(&curves?).ok()?;
     let shape = |v: &[f64]| -> BezierPath {
         let mut q = p.clone();
         let fields = [

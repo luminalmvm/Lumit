@@ -306,8 +306,7 @@ impl PartialEq for AudioChain {
 impl AudioJob {
     #[must_use]
     pub fn expressed(&self) -> bool {
-        use lumit_core::anim::{Animation, Property};
-        let worked_out = |p: &Property| matches!(p.animation, Animation::Expression(_));
+        let worked_out = |p: &lumit_core::anim::Property| p.animation.has_expression();
         let clip = |fade: &Option<ClipFade>| fade.as_ref().is_some_and(|f| worked_out(&f.gain));
         let wired =
             |d: &Option<Arc<DrivenVolume>>| d.as_ref().is_some_and(|d| expressed(&d.graph.nodes));
@@ -322,15 +321,13 @@ impl AudioJob {
 
 #[must_use]
 pub fn expressed(effects: &[lumit_core::model::EffectInstance]) -> bool {
-    use lumit_core::{anim::Animation, model::EffectValue};
+    use lumit_core::model::EffectValue;
     const READERS: [&str; 4] = ["expression", "measure", "layer_points", "points_sample"];
     let mut rows = effects.iter().flat_map(|e| &e.params);
-    rows.any(|p| {
-        matches!(&p.value, EffectValue::Float(v)
-            if matches!(v.animation, Animation::Expression(_)))
-    }) || effects
-        .iter()
-        .any(|e| READERS.contains(&e.effect.match_name.as_str()))
+    rows.any(|p| matches!(&p.value, EffectValue::Float(v) if v.animation.has_expression()))
+        || effects
+            .iter()
+            .any(|e| READERS.contains(&e.effect.match_name.as_str()))
 }
 
 impl AudioChain {

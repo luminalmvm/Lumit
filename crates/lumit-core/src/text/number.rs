@@ -58,10 +58,15 @@ impl TextNumber {
     #[must_use]
     pub fn text_in(&self, context: &ExpressionContext) -> String {
         let lt = crate::text::keys::layer_time(context);
-        let rate = context
-            .comp
-            .and_then(|id| context.document.comp(id))
-            .map_or(FrameRate::FPS_25, |c| c.frame_rate);
+        let comp = context.comp.and_then(|id| context.document.comp(id));
+        let rate = comp.map_or(FrameRate::FPS_25, |c| c.frame_rate);
+        let lt = match comp.and_then(|c| c.motion_blur.drawn) {
+            Some(_) if self.format == NumberFormat::Timecode => {
+                let frame = (context.comp_time * rate.fps() + 1e-6).floor();
+                lt - (context.comp_time - frame / rate.fps()).max(0.0)
+            }
+            _ => lt,
+        };
         let _on = OnLayer::at(Arc::new(context.clone()), lt);
         self.text_at(lt, rate)
     }

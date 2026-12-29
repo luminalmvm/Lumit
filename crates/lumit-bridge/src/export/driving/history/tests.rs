@@ -34,6 +34,7 @@ fn item(id: u32, doc: &Arc<Document>, comp: Uuid, state: ItemState) -> Item {
         started: None,
         version: Vec::new(),
         group: None,
+        facts: Default::default(),
     }
 }
 
@@ -90,7 +91,7 @@ fn snapshots(dir: &Path) -> usize {
 }
 
 #[test]
-fn a_saved_queue_comes_back_without_its_finished_or_broken_items() {
+fn a_saved_queue_comes_back_without_its_broken_items() {
     let dir = tempfile::tempdir().unwrap();
     let (doc, comp) = project();
     let (other, elsewhere) = project();
@@ -114,18 +115,44 @@ fn a_saved_queue_comes_back_without_its_finished_or_broken_items() {
     let file = dir.path().join(QUEUE);
     let mut saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     let jobs = saved["jobs"].as_array_mut().unwrap();
-    assert_eq!(jobs.len(), 5);
+    assert_eq!(jobs.len(), 6);
+    assert_eq!(jobs[2]["document"], "");
     jobs[0]["spec"].as_object_mut().unwrap().remove("metadata");
-    jobs[3]["comp"] = Value::String(elsewhere.to_string());
-    jobs[4]["path"] = Value::Null;
+    jobs[0].as_object_mut().unwrap().remove("facts");
+    jobs[4]["comp"] = Value::String(elsewhere.to_string());
+    jobs[5]["path"] = Value::Null;
     std::fs::write(&file, saved.to_string()).unwrap();
 
     let mut back = run_with(Vec::new());
     store(dir.path()).load().install(&mut back);
-    assert_eq!(names(&back), ["comp 1", "comp 2", "comp 4"]);
+    assert_eq!(names(&back), ["comp 1", "comp 2", "comp 3", "comp 4"]);
     assert!(!back.queue[0].paused);
     assert!(back.queue[1].paused && matches!(back.queue[1].state, ItemState::Waiting));
-    assert!(matches!(back.queue[2].state, ItemState::Failed(_)));
+    let finished = &back.queue[2];
+    assert!(matches!(finished.source, Source::Finished) && finished.facts.earlier);
+    assert_eq!((finished.facts.height, finished.facts.frames), (16, 30));
+    assert!(matches!(back.queue[3].state, ItemState::Failed(_)));
+}
+
+#[test]
+fn only_the_newest_finished_exports_are_kept() {
+    let (doc, comp) = project();
+    let done = ItemState::Done {
+        seconds: 1,
+        bytes: 1,
+    };
+    let mut queue: Vec<_> = (0..=FINISHED as u32)
+        .map(|id| item(id, &doc, comp, done.clone()))
+        .collect();
+    queue.insert(0, item(99, &doc, comp, ItemState::Waiting));
+    let kept = Queue::capture(&run_with(queue));
+    let names: Vec<_> = kept
+        .jobs
+        .iter()
+        .map(|(_, j)| j.comp_name.as_str())
+        .collect();
+    assert_eq!(names.len(), FINISHED + 1);
+    assert_eq!(names[..2], ["comp 99", "comp 1"]);
 }
 
 #[test]

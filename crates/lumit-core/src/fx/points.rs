@@ -680,6 +680,11 @@ pub fn layer_path(
     use crate::model::LayerKind;
     let at = crate::expression::space::clock(comp, None, t);
     let lt = crate::time::layer_time(at(target), target.start_offset.0);
+    let own = crate::expression::ExpressionContext {
+        comp: Some(comp.id),
+        ..context.clone()
+    };
+    let _on = crate::expression::OnLayer::reading(own, target, at(target));
     let line = match &target.kind {
         LayerKind::Shape { contents } => crate::shape::outline_at(contents, lt),
         _ => crate::mask::mask_path_at(&target.masks, None, true, lt),
@@ -689,7 +694,7 @@ pub fn layer_path(
     }
     let read = crate::expression::space::reader(context, comp.id, &at);
     let world = |l: &crate::model::Layer| {
-        crate::expression::space::space(&context.document, comp, l, &at, &read).world
+        crate::expression::space::space(context, comp, l, &at, &read).world
     };
     let Some(back) = world(owner).invert() else {
         return MaskPolyline::default();
