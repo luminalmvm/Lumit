@@ -5,11 +5,28 @@ typedef _BrowseAnchor = ({String id, int index, double offset, double clipped});
 typedef _Band = ({
   int first,
   int end,
+  int columns,
   double top,
   double height,
   double width,
   double under
 });
+
+extension on _Band {
+  double get stride => height + under;
+
+  int get rowCount => (end - first + columns - 1) ~/ columns;
+
+  int startOf(int index) => first + (index - first) ~/ columns * columns;
+
+  double topOf(int index) => top + (index - first) ~/ columns * stride;
+
+  int firstAt(double offset) {
+    var row = ((offset - top) / stride).clamp(0, rowCount - 1).round();
+    if (row > 0 && offset < top + row * stride) row--;
+    return first + row * columns;
+  }
+}
 
 const double _gap = 8, _lineGap = 10;
 const double _pictureStart = 30;
@@ -21,7 +38,7 @@ double _stripHeight(double size) => 30 + size * .5;
 
 class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
   final _bands = <_Band>[];
-  final _rows = <int>[];
+  final int _count;
   final double width;
   final bool rtl;
   final _View view;
@@ -29,7 +46,8 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
   late final double bottom;
   _BrowserLayout(_Browse b, this.width, int count,
       {int folders = 0, this.rtl = false})
-      : view = b.view,
+      : _count = count,
+        view = b.view,
         listHeight = projectRowHeight + math.min(b.size, _pictureStart) * .5 {
     var top = view == _View.list ? 0.0 : _gap;
     final available = math.max(1.0, width - 2 * _edge);
@@ -41,22 +59,18 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
       final cell = view == _View.pictures
           ? math.min(available, least)
           : (available + _gap) / cols - _gap;
-      final height = tall(cell);
-      for (var i = from; i < to; i += cols) {
-        final end = math.min(to, i + cols);
-        for (var j = i; j < end; j++) {
-          _rows.add(_bands.length);
-        }
-        _bands.add((
-          first: i,
-          end: end,
-          top: top,
-          height: height,
-          width: cell,
-          under: under
-        ));
-        top += height + under;
-      }
+      if (from >= to) return;
+      final section = (
+        first: from,
+        end: to,
+        columns: cols,
+        top: top,
+        height: tall(cell),
+        width: cell,
+        under: under,
+      );
+      _bands.add(section);
+      top += section.stride * section.rowCount;
     }
 
     switch (view) {
@@ -87,39 +101,36 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
   @override
   double computeMaxScrollOffset(int childCount) => bottom;
 
-  int _bandAt(double offset) {
-    var lo = 0, hi = _bands.length - 1;
-    while (lo < hi) {
-      final mid = (lo + hi) ~/ 2;
-      if (_bands[mid + 1].top > offset) {
-        hi = mid;
-      } else {
-        lo = mid + 1;
-      }
-    }
-    return lo;
-  }
+  _Band _at(double offset) =>
+      offset < _bands.last.top ? _bands.first : _bands.last;
+
+  _Band _of(int index) =>
+      index < _bands.last.first ? _bands.first : _bands.last;
 
   @override
   int getMinChildIndexForScrollOffset(double scrollOffset) =>
-      _bands.isEmpty ? 0 : _bands[_bandAt(scrollOffset)].first;
+      _bands.isEmpty ? 0 : _at(scrollOffset).firstAt(scrollOffset);
+
   @override
-  int getMaxChildIndexForScrollOffset(double scrollOffset) =>
-      _bands.isEmpty ? 0 : _bands[_bandAt(scrollOffset)].end - 1;
+  int getMaxChildIndexForScrollOffset(double scrollOffset) {
+    if (_bands.isEmpty) return 0;
+    final band = _at(scrollOffset);
+    return math.min(band.firstAt(scrollOffset) + band.columns, band.end) - 1;
+  }
 
   @override
   SliverGridGeometry getGeometryForChildIndex(int index) {
-    if (index >= _rows.length) {
+    if (index >= _count) {
       return SliverGridGeometry(
           scrollOffset: bottom,
           crossAxisOffset: 0,
           mainAxisExtent: 0,
           crossAxisExtent: width);
     }
-    final row = _bands[_rows[index]];
-    final left = _edge + (index - row.first) * (row.width + _gap);
+    final row = _of(index);
+    final left = _edge + (index - row.startOf(index)) * (row.width + _gap);
     return SliverGridGeometry(
-      scrollOffset: row.top,
+      scrollOffset: row.topOf(index),
       crossAxisOffset: rtl ? width - left - row.width : left,
       mainAxisExtent: row.height,
       crossAxisExtent: row.width,
@@ -153,31 +164,35 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
         : key == LogicalKeyboardKey.arrowDown
             ? 1
             : 0;
-    if (delta == 0 || from < 0 || from >= _rows.length) return delta;
-    final at = _rows[from], next = at + delta;
-    if (next < 0 || next >= _bands.length) return 0;
-    final row = _bands[next];
-    return math.min(row.first + from - _bands[at].first, row.end - 1) - from;
+    if (delta == 0 || from < 0 || from >= _count) return delta;
+    final at = _of(from);
+    final first = at.startOf(from);
+    final into = delta < 0 ? first - 1 : math.min(at.end, first + at.columns);
+    if (into < 0 || into >= _count) return 0;
+    final next = _of(into);
+    final column = math.min(from - first, next.columns - 1);
+    return math.min(next.startOf(into) + column, next.end - 1) - from;
   }
 
   void resize(_Browse b, double size, ScrollController scroll, int cursor,
       String Function(int) idAt) {
     if (size == b.size) return;
-    if (scroll.hasClients && _rows.isNotEmpty) {
+    if (scroll.hasClients && _count > 0) {
       final pos = scroll.position;
-      final picked =
-          cursor < 0 || cursor >= _rows.length ? null : _bands[_rows[cursor]];
-      final visible = picked != null &&
-          picked.top >= pos.pixels &&
-          picked.top < pos.pixels + pos.viewportDimension;
+      final top = cursor < 0 || cursor >= _count
+          ? null
+          : _of(cursor).topOf(cursor);
+      final visible = top != null &&
+          top >= pos.pixels &&
+          top < pos.pixels + pos.viewportDimension;
       final index = visible ? cursor : getMinChildIndexForScrollOffset(pos.pixels);
-      final row = _bands[_rows[index]];
-      final offset = row.top - pos.pixels;
+      final row = _of(index);
+      final offset = row.topOf(index) - pos.pixels;
       b.pending = b.focus ??= (
         id: idAt(index),
         index: index,
         offset: math.max(0.0, offset),
-        clipped: math.max(0.0, -offset) / (row.height + row.under),
+        clipped: math.max(0.0, -offset) / row.stride,
       );
     }
     b.zoom.value = size;
@@ -188,11 +203,11 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
     final focus = b.pending;
     if (focus == null) return;
     b.pending = null;
-    if (_rows.isEmpty) return;
+    if (_count == 0) return;
     var index = focus.index;
-    if (index >= _rows.length || idAt(index) != focus.id) {
+    if (index >= _count || idAt(index) != focus.id) {
       index = -1;
-      for (var i = 0; i < _rows.length; i++) {
+      for (var i = 0; i < _count; i++) {
         if (idAt(i) == focus.id) {
           index = i;
           break;
@@ -200,20 +215,20 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
       }
       if (index < 0) return;
     }
-    final row = _bands[_rows[index]];
-    scroll.holdPixels(row.top - focus.offset +
-        focus.clipped * (row.height + row.under));
+    final row = _of(index);
+    scroll.holdPixels(row.topOf(index) - focus.offset +
+        focus.clipped * row.stride);
   }
 
   void reveal(ScrollController scroll, int at) {
-    if (!scroll.hasClients || at < 0 || at >= _rows.length) return;
+    if (!scroll.hasClients || at < 0 || at >= _count) return;
     final pos = scroll.position;
-    final band = _bands[_rows[at]];
-    final end = band.top + band.height + band.under;
-    if (band.top < pos.pixels || end > pos.pixels + pos.viewportDimension) {
-      scroll.jumpTo(
-          (band.top < pos.pixels ? band.top : end - pos.viewportDimension)
-              .clamp(0, pos.maxScrollExtent));
+    final band = _of(at);
+    final top = band.topOf(at);
+    final end = top + band.stride;
+    if (top < pos.pixels || end > pos.pixels + pos.viewportDimension) {
+      scroll.jumpTo((top < pos.pixels ? top : end - pos.viewportDimension)
+          .clamp(0, pos.maxScrollExtent));
     }
   }
 
