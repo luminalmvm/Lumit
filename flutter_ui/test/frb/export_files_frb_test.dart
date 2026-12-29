@@ -381,6 +381,16 @@ void main() {
       expect(key('export-check-bars'), findsNothing);
     });
 
+    check('files that share a render are timed together', (tester) async {
+      await add(tester, 'preset-Master');
+      final jobs = (await tester.runAsync(() => list().jobsFor(list().files)))!;
+      expect(jobs.single.files, list().files);
+      await settleFrb(tester,
+          maxRounds: 1500, until: () => list().seconds != null);
+      final known = comp.exportForecastKnown(spec: jobs.single.spec);
+      expect(list().seconds, known?.seconds);
+    });
+
     check('a composition brings its own files and comes back with undo',
         (tester) async {
       final other = state.project!.newComposition(name: 'Teaser');

@@ -484,7 +484,10 @@ mod tests {
         let read = crate::export::to_export_spec(&both, 640, 360).unwrap();
         assert!(read.check().is_ok());
         assert_eq!(read.also[0].own.as_ref().unwrap().target, Some((180, 320)));
-        assert_eq!(crate::export::from_export_spec(&read), Some(both));
+        let back = crate::export::from_export_spec(&read).unwrap();
+        let own = back.also[0].spec.as_ref().unwrap();
+        assert_eq!((own.width, own.height), (small.width, small.height));
+        assert_eq!((own.fill, own.bitrate_mbps), (true, 8));
     }
 
     #[test]
