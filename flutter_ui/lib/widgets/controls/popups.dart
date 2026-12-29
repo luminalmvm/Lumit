@@ -226,6 +226,7 @@ Future<T?> showLumitPopup<T>({
   // open rather than closing the whole chain.
   Rect? keepOpenOn,
   bool passes = false,
+  bool hangsFromEnd = false,
 }) {
   final opener = context.findRenderObject();
   final from = (opener: opener, position: position);
@@ -236,7 +237,7 @@ Future<T?> showLumitPopup<T>({
   // from a control's left edge hangs from its right edge instead. The popup
   // takes the direction of the panel it opened from.
   final direction = Directionality.maybeOf(context) ?? TextDirection.ltr;
-  final rtl = direction == TextDirection.rtl;
+  final rtl = (direction == TextDirection.rtl) != hangsFromEnd;
   final completer = Completer<T?>();
   final flipped = ValueNotifier<bool>(false);
   final ghost = GlobalKey();
@@ -270,7 +271,11 @@ Future<T?> showLumitPopup<T>({
   // opened at the pointer, never on top of either. A flyout is only pulled
   // up as far as fits, so it stays beside its row.
   double? above;
-  if (rtl && opener is RenderBox && opener.attached && opener.hasSize) {
+  if (rtl &&
+      !hangsFromEnd &&
+      opener is RenderBox &&
+      opener.attached &&
+      opener.hasSize) {
     final at = opener.localToGlobal(Offset.zero);
     if ((position.dx - at.dx).abs() <= 1) {
       anchor = overlayLocal(

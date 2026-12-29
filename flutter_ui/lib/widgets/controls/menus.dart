@@ -329,6 +329,8 @@ final Set<LogicalKeyboardKey> _menuKeys = {
   LogicalKeyboardKey.arrowRight,
   LogicalKeyboardKey.enter,
   LogicalKeyboardKey.numpadEnter,
+  LogicalKeyboardKey.home,
+  LogicalKeyboardKey.end,
 };
 
 /// The floating popup surface every menu and dropdown shares: the overlay
@@ -356,11 +358,16 @@ class FloatSurface extends StatefulWidget {
   /// Overrides what [sharesTickColumn] reads from [child].
   final bool? tickColumn;
 
+  final Object? lit;
+  final bool fromField;
+
   const FloatSurface({
     super.key,
     required this.child,
     this.width,
     this.tickColumn,
+    this.lit,
+    this.fromField = false,
     this.onLeaveAfterOption,
     this.shadow = true,
   });
@@ -391,7 +398,17 @@ class _FloatSurfaceState extends State<FloatSurface> {
 
   /// The row that is lit. Unlike [_hovered] it is never held back, and the
   /// pointer leaving a row puts it out.
-  final _lit = ValueNotifier<Object?>(null);
+  late final _lit = ValueNotifier<Object?>(widget.lit);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.lit == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _rows.where((r) => r._id == widget.lit).firstOrNull;
+      if (row != null) Scrollable.ensureVisible(row.context, alignment: 0.5);
+    });
+  }
 
   // --- The keys ------------------------------------------------------------
   //
@@ -453,6 +470,17 @@ class _FloatSurfaceState extends State<FloatSurface> {
     return box.controller.text.isNotEmpty || !_up.contains(menu);
   }
 
+  bool _light(_MenuRowState row, bool down) {
+    _lit.value = row._id;
+    Scrollable.ensureVisible(
+      row.context,
+      alignmentPolicy: down
+          ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+          : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    );
+    return true;
+  }
+
   bool _key(LogicalKeyboardKey key) {
     final rows = [
       for (final r in _rows)
@@ -463,19 +491,15 @@ class _FloatSurfaceState extends State<FloatSurface> {
     if (key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.arrowUp) {
       final down = key == LogicalKeyboardKey.arrowDown;
-      final next = rows[at < 0
-          ? (down ? 0 : rows.length - 1)
-          : (at + (down ? 1 : -1)) % rows.length];
-      _lit.value = next._id;
-      Scrollable.ensureVisible(
-        next.context,
-        alignmentPolicy: down
-            ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
-            : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-      );
-      return true;
+      return _light(
+          rows[at < 0
+              ? (down ? 0 : rows.length - 1)
+              : (at + (down ? 1 : -1)) % rows.length],
+          down);
     }
-    if (_typing()) return false;
+    if (!widget.fromField && _typing()) return false;
+    if (key == LogicalKeyboardKey.home) return _light(rows.first, false);
+    if (key == LogicalKeyboardKey.end) return _light(rows.last, true);
     if (key == LogicalKeyboardKey.arrowLeft) return closeLumitFlyout(context);
     if (at < 0) return false;
     final row = rows[at];
