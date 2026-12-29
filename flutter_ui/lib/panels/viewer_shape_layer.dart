@@ -39,6 +39,7 @@ import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../state/os_keys.dart';
 import '../widgets/controls.dart';
 import 'artwork_target.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep, shapeItemWith, stillColour;
@@ -324,6 +325,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   /// taken too, and a held key's repeats are, so the press that empties the
   /// path does not go on to the document while the key is still down.
   bool _onKey(KeyEvent event) {
+    if (_from != null || _handleFrom != null) setState(() {});
     if (event is KeyDownEvent) _held = null;
     if (event is KeyRepeatEvent && event.logicalKey == _held) return true;
     if (!_live || !_isPen || _draft.isEmpty) return false;
@@ -420,10 +422,10 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   bool? _maskHeld;
 
   bool get _altForMask =>
-      _maskHeld ?? HardwareKeyboard.instance.isAltPressed;
+      _maskHeld ?? altActuallyHeld();
 
   bool get _altMakesMask {
-    if (!HardwareKeyboard.instance.isAltPressed) return false;
+    if (!altActuallyHeld()) return false;
     _maskHeld = false;
     final plain = (_target?.id, _drawsArt);
     _maskHeld = true;
@@ -432,8 +434,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     return plain != held;
   }
 
-  bool get _even =>
-      _maskHeld == false && HardwareKeyboard.instance.isAltPressed;
+  bool get _even => _from != null && altActuallyHeld();
 
   ShapePaint get _paint {
     final box = _target;
@@ -603,7 +604,8 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     final space = _space;
     final square = HardwareKeyboard.instance.isShiftPressed;
     final (start, end) =
-        shapeCorners(space.ofScreen(from), space.ofScreen(to), even: even);
+        shapeCorners(space.ofScreen(from), space.ofScreen(to),
+            even: even, square: square);
     final path = shapePath(
       tool: widget.tool,
       from: start,
@@ -768,7 +770,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     setState(() => _draft = _draft.withBezier(
           space.ofScreen(from),
           space.ofScreen(to),
-          independent: HardwareKeyboard.instance.isAltPressed,
+          independent: altActuallyHeld(),
         ));
   }
 
@@ -1068,7 +1070,8 @@ class ShapePreviewPainter extends CustomPainter {
     // box: an ellipse being dragged should look like an ellipse.
     if (from != null && to != null) {
       final (start, end) =
-          shapeCorners(space.ofScreen(from!), space.ofScreen(to!), even: even);
+          shapeCorners(space.ofScreen(from!), space.ofScreen(to!),
+              even: even, square: square);
       final path = shapePath(
         tool: tool,
         from: start,
@@ -1159,7 +1162,7 @@ class ShapePreviewPainter extends CustomPainter {
     if (hFrom != null && hTo != null) {
       final mirrored = hFrom * 2 - hTo;
       canvas.drawLine(hFrom, hTo, outline);
-      if (!HardwareKeyboard.instance.isAltPressed) {
+      if (!altActuallyHeld()) {
         canvas.drawLine(hFrom, mirrored, outline);
         canvas.drawCircle(mirrored, 3, Paint()..color = accent);
       }
@@ -1205,7 +1208,7 @@ class ShapePreviewPainter extends CustomPainter {
   Offset _incomingHandle(Offset landing) {
     final hTo = handleTo;
     if (handleFrom == null || hTo == null) return landing;
-    if (HardwareKeyboard.instance.isAltPressed) return landing;
+    if (altActuallyHeld()) return landing;
     return landing * 2 - hTo;
   }
 

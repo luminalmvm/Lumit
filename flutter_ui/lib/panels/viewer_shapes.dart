@@ -70,13 +70,11 @@ BridgeVertex shapeCorner(double x, double y) => BridgeVertex(
 
 ((double, double), (double, double)) shapeCorners(
     (double, double) from, (double, double) to,
-    {required bool even}) {
+    {required bool even, required bool square}) {
   if (!even) return (from, to);
-  final half = math.max((to.$1 - from.$1).abs(), (to.$2 - from.$2).abs());
-  return (
-    (from.$1 - half, from.$2 - half),
-    (from.$1 + half, from.$2 + half),
-  );
+  var (dx, dy) = (to.$1 - from.$1, to.$2 - from.$2);
+  if (square) (:dx, :dy) = squareExtent(dx, dy);
+  return ((from.$1 - dx, from.$2 - dy), (from.$1 + dx, from.$2 + dy));
 }
 
 /// The path a drag from [from] to [to] draws for [tool], in layer space.

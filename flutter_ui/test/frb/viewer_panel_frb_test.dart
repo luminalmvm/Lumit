@@ -2010,7 +2010,7 @@ void main() {
       expect(xs.reduce((a, b) => a > b ? a : b), lessThan(1920));
     });
 
-    testWidgets('Alt held through a drag grows an even shape from its middle',
+    testWidgets('Alt grows a shape from its middle, and Shift with it keeps it even',
         (tester) async {
       final p = withLayer();
       p.uiState.tools.select(ToolMode.shapeEllipse);
@@ -2023,15 +2023,28 @@ void main() {
       await gesture.moveBy(const Offset(30, 10));
       await tester.pump();
       await gesture.up();
+      await tester.pumpAndSettle();
+      final even = await tester.startGesture(fitted.center);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await even.moveBy(const Offset(30, 10));
+      await even.moveBy(const Offset(30, 10));
+      await even.up();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
       await tester.pumpAndSettle();
 
-      final points = p.layer.getMasks().single.vertices;
+      final masks = p.layer.getMasks();
+      expect(masks, hasLength(2));
+      var points = masks.first.vertices;
       double span(double Function(BridgeVertex) of) =>
           points.map(of).reduce(math.max) - points.map(of).reduce(math.min);
       double middle(double Function(BridgeVertex) of) =>
           (points.map(of).reduce(math.max) + points.map(of).reduce(math.min)) /
           2;
+      expect(span((v) => v.x), closeTo(span((v) => v.y) * 3, 1));
+      expect(middle((v) => v.x), closeTo(960, 1));
+      expect(middle((v) => v.y), closeTo(540, 1));
+      points = masks.last.vertices;
       expect(span((v) => v.x), closeTo(span((v) => v.y), 0.5));
       expect(middle((v) => v.x), closeTo(960, 1));
       expect(middle((v) => v.y), closeTo(540, 1));
