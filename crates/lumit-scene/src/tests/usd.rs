@@ -537,9 +537,15 @@ def """éa""" ( doc = """it's
  \"good\"""" prefixSubstitutions = { "a": "b" } ) {}
 def Xform "B" { dictionary d = # one { "
  { int a = 1 } }
-def Cube "Ok" {}
+def Cube "Ok"
+{
+    double3 xformOp:scale.timeSamples = { 0: (1, 1, 1), 24: (2, 2, 2), 1e300: (3, 3, 3) }
+    uniform token[] xformOpOrder = ["xformOp:scale"]
+}
 "##;
-    named(&read("odd.usda", odd.as_bytes()), "Ok");
+    let scene = read("odd.usda", odd.as_bytes());
+    named(&scene, "Ok");
+    assert_eq!(scene.clips[0].duration, 1.0);
     let lost = 1 << 63 | 11 << 48 | ((1 << 48) - 1);
     let scene = read("flag.usdc", &packed(JUMPS, 8, Some(lost)));
     assert_eq!(scene.missing, ["Flag"]);

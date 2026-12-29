@@ -26,6 +26,7 @@ mod stage;
 mod text;
 
 const RATE: f64 = 24.0;
+const LATEST: f64 = 1e9;
 const UNSEEN: [&str; 8] = [
     "Material",
     "Shader",
@@ -275,7 +276,8 @@ impl Build<'_, '_> {
         let mut times = Vec::new();
         for attr in names.into_iter().filter_map(|n| prim.attr(n)) {
             let from = times.len();
-            times.extend(attr.times().map(|t| t.clamp(self.rest(), self.end)));
+            let sound = attr.times().filter(|t| t.abs() < LATEST);
+            times.extend(sound.map(|t| t.clamp(self.rest(), self.end)));
             self.r.take((times.len() - from).saturating_mul(16))?;
         }
         let moves = |times: &mut Vec<f64>| {
