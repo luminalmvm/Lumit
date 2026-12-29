@@ -119,6 +119,7 @@ import 'automation_pass_line.dart' show AutomationPassFeed;
 import 'timeline_snap.dart' show SnapKind, SnapTarget, TimelineDragSnap, onOwnClock, snappedDelta, snapSuspended, withKeyTargets;
 import 'layer_fold_frb.dart';
 import 'place_items.dart';
+import 'animation_lane_controls.dart';
 import 'artwork_edit_target.dart';
 import 'clip_artwork_binding.dart';
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
@@ -2989,6 +2990,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                 _graphKeySelection.isNotEmpty &&
                 _deleteGraphKeys()) ||
             (!_graph && _laneKeySelection.isNotEmpty && _deleteSelectedKeys()) ||
+            _deleteSelectedLanes() ||
             _deleteSelectedMasks() ||
             _deleteSelectedShapeEntries() ||
             _deleteSelectedAnimators() ||
@@ -3884,6 +3886,19 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         ..clear()
         ..addAll({for (final k in pasted) k.path});
     });
+  }
+
+  bool _deleteSelectedLanes() {
+    final ui = _ui;
+    if (!mounted || ui == null) return false;
+    final picked = {
+      for (final path in _selectedProperties)
+        if (path.contains('/lane/')) path
+    };
+    if (!deletePickedLanes(ui, picked)) return false;
+    setState(() => _selectedProperties.removeWhere(picked.contains));
+    _publishPropertySelection();
+    return true;
   }
 
   bool _deleteSelectedMasks() {
