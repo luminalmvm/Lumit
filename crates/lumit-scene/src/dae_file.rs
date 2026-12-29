@@ -13,7 +13,6 @@ use crate::{
 };
 
 const MOST_XML: u32 = 4_000_000;
-const DEEPEST_XML: usize = 256;
 const STEPS: [&str; 5] = ["matrix", "translate", "rotate", "scale", "lookat"];
 const SHAPES: [&str; 5] = ["triangles", "polylist", "polygons", "tristrips", "trifans"];
 
@@ -131,42 +130,8 @@ fn source(r: &mut Reader) -> Result<String, SceneError> {
         let given = tag.bytes().filter(|&b| b == b'=').count();
         r.step(0, given.saturating_mul(given))?;
     }
-    if deepest(&text) > DEEPEST_XML {
-        return Err(r.too_large());
-    }
+    lumit_ingress::check_xml_depth(&text).map_err(|_| r.too_large())?;
     Ok(text)
-}
-
-fn deepest(text: &str) -> usize {
-    let (mut depth, mut most) = (0usize, 0);
-    let mut left = text;
-    while let Some(at) = left.find('<') {
-        left = &left[at..];
-        let hidden = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")];
-        let within = |(start, end)| Some((left.strip_prefix(start)?, end));
-        if let Some((inside, end)) = hidden.into_iter().find_map(within) {
-            left = inside.split_once(end).map_or("", |(_, rest)| rest);
-            continue;
-        }
-        let mut quote = None;
-        let end = left.bytes().position(|b| {
-            match quote {
-                Some(open) if open == b => quote = None,
-                None if b == b'"' || b == b'\'' => quote = Some(b),
-                _ => {}
-            }
-            b == b'>' && quote.is_none()
-        });
-        let (tag, rest) = left.split_at(end.unwrap_or(left.len()));
-        if tag.starts_with("</") {
-            depth = depth.saturating_sub(1);
-        } else if !tag.ends_with('/') {
-            depth += 1;
-            most = most.max(depth);
-        }
-        left = rest;
-    }
-    most
 }
 
 pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
