@@ -64,4 +64,36 @@ void main() {
     gates.last.complete(null);
     await tester.pump();
   });
+
+  testWidgets('a width gone back to is filled again', (tester) async {
+    final strip =
+        ExportStrip(resting: () => false, read: (_, __, ___) async => _image());
+    addTearDown(strip.dispose);
+    final comp = _comp(1);
+    for (final frames in const [
+      [0, 10, 20],
+      [3, 13],
+      [0, 10, 20],
+    ]) {
+      strip.show(comp, 1, frames, 64);
+      await tester.pump();
+      expect([for (final f in frames) strip.near(f, 0)], everyElement(isNotNull));
+    }
+  });
+
+  testWidgets('a picture that could not be had is asked for again',
+      (tester) async {
+    var busy = true;
+    final strip = ExportStrip(
+        resting: () => false,
+        read: (_, __, ___) async => busy ? null : _image());
+    addTearDown(strip.dispose);
+    strip.show(_comp(1), 1, [0, 10], 64);
+    await tester.pump();
+    expect(strip.near(0, 0), isNull);
+    busy = false;
+    unawaited(strip.fill());
+    await tester.pump();
+    expect(strip.near(0, 0), isNotNull);
+  });
 }

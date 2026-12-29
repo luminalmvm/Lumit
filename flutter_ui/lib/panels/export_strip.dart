@@ -58,11 +58,13 @@ class ExportStrip extends ChangeNotifier {
   Future<void> fill() async {
     if (_busy || _gone) return;
     _busy = true;
+    final missed = <int>{};
     try {
       while (!_gone && !resting()) {
         final of = _of;
-        final next =
-            coarseFirst(_frames).where((f) => !_fresh.contains(f)).firstOrNull;
+        final next = coarseFirst(_frames)
+            .where((f) => !_fresh.contains(f) && !missed.contains(f))
+            .firstOrNull;
         if (of == null || next == null) break;
         ui.Image? image;
         try {
@@ -70,14 +72,18 @@ class ExportStrip extends ChangeNotifier {
         } catch (_) {}
         if (_gone || of != _of) {
           image?.dispose();
+          missed.clear();
           continue;
         }
-        if (image == null && resting()) break;
+        if (image == null) {
+          missed.add(next);
+          continue;
+        }
         _fresh.add(next);
-        if (image != null) _put(next, image);
+        _put(next, image);
       }
       if (!_gone && _frames.every(_fresh.contains)) {
-        _drop((frame) => !_fresh.contains(frame) || !_frames.contains(frame));
+        _drop((frame) => !_frames.contains(frame));
       }
     } finally {
       _busy = false;
@@ -121,6 +127,7 @@ class ExportStrip extends ChangeNotifier {
   }
 
   void _drop(bool Function(int frame) which) {
+    _fresh.removeWhere(which);
     for (final frame in _pictures.keys.where(which).toList()) {
       _pictures.remove(frame)?.dispose();
     }
