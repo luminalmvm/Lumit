@@ -11,6 +11,7 @@ use rayon::prelude::*;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+use super::rate::Clock;
 use super::{
     colour::{srgb_to_linear, Transfer},
     frame_span, pack_frame, pack_frame_f32, pack_whole, AlphaMode, AudioLayout, Channels,
@@ -28,21 +29,24 @@ pub(super) struct Span {
     pub first: usize,
     pub end: usize,
     pub total: usize,
+    pub clock: Option<Clock>,
+    pub picked: Vec<usize>,
 }
 
 impl Span {
     pub(super) fn of(comp: &Composition, spec: &ExportSpec) -> Self {
         let fps = comp.frame_rate.fps().max(1.0);
         let (first, end) = frame_span(comp, spec);
-        // The output rate. A rate other than the comp's resamples by nearest comp
-        // frame over the same wall-clock span, so a 60 fps comp exported at 30
-        // shows every other frame and lasts exactly as long.
+        // The output rate. At a rate other than the comp's every frame is drawn
+        // at its own time, over the same wall-clock span.
         let out_fps = spec.fps.unwrap_or(fps).clamp(1.0, 1000.0);
         let out_fps = spec
             .format
             .caps()
             .max_fps
             .map_or(out_fps, |max| out_fps.min(f64::from(max)));
+        let clock = Clock::of(comp, out_fps, first);
+        let out_fps = clock.map_or(out_fps, |clock| clock.rate.fps());
         let span_seconds = (end - first) as f64 / fps;
         let total = ((span_seconds * out_fps).round() as usize).max(1);
         Self {
@@ -51,15 +55,41 @@ impl Span {
             first,
             end,
             total,
+            clock,
+            picked: Vec::new(),
         }
     }
 
-    /// The comp frame under output frame `n`: exact when the rates match
-    /// (the rounding is then of an integer), nearest otherwise.
+    pub(super) fn only(mut self, picked: Vec<usize>) -> Self {
+        self.total = picked.len();
+        self.picked = picked;
+        self
+    }
+
+    /// The comp frame under output frame `n`.
     pub(super) fn source(&self, n: usize) -> usize {
-        let src = self.first
-            + lumit_core::pixels::nearest_frame(n as f64 / self.out_fps, self.fps) as usize;
+        self.shown(self.drawn(n))
+    }
+
+    fn under(&self, n: usize) -> usize {
+        let src = match self.clock {
+            Some(clock) => usize::try_from(clock.under(n as u64)).unwrap_or(self.first),
+            None => self.first + n,
+        };
         src.min(self.end.saturating_sub(1))
+    }
+
+    pub(super) fn drawn(&self, n: usize) -> usize {
+        let n = self.picked.get(n).copied().unwrap_or(n);
+        self.clock.map_or_else(|| self.under(n), |_| n)
+    }
+
+    pub(super) fn shown(&self, drawn: usize) -> usize {
+        self.clock.map_or(drawn, |_| self.under(drawn))
+    }
+
+    pub(super) fn time(&self, n: usize, comp: &Composition) -> f64 {
+        Clock::moment(self.clock, comp, self.drawn(n) as u64)
     }
 }
 

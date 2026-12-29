@@ -54,6 +54,7 @@ import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import 'template_place.dart';
 import 'preset_actions.dart';
+import '../state/keymap.dart' show claimWheel;
 import '../state/staged_edit.dart';
 import '../state/timeline_columns.dart' show ValueColumn;
 import '../theme/theme.dart';
@@ -2585,7 +2586,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     frame();
   }
 
-  void _wheel(PointerSignalEvent event) {
+  void _wheel(PointerScrollEvent event) {
     if (!_camera.wheel(event)) return;
     _viewMoved = true;
   }
@@ -2922,7 +2923,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
                 graphEdgeAt(layout, at, _camera.zoom) != null;
             if (edge != _edgeHover) setState(() => _edgeHover = edge);
           },
-          onPointerSignal: _wheel,
+          onPointerSignal: (event) => claimWheel(event, _wheel),
           behavior: HitTestBehavior.opaque,
           child: tieCursorRegion(GraphCutFade(
             left: cut.left,

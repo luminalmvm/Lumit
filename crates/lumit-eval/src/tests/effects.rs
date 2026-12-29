@@ -662,6 +662,69 @@ fn seeded_effects_key_the_local_time() {
 }
 
 #[test]
+fn a_keyed_rate_names_a_frame_by_how_far_it_has_run() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp::Linear};
+    use lumit_core::model::EffectValue;
+    let mut doc = Document::new();
+    let mut comp = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
+    doc.items
+        .push(ProjectItem::Composition(comp.clone().into()));
+    let context = Arc::new(ExpressionContext {
+        document: Arc::new(doc.clone()),
+        comp: Some(comp.id),
+        layer: Some(comp.layers[0].id),
+        comp_time: 3.0,
+        current_depth: 0,
+        inputs: None,
+    });
+    let mut found = 0;
+    for schema in lumit_core::fx::catalogue::BUILTINS {
+        let name = schema.match_name;
+        let def = lumit_core::fx::builtins::def(name).unwrap();
+        let fresh = lumit_core::fx::builtins::instantiate(name).unwrap();
+        for (at, row) in fresh.params.iter().enumerate() {
+            let EffectValue::Float(now) = &row.value else {
+                continue;
+            };
+            let last = now.value_at(0.0) + 1.0;
+            let mut seen = |first: f64| {
+                let keys = [(0, first), (1, last), (2, last)].map(|(time, value)| Keyframe {
+                    time: Rational::new(time, 1).unwrap(),
+                    value,
+                    interp_in: Linear,
+                    interp_out: Linear,
+                });
+                let mut inst = fresh.clone();
+                inst.params[at].value = EffectValue::Float(Property {
+                    animation: Animation::Keyframed(keys.to_vec()),
+                    extra: serde_json::Map::new(),
+                });
+                let mut drawn = Vec::new();
+                let cx = lumit_core::fx::registry::ResolveCx {
+                    inst: &inst,
+                    lt: 3.0,
+                    diag_px: 100.0,
+                    px_scale: 1.0,
+                    markers: &lumit_core::fx::markers::MarkerContext::NONE,
+                    context: context.clone(),
+                };
+                def.resolve_derived(&cx, &mut |id, value| {
+                    drawn.push(format!("{id:?} {value:?}"))
+                });
+                comp.layers[0].effects = vec![inst];
+                (drawn, key(&doc, &comp, 3.0))
+            };
+            let (one, other) = (seen(last + 1.0), seen(last + 2.5));
+            if one.0 != other.0 {
+                found += 1;
+                assert_ne!(one.1, other.1, "{name} {}", row.id);
+            }
+        }
+    }
+    assert!(found > 20, "{found}");
+}
+
+#[test]
 fn marker_driven_flash_keys_the_window_it_reads() {
     use lumit_core::markers::Marker;
     use lumit_core::model::{EffectValue, ProjectItem, SolidDef};
@@ -778,4 +841,77 @@ fn a_read_layer_is_named_with_its_hidden_parent() {
     let mut moved = comp.clone();
     moved.layers[2].transform.position_x = lumit_core::anim::Property::fixed(40.0);
     assert_ne!(key(&doc, &comp, 1.0), key(&doc, &moved, 1.0));
+}
+
+fn keyed(keys: &[(i64, f64)]) -> lumit_core::anim::Property {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp::Linear};
+    let keys = keys.iter().map(|&(at, value)| Keyframe {
+        time: Rational::new(at, 24).unwrap(),
+        value,
+        interp_in: Linear,
+        interp_out: Linear,
+    });
+    Property {
+        animation: Animation::Keyframed(keys.collect()),
+        extra: serde_json::Map::new(),
+    }
+}
+
+#[test]
+fn a_film_strip_is_named_by_where_it_sits() {
+    use lumit_core::anim::Property;
+    use lumit_core::model::EffectValue;
+    let fresh = lumit_core::fx::builtins::instantiate("film_strip").unwrap();
+    let shown = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
+    let named = |rows: &[(&str, Property)], from: i64| {
+        let (mut comp, mut strip) = (shown.clone(), fresh.clone());
+        for p in &mut strip.params {
+            if let Some((_, value)) = rows.iter().find(|(id, _)| *id == p.id) {
+                p.value = EffectValue::Float(value.clone());
+            }
+            if p.id == "shows" {
+                p.value = EffectValue::Choice(1);
+            }
+        }
+        comp.layers[0].effects = vec![strip];
+        comp.layers[0].in_point = CompTime(Rational::new(from, 240).unwrap());
+        let mut doc = Document::new();
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        key(&doc, &comp, 3.0)
+    };
+    let still = |v: f64| Property::fixed(v);
+    assert_eq!(named(&[], 0), named(&[], 0));
+    assert_ne!(named(&[], 0), named(&[], 11), "the in point");
+    let speeds = |first: f64| keyed(&[(0, first), (24, 0.8), (48, 0.8)]);
+    let ran = [0.8, 0.81].map(|first| named(&[("speed", speeds(first))], 0));
+    assert_ne!(ran[0], ran[1], "an earlier Speed key");
+    let places = |next: f64| keyed(&[(0, 1.0), (72, 1.0), (75, next)]);
+    let blurred =
+        [1.0, 1.1].map(|next| named(&[("position", places(next)), ("speed", still(0.0))], 0));
+    assert_ne!(blurred[0], blurred[1], "the next Position key");
+}
+
+#[test]
+fn a_film_strip_is_named_by_the_frames_its_cells_are_cleaned_with() {
+    let fresh = |name| lumit_core::fx::builtins::instantiate(name).unwrap();
+    let mut strip = fresh("film_strip");
+    for p in strip.params.iter_mut().filter(|p| p.id == "shows") {
+        p.value = lumit_core::model::EffectValue::Choice(1);
+    }
+    let mut over = text_layer("over", 0.0, 10.0, 0.0);
+    over.kind = LayerKind::Adjustment;
+    over.effects = vec![fresh("denoise"), strip];
+    let mut shown = comp_with(vec![over, text_layer("x", 0.0, 10.0, 0.0)]);
+    shown.frame_rate = FrameRate::new(24, 1).unwrap();
+    let named = |moved: f64| {
+        let mut comp = shown.clone();
+        comp.layers[1].transform.position_x = keyed(&[(76, 0.0), (77, moved), (78, 0.0)]);
+        let mut doc = Document::new();
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        key(&doc, &comp, 3.0)
+    };
+    assert_eq!(named(0.0), named(0.0));
+    assert_ne!(named(0.0), named(40.0));
 }

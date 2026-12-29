@@ -162,7 +162,7 @@ class CompTabsFrb extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: LumitTooltip(
               message: l10n.keyExportTheComposition,
-              action: 'file.export',
+              action: 'export.queue.add',
               child: HouseButton(
                 key: const ValueKey('tl-export'),
                 small: true,
@@ -319,7 +319,7 @@ class CompTabsFrb extends StatelessWidget {
                         ],
                         if (uiState.workspace.activePreset != WorkspacePreset.export) LumitTooltip(
                           message: l10n.keyExportTheComposition,
-                          action: 'file.export',
+                          action: 'export.queue.add',
                           child: HouseButton(
                             key: const ValueKey('tl-export'),
                             small: true,
@@ -2100,12 +2100,12 @@ class TimelineRuler extends StatefulWidget {
   final double height;
   final ValueChanged<int> onSeek;
 
-  /// Dragging a work-area edge, or double-clicking the band to give
-  /// the whole comp back (docs/07 §4.1) — which is what the **null span**
-  /// means, the same "not narrowed" the engine holds. The callback itself
+  /// Dragging a work-area edge. The **null span** gives the whole comp back
+  /// (docs/07 §4.1), the same "not narrowed" the engine holds. The callback itself
   /// being null leaves the edges as plain marks, which is what a caller with
   /// nothing to commit to wants.
   final void Function(BridgeSpan? span)? onWorkArea;
+  final VoidCallback? onFitWork;
 
   final List<SnapTarget> snapTargets;
   final SnapTarget? laneSnap;
@@ -2155,6 +2155,7 @@ class TimelineRuler extends StatefulWidget {
     required this.onSeek,
     this.work,
     this.onWorkArea,
+    this.onFitWork,
     this.onWorkPreview,
     this.onMarkersChanged,
     this.onMarkerPreview,
@@ -2733,8 +2734,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
           return;
         }
         // On ground nothing else claimed.
-        // **On the band**: the work area goes back to the whole comp
-        // (docs/07 §4.1). Anywhere else: a marker is made at that frame.
+        // **On the band**: the work area fits the layers, or goes back to the
+        // whole comp. Anywhere else: a marker is made at that frame.
         //
         // **The waist divides this one gesture**, though nothing is drawn
         // along it any more. It has to: a comp nobody has narrowed
@@ -2750,7 +2751,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
             x >= axis.xOf(work.start) &&
             x <= axis.xOf(work.end);
         if (onBand) {
-          widget.onWorkArea?.call(null);
+          (widget.onFitWork ?? () => widget.onWorkArea?.call(null))();
         } else if (widget.onMarkersChanged != null) {
           _createMarkerAt(axis.frameAt(x));
         }

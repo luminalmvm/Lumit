@@ -273,8 +273,8 @@ pub(crate) fn looks_of(
     context: &Arc<ExpressionContext>,
     picture: &dyn Fn(&EffectInstance, &str) -> Option<DofInputDraw>,
 ) -> Vec<Look> {
-    let read =
-        |p: &lumit_core::anim::Property| p.value_at_with_context(lt, Arc::clone(context)) as f32;
+    let value = |p: &lumit_core::anim::Property| p.value_in(lt, context);
+    let read = |p: &lumit_core::anim::Property| value(p) as f32;
     let mut out = Vec::new();
     for (index, file) in materials.iter().enumerate() {
         let rows = kept_for(kept, materials, index);
@@ -298,10 +298,8 @@ pub(crate) fn looks_of(
         };
         let colour = |id: &str| match rows.param(id) {
             Some(EffectValue::Colour(c)) => {
-                let mut v = c
-                    .each_ref()
-                    .map(|p| p.value_at_with_context(lt, Arc::clone(context)));
-                lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing);
+                let mut v = c.each_ref().map(value);
+                lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing, &value);
                 Some([v[0] as f32, v[1] as f32, v[2] as f32])
             }
             _ => None,

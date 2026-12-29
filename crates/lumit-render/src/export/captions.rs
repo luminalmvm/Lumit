@@ -128,7 +128,11 @@ fn streams(
     };
     // The moment each written frame shows, so the captions change where the
     // picture would have.
-    let times: Vec<f64> = (0..span.total).map(|n| time(span.source(n))).collect();
+    let written = |n| match span.clock {
+        Some(clock) => clock.exact(n as u64).to_f64(),
+        None => time(span.source(n)),
+    };
+    let times: Vec<f64> = (0..span.total).map(written).collect();
     let shift = Rational::from_f64_on_grid(time(span.first), 1000).unwrap_or(Rational::ZERO);
     let back = |t: Rational| {
         t.checked_sub(shift)
@@ -474,6 +478,24 @@ mod tests {
             assert!(std::fs::read(file).unwrap() == EARLIER, "{file:?}");
         }
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), there.len());
+    }
+
+    #[test]
+    fn captions_can_be_the_whole_export() {
+        let (doc, comp, _) = caption_doc();
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("shot.srt");
+        std::fs::write(&out, b"earlier").unwrap();
+        let spec = ExportSpec {
+            format: ExportFormat::Captions(SubtitleFormat::Srt),
+            captions: CaptionsOut::File(SubtitleFormat::Srt),
+            ..ExportSpec::default()
+        };
+        let Some(()) = export(&doc, comp, &out, spec) else {
+            return;
+        };
+        assert!(std::fs::read_to_string(&out).unwrap().contains("Hello"));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

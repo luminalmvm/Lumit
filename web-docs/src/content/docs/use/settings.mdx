@@ -46,7 +46,7 @@ The window resizes from its corner and opens where it was left.
   computer. **New project template**, a project that every new one starts as a copy of:
   **Choose…** picks it and **Clear** goes back to an empty project. **Panel layout ▸ Reset
   workspace** puts the preset in use back to how it shipped, or switches to
-  [Edit](/use/workspaces/#the-shipped-workspaces) under a workspace of your own.
+  [Compositing](/use/workspaces/#the-shipped-workspaces) under a workspace of your own.
 - **Privacy**: **Share anonymous telemetry**, on as shipped, shares the Lumit version and
   whether it is a nightly build, the operating system and its version, the processor type,
   the system's language, some settings, such as the style and the shortcut preset, and the
@@ -80,10 +80,11 @@ The window resizes from its corner and opens where it was left.
   [edit the open project](/use/command-line/#let-another-program-edit-the-project-open-in-lumit).
   **After Effects presets** turns a folder of `.ffx` presets into
   [Lumit presets](/panels/effects-presets/#after-effects-presets). **3D app**, the Blender
-  that opens `.blend`, USD, Alembic, PLY and STL files and reads a scene's
+  that opens `.blend` files and reads a scene's
   [cameras and lights](/use/importing/#cameras-and-lights-from-blender), with its version.
   Lumit finds one on its own; **Choose…** picks another program and **Clear** goes back to
-  the one found.
+  the one found. With none, it reads **Blender import** while that
+  [addon](/use/addons/#blender-import) is installed.
 - **Control surfaces**: **Tangent panels**, which connects to Tangent Hub, a switch for each
   MIDI input under its own name, **MIDI learn**, and a row for each learned control. With no
   MIDI input, **MIDI devices** reads **None found**. See
@@ -384,9 +385,8 @@ What the Export page opens on.
 - **Default preset**: an export preset, or **None**. **Set as default** in the export
   dialogue sets it too, with the format. See [Presets](/use/export/#presets).
 - **Filename template**: the name suggested for a file, where **Destination** gives a
-  folder. `{comp}` is the composition's name, `{preset}` the export preset's own file name
-  and `{date}` the date, as `YYYY-MM-DD` in UTC. A character Windows does not allow in a
-  file name becomes `_`.
+  folder. It takes the words listed under [Files](/use/export/#files), such as `{comp}` and
+  `{date}`. A character Windows does not allow in a file name becomes `_`.
 - **Destination**: **Ask every time**, **Beside the project**, or **A folder I choose**,
   which **Choose…** names.
 - **Notify when exports end**: on by default. The system shows a notification when an export

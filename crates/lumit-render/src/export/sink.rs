@@ -46,7 +46,11 @@ fn video_settings(
     let (fps_num, fps_den) = fps_rational(out_fps);
     let delivered = frame::delivered(spec, comp);
     // Encoded frame dimensions must be even for 4:2:0 H.264/HEVC.
-    let (width, height) = ((delivered.0 & !1).max(2), (delivered.1 & !1).max(2));
+    let (width, height) = if codec.any_size() {
+        delivered
+    } else {
+        ((delivered.0 & !1).max(2), (delivered.1 & !1).max(2))
+    };
     let (bit_rate, max_rate) = match spec.resolved_bitrate((width, height), out_fps) {
         Some((target, peak)) => (Some(target), peak),
         None => (None, None),
@@ -131,14 +135,21 @@ pub(super) fn open(
                 size: (settings.width, settings.height),
             }
         }
-        ExportFormat::Images(format) => {
+        ExportFormat::Images(format) | ExportFormat::Still(format) => {
             let (tw, th) = (delivered.0.max(1), delivered.1.max(1));
+            let still = matches!(spec.format, ExportFormat::Still(_));
+            let path = if still {
+                opened.store(true, Ordering::Relaxed);
+                out_path.with_file_name(format!(".{}.{}", Uuid::now_v7(), format.extension()))
+            } else {
+                out_path.to_path_buf()
+            };
             #[cfg(target_arch = "wasm32")]
             let open_sequence = lumit_media::encode::ImageSequenceEncoder::open;
             #[cfg(not(target_arch = "wasm32"))]
             let open_sequence = lumit_media::encode::ImageSequenceEncoder::open_at;
             let encoder = open_sequence(
-                out_path,
+                &path,
                 format,
                 tw,
                 th,
@@ -152,7 +163,8 @@ pub(super) fn open(
             .map_err(|e| e.to_string())?;
             let _ = tx.send(ExportEvent::Encoder(format.label()));
             Sink::Images {
-                path: out_path.to_path_buf(),
+                path,
+                still: still.then(|| out_path.to_path_buf()),
                 encoder,
                 size: (tw, th),
                 written: skip,
@@ -184,7 +196,9 @@ pub(super) fn open(
                 size: (tw, th),
             }
         }
-        ExportFormat::Audio(_) => return Err("audio-only export took the picture path".into()),
+        ExportFormat::Audio(_) | ExportFormat::Stems(_) | ExportFormat::Captions(_) => {
+            return Err("audio-only export took the picture path".into())
+        }
     };
     Ok(sink)
 }

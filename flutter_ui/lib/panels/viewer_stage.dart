@@ -599,11 +599,13 @@ class ViewerStage extends StatelessWidget {
         cube: cube,
         cubeFrame: uiState.playheadFrame.value,
         cubeOwners: cube == null ||
-                !entry.info.effects.any((fx) => fx.partOf != null)
+                !entry.info.effects
+                    .followedBy(entry.info.clips.expand((c) => c.effects))
+                    .any((fx) => fx.partOf != null)
             ? const []
             : uiState.layerBounds.boxOwnersOf(entry,
                 revision: revision, frame: uiState.playheadFrame.value),
-        litOwners: uiState.pickedEffects.value.layer == id.toString()
+        litOwners: uiState.selectedEffectTarget?.layer.internallayerId == id
             ? {...uiState.pickedEffects.value.effects}
             : const {},
         shown: uiState.covers(entry) &&

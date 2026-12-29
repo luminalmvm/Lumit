@@ -9,7 +9,6 @@
 //! time is the layer built again at another moment ([`crate::fx::moments`]),
 //! which the GPU pass reads in place of its input.
 
-use crate::anim::Animation;
 use crate::fx::{
     builtins::EDGE_OPTIONS, cpu, markers::MarkerContext, maths::hue_matrix_rgb,
     maths::rgb_split_offset, moments::OwnMoments, noise::hash01, params::ParamId, params::Params,
@@ -535,7 +534,7 @@ fn latest_hit(
                 0
             };
             match e.param("rate") {
-                Some(EffectValue::Float(p)) if matches!(p.animation, Animation::Keyframed(_)) => {
+                Some(EffectValue::Float(p)) if p.adds_up() => {
                     keyed_start(seed, timed, frame, &|f| p.run(f / fps), &snap)?
                 }
                 _ if rate > 0.0 => random_start(seed, timed, frame, fps / rate)?,
@@ -672,6 +671,7 @@ impl EffectDef for JoltDef {
         (frames != 0.0).then(|| OwnMoments {
             a: lt + way * frames / fps,
             b: None,
+            more: Vec::new(),
         })
     }
 

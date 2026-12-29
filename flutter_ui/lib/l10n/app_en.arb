@@ -706,9 +706,9 @@
   "@projectTooNew": {
     "description": "Bottom-strip notice when a project file would not open because a newer version of Lumit saved it."
   },
-  "blenderNotFound": "No 3D app found",
-  "@blenderNotFound": {
-    "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and no copy of Blender, the separate 3D program that reads it, was found on this computer. The same wording as the no 3D app badge in the Project panel."
+  "importAddonMissing": "An addon this file needs is not installed",
+  "@importAddonMissing": {
+    "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and neither the addon that reads it nor a 3D app of the user's own is on this computer. The Addons page opens at the addon's row at the same time."
   },
   "projectOpenElsewhere": "This project is already open in another Lumit window",
   "@projectOpenElsewhere": {
@@ -2487,23 +2487,11 @@
   "@flowPresetAuto": {
     "description": "Input rate preset: use the footage's own frame rate."
   },
-  "flowPresetCadence": "On {n}s ({fps})",
-  "@flowPresetCadence": {
-    "description": "Input rate preset for animation drawn on 2s, 3s or 4s — each drawing held {n} frames. Animator's jargon; {fps} is the resulting frame rate.",
+  "flowCadence": "On {frames}s",
+  "@flowCadence": {
+    "description": "Input rate list, animator's jargon for animation drawn on 2s, 3s or 4s: each drawing held for {frames} frames. The frame rate it comes to is drawn beside it.",
     "placeholders": {
-      "n": {
-        "type": "String"
-      },
-      "fps": {
-        "type": "String"
-      }
-    }
-  },
-  "flowPresetFps": "{fps} fps",
-  "@flowPresetFps": {
-    "description": "Input rate preset naming a plain frame rate, such as 24 fps.",
-    "placeholders": {
-      "fps": {
+      "frames": {
         "type": "String"
       }
     }
@@ -3073,6 +3061,18 @@
   "formatQtAnimation": "QuickTime Animation (.mov)",
   "@formatQtAnimation": {
     "description": "Export format: lossless QuickTime with transparency. QuickTime, Animation and .mov are technical names and stay as they are."
+  },
+  "formatHap": "HAP (.mov)",
+  "@formatHap": {
+    "description": "Export format: a QuickTime file that media servers and video walls play. HAP and .mov are technical names and stay as they are."
+  },
+  "formatHapAlpha": "HAP Alpha (.mov)",
+  "@formatHapAlpha": {
+    "description": "Export format: HAP with transparency. HAP Alpha and .mov are technical names and stay as they are."
+  },
+  "formatHapQ": "HAP Q (.mov)",
+  "@formatHapQ": {
+    "description": "Export format: HAP at a higher quality and about twice the size, without transparency. HAP Q and .mov are technical names and stay as they are."
   },
   "formatWebmPicker": "WebM video",
   "@formatWebmPicker": {
@@ -8860,6 +8860,10 @@
   "@interpretPreserveRgb": {
     "description": "The Interpret footage window, opened from a footage item's menu in the Project panel, Colour page: a tick that takes the file's numbers as they are, with no colour conversion."
   },
+  "interpretFileRate": "From file",
+  "@interpretFileRate": {
+    "description": "Interpret footage, the first choice in the Frame rate list, and in the Pixel aspect ratio list where the file has a shape of its own: use what the file says. The number is drawn beside it."
+  },
   "interpretFromFile": "From file ({value})",
   "@interpretFromFile": {
     "description": "The Interpret footage window: a list entry or a note giving what the file itself says, such as its own frame rate or field order. {value} is that value.",
@@ -9249,6 +9253,10 @@
   },
   "keyRampTheSpeedFromThePlayhead": "Ramp the speed from the playhead",
   "@keyRampTheSpeedFromThePlayhead": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyShowTheSpeedGraph": "Show the speed graph",
+  "@keyShowTheSpeedGraph": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
   "keyGoToTheEnd": "Go to the end",
@@ -12228,9 +12236,9 @@
   "@projectItemConverting": {
     "description": "Project panel row badge, beside the item name: this 3D model is being turned into a form Lumit reads by the user's Blender, which takes a while the first time. Lower case, one word, like the other row badges."
   },
-  "projectItemNoBlender": "no 3D app",
-  "@projectItemNoBlender": {
-    "description": "Warning badge beside a 3D model in the Project panel that opens through a separate 3D program (a .blend, USD, Alembic file) when none was found on this computer. Lower case first word, like the other row badges. Clicking it opens Settings at the 3D app row."
+  "projectItemNeedsAddon": "needs addon",
+  "@projectItemNeedsAddon": {
+    "description": "Warning badge beside a 3D model in the Project panel that only opens with an addon (a .blend file) when the addon isn't installed. Lower case, like the other row badges. Clicking it opens the Addons page in Settings at that addon's row."
   },
   "exportModelsUnread": "Can't read {names}",
   "@exportModelsUnread": {
@@ -12257,9 +12265,9 @@
   "@tipProjectNoImporter": {
     "description": "Tooltip on the unreadable badge of a Project panel 3D model whose file type the Blender found has no importer for, as with Collada files on Blender 5. Blender is a product name; keep it as it is."
   },
-  "tipProjectNoBlender": "3D app",
-  "@tipProjectNoBlender": {
-    "description": "Tooltip on the no 3D app badge of a Project panel 3D model. Clicking the badge opens Settings at the 3D app row."
+  "blendAddon": "Blender import",
+  "@blendAddon": {
+    "description": "The name of the addon that opens .blend files. Tooltip on the needs addon badge of a Project panel 3D model, and the 3D app row in Settings when the addon is what opens them. A product name, not translated."
   },
   "menuEditInBlender": "Edit in 3D app",
   "@menuEditInBlender": {
@@ -14208,7 +14216,7 @@
   },
   "tipSpeedGraph": "Speed graph",
   "@tipSpeedGraph": {
-    "description": "Tooltip: show how fast the value changes. One or two words."
+    "description": "Tooltip and menu row: show how fast the value changes. One or two words."
   },
   "tipStopAnimating": "Stop animating",
   "@tipStopAnimating": {
@@ -15064,13 +15072,9 @@
   "@shapeDeformDetail": {
     "description": "Timeline row under a shape layer's art: how many times for each bump the noise is read along the path. Fewer bends the outline more broadly."
   },
-  "retimePickLayer": "Pick a layer",
-  "@retimePickLayer": {
-    "description": "Empty state of the graph in the Retiming workspace: no layer is selected, so there is no Retime to draw."
-  },
   "retimeRamp": "Ramp…",
   "@retimeRamp": {
-    "description": "Retime panel button and Retime row menu: opens a small box that ramps the speed from the playhead."
+    "description": "Retime row and Layer menus: opens a small box that ramps the speed from the playhead."
   },
   "retimeRampTo": "To",
   "@retimeRampTo": {
@@ -15094,7 +15098,7 @@
   },
   "retimeFreeze": "Freeze frame",
   "@retimeFreeze": {
-    "description": "Retime panel button and the Retime and layer menus: holds the frame under the playhead for the length last set, then carries on."
+    "description": "Layer and graph menus, and the button of the box that asks how long: holds the frame under the playhead for the length last set, then carries on."
   },
   "stretchTitle": "Stretch",
   "@stretchTitle": {
@@ -15601,6 +15605,11 @@
     "description": "The unit rider beside an effect parameter's value when the number is a distance in pixels at composition size. Abbreviated because it sits in a narrow column beside the number.",
     "type": "text"
   },
+  "unitSymbolPerSecond": "a sec",
+  "@unitSymbolPerSecond": {
+    "description": "The unit rider beside an effect parameter's value when the number is so many a second, such as the frames of film that run past. Lower case, and as short as it can be.",
+    "type": "text"
+  },
   "unitSymbolSeconds": "s",
   "@unitSymbolSeconds": {
     "description": "The unit rider beside an effect parameter's value when the number is a length of time in seconds. Abbreviated because it sits in a narrow column beside the number.",
@@ -16037,17 +16046,17 @@
   "@workspaceColour": {
     "description": "The name of a panel arrangement, tuned for grading."
   },
-  "workspaceEdit": "Edit",
-  "@workspaceEdit": {
-    "description": "The name of a panel arrangement, tuned for cutting."
+  "workspaceCompositing": "Compositing",
+  "@workspaceCompositing": {
+    "description": "The name of the main panel arrangement, for layers, effects and animation. The same word as in the Compositing timeline."
   },
   "workspaceEffects": "Effects",
   "@workspaceEffects": {
-    "description": "The name of a panel arrangement, tuned for working on effects."
+    "description": "A layer's Effects heading in the timeline. Also the name of a saved panel arrangement for working on effects."
   },
   "workspaceRetiming": "Retiming",
   "@workspaceRetiming": {
-    "description": "The name of a panel arrangement, tuned for shaping how things move: the Easing panel down the right and a tall Timeline. 'Retiming' is the gerund of the Lumit term Retime — keep it a noun for the kind of work."
+    "description": "The name of a saved panel arrangement for changing the speed of things. 'Retiming' is the gerund of the Lumit term Retime — keep it a noun for the kind of work."
   },
   "workspaceCut": "NLE",
   "@workspaceCut": {
@@ -19319,6 +19328,67 @@
   "@exportSpanWholeComp": {
     "description": "Export dialog: span: every frame of the composition."
   },
+  "exportFiles": "Files",
+  "@exportFiles": {
+    "description": "Export settings: read out for the list of files that will be exported."
+  },
+  "exportFilesAbout": "{files}, about {size}",
+  "@exportFilesAbout": {
+    "description": "Export settings, bottom line: how many files Export will write and how big they will be together. {files} is already a phrase such as 4 files.",
+    "placeholders": {
+      "files": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportFilesTotal": "{files}, {size}",
+  "@exportFilesTotal": {
+    "description": "Export settings, bottom line once every file is written: how many there are and their real size together. {files} is already a phrase such as 4 files.",
+    "placeholders": {
+      "files": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportedIn": "Exported in {time}",
+  "@exportedIn": {
+    "description": "Export settings, bottom line once every file is written: how long the exports took. {time} is a phrase such as 16 s.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "exportSpanRegions": "A file for each region",
+  "@exportSpanRegions": {
+    "description": "Export settings, the menu of how much to export: every marked region is written as a file of its own."
+  },
+  "exportStillAtPlayhead": "Still at the playhead",
+  "@exportStillAtPlayhead": {
+    "description": "Export settings, Add a file menu: one image of the frame the playhead is on."
+  },
+  "exportSoundOnly": "Sound only",
+  "@exportSoundOnly": {
+    "description": "Export settings, Add a file menu: a sound file with no picture."
+  },
+  "exportStemsFile": "Stems, a file for each bus",
+  "@exportStemsFile": {
+    "description": "Export settings, Add a file menu: a sound file for each mixer bus."
+  },
+  "exportTypeStill": "Still",
+  "@exportTypeStill": {
+    "description": "Export settings: the kind of file that is one image."
+  },
+  "exportUsePlayhead": "Use playhead",
+  "@exportUsePlayhead": {
+    "description": "Export settings, beside the frame number of a still: take the frame the playhead is on."
+  },
   "exportSpanFrames": "Frames",
   "@exportSpanFrames": {
     "description": "Export dialog: row label for the two frame numbers of a span of one’s own."
@@ -19351,6 +19421,10 @@
   "@exportResize": {
     "description": "Export dialog: row label: write the picture at a size of one’s own."
   },
+  "exportResizeQuality": "Resize quality",
+  "@exportResizeQuality": {
+    "description": "Export settings, Picture section, under Resize while it is ticked: row label for how carefully the picture is resized. Its choices are exportResampleHigh and exportResampleFast."
+  },
   "exportLockAspect": "Lock aspect",
   "@exportLockAspect": {
     "description": "Export dialog: tick beside Resize: keep the shape when one side is changed."
@@ -19371,41 +19445,68 @@
   "@exportAudioOff": {
     "description": "Export dialog: audio: no sound is written."
   },
-  "exportSummary": "{frames} frames · {seconds} s · {width}×{height} · {fps} fps",
+  "exportSummary": "{frames} frames · {seconds} s",
   "@exportSummary": {
-    "description": "Export dialog: the footer line stating what pressing Export would produce.",
+    "description": "Export panel: how much is exported, as a number of frames and a length in seconds. Beside the buttons until the size of the file is known, and beside Time.",
     "placeholders": {
       "frames": {
         "type": "String"
       },
       "seconds": {
         "type": "String"
-      },
-      "width": {
-        "type": "String"
-      },
-      "height": {
-        "type": "String"
-      },
-      "fps": {
-        "type": "String"
       }
     }
   },
-  "exportSummarySize": "≈ {size} GB",
-  "@exportSummarySize": {
-    "description": "Export dialog: the footer line’s estimate of the file size, appended to the summary.",
+  "exportAbout": "About {size}",
+  "@exportAbout": {
+    "description": "Export panel, beside the buttons: about how big the exported file will be. {size} is a size with its unit.",
     "placeholders": {
       "size": {
         "type": "String"
       }
     }
   },
-  "exportSummarySizeMb": "≈ {size} MB",
-  "@exportSummarySizeMb": {
-    "description": "Export dialog: the footer line’s estimate of the file size when it is under a gigabyte.",
+  "exportUnder": "Under {size}",
+  "@exportUnder": {
+    "description": "Export panel, beside the buttons: the exported file will be smaller than this. {size} is a size with its unit.",
     "placeholders": {
       "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportFree": "{size} free",
+  "@exportFree": {
+    "description": "Export settings, bottom line: how much room is left on the drive the files go to.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTakesSeconds": "Takes {n} s",
+  "@exportTakesSeconds": {
+    "description": "Export panel, beside the buttons, under the file size: about how long the export will take, in seconds.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTakesMinutes": "Takes {n} min",
+  "@exportTakesMinutes": {
+    "description": "Export panel, beside the buttons, under the file size: about how long the export will take, in minutes.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTakesHours": "Takes {n} h",
+  "@exportTakesHours": {
+    "description": "Export panel, beside the buttons, under the file size: about how long the export will take, in hours with one decimal place.",
+    "placeholders": {
+      "n": {
         "type": "String"
       }
     }
@@ -19517,6 +19618,27 @@
   "@exportQueueSettings": {
     "description": "Export queue window: tooltip on the mark that opens a waiting item's export settings."
   },
+  "panelExportTimeline": "Export timeline",
+  "@panelExportTimeline": {
+    "description": "Panel name: the composition's finished frames and sound over time, with the ends of what is exported."
+  },
+  "exportEditIn": "Edit in {workspace}",
+  "@exportEditIn": {
+    "description": "Export timeline: button that goes back to the workspace the composition was last edited in.",
+    "placeholders": {
+      "workspace": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTimelineStart": "Start",
+  "@exportTimelineStart": {
+    "description": "Export timeline: the handle on the first frame that is exported."
+  },
+  "exportTimelineEnd": "End",
+  "@exportTimelineEnd": {
+    "description": "Export timeline: the handle on the last frame that is exported."
+  },
   "panelExportSettings": "Export settings",
   "@panelExportSettings": {
     "description": "Panel name: the settings a composition is exported with."
@@ -19524,6 +19646,15 @@
   "exportQueueNotWaiting": "No longer waiting",
   "@exportQueueNotWaiting": {
     "description": "Export dialog, opened from a queue item: shown in the footer when the item started or was removed before its changes were saved."
+  },
+  "exportStartedUnchanged": "{file} has started, so nothing was changed",
+  "@exportStartedUnchanged": {
+    "description": "Notice when a waiting row started exporting while its settings were open with changes not yet saved. {file} is a file name.",
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
   },
   "exportPickTitle": "Add compositions",
   "@exportPickTitle": {
@@ -19952,7 +20083,7 @@
   },
   "exportPresetMore": "More",
   "@exportPresetMore": {
-    "description": "Tooltip on the three dots beside the Export window's preset list, which open Edit and Set as default."
+    "description": "Tooltip on the three dots beside the Export window's preset list, which open Edit and Set as default, and on a finished row of the Export queue, which open its menu."
   },
   "exportPresetEdit": "Edit…",
   "@exportPresetEdit": {
@@ -20116,7 +20247,7 @@
   },
   "exportResampleHigh": "High",
   "@exportResampleHigh": {
-    "description": "Export dialog, Resize row: the quality a resized frame is resampled at. Disabled — the export path has one resampler."
+    "description": "Export settings, Resize quality: the sharper of the two choices, and the default. Its opposite is exportResampleFast."
   },
   "exportCrop": "Crop",
   "@exportCrop": {
@@ -20668,7 +20799,7 @@
   },
   "exportResampleFast": "Fast",
   "@exportResampleFast": {
-    "description": "Export dialog, Picture section, at the end of the Resize row: the quicker of the two resampling filters, and the default. Its opposite is exportResampleHigh."
+    "description": "Export settings, Resize quality: the quicker of the two choices. Its opposite is exportResampleHigh."
   },
   "exportColourSpaceLinear": "Linear",
   "@exportColourSpaceLinear": {
@@ -20990,6 +21121,15 @@
   "tipTangentFree": "Free tangents",
   "@tipTangentFree": {
     "description": "Timeline, Graph mode: the tooltip on the Free tangent button — tangents shaped by hand rather than worked out from the neighbouring keyframes."
+  },
+  "valueListOf": "{name} list",
+  "@valueListOf": {
+    "description": "Read out by a screen reader for the arrow that opens the list in a number box, such as Frame rate list. {name} is the box's own name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "scrubLadderAlt": "ALT ×.01",
   "@scrubLadderAlt": {
@@ -24699,6 +24839,10 @@
   "@addonTaskSegmentation": {
     "description": "Settings window, Addons: what a model pack does, shown on its row. This one traces the thing you clicked on."
   },
+  "addonTaskFiles": "3D files",
+  "@addonTaskFiles": {
+    "description": "Settings window, Addons: what the addon that opens .blend files is for, shown on its row after its licence and size."
+  },
   "addonTaskVoice": "Voice isolation",
   "@addonTaskVoice": {
     "description": "Settings window, Addons: what a model pack does, shown on its row. This one keeps speech and turns everything else down."
@@ -24738,6 +24882,164 @@
   "exportAddonMissing": "An addon this project needs is not installed",
   "@exportAddonMissing": {
     "description": "Export dialogue footer, in place of the summary: a layer asks for a model engine this machine cannot run, so the export is refused rather than written with something else."
+  },
+  "exportChecks": "Before exporting",
+  "@exportChecks": {
+    "description": "Export panel: what a screen reader calls the lines above the Export button that say what may go wrong with the export."
+  },
+  "exportCheckMissing": "{count, plural, =1{{name} is missing} other{{count} files are missing}}",
+  "@exportCheckMissing": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: files the composition uses that can't be found. The button beside it is relinkEllipsis.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckSolo": "{count, plural, =1{Solo leaves out 1 layer} other{Solo leaves out {count} layers}}",
+  "@exportCheckSolo": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: layers that won't be in the file because another layer has Solo on. The button beside it is exportCheckIgnoreSolo.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportCheckIgnoreSolo": "Ignore solo",
+  "@exportCheckIgnoreSolo": {
+    "description": "Button beside exportCheckSolo: export every layer, whatever has Solo on."
+  },
+  "exportCheckQuality": "{quality} quality",
+  "@exportCheckQuality": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the picture is drawn at less than full quality. {quality} is exportQualityHalf, exportQualityThird or exportQualityQuarter, and the button beside it is exportQualityFull.",
+    "placeholders": {
+      "quality": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckEffects": "Effects are off",
+  "@exportCheckEffects": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the file is made without any effects. The button beside it is exportCheckTurnOn."
+  },
+  "exportCheckTurnOn": "Turn on",
+  "@exportCheckTurnOn": {
+    "description": "Button beside exportCheckEffects: export with effects."
+  },
+  "exportCheckOneFrame": "One frame long",
+  "@exportCheckOneFrame": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the range chosen is a single frame. The button beside it is exportSpanWholeComp."
+  },
+  "exportCheckBefore": "Nothing shows before {time}",
+  "@exportCheckBefore": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the range starts before the first layer. {time} is a timecode, and the button beside it is exportCheckStart.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckStart": "Start there",
+  "@exportCheckStart": {
+    "description": "Button beside exportCheckBefore: start the export where the first layer does."
+  },
+  "exportCheckAfter": "Nothing shows after {time}",
+  "@exportCheckAfter": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the range runs on past the last layer. {time} is a timecode, and the button beside it is exportCheckEnd.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckEnd": "End there",
+  "@exportCheckEnd": {
+    "description": "Button beside exportCheckAfter: end the export where the last layer does."
+  },
+  "exportCheckMuted": "Every sound layer is muted",
+  "@exportCheckMuted": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong. The button beside it is tipTransportUnmute."
+  },
+  "exportCheckThere": "{name} is already there",
+  "@exportCheckThere": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: a file of that name is there, so the export is given a number after its name. The button beside it is exportOverwrite.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckOverwrites": "Overwrites {name}",
+  "@exportCheckOverwrites": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the file already there is replaced. The button beside it is exportKeepBoth.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckAlpha": "Transparency turns black in {name}",
+  "@exportCheckAlpha": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the composition has see-through parts and the file being written can't hold them, or isn't set to. The button beside it is exportCheckKeepAlpha or exportCheckUse.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckKeepAlpha": "Keep alpha",
+  "@exportCheckKeepAlpha": {
+    "description": "Button beside exportCheckAlpha: write the transparency too."
+  },
+  "exportCheckUse": "Use {format}",
+  "@exportCheckUse": {
+    "description": "Button beside exportCheckAlpha, for a format that can't hold transparency: change to one that can. {format} is a format's name, such as ProRes 4444.",
+    "placeholders": {
+      "format": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckBars": "Black bars in {name}",
+  "@exportCheckBars": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the size chosen is another shape than the composition.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckRoom": "Needs {size}, {free} free",
+  "@exportCheckRoom": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the file won't fit on the drive. Both are sizes, such as 4.2 GB. The button beside it is exportCheckFolder.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "free": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckFolder": "Change folder",
+  "@exportCheckFolder": {
+    "description": "Button beside exportCheckRoom: choose where the file goes."
+  },
+  "exportCheckMore": "{count} more",
+  "@exportCheckMore": {
+    "description": "Export panel, under the first of the lines above the Export button: shows the rest.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exportCheckFewer": "Show fewer",
+  "@exportCheckFewer": {
+    "description": "Export panel, under the lines above the Export button: puts all but the first away."
   },
   "exportOverwriteTitle": "File exists",
   "@exportOverwriteTitle": {
@@ -25567,9 +25869,9 @@
   "@firstRunLumit": {
     "description": "First-run screen: Lumit's own shortcuts, the first of three choices beside After Effects and Vegas. The product name, so leave it as it is."
   },
-  "firstRunWorkspaceEdit": "Animate layers and effects",
-  "@firstRunWorkspaceEdit": {
-    "description": "First-run screen: under the Edit workspace's card, what it is for. Short."
+  "firstRunWorkspaceCompositing": "Animate layers and effects",
+  "@firstRunWorkspaceCompositing": {
+    "description": "First-run screen: under the Compositing workspace's card, what it is for. Short."
   },
   "firstRunWorkspaceCut": "Cut footage on tracks",
   "@firstRunWorkspaceCut": {
@@ -30605,7 +30907,7 @@
   },
   "remoteExportAgain": "Export again",
   "@remoteExportAgain": {
-    "description": "Export queue window, right-click menu of an export sent to another computer: send the same export there once more."
+    "description": "Export queue, right-click menu and button: export this again. A finished one goes to a new file, from the composition as it is now. One sent to another computer goes there once more."
   },
   "remoteSendTo": "Send to",
   "@remoteSendTo": {
@@ -30968,7 +31270,7 @@
   },
   "settingsBlender": "3D app",
   "@settingsBlender": {
-    "description": "Settings window: row naming the separate 3D program that model files Lumit cannot read itself (.blend, USD, Alembic) are converted with. Its buttons choose another program or go back to the one found."
+    "description": "Settings window: row naming the separate 3D program that model files Lumit cannot read itself (.blend) are converted with. Its buttons choose another program or go back to the one found."
   },
   "settingsBlenderNotFound": "Not found",
   "@settingsBlenderNotFound": {
@@ -34381,15 +34683,6 @@
     "placeholders": {
       "quality": {
         "type": "int"
-      }
-    }
-  },
-  "vectorRateComposition": "Composition · {fps}",
-  "@vectorRateComposition": {
-    "description": "Lottie and SVG window, Frame rate option: the composition's own rate, with the number after the dot.",
-    "placeholders": {
-      "fps": {
-        "type": "String"
       }
     }
   },
@@ -40600,6 +40893,64 @@
   "@exportComplete": {
     "description": "Export progress and queue. Complete."
   },
+  "exportCopyFile": "Copy file",
+  "@exportCopyFile": {
+    "description": "Export queue, button and right-click menu of a finished export: puts its file on the clipboard, to paste into a folder or a message."
+  },
+  "exportCopied": "Copied",
+  "@exportCopied": {
+    "description": "Export queue, the Copy file button for a moment after it is pressed."
+  },
+  "exportToProject": "Add to project",
+  "@exportToProject": {
+    "description": "Export queue, right-click menu of a finished export: import its file into the open project."
+  },
+  "exportToProjectDone": "{name} added to the project",
+  "@exportToProjectDone": {
+    "description": "Notice after Add to project in the Export queue.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Solstice.mp4"
+      }
+    }
+  },
+  "exportEditedSince": "Edited since",
+  "@exportEditedSince": {
+    "description": "Export queue, second line of a row: the composition has changed since this was queued or exported."
+  },
+  "exportUpdate": "Update",
+  "@exportUpdate": {
+    "description": "Export queue, button on a waiting row marked Edited since: export the composition as it is now."
+  },
+  "exportFileMissing": "Missing",
+  "@exportFileMissing": {
+    "description": "Export queue, second line of a finished row: its file has been moved or deleted."
+  },
+  "exportTookSeconds": "{seconds} s",
+  "@exportTookSeconds": {
+    "description": "Export queue, second line of a finished row: how long the export took, under a minute.",
+    "placeholders": {
+      "seconds": {
+        "type": "String",
+        "example": "23"
+      }
+    }
+  },
+  "exportTookMinutes": "{minutes} min {seconds} s",
+  "@exportTookMinutes": {
+    "description": "Export queue, second line of a finished row: how long the export took.",
+    "placeholders": {
+      "minutes": {
+        "type": "String",
+        "example": "3"
+      },
+      "seconds": {
+        "type": "String",
+        "example": "12"
+      }
+    }
+  },
   "exportOpenFile": "Open file",
   "@exportOpenFile": {
     "description": "Export progress and queue. Open File."
@@ -40952,7 +41303,7 @@
   },
   "fxCurl": "Curl",
   "@fxCurl": {
-    "description": "Effect controls: a control on Scratches."
+    "description": "Effect controls: a slider on Film strip, how far the film bends away at both ends."
   },
   "fxJitter": "Jitter",
   "@fxJitter": {
@@ -42184,6 +42535,70 @@
   "fxPullOutOfFocus": "Pull out of focus",
   "@fxPullOutOfFocus": {
     "description": "Effect presets: a Depth of field pro move from sharp to out of focus."
+  },
+  "fxFilmStrip": "Film strip",
+  "@fxFilmStrip": {
+    "description": "Effect name in the Add effect menu: the layer's frames printed on a length of film that runs past."
+  },
+  "fxFramesInView": "Frames in view",
+  "@fxFramesInView": {
+    "description": "Effect controls: a slider on Film strip, how many frames of film fit along the layer."
+  },
+  "fxRun": "Run",
+  "@fxRun": {
+    "description": "Effect controls: the group on Film strip that moves the film along: Position, Speed and Movement."
+  },
+  "fxFrameByFrame": "Frame by frame",
+  "@fxFrameByFrame": {
+    "description": "Effect controls: a choice of Movement on Film strip: the film is pulled down one frame at a time and held, as in a projector."
+  },
+  "fxEachFrame": "Each frame",
+  "@fxEachFrame": {
+    "description": "Effect controls: a dropdown on Film strip, what each frame of film shows."
+  },
+  "fxItsOwnMoment": "Its own moment",
+  "@fxItsOwnMoment": {
+    "description": "Effect controls: a choice of Each frame on Film strip: a frame of film holds one frame of the clip."
+  },
+  "fxPlaysTheClip": "Plays the clip",
+  "@fxPlaysTheClip": {
+    "description": "Effect controls: a choice of Each frame on Film strip: the clip plays inside every frame of film, each a little after the last."
+  },
+  "fxWholePicture": "Whole picture",
+  "@fxWholePicture": {
+    "description": "Effect controls: a choice of Fit on Film strip: the whole picture is shown inside the frame, with black beside it."
+  },
+  "fxEdgePrinting": "Edge printing",
+  "@fxEdgePrinting": {
+    "description": "Effect controls: a switch on Film strip for the words, frame numbers and bars printed along the film's edges."
+  },
+  "fxSoundtrack": "Soundtrack",
+  "@fxSoundtrack": {
+    "description": "Effect controls: a switch on Film strip for the soundtrack down the side of the film."
+  },
+  "fxBacklight": "Backlight",
+  "@fxBacklight": {
+    "description": "Effect controls: a slider on Film strip, how bright the light through the film is."
+  },
+  "fx70Mm": "70 mm",
+  "@fx70Mm": {
+    "description": "Effect controls: a choice of Format on Film strip, and the name of one of its presets."
+  },
+  "fxLightTable": "Light table",
+  "@fxLightTable": {
+    "description": "Effect controls: a preset on Film strip: slides lying on a light table."
+  },
+  "fxProjector": "Projector",
+  "@fxProjector": {
+    "description": "Effect controls: a preset on Film strip: film pulled through a projector's gate."
+  },
+  "fxHomeMovie": "Home movie",
+  "@fxHomeMovie": {
+    "description": "Effect controls: a preset on Film strip: a worn Super 8 home movie."
+  },
+  "fxStep": "Step",
+  "@fxStep": {
+    "description": "Effect controls: a counter on Film strip, how many frames of the clip lie between one frame of film and the next."
   },
   "keyShowGuides": "Show or hide guides",
   "@keyShowGuides": {

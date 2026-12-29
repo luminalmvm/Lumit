@@ -1,5 +1,4 @@
-import 'package:flutter/gestures.dart'
-    show PointerSignalEvent, PointerScrollEvent;
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/widgets.dart';
 
 import '../l10n/strings.dart';
@@ -15,8 +14,7 @@ class GraphCamera extends ValueNotifier<({Offset pan, double zoom})> {
 
   Offset toCanvas(Offset local) => (local - pan) / zoom;
 
-  bool wheel(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent) return false;
+  bool wheel(PointerScrollEvent event) {
     final next = (zoom * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
     if (next == zoom) return false;
     final anchor = toCanvas(event.localPosition);

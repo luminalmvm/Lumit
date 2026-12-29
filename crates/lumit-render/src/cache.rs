@@ -250,7 +250,11 @@ impl Stamper<'_> {
                     true => 0,
                     false => lt.to_bits(),
                 };
-                return Some((format!("model#{path}#{stamp:?}#{chosen}"), frame));
+                let ours = match crate::model::read_by_lumit(self.doc, item)? {
+                    true => format!("#ours{}", lumit_scene::READS_AS),
+                    false => String::new(),
+                };
+                return Some((format!("model#{path}#{stamp:?}#{chosen}{ours}"), frame));
             }
         }
         // The same proxy resolution point the decode planner goes through
@@ -337,7 +341,7 @@ pub fn frame_key(
     quality: Quality,
     probes: &dyn SourceProbes,
 ) -> Option<u128> {
-    let t = frame as f64 / comp.frame_rate.fps().max(1.0);
+    let t = comp.frame_rate.seconds_at(frame as u64);
     frame_key_at(doc, comp, t, quality, probes)
 }
 
@@ -352,6 +356,7 @@ pub fn frame_key_at(
     quality: Quality,
     probes: &dyn SourceProbes,
 ) -> Option<u128> {
+    crate::audio_tap::lend();
     let stamper = Stamper::new(doc, probes, quality);
     lumit_eval::comp_frame_key(
         doc,

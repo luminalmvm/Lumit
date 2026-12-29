@@ -164,6 +164,11 @@ Move across a picture or a filmstrip to scrub it, then right-click
 and choose **Set poster frame** to keep that frame. Move across an audio waveform to hear the
 sound at the pointer while playback is stopped. List rows stay silent.
 
+Hover over the selected clip's filmstrip or waveform below the Project list to
+show its play button. Press it to hear the clip from the start and watch the
+current frame in the strip. Press it again to stop. Changing the selection,
+opening Source or starting composition playback also stops the preview.
+
 Drag sideways along a filmstrip to mark the part you want. Drag either handle to
 adjust it, or right-drag to draw a new region. The same marks appear in Source.
 Drag from inside the region to place just that part on the timeline.
@@ -351,7 +356,7 @@ everything.
 | `unreadable` | The file is on disk and Lumit cannot read it. |
 | `converting` | A 3D model is being converted. Click the badge to stop. |
 | `stopped` | The conversion was stopped. Click the badge to start it again. |
-| `no 3D app` | No 3D app was found to convert the model. Click the badge for the row in Settings. |
+| `needs addon` | The [Blender import](/use/addons/#blender-import) addon is needed to convert the model. Click the badge for its row in Settings. |
 
 <Shot file="project-badges.webp" caption="Rows wearing the Update, proxy and missing badges."/>
 
@@ -393,7 +398,7 @@ table says one row.
 | **Find missing footage** | Footage, while any is missing | Narrows the tree to the missing rows. |
 | **Reload footage** | Footage that is found | Reads the file again, as for an image sequence that has gained frames. |
 | **Show in folder** | One footage item that is found | Opens its folder. On Windows, Explorer selects the file. |
-| **Edit in 3D app** | A `.blend` file | Opens the file in the 3D app. |
+| **Edit in 3D app** | A `.blend` file | Opens the file in the 3D app, or the **3D app** row in Settings when there is none. |
 | **Interpret** | Footage that is found | **Interpret footage…**, **Remember interpretation** and **Apply interpretation**, see [Importing](/use/importing/#interpretation). **Apply interpretation** is disabled until one is remembered. |
 | **Proxy** | Footage | **Set proxy…**, **Make proxy**, **Use proxy** and **Clear proxy**, see [Proxies](/use/proxies/). The last two are listed once the item has a proxy. |
 | **Frame rate** | Image sequences | The rate the stills play at. `Enter` sets it. |

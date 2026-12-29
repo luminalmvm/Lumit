@@ -176,6 +176,7 @@ const fn unit_name(unit: Unit) -> &'static str {
         Unit::Degrees => "degrees",
         Unit::Seconds => "seconds",
         Unit::Frames => "frames",
+        Unit::PerSecond => "per_second",
         Unit::FrameWidth => "frame_width",
         Unit::FrameHeight => "frame_height",
     }

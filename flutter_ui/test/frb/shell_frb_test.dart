@@ -31,6 +31,7 @@ import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/finished.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart';
@@ -986,6 +987,46 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('HAP keeps an odd size and HAP Alpha turns the alpha on',
+        (tester) async {
+      await open(tester, before: (_, comp) {
+        final was = comp.getSettings();
+        comp.setSettings(
+          settings: BridgeCompSettings(
+            name: was.name,
+            width: 1831,
+            height: 1079,
+            fpsNum: was.fpsNum,
+            fpsDen: was.fpsDen,
+            duration: was.duration,
+            background: was.background,
+            shutterAngle: was.shutterAngle,
+            motionBlurSamples: was.motionBlurSamples,
+            motionBlurLimit: was.motionBlurLimit,
+          ),
+        );
+      });
+      Future<void> pick(String format) async {
+        await tester.tap(find.byKey(const ValueKey('export-format')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(format).last);
+        await tester.tap(find.text(format).last);
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.textContaining('1830 × 1078'), findsWidgets);
+      expect(find.text('RGB'), findsOneWidget);
+      await pick('HAP Alpha (.mov)');
+      expect(find.textContaining('1831 × 1079'), findsWidgets);
+      expect(find.text('RGB + alpha'), findsOneWidget);
+      await pick('HAP Q (.mov)');
+      expect(find.textContaining('1831 × 1079'), findsWidgets);
+      expect(find.text('RGB'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('export-close')));
+      await tester.pumpAndSettle();
+    });
+
     /// A spec the format cannot carry is refused *here*, in the footer, before
     /// anything is queued — and the actions go inert until it is answered. The
     /// engine refuses the same thing as a backstop; the point of asking early
@@ -1164,7 +1205,16 @@ void main() {
       await pick('export-guide-layers', 'Current settings');
       await pick('export-motion-blur', 'Off for all layers');
       await pick('export-retime-blend', 'Off for all layers');
-      await pick('export-resample', 'High');
+      expect(find.byKey(const ValueKey('export-resample')), findsNothing);
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('export-resize')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('export-resize')));
+      await tester.pumpAndSettle();
+      await pick('export-resample', 'Fast');
+      expect(
+          tester.getSize(find.byKey(const ValueKey('export-use-region'))).width,
+          greaterThan(100));
       await pick('export-colour-space', 'Rec. 2020');
       await pick('export-audio-sample-rate', '44.100 kHz');
       await pick('export-audio-layout', 'Mono');
@@ -1183,7 +1233,7 @@ void main() {
       expect(stored.renderGuides, isTrue);
       expect(stored.motionBlur, 2, reason: 'off for all layers is the third');
       expect(stored.retimeBlend, 1, reason: 'and the second of two');
-      expect(stored.resample, 'high');
+      expect(stored.resample, isEmpty);
       expect(stored.colourSpace, 'rec2020',
           reason: 'the space crosses as its stored name, not its label');
       expect(stored.audioRate, 44100);
@@ -1228,7 +1278,7 @@ void main() {
       // On a machine with the pack installed there is nothing to refuse, so
       // Export isn't pressed at all. A real export started here is still
       // winding down when the next test presses Export.
-      if (!subject!.addonNeeded()) {
+      if (subject!.addonNeeded(spec: plainSpec()) == null) {
         await tester.tap(find.byKey(const ValueKey('export-close')));
         await tester.pumpAndSettle();
         return;
@@ -1239,8 +1289,8 @@ void main() {
 
       expect(find.text('An addon this project needs is not installed'),
           findsOneWidget,
-          reason: 'the footer says what is wrong, in the reader\'s language');
-      expect(find.byKey(const ValueKey('export-open-addons')), findsOneWidget,
+          reason: 'the window says what is wrong, in the reader\'s language');
+      expect(find.byKey(const ValueKey('export-check-fix-refused')), findsOneWidget,
           reason: 'and the page that mends it is one press away');
       expect(exportQueueList().where((i) => i.path == target), isEmpty,
           reason: 'nothing was queued and nothing was written');
@@ -1352,6 +1402,14 @@ void main() {
           state: state,
           job: '',
           also: const [],
+          facts: const BridgeExportFacts(
+              width: 0,
+              frames: 0,
+              ended: 0,
+              edited: false,
+              missing: false,
+              earlier: false,
+              kept: false),
         );
 
     test('the export monitor follows running rows only on the Export page', () {
@@ -1374,7 +1432,7 @@ void main() {
       expect(ui.selectedComp, b);
     });
 
-    testWidgets('exporting opens beside the Timeline, or on the Export page from Cut',
+    testWidgets('exporting opens the Export workspace from every other',
         (tester) async {
       final p = freshProject();
       final ui = p.uiState;
@@ -1389,52 +1447,24 @@ void main() {
           return const SizedBox();
         }),
       ));
-      List<Panel> beside() => [
-            for (final pane in groupOf(
-                    ui.split, (panel: Panel.timeline, instance: 0))!
-                .children)
-              pane.panel,
-          ];
-      Panel front() =>
-          groupOf(ui.split, (panel: Panel.timeline, instance: 0))!
-              .activePane
-              .panel;
-
-      ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
-      await openExportPage(context: context, comp: comp);
-      expect(ui.workspace.activePreset, WorkspacePreset.edit);
-      expect(beside(), [Panel.timeline, Panel.exportSettings]);
-      expect(front(), Panel.exportSettings);
-
-      await openExportPage(context: context);
-      expect(beside(),
-          [Panel.timeline, Panel.exportSettings, Panel.exportQueue]);
-      expect(front(), Panel.exportQueue);
-      await openExportPage(context: context, comp: comp);
-      expect(front(), Panel.exportSettings);
-      expect(beside(), hasLength(3));
-
-      movePanel(ui.split, Panel.exportSettings.pane(), Panel.viewer.pane(),
-          DropPosition.stack);
-      ui.maximisedPane.value = Panel.viewer.pane();
-      await openExportPage(context: context, comp: comp);
-      expect(front(), Panel.exportSettings);
-      expect(beside(), hasLength(3));
-      expect(ui.maximisedPane.value, isNull);
-
-      for (final preset in [WorkspacePreset.cut, WorkspacePreset.audio]) {
-        ui.workspace.applyWorkspacePreset(preset);
-        ui.workspace.activePreset = null;
-        ui.activePane.value = Panel.viewer.pane();
-        await openExportPage(context: context, comp: comp);
+      for (final preset in [
+        for (final preset in WorkspacePreset.values)
+          if (preset != WorkspacePreset.export) preset,
+        null,
+      ]) {
+        ui.workspace.applyWorkspacePreset(preset ?? WorkspacePreset.edit);
+        if (preset == null) ui.workspace.activePreset = null;
+        final before = panelsIn(ui.split);
+        ui.maximisedPane.value = Panel.viewer.pane();
+        await openExportPage(
+            context: context, comp: preset == null ? null : comp);
         expect(ui.workspace.activePreset, WorkspacePreset.export);
+        expect(ui.maximisedPane.value, isNull);
+        expect(panelsIn(ui.split),
+            containsAll([Panel.exportSettings, Panel.exportQueue]));
+        ui.workspace.applyWorkspacePreset(preset ?? WorkspacePreset.edit);
+        expect(panelsIn(ui.split), before, reason: '$preset as it was');
       }
-      for (final preset in [WorkspacePreset.cut, WorkspacePreset.audio]) {
-        ui.workspace.applyWorkspacePreset(preset);
-        await openExportPage(context: context, comp: comp);
-        expect(ui.workspace.activePreset, WorkspacePreset.export);
-      }
-      ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
       await tester.pumpAndSettle();
     });
 

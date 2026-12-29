@@ -1,6 +1,7 @@
-use crate::anim::{Animation, Property};
+use crate::anim::{lanes::Stack, Animation, Property};
 use crate::group::retime::GroupClocks;
 use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
+use crate::time::Rational;
 
 /// The Flash trigger envelope (docs/08 §3.7, manual form). A static Trigger
 /// is a constant flash. A keyframed Trigger reads each keyframe as a hit:
@@ -11,17 +12,7 @@ use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, La
 /// of the property and time, so determinism (§2.4) holds.
 pub fn flash_envelope(trigger: &Property, t: f64, decay_s: f64) -> f64 {
     match &trigger.animation {
-        Animation::Layered(_) => {
-            let mut env = trigger.value_at(t).clamp(0.0, 1.0);
-            trigger.animation.visit_times(&mut |at| {
-                let at = at.to_f64();
-                if at <= t {
-                    env = env
-                        .max(trigger.value_at(at).clamp(0.0, 1.0) * decayed_hit(t - at, decay_s));
-                }
-            });
-            env
-        }
+        Animation::Layered(stack) => laned_envelope(trigger, stack, t, decay_s),
         Animation::Static(v) => v.clamp(0.0, 1.0),
         Animation::Keyframed(keys) => {
             let mut env: f64 = 0.0;
@@ -38,11 +29,43 @@ pub fn flash_envelope(trigger: &Property, t: f64, decay_s: f64) -> f64 {
     }
 }
 
+fn laned_envelope(trigger: &Property, stack: &Stack, t: f64, decay_s: f64) -> f64 {
+    let hit = |strength: f64, at: f64| strength.clamp(0.0, 1.0) * decayed_hit(t - at, decay_s);
+    let mut env: f64 = match &stack.base {
+        Animation::Keyframed(keys) => (keys.iter().map(|k| k.time.to_f64()))
+            .take_while(|at| *at <= t)
+            .fold(0.0, |env, at| env.max(hit(trigger.value_at(at), at))),
+        _ => trigger.value_at(t).clamp(0.0, 1.0),
+    };
+    for (i, lane) in stack.lanes.iter().enumerate().filter(|(_, l)| l.enabled) {
+        let mut others = stack.clone();
+        others.lanes.remove(i);
+        let mut visit = |at: Rational| {
+            let at = at.to_f64();
+            if at > t {
+                return;
+            }
+            let under = match &stack.base {
+                Animation::Static(v) => *v,
+                _ => 0.0,
+            };
+            let read = |p: &Property| p.value_at(at);
+            let with = stack.apply(under, &read);
+            if with > others.apply(under, &read) {
+                env = env.max(hit(with, at));
+            }
+        };
+        lane.value.animation.visit_times(&mut visit);
+        lane.weight.animation.visit_times(&mut visit);
+    }
+    env
+}
+
 #[must_use]
 pub fn manual_flash(e: &EffectInstance, t: f64, read: &dyn Fn(&str) -> Option<f64>) -> f64 {
     let decay_s = (read("decay").unwrap_or(120.0) / 1000.0).max(0.0);
     match e.param("trigger") {
-        Some(EffectValue::Float(p)) if matches!(p.animation, Animation::Expression(_)) => {
+        Some(EffectValue::Float(p)) if p.animation.base().has_expression() => {
             read("trigger").unwrap_or(0.0).clamp(0.0, 1.0)
         }
         Some(EffectValue::Float(p)) => flash_envelope(p, t, decay_s),
@@ -222,6 +245,7 @@ pub struct MarkerContext {
     /// Comp frames per second; 0 in the no-comp default (guarded wherever
     /// frames convert to seconds).
     pub fps: f64,
+    pub drawn: f64,
     /// Every other marker the layer sees, in the same time base, sorted: its
     /// own markers and the comp's markers that are not beats.
     pub cues: Vec<f64>,
@@ -234,6 +258,7 @@ impl MarkerContext {
     pub const NONE: MarkerContext = MarkerContext {
         beats: Vec::new(),
         fps: 0.0,
+        drawn: 0.0,
         cues: Vec::new(),
     };
 
@@ -287,6 +312,7 @@ impl MarkerContext {
         Self {
             beats,
             fps: comp.frame_rate.fps(),
+            drawn: comp.drawn_rate().fps(),
             cues,
         }
     }

@@ -188,7 +188,7 @@ section below, and when the release note is written the lines move into it.
 - An OpenColorIO config that shares values between entries keeps the ones an entry sets for itself, so colours in a project using one can change.
 - An effect on a layer group now reads a hidden layer it points at, such as a displacement map or a matte, where it read it as empty.
 - Keyframes on an audio effect that sits after one that delays the sound now land with the sound, where they came early. A layer with both sounds different.
-- An EXR export at another size uses the resize filter you chose, where it always used the same one.
+- An export at another size starts on **High** resize quality, EXR included, where it started on **Fast**, so fine detail is cleaner. A preset you saved keeps the one it was saved with.
 - An Energy line whose points move keeps its place below a blur or a shadow when the layer has motion blur, where it jumped away from them.
 - TV signal's warp moves when its **Speed** is an expression that starts at 0, where it stood still.
 - Expressions are read at each moment an effect looks at, where the current frame's value was used throughout. Smooth, a Trail of points, Particulate's **Emit rate** and bursts, and the motion blur of Energy line and Sprite flare can look different.
@@ -210,6 +210,12 @@ section below, and when the release note is written the lines move into it.
 - The points of Scatter and Emit from image keep their places on the layer below an effect that spreads the picture, such as a Glow or a Drop shadow with keyframes. They moved with it, so they can sit elsewhere.
 - Every 3D layer that casts a shadow now has one, where a run of 3D layers with more than 16 of them left some out. Scenes with more than 16 can gain shadows on layers, on models and in the haze.
 - Points along path, Contour points, Intersection points and Particulate's path emitter stay on their path below an effect that extends the picture, such as Glow or Drop shadow, where they drew away from it. The points of Scatter and Emit from image hold still there, where they slid as the picture grew.
+- Exporting at a frame rate other than the composition's now draws every frame at its own time. Motion looks smoother, and motion blur follows the export's rate.
+- A layer in a 23.976 fps composition starts and ends on the frame the Timeline shows, where it could be one frame late.
 - With an OCIO config loaded, clips use their footage's **Colour space** and **Preserve RGB**, as Footage layers do, so they can look different.
 - Stabilise steadies a footage clip, and a Sequence layer whose clips all play the same footage and weren't placed in NLE, where it did nothing. An expression's `width` and `height` on such a layer give the footage's size, where they gave the composition's.
 - **Bake points** on a Sequence layer needs baking again. Until then, **Auto** hands on the live points.
+- A driver wired to a time setting, such as Timewarp's **Speed**, Echo's **Echo time** or Posterize time's **Rate**, now chooses which frames are shown, where the setting's own value still did, so those layers can look different.
+- Rhai's `to_comp`, `from_comp`, `to_world` and `from_world` now follow a Shape layer whose art is moved or resized by an expression, where they read it as it was at the start. Particulate and Smoke and fire hit that layer where it is drawn, and Force follows it. If you made up for this by hand, take that out, and bake any baked simulation again.
+- Particulate, Smoke and fire, Cloud and Force now work on a clip, where they drew nothing. Extract channels on a clip is read through a dissolve too. If a project has one of these on a clip, it can look different.
+- Jolt's time hits keep a Precomp layer's mask, where the mask was lost, and on a clip in a dissolve they no longer bring in the other clip. Timewarp and Jolt on an adjustment layer show the right frame under Posterize time and Accumulation motion blur, and effects after them change the composition's background too.

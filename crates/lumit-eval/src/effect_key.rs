@@ -623,14 +623,20 @@ pub(super) fn feed_effect_stack(
             h.update(p.id.as_bytes());
             use lumit_core::model::EffectValue;
             match &p.value {
-                EffectValue::Float(v) => feed_f64(h, at(v)),
+                EffectValue::Float(v) => {
+                    feed_f64(h, at(v));
+                    for travelled in lumit_core::anim::travelled(e, p, lt, &context) {
+                        h.update(b"travelled/");
+                        feed_f64(h, travelled);
+                    }
+                }
                 EffectValue::Point(x, y) => {
                     feed_f64(h, at(x));
                     feed_f64(h, at(y));
                 }
                 EffectValue::Colour(c) => {
                     let mut v = c.each_ref().map(at);
-                    lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing);
+                    lumit_core::oklab::mix_keys(c, &mut v, lt, context.document.colour_mixing, &at);
                     for ch in v {
                         feed_f64(h, ch);
                     }

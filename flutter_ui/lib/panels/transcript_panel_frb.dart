@@ -1316,6 +1316,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (transcript == null || run.to >= transcript.words.length) return;
     final words = transcript.words;
     final w = words[run.from];
+    _ui.stopAudioPreview?.call();
     if (play) {
       try {
         await item.auditionWords(

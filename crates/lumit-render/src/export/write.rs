@@ -108,6 +108,7 @@ pub(super) fn frames(
         return Ok(());
     };
     let (out_fps, total) = (span.out_fps, span.total);
+    renderer.keep_time(span.clock);
     let (depth, quality) = (first.spec.depth, first.spec.render.quality);
     let size = first.sink.size();
     let rate = first.spec.audio_rate;
@@ -338,7 +339,7 @@ pub(super) fn frames(
                             super::preview::Picture {
                                 size,
                                 rgba,
-                                frame: src as u64,
+                                frame: span.shown(src) as u64,
                             }
                         });
                         return Ok(vec![Picture::Vulkan(image, preview)]);
@@ -427,7 +428,10 @@ pub(super) fn frames(
             };
             match fault {
                 Some(Fault::Starved(why)) => Ok(Err(over.map_or(why, |o| o.to_string()))),
-                Some(Fault::Refused(why)) => Err(format!("frame {src} could not be drawn: {why}")),
+                Some(Fault::Refused(why)) => Err(format!(
+                    "frame {} could not be drawn: {why}",
+                    span.shown(src)
+                )),
                 None => match (frame, over) {
                     (Err(why), Some(over)) if why != crate::cancel::CANCELLED => {
                         Ok(Err(over.to_string()))
@@ -446,13 +450,15 @@ pub(super) fn frames(
             for _ in 0..FRAME_TRIES {
                 let _ = writeln!(
                     std::io::stderr(),
-                    "export: drawing frame {src} again ({why})"
+                    "export: drawing frame {} again ({why})",
+                    span.shown(src)
                 );
                 if !renderer.device_lost() {
                     renderer.start_again();
                 }
                 if renderer.device_lost() || broken.take() {
                     *renderer = open()?;
+                    renderer.keep_time(span.clock);
                     reopened.set(true);
                 }
                 why = match guarded(renderer, src)? {
@@ -465,7 +471,10 @@ pub(super) fn frames(
                     },
                 };
             }
-            Err(format!("frame {src} could not be drawn: {why}"))
+            Err(format!(
+                "frame {} could not be drawn: {why}",
+                span.shown(src)
+            ))
         };
         // A frame read back from a device lost meanwhile is drawn again.
         let deliver = |renderer: &mut crate::headless::HeadlessRenderer,
@@ -478,7 +487,7 @@ pub(super) fn frames(
                 done => done,
             }
         };
-        let src_of = |n: usize| span.source(n);
+        let src_of = |n: usize| span.drawn(n);
         // The footage is decoded a couple of frames ahead, on the threads
         // playback reads with, so one frame decodes while another renders.
         // Only while that is safe: a few files a frame, frames small enough
@@ -777,6 +786,7 @@ pub(super) enum Sink {
         encoder: lumit_media::encode::ImageSequenceEncoder,
         size: (u32, u32),
         path: PathBuf,
+        still: Option<PathBuf>,
         /// Frames written so far — exactly the files a cancel removes.
         written: usize,
     },
@@ -828,7 +838,20 @@ impl Sink {
     fn finish(&mut self) -> Result<(), String> {
         match self {
             Sink::Video { encoder, .. } => encoder.finish().map_err(|e| e.to_string()),
-            Sink::Images { encoder, .. } => encoder.finish().map_err(|e| e.to_string()),
+            Sink::Images {
+                encoder,
+                path,
+                still,
+                ..
+            } => {
+                encoder.finish().map_err(|e| e.to_string())?;
+                let Some(to) = still else {
+                    return Ok(());
+                };
+                let drawn = lumit_media::encode::sequence_frame_path(path, 1);
+                lumit_ingress::files::rename(&drawn, to)
+                    .map_err(|e| format!("{}: {e}", to.display()))
+            }
             Sink::Gif { encoder, .. } => encoder.finish().map_err(|e| e.to_string()),
             Sink::Webp { encoder, .. } => encoder.finish().map_err(|e| e.to_string()),
         }
@@ -836,7 +859,11 @@ impl Sink {
 
     pub(super) fn files(&self, chosen_path: &std::path::Path) -> Vec<PathBuf> {
         match self {
-            Sink::Images { written, .. } => (1..=*written)
+            Sink::Images {
+                written,
+                still: None,
+                ..
+            } => (1..=*written)
                 .map(|n| lumit_media::encode::sequence_frame_path(chosen_path, n))
                 .collect(),
             _ => vec![chosen_path.to_path_buf()],
@@ -846,11 +873,10 @@ impl Sink {
     /// Remove what a cancelled or failed image export left behind. The mp4
     /// path needs nothing here — its half file is removed by the caller, which
     /// cannot know a sequence's file names; this does.
-    pub(super) fn remove_written(&self, chosen_path: &std::path::Path) {
-        if let Sink::Images { written, .. } = self {
+    pub(super) fn remove_written(&self) {
+        if let Sink::Images { path, written, .. } = self {
             for n in 1..=*written {
-                let _ =
-                    std::fs::remove_file(lumit_media::encode::sequence_frame_path(chosen_path, n));
+                let _ = std::fs::remove_file(lumit_media::encode::sequence_frame_path(path, n));
             }
         }
     }

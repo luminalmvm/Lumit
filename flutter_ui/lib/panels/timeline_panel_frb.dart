@@ -119,6 +119,7 @@ import 'automation_pass_line.dart' show AutomationPassFeed;
 import 'timeline_snap.dart' show SnapKind, SnapTarget, TimelineDragSnap, onOwnClock, snappedDelta, snapSuspended, withKeyTargets;
 import 'layer_fold_frb.dart';
 import 'place_items.dart';
+import 'animation_lane_controls.dart';
 import 'artwork_edit_target.dart';
 import 'clip_artwork_binding.dart';
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
@@ -1577,6 +1578,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (cutRequest || _ui!.selectPropertyShowsGraph) {
       _ui!.selectPropertyShowsGraph = false;
       if (!_graph) _setMode(TimelineMode.graph);
+      if (_ui!.selectPropertyShowsSpeed) {
+        _ui!.selectPropertyShowsSpeed = false;
+        _speedAsked = true;
+        _graphLens = GraphLens.speed;
+        _publishEasingClaim();
+      }
       final parts = path.split('/');
       setState(() {
         final pick = _ui!.cutClip.value;
@@ -1661,10 +1668,14 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _publishEasingClaim();
   }
 
+  /// The Speed graph command brought the graph up, and Layers hasn't been
+  /// back to since.
+  bool _speedAsked = false;
+
   /// Settings ▸ Interface ▸ Editing ▸ *Retime opens to Speed*, which the
-  /// Retiming workspace has on whatever the setting says.
+  /// Speed graph command has on whatever the setting says.
   bool _vegas(BuildContext context) =>
-      _retiming ||
+      _speedAsked ||
       Provider.of<LumitUiState>(context, listen: false)
           .workspace
           .interface
@@ -1759,6 +1770,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     });
     if (mode == _mode) return;
     if (_editorial) _properties.transferWindow(mode);
+    if (mode == TimelineMode.layers) _speedAsked = false;
     setState(() => _mode = mode);
     _publishEasingClaim();
     // The lanes come back from the graph built fresh at the top, so put them
@@ -2515,67 +2527,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _ui!.playheadFrame.addListener(_edgeFollow);
     // The workspace strip landed on an arrangement.
     _ui!.workspace.presetApplied.addListener(_onPresetApplied);
-    _ui!.model.addListener(_followRetime);
     _ui!.model.addListener(_refreshClipBindings);
-    _ui!.selectedLayers.addListener(_followRetime);
-    _ui!.cutClips.addListener(_followRetime);
-    _ui!.cutClip.addListener(_followRetime);
-    if (_retiming) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _enterRetiming();
-      });
-    }
-  }
-
-  bool get _retiming =>
-      _ui?.workspace.activePreset == WorkspacePreset.retiming;
-
-  /// The view and the lens the Timeline had when Retiming changed them, to go
-  /// back to on the way out. Null outside Retiming.
-  (TimelineMode, GraphLens)? _beforeRetiming;
-  List<String> _automaticRetimePaths = const [];
-
-  /// The Retiming arrangement is about the speed graph, which a dock tree cannot
-  /// say: the graph comes up on the speed lens, with the selected layer's Retime
-  /// on it. Nothing in the document changes for choosing a workspace.
-  void _enterRetiming() {
-    _beforeRetiming ??= (_mode, _graphLens);
-    _setMode(TimelineMode.graph);
-    setState(() => _graphLens = GraphLens.speed);
-    _publishEasingClaim();
-    _followRetime();
-  }
-
-  /// In Retiming, a layer picked with no property of it picked brings up its
-  /// Retime. After the frame, so it reads where the selection and the model
-  /// came to rest, whichever of them moved first.
-  void _followRetime() {
-    if (!_retiming || !_graph) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ui = _ui;
-      if (ui == null || !mounted || !_retiming || !_graph) return;
-      if (_selectedProperties.isNotEmpty &&
-          !listEquals(_selectedProperties, _automaticRetimePaths)) {
-        return;
-      }
-      final clips = retimeClips(ui);
-      final paths = clips.isEmpty
-          ? [for (final entry in retimeTargets(ui))
-                if (entry.info.retime != null)
-                  retimePath(entry.layer.internallayerId.toString())]
-          : [for (final pick in clips)
-                if (pick.clip.retimed) retimePath(clipFoldPrefix(pick.clip.id))];
-      if (listEquals(paths, _selectedProperties)) return;
-      _automaticRetimePaths = paths;
-      setState(() {
-        _graphKeySelection.clear();
-        _selectedProperties
-          ..clear()
-          ..addAll(paths);
-      });
-      _publishPropertySelection();
-      _publishRowSelection();
-    });
   }
 
   /// A shipped preset or workspace was applied.
@@ -2583,16 +2535,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final ui = _ui;
     if (ui == null || !mounted) return;
     _revealHeldSequence();
-    if (_retiming) {
-      _enterRetiming();
-      return;
-    }
-    if (_beforeRetiming case (final mode, final lens)?) {
-      _beforeRetiming = null;
-      _setMode(mode);
-      setState(() => _graphLens = lens);
-      _publishEasingClaim();
-    }
     if (ui.workspace.activePreset != WorkspacePreset.audio) return;
     for (final entry in ui.model.layers) {
       final id = entry.layer.internallayerId.toString();
@@ -2989,10 +2931,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                 _graphKeySelection.isNotEmpty &&
                 _deleteGraphKeys()) ||
             (!_graph && _laneKeySelection.isNotEmpty && _deleteSelectedKeys()) ||
+            _deleteSelectedLanes() ||
             _deleteSelectedMasks() ||
             _deleteSelectedShapeEntries() ||
             _deleteSelectedAnimators() ||
             _deleteSelectedEffects() ||
+            _pickedOnLockedLayer() ||
             deletePickedCaptions() ||
             _deleteSequenceClip());
     return deleted;
@@ -3886,6 +3830,48 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     });
   }
 
+  bool _pickedOnLockedLayer() {
+    final ui = _ui;
+    if (!mounted || ui == null) return false;
+    bool locked(String path) {
+      final parts = path.split('/');
+      final takes = path.contains('/lane/') ||
+          effectIdOfPath(path) != null ||
+          styleIdOfPath(path) != null ||
+          switch (parts) {
+            [_, 'masks'] || [_, 'masks', _] || [_, 'contents', _] => true,
+            [_, 'animators', ...] => parts.length <= 4,
+            _ => false,
+          };
+      if (!takes) return false;
+      final owner = parts.first;
+      final entry = owner.startsWith('c:')
+          ? ui.model.placement(owner.substring(2))?.entry
+          : ui.model.layers
+              .where((e) => '${e.layer.internallayerId}' == owner)
+              .firstOrNull;
+      return entry?.info.switches.locked ?? false;
+    }
+
+    if (!_selectedProperties.any(locked)) return false;
+    Provider.of<LumitState>(context, listen: false)
+        .postNotice(l10n.layerIsLocked);
+    return true;
+  }
+
+  bool _deleteSelectedLanes() {
+    final ui = _ui;
+    if (!mounted || ui == null) return false;
+    final picked = {
+      for (final path in _selectedProperties)
+        if (path.contains('/lane/')) path
+    };
+    if (!deletePickedLanes(ui, picked)) return false;
+    setState(() => _selectedProperties.removeWhere(picked.contains));
+    _publishPropertySelection();
+    return true;
+  }
+
   bool _deleteSelectedMasks() {
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
@@ -4059,11 +4045,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       _ui!.timelineShortcuts.remove(_host);
     }
     _ui?.workspace.presetApplied.removeListener(_onPresetApplied);
-    _ui?.model.removeListener(_followRetime);
     _ui?.model.removeListener(_refreshClipBindings);
-    _ui?.selectedLayers.removeListener(_followRetime);
-    _ui?.cutClips.removeListener(_followRetime);
-    _ui?.cutClip.removeListener(_followRetime);
     _ui?.selectedLayer.removeListener(_onPrimaryChanged);
     _ui?.selectedGroupHeader.removeListener(_onGroupSelectionChanged);
     _ui?.selectedLayers.removeListener(_onLayerSelectionChanged);
@@ -4227,6 +4209,34 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _zoomDragEnd();
   }
 
+  void _fitWork(CompositionReference comp) {
+    final model = _ui?.model;
+    if (model == null) return;
+    final frames = comp.durationFrames();
+    var (first, last) = (frames, 0);
+    for (final entry in model.layers) {
+      final info = entry.info;
+      if (!info.hasTimelineSpan || info.kind == BridgeLayerKind.bus) continue;
+      final (from, to) = shownEnds(entry, model.fps);
+      final (start, end) = (max(0, from.round()), min(frames, to.round()));
+      if (end <= start) continue;
+      first = min(first, start);
+      last = max(last, end);
+    }
+    final now = workAreaFrames(comp);
+    final fitted = now.start == first && now.end == last;
+    final whole = last <= first || fitted || first == 0 && last == frames;
+    if (whole && comp.getWorkArea() == null) return;
+    comp.setWorkArea(
+        span: whole
+            ? null
+            : BridgeSpan(
+                inPoint: comp.timeOfFrame(frame: first),
+                outPoint: comp.timeOfFrame(frame: last),
+                startOffset: comp.timeOfFrame(frame: 0)));
+    setState(() {});
+  }
+
   void _navigateTo(double start, double span, {required bool pan}) {
     if (_laneFrames <= 0 || span <= 0) return;
     if (pan) {
@@ -4362,10 +4372,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       return [group];
     }
     // With nothing picked, a selected layer's animated curves rather than an
-    // empty plot; while retiming, the empty plot offers Retime instead.
+    // empty plot.
     final scope = _graphScope == GraphScope.selected &&
             picked.isEmpty &&
-            !_retiming &&
             (ui.selectedLayerIds.isNotEmpty || ui.timelineClipIds.value.isNotEmpty)
         ? GraphScope.layer
         : _graphScope;
@@ -5049,6 +5058,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         sequenceExtra: _sequenceExtra,
         captionLayers: _captions.ids,
         driven: _driven,
+        clipDriven: _properties.clipDriven,
         busNames: {
           for (final l in ui.model.layers)
             if (l.info.kind == BridgeLayerKind.bus)
@@ -5946,6 +5956,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                 comp.setWorkArea(span: span);
                                 setState(() {});
                               },
+                              onFitWork: () => _fitWork(comp),
                               onWorkPreview: (span) =>
                                   _workPreview.value = span,
                               onMarkersChanged: () => setState(() {}),
@@ -6043,22 +6054,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                     onCopyKeys: _copySelectedKeys,
                                     onPasteKeys: _pasteKeysIntoSelection,
                                     onOpenEase: _openEasePopover,
-                                    onEnableRetime: shown.isEmpty && _retiming &&
-                                            (retimeClips(ui).isNotEmpty || retimeTargets(ui).isNotEmpty)
-                                        ? () {
-                                            final clips = retimeClips(ui);
-                                            if (clips.isNotEmpty) {
-                                              enableClipRetime(context, clips);
-                                            } else {
-                                              setRetime(context, retimeTargets(ui), true);
-                                            }
-                                          }
-                                        : null,
-                                    emptyHint: !_retiming
-                                        ? null
-                                        : ui.selectedLayerIds.isEmpty
-                                            ? l10n.retimePickLayer
-                                            : '',
                                   ),
                                 ],
                               ),
@@ -6280,6 +6275,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                       onEase: _openEasePopover,
                       onDeselectAll: () => _deselectAll(ui),
                       work: work,
+                      onFitWork: () => _fitWork(comp),
                       onWorkPreview: (span) => _workPreview.value = span,
                       workPreview: _workPreview,
                       markerPreview: _markerPreview,

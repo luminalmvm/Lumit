@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use super::*;
 use crate::{
-    anim::Animation,
     expression::ExpressionContext,
     graph::NodeRef,
     model::{EffectInstance, EffectNamespace, EffectValue},
@@ -454,7 +453,7 @@ pub fn hard_range(kind: &ParamKind) -> (Option<f64>, Option<f64>) {
     }
 }
 
-fn within_hard_range(p: &ParamSchema, v: f64) -> f64 {
+pub(crate) fn within_hard_range(p: &ParamSchema, v: f64) -> f64 {
     let (lo, hi) = hard_range(&p.kind);
     if p.unit == Unit::Degrees && lo == Some(-3600.0) && hi == Some(3600.0) && v.is_finite() {
         return if v.abs() > 3600.0 { v % 360.0 } else { v };
@@ -532,7 +531,7 @@ pub(super) fn resolve_into_arena(
     let float_of = |id: &str| -> Option<(f64, bool)> {
         match rows.value(id)? {
             EffectValue::Float(p) => {
-                let written = matches!(p.animation, Animation::Expression(_));
+                let written = p.animation.has_expression();
                 Some((p.value_in(lt, &context), written))
             }
             _ => None,
@@ -598,6 +597,7 @@ pub(super) fn resolve_into_arena(
                 | Unit::Degrees
                 | Unit::Seconds
                 | Unit::Frames
+                | Unit::PerSecond
                 | Unit::FrameWidth
                 | Unit::FrameHeight => v,
             }

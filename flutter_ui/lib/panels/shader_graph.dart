@@ -40,6 +40,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/fx_console_frb.dart';
 import '../state/dock.dart';
+import '../state/keymap.dart' show claimWheel;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'node_menus.dart';
@@ -1345,7 +1346,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
         onFrameAll: _frameAll,
       );
 
-  void _wheel(PointerSignalEvent event) {
+  void _wheel(PointerScrollEvent event) {
     if (!_camera.wheel(event)) return;
     _viewMoved = true;
     _rememberView();
@@ -1532,7 +1533,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
           onPointerCancel: (_) => canvasDragCancelled(),
           onPointerHover: (e) =>
               tieHover(_toCanvas(e.localPosition), _wiresOf(boxes)),
-          onPointerSignal: _wheel,
+          onPointerSignal: (event) => claimWheel(event, _wheel),
           behavior: HitTestBehavior.opaque,
           child: tieCursorRegion(Container(
             key: const ValueKey<String>('shader-canvas'),

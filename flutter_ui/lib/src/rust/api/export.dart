@@ -5,6 +5,7 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import 'export/finished.dart';
 import 'export/session.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
@@ -491,6 +492,7 @@ class BridgeExportQueueItem {
 
   /// The files written beside `path`, in full.
   final List<String> also;
+  final BridgeExportFacts facts;
 
   const BridgeExportQueueItem({
     this.armed = false,
@@ -512,6 +514,7 @@ class BridgeExportQueueItem {
     required this.state,
     required this.job,
     required this.also,
+    required this.facts,
   });
 
   @override
@@ -534,7 +537,8 @@ class BridgeExportQueueItem {
       fps.hashCode ^
       state.hashCode ^
       job.hashCode ^
-      also.hashCode;
+      also.hashCode ^
+      facts.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -559,7 +563,8 @@ class BridgeExportQueueItem {
           fps == other.fps &&
           state == other.state &&
           job == other.job &&
-          also == other.also;
+          also == other.also &&
+          facts == other.facts;
 }
 
 @freezed
@@ -626,8 +631,8 @@ class BridgeExportSpec {
   /// `peak_mbps` (VBR).
   final bool constantBitrate;
 
-  /// Output frame rate; zero means the composition's own. A different rate
-  /// resamples by nearest comp frame over the same wall-clock span.
+  /// Output frame rate; zero means the composition's own. At a different rate
+  /// each frame is drawn at its own time over the same wall-clock span.
   final double fps;
 
   /// Export range start, in comp frames. Negative means the default — the
@@ -679,9 +684,7 @@ class BridgeExportSpec {
   final String colourSpace;
 
   /// The filter a resized frame is resampled with: `high` for
-  /// Lanczos-3, anything else — blank included — for the bilinear default
-  /// every Lumit export has always used. Blank rather than `fast` as the
-  /// unset value, so a caller that never sets it cannot change a byte.
+  /// Lanczos-3, anything else, blank included, for bilinear.
   final String resample;
 
   /// Pixels taken off each edge, at composition size.
@@ -784,7 +787,7 @@ class BridgeExportSpec {
     required this.alphaChannel,
     required this.straightAlpha,
     required this.colourSpace,
-    this.resample = r"",
+    this.resample = r"high",
     required this.cropTop,
     required this.cropLeft,
     required this.cropBottom,
@@ -957,6 +960,7 @@ class BridgeFormatCaps {
   /// The choice of premultiplied or straight alpha means something. False
   /// for a GIF, whose kept pixels are always straight.
   final bool alphaMode;
+  final bool straightAlpha;
 
   /// Dither, palette and plays apply, which only a GIF has.
   final bool gif;
@@ -999,12 +1003,14 @@ class BridgeFormatCaps {
 
   /// Can carry captions inside the file as subtitles.
   final bool subtitles;
+  final bool anySize;
 
   const BridgeFormatCaps({
     required this.video,
     required this.audio,
     required this.alpha,
     this.alphaMode = false,
+    this.straightAlpha = true,
     this.gif = false,
     required this.depths,
     required this.bitRate,
@@ -1015,6 +1021,7 @@ class BridgeFormatCaps {
     this.colourSpaces = const [],
     this.maxFps = 0,
     this.subtitles = false,
+    this.anySize = false,
   });
 
   static Future<BridgeFormatCaps> default_() =>
@@ -1026,6 +1033,7 @@ class BridgeFormatCaps {
       audio.hashCode ^
       alpha.hashCode ^
       alphaMode.hashCode ^
+      straightAlpha.hashCode ^
       gif.hashCode ^
       depths.hashCode ^
       bitRate.hashCode ^
@@ -1035,7 +1043,8 @@ class BridgeFormatCaps {
       metadata.hashCode ^
       colourSpaces.hashCode ^
       maxFps.hashCode ^
-      subtitles.hashCode;
+      subtitles.hashCode ^
+      anySize.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1046,6 +1055,7 @@ class BridgeFormatCaps {
           audio == other.audio &&
           alpha == other.alpha &&
           alphaMode == other.alphaMode &&
+          straightAlpha == other.straightAlpha &&
           gif == other.gif &&
           depths == other.depths &&
           bitRate == other.bitRate &&
@@ -1055,7 +1065,8 @@ class BridgeFormatCaps {
           metadata == other.metadata &&
           colourSpaces == other.colourSpaces &&
           maxFps == other.maxFps &&
-          subtitles == other.subtitles;
+          subtitles == other.subtitles &&
+          anySize == other.anySize;
 }
 
 /// One key/value pair written into the container.

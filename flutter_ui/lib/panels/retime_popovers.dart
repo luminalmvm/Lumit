@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../l10n/strings.dart';
 import '../state/settings.dart' show InterfaceSettings;
+import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'graph_key_fields.dart';
 import 'graph_maths.dart';
@@ -12,6 +13,27 @@ const List<int> rampChips = [20, 50, 100, 200, 400];
 
 const double _rampWidth = 236;
 const double _rampLabel = 42;
+
+Widget speedChips(LumitTheme t, List<int> chips, double speed,
+        ValueChanged<double> onPick) =>
+    Wrap(
+      spacing: 2,
+      runSpacing: 2,
+      children: [
+        for (final chip in chips)
+          HouseButton(
+            key: ValueKey<String>('speed-chip-$chip'),
+            small: true,
+            frameless: speed != chip,
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            onPressed: () => onPick(chip.toDouble()),
+            child: Text('$chip',
+                style: t.mono.copyWith(
+                    fontSize: wellTextSize,
+                    color: speed == chip ? t.textPrimary : t.textSecondary)),
+          ),
+      ],
+    );
 
 String speedCurveName(SpeedCurve curve) => switch (curve) {
       SpeedCurve.linear => l10n.speedCurveLinear,
@@ -112,30 +134,14 @@ class _RampPopoverState extends State<_RampPopover> {
               Padding(
                 padding: const EdgeInsetsDirectional.only(
                     start: _rampLabel + 10, top: 2, bottom: 4),
-                child: Wrap(
-                  spacing: 2,
-                  runSpacing: 2,
-                  children: [
-                    for (final chip in rampChips)
-                      HouseButton(
-                        key: ValueKey<String>('ramp-chip-$chip'),
-                        small: true,
-                        frameless: _rampTo != chip,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 5, vertical: 1),
-                        onPressed: () => setState(() {
-                          _rampTo = chip.toDouble();
+                child: speedChips(
+                    t,
+                    rampChips,
+                    _rampTo,
+                    (speed) => setState(() {
+                          _rampTo = speed;
                           _chipped++;
-                        }),
-                        child: Text('$chip',
-                            style: t.mono.copyWith(
-                                fontSize: wellTextSize,
-                                color: _rampTo == chip
-                                    ? t.textPrimary
-                                    : t.textSecondary)),
-                      ),
-                  ],
-                ),
+                        })),
               ),
               Row(
                 children: [

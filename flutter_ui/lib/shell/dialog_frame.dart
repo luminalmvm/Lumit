@@ -798,6 +798,9 @@ class FittedText extends StatelessWidget {
       );
 }
 
+void takeTyping(BuildContext context) =>
+    Provider.of<LumitState?>(context, listen: false)?.sendHeldTyping();
+
 /// Enter presses a dialogue's default action wherever focus sits in it, and
 /// Escape is the modal's. The window takes focus as it opens, so the keyboard
 /// can say yes without having to find the button.
@@ -812,8 +815,7 @@ Widget dialogEnter({required VoidCallback? onEnter, required Widget child}) =>
             event.logicalKey != LogicalKeyboardKey.numpadEnter) {
           return KeyEventResult.ignored;
         }
-        Provider.of<LumitState?>(node.context!, listen: false)
-            ?.sendHeldTyping();
+        takeTyping(node.context!);
         onEnter();
         return KeyEventResult.handled;
       },

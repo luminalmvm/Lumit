@@ -339,6 +339,15 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       WidgetsBinding.instance.scheduleFrameCallback((_) => _indexChanges());
       _showWantedRow();
       unawaited(_readResolveLink());
+      if (widget.row == blendAddonId) unawaited(_offerWantedRow());
+    });
+  }
+
+  Future<void> _offerWantedRow() async {
+    final service = Provider.of<LumitUiState>(context, listen: false).addons;
+    if (service.entries.isEmpty) await service.check();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showWantedRow();
     });
   }
 
@@ -457,6 +466,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   void _showPage(SettingsPage page) {
     if (page != _page) {
       setState(() {
+        if (_page == SettingsPage.addons) _blender = findBlender();
         _pageTurns++;
         _page = page;
         if (page == SettingsPage.previewAndCache) _pollPerf();
@@ -1277,11 +1287,13 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       future: _blender,
       builder: (context, result) {
         final found = result.data;
-        final description = result.connectionState != ConnectionState.done
-            ? ''
-            : found == null
-                ? l10n.settingsBlenderNotFound
-                : l10n.settingsBlenderFound(found.version, found.path);
+        final description = switch ((result.connectionState, found)) {
+          (ConnectionState.done, null) => l10n.settingsBlenderNotFound,
+          (ConnectionState.done, BridgeBlender(addon: true)) => l10n.blendAddon,
+          (ConnectionState.done, final blender?) =>
+            l10n.settingsBlenderFound(blender.version, blender.path),
+          _ => '',
+        };
         final current = found == null
             ? setting
             : SettingState(changed: setting?.changed ?? false,
@@ -3467,7 +3479,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       (
         l10n.settingsGroupAddonsInstalled,
         [
-          for (final pack in service.packs) _packRow(t, service, pack),
+          for (final pack in service.packs)
+            _addonRow(pack.id, _packRow(t, service, pack)),
           // Not a row with a name, so a search has nothing to find it by.
           if (service.packs.isEmpty && _query.isEmpty)
             Padding(
@@ -3496,7 +3509,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ),
             description: _addonsMessage(service),
           ),
-          for (final offer in service.available) _offerRow(t, service, offer),
+          for (final offer in service.available)
+            _addonRow(offer.id, _offerRow(t, service, offer)),
           _row(
             t,
             l10n.settingsAddonsInstallFromFile,
@@ -3672,7 +3686,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           key: const ValueKey('settings-addon-cancel'),
           small: true,
           frameless: true,
-          onPressed: service.cancel,
+          onPressed:
+              service.stage == AddonStage.installing ? null : service.cancel,
           child: Text(l10n.cancel, style: t.small),
         ),
       ];
@@ -3706,6 +3721,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           '${l10n.settingsAddonsStateFailed} ${status.detail}'.trim(),
       };
 
+  Widget? _addonRow(String id, Widget? row) =>
+      row == null ? null : _keyed(id, row);
+
   Widget? _packRow(LumitTheme t, AddonService service, Addon pack) => _row(
         t,
         pack.name.isEmpty ? pack.id : pack.name,
@@ -3736,7 +3754,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// and a Cancel; every other button on the page is unpressable meanwhile.
   Widget? _offerRow(LumitTheme t, AddonService service, Addon offer) {
     final coming = service.working == offer.id;
-    final size = service.hasRuntime ? byteSize(offer.sizeBytes)
+    final size = service.runsAlone(offer) ? byteSize(offer.sizeBytes)
         : l10n.settingsAddonsWithRuntime(byteSize(offer.sizeBytes + service.runtimeDownload));
     return _row(
       t,
@@ -3750,7 +3768,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 HouseButton(
                   key: ValueKey<String>('settings-addon-install-${offer.id}'),
                   small: true,
-                  onPressed: service.busy || (!service.hasRuntime && service.runtimeOffered == null)
+                  onPressed: service.busy || !service.canRun(offer)
                       ? null
                       : () => unawaited(_installOffer(service, offer)),
                   child: Text(_offerLabel(service, offer), style: t.small),
@@ -3773,10 +3791,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       return;
     }
     await service.install(offer.id);
+    if (mounted && offer.id == widget.row) await _offerWantedRow();
   }
 
   String _offerLabel(AddonService service, Addon offer) {
-    if (!service.hasRuntime && service.runtimeOffered == null) return l10n.settingsAddonsNeedsRuntime;
+    if (!service.canRun(offer)) return l10n.settingsAddonsNeedsRuntime;
     return service.installedById(offer.id) == null
         ? l10n.settingsAddonsInstall
         : l10n.settingsAddonsUpdate;

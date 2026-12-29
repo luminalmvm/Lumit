@@ -3,26 +3,17 @@
 use super::*;
 use std::collections::{HashMap, HashSet};
 
-fn links(layer: &Layer) -> impl Iterator<Item = Uuid> + '_ {
-    let animators = match &layer.kind {
-        LayerKind::Text { document } => document.animators.as_slice(),
+fn links(layer: &Layer) -> Vec<Uuid> {
+    let mut found: Vec<_> = layer.parent.into_iter().collect();
+    each_read(&mut layer.clone(), |id| found.push(*id));
+    found
+}
+
+pub(super) fn clips(layer: &Layer) -> &[lumit_core::sequence::Clip] {
+    match &layer.kind {
+        LayerKind::Sequence { clips } => clips,
         _ => &[],
-    };
-    layer
-        .parent
-        .into_iter()
-        .chain(layer.matte.iter().map(|m| m.layer))
-        .chain(
-            picture_rows(&mut layer.clone())
-                .map(|id| *id)
-                .collect::<Vec<_>>(),
-        )
-        .chain(
-            (animators.iter())
-                .flat_map(lumit_core::text::TextAnimator::all_selectors)
-                .filter(|s| s.kind == lumit_core::text::selector::SelectorKind::Proximity)
-                .filter_map(|s| s.target),
-        )
+    }
 }
 
 impl LinkCopies {
@@ -31,7 +22,10 @@ impl LinkCopies {
     }
 
     pub(super) fn across(layers: &[Layer], moving: &[Uuid]) -> Self {
-        let live: HashMap<_, _> = layers.iter().map(|layer| (layer.id, layer)).collect();
+        let live: HashMap<_, _> = layers
+            .iter()
+            .flat_map(|l| std::iter::once((l.id, l)).chain(clips(l).iter().map(move |c| (c.id, l))))
+            .collect();
         let moving: HashSet<_> = moving.iter().copied().collect();
         let side = |inside: bool| {
             let here = |id: &Uuid| moving.contains(id) == inside;
@@ -39,11 +33,8 @@ impl LinkCopies {
             let mut pending = layers.iter().filter(|l| here(&l.id)).collect::<Vec<_>>();
             while let Some(layer) = pending.pop() {
                 for id in links(layer) {
-                    if !here(&id) && required.insert(id) {
-                        if let Some(target) = live.get(&id) {
-                            pending.push(*target);
-                        }
-                    }
+                    let target = live.get(&id).filter(|l| !here(&l.id));
+                    pending.extend(target.filter(|l| required.insert(l.id)));
                 }
             }
             let originals: Vec<_> = layers.iter().filter(|l| required.contains(&l.id)).collect();
@@ -51,6 +42,8 @@ impl LinkCopies {
             let mut ids = HashMap::with_capacity(copies.len());
             for (original, copy) in originals.iter().zip(&mut copies) {
                 ids.insert(original.id, copy.id);
+                let pairs = clips(original).iter().zip(clips(copy));
+                ids.extend(pairs.map(|(from, to)| (from.id, to.id)));
                 copy.switches.visible = false;
                 copy.switches.audible = false;
                 copy.switches.solo = false;

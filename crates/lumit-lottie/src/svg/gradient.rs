@@ -87,9 +87,7 @@ impl Svg<'_> {
 
         // The stops: every one of them, at every frame when any moves, so
         // stops that pass each other stay in order.
-        let driven = ramp
-            .colours()
-            .any(|p| matches!(p.animation, Animation::Expression(_)));
+        let driven = ramp.colours().any(|p| p.animation.has_expression());
         let still = ramp.colours().all(still);
         let clock = Svg::layer_clock(scope, layer);
         let display = |c: [f64; 3]| self.host.display(c);

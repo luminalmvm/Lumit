@@ -7,18 +7,23 @@
 //! than one — `start`, `poll`, `cancel` — and why nothing here returns a
 //! finished file.
 //!
-//! Only one export runs at a time, because two exports competing for the same
-//! GPU would make both slower and neither predictable. The rest wait in the
-//! **queue**: `queue_export` adds one (with the document snapshotted there and
-//! then, docs/06 §7.1), `export_queue_list` reads the whole list and turns it
-//! over, and `export_queue_cancel`/`export_queue_remove` take one out.
+//! Only one export runs at a time, because two on the same GPU would both be
+//! slower. The rest wait in the **queue**: `queue_export` adds one (with the
+//! document snapshotted there and then, docs/06 §7.1), `export_queue_list` reads
+//! the list, and `export_queue_cancel`/`export_queue_remove` take one out.
 
+pub mod check;
+pub mod files;
+pub mod finished;
+pub mod forecast;
 pub mod preview;
 pub mod session;
+pub mod strip;
 use flutter_rust_bridge::frb;
 use serde_json::Value;
 
 use crate::api::{composition::CompositionReference, BridgeError};
+use crate::export::check::addon_missing;
 
 /// What the export dialogue is asking for — the whole of
 /// `lumit_render::export::ExportSpec`, in the flat shape the seam carries.
@@ -51,8 +56,8 @@ pub struct BridgeExportSpec {
     /// Hold the bitrate constant (CBR) rather than letting it vary up to
     /// `peak_mbps` (VBR).
     pub constant_bitrate: bool,
-    /// Output frame rate; zero means the composition's own. A different rate
-    /// resamples by nearest comp frame over the same wall-clock span.
+    /// Output frame rate; zero means the composition's own. At a different rate
+    /// each frame is drawn at its own time over the same wall-clock span.
     pub fps: f64,
     /// Export range start, in comp frames. Negative means the default — the
     /// work area when one is set, else the whole comp.
@@ -96,10 +101,8 @@ pub struct BridgeExportSpec {
     /// container cannot *state* is refused too, rather than written unlabelled.
     pub colour_space: String,
     /// The filter a resized frame is resampled with: `high` for
-    /// Lanczos-3, anything else — blank included — for the bilinear default
-    /// every Lumit export has always used. Blank rather than `fast` as the
-    /// unset value, so a caller that never sets it cannot change a byte.
-    #[frb(default = "")]
+    /// Lanczos-3, anything else, blank included, for bilinear.
+    #[frb(default = "high")]
     pub resample: String,
     /// Pixels taken off each edge, at composition size.
     pub crop_top: u32,
@@ -239,9 +242,9 @@ impl Default for BridgeExportSpec {
             audio_channels: 0,
             depth: 8,
             alpha_channel: false,
-            straight_alpha: false,
+            straight_alpha: true,
             colour_space: String::new(),
-            resample: String::new(),
+            resample: "high".to_owned(),
             crop_top: 0,
             crop_left: 0,
             crop_bottom: 0,
@@ -288,6 +291,8 @@ pub struct BridgeFormatCaps {
     /// for a GIF, whose kept pixels are always straight.
     #[frb(default = false)]
     pub alpha_mode: bool,
+    #[frb(default = true)]
+    pub straight_alpha: bool,
     /// Dither, palette and plays apply, which only a GIF has.
     #[frb(default = false)]
     pub gif: bool,
@@ -325,6 +330,8 @@ pub struct BridgeFormatCaps {
     /// Can carry captions inside the file as subtitles.
     #[frb(default = false)]
     pub subtitles: bool,
+    #[frb(default = false)]
+    pub any_size: bool,
 }
 
 /// The crop an export actually applies, and the frame it leaves — the answer
@@ -407,7 +414,7 @@ impl CompositionReference {
         // may stand the built-in engine in and say so, but a file is a thing
         // the user keeps, and docs/08 §3.1 says an export never silently
         // downgrades (docs/impl/addons.md §6.3).
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        if addon_missing(&document, self.id, &spec).is_some() {
             return Err(BridgeError::AddonMissing);
         }
 
@@ -681,6 +688,7 @@ pub struct BridgeExportQueueItem {
     pub job: String,
     /// The files written beside `path`, in full.
     pub also: Vec<String>,
+    pub facts: finished::BridgeExportFacts,
 }
 
 /// Where one queued item has got to.
@@ -740,7 +748,7 @@ impl CompositionReference {
         // machine cannot run is an item that will fail whenever the queue
         // reaches it. Refusing here says so while the person who pressed the
         // button is still looking at the dialogue (docs/impl/addons.md §6.3).
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        if addon_missing(&document, self.id, &spec).is_some() {
             return Err(BridgeError::AddonMissing);
         }
         let comp_name = self.get_settings()?.name;
@@ -755,7 +763,8 @@ impl CompositionReference {
             let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
             state.store.snapshot()
         };
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        let spec = export_queue_spec(id);
+        if (spec.and_then(|spec| addon_missing(&document, self.id, &spec))).is_some() {
             return Err(BridgeError::AddonMissing);
         }
         Ok(crate::export::driving::snapshots::update_snapshot(
@@ -763,7 +772,7 @@ impl CompositionReference {
         ))
     }
 
-    /// Whether this composition names an addon this machine has not got, which
+    /// The addon this export needs and this machine has not got, by its id, which
     /// is the one refusal the export pre-flight makes that a person can act on.
     ///
     /// The dialogue asks after a refusal, to tell that one from the encoder's:
@@ -773,17 +782,17 @@ impl CompositionReference {
     /// one, and it refuses nothing until a layer asks for a model (§6.3).
     #[frb(sync)]
     #[must_use]
-    pub fn addon_needed(&self) -> bool {
+    pub fn addon_needed(&self, spec: BridgeExportSpec) -> Option<String> {
         let document = {
             let Ok(state) = self.project() else {
-                return false;
+                return None;
             };
             let Ok(state) = state.read() else {
-                return false;
+                return None;
             };
             state.store.snapshot()
         };
-        !lumit_render::decode::addon_needs(&document).is_empty()
+        addon_missing(&document, self.id, &spec).map(Into::into)
     }
 }
 
@@ -810,6 +819,7 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
     crate::export::queue_list()
         .into_iter()
         .map(|row| BridgeExportQueueItem {
+            facts: finished::facts(&row),
             held: row.held,
             armed: row.armed,
             activity: row.activity,

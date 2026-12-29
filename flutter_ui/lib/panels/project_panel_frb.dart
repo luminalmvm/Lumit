@@ -59,6 +59,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/audio.dart' show audioClock, audioStop;
 import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/folder.dart' show FolderReference;
@@ -350,6 +351,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _layout=_BrowserLayout(_browse,180,0);
     if (!kIsWeb) unawaited(MediaLibrary.current.ready);
     _boundUi!.model.addListener(_scheduleCardUses);
+    _boundUi!.models.addListener(_modelsMoved);
     _boundUi!.panelSearchRequest.addListener(_onSearchRequested);
     // `Ctrl+A` selects every item this panel is showing, asked for the
     // same way the search focus is: the shell routes the chord to whichever
@@ -598,6 +600,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _boundUi?.projectPickRequest.removeListener(_onPickRequested);
     _compsSoon?.cancel();
     _boundUi?.model.removeListener(_scheduleCardUses);
+    _boundUi?.models.removeListener(_modelsMoved);
     _usageState.removeListener(_scheduleUsage);
     _updates.removeListener(_updatesChanged);
     final ui = _boundUi;
@@ -609,7 +612,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     }
     WidgetsBinding.instance.removeObserver(this);
     _changes?.cancel();
-    _blenderPoll?.cancel();
     _searchController.dispose();
     _searchFocus.dispose();
     _rowPicks.dispose();
@@ -1121,11 +1123,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 
   final Map<String, List<String>> _pictures = {};
 
-  final Map<String, BridgeBlenderState> _blender = {};
-
-  final Map<String, FootageReference> _watched = {};
-  final Set<String> _reading = {};
-  Timer? _blenderPoll;
+  Set<String> _unopened = {};
 
   /// Back in front, a file may have been changed elsewhere, so each is checked
   /// again, and a 3D model being converted shows it.
@@ -1182,44 +1180,18 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (_mediaInfo.containsKey(id)) _refreshMediaInfo(footage, again: true);
   }
 
-  void _pollBlender() {
-    for (final MapEntry(key: id, value: footage) in _watched.entries.toList()) {
-      BridgeBlenderState? state;
-      try {
-        state = footage.blenderState();
-      } catch (_) {
-        state = null;
-      }
-      if (state != _blender[id]) {
-        if (state == null) {
-          _blender.remove(id);
-        } else {
-          _blender[id] = state;
-        }
-        // A timer tick, so nothing else is drawing a frame to wait for.
-        if (mounted) setState(() {});
-      }
-      // No Blender stays watched, so picking one in Settings shows here.
-      final settled = state == null ||
-          state is BridgeBlenderState_Failed ||
-          state is BridgeBlenderState_NoImporter ||
-          state is BridgeBlenderState_Stopped;
-      if (settled && !_reading.contains(id)) _watched.remove(id);
+  void _modelsMoved() {
+    final unopened = {
+      for (final MapEntry(:key, :value) in _boundUi!.models.states.entries)
+        if (value is BridgeBlenderState_NoBlender) key,
+    };
+    final opened = _unopened.difference(unopened);
+    _unopened = unopened;
+    if (opened.isNotEmpty) {
+      opened.forEach(_missing.remove);
+      _bookRebuild();
     }
-    if (_watched.isEmpty) {
-      _blenderPoll?.cancel();
-      _blenderPoll = null;
-    }
-    if (mounted) {
-      Provider.of<LumitUiState>(context, listen: false).modelTrouble.value =
-          switch (_blender.values.firstOrNull) {
-        BridgeBlenderState_Converting() => l10n.projectItemConverting,
-        BridgeBlenderState_NoBlender() => l10n.projectItemNoBlender,
-        BridgeBlenderState_Stopped() => l10n.projectItemStopped,
-        null => null,
-        _ => l10n.projectItemUndecodable,
-      };
-    }
+    setState(() {});
   }
 
   void _stopBlender(ItemReference item) {
@@ -1228,7 +1200,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       item.field0.stopBlender();
     } catch (_) {
     }
-    _pollBlender();
+    _boundUi!.models.look();
   }
 
   /// Stopped, it converts again: the row is asked after as if it were new, and
@@ -1241,7 +1213,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       return;
     }
     final id = projectItemId(item);
-    _blender.remove(id);
+    _boundUi!.models.forget(id);
     _missing.remove(id);
     _bookRebuild();
     Provider.of<LumitUiState>(context, listen: false).requestFrame();
@@ -1748,7 +1720,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         favourite: _starred(id),
         undecodable: _undecodable.contains(id),
         missingPictures: [for (final n in _pictures[id] ?? const <String>[]) engineLabel(n)],
-        blender: _blender[id],
+        blender: _boundUi!.models.states[id],
         onStopBlender: () => _stopBlender(item),
         onConvertAgain: () => _convertAgain(item),
         audio: audio,
@@ -2485,7 +2457,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final ids = touched?.toSet();
     _answered = _revision();
     _answeredFor = ids;
-    if (_watched.isNotEmpty) {
+    if (_boundUi!.models.busy) {
       context.read<LumitState>().project?.stopUnusedBlenders();
     }
     setState(() {
@@ -2619,14 +2591,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             // doesn't blink on every edit.
             // Reading a model Blender converts takes a while, so it is
             // watched until that is done.
-            _watched[id] = item.field0;
-            _reading.add(id);
-            _blenderPoll ??= Timer.periodic(
-                const Duration(milliseconds: 500), (_) => _pollBlender());
-            item.field0.getModelMissing().whenComplete(() {
-              _reading.remove(id);
-              if (mounted) _pollBlender();
-            }).then((names) {
+            _boundUi!.models.read(id, item.field0).then((names) {
               if (!mounted) return;
               final had = _pictures[id];
               if (names.isEmpty ? had == null : listEquals(had, names)) return;

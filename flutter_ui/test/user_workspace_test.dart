@@ -135,15 +135,15 @@ void main() {
       () {
     final w = _workspace('preset-restart')
       ..applyWorkspacePreset(WorkspacePreset.edit);
-    DockTabs side(Workspace w) => groupOf(w.dock, Panel.text.pane())!;
+    DockTabs side(Workspace w) => groupOf(w.dock, Panel.align.pane())!;
     side(w)
-      ..solo = true
-      ..setOpen(Panel.align.pane(), true);
+      ..setOpen(Panel.align.pane(), true)
+      ..setOpen(Panel.easing.pane(), true, keepOthers: true);
     w.save();
 
     final stacked = Workspace()..load();
     expect(side(stacked).solo, isTrue);
-    expect(side(stacked).open, {Panel.align.pane()});
+    expect(side(stacked).open, {Panel.align.pane(), Panel.easing.pane()});
     expect(stacked.activePreset, WorkspacePreset.edit);
 
     side(stacked).stacked = false;
@@ -155,25 +155,25 @@ void main() {
     groupOf(tabs.dock, Panel.project.pane())!
       ..stacked = true
       ..solo = true
-      ..setOpen(Panel.notes.pane(), true);
+      ..setOpen(Panel.properties.pane(), true);
     tabs.save();
     final folded = Workspace()..load();
     expect(groupOf(folded.dock, Panel.project.pane())!.open,
-        {Panel.notes.pane()});
+        {Panel.properties.pane()});
   });
 
   test('choosing a preset brings back the user\'s version until it is reset',
       () {
     final w = _workspace('preset-kept')
       ..applyWorkspacePreset(WorkspacePreset.edit);
-    bool stacked(Workspace w) => groupOf(w.dock, Panel.text.pane())!.stacked;
-    groupOf(w.dock, Panel.text.pane())!.stacked = false;
+    bool stacked(Workspace w) => groupOf(w.dock, Panel.align.pane())!.stacked;
+    groupOf(w.dock, Panel.align.pane())!.stacked = false;
     w.applyWorkspacePreset(WorkspacePreset.edit);
     expect(stacked(w), isFalse);
-    w.applyWorkspacePreset(WorkspacePreset.effects);
+    w.applyWorkspacePreset(WorkspacePreset.nodes);
 
     final next = Workspace()..load();
-    expect(next.activePreset, WorkspacePreset.effects);
+    expect(next.activePreset, WorkspacePreset.nodes);
     next.applyWorkspacePreset(WorkspacePreset.edit);
     expect(stacked(next), isFalse);
 
@@ -196,7 +196,7 @@ void main() {
     updated.applyWorkspacePreset(WorkspacePreset.edit);
     expect(stacked(updated), isTrue);
 
-    for (final panel in panelsIn(groupOf(updated.dock, Panel.text.pane())!)) {
+    for (final panel in panelsIn(groupOf(updated.dock, Panel.align.pane())!)) {
       if (panel != Panel.effectsAndPresets) {
         setPanelVisible(updated.dock, panel, false);
       }
@@ -208,7 +208,7 @@ void main() {
   });
 
   group('a project\'s arrangement never replaces the user\'s own', () {
-    bool stacked(Workspace w) => groupOf(w.dock, Panel.text.pane())!.stacked;
+    bool stacked(Workspace w) => groupOf(w.dock, Panel.align.pane())!.stacked;
     DockSplit without(Panel panel) {
       final dock = presetLayout(WorkspacePreset.edit);
       setPanelVisible(dock, panel, false);
@@ -221,7 +221,7 @@ void main() {
       ..save();
     Workspace mine(String name) {
       final w = _workspace(name)..applyWorkspacePreset(WorkspacePreset.edit);
-      groupOf(w.dock, Panel.text.pane())!.stacked = false;
+      groupOf(w.dock, Panel.align.pane())!.stacked = false;
       moved(w);
       return w;
     }
@@ -251,7 +251,7 @@ void main() {
       expect(jsonEncode(w.dock.toJson()), own,
           reason: 'choosing the workspace leaves theirs');
       w.borrowDock(without(Panel.notes));
-      w.applyWorkspacePreset(WorkspacePreset.effects);
+      w.applyWorkspacePreset(WorkspacePreset.nodes);
       w.applyWorkspacePreset(WorkspacePreset.edit);
       expect(jsonEncode(w.dock.toJson()), own);
     });
@@ -268,7 +268,7 @@ void main() {
         final next = Workspace()..load();
         for (final now in [next, w]) {
           now.applyWorkspacePreset(WorkspacePreset.edit);
-          now.applyWorkspacePreset(WorkspacePreset.effects);
+          now.applyWorkspacePreset(WorkspacePreset.nodes);
           now.applyWorkspacePreset(WorkspacePreset.edit);
           expect(stacked(now), isFalse);
           expect(panelVisible(now.dock, Panel.notes), isTrue);

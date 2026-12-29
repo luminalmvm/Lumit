@@ -144,13 +144,10 @@ class _SetCompsBody extends StatefulWidget {
 
 class _SetCompsBodyState extends State<_SetCompsBody> {
   late final BridgeCompSettings _first = widget.comps.first.getSettings();
-  late final TextEditingController _fps =
-      TextEditingController(text: formatRate(_first.fpsNum, _first.fpsDen))
-        ..addListener(_typedRate);
+  late (int, int) _rate = (_first.fpsNum, _first.fpsDen);
   late final TextEditingController _duration = TextEditingController(
       text: timecodeOfDuration(_first.duration, _first.fpsNum, _first.fpsDen))
     ..addListener(_typedDuration);
-  late String _fpsWas = _fps.text;
   late String _durationWas = _duration.text;
   late int _w = _first.width;
   late int _h = _first.height;
@@ -165,16 +162,11 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
     for (final comp in widget.nested) comp.getSettings()
   ];
   final Set<_Setting> _on = {};
+  final Set<_Setting> _typing = {};
   bool _nested = false;
 
   List<CompositionReference> get _targets =>
       _nested ? widget.nested : widget.comps;
-
-  void _typedRate() {
-    if (_fps.text == _fpsWas) return;
-    _fpsWas = _fps.text;
-    setState(() => _on.add(_Setting.rate));
-  }
 
   void _typedDuration() {
     if (_duration.text == _durationWas) return;
@@ -185,18 +177,21 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
   void _set(_Setting setting, VoidCallback change) => setState(() {
         change();
         _on.add(setting);
+        _typing.remove(setting);
       });
 
-  bool get _readable =>
-      (!_on.contains(_Setting.rate) || parseRate(_fps.text) != null) &&
-      (!_on.contains(_Setting.duration) ||
-          framesOfTimecode(_duration.text, _first.fpsNum, _first.fpsDen) !=
-              null ||
-          parseDurationHms(_duration.text) != null);
+  void _typed(_Setting setting, bool typing) => setState(() =>
+      typing ? _typing.add(setting) : _typing.remove(setting));
 
-  bool get _ready => _on.isNotEmpty && _readable;
+  bool get _readable =>
+      !_on.contains(_Setting.duration) ||
+      framesOfTimecode(_duration.text, _first.fpsNum, _first.fpsDen) != null ||
+      parseDurationHms(_duration.text) != null;
+
+  bool get _ready => (_on.isNotEmpty || _typing.isNotEmpty) && _readable;
 
   void _apply() {
+    takeTyping(context);
     if (!_ready) return;
     T? when<T extends Object>(_Setting setting, T? value) =>
         _on.contains(setting) ? value : null;
@@ -205,7 +200,7 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
       CompChanges(
         width: when(_Setting.width, _w),
         height: when(_Setting.height, _h),
-        rate: when(_Setting.rate, parseRate(_fps.text)),
+        rate: when(_Setting.rate, _rate),
         duration: when(_Setting.duration, _duration.text),
         background: when(_Setting.background, _background),
         shutterAngle: when(_Setting.shutter, _shutter),
@@ -216,7 +211,6 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
 
   @override
   void dispose() {
-    _fps.dispose();
     _duration.dispose();
     super.dispose();
   }
@@ -252,26 +246,37 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
                 ),
               ),
               _row(_Setting.width, l10n.setCompsWidth, [
-                _number('width', _w, 16, 16384,
+                _number(_Setting.width, 'width', _w, 16, 16384,
                     (v) => _set(_Setting.width, () => _w = v.toInt())),
                 Text(l10n.unitSymbolPx, style: dialogMono(t)),
               ]),
               _row(_Setting.height, l10n.setCompsHeight, [
-                _number('height', _h, 16, 16384,
+                _number(_Setting.height, 'height', _h, 16, 16384,
                     (v) => _set(_Setting.height, () => _h = v.toInt())),
                 Text(l10n.unitSymbolPx, style: dialogMono(t)),
               ]),
               _row(_Setting.rate, l10n.frameRate, [
-                _text(t, 'fps', _fps, compSizeWell, TextAlign.right),
+                SizedBox(
+                  width: compSizeWell,
+                  height: dialogControlHeight,
+                  child: RateField(
+                    key: const ValueKey('set-comps-fps'),
+                    rate: _rate,
+                    fill: t.surface0,
+                    onChanged: (rate) => _set(_Setting.rate, () => _rate = rate),
+                    onSubmitted: _apply,
+                    onTyped: (typing) => _typed(_Setting.rate, typing),
+                  ),
+                ),
                 Text(l10n.unitFps, style: dialogMono(t)),
               ]),
               _row(_Setting.duration, l10n.duration, [
-                _text(t, 'duration', _duration, compDurationWell,
-                    TextAlign.start),
+                _text(t, 'duration', _duration, compDurationWell),
               ]),
               _row(_Setting.background, l10n.compBackground, [_swatch(t)]),
               _row(_Setting.shutter, l10n.compShutterAngle, [
                 _number(
+                    _Setting.shutter,
                     'shutter',
                     _shutter,
                     0,
@@ -282,10 +287,10 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
                 Text(l10n.unitSymbolDegrees, style: dialogMono(t)),
               ]),
               _row(_Setting.samples, l10n.compSamples, [
-                _number('samples', _samples, 1, 256,
+                _number(_Setting.samples, 'samples', _samples, 1, 256,
                     (v) => _set(_Setting.samples, () => _samples = v.toInt())),
                 Text(l10n.compSamplesTo, style: t.body),
-                _number('limit', _limit, 1, 256,
+                _number(_Setting.samples, 'limit', _limit, 1, 256,
                     (v) => _set(_Setting.samples, () => _limit = v.toInt())),
               ]),
             ],
@@ -330,7 +335,7 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
   }
 
   Widget _row(_Setting setting, String label, List<Widget> control) {
-    final on = _on.contains(setting);
+    final on = _on.contains(setting) || _typing.contains(setting);
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: compRowHeight),
       child: Row(children: [
@@ -415,7 +420,7 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
         ),
       );
 
-  Widget _number(String id, num value, num min, num max,
+  Widget _number(_Setting setting, String id, num value, num min, num max,
           ValueChanged<num> onChanged,
           {int decimals = 0}) =>
       SizedBox(
@@ -430,11 +435,12 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
           decimals: decimals,
           fill: ThemeScope.of(context).theme.surface0,
           onChanged: onChanged,
+          onTyped: (typing) => _typed(setting, typing),
         ),
       );
 
   Widget _text(LumitTheme t, String id, TextEditingController controller,
-          double width, TextAlign align) =>
+          double width) =>
       SizedBox(
         width: width,
         height: dialogControlHeight,
@@ -444,15 +450,13 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           fill: t.surface0,
-          textAlign: align,
           onSubmitted: (_) => _apply(),
         ),
       );
 
   Widget _presets(LumitTheme t) {
-    final rate = parseRate(_fps.text);
     final now = compPresets
-        .where((p) => p.$2 == _w && p.$3 == _h && (p.$4, p.$5) == rate)
+        .where((p) => p.$2 == _w && p.$3 == _h && (p.$4, p.$5) == _rate)
         .firstOrNull;
     return dialogDropdown<(String, int, int, int, int)?>(
       t,
@@ -467,7 +471,7 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
         setState(() {
           _w = p.$2;
           _h = p.$3;
-          _fps.text = formatRate(p.$4, p.$5);
+          _rate = (p.$4, p.$5);
           _on.addAll([_Setting.width, _Setting.height, _Setting.rate]);
         });
       },

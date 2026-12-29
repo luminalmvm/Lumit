@@ -45,6 +45,7 @@ pub fn planned(
     (t, frame): (f64, f64),
     lt: f64,
 ) -> Option<Plan> {
+    let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
     let choice = |id: &str| match e.param(id) {
         Some(EffectValue::Choice(v)) => *v,
         _ => 0,
@@ -62,7 +63,11 @@ pub fn planned(
         return None;
     }
     let (t, on) = (clocks.comp_time(layer, t), clocks.on(layer, frame));
-    let fps = comp.frame_rate.fps().max(1.0);
+    let rate = match choice("sprite_time") {
+        FREEZE => comp.frame_rate,
+        _ => comp.drawn_rate(),
+    };
+    let fps = rate.fps().max(1.0);
     let dt = 1.0 / fps;
     let (start, end) = (sprite.in_point.0.to_f64(), sprite.out_point.0.to_f64());
     let frames = ((end - start) / dt).round().max(1.0) as usize;

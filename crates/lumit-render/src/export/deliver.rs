@@ -17,6 +17,9 @@ pub(super) fn run(
     beside: &mut Vec<PathBuf>,
     #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut resume::Pass<'_>>,
 ) -> Result<(), String> {
+    if let ExportFormat::Stems(_) | ExportFormat::Captions(_) = spec.format {
+        return Ok(());
+    }
     // The render settings that change the document do it on this export's own
     // throwaway snapshot, never on the project (docs/06 §7.2).
     // Files beside this one are refused before anything is drawn.
@@ -33,6 +36,8 @@ pub(super) fn run(
         .collect();
     let hidden = captions::leave_out(doc, comp_id, spec);
     let doc = hidden.as_ref().unwrap_or(doc);
+    let paced = super::rate::drawn(doc, comp_id, spec);
+    let doc = paced.as_ref().unwrap_or(doc);
     // A Stabilise drawn before its analysis lands would go out unsteadied.
     // No progress is sent until it has, so the queue reads Preparing and the
     // strip stays at nought meanwhile.
@@ -164,7 +169,7 @@ pub(super) fn run(
     // file and its caption files are the caller's to remove.
     if result.is_err() || cancel.load(Ordering::Relaxed) {
         for out in &outs {
-            out.sink.remove_written(&out.path);
+            out.sink.remove_written();
         }
         drop(outs);
         for (also, begun) in spec.also.iter().zip(&begun) {

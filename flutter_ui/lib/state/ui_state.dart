@@ -121,6 +121,7 @@ import 'package:lumit_flutter/state/addons.dart';
 import 'package:lumit_flutter/state/extensions.dart';
 import 'package:lumit_flutter/state/addons_engine.dart';
 import 'package:lumit_flutter/state/comp_model.dart';
+import 'package:lumit_flutter/state/model_watch.dart';
 import 'package:lumit_flutter/state/control_surfaces.dart';
 import 'package:lumit_flutter/state/grade_target.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
@@ -782,6 +783,10 @@ class LumitUiState extends ChangeNotifier {
       workspace.touch();
     }
     frontPanel(panel);
+    if (groupOf(split, panel.pane()) case final group? when group.stacked) {
+      group.toShow = panel.pane();
+      notifyListeners();
+    }
   }
 
   /// Bumped when `Ctrl+F` asks the focused panel to put the cursor in its
@@ -1090,6 +1095,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   bool selectPropertyShowsGraph = false;
+  bool selectPropertyShowsSpeed = false;
   final cutCurveRequest = ValueNotifier<String?>(null);
 
   ({BridgeLayerEntry entry, BridgeClip? clip})? _cutCurveTarget(String path) {
@@ -1116,7 +1122,8 @@ class LumitUiState extends ChangeNotifier {
     return null;
   }
 
-  void requestRevealInGraph(String path) {
+  void requestRevealInGraph(String path, {bool speed = false}) {
+    selectPropertyShowsSpeed = speed;
     if (_cutCurveTarget(path) case final target?) {
       final clip = target.clip;
       if (clip != null) {
@@ -1293,6 +1300,7 @@ class LumitUiState extends ChangeNotifier {
     // that ever appeared during playback.
     previewProgress.stop();
     audioNotices.restart();
+    stopAudioPreview?.call();
     _playFrom(comp, playheadFrame.value);
     playing.value = true;
   }
@@ -2376,12 +2384,15 @@ class LumitUiState extends ChangeNotifier {
             _floats(workspace.ownDock) ||
             _floats(mine))) {
       _applyDock(mine,
-          (d) => workspace.showOwnDock(d, user: mine?[setupWorkspace]));
+          (d) => workspace.showOwnDock(d,
+              user: mine?[setupWorkspace], saved: mine?[setupPreset]));
     }
     if (remembered != null &&
         (workspace.dock.windows.isNotEmpty || _floats(remembered))) {
       _applyDock(remembered,
-          (d) => workspace.showDock(d, user: remembered[setupWorkspace]));
+          (d) => workspace.showDock(d,
+              user: remembered[setupWorkspace],
+              saved: remembered[setupPreset]));
     } else {
       // The one on screen stays, so it is the one for these displays now.
       // Not with nothing remembered for them: a window's place on a display
@@ -3270,6 +3281,7 @@ class LumitUiState extends ChangeNotifier {
     // have to stay in sight.
     if (primary != null &&
         !_restoring &&
+        !frontedOver(split, Panel.properties, Panel.effectControls) &&
         !frontedOver(split, Panel.mixer, Panel.effectControls) &&
         !frontedOver(split, Panel.grade, Panel.effectControls) &&
         !frontedOver(split, Panel.gradeNodes, Panel.effectControls) &&
@@ -4276,6 +4288,7 @@ class LumitUiState extends ChangeNotifier {
     model.dispose();
     cacheChanged.dispose();
     solveLanded.dispose();
+    models.dispose();
     previewTier.dispose();
     viewerFrameid.dispose();
     selectedLayer.removeListener(_syncSelection);
@@ -4390,7 +4403,7 @@ class LumitUiState extends ChangeNotifier {
     final leaving = _selectedComp?.internalid;
     final arriving = reference?.internalid;
     final moved = arriving != leaving;
-    if (moved) exportSession.target.value = null;
+    if (moved) exportSession.leaveComp();
     if (moved && !nested) _timelinePath.clear();
     if (moved) {
       _app.sendHeldTyping();
@@ -4498,6 +4511,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   ViewerSurface? _beginSource(String? item) {
+    stopAudioPreview?.call();
     _sourceRequest++;
     if (sourcePlaying.value) sourcePlayToggle?.call();
     showSourceView();
@@ -4542,6 +4556,7 @@ class LumitUiState extends ChangeNotifier {
   /// before. Nothing without a source view on screen.
   void openFootageViewAt(FootageReference footage, BridgeRational at,
       {BridgeRational? markIn, BridgeRational? markOut}) {
+    stopAudioPreview?.call();
     _sourceRequest++;
     if (sourcePlaying.value) sourcePlayToggle?.call();
     showSourceView();
@@ -4762,6 +4777,7 @@ class LumitUiState extends ChangeNotifier {
   VoidCallback? sourcePlayToggle;
 
   VoidCallback? sourceStop;
+  VoidCallback? stopAudioPreview;
 
   final ValueNotifier<bool> sourcePlaying = ValueNotifier(false);
 
@@ -4806,6 +4822,7 @@ class LumitUiState extends ChangeNotifier {
   bool get canOpenInSource => hasSourceView || currentViewerPane != null;
 
   void _onPresetApplied() {
+    _noteCompWorkspace();
     model.refreshIfMoved();
     if (workspace.activePreset == WorkspacePreset.nodes && clipGraph.value == null) {
       final pick = cutClip.value;
@@ -5553,8 +5570,7 @@ class LumitUiState extends ChangeNotifier {
 
   ValueListenable<UuidValue?> get gradeNode => grade.node;
 
-  /// Every picture clip picked in the Cut timeline, the pressed one first: what
-  /// the Retime panel works on.
+  /// Every picture clip picked in the Cut timeline, the pressed one first.
   ValueListenable<List<ClipSelection>> get cutClips => _timelineSelection.pictures;
 
   /// The overlap Effect controls is showing the rows of, by its incoming clip.
@@ -6527,7 +6543,7 @@ class LumitUiState extends ChangeNotifier {
   /// so moving the same thing again starts as a draft.
   final Map<int, (String?, int?, BridgeModelDisplay)> _slowMove = {};
 
-  final ValueNotifier<String?> modelTrouble = ValueNotifier(null);
+  late final ModelWatch models = ModelWatch(requestFrame);
 
   void _moved() {
     final draft = draftView.value;
@@ -7009,12 +7025,20 @@ class LumitUiState extends ChangeNotifier {
   /// written to — the sessions are keyed by path — so this is a no-op until it
   /// has been saved once.
   void rememberSession() {
+    _noteCompWorkspace();
     // Restoring moves the fronted comp and the selection, and each of those
     // moves would be written back — over the very session being read.
     if (_restoring || _app.awaitingRecovery) return;
     final path = _app.project?.path();
     if (path == null) return;
     workspace.rememberSession(path, session());
+  }
+
+  void _noteCompWorkspace() {
+    if (_restoring) return;
+    if (_selectedComp case final comp?) {
+      workspace.noteCompWorkspace(comp.internalid.toString());
+    }
   }
 
   void _writeSession() {
@@ -7048,7 +7072,7 @@ class LumitUiState extends ChangeNotifier {
         viewerLayout: views.toWorkspaceJson(),
         selectedLayer: selectedLayer.value?.internallayerId.toString(),
         dock: workspace.dock.toJson(),
-        preset: workspace.activePreset?.name ?? '',
+        preset: _presetOnFile,
         userWorkspace: workspace.activeUserWorkspace,
         borrowed: workspace.borrowed,
         setupDocks: _sessionSetupDocks(),
@@ -7067,6 +7091,7 @@ class LumitUiState extends ChangeNotifier {
         guides: {
           for (final e in guidesByComp.entries) e.key: List.of(e.value),
         },
+        compWorkspaces: Map.of(workspace.compWorkspaces),
         stars: projectStars.toList(),
         posters: Map.of(projectPosters),
         recentItems: List.of(recentProjectItems),
@@ -7074,6 +7099,10 @@ class LumitUiState extends ChangeNotifier {
         projectPins: projectPins,
         folds: folds.toJson());
   }
+
+  String get _presetOnFile => workspace.borrowed
+      ? workspace.activePreset?.name ?? ''
+      : workspace.presetOnFile;
 
   Map<String, Map<String, dynamic>> _projectSetupDocks() {
     final path = _app.project?.path();
@@ -7091,6 +7120,7 @@ class LumitUiState extends ChangeNotifier {
         : rememberSetupDock(before, setup, {
             ...workspace.dock.toJson(),
             setupWorkspace: workspace.activeUserWorkspace ?? '',
+            setupPreset: _presetOnFile,
           });
   }
 
@@ -7101,6 +7131,7 @@ class LumitUiState extends ChangeNotifier {
     final json = session().toJson()
       ..['dock'] = withoutWindows(workspace.dock)
       ..remove('setup_docks')
+      ..remove('comp_workspaces')
       ..remove('user_workspace')
       ..remove('borrowed');
     return jsonEncode(json);
@@ -7186,6 +7217,7 @@ class LumitUiState extends ChangeNotifier {
       regionsOfInterest.clear();
       viewerOverlaysByComp.clear();
       guidesByComp.clear();
+      workspace.compWorkspaces.clear();
       projectStars.clear();
       projectPosters.clear();
       recentProjectItems.clear();
@@ -7249,7 +7281,7 @@ class LumitUiState extends ChangeNotifier {
               ? forSetup
               : session.dock;
       final same = jsonEncode(bareSetupDock(dock)) == jsonEncode(session.dock);
-      final preset = same ? session.preset : null;
+      final preset = same ? session.preset : dock?[setupPreset];
       _applyDock(
           dock,
           here == null || here.borrowed
@@ -7296,6 +7328,8 @@ class LumitUiState extends ChangeNotifier {
       compViews.addEntries(
         session.compViews.entries.where((e) => known.containsKey(e.key)),
       );
+      workspace.compWorkspaces.addEntries(session.compWorkspaces.entries
+          .where((e) => known.containsKey(e.key)));
       folds.restore(session.folds);
       // The views, both halves: what each shows and its lock out of the
       // project, the layout out of the workspace. Before the comps are
@@ -7472,5 +7506,7 @@ class _NodePlayhead extends ValueListenable<int> {
 class ExportSource {
   final CompositionReference comp;
   final BridgeExportSpec? Function(int, bool) sample;
-  ExportSource(this.comp, this.sample);
+  final (int, int) range;
+  final void Function(int start, int end)? mark;
+  ExportSource(this.comp, this.sample, {required this.range, this.mark});
 }

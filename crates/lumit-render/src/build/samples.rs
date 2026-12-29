@@ -34,7 +34,7 @@ pub(super) fn adjustment_flow_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: ((u32, u32), Option<lumit_core::group::retime::On>, f32),
+    clone: super::walk::Copied,
     keys: Option<&dyn crate::cache::NestedKeyer>,
 ) -> Vec<(
     i32,
@@ -44,7 +44,7 @@ pub(super) fn adjustment_flow_below(
 )> {
     // The comp's own frame interval: the shutter this effect smears over is a
     // frame of the render, not a frame of some source nobody here has.
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let lt = clocks.local_time(layer, t_comp);
     let below = &comp.layers[idx + 1..];
@@ -99,7 +99,7 @@ pub(super) fn pixels_at_moment<'a>(
         return None;
     }
     let tag = on.map_or(0.0, |on| on.tag);
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let mut out = None;
     // What this comp's clips are filed under: its layers, or the boxes of
     // its node graph and of the graphs in it, whose Reads are keyed by box.
@@ -190,7 +190,7 @@ pub(super) fn rebuilt_as_itself(
     {
         return false;
     }
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let offset = crate::plan::moments::moment_offset(t, frame_t, dt);
     let any_solo = lumit_core::model::any_picture_solo(comp);
     let occluder = lumit_core::occlusion::occluder_index(doc, comp, t);
@@ -240,7 +240,7 @@ pub(super) fn rebuilt_as_itself(
             // cull, which is another set of questions than these.
             LayerKind::Precomp { comp: id } => doc.comp(*id).is_some_and(|nested| {
                 let frame_lt = lumit_core::time::layer_time(frame_t, layer.start_offset.0);
-                let fps = comp.frame_rate.fps();
+                let fps = comp.drawn_rate().fps();
                 lumit_core::precomp_flow::pair(layer, nested, lt, fps).is_none()
                     && !matches!(
                         lumit_core::model::collapse_state(doc, comp, layer, lt),

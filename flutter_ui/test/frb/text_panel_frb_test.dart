@@ -11,6 +11,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/widgets/colour_picker.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show Caret, MenuRow;
 
 import 'frb_test_support.dart';
 
@@ -152,6 +153,28 @@ void main() {
       p.state.project!.undo();
       expect(first.getText()!.style.tracking, 0);
       expect(second.getText()!.style.tracking, 0);
+    });
+
+    testWidgets('a size picked from the list goes to every title in one step',
+        (tester) async {
+      final p = withComp();
+      final first = p.comp.addTextLayer();
+      final second = p.comp.addTextLayer();
+      final was = [first, second].map((l) => l.getText()!.size).toList();
+      p.uiState.setSelection([first, second]);
+      await mount(tester, p, const TextPanelFrb());
+
+      await tester.tap(find.descendant(
+          of: find.byKey(const ValueKey('text-size')),
+          matching: find.byType(Caret)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+          of: find.byType(MenuRow), matching: find.text('150 px')));
+      await tester.pumpAndSettle();
+      expect([first, second].map((l) => l.getText()!.size), [150, 150]);
+
+      p.state.project!.undo();
+      expect([first, second].map((l) => l.getText()!.size), was);
     });
 
     testWidgets('mixed text layers take one style and keep their own numbers',

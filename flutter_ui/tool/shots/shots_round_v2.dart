@@ -5,7 +5,7 @@
 // to run without `LUMIT_SHOTS_OUT` set, because the default destination is the
 // site's asset folder and a shape review has no business writing there.
 //
-// The scene is sweep 1's — the same project `workspace.png` is staged from —
+// The scene is sweep 1's — the same project `compositing-workspace.png` is staged from —
 // with one thing changed: the workspace is set to Round before the app is
 // built, which is what Settings ▸ Appearance ▸ Shape does. The Sequence layer
 // the timeline shot needs is added *after* the workspace shot, so that frame

@@ -25,7 +25,7 @@ pub(super) fn of_nested(
     (rebuilt, shutter): (&[Moment], &[Open]),
     collapsed: bool,
 ) -> (Vec<f64>, Vec<f64>) {
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let nested_at_moment = |at: &Moment| {
         let lt = clocks.local_time_at(layer, at);
         lumit_core::model::nested_source_time(layer, nested, lt)
@@ -326,6 +326,7 @@ pub(crate) fn rebuild_offsets(
     comp_dt: f64,
     crosses: impl Fn(i32) -> bool,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     stack_offsets(&layer.effects, layer.switches.fx, lt, comp_dt, crosses)
 }
 

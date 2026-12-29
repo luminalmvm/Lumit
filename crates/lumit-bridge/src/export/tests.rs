@@ -12,6 +12,7 @@ fn the_untouched_fields_mean_the_composition_s_own() {
     assert_eq!(resolved.target, None, "zero size is the comp's own frame");
     assert_eq!(resolved.fps, None, "zero rate is the comp's own");
     assert_eq!(resolved.range, None, "a negative range is the work area");
+    assert_eq!(resolved.resample, lumit_core::pixels::Resample::High);
 
     let spec = BridgeExportSpec {
         width: 1920,
@@ -34,6 +35,32 @@ fn the_untouched_fields_mean_the_composition_s_own() {
         ..BridgeExportSpec::default()
     };
     assert_eq!(to_export_spec(&backwards, 640, 360).unwrap().range, None);
+}
+
+#[test]
+#[cfg(feature = "media")]
+fn a_still_stems_and_captions_are_exports_of_their_own() {
+    let asked = |codec: &str| {
+        let spec = BridgeExportSpec {
+            codec: codec.into(),
+            fps: 60.0,
+            range_start_frame: 12,
+            range_end_frame: 40,
+            ..BridgeExportSpec::default()
+        };
+        to_export_spec(&spec, 640, 360).unwrap()
+    };
+    let still = asked("png_still");
+    assert_eq!((still.range, still.fps), (Some((12, 13)), None));
+    let stems = asked("wav_stems");
+    assert!(stems.stems && stems.range == Some((12, 40)));
+    assert_eq!(
+        asked("vtt").captions,
+        CaptionsOut::File(SubtitleFormat::Vtt)
+    );
+    for codec in ["png_still", "wav_stems", "vtt"] {
+        assert!(asked(codec).check().is_ok(), "{codec}");
+    }
 }
 
 #[test]
@@ -150,6 +177,9 @@ fn the_caps_row_says_what_the_engine_says() {
         "prores_hq",
         "prores_4444",
         "prores_4444xq",
+        "hap",
+        "hap_alpha",
+        "hap_q",
         "png",
         "tiff",
         "m4a",
@@ -190,6 +220,15 @@ fn keep_both_finds_a_name_that_writes_over_nothing() {
     assert_eq!(
         taken::free_path(&at("shot.mp4"), "h264", burn, &[]),
         at("shot_3.mp4")
+    );
+    assert_eq!(
+        taken::free_path(&at("shot_2.mp4"), "h264", burn, &[]),
+        at("shot_3.mp4")
+    );
+    std::fs::write(at("take_7.mp4"), b"").unwrap();
+    assert_eq!(
+        taken::free_path(&at("take_7.mp4"), "h264", burn, &[]),
+        at("take_7_2.mp4")
     );
 
     std::fs::write(at("frames.00001.png"), b"").unwrap();
@@ -455,4 +494,102 @@ fn an_export_keeps_all_that_was_analysed_before_its_project_closed() {
         wait();
     }
     next.close().unwrap();
+}
+
+#[cfg(feature = "media")]
+#[test]
+fn a_row_says_when_its_composition_or_its_files_have_changed() {
+    use crate::api::composition::CompositionReference;
+    use crate::api::state::LumitBridgeState;
+    use lumit_media::encode::sequence_frame_path;
+
+    let _queue = crate::api::tests::export_queue_test();
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let comp = project.new_composition("Outer".into(), None).unwrap();
+    let other = project.new_composition("Other".into(), None).unwrap();
+    let solid = comp.add_solid_layer(None).unwrap().id();
+    comp.precompose(vec![solid], "Inner".into(), true, false, None)
+        .unwrap();
+    let packed = comp.composition().unwrap().layers[0].kind.clone();
+    let lumit_core::model::LayerKind::Precomp { comp: inner } = packed else {
+        panic!("not nested");
+    };
+    let inner = CompositionReference::new(project.id, inner);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shot.png");
+    let spec = BridgeExportSpec {
+        codec: "png".into(),
+        range_start_frame: 0,
+        range_end_frame: 3,
+        ..BridgeExportSpec::default()
+    };
+    let id = comp
+        .queue_export(spec, path.to_str().unwrap().into(), false)
+        .unwrap();
+    let facts = || {
+        driving::facts::pass_for_test();
+        let row = queue_list().into_iter().find(|row| row.id == id).unwrap();
+        (row.facts.edited, row.facts.missing, row.facts.frames)
+    };
+    assert_eq!(facts(), (false, false, 3));
+    other.add_solid_layer(None).unwrap();
+    assert_eq!(facts(), (false, false, 3));
+    inner.add_solid_layer(None).unwrap();
+    assert_eq!(facts(), (true, false, 3));
+
+    queue_done_for_test(id);
+    assert_eq!(facts(), (true, true, 3));
+    for n in 1..=4 {
+        std::fs::write(sequence_frame_path(&path, n), b"").unwrap();
+    }
+    assert_eq!(facts(), (true, false, 3));
+    assert_eq!(driving::finished::files(id).len(), 3);
+    queue_remove(id);
+    project.close().unwrap();
+}
+
+#[cfg(feature = "media")]
+#[test]
+fn an_export_knows_its_project_from_another_with_the_same_compositions() {
+    use crate::api::state::LumitBridgeState;
+
+    let _queue = crate::api::tests::export_queue_test();
+    let dir = tempfile::tempdir().unwrap();
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let comp = project.new_composition("Titles".into(), None).unwrap();
+    let id = comp
+        .queue_export(
+            BridgeExportSpec {
+                codec: "png".into(),
+                ..BridgeExportSpec::default()
+            },
+            dir.path().join("shot.png").to_str().unwrap().into(),
+            false,
+        )
+        .unwrap();
+    let facts = || {
+        driving::facts::pass_for_test();
+        let row = queue_list().into_iter().find(|row| row.id == id).unwrap();
+        let facts = crate::api::export::finished::facts(&row);
+        (facts.elsewhere, facts.edited)
+    };
+    comp.add_solid_layer(None).unwrap();
+    assert_eq!(facts(), (false, true));
+
+    let own = project.state().unwrap().read().unwrap().store.snapshot().id;
+    let set_id = |id| {
+        let state = project.state().unwrap();
+        let mut state = state.write().unwrap();
+        let mut doc = (*state.store.snapshot()).clone();
+        doc.id = id;
+        state.store = std::sync::Arc::new(lumit_core::store::DocumentStore::new(doc));
+    };
+    set_id(uuid::Uuid::now_v7());
+    assert_eq!(facts(), (true, false));
+    assert!(!comp.update_export_snapshot(id).unwrap());
+    set_id(own);
+    assert_eq!(facts(), (false, true));
+    assert!(comp.update_export_snapshot(id).unwrap());
+    queue_remove(id);
+    project.close().unwrap();
 }

@@ -35,6 +35,7 @@ import 'package:provider/provider.dart';
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/composition/layer_edit.dart';
+import '../state/addons.dart' show blendAddonId;
 import '../state/layer_edits.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
@@ -119,6 +120,8 @@ import '../panels/retime_commands.dart'
         retimeClips,
         retimeTargets,
         reverseRow,
+        speedGraphRow,
+        speedRow,
         toggleClipRetime;
 import '../panels/viewer_menus.dart' show ViewerMenuHost, saveViewerFrame;
 import '../state/drag_payloads.dart' show EffectDragData;
@@ -1511,7 +1514,7 @@ List<MenuSection> lumitMenus(
                     : () => unawaited(importBlenderFrb(context, app))),
             MenuEntry(
                 l10n.menuExport, comp == null ? null : () => exportFrb(context),
-                action: 'file.export'),
+                action: 'export.queue.add'),
             MenuEntry.submenu(l10n.menuExportAs, [
               if (!kIsWeb)
                 MenuEntry(
@@ -1984,6 +1987,9 @@ List<MenuSection> lumitMenus(
             // click. One submenu, as on a layer's right-click, so the menu fits
             // a 720 window.
             MenuEntry.submenu(l10n.retime, [
+              MenuEntry(l10n.tipSpeedGraph, speedGraphRow(context, ui),
+                  action: 'layer.retime.speed'),
+              MenuEntry.divider(),
               MenuEntry(
                   timingClips.isEmpty ? (timingLayer?.info.retime == null
                       ? l10n.menuEnableRetime : l10n.menuDisableRetime) : timingOff
@@ -1993,6 +1999,7 @@ List<MenuSection> lumitMenus(
                       : timingLayer != null && canRetime(timingLayer) && !timingLayer.info.switches.locked
                           ? onLayer((l) => app.toggleRetime(l)) : null,
                   action: 'layer.retime.enable'),
+              MenuEntry(l10n.menuClipSpeed, speedRow(context, ui)),
               MenuEntry(l10n.easingReverse, reverseRow(context, ui)),
               // The frame at the playhead held, on the picked clips or else the
               // selected layers: the chord's own command.
@@ -2058,7 +2065,7 @@ List<MenuSection> lumitMenus(
               modelSettingsRow(context, ui),
               MenuEntry.divider(),
               projectFromCameraRow(app, ui),
-              editInBlenderRow(ui),
+              editInBlenderRow(context, ui),
               modelLayersRow(app, ui),
             ]),
             MenuEntry.divider(),
@@ -2616,9 +2623,8 @@ VoidCallback? freezeRow(BuildContext context, LumitUiState ui) {
   return can ? () => holdHere(context, ui) : null;
 }
 
-/// The Retime panel's Ramp… on the picked clips or else the selected layers,
-/// greyed where its button is: with nothing picked under the playhead. With
-/// no button to hang from, it opens a third of the way down the window.
+/// Ramp… on the picked clips or else the selected layers, greyed with nothing
+/// picked under the playhead. It opens a third of the way down the window.
 VoidCallback? rampRow(BuildContext context, LumitUiState ui) {
   final clips = retimeClips(ui);
   final targets = retimeTargets(ui);
@@ -3120,7 +3126,11 @@ Future<void> importBlenderFrb(BuildContext context, LumitState app) async {
   try {
     final comp = await project.importBlender(path: path);
     if (comp == null) {
-      app.postNotice(l10n.blenderNotFound, error: true);
+      app.postNotice(l10n.importAddonMissing, error: true);
+      if (context.mounted) {
+        await showSettingsWindowFrb(context,
+            initialPage: SettingsPage.addons, row: blendAddonId);
+      }
       return;
     }
     if (context.mounted) context.read<LumitUiState>().setSelectedComp(comp);

@@ -1872,6 +1872,7 @@ Map<String, String> get _built => {
       "Drop shadow": l10n.fxDropShadow,
       "Duration": l10n.fxDuration,
       "Echo": l10n.fxEcho,
+      "Film strip": l10n.fxFilmStrip,
       "Echo operator": l10n.fxEchoOperator,
       "Echo time (seconds)": l10n.fxEchoTimeSeconds,
       "Echoes": l10n.fxEchoes,
@@ -2463,6 +2464,22 @@ Map<String, String> get _built => {
       "Angular wobble": l10n.fxAngularWobble,
       "Trunk centre": l10n.fxTrunkCentre,
       "Layers": l10n.fxLayers,
+      "Frames in view": l10n.fxFramesInView,
+      "Run": l10n.fxRun,
+      "Frame by frame": l10n.fxFrameByFrame,
+      "Each frame": l10n.fxEachFrame,
+      "Its own moment": l10n.fxItsOwnMoment,
+      "Plays the clip": l10n.fxPlaysTheClip,
+      "Whole picture": l10n.fxWholePicture,
+      "Edge printing": l10n.fxEdgePrinting,
+      "Soundtrack": l10n.fxSoundtrack,
+      "Curl": l10n.fxCurl,
+      "Backlight": l10n.fxBacklight,
+      "70 mm": l10n.fx70Mm,
+      "Light table": l10n.fxLightTable,
+      "Projector": l10n.fxProjector,
+      "Home movie": l10n.fxHomeMovie,
+      "Step": l10n.fxStep,
       "Steps": l10n.fxSteps,
       "Scratch colour": l10n.fxScratchColour,
       "Flakes": l10n.fxFlakes,
@@ -3576,6 +3593,7 @@ Map<String, String> get _built => {
       "Save a version with a name": l10n.backupKeySaveVersion,
       "Import footage": l10n.keyImportFootage,
       "Export the composition": l10n.keyExportTheComposition,
+      "Export again": l10n.remoteExportAgain,
       "Export as Lottie or SVG": l10n.keyExportAsLottieOrSvg,
       "Export on another computer": l10n.keyExportOnAnotherComputer,
       "New composition": l10n.keyNewComposition,
@@ -3646,6 +3664,7 @@ Map<String, String> get _built => {
       "Give the layer a Retime": l10n.keyGiveTheLayerARetime,
       "Hold the frame at the playhead": l10n.keyHoldTheFrameAtThePlayhead,
       "Ramp the speed from the playhead": l10n.keyRampTheSpeedFromThePlayhead,
+      "Show the speed graph": l10n.keyShowTheSpeedGraph,
       "Apply the last effect again": l10n.keyApplyTheLastEffectAgain,
       "Remove every effect from the selected layers":
           l10n.keyRemoveEveryEffectFromTheSelectedLayers,
@@ -4513,6 +4532,8 @@ String addonTask(String task) {
       return l10n.transcriptStageSpeakers;
     case 'voice':
       return l10n.addonTaskVoice;
+    case 'files':
+      return l10n.addonTaskFiles;
     default:
       return task;
   }

@@ -68,6 +68,15 @@ BridgeVertex shapeCorner(double x, double y) => BridgeVertex(
   );
 }
 
+((double, double), (double, double)) shapeCorners(
+    (double, double) from, (double, double) to,
+    {required bool even, required bool square}) {
+  if (!even) return (from, to);
+  var (dx, dy) = (to.$1 - from.$1, to.$2 - from.$2);
+  if (square) (:dx, :dy) = squareExtent(dx, dy);
+  return ((from.$1 - dx, from.$2 - dy), (from.$1 + dx, from.$2 + dy));
+}
+
 /// The path a drag from [from] to [to] draws for [tool], in layer space.
 ///
 /// The two points are opposite corners of the shape's bounding box — whichever

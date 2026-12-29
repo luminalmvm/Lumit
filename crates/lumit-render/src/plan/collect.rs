@@ -23,6 +23,7 @@ pub(super) fn walk(
         held,
         ..
     } = *ctx;
+    crate::audio_tap::lend();
     let _on = lumit_core::expression::OnLayer::at(
         shared.map_or_else(
             || lumit_core::model::timed_context(comp, t),
@@ -81,7 +82,7 @@ pub(super) fn walk(
         let read = graph_time::read_elsewhen(ctx, comp, &clocks, l, times, &mut between);
         clone_moments.extend(read);
     }
-    let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let comp_dt = comp.frame_seconds();
     // The times each layer is built again at: the ones this comp was handed,
     // and for a layer under an adjustment with a temporal stack, that
     // adjustment's neighbours. The builder rebuilds the layers below at the
@@ -94,8 +95,10 @@ pub(super) fn walk(
         && !comp.groups.iter().any(lumit_core::group::header_live);
     let mut layer_moments = Vec::with_capacity(comp.layers.len());
     let mut under = Vec::with_capacity(comp.layers.len());
+    let mut hosted_on: Vec<Vec<Moment>> = Vec::with_capacity(comp.layers.len());
     for (idx, l) in comp.layers.iter().enumerate() {
         under.push(rebuilt.len());
+        hosted_on.push(Vec::new());
         let worn = lumit_core::grade::groups::worn_at(doc, l, clocks.local_time(l, t));
         let dressed = worn.as_ref().unwrap_or(l);
         flat &= !(l.is_3d() || l.switches.collapse || l.is_adjustment());
@@ -109,6 +112,9 @@ pub(super) fn walk(
             let at = std::iter::once(Moment::plain(t)).chain(rebuilt.iter().copied());
             let hosted = graph_time::hosted(ctx, comp, &clocks, l, (at.clone(), t));
             between.extend(hosted.between);
+            if !l.is_adjustment() {
+                hosted_on[idx].clone_from(&hosted.own);
+            }
             let own = |at| lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, l, &at, t);
             at.flat_map(own).chain(hosted.own).collect()
         } else {
@@ -185,6 +191,18 @@ pub(super) fn walk(
         between: &between,
         ..*ctx
     };
+    for (idx, l) in comp.layers.iter().enumerate() {
+        if !lumit_core::occlusion::shown(comp, l) || occluder.is_some_and(|o| idx > o) {
+            continue;
+        }
+        let drawn = opened[idx].iter().map(|open| open.time);
+        let drawn = [t, sample_times[idx]].into_iter().chain(drawn);
+        let rebuilt = [under[idx], &across[idx], &hosted_on[idx]];
+        let drawn = drawn
+            .map(Moment::plain)
+            .chain(rebuilt.into_iter().flatten().copied());
+        cells::plan(ctx, (comp, &clocks), l, drawn, jobs, visited);
+    }
     // A layer out of its span now may be in it at one of those moments: a
     // clone at a moment a stamp shows, or the next shot on the frame before a
     // cut, which is the neighbour a temporal effect above the two reads. It
@@ -323,6 +341,17 @@ pub(super) fn walk(
                 let measured = lumit_core::comp_graph::time::layer_measures_motion(doc, layer);
                 use lumit_core::retime::Interpolation;
                 use lumit_core::sequence::{Clip, ClipSource, Shown};
+                let row = &comp.layers[idx];
+                let shared = layer.effects.iter().filter(|e| {
+                    e.effect.match_name == "extract_channels"
+                        && lumit_core::planes::sources::wearing(row, e.id).is_none()
+                });
+                let shared: Vec<_> = shared.cloned().collect();
+                let extracted = |clip: &Clip| {
+                    use lumit_core::fx::temporal::stack_extracted_channels as asked;
+                    let on = row.switches.fx && clip.fx;
+                    asked(&shared, layer.switches.fx).or_else(|| asked(&clip.effects, on))
+                };
                 // The job for one clip at layer time `lt`, alone (a clip
                 // whose source is a comp has no job). `pick` stands in for
                 // the clip's policy: Nearest is one real frame, as a neighbour
@@ -344,7 +373,7 @@ pub(super) fn walk(
                     let interpolation = pick.unwrap_or(&clip.interpolation);
                     // Same engagement gate as a Footage layer; the
                     // clip's own retime supplies the speed.
-                    let comp_fps = comp.frame_rate.fps();
+                    let comp_fps = comp.drawn_rate().fps();
                     let flow = match (interpolation, &clip.interpolation) {
                         (Interpolation::Blend, Interpolation::Flow(p)) if pick.is_some() => {
                             Some(p.clone())
@@ -391,10 +420,7 @@ pub(super) fn walk(
                         temporal: Vec::new(),
                         flow_neighbours: Vec::new(),
                         slate: probe.slates(),
-                        channels: lumit_core::fx::temporal::stack_extracted_channels(
-                            &layer.effects,
-                            layer.switches.fx,
-                        ),
+                        channels: extracted(clip),
                         shutter: Vec::new(),
                         shutter_flow: None,
                         cuts: Vec::new(),
@@ -562,6 +588,7 @@ pub(super) fn walk(
                         layer.switches.fx,
                     )
                 {
+                    let _on = lumit_core::expression::OnLayer::of(layer, lt);
                     let window = lumit_core::fx::temporal::stack_temporal_window(
                         &layer.effects,
                         layer.switches.fx,
@@ -640,7 +667,7 @@ pub(super) fn walk(
                     let live = sample_times[idx] == t;
                     // On Flow between two frames, the frame before is built
                     // and the frame after is one more moment of it.
-                    let fps = comp.frame_rate.fps();
+                    let fps = comp.drawn_rate().fps();
                     let pair_at = |lt| lumit_core::precomp_flow::pair(layer, nested, lt, fps);
                     let pair = (live && ctx.filed.is_none()).then(|| pair_at(lt)).flatten();
                     if let Some((a, _, _)) = pair {
@@ -791,7 +818,7 @@ pub(super) fn walk(
                 // so there is no in-between frame to invent and the policy
                 // degrades to Nearest. `always` overrides.
                 let speed = layer.speed_at(lt);
-                let comp_fps = comp.frame_rate.fps();
+                let comp_fps = comp.drawn_rate().fps();
                 let flow = match &layer.interpolation {
                     Interpolation::Flow(p) => p
                         .engages(p.read_fps_at(lt, fps), comp_fps, speed)
@@ -840,7 +867,8 @@ pub(super) fn walk(
                     &layer.effects,
                     layer.switches.fx,
                 ) {
-                    let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                    let _on = lumit_core::expression::OnLayer::of(layer, lt);
+                    let comp_dt = comp.frame_seconds();
                     // Asked at the layer's frame, the unit a plugin counts
                     // in, and the same number the frame key asks at.
                     lumit_core::fx::temporal::stack_temporal_window(

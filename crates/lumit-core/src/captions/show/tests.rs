@@ -643,6 +643,90 @@ fn captions_in_a_retimed_group_are_written_when_they_are_seen() {
 }
 
 #[test]
+fn a_trimmed_caption_in_a_retimed_group_ends_everywhere_at_once() {
+    let item = Uuid::now_v7();
+    let cases = [(false, false), (true, false), (true, true)];
+    for (linked, cut) in cases {
+        let what = format!("linked {linked}, clip cut {cut}");
+        let mut clip = layer_named("Talk", item);
+        let words = vec![word("One", 1000, 1400), word("two", 1500, 2000)];
+        let mut said = cue(linked.then_some(item), words);
+        if cut {
+            clip.out_point = CompTime(s(1250));
+        } else {
+            said.end = s(1250);
+        }
+        let held = captions(linked.then_some(clip.id), vec![said]);
+        let text = caption_layer(held.clone());
+        let id = text.id;
+        let mut fast = crate::anim::Property::fixed(0.0);
+        fast.animation = crate::anim::Animation::Keyframed(vec![key(0, 0.0), key(5, 10.0)]);
+        let mut main = comp("Main", vec![text, clip]);
+        main.frame_rate = FrameRate::new(32, 1).unwrap();
+        main.groups.push(crate::group::LayerGroup {
+            id: Uuid::now_v7(),
+            name: "Fast".into(),
+            label: 0,
+            position: None,
+            pass_through: false,
+            retime: Some(fast),
+            members: main.layers.iter().map(|l| l.id).collect(),
+            effects: Vec::new(),
+        });
+        let main_id = main.id;
+        let mut doc = holding(vec![main]);
+        let spoken = |text, from, to| {
+            let time = |ms| crate::time::SourceTime(s(ms));
+            crate::transcript::Word::new(text, time(from), time(to), 1.0)
+        };
+        let transcript = crate::transcript::Transcript {
+            language: "en".into(),
+            stream: 0,
+            words: vec![spoken("One", 1000, 1400), spoken("two", 1500, 2000)],
+            speakers: Vec::new(),
+            model: String::new(),
+            extra: serde_json::Map::new(),
+        };
+        let transcripts = &mut Arc::make_mut(&mut doc).transcripts;
+        transcripts.insert(item, Arc::new(transcript));
+        let main = doc.comp(main_id).unwrap();
+
+        let ends = (0.5, 0.625);
+        let times: Vec<f64> = (0..40).map(|f| f64::from(f) / 32.0).collect();
+        let written = |doc: &Arc<Document>, held: &Captions| -> Vec<(f64, f64)> {
+            let context = context(doc, main_id, id, 0.0);
+            spans(held, &context, &times, 1.25, &|| false)
+                .iter()
+                .map(|c| (c.start.to_f64(), c.end.to_f64()))
+                .collect()
+        };
+        assert_eq!(written(&doc, &held), [ends], "in the file, {what}");
+        for &t in &times {
+            let drawn = !look(&doc, main_id, id, t * 2.0).2.text.is_empty();
+            assert_eq!(drawn, ends.0 <= t && t < ends.1, "drawn at {t}, {what}");
+        }
+        let (from, to) = interval(&doc, (main, id), &held, 1.1, 0.0).unwrap();
+        assert!(near(from, 1.0) && near(to, 1.25), "{from} to {to}, {what}");
+        if cut {
+            let heard = crate::sequence::spoken::heard(&doc, main);
+            let heard: Vec<_> = heard.iter().map(|w| w.end.to_f64()).collect();
+            assert_eq!(heard, [ends.1], "in the transcript, {what}");
+            continue;
+        }
+        let mut opened = Document::clone(&doc);
+        crate::captions::titles::upgrade(&mut opened);
+        let opened = Arc::new(opened);
+        let row = &opened.comp(main_id).unwrap().layers[0];
+        let LayerKind::Sequence { clips } = &row.kind else {
+            panic!("a row of captions, {what}");
+        };
+        assert_eq!(clips[0].place_end(), s(1250), "on the row, {what}");
+        let held = crate::captions::titles::read(&opened, row).unwrap();
+        assert_eq!(written(&opened, &held), [ends], "from the row, {what}");
+    }
+}
+
+#[test]
 fn captions_outside_a_retimed_group_follow_the_clip_inside_it() {
     let item = Uuid::now_v7();
     let clip = layer_named("Clip", item);
@@ -756,7 +840,10 @@ fn an_index_changes_no_caption_of_a_cut() {
             let (at, long) = (roll(&mut seed, 10_000), 300 + roll(&mut seed, 2_000));
             let words = (0..3).map(|k| word("so", at + k * long / 3, at + (k + 1) * long / 3));
             let item = items[roll(&mut seed, 2) as usize];
-            cue(Some(item), words.collect())
+            let mut said = cue(Some(item), words.collect());
+            said.start = s(at + roll(&mut seed, long / 2));
+            said.end = s(at + long - roll(&mut seed, long / 2));
+            said
         });
         let held = captions(Some(row.id), cues.collect());
         let cut = comp("Cut", vec![row.clone()]);

@@ -417,6 +417,7 @@ impl LayerReference {
         let mut instance = lumit_core::fx::builtins::instantiate_for_raster(name, width, height)
             .ok_or(BridgeError::UnknownEffectName)?;
         lumit_core::fx::builtins::point_self_layer_params_at(&mut instance, self.layer_id);
+        self.seed_extract_channels(Some(clip), &mut instance);
         Ok(instance)
     }
 }

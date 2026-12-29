@@ -10,7 +10,7 @@ use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem, Sh
 use lumit_core::model_layer::{ModelSettings, UpAxis, CARD};
 use lumit_gpu::mesh::display::ModelDisplay;
 use lumit_media::sequence::MediaSource;
-use lumit_scene::{Bounds, ModelScene};
+use lumit_scene::{blender::State, Bounds, ModelScene};
 use uuid::Uuid;
 
 pub struct ModelDraw {
@@ -60,7 +60,7 @@ const KEPT_BYTES: usize = 2 << 30;
 /// A file by its path, the stamp it had when it was read and the Blender
 /// choices made by then, so a model saved over is read again, and so is one
 /// that wanted a Blender once one is picked.
-type Key = (PathBuf, u64, Option<SystemTime>, u64);
+type Key = (PathBuf, u64, Option<SystemTime>, u64, bool);
 
 /// A read that failed is kept too, so a broken file isn't read every frame.
 struct Kept(Option<Arc<ModelScene>>);
@@ -93,6 +93,7 @@ thread_local! {
     /// waits for every model.
     static ASIDE: Cell<bool> = const { Cell::new(false) };
     static STOP: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+    static UNOPENED: Cell<bool> = const { Cell::new(false) };
     /// How the Viewer's view being drawn on this thread shows models. Export
     /// never sets it, so it draws them as they are.
     static DISPLAY: Cell<ModelDisplay> = const {
@@ -170,16 +171,24 @@ pub fn scene(doc: &Document, item: Uuid) -> Option<Arc<ModelScene>> {
         return Some(card());
     }
     let key = key_of(doc, item)?;
-    if let Some(scene) = kept(&key) {
-        return scene;
+    let scene = match kept(&key) {
+        Some(scene) => scene,
+        None if ASIDE.with(Cell::get) => {
+            LEFT_OUT.fetch_add(1, Ordering::Relaxed);
+            let last = last_read(&key);
+            read_beside(key);
+            return last;
+        }
+        None => read_and_keep(key.clone()).or_else(|| last_read(&key)),
+    };
+    if scene.is_none() && lumit_scene::blender::state(&key.0) == Some(State::NoBlender) {
+        UNOPENED.with(|u| u.set(true));
     }
-    if ASIDE.with(Cell::get) {
-        LEFT_OUT.fetch_add(1, Ordering::Relaxed);
-        let last = last_read(&key);
-        read_beside(key);
-        return last;
-    }
-    read_and_keep(key.clone()).or_else(|| last_read(&key))
+    scene
+}
+
+pub(crate) fn take_unopened() -> Option<String> {
+    (UNOPENED.with(Cell::take)).then(|| "an addon this project needs is not installed".into())
 }
 
 pub(crate) type Pictures<'a> = (
@@ -229,7 +238,7 @@ pub(crate) fn draw(
         });
         crate::placement::world_placement(comp, layer, t, context)
     };
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let offsets = match layer.switches.motion_blur {
         true => comp.motion_blur.sample_offsets(),
         false => Vec::new(),
@@ -356,7 +365,8 @@ fn key_of(doc: &Document, item: Uuid) -> Option<Key> {
     };
     let path = PathBuf::from(f.media.on_disk());
     let (len, at) = MediaSource::file(&path).stamp_now()?;
-    Some((path, len, Some(at), lumit_scene::blender::choices()))
+    let ours = f.interpretation.read_by_lumit;
+    Some((path, len, Some(at), lumit_scene::blender::choices(), ours))
 }
 
 /// What reading `key` came to, `None` when it hasn't been read. A file saved
@@ -437,6 +447,34 @@ pub fn known_still(doc: &Document, item: Uuid) -> bool {
         .and_then(|key| kept(&key))
         .flatten()
         .is_some_and(|scene| scene.clips.is_empty())
+}
+
+pub fn read_by_lumit(doc: &Document, item: Uuid) -> Option<bool> {
+    let Some(key) = key_of(doc, item) else {
+        return Some(false);
+    };
+    if key.4 || !lumit_scene::opens_either_way(&key.0) {
+        return Some(key.4);
+    }
+    if let Some(scene) = kept(&key) {
+        return Some(scene.is_some_and(|s| s.ours));
+    }
+    if lumit_scene::blender::converted(&key.0, &converted_dir()) {
+        return Some(false);
+    }
+    read_beside(key);
+    None
+}
+
+pub fn needs_addon(doc: &Document, item: Uuid) -> bool {
+    matches!(doc.item(item), Some(ProjectItem::Footage(f))
+        if lumit_scene::blender::needs_addon(Path::new(f.media.on_disk()), &converted_dir()))
+}
+
+fn converted_dir() -> PathBuf {
+    lumit_project::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("models")
 }
 
 /// How far along the ray from `origin` by `direction`, in its layer's pixels,
@@ -554,10 +592,8 @@ pub fn scene_hit(
 
 fn read_and_keep(key: Key) -> Option<Arc<ModelScene>> {
     let stop = STOP.with(|s| s.borrow().clone()).unwrap_or_default();
-    let cache = lumit_project::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("models");
-    let read = lumit_scene::read(&key.0, lumit_ingress::Limits::MODEL, &cache, &stop);
+    let cache = converted_dir();
+    let read = lumit_scene::read(&key.0, key.4, lumit_ingress::Limits::MODEL, &cache, &stop);
     // A read stopped part way says nothing about the file, so it isn't kept.
     if matches!(read, Err(lumit_scene::SceneError::Cancelled)) {
         return None;
@@ -678,6 +714,7 @@ mod tests {
             1,
             None,
             lumit_scene::blender::choices(),
+            false,
         );
         KEPT.lock()
             .unwrap()
@@ -685,5 +722,58 @@ mod tests {
             .insert(key.clone(), Kept(Some(card())));
         account_against(&lumit_budget::Ledger::with_budgets(1 << 30, 1 << 30));
         assert!(kept(&key).flatten().is_some());
+    }
+
+    #[test]
+    fn a_frame_is_named_by_what_read_its_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wall.stl");
+        std::fs::write(&path, b"solid wall").unwrap();
+        let item = Uuid::now_v7();
+        let mut footage = lumit_core::model::FootageItem {
+            sequence: None,
+            id: item,
+            name: "wall.stl".into(),
+            media: lumit_core::model::MediaRef {
+                relative_path: "wall.stl".into(),
+                absolute_path: path.to_string_lossy().into_owned(),
+                fingerprint: None,
+                extra: serde_json::Map::new(),
+            },
+            extra: serde_json::Map::new(),
+            colour_space: None,
+            source_layer: None,
+            interpretation: Default::default(),
+        };
+        let name = |footage: &lumit_core::model::FootageItem| {
+            let mut doc = Document::new();
+            doc.items.push(ProjectItem::Footage(footage.clone()));
+            let probes = crate::source::NoProbes;
+            let stamper = crate::cache::Stamper::new(&doc, &probes, Default::default());
+            lumit_eval::SourceStamper::stamp(&stamper, item, 0.0, true).map(|s| s.0)
+        };
+        let mut doc = Document::new();
+        doc.items.push(ProjectItem::Footage(footage.clone()));
+        let key = key_of(&doc, item).unwrap();
+        let mut reading = READING.lock().unwrap();
+        reading.get_or_insert_with(HashSet::new).insert(key.clone());
+        drop(reading);
+        assert_eq!(name(&footage), None, "not read yet");
+        for ours in [true, false] {
+            let scene = ModelScene {
+                ours,
+                ..ModelScene::default()
+            };
+            KEPT.lock()
+                .unwrap()
+                .get_or_insert_with(|| lumit_cache::ByteLru::new(KEPT_BYTES))
+                .insert(key.clone(), Kept(Some(Arc::new(scene))));
+            assert_eq!(name(&footage).unwrap().contains("#ours"), ours);
+        }
+        footage.interpretation.read_by_lumit = true;
+        assert!(
+            name(&footage).unwrap().contains("#ours"),
+            "new to a project"
+        );
     }
 }

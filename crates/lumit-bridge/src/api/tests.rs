@@ -35,8 +35,10 @@ use uuid::Uuid;
 mod analyse_tests;
 mod animator_tests;
 mod beat_tests;
+mod blend_addon_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
+mod film_strip_tests;
 mod group_clock_tests;
 mod held_keys_tests;
 mod item_tests;
@@ -6420,8 +6422,9 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
         "an export that names a missing addon is refused: {refused:?}"
     );
     assert!(!target.exists(), "and nothing was written");
-    assert!(
-        comp.addon_needed(),
+    assert_eq!(
+        comp.addon_needed(BridgeExportSpec::default()).as_deref(),
+        Some(lumit_ml::runtime::RUNTIME_ID),
         "and the dialogue can tell this refusal from the encoder's"
     );
 
@@ -6443,8 +6446,9 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
             ..layer.get_flow_params().expect("read")
         })
         .expect("back to the built-in engine");
-    assert!(
-        !comp.addon_needed(),
+    assert_eq!(
+        comp.addon_needed(BridgeExportSpec::default()),
+        None,
         "a document that asks for no model needs no addon, on any machine"
     );
     lumit_ml::store::with_dir(None);
@@ -7682,6 +7686,34 @@ fn transform_keys_move_the_target_layer_and_obey_the_transform_row() {
     assert!(matches!(transform.rotation, BridgeScalar::Keyframed(_)));
 }
 
+#[test]
+fn a_clips_own_planar_track_writes_a_pin_and_transform_keys() {
+    use crate::api::effect::BridgeScalar;
+    use crate::api::track::{create_corner_pin, fire_effect_action};
+    use lumit_core::sequence::{Clip, ClipSource};
+
+    let (_project, comp, shot, target, effect, _solves) = a_planar_tracked_layer();
+    let worn = shot.item().expect("the shot");
+    let media = lumit_core::planes::sources::shown_by(&worn)[0].0.id();
+    let at = |n| lumit_core::time::Rational::new(n, 1).expect("a time");
+    let source = ClipSource::Footage(media);
+    let mut clip = Clip::new(source, at(0), at(1), at(0), at(1));
+    clip.effects.clone_from(&worn.effects);
+    let row = comp.add_sequence_layer(None).expect("a row");
+    row.commit(lumit_core::ops::Op::SetSequenceClips {
+        comp: comp.id(),
+        layer: row.id(),
+        clips: vec![clip],
+    })
+    .expect("a clip on it");
+
+    create_corner_pin(row.clone(), effect).expect("a pin from the clip's track");
+    assert_eq!(target.get_effects().expect("the target's stack").len(), 1);
+    fire_effect_action(row, effect, "transform_keys".into(), None).expect("keys from it");
+    let moved = target.get_transform().expect("the target's transform");
+    assert!(matches!(moved.position_x, BridgeScalar::Keyframed(_)));
+}
+
 /// **Saving does not hold the project across the disk** (docs/14 §1, FP3.5).
 ///
 /// `save` used to take the write guard first and keep it over
@@ -8021,6 +8053,10 @@ fn an_unknown_effect_is_a_badged_placeholder_and_never_an_error() {
 /// same step, and the panel reads it from there.
 #[test]
 fn pressing_a_plugins_button_writes_what_it_did_into_the_document() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    use lumit_core::model::EffectValue;
+    use lumit_core::sequence::{Clip, ClipSource};
+    use lumit_core::time::Rational;
     use std::sync::{Arc, Mutex};
 
     /// A host whose button writes one row and one blob, the way Looks stores a
@@ -8202,6 +8238,87 @@ fn pressing_a_plugins_button_writes_what_it_did_into_the_document() {
     assert!(crate::api::track::press_plugin_now(&target, effect, "nothing", 0).is_err());
     assert!(lumit_render::gpufx::ofx::error_of(effect).is_some());
     lumit_render::gpufx::ofx::clear_errored(effect);
+
+    let at = |n, d| Rational::new(n, d).expect("a time");
+    let row = comp.add_sequence_layer(None).expect("a row");
+    let mut worn = fx;
+    worn.id = Uuid::now_v7();
+    let gain = worn.params.iter_mut().find(|p| p.id == "gain");
+    let keyed = [0, 1].map(|sec| Keyframe {
+        time: at(sec, 1),
+        value: 1.0,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    });
+    let mut keys = Property::fixed(1.0);
+    keys.animation = Animation::Keyframed(keyed.to_vec());
+    gain.expect("the row").value = EffectValue::Float(keys);
+    let effect = worn.id;
+    let mut clip = Clip::new(
+        ClipSource::Adjustment,
+        at(0, 1),
+        at(1, 1),
+        at(1, 1),
+        at(1, 1),
+    );
+    clip.effects = vec![worn];
+    row.commit(Op::SetSequenceClips {
+        comp: comp.id(),
+        layer: row.id(),
+        clips: vec![clip],
+    })
+    .expect("a clip wearing the plugin");
+
+    crate::api::track::press_plugin_now(&row, effect, "trigger", 45)
+        .expect("the press went through on a clip");
+
+    let item = row.item().expect("the row");
+    assert!(item.effects.is_empty(), "the clip's plugin stays on it");
+    let fx = lumit_core::planes::sources::instance(&item, effect).expect("the clip's plugin");
+    let gain = fx.params.iter().find(|p| p.id == "gain").expect("the row");
+    let EffectValue::Float(gain) = &gain.value else {
+        panic!("gain is a float row");
+    };
+    let Animation::Keyframed(keys) = &gain.animation else {
+        panic!("gain keeps its keys");
+    };
+    let pressed = keys.iter().find(|k| k.time == at(1, 2));
+    assert_eq!(pressed.map(|k| k.value), Some(0.75), "{keys:?}");
+}
+
+#[test]
+fn a_clips_plugin_is_shown_the_picture_before_it() {
+    use lumit_core::sequence::{Clip, ClipSource};
+
+    let (_project, layer) = project_with_layer();
+    let blur = || lumit_core::fx::builtins::instantiate("blur").expect("built in");
+    let at = |n| lumit_core::time::Rational::new(n, 1).expect("a time");
+    let clip = |from| {
+        let mut clip = Clip::new(ClipSource::Adjustment, at(0), at(1), at(from), at(1));
+        clip.effects = vec![blur(), blur(), blur()];
+        clip
+    };
+    let mut row = layer.item().expect("the layer");
+    row.effects = vec![blur()];
+    let clips = vec![clip(0), clip(1)];
+    let (pressed, own) = (clips[1].effects[1].id, row.effects[0].id);
+    row.kind = lumit_core::model::LayerKind::Sequence {
+        clips: clips.into(),
+    };
+    let on = |row: &lumit_core::model::Layer| {
+        let lumit_core::model::LayerKind::Sequence { clips } = &row.kind else {
+            panic!("a row of clips");
+        };
+        let worn = clips.iter().flat_map(|c| &c.effects);
+        let all = worn.chain(&row.effects).map(|e| e.enabled);
+        all.collect::<Vec<_>>()
+    };
+
+    let mut shown = row.clone();
+    crate::api::track::switch_off_from(&mut shown, pressed);
+    assert_eq!(on(&shown), [true, true, true, true, false, false, false]);
+    crate::api::track::switch_off_from(&mut row, own);
+    assert_eq!(on(&row), [true, true, true, true, true, true, false]);
 }
 
 /// Register one stand-in definition under `name`, in `category`. That is the

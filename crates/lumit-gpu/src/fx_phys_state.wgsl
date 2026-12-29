@@ -6,8 +6,9 @@ struct PhysPick {
     first: u32,
     count: u32,
     converge: u32,
-    pad: u32,
-    eye: vec4<f32>,
+    into_step: f32,
+    eye: vec3<f32>,
+    ahead: f32,
 }
 
 @group(0) @binding(13) var<storage, read> phys_state: array<vec4<u32>>;
@@ -25,6 +26,7 @@ struct PhysStatePlate {
     vel: vec3<f32>,
     age: f32,
     life: f32,
+    head: vec3<f32>,
 }
 
 fn phys_state_job(slot: u32) -> PhysJob {
@@ -33,7 +35,7 @@ fn phys_state_job(slot: u32) -> PhysJob {
 
 fn phys_state_plate(slot: u32) -> PhysStatePlate {
     let job = PhysJob(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, PHYS_SAMPLES);
-    var out = PhysStatePlate(job, vec3<f32>(0.0), vec3<f32>(0.0), 0u, vec3<f32>(0.0), 0.0, 0.0);
+    var out = PhysStatePlate(job, vec3<f32>(0.0), vec3<f32>(0.0), 0u, vec3<f32>(0.0), 0.0, 0.0, vec3<f32>(0.0));
     if (slot >= phys_state[0].y) {
         return out;
     }
@@ -54,6 +56,7 @@ fn phys_state_plate(slot: u32) -> PhysStatePlate {
     if (cold && phys_pick.converge != 0u) {
         vel = vec3<f32>(0.0);
     }
+    out.head = vel * phys_pick.ahead + pos;
     let life = phys_life_of(phys_look, d.y, cold, phys_pick.t - age, d.w);
     var plate = vec3<f32>(0.0);
     if (phys_look.flake.x != 0u) {
@@ -75,21 +78,23 @@ fn phys_state_plate(slot: u32) -> PhysStatePlate {
         }
         plate = phys_normalize(cross(out.ta, out.tb));
         if (phys_look.flake.y != 0u) {
-            plate = phys_normalize(phys_pick.eye.xyz - pos);
+            plate = phys_normalize(phys_pick.eye - pos);
         }
         out.id = d.y;
         out.vel = vel;
         out.age = age;
         out.life = life;
     }
-    let shine = PhysShine(pos, age, vel, life, vec2<f32>(temp, temp), phys_pick.t, bitcast<f32>(c.x), d.y, d.w, bitcast<f32>(c.y) > 0.0, phys_normalize(pos - phys_pick.eye.xyz), plate);
+    let shine = PhysShine(pos, age, vel, life, vec2<f32>(temp, temp), phys_pick.t, bitcast<f32>(c.x), d.y, d.w, bitcast<f32>(c.y) > 0.0, phys_normalize(pos - phys_pick.eye), plate);
     let glow = phys_glow(phys_look, phys_heat, shine);
     var p0 = pos;
     var p1 = pos;
     var weight = phys_pick.still;
-    if (weight <= 0.0) {
+    if (weight <= 0.0 || phys_pick.open != 0.0) {
         p0 = vel * phys_pick.open + pos;
         p1 = vel * phys_pick.close + pos;
+    }
+    if (weight <= 0.0) {
         weight = phys_pick.close - phys_pick.open;
     }
     out.job = PhysJob(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, 0.0, 1.0, glow.x, glow.y, glow.z, glow.w, weight, PHYS_SAMPLES);

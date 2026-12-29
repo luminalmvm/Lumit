@@ -645,6 +645,9 @@ fn the_colour_space_reaches_the_containers_colr_box() {
 
 mod default_tags;
 mod device_loss;
+mod lone_files;
 mod overrides;
+mod rate;
 mod still_effects;
+mod unopened;
 mod viewer_projection;
