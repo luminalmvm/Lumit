@@ -127,7 +127,7 @@ void main() {
         for (var i = 0; i < 6000; i++) {
           final rows = exportQueueList();
           if (rows.every((r) => r.state is BridgeExportQueueState_Done)) {
-            return [for (final r in rows) r.path.split('/').last];
+            return [for (final r in rows) File(r.path).uri.pathSegments.last];
           }
           await Future<void>.delayed(const Duration(milliseconds: 10));
         }
