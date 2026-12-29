@@ -52,14 +52,10 @@ pub(super) const ARM: &str = r##"<?xml version="1.0"?>
 #[test]
 fn a_dae_file_opens_with_its_picture_and_its_bones_turning() {
     let dir = tempfile::tempdir().unwrap();
-    let mut picture =
-        b"BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\x18".to_vec();
-    picture.resize(54, 0);
-    picture.extend([10, 20, 30, 0]);
     let path = dir.path().join("arm.dae");
     let beside = dir.path().join("wood grain.bmp");
     std::fs::write(&path, ARM).unwrap();
-    std::fs::write(&beside, picture).unwrap();
+    std::fs::write(&beside, picture()).unwrap();
     let scene = crate::read_native(&path, Limits::MODEL, &AtomicBool::new(false)).unwrap();
 
     assert!(scene.missing.is_empty(), "{:?}", scene.missing);
