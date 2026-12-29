@@ -683,6 +683,12 @@ class MainFlutterWindow: NSWindow {
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
+    // The engine opens further windows only if told to before it has a view,
+    // and this makes the engine and its first view together. Without the flag,
+    // opening a floating window ends Lumit.
+    if class_getInstanceVariable(FlutterEngine.self, "_multiViewEnabled") != nil {
+      flutterViewController.engine.setValue(true, forKey: "multiViewEnabled")
+    }
     let windowFrame = self.frame
     // Lumit's top line is the title bar, with the system's buttons kept in it.
     styleMask.insert(.fullSizeContentView)
