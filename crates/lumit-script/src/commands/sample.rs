@@ -126,7 +126,14 @@ pub(super) fn layer_sample(host: &dyn Host, a: SampleArgs) -> Result<Value, Scri
                     }
                     let mut values: Vec<_> = channels.iter().map(|p| read(layer, p)).collect();
                     if let EffectValue::Colour(colour) = &row.value {
-                        lumit_core::oklab::mix_keys(colour, &mut values, lt, doc.colour_mixing);
+                        let read = |p: &Property| read(layer, p);
+                        lumit_core::oklab::mix_keys(
+                            colour,
+                            &mut values,
+                            lt,
+                            doc.colour_mixing,
+                            &read,
+                        );
                     }
                     one_or_many(values)
                 })

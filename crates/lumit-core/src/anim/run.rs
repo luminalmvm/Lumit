@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::{Animation, Property};
-use crate::expression::ExpressionContext;
+use crate::expression::{ExpressionContext, OnLayer};
 use crate::model::{EffectInstance, EffectValue};
 
 const JUST_BEFORE: f64 = 1.0e-9;
@@ -9,17 +9,16 @@ const JUST_BEFORE: f64 = 1.0e-9;
 impl Property {
     #[must_use]
     pub fn run(&self, lt: f64) -> f64 {
-        match &self.animation {
-            Animation::Static(_) | Animation::Expression(_) => return self.value_at(lt) * lt,
-            _ => {}
-        };
+        if !self.adds_up() {
+            return self.value_at(lt) * lt;
+        }
         let (from, to, sign) = if lt >= 0.0 {
             (0.0, lt, 1.0)
         } else {
             (lt, 0.0, -1.0)
         };
         let mut cuts = vec![from];
-        self.animation.visit_times(&mut |time| {
+        self.animation.visit_live_times(&mut |time| {
             let at = time.to_f64();
             if at > from && at < to {
                 cuts.push(at);
@@ -54,11 +53,16 @@ impl Property {
     }
 
     #[must_use]
+    pub fn adds_up(&self) -> bool {
+        self.animation.is_keyed() && !self.animation.base().has_expression()
+    }
+
+    #[must_use]
     pub fn mean_rate(&self, from: f64, to: f64, now: f64) -> f64 {
-        match self.animation {
-            Animation::Keyframed(_) if to != from => (self.run(to) - self.run(from)) / (to - from),
-            _ => now,
+        if to == from || !self.adds_up() {
+            return now;
         }
+        (self.run(to) - self.run(from)) / (to - from)
     }
 }
 
@@ -73,7 +77,9 @@ impl EffectInstance {
         let EffectValue::Float(p) = self.param(id)? else {
             return None;
         };
-        Some(p.mean_rate(from, to, p.value_at_with_context(to, context)))
+        let now = p.value_in(to, &context);
+        let _on = (p.animation.has_expression()).then(|| OnLayer::at(context, to));
+        Some(p.mean_rate(from, to, now))
     }
 }
 

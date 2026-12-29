@@ -803,8 +803,9 @@ pub fn contents_with_origin<'a>(
                 item.path_keys.clear();
             }
             for c in item.colours_mut() {
-                let mut v = c.each_ref().map(|p| p.value_at(t));
-                if crate::oklab::mix_keys(c, &mut v, t, mixing) {
+                let read = |p: &Property| p.value_at(t);
+                let mut v = c.each_ref().map(read);
+                if crate::oklab::mix_keys(c, &mut v, t, mixing, &read) {
                     for (channel, v) in c.iter_mut().zip(v).take(3) {
                         *channel = Property::fixed(v);
                     }
