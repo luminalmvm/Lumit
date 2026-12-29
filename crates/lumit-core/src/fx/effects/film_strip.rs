@@ -1,17 +1,19 @@
+pub mod bed;
 pub mod bend;
 pub mod film;
 mod presets;
 pub mod reel;
 #[cfg(test)]
 mod tests;
+pub mod ways;
 
 use self::film::{Shape, FORMATS};
 use self::reel::Reel;
 use crate::anim::Animation;
 use crate::fx::{
     params::ParamId, params::Params, params::ShortText, params::Value, presets::EffectPreset,
-    registry::EffectDef, registry::EffectMetadata, registry::ResolveCx, schema::EffectSchema,
-    schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
+    registry::EffectDef, registry::EffectMetadata, registry::ResolveCx, registry::RowState,
+    schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectNamespace, EffectValue, Layer};
 use lumit_fx_macros::Effect;
@@ -25,8 +27,12 @@ pub const DIRECTIONS: &[&str] = &["Vertical", "Horizontal"];
 pub const MOVEMENTS: &[&str] = &["Smooth", "Frame by frame"];
 pub const SHOWS: &[&str] = &["Its own moment", "Plays the clip"];
 pub const FITS: &[&str] = &["Fill", "Whole picture"];
+pub const FOLLOWS: &[&str] = &["Off", "Motion path"];
+pub const LAYS: &[&str] = &["Whole path", "Flies along"];
 
-const HORIZONTAL: u32 = 1;
+pub const HORIZONTAL: u32 = 1;
+pub const MOTION_PATH: u32 = 1;
+const FLIES: u32 = 1;
 
 const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGroup {
     ParamGroup {
@@ -38,7 +44,12 @@ const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGro
     }
 }
 
+const PATH_ROWS: &[&str] = &[
+    "follow", "new_path", "width", "lay", "length", "twist", "turned",
+];
+
 const FILM_STRIP_GROUPS: &[ParamGroup] = &[
+    group("Path", PATH_ROWS),
     group("Run", &["position", "speed", "movement"]),
     group("Frames", &["shows", "step", "fit"]),
     group("Edges", &["edge_printing", "text", "soundtrack"]),
@@ -46,6 +57,31 @@ const FILM_STRIP_GROUPS: &[ParamGroup] = &[
 ];
 
 const FILM_STRIP_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen {
+        param: "lay",
+        on: "follow",
+        cond: EnabledCond::ChoiceIs(MOTION_PATH),
+    },
+    EnabledWhen {
+        param: "twist",
+        on: "follow",
+        cond: EnabledCond::ChoiceIs(MOTION_PATH),
+    },
+    EnabledWhen {
+        param: "turned",
+        on: "follow",
+        cond: EnabledCond::ChoiceIs(MOTION_PATH),
+    },
+    EnabledWhen {
+        param: "length",
+        on: "follow",
+        cond: EnabledCond::ChoiceIs(MOTION_PATH),
+    },
+    EnabledWhen {
+        param: "length",
+        on: "lay",
+        cond: EnabledCond::ChoiceIs(FLIES),
+    },
     EnabledWhen {
         param: "text",
         on: "edge_printing",
@@ -95,6 +131,48 @@ pub struct FilmStrip {
         unit = Raw
     )]
     pub view: f32,
+
+    #[choice(options = *FOLLOWS, default = 0)]
+    pub follow: u32,
+
+    #[action(label = "New path")]
+    pub new_path: (),
+
+    #[slider(
+        min = 20.0,
+        max = 2000.0,
+        default = 300.0,
+        hard_min = 1.0,
+        hard_max = 20000.0,
+        unit = Px
+    )]
+    pub width: f32,
+
+    #[choice(label = "Film", options = *LAYS, default = 0)]
+    pub lay: u32,
+
+    #[slider(
+        min = 0.5,
+        max = 32.0,
+        default = 9.0,
+        hard_min = 0.5,
+        hard_max = 200.0,
+        unit = Frames
+    )]
+    pub length: f32,
+
+    #[slider(
+        min = -6.0,
+        max = 6.0,
+        default = 0.0,
+        hard_min = -6.0,
+        hard_max = 6.0,
+        unit = Raw
+    )]
+    pub twist: f32,
+
+    #[toggle(label = "Turn over", default = false)]
+    pub turned: bool,
 
     #[slider(
         min = -2.0,
@@ -188,6 +266,7 @@ impl FilmStrip {
     pub const DERIVED_NOW: ParamId = ParamId::new("derived.now");
     pub const DERIVED_FIRST: ParamId = ParamId::new("derived.first");
     pub const DERIVED_LAST: ParamId = ParamId::new("derived.last");
+    pub const DERIVED_LAPS: ParamId = ParamId::new("derived.laps");
 
     fn at(inst: &EffectInstance, lt: f64) -> Self {
         let held = Self::read(Params::new(&[]));
@@ -196,16 +275,23 @@ impl FilmStrip {
             Some(EffectValue::Choice(v)) => *v,
             _ => or,
         };
+        let on = |id: &str, or: bool| match inst.param(id) {
+            Some(EffectValue::Bool(on)) => *on,
+            _ => or,
+        };
         Self {
             format: pick("format", held.format),
             direction: pick("direction", held.direction),
             movement: pick("movement", held.movement),
             shows: pick("shows", held.shows),
             fit: pick("fit", held.fit),
-            soundtrack: match inst.param("soundtrack") {
-                Some(EffectValue::Bool(on)) => *on,
-                _ => held.soundtrack,
-            },
+            soundtrack: on("soundtrack", held.soundtrack),
+            follow: pick("follow", held.follow),
+            width: row("width", held.width).clamp(1.0, 20000.0),
+            lay: pick("lay", held.lay),
+            length: row("length", held.length).clamp(0.5, 200.0),
+            twist: row("twist", held.twist).clamp(-6.0, 6.0),
+            turned: on("turned", held.turned),
             view: row("view", held.view).clamp(0.25, 12.0),
             step: row("step", held.step as f32).round().clamp(0.0, 24.0) as i32,
             curl: row("curl", held.curl).clamp(0.0, 100.0),
@@ -216,6 +302,11 @@ impl FilmStrip {
     #[must_use]
     pub fn across(&self) -> bool {
         self.direction == HORIZONTAL
+    }
+
+    #[must_use]
+    pub fn flies(&self) -> bool {
+        self.lay == FLIES
     }
 
     #[must_use]
@@ -301,6 +392,18 @@ impl EffectDef for FilmStripDef {
                     *held = fitted;
                 }
             }
+        }
+    }
+
+    fn row_state_on(&self, inst: &EffectInstance, picture: bool) -> RowState {
+        let hidden = match (picture, bed::follows(inst)) {
+            (false, _) => PATH_ROWS.to_vec(),
+            (true, true) => vec!["view"],
+            (true, false) => vec!["width"],
+        };
+        RowState {
+            hidden,
+            ..RowState::default()
         }
     }
 

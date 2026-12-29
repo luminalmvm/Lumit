@@ -48,6 +48,8 @@ pub mod audio_codec;
 pub mod gif;
 mod hap;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod image_alpha;
+#[cfg(not(target_arch = "wasm32"))]
 mod planes;
 #[cfg(not(target_arch = "wasm32"))]
 mod sound;
@@ -605,6 +607,7 @@ pub struct ImageSequenceEncoder(pub(crate) std::convert::Infallible);
 /// has nowhere for sound to go.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct ImageSequenceEncoder {
+    alpha: Option<(ImageFormat, image_alpha::ImageAlpha)>,
     output: AVFormatContextOutput,
     video: AVCodecContext,
     width: i32,
@@ -934,9 +937,23 @@ fn drain_packets(
     stream_index: usize,
     at_eof: bool,
 ) -> Result<(), MediaError> {
+    drain_tagged(ctx, output, stream_index, at_eof, None)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn drain_tagged(
+    ctx: &mut AVCodecContext,
+    output: &mut AVFormatContextOutput,
+    stream_index: usize,
+    at_eof: bool,
+    alpha: Option<(ImageFormat, image_alpha::ImageAlpha)>,
+) -> Result<(), MediaError> {
     loop {
         match ctx.receive_packet() {
             Ok(mut packet) => {
+                if let Some((format, mode)) = alpha {
+                    packet = image_alpha::tagged(&packet, format, mode)?;
+                }
                 packet.set_stream_index(
                     i32::try_from(stream_index)
                         .map_err(|_| MediaError::Ffmpeg("stream index overflows".into()))?,

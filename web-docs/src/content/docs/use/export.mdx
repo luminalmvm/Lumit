@@ -422,6 +422,12 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 
 <Shot file="export-picture-section.webp" caption="Picture open, on an HEVC export with the bit rate on Auto."/>
 
+With *RGB + alpha*, the file says whether its alpha is *Straight* or *Premultiplied*, and importing
+it reads that back. ProRes 4444, ProRes 4444 XQ, Animation, HAP Alpha and VP9 files do, and so does
+each frame of a PNG, TIFF or OpenEXR sequence, so frames can be renamed or moved. Footage already in
+a project keeps its [**Interpret footage**](/use/importing/#interpretation) settings. PNG is meant to
+hold straight alpha, so other programs may read a *Premultiplied* one wrongly.
+
 ### Audio
 
 **Sound** is *Auto*, which writes the composition's sound, or *Off*. Beside it on the row

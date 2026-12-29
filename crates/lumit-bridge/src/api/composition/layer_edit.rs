@@ -478,7 +478,7 @@ impl LayerReference {
         graph.wire_points_from_above(&effects, id);
         Ok(Op::Batch {
             ops: vec![
-                fx::effects::particulate::rows::set_effects(comp, row, effects),
+                fx::effects::film_strip::ways::set_effects(comp, row, effects),
                 Op::SetLayerGraph {
                     comp,
                     layer,

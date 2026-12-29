@@ -19123,6 +19123,14 @@
   "@viewerMenuGoToKey": {
     "description": "Right-click menu on a key of a motion path in the Viewer: moves the playhead to it."
   },
+  "viewerMenuResetRotation": "Reset rotation",
+  "@viewerMenuResetRotation": {
+    "description": "Right-click menu on a key of a 3D layer's motion path in the Viewer: puts Rotation x back to 0 at that key."
+  },
+  "viewerMenuJoinEnds": "Join the ends",
+  "@viewerMenuJoinEnds": {
+    "description": "Right-click menu on a key of a motion path in the Viewer, ticked while on: the path ends where it starts, and both ends move together."
+  },
   "viewerMenuSelect": "Select",
   "@viewerMenuSelect": {
     "description": "Entry in the Viewer picture's right-click menu. It opens a submenu naming every layer under the pointer, top to bottom, so a layer covered by another can be selected."
@@ -42525,6 +42533,58 @@
   "fxFramesInView": "Frames in view",
   "@fxFramesInView": {
     "description": "Effect controls: a slider on Film strip, how many frames of film fit along the layer."
+  },
+  "fxNewPath": "New path",
+  "@fxNewPath": {
+    "description": "Effect controls: a dropdown on Film strip that lays the film along a ready-made path in 3D, or starts drawing one."
+  },
+  "fxTurnOver": "Turn over",
+  "@fxTurnOver": {
+    "description": "Effect controls: a checkbox on Film strip, the film on a path is turned so its back faces the other way."
+  },
+  "fxWholePath": "Whole path",
+  "@fxWholePath": {
+    "description": "Effect controls: a choice of Film on Film strip: the film fills the path from end to end."
+  },
+  "fxFliesAlong": "Flies along",
+  "@fxFliesAlong": {
+    "description": "Effect controls: a choice of Film on Film strip: a short length of film flies along the path."
+  },
+  "newPathChoose": "Choose",
+  "@newPathChoose": {
+    "description": "What the New path dropdown on Film strip reads while closed. Picking an item lays a path at once, so it never shows the last one."
+  },
+  "newPathWave": "Wave",
+  "@newPathWave": {
+    "description": "New path menu on Film strip: film that waves from one side of the picture to the other."
+  },
+  "newPathFlyThrough": "Fly-through",
+  "@newPathFlyThrough": {
+    "description": "New path menu on Film strip: film that comes from far away, bends past the camera and leaves."
+  },
+  "newPathCoil": "Coil",
+  "@newPathCoil": {
+    "description": "New path menu on Film strip: film wound round and round, like a spring standing on end."
+  },
+  "newPathLoop": "Loop",
+  "@newPathLoop": {
+    "description": "New path menu on Film strip: film joined end to end in a ring."
+  },
+  "newPathLoopTheLoop": "Loop the loop",
+  "@newPathLoopTheLoop": {
+    "description": "New path menu on Film strip: film that goes up, over and round once, like an aeroplane or a roller coaster looping."
+  },
+  "newPathDraw": "Draw",
+  "@newPathDraw": {
+    "description": "New path menu on Film strip: draw the path by clicking points in the Viewer."
+  },
+  "filmPathDrawing": "Draw path",
+  "@filmPathDrawing": {
+    "description": "A small label in the corner of the Viewer while a path for Film strip is being drawn."
+  },
+  "filmPathNoRoom": "This layer is too short for a path",
+  "@filmPathNoRoom": {
+    "description": "Notice shown when a path can't be laid because the layer is only one frame long."
   },
   "fxRun": "Run",
   "@fxRun": {

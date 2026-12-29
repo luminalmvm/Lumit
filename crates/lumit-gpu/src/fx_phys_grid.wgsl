@@ -40,7 +40,7 @@ struct AirCards {
 };
 
 const AIR_LOG2_E: f32 = 1.442695;
-const AIR_LARGEST: f32 = 3.4028235e38;
+const AIR_LARGEST: f32 = 3.4028234e38;
 const AIR_LANES: u32 = 256u;
 const AIR_STIR_SALT: u32 = 0x51F15u;
 const AIR_HEAT_SALT: u32 = 194225u;

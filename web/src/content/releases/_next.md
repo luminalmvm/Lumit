@@ -221,3 +221,5 @@ section below, and when the release note is written the lines move into it.
 - Jolt's time hits keep a Precomp layer's mask, where the mask was lost, and on a clip in a dissolve they no longer bring in the other clip. Timewarp and Jolt on an adjustment layer show the right frame under Posterize time and Accumulation motion blur, and effects after them change the composition's background too.
 - A brush stroke on a Precomp layer leaves the rest of the picture alone. It used to cut back anything brighter than white across the whole layer, so highlights can look brighter.
 - Smooth with **Time** above 0.27 seconds reads its input more often, so a quick beat no longer drops in and out.
+- Clone to points in a project last saved before Lumit 0.11 ignores the copied layer's Position, Scale and Rotation again, as it did then, so copies that went missing are back.
+- Clips added by a script are now centred, with footage fitted to the composition. If your script scales them to fit, take that out.
