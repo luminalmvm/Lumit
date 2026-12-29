@@ -1442,9 +1442,8 @@ class LumitUiState extends ChangeNotifier {
     return false;
   }
 
-  double _scaleOf(ViewerSurface view) => views.isViewport(view)
-      ? view.resolution.scaleFor(_panelScale) * view.canvasShare
-      : _compResolution.scaleFor(_panelScale);
+  double _scaleOf(ViewerSurface view) =>
+      _scaleFor(view) * (views.isViewport(view) ? view.canvasShare : 1);
 
   void _playFrom(CompositionReference comp, int frame) {
     final lead = (playing.value ? _surfaceOf(_lead) : null) ??
@@ -1765,7 +1764,7 @@ class LumitUiState extends ChangeNotifier {
     if (facts == null || facts.width == 0 || facts.height == 0) return;
     final frames = framesOf(facts);
     final frame = view.sourceFrame.clamp(0, frames - 1);
-    final scale = viewerScale;
+    final scale = _scaleFor(view);
     final stamp = '${view.sourceKey}/$frame/$scale/${model.heldRevision}/'
         '${facts.width}/${facts.height}/'
         '${view.look.stops}/${view.look.toneMap}/${view.colourView}';
@@ -3319,9 +3318,10 @@ class LumitUiState extends ChangeNotifier {
   /// resolution ([previewResolution]). Resolving them here means a change to
   /// either is in force on the very next render request, with nothing to keep
   /// in step.
-  double get viewerScale => previewResolution.scaleFor(_panelScale);
+  double get viewerScale => _scaleFor(views.active);
 
-  double _panelScale = 1.0;
+  double _scaleFor(ViewerSurface? view) =>
+      _resolutionFor(view).scaleFor(view?.panelScale ?? 1);
 
   /// Called by the Viewer as it lays out. Clamped to (0, 1]: rendering *above*
   /// comp resolution would cost more for no visible gain, and a zero or negative
@@ -3332,25 +3332,26 @@ class LumitUiState extends ChangeNotifier {
   /// itself out, and the first layout of a session happens at whatever size the
   /// window opened at — so the first frame stayed at that scale until something
   /// else moved, because growing a panel is neither an edit nor a move of the
-  /// playhead and nothing else asks. Compared at 1 % granularity, which is how
-  /// the engine keys a frame's scale: a smaller difference would name a frame
-  /// already in hand.
+  /// playhead and nothing else asks.
   ///
   /// A fixed tier is left alone: it is a raster reduction the user chose, and
   /// the panel's size has no say in it.
-  ///
-  /// [settled] is false while the Viewer's zoom is in flight. A flight is dozens
-  /// of layouts, and a frame asked for at each of them is dozens of frames
-  /// nobody ever sees.
-  void reportViewerScale(double scale, {bool settled = true}) {
-    if (!scale.isFinite || scale <= 0) return;
-    final was = _panelScale;
-    _panelScale = scale > 1.0 ? 1.0 : scale;
-    if (!settled || previewResolution.fraction != null) return;
-    if ((_panelScale * 100).round() == (was * 100).round()) return;
-    // After this frame, not during it: this runs from the Viewer's layout, and
-    // a render request made there would rebuild the tree it is measuring.
-    WidgetsBinding.instance.addPostFrameCallback((_) => requestFrame());
+  bool reportViewerScale(double scale, {ViewerSurface? view}) {
+    if (!scale.isFinite || scale <= 0) return false;
+    final target = view ?? views.active;
+    if (target == null) return false;
+    final was = target.panelScale ?? 1.0;
+    final next = scale > 1.0 ? 1.0 : scale;
+    target.panelScale = next;
+    return next != was && _resolutionFor(target) == PreviewResolution.auto;
+  }
+
+  void refreshViewerFit(ViewerSurface view) {
+    if (_followingExport || playing.value || viewerSuspended.value) return;
+    if (identical(_surfaceOf(view.engineId), view) &&
+        _resolutionFor(view) == PreviewResolution.auto) {
+      _askForView(view);
+    }
   }
 
   /// The preview resolution of each composition, by id (docs/07 §2.2
@@ -3368,12 +3369,14 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// A 3D viewport in front has a tier of its own, Half until it is given
   /// another, so it never slows the Viewer beside it.
-  PreviewResolution get previewResolution => previewResolutionOf(activeViewId);
+  PreviewResolution get previewResolution => _resolutionFor(views.active);
 
   /// The tier Viewer view [viewId] draws at: a 3D viewport's own, and the
   /// comp's for every other view.
-  PreviewResolution previewResolutionOf(int viewId) {
-    final view = _surfaceOf(viewId);
+  PreviewResolution previewResolutionOf(int viewId) =>
+      _resolutionFor(_surfaceOf(viewId));
+
+  PreviewResolution _resolutionFor(ViewerSurface? view) {
     if (view != null && views.isViewport(view)) return view.resolution;
     return _compResolution;
   }
@@ -3524,7 +3527,7 @@ class LumitUiState extends ChangeNotifier {
         u: u,
         v: v,
         window: dropperWindow,
-        scale: viewerScale,
+        scale: _scaleFor(_surfaceOf(view)),
         layer: arm.sampleLayer,
         partIds: arm.reads == DropperReads.part,
         view: view,
@@ -5677,7 +5680,7 @@ class LumitUiState extends ChangeNotifier {
     if (width <= 0 || height <= 0) return;
     final frame = anglesFollowing(view)?.frame ?? view.sourceFrame;
     final page = multicam.page.value;
-    final scale = viewerScale;
+    final scale = _scaleFor(view);
     final stamp = 'angles/${view.itemId}/$frame/$page/$scale/$width/$height/'
         '${model.heldRevision}';
     if (!force && _askedFor[view.engineId] == stamp) return;
@@ -6695,8 +6698,7 @@ class LumitUiState extends ChangeNotifier {
     return activeViewId;
   }
 
-  double get measuredScale =>
-      previewResolutionOf(measuredViewId).scaleFor(_panelScale);
+  double get measuredScale => _scaleFor(_surfaceOf(measuredViewId));
 
   bool isViewport(int viewId) {
     final view = _surfaceOf(viewId);

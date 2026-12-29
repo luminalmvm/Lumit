@@ -479,6 +479,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     _returnPicture();
     _unbind();
     _changes?.cancel();
+    _resize?.cancel();
     _zoomMotion.dispose();
     _shownPercent.dispose();
     _snapshot?.dispose();
@@ -677,7 +678,10 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // (docs/impl/multi-viewer.md §3.6). It has no playhead, no layers and no
     // transport, so it takes none of the chrome below.
     if (widget.view.mode == ViewMode.footage) {
-      return FootageStageFrb(view: widget.view);
+      return FootageStageFrb(
+        view: widget.view,
+        onScale: (scale) => _fitChanged(ui, scale),
+      );
     }
     if (!identical(_boundUi, ui)) {
       _unbind();
@@ -1311,12 +1315,21 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
         if (mounted) _shownPercent.value = percent;
       });
     }
-    state.reportViewerScale(
-      _shownScale > fit ? _shownScale : fit,
-      // A zoom in flight lays out on every tick of it. The scale it passes
-      // through on the way is not one to ask the engine for a frame at;
-      // the one it lands on is.
-      settled: !_zoomMotion.isAnimating,
+    _fitChanged(state, _shownScale > fit ? _shownScale : fit,
+        settled: !_zoomMotion.isAnimating);
+  }
+
+  Timer? _resize;
+
+  void _fitChanged(LumitUiState state, double scale, {bool settled = true}) {
+    final view = widget.view;
+    final first = view.panelScale == null;
+    if (!state.reportViewerScale(scale, view: view)) return;
+    _resize?.cancel();
+    if (!settled) return;
+    _resize = Timer(
+      first ? Duration.zero : const Duration(milliseconds: 50),
+      () => state.refreshViewerFit(view),
     );
   }
 
@@ -1436,8 +1449,9 @@ Future<void> showViewerBackgroundPicker({
 /// the same pixels at the same quality as everything else.
 class FootageStageFrb extends StatelessWidget {
   final ViewerSurface view;
+  final ValueChanged<double> onScale;
 
-  const FootageStageFrb({super.key, required this.view});
+  const FootageStageFrb({super.key, required this.view, required this.onScale});
 
   @override
   Widget build(BuildContext context) {
@@ -1557,8 +1571,7 @@ class FootageStageFrb extends StatelessWidget {
           } else {
             final drawn = _fitted(box, facts);
             if (facts.width > 0) {
-              WidgetsBinding.instance.addPostFrameCallback(
-                  (_) => ui.reportViewerScale(drawn.width / facts.width));
+              onScale(drawn.width / facts.width);
             }
             final image = SizedBox.fromSize(
               size: drawn,
