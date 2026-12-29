@@ -1697,6 +1697,10 @@ class Workspace extends ChangeNotifier {
     recompose();
   }
 
+  factory Workspace.open() => Workspace()
+    ..load()
+    .._backgroundSaves = !kIsWeb;
+
   /// A workspace as a new install has it, never loaded and never drawn, so
   /// its fields are the shipped defaults. Building the theme would reset the
   /// look the app is showing, so this one doesn't.
@@ -3390,8 +3394,8 @@ class Workspace extends ChangeNotifier {
   static Map<String, dynamic> _asRead(Map<String, dynamic> json) =>
       jsonDecode(jsonEncode(json)) as Map<String, dynamic>;
 
-  Map<String, dynamic> _withOtherWindows(Map<String, dynamic> mine,
-      Map<String, dynamic> was, Map<String, dynamic> file) {
+  static Map<String, dynamic> _withOtherWindows(Map<String, dynamic> mine,
+      Map<String, dynamic> was, Map<String, dynamic> file, Set<String> keysRead) {
     const inside = {'interface', 'performance'};
     return {
       for (final MapEntry(:key, :value) in mine.entries)
@@ -3403,7 +3407,7 @@ class Workspace extends ChangeNotifier {
             final Map<String, dynamic> there
           )
               when inside.contains(key) =>
-            _withOtherWindows(now, then, there),
+            _withOtherWindows(now, then, there, keysRead),
           _ when jsonEncode(value) == jsonEncode(was[key]) => file[key],
           (
             final Map<String, dynamic> now,
@@ -3431,7 +3435,7 @@ class Workspace extends ChangeNotifier {
       for (final MapEntry(:key, :value) in file.entries)
         if (!mine.containsKey(key) &&
             !was.containsKey(key) &&
-            !_keysRead.contains(key))
+            !keysRead.contains(key))
           key: value,
     };
   }
@@ -3550,28 +3554,62 @@ class Workspace extends ChangeNotifier {
   bool get _keepingThemes =>
       _themesKept != null && _themesKeptFor == themesFolder();
 
-  void save() {
+  bool _backgroundSaves = false;
+  bool _pendingSave = false;
+  Future<void>? _saving;
+
+  Future<void> save() {
     _sessionSoon?.cancel();
     _sessionSoon = null;
+    if (!_backgroundSaves) {
+      try {
+        _onFile = _write(_snapshot());
+      } catch (_) {}
+      return Future.value();
+    }
+    _pendingSave = true;
+    return _saving ??= Future.microtask(_writePending);
+  }
+
+  _WorkspaceWrite _snapshot() => (
+    path: storeFile().path,
+    current: toJson(),
+    previous: _onFile,
+    keysRead: _keysRead,
+  );
+
+  Future<void> _writePending() async {
+    while (_pendingSave) {
+      _pendingSave = false;
+      try {
+        _onFile = await compute(_write, _snapshot());
+      } catch (_) {}
+    }
+    _saving = null;
+  }
+
+  static Map<String, dynamic> _write(_WorkspaceWrite update) {
+    final f = File(update.path);
+    f.parent.createSync(recursive: true);
+    final mine = _asRead(update.current);
+    final lock = File('${update.path}.lock').openSync(mode: FileMode.append);
     try {
-      final f = storeFile();
-      f.parent.createSync(recursive: true);
-      final mine = _asRead(toJson());
+      lock.lockSync(FileLock.blockingExclusive);
       var whole = mine;
-      if (_onFile case final was? when f.existsSync()) {
+      if (update.previous case final was? when f.existsSync()) {
         try {
           if (jsonDecode(f.readAsStringSync())
               case final Map<String, dynamic> file) {
-            whole = _withOtherWindows(mine, was, file);
+            whole = _withOtherWindows(mine, was, file, update.keysRead);
           }
         } on FormatException {
-          // Nothing there to keep.
+          whole = mine;
         }
       }
       writeWhole(f, const JsonEncoder.withIndent('  ').convert(whole));
-      _onFile = mine;
-    } catch (_) {
-      // Persistence is best-effort; the session keeps working without it.
+      return mine;
+    } finally {
+      lock.closeSync();
     }
   }
 
@@ -3713,3 +3751,10 @@ class ThemeChoice {
   @override
   int get hashCode => Object.hash(scheme, customName);
 }
+
+typedef _WorkspaceWrite = ({
+  String path,
+  Map<String, dynamic> current,
+  Map<String, dynamic>? previous,
+  Set<String> keysRead,
+});

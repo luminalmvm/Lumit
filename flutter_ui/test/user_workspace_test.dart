@@ -33,6 +33,30 @@ Workspace _workspace(String name) {
 Workspace _reopened() => Workspace()..loadUserWorkspaces();
 
 void main() {
+  test('closing during a save keeps the final layout and another window’s edits',
+      () async {
+    final home = Directory.systemTemp.createTempSync('workspace-writing-');
+    Workspace.storeOverride = '${home.path}${Platform.pathSeparator}workspace.json';
+    addTearDown(() {
+      Workspace.storeOverride = null;
+      home.deleteSync(recursive: true);
+    });
+
+    final editor = Workspace.open();
+    final other = Workspace.open();
+    editor.applyWorkspacePreset(WorkspacePreset.edit);
+    await Future<void>.delayed(Duration.zero);
+    editor.applyWorkspacePreset(WorkspacePreset.audio);
+    editor.applyWorkspacePreset(WorkspacePreset.cut);
+    await editor.save();
+    other.paletteRecents.add('Undo');
+    await other.save();
+
+    final restored = Workspace()..load();
+    expect(restored.activePreset, WorkspacePreset.cut);
+    expect(restored.paletteRecents, contains('Undo'));
+  });
+
   test('Cut retains reordered panels across page switches and reopening', () {
     final w = _workspace('cut-reopen')..applyWorkspacePreset(WorkspacePreset.cut);
     setPanelVisible(w.dock, Panel.captions, true);

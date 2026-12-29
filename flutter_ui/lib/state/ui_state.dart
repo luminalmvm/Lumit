@@ -602,7 +602,7 @@ class LumitUiState extends ChangeNotifier {
     // so they open where they were next time rather than being put back.
     windowsQuitting = true;
     rememberSession();
-    workspace.save();
+    await workspace.save();
   }
 
   late final UsageData usage = UsageData(
@@ -2254,15 +2254,16 @@ class LumitUiState extends ChangeNotifier {
     // A workspace of the user's own keeps the arrangement they drag it into
     // (docs/07 §1.4); a preset's factory layout is not theirs to overwrite.
     workspace.rememberActiveWorkspaceLayout();
-    workspace.keepPresetDock(moved: true);
     _rememberSetupDock();
-    workspace.save();
     rememberSession();
+    workspace.save();
   }
 
   void panelsChanged() {
+    _forgetClosedViewers();
+    _rememberSetupDock();
+    rememberSession();
     workspace.touch();
-    saveLayout();
   }
 
   /// The displays there are, the primary one first, as the runner last said.
@@ -3581,7 +3582,7 @@ class LumitUiState extends ChangeNotifier {
 
   LumitUiState(LumitState state, {Workspace? workspace})
       : _app = state,
-        workspace = workspace ?? (Workspace()..load()) {
+        workspace = workspace ?? Workspace.open() {
     // The language, before anything is built: `t` is a plain global
     // (l10n/strings.dart), so it has to hold the right strings by the time the
     // first widget asks for one. Registered ahead of `notifyListeners` below so
@@ -4827,7 +4828,6 @@ class LumitUiState extends ChangeNotifier {
       if (!entry.value.contains(source.id) || entry.value.length != 2) continue;
       views.setLayout(entry.key, ViewLayout.one);
       saveLayout();
-      rememberSession();
       requestFrame();
       return;
     }
@@ -4856,7 +4856,6 @@ class LumitUiState extends ChangeNotifier {
     views.front(beside.id);
     views.touch();
     saveLayout();
-    rememberSession();
     requestFrame();
   }
 
