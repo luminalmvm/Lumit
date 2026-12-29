@@ -132,3 +132,6 @@ keeps the Dart API the same on every platform.
 
 Export runs on its own thread inside `lumit-bridge::export`. Long work runs on engine
 threads, and the frontend polls or listens for progress.
+
+The script folder and its contents are read asynchronously. Settings, File and the command
+palette share the resulting list. Building a menu must never walk the file system.

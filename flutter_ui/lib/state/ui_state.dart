@@ -149,6 +149,7 @@ import 'package:lumit_flutter/state/profiles.dart';
 import 'package:lumit_flutter/state/relay_door.dart';
 import 'package:lumit_flutter/state/render_timings.dart';
 import 'package:lumit_flutter/state/reviews.dart';
+import 'package:lumit_flutter/state/script_files.dart';
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/stabilise_progress.dart';
 import 'package:lumit_flutter/state/template_controls.dart';
@@ -671,6 +672,7 @@ class LumitUiState extends ChangeNotifier {
   late final ExtensionService extensions;
 
   late final ControlSurfaces surfaces = ControlSurfaces(this, _app);
+  late final ScriptFiles scripts = ScriptFiles(workspace);
 
   bool extensionShown(String id) =>
       panesIn(split).contains(extensions.pane(id));
@@ -3694,6 +3696,7 @@ class LumitUiState extends ChangeNotifier {
       // believed to have none is asked after on coming back to it, at most
       // once in five minutes. What was waiting on Pro follows the account.
       onResume: () {
+        scripts.refresh();
         unawaited(keyLayout.refresh());
         final now = DateTime.now();
         if (!account.signedIn ||
@@ -3768,6 +3771,7 @@ class LumitUiState extends ChangeNotifier {
     if (largest != null) setLargestPicture(side: largest);
     pushDiscordStatus();
     if (this.workspace.liveEndpoint) applyLiveEndpoint();
+    scripts.start();
     surfaces.start();
     // Which output Lumit is heard through. Same arrangement as the budgets: the
     // engine holds the live choice with no store behind it, so the settings
@@ -4236,6 +4240,7 @@ class LumitUiState extends ChangeNotifier {
     captionSelection.dispose();
     _captionTracks?.dispose();
     _lifecycle.dispose();
+    scripts.dispose();
     _clock.dispose();
     reviews.dispose();
     portfolio.dispose();

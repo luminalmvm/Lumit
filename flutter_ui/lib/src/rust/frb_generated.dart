@@ -4317,7 +4317,7 @@ abstract class BridgeLibApi extends BaseApi {
   List<BridgePresetInfo> crateApiEffectPresetsListPresetsFor(
       {required String name});
 
-  List<String> crateApiScriptListScripts({required String folder});
+  Future<List<String>> crateApiScriptListScripts({required String folder});
 
   List<BridgeShaderNodeKind> crateApiEffectListShaderNodes();
 
@@ -5121,7 +5121,7 @@ abstract class BridgeLibApi extends BaseApi {
   Future<String> crateApiLensSaveUserLens(
       {required BridgeLens lens, String? path});
 
-  String? crateApiScriptScriptsFolder();
+  Future<String?> crateApiScriptScriptsFolder();
 
   void crateApiTemplateMediaLibraryScrubSource(
       {required String path, int? frame, BridgeSequenceRate? rate});
@@ -35292,12 +35292,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  List<String> crateApiScriptListScripts({required String folder}) {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
+  Future<List<String>> crateApiScriptListScripts({required String folder}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(folder, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1005)!;
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 1005, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_String,
@@ -41877,11 +41878,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  String? crateApiScriptScriptsFolder() {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
+  Future<String?> crateApiScriptScriptsFolder() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1247)!;
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 1247, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_String,

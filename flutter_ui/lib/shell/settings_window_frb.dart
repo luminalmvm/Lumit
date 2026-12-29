@@ -42,7 +42,6 @@ import 'package:lumit_flutter/src/rust/api/extensions.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart' show setTouchReturnMs;
 import 'package:lumit_flutter/src/rust/api/project.dart';
-import 'package:lumit_flutter/src/rust/api/script.dart' show listScripts;
 import 'package:lumit_flutter/src/rust/api/shell.dart';
 import 'package:lumit_flutter/src/rust/api/surface.dart';
 import 'package:lumit_flutter/src/rust/api/system.dart';
@@ -62,6 +61,7 @@ import '../state/extensions.dart';
 import '../state/external_links.dart';
 import '../state/file_dialogs.dart';
 import '../state/keymap.dart';
+import '../state/script_files.dart';
 import '../state/setting_defaults.dart';
 import '../state/settings.dart';
 import '../state/updates.dart';
@@ -91,7 +91,6 @@ import 'export_dialog_frb.dart'
 import 'keymap_keyboard.dart';
 import 'menu_bar_frb.dart';
 import 'resolve_install.dart';
-import 'run_script_frb.dart' show scriptsFolderIn;
 import 'settings_account.dart';
 import 'settings_rows.dart';
 import 'settings_timeline_cache.dart';
@@ -313,6 +312,10 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     _largest = largestPicture();
     _largestChoices = largestPictureChoices();
     _blender = findBlender();
+    final scripts = Provider.of<LumitUiState>(context, listen: false).scripts;
+    _scripts = scripts;
+    scripts.addListener(_scriptsChanged);
+    scripts.refresh();
     // The surfaces' rows follow the hardware while the window is up: a
     // device plugged in, the Hub starting, a control learned.
     if (!kIsWeb) {
@@ -340,6 +343,14 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   }
 
   final GlobalKey _wantedRow = GlobalKey();
+
+  late final ScriptFiles _scripts;
+
+  void _scriptsChanged() {
+    if (mounted && (_everywhere || _page == SettingsPage.general)) {
+      setState(() {});
+    }
+  }
 
   ControlSurfaces? _surfaces;
 
@@ -1525,7 +1536,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               _carry(_setting('settings-scripts-folder',
                   ui.workspace.scriptsFolder, ui.workspace.setScriptsFolder,
                   copy: _path(ui.workspace.scriptsFolder.isEmpty
-                      ? _ownScriptsFolder
+                      ? (ui.scripts.folder ?? '')
                       : ui.workspace.scriptsFolder)), Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1552,7 +1563,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 ],
               )),
               description: ui.workspace.scriptsFolder.isEmpty
-                  ? _ownScriptsFolder
+                  ? (ui.scripts.folder ?? '')
                   : ui.workspace.scriptsFolder,
             ),
             // The script each event runs, from the Scripts folder. None is
@@ -1570,10 +1581,10 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                   value: ui.workspace.eventScripts[event],
                   options: [
                     null,
-                    ..._scriptsIn(ui.workspace.scriptsFolder),
+                    ...ui.scripts.names,
                     // One set before the folder changed stays until replaced.
                     if (ui.workspace.eventScripts[event] case final set?
-                        when !_scriptsIn(ui.workspace.scriptsFolder)
+                        when !ui.scripts.names
                             .contains(set))
                       set,
                   ],
@@ -1599,24 +1610,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// every update-service notification, and the installed version cannot
   /// change under a running process.
   late final String _installed = lumitProductVersion();
-
-  late final String _ownScriptsFolder = scriptsFolderIn('') ?? '';
-
-  /// The scripts in the Scripts folder, read from disk once for each folder
-  /// the window shows.
-  (String, List<String>)? _scripts;
-  List<String> _scriptsIn(String chosen) {
-    if (_scripts case (final folder, final scripts) when folder == chosen) {
-      return scripts;
-    }
-    var scripts = const <String>[];
-    try {
-      final folder = scriptsFolderIn(chosen);
-      if (folder != null) scripts = listScripts(folder: folder);
-    } catch (_) {}
-    _scripts = (chosen, scripts);
-    return scripts;
-  }
 
   String _updateStatusLine(LumitUiState ui) => switch (ui.updates.stage) {
         UpdateStage.upToDate => l10n.updateUpToDate(_installed),
@@ -4262,6 +4255,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     _filenameTemplate.dispose();
     _scroll.dispose();
     _indexed.dispose();
+    _scripts.removeListener(_scriptsChanged);
     _resized.dispose();
     super.dispose();
   }

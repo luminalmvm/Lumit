@@ -36703,15 +36703,16 @@ fn wire__crate__api__effect_presets__list_presets_for_impl(
     )
 }
 fn wire__crate__api__script__list_scripts_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "list_scripts",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
         move || {
             let message = unsafe {
@@ -36725,10 +36726,13 @@ fn wire__crate__api__script__list_scripts_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_folder = <String>::sse_decode(&mut deserializer);
             deserializer.end();
-            transform_result_sse::<_, ()>((move || {
-                let output_ok = Result::<_, ()>::Ok(crate::api::script::list_scripts(api_folder))?;
-                Ok(output_ok)
-            })())
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok =
+                        Result::<_, ()>::Ok(crate::api::script::list_scripts(api_folder))?;
+                    Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -44782,15 +44786,16 @@ fn wire__crate__api__lens__save_user_lens_impl(
     )
 }
 fn wire__crate__api__script__scripts_folder_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "scripts_folder",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
         move || {
             let message = unsafe {
@@ -44803,10 +44808,12 @@ fn wire__crate__api__script__scripts_folder_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             deserializer.end();
-            transform_result_sse::<_, ()>((move || {
-                let output_ok = Result::<_, ()>::Ok(crate::api::script::scripts_folder())?;
-                Ok(output_ok)
-            })())
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Result::<_, ()>::Ok(crate::api::script::scripts_folder())?;
+                    Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -67818,6 +67825,7 @@ fn pde_ffi_dispatcher_primary_impl(
         ),
         986 => wire__crate__api__library__library_unpack_impl(port, ptr, rust_vec_len, data_len),
         988 => wire__crate__api__audio__list_audio_devices_impl(port, ptr, rust_vec_len, data_len),
+        1005 => wire__crate__api__script__list_scripts_impl(port, ptr, rust_vec_len, data_len),
         1007 => wire__crate__api__stills__list_still_albums_impl(port, ptr, rust_vec_len, data_len),
         1008 => wire__crate__api__stills__list_stills_impl(port, ptr, rust_vec_len, data_len),
         1011 => {
@@ -68041,6 +68049,7 @@ fn pde_ffi_dispatcher_primary_impl(
         ),
         1245 => wire__crate__api__flare__save_flare_impl(port, ptr, rust_vec_len, data_len),
         1246 => wire__crate__api__lens__save_user_lens_impl(port, ptr, rust_vec_len, data_len),
+        1247 => wire__crate__api__script__scripts_folder_impl(port, ptr, rust_vec_len, data_len),
         1250 => wire__crate__api__audio_plugins__set_audio_plugin_enabled_impl(
             port,
             ptr,
@@ -68961,7 +68970,6 @@ fn pde_ffi_dispatcher_sync_impl(
 1002 => wire__crate__api__presets__list_preset_groups_impl(ptr, rust_vec_len, data_len),
 1003 => wire__crate__api__effect__list_presets_impl(ptr, rust_vec_len, data_len),
 1004 => wire__crate__api__effect_presets__list_presets_for_impl(ptr, rust_vec_len, data_len),
-1005 => wire__crate__api__script__list_scripts_impl(ptr, rust_vec_len, data_len),
 1006 => wire__crate__api__effect__list_shader_nodes_impl(ptr, rust_vec_len, data_len),
 1009 => wire__crate__api__effect__list_styles_impl(ptr, rust_vec_len, data_len),
 1010 => wire__crate__api__template__library__list_templates_impl(ptr, rust_vec_len, data_len),
@@ -69149,7 +69157,6 @@ fn pde_ffi_dispatcher_sync_impl(
 1242 => wire__crate__api__effect__sample_scalar_with_context_impl(ptr, rust_vec_len, data_len),
 1243 => wire__crate__api__effect__sample_scalars_impl(ptr, rust_vec_len, data_len),
 1244 => wire__crate__api__effect__sample_scalars_and_turns_impl(ptr, rust_vec_len, data_len),
-1247 => wire__crate__api__script__scripts_folder_impl(ptr, rust_vec_len, data_len),
 1248 => wire__crate__api__template__media_library__scrub_source_impl(ptr, rust_vec_len, data_len),
 1249 => wire__crate__api__audio__set_audio_device_impl(ptr, rust_vec_len, data_len),
 1252 => wire__crate__api__shell__set_autosave_impl(ptr, rust_vec_len, data_len),

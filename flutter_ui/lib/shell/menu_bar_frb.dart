@@ -477,14 +477,6 @@ class MenuEntry {
 
   /// A row that redraws itself while its menu is open, from [rebuild], every
   /// time [live] fires — and which does *not* close the menu when pressed.
-  ///
-  /// Only for rows where the press has visible consequences in the row itself:
-  /// Check for updates is the one, and it is the whole reason this exists.
-  /// Pressing it starts a check, the row greys and says so, and the answer
-  /// arrives in the same row a second or two later. A row that closed the menu
-  /// would leave the user pressing Help again to find out what happened, and
-  /// one that did not redraw would still say "Check for updates" while it was
-  /// checking.
   MenuEntry.live(Listenable this.live, MenuEntry Function() this.rebuild)
       : label = null,
         onPressed = null,
@@ -1538,7 +1530,8 @@ List<MenuSection> lumitMenus(
                     action: 'export.remote',
                     pro: badge(ProFeature.remoteExport)),
             ]),
-            MenuEntry.submenu(l10n.menuScripts, scriptRows(context, app, ui)),
+            MenuEntry.live(ui.scripts, () => MenuEntry.submenu(
+                l10n.menuScripts, scriptRows(context, app, ui))),
             // Sharing this project and joining somebody else's, and exports
             // sent out for comments. A page sends nothing.
             if (!kIsWeb) ...[
@@ -3946,6 +3939,7 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
     _ui.timelineClipIds,
     _ui.cutOverlap,
     _ui.keymap,
+    _ui.scripts,
     _ui.updates,
     _ui.account,
   ];
@@ -4182,6 +4176,7 @@ class _MenuButtonState extends State<_MenuButton> {
     _openHeading = title;
     // Built here, once, rather than inside the popup's builder: the rows are
     // this menu's answer at the moment it was asked for.
+    if (title == l10n.menuFile) context.read<LumitUiState>().scripts.refresh();
     final rows = widget.items();
     final mine = ++_opens;
     setState(() => _up = true);
@@ -4266,6 +4261,15 @@ class _MenuListState extends State<_MenuList> {
       if (item.isDivider) inGroup = 0;
       if (item.checked != null && ++inGroup > 1) ticks = true;
     }
+    Widget submenu(MenuEntry item, List<MenuEntry> children) =>
+        SubmenuRow(
+          key: ValueKey<String>('menu-sub-${item.label}'),
+          closeParent: close,
+          submenu: (dismiss) => _MenuList(
+              items: children, close: dismiss, path: _within(item)),
+          child: _label(t, item, ticks: ticks, shortcut: null),
+        );
+
     // No cap of its own: a list taller than the window scrolls and fades in
     // the popup that holds it (popups.dart), menu and flyout alike.
     return FloatSurface(
@@ -4279,13 +4283,7 @@ class _MenuListState extends State<_MenuList> {
             if (item.isDivider)
               const MenuDivider()
             else if (item.children case final children?)
-              SubmenuRow(
-                key: ValueKey<String>('menu-sub-${item.label}'),
-                closeParent: close,
-                submenu: (dismiss) => _MenuList(
-                    items: children, close: dismiss, path: _within(item)),
-                child: _label(t, item, ticks: ticks, shortcut: null),
-              )
+              submenu(item, children)
             else if (item.live case final listenable?)
               // Stays open and redraws in place: the point of a live row is
               // to watch what pressing it did.
@@ -4293,6 +4291,9 @@ class _MenuListState extends State<_MenuList> {
                 listenable: listenable,
                 builder: (context, _) {
                   final row = item.current;
+                  if (row.children case final children?) {
+                    return submenu(row, children);
+                  }
                   return MenuRow(
                     enabled: row.onPressed != null,
                     onPressed: row.onPressed == null
