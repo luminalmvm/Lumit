@@ -50,6 +50,30 @@ impl Seen {
         }
     }
 
+    pub(super) fn placed_by(&self, place: Place) -> glam::DMat4 {
+        let world = self.outer.map_or(place, |o| concat_place(o, place));
+        glam::Mat4::from_cols_array_2d(&world).as_dmat4()
+    }
+
+    pub(super) fn eye(&self) -> glam::DVec3 {
+        let (x, y, z) = self.camera.position;
+        glam::dvec3(x, y, z)
+    }
+
+    pub(super) fn frame(&self) -> [f64; 2] {
+        [self.frame.0, self.frame.1]
+    }
+
+    pub(super) fn gain(&self) -> f64 {
+        f64::from(self.gain)
+    }
+
+    pub(super) fn project(&self, p: glam::DVec3) -> [f64; 3] {
+        let (fw, fh) = self.frame;
+        lumit_core::camera::projection(&self.camera, fw, fh)
+            .map(|r| r[0] * p.x + r[1] * p.y + r[2] * p.z + r[3])
+    }
+
     pub(crate) fn magnified(self, gain: f32) -> Self {
         Seen { gain, ..self }
     }

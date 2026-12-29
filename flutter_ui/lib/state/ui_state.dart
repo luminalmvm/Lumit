@@ -129,6 +129,7 @@ import 'package:lumit_flutter/state/comp_time.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/export_session.dart';
 import 'package:lumit_flutter/state/dropper.dart';
+import 'package:lumit_flutter/state/film_draw.dart';
 import 'package:lumit_flutter/state/viewer_views.dart';
 import 'package:lumit_flutter/state/key_layout.dart';
 import 'package:lumit_flutter/state/keymap.dart';
@@ -3494,6 +3495,8 @@ class LumitUiState extends ChangeNotifier {
   final ValueNotifier<BridgeSampledPixels?> dropperPatch = ValueNotifier(null);
 
   bool dropperPicking = false;
+
+  final filmDraw = ValueNotifier<FilmDraw?>(null);
 
   int? dropperRevision;
 

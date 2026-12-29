@@ -37724,6 +37724,76 @@
           "hard_max": 12.0
         },
         {
+          "id": "follow",
+          "label": "Follow",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Off",
+            "Motion path"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "new_path",
+          "label": "New path",
+          "kind": "action",
+          "unit": "raw"
+        },
+        {
+          "id": "width",
+          "label": "Width",
+          "kind": "float",
+          "unit": "px",
+          "default": 300.0,
+          "slider_min": 20.0,
+          "slider_max": 2000.0,
+          "hard_min": 1.0,
+          "hard_max": 20000.0
+        },
+        {
+          "id": "lay",
+          "label": "Film",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Whole path",
+            "Flies along"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "length",
+          "label": "Length",
+          "kind": "float",
+          "unit": "frames",
+          "default": 9.0,
+          "slider_min": 0.5,
+          "slider_max": 32.0,
+          "hard_min": 0.5,
+          "hard_max": 200.0
+        },
+        {
+          "id": "twist",
+          "label": "Twist",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -6.0,
+          "slider_max": 6.0,
+          "hard_min": -6.0,
+          "hard_max": 6.0
+        },
+        {
+          "id": "turned",
+          "label": "Turn over",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "position",
           "label": "Position",
           "kind": "float",
@@ -37889,6 +37959,19 @@
       ],
       "groups": [
         {
+          "label": "Path",
+          "params": [
+            "follow",
+            "new_path",
+            "width",
+            "lay",
+            "length",
+            "twist",
+            "turned"
+          ],
+          "collapsed": false
+        },
+        {
           "label": "Run",
           "params": [
             "position",
@@ -37927,6 +38010,36 @@
         }
       ],
       "enabled_when": [
+        {
+          "param": "lay",
+          "on": "follow",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "twist",
+          "on": "follow",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "turned",
+          "on": "follow",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "length",
+          "on": "follow",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "length",
+          "on": "lay",
+          "cond": "choice_is",
+          "value": 1
+        },
         {
           "param": "text",
           "on": "edge_printing",

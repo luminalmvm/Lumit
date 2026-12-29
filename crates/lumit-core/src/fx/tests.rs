@@ -5001,6 +5001,7 @@ fn every_parameter_declares_a_unit() {
             ("flow_points", "radius"),
             ("sort_points", "centre_x"),
             ("sort_points", "centre_y"),
+            ("film_strip", "width"),
             // What a full channel of a Motion vectors layer means, in pixels
             // of movement.
             ("motion_blur", "vector_scale"),

@@ -2,6 +2,8 @@ use super::graph_host::effect;
 use super::*;
 use lumit_core::model::EffectInstance;
 
+mod on_a_path;
+
 pub(super) const WIDE: usize = 480;
 pub(super) const HIGH: usize = 360;
 const ACROSS: usize = 30;
@@ -274,6 +276,11 @@ fn a_film_strip_has_its_frames_at_every_moment_a_time_effect_shows() {
         s.doc.comp_mut(within).unwrap().layers = vec![with(&[&echo])];
         echoed.kind = LayerKind::Precomp { comp: within };
         echoed.effects = vec![playing.clone()];
+        let mut collapsed = s.grey.clone();
+        let within = push_comp(&mut s.doc, "Held", WIDE as u32, HIGH as u32);
+        s.doc.comp_mut(within).unwrap().layers = vec![with(&[&playing, &hold])];
+        collapsed.kind = LayerKind::Precomp { comp: within };
+        collapsed.switches.collapse = true;
         let one = with(&[&denoise, &strip(&[("step", 0.0)], PLAYS)]);
         let clean = [8, 12, 16].map(|frame| cells(&s.draw(&[&one], frame), 1)[1]);
         let uncut = kind != "precomp";
@@ -293,6 +300,7 @@ fn a_film_strip_has_its_frames_at_every_moment_a_time_effect_shows() {
                 11,
                 at[1],
             ),
+            ("held in a collapsed Precomp", vec![collapsed], 11, at[1]),
             ("retimed after", vec![with(&[&playing, &warp])], 8, at[0]),
             ("retimed before", vec![with(&[&warp, &playing])], 8, slow),
             ("echoed after", vec![with(&[&playing, &echo])], 8, at[0]),

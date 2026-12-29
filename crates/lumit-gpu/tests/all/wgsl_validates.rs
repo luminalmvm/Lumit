@@ -325,6 +325,11 @@ fn every_wgsl_kernel_parses_and_validates() {
         } else {
             source
         };
+        let source = if source.contains("LAID") {
+            format!("const LAID: bool = true;\n{source}")
+        } else {
+            source
+        };
         let source = if source.contains("transmitted(") {
             format!("{SHADOW_CORE}{source}")
         } else {

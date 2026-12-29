@@ -63,6 +63,7 @@ mod export_alpha;
 pub mod export_defaults;
 pub mod export_presets;
 pub mod extrude;
+pub mod film_shape;
 pub mod frames;
 pub mod fxops;
 pub mod gpufx;

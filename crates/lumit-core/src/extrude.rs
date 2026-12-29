@@ -174,6 +174,13 @@ pub fn set_geometry(comp: Uuid, layer: &Layer, geometry: Vec<Option<EffectInstan
         return set;
     }
     let mut ops = vec![set];
+    ops.extend(in_depth(comp, layer));
+    Op::Batch { ops }
+}
+
+#[must_use]
+pub fn in_depth(comp: Uuid, layer: &Layer) -> Vec<Op> {
+    let mut ops = Vec::new();
     if !layer.switches.three_d {
         ops.push(Op::SetLayerThreeD {
             comp,
@@ -192,7 +199,7 @@ pub fn set_geometry(comp: Uuid, layer: &Layer, geometry: Vec<Option<EffectInstan
             },
         });
     }
-    Op::Batch { ops }
+    ops
 }
 
 /// `path` as straight steps, each curve in as few as keep it within
