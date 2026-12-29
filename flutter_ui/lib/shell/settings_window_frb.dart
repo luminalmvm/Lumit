@@ -218,7 +218,8 @@ Future<void> showSettingsWindowFrb(BuildContext context,
 /// lists what the page lists, and a row added to a page is found there too. A
 /// page that cannot be built this way offers no rows, rather than stopping the
 /// palette opening.
-List<String> settingsRowNames(SettingsPage page, LumitUiState ui) {
+List<String> settingsRowNames(SettingsPage page, LumitUiState ui,
+    {required bool hasResolve}) {
   // The shortcuts are the keymap's, and the palette teaches a chord on the
   // command it runs.
   if (page == SettingsPage.shortcuts) return const [];
@@ -227,6 +228,7 @@ List<String> settingsRowNames(SettingsPage page, LumitUiState ui) {
   final names = window._names = <String>{};
   try {
     if (page == SettingsPage.previewAndCache) window._pollPerf();
+    window._resolveLinkShown = hasResolve;
     window._sectionsOf(page, ui.theme, ui);
   } catch (_) {
     // Whatever was noted before the builder gave up still stands.
@@ -272,8 +274,27 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   /// "Render plugins on the graphics card", read once as the window opens.
   bool _pluginsOnCard = true;
-  final bool _resolveLinkShown = resolveLinkAvailable();
-  bool _resolveLink = resolveLinkInstalled();
+  bool _resolveLinkShown = false;
+  bool _resolveLink = false;
+
+  Future<void> _readResolveLink() async {
+    if (!await resolveLinkAvailable || !mounted) return;
+    final installed = await resolveLinkInstalled();
+    if (!mounted) return;
+    _resolveLinkShown = true;
+    _resolveLink = installed;
+    if (_everywhere || _page == SettingsPage.addons) {
+      setState(() {});
+      if (widget.row == l10n.settingsResolveLink) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _showWantedRow());
+      }
+    }
+  }
+
+  void _showWantedRow() {
+    final wanted = _wantedRow.currentContext;
+    if (wanted != null) Scrollable.ensureVisible(wanted, alignment: 0.2);
+  }
 
   /// The largest picture and the sizes this machine can take, read once as
   /// the window opens.
@@ -291,7 +312,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     _pluginsOnCard = pluginsOnGraphicsCard();
     _largest = largestPicture();
     _largestChoices = largestPictureChoices();
-    unawaited(_findBlender());
+    _blender = findBlender();
     // The surfaces' rows follow the hardware while the window is up: a
     // device plugged in, the Hub starting, a control learned.
     if (!kIsWeb) {
@@ -305,14 +326,16 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     }
     // Preview and cache draws its readings in the first frame, so a window
     // opened straight onto it has to have them by then.
-    if (widget.initialPage == SettingsPage.previewAndCache) _pollPerf();
+    if (_page == SettingsPage.previewAndCache) _pollPerf();
+    if (_page == SettingsPage.export) _readExportDefaults();
     // A page that reads something on entry has to be given its entry, and that
     // cannot happen while the first frame is being built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _showPage(widget.initialPage);
-      final wanted = _wantedRow.currentContext;
-      if (wanted != null) Scrollable.ensureVisible(wanted, alignment: 0.2);
+      _showPage(_page);
+      WidgetsBinding.instance.scheduleFrameCallback((_) => _indexChanges());
+      _showWantedRow();
+      unawaited(_readResolveLink());
     });
   }
 
@@ -321,7 +344,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   ControlSurfaces? _surfaces;
 
   void _surfacesMoved() {
-    if (mounted) setState(() {});
+    if (mounted && (_everywhere || _page == SettingsPage.general)) {
+      setState(() {});
+    }
   }
 
   late final List<BridgeSurfaceTarget> _surfaceTargets = surfaceTargets();
@@ -329,26 +354,14 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   /// The Blender 3D models open with, once looked for. Asking each one its
   /// version takes a moment, so the row fills in when the answer comes.
-  BridgeBlender? _blender;
-  bool _blenderLooked = false;
-
-  Future<void> _findBlender() async {
-    final found = await findBlender();
-    if (mounted) {
-      setState(() {
-        _blender = found;
-        _blenderLooked = true;
-      });
-    }
-  }
+  Future<BridgeBlender?>? _blender;
 
   void _chooseBlender(LumitUiState ui, String path) {
     ui.workspace.setBlenderPath(path);
     chooseBlender(path: path);
     ui.requestFrame();
     // The old answer stays until the new one lands, so the line doesn't blink.
-    setState(() {});
-    unawaited(_findBlender());
+    setState(() => _blender = findBlender());
   }
 
   /// Whether this build has put [_wantedRow] on a row yet. A name can be on a
@@ -419,9 +432,10 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       // Unmounted is [settingsRowNames], which wants the names and no more.
       own: mounted ? _project(context)?.cacheLocation() : null,
     );
-    if (!mounted) return;
+    if (!mounted || !_everywhere && _page != SettingsPage.previewAndCache) return;
     diskCacheCeiling().then((ceiling) {
-      if (mounted && ceiling != _diskCeiling) {
+      if (mounted && (_everywhere || _page == SettingsPage.previewAndCache) &&
+          ceiling != _diskCeiling) {
         setState(() => _diskCeiling = ceiling);
       }
     });
@@ -430,21 +444,18 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// Front [page]. Preview and cache polls on entry and keeps a slow tick while
   /// it is up, so its readouts stay live without a bridge call in `build()`.
   void _showPage(SettingsPage page) {
-    setState(() {
-      if (page != _page) _pageTurns++;
-      _page = page;
-      if (page == SettingsPage.previewAndCache) _pollPerf();
-      // Re-read rather than cache for the session: a device can be plugged in
-      // while Settings is open, and stepping off the page and back is the
-      // obvious way to ask again.
-      if (page == SettingsPage.audio) _readAudio();
-      if (page == SettingsPage.export) _readExportDefaults();
-      if (page == SettingsPage.shortcuts) {
-        _keymapState()?.query = _shortcutSearch.text;
-      }
-    });
-    // Outside the setState above because the service notifies as it reads, and
-    // a setState inside a setState is a rebuild asked for twice.
+    if (page != _page) {
+      setState(() {
+        _pageTurns++;
+        _page = page;
+        if (page == SettingsPage.previewAndCache) _pollPerf();
+        if (page == SettingsPage.export) _readExportDefaults();
+      });
+    }
+    if (page == SettingsPage.audio) _readAudio();
+    if (page == SettingsPage.shortcuts) {
+      _keymapState()?.query = _shortcutSearch.text;
+    }
     if (page == SettingsPage.addons) {
       _watchAddons();
     } else {
@@ -612,13 +623,18 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// said as it was last built. The keymap is asked whole, as a search may
   /// have built only some of its rows; Preview and cache also puts the
   /// quality tier back.
-  bool _changedOn(SettingsPage page) =>
-      (page == SettingsPage.shortcuts &&
-          (Provider.of<LumitUiState>(context, listen:false).workspace.interface.cutVegasDrags || (_keymapState()?.groups.any(
-                      (g) => g.bindings.any((b) => b.chord != b.stock)) ??
-                  false))) ||
-      (_settingsOn[page]?.any((s) => s.changed) ?? false) ||
-      (page == SettingsPage.previewAndCache && (_perf?.tier.tier ?? 1) != 1);
+  bool _changedOn(SettingsPage page) {
+    if (_settingsOn[page]?.any((setting) => setting.changed) ?? false) {
+      return true;
+    }
+    if (page == SettingsPage.shortcuts) {
+      final ui = context.read<LumitUiState>();
+      return ui.workspace.interface.cutVegasDrags ||
+          ui.keymap.groups.any((group) => group.bindings.any(
+              (binding) => binding.chord != binding.stock));
+    }
+    return page == SettingsPage.previewAndCache && (_perf?.tier.tier ?? 1) != 1;
+  }
 
   /// [_changedOn] for a page that may not be on screen: the page is built
   /// unseen first, so its rows say where they stand.
@@ -627,29 +643,21 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     return _changedOn(page);
   }
 
-  /// The pages holding a change, which the sidebar marks with the rows' dot.
-  /// Worked out as the window opens and after each change made in it, every
-  /// row counted whatever the search hides, and never while building.
-  Set<SettingsPage> _changedPages = const {};
+  final _indexed = ValueNotifier(false);
 
-  void _searched() {}
-
-  @override
-  void setState(VoidCallback fn) {
-    super.setState(fn);
-    // Not on the cache readings' tick or a keystroke in the search, which
-    // change no setting.
-    if (fn == _pollPerf || fn == _searched) return;
-    final keep = _keepEveryRow;
-    _keepEveryRow = true;
-    try {
-      _changedPages = {
-        for (final page in SettingsPage.shown)
-          if (_resettable(page) && _pageChanged(page)) page,
-      };
-    } finally {
-      _keepEveryRow = keep;
+  void _indexChanges() {
+    if (!mounted) return;
+    var changed = false;
+    for (final page in SettingsPage.shown) {
+      if (!_resettable(page) ||
+          page == SettingsPage.shortcuts ||
+          _settingsOn.containsKey(page)) {
+        continue;
+      }
+      _collect(page);
+      if (_changedOn(page)) changed = true;
     }
+    if (changed) _indexed.value = true;
   }
 
   void _collect(SettingsPage page) {
@@ -759,26 +767,26 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     return dialogSurface(
       context,
       t,
-      Entrance.content(
-        spec: ThemeScope.of(context).motion.content,
-        rise: ThemeScope.of(context).motion.contentRise,
-        blur: ThemeScope.of(context).motion.contentBlur,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: _sidebarWidth(t),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: _sidebar(t)),
-                  Container(width: 1, color: t.m.line),
-                ],
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: _sidebarWidth(t),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                child: ListenableBuilder(
+                  listenable: _indexed,
+                  builder: (context, _) => _sidebar(t),
+                ),
               ),
+                Container(width: 1, color: t.m.line),
+              ],
             ),
-            Expanded(child: page),
-          ],
-        ),
+          ),
+          Expanded(child: page),
+        ],
       ),
     );
   }
@@ -970,7 +978,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           LumitTheme t, SettingsPage page, double height, Widget row) =>
       Stack(children: [
         row,
-        if (_changedPages.contains(page))
+        if (_resettable(page) && _changedOn(page))
           PositionedDirectional(
             start: 6,
             top: (height - settingsChangedMark) / 2,
@@ -1135,8 +1143,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       ),
       // **6.16: dragging the scrollbar scrolls, it does not carry the window
       // off.** `RawScrollbar` answers a *tap* on its track and a drag on its
-      // thumb, and with a mouse nothing else answers a drag at all — a list
-      // is not drag-scrolled by a mouse — so a drag that began anywhere on
+      // thumb, and with a mouse nothing else answers a drag at all â€” a list
+      // is not drag-scrolled by a mouse â€” so a drag that began anywhere on
       // the gutter fell through to the movable window's own pan and
       // took the whole dialog with it. This claims the gutter's own six
       // pixels: translucent, so a tap still reaches the track underneath and
@@ -1197,6 +1205,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       if (setting.changed) setting.reset?.call();
     }
     if (page == SettingsPage.previewAndCache) _perfEdit(resetRealtime);
+    if (page != _page && !_everywhere) _collect(page);
     setState(() {});
   }
 
@@ -1204,6 +1213,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     await km.loadPreset(BridgeKeymapPreset.lumit);
     if (!mounted) return;
     _vegasDrags(false);
+    _settingsOn.remove(SettingsPage.shortcuts);
     setState(() {});
   }
 
@@ -1222,6 +1232,53 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             : l10n.settingsShareLimitValue(limit),
         onChanged: (limit) => setState(() => set(limit)),
       );
+
+  Widget? _blenderRow(LumitTheme t, LumitUiState ui) {
+    final title = l10n.settingsBlender;
+    if (!_matches(title)) return null;
+    final setting = _setting('settings-blender', ui.workspace.blenderPath,
+        (String path) => _chooseBlender(ui, path));
+    final control = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        HouseButton(
+          key: const ValueKey('settings-blender'),
+          small: true,
+          onPressed: () async {
+            final path = await pickProgram();
+            if (path == null || !mounted) return;
+            _chooseBlender(ui, path);
+          },
+          child: Text(l10n.chooseEllipsis, style: t.small),
+        ),
+        if (ui.workspace.blenderPath.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          HouseButton(
+            key: const ValueKey('settings-blender-clear'),
+            small: true,
+            onPressed: () => _chooseBlender(ui, ''),
+            child: Text(l10n.clear, style: t.small),
+          ),
+        ],
+      ],
+    );
+    return _listed(title, FutureBuilder<BridgeBlender?>(
+      future: _blender,
+      builder: (context, result) {
+        final found = result.data;
+        final description = result.connectionState != ConnectionState.done
+            ? ''
+            : found == null
+                ? l10n.settingsBlenderNotFound
+                : l10n.settingsBlenderFound(found.version, found.path);
+        final current = found == null
+            ? setting
+            : SettingState(changed: setting?.changed ?? false,
+                reset: setting?.reset, copy: _path(found.path));
+        return settingsRow(t, title, description, _carry(current, control));
+      },
+    ));
+  }
 
   List<Widget> _general(LumitTheme t, LumitUiState ui) => _sections(t, [
         (
@@ -1454,42 +1511,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ),
             // Picked here, or the one found on the machine. Clear goes back
             // to looking.
-            _row(
-              t,
-              l10n.settingsBlender,
-              _carry(_setting('settings-blender', ui.workspace.blenderPath,
-                  (String path) => _chooseBlender(ui, path),
-                  copy: _path(_blender?.path ?? '')), Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  HouseButton(
-                    key: const ValueKey('settings-blender'),
-                    small: true,
-                    onPressed: () async {
-                      final path = await pickProgram();
-                      if (path == null || !mounted) return;
-                      _chooseBlender(ui, path);
-                    },
-                    child: Text(l10n.chooseEllipsis, style: t.small),
-                  ),
-                  if (ui.workspace.blenderPath.isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    HouseButton(
-                      key: const ValueKey('settings-blender-clear'),
-                      small: true,
-                      onPressed: () => _chooseBlender(ui, ''),
-                      child: Text(l10n.clear, style: t.small),
-                    ),
-                  ],
-                ],
-              )),
-              description: switch ((_blenderLooked, _blender)) {
-                (false, _) => '',
-                (true, null) => l10n.settingsBlenderNotFound,
-                (true, final found?) =>
-                  l10n.settingsBlenderFound(found.version, found.path),
-              },
-            ),
+            _blenderRow(t, ui),
           ],
         ),
         (l10n.settingsGroupControlSurfaces, _controlSurfaces(t, ui)),
@@ -3831,7 +3853,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             chosen: _boardKeys,
             onKey: (key) {
               _boardKeys = boardKeysAfter(_boardKeys, key);
-              setState(_searched);
+              setState(() {});
             },
           ),
         ]),
@@ -4214,7 +4236,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   late final TextEditingController _shortcutSearch = TextEditingController()
     ..addListener(() {
       _keymapState()?.query = _shortcutSearch.text;
-      if (mounted) setState(_searched);
+      if (mounted) setState(() {});
     });
   final ScrollController _scroll = ScrollController();
   final ValueNotifier<int> _resized = ValueNotifier(0);
@@ -4239,6 +4261,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     _shortcutSearch.dispose();
     _filenameTemplate.dispose();
     _scroll.dispose();
+    _indexed.dispose();
     _resized.dispose();
     super.dispose();
   }
@@ -4255,7 +4278,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         // out of one, only those of the page that is left showing.
         if (_everywhere && !was) _readEveryPage();
         if (was && !_everywhere) _showPage(_page);
-        setState(_searched);
+        setState(() {});
       });
     _search = created;
     return created;

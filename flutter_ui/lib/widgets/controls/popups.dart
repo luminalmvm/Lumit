@@ -16,6 +16,7 @@ import 'package:flutter/rendering.dart'
         BoxHitTestEntry,
         BoxHitTestResult,
         RenderMetaData,
+        RenderParagraph,
         RenderPointerListener,
         RenderProxyBox;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
@@ -590,6 +591,7 @@ class _PopupLayout extends SingleChildLayoutDelegate {
 /// the one thing Flutter's own Tooltip cannot do.
 class LumitTooltip extends StatelessWidget {
   final String message;
+  final bool onlyWhenClipped;
 
   /// The keymap action the control runs, when it has one. Its chord is shown
   /// after the message, read from the keymap as the tip appears, so a rebound
@@ -608,6 +610,7 @@ class LumitTooltip extends StatelessWidget {
   const LumitTooltip(
       {super.key,
       required this.message,
+      this.onlyWhenClipped = false,
       this.action,
       this.maxWidth,
       this.body,
@@ -619,6 +622,7 @@ class LumitTooltip extends StatelessWidget {
     if (!scope.showTooltips) return child;
     return _HoverTip(
         message: message,
+        onlyWhenClipped: onlyWhenClipped,
         action: action,
         maxWidth: maxWidth,
         body: body,
@@ -628,12 +632,14 @@ class LumitTooltip extends StatelessWidget {
 
 class _HoverTip extends StatefulWidget {
   final String message;
+  final bool onlyWhenClipped;
   final String? action;
   final double? maxWidth;
   final Widget? body;
   final Widget child;
   const _HoverTip(
       {required this.message,
+      required this.onlyWhenClipped,
       this.action,
       this.maxWidth,
       this.body,
@@ -680,6 +686,13 @@ class _HoverTipState extends State<_HoverTip> {
     if (!mounted || _entry != null || _pressed) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.attached) return;
+    if (widget.onlyWhenClipped) {
+      RenderBox? line = box;
+      while (line is RenderProxyBox) {
+        line = line.child;
+      }
+      if (line is! RenderParagraph || !line.didExceedMaxLines) return;
+    }
     // In the overlay's own space, or the UI scale puts the tip further from
     // its control the further the control is from the window's corner.
     final origin = overlayLocal(

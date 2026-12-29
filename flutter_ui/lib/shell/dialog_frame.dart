@@ -789,24 +789,12 @@ class FittedText extends StatelessWidget {
   const FittedText(this.text, this.style, {super.key, this.lines = 1});
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, box) {
-          final line = Text(text,
-              style: style, maxLines: lines, overflow: TextOverflow.ellipsis);
-          final painter = TextPainter(
-            text: TextSpan(text: text, style: style),
-            maxLines: lines,
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-          )..layout(maxWidth: box.maxWidth);
-          final cut = painter.didExceedMaxLines;
-          painter.dispose();
-          // The tip wraps: a name of any length on one line would lie
-          // across whatever is beside it.
-          return cut
-              ? LumitTooltip(message: text, maxWidth: 320, child: line)
-              : line;
-        },
+  Widget build(BuildContext context) => LumitTooltip(
+        message: text,
+        maxWidth: 320,
+        onlyWhenClipped: true,
+        child: Text(text,
+            style: style, maxLines: lines, overflow: TextOverflow.ellipsis),
       );
 }
 
