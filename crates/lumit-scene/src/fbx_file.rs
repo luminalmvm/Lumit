@@ -446,6 +446,8 @@ fn load(r: &mut Reader, light: bool) -> Result<ufbx::SceneRoot, SceneError> {
     })
 }
 
+const UNNAMED_GREY: f64 = 0.8;
+
 fn material(
     root: &ufbx::Scene,
     m: &ufbx::Material,
@@ -462,14 +464,16 @@ fn material(
     let tex = |map: &MaterialMap| texture_of(root, map, id);
     // A picture named with no colour (an OBJ's map_Kd with no Kd) shows as it
     // is, rather than multiplied down to black.
-    let base = match p.base_color.has_value || p.base_color.texture.is_none() {
-        true => p.base_color.value_vec4,
-        false => ufbx::Vec4 {
-            x: 1.0,
-            y: 1.0,
-            z: 1.0,
-            w: 1.0,
-        },
+    let even = |v: f64| ufbx::Vec4 {
+        x: v,
+        y: v,
+        z: v,
+        w: 1.0,
+    };
+    let base = match (p.base_color.has_value, p.base_color.texture.is_some()) {
+        (true, _) => p.base_color.value_vec4,
+        (false, true) => even(1.0),
+        (false, false) => even(UNNAMED_GREY),
     };
     let factor = real(&p.base_factor, 1.0);
     let opacity = real(&p.opacity, 1.0);
