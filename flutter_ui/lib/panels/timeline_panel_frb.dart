@@ -119,6 +119,7 @@ import 'automation_pass_line.dart' show AutomationPassFeed;
 import 'timeline_snap.dart' show SnapKind, SnapTarget, TimelineDragSnap, onOwnClock, snappedDelta, snapSuspended, withKeyTargets;
 import 'layer_fold_frb.dart';
 import 'place_items.dart';
+import 'animation_lane_controls.dart';
 import 'artwork_edit_target.dart';
 import 'clip_artwork_binding.dart';
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
@@ -2989,10 +2990,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                 _graphKeySelection.isNotEmpty &&
                 _deleteGraphKeys()) ||
             (!_graph && _laneKeySelection.isNotEmpty && _deleteSelectedKeys()) ||
+            _deleteSelectedLanes() ||
             _deleteSelectedMasks() ||
             _deleteSelectedShapeEntries() ||
             _deleteSelectedAnimators() ||
             _deleteSelectedEffects() ||
+            _pickedOnLockedLayer() ||
             deletePickedCaptions() ||
             _deleteSequenceClip());
     return deleted;
@@ -3884,6 +3887,48 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         ..clear()
         ..addAll({for (final k in pasted) k.path});
     });
+  }
+
+  bool _pickedOnLockedLayer() {
+    final ui = _ui;
+    if (!mounted || ui == null) return false;
+    bool locked(String path) {
+      final parts = path.split('/');
+      final takes = path.contains('/lane/') ||
+          effectIdOfPath(path) != null ||
+          styleIdOfPath(path) != null ||
+          switch (parts) {
+            [_, 'masks'] || [_, 'masks', _] || [_, 'contents', _] => true,
+            [_, 'animators', ...] => parts.length <= 4,
+            _ => false,
+          };
+      if (!takes) return false;
+      final owner = parts.first;
+      final entry = owner.startsWith('c:')
+          ? ui.model.placement(owner.substring(2))?.entry
+          : ui.model.layers
+              .where((e) => '${e.layer.internallayerId}' == owner)
+              .firstOrNull;
+      return entry?.info.switches.locked ?? false;
+    }
+
+    if (!_selectedProperties.any(locked)) return false;
+    Provider.of<LumitState>(context, listen: false)
+        .postNotice(l10n.layerIsLocked);
+    return true;
+  }
+
+  bool _deleteSelectedLanes() {
+    final ui = _ui;
+    if (!mounted || ui == null) return false;
+    final picked = {
+      for (final path in _selectedProperties)
+        if (path.contains('/lane/')) path
+    };
+    if (!deletePickedLanes(ui, picked)) return false;
+    setState(() => _selectedProperties.removeWhere(picked.contains));
+    _publishPropertySelection();
+    return true;
   }
 
   bool _deleteSelectedMasks() {
