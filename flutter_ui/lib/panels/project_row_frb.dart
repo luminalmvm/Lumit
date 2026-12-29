@@ -668,27 +668,8 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         width: projectRowIconSize,
         child: item is! ItemReference_Folder
             ? null
-            : HoverMark(
-                builder: (context, lit) => TwirlSweep(
-                  open: widget.folderOpen,
-                  onToggle: widget.onToggleFolder,
-                  child: GestureDetector(
-                  key:
-                      ValueKey<String>('project-twirl-${projectItemId(item)}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onToggleFolder,
-                  child: TwirlTurn(
-                    open: widget.folderOpen,
-                    child: lumitIcon(
-                      widget.folderOpen
-                          ? LumitIcon.twirlOpen
-                          : LumitIcon.twirlClosed,
-                      size: projectRowIconSize,
-                      color: Color.lerp(t.textMuted, t.textPrimary, lit)!,
-                    ),
-                  ),
-                )),
-              ),
+            : projectTwirl(t, 'project-twirl-${projectItemId(item)}',
+                widget.folderOpen, widget.onToggleFolder),
       );
 
   /// The row's type glyph, tinted by what the item *is* — the mockup's own
@@ -1180,3 +1161,21 @@ class _DragFeedbackFrbState extends State<_DragFeedbackFrb> {
     );
   }
 }
+
+Widget projectTwirl(
+        LumitTheme t, String key, bool open, VoidCallback toggle) =>
+    HoverMark(
+        builder: (context, lit) => TwirlSweep(
+            open: open,
+            onToggle: toggle,
+            child: GestureDetector(
+                key: ValueKey<String>(key),
+                behavior: HitTestBehavior.opaque,
+                onTap: toggle,
+                child: TwirlTurn(
+                    open: open,
+                    child: lumitIcon(
+                        open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
+                        size: projectRowIconSize,
+                        color:
+                            Color.lerp(t.textMuted, t.textPrimary, lit)!)))));

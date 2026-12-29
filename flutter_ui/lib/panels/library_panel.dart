@@ -396,7 +396,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
       };
   List<LibraryAsset> _results() {
     final needle = query.trim().toLowerCase();
-    final deep = needle.isNotEmpty || b.flat;
+    final deep = needle.isNotEmpty || b.flat || _folds;
     bool wanted(LibraryAsset item, String key) {
       if (needle.isNotEmpty && !key.contains(needle)) return false;
       if (b.kind != null && _kind(item) != b.kind) return false;
@@ -448,11 +448,57 @@ class _LibraryContentsState extends State<_LibraryContents> {
     final items = [
       for (final (item, _) in b.down ? found.reversed : found) item
     ];
-    return [
+    final sorted = [
       ...items.where((e) => e.folder),
       ...items.where((e) => !e.folder),
     ];
+    return _folds ? _nested(sorted) : sorted;
   }
+
+  bool get _folds =>
+      b.view == _View.list &&
+      !b.flat &&
+      !connected &&
+      b.kind == null &&
+      query.trim().isEmpty;
+
+  final depths = <String, int>{};
+  List<LibraryAsset> _nested(List<LibraryAsset> items) {
+    final inside = <String, List<LibraryAsset>>{};
+    for (final e in items) {
+      (inside[lib.lost(e.parent) ? '' : e.parent] ??= []).add(e);
+    }
+    final rows = <LibraryAsset>[];
+    void add(String id, int depth) {
+      for (final e in inside[id] ?? const <LibraryAsset>[]) {
+        depths[e.id] = depth;
+        rows.add(e);
+        if (e.kind == AssetKind.folder &&
+            depth < 128 &&
+            !b.shut.contains(e.id)) {
+          add(e.id, depth + 1);
+        }
+      }
+    }
+
+    add(b.folder, 0);
+    return rows;
+  }
+
+  Widget _twirl(LumitTheme t, LibraryAsset e) => Padding(
+      padding: EdgeInsetsDirectional.only(
+          start: math.min(depths[e.id] ?? 0, 5) * projectIndentPerDepth,
+          end: projectRowGap),
+      child: SizedBox(
+          width: projectRowIconSize,
+          child: e.kind != AssetKind.folder
+              ? null
+              : projectTwirl(
+                  t, 'library-twirl-${e.id}', !b.shut.contains(e.id), () {
+                  if (!b.shut.remove(e.id)) b.shut.add(e.id);
+                  b.save();
+                  _redraw();
+                })));
 
   (Set<String>, String?, String?) _beforeBox = (const {}, null, null);
   Set<String> _boxedOnto = const {};
@@ -561,11 +607,13 @@ class _LibraryContentsState extends State<_LibraryContents> {
             style: t.body
                 .copyWith(color: pick ? t.textPrimary : t.textSecondary)));
     final star = saved ? () => _star(e) : null;
+    final twirl = _folds && !strip ? _twirl(t, e) : null;
     if (e.folder) {
       return _FolderTile(
           key: ValueKey((e.id, view)),
           view: view,
           title: title,
+          twirl: twirl,
           connected: saved && e.kind == AssetKind.external,
           tint: _folderColour(t, e.id),
           count: e.kind == AssetKind.external ? null : folderCounts[e.id] ?? 0,
@@ -580,6 +628,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
         key: ValueKey((e.id, path, e.poster, view, refreshEpoch)),
         view: view,
         title: title,
+        twirl: twirl,
         icon: switch (type) {
           _Kind.audio => LumitIcons.audioFile,
           _Kind.stills => LumitIcons.still,
@@ -694,8 +743,13 @@ class _LibraryContentsState extends State<_LibraryContents> {
 
   final folderCounts = <String, int>{};
 
-  void _resize(double size) => layout.resize(
-      b, size, scroll, current.indexWhere((e) => e.id == cursor), (i) => current[i].id);
+  int get _at => current.indexWhere((e) => e.id == cursor);
+  void _hold() => layout.hold(b, scroll, _at, (i) => current[i].id);
+  void _resize(double size) {
+    final view = b.view;
+    layout.resize(b, size, scroll, _at, (i) => current[i].id);
+    if (b.view != view) _redraw();
+  }
 
   Widget _tree() => widget.owner._tree(this);
   Widget _tools(LumitTheme t, double width) => _browserHeader(context, b, width,
@@ -918,7 +972,16 @@ class _LibraryContentsState extends State<_LibraryContents> {
           final width = box.maxWidth;
           final height = box.maxHeight;
           final room = height >= 146;
-          final listing = (b.folder, b.tree, b.sort, b.down, query, b.kind);
+          b.nav.beside = b.tree && width >= _treeRoom;
+          final listing = (
+            b.folder,
+            b.flat,
+            _folds ? b.shut.length : null,
+            b.sort,
+            b.down,
+            query,
+            b.kind
+          );
           if (listing != _listing) {
             _listing = listing;
             _listingEpoch++;
