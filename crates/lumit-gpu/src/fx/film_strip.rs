@@ -4,6 +4,15 @@ use crate::GpuContext;
 pub const MOST_FRAMES: usize = 32;
 pub const BEND_ENTRIES: usize = 256;
 
+pub(super) const FLAT: &str = concat!(
+    "const LAID: bool = false;\n",
+    include_str!("../fx_film_strip.wgsl")
+);
+pub(super) const LAID: &str = concat!(
+    "const LAID: bool = true;\n",
+    include_str!("../fx_film_strip.wgsl")
+);
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct StripParams {

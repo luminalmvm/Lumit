@@ -133,14 +133,14 @@ fn wrapped(n: i32, most: i32) -> i32 {
 }
 
 fn numbered(n: i32) -> i32 {
-    if (s.count.w > 0) {
+    if (LAID && s.count.w > 0) {
         return wrapped(n, s.count.w);
     }
     return n;
 }
 
 fn kept_at(n: i32) -> i32 {
-    if (s.count.w != 0) {
+    if (LAID && s.count.w != 0) {
         return wrapped(n, s.count.y);
     }
     return clamp(n - s.base - s.low, 0, s.count.y - 1);
@@ -152,7 +152,7 @@ fn picture(n: i32, uv: vec2<f32>) -> vec3<f32> {
     let at = vec2<f32>(f32(slot % s.count.z), f32(slot / s.count.z));
     var half = 0.5 / s.cell.xy;
     var p = (at + clamp(uv, half, 1.0 - half)) * s.cell.xy / s.cell.zw;
-    if (s.count.w != 0) {
+    if (LAID && s.count.w != 0) {
         let room = s.bend[CELLS + slot];
         half = 0.5 / room.zw;
         p = (room.xy + clamp(uv, half, 1.0 - half) * room.zw) / s.cell.zw;
