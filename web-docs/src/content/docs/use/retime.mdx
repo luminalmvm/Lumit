@@ -19,46 +19,43 @@ speed, ramps between speeds, holds a frame or runs backwards.
 | --- | --- | --- |
 | [**Speed graph**](#the-graph-editor) | **Layer ▸ Retime ▸ Speed graph**, a layer's right-click menu in the Timeline, **Retime ▸ Speed graph** on a clip, and `Ctrl`+`Alt`+`Shift`+`R` | Footage and Precomp layers, and clips |
 | [**Speed envelope**](#speed-on-a-clip) | **Retime ▸ Speed envelope** on a clip | Clips |
-| [**Speed…**](#speed-on-a-clip) | **Retime ▸ Speed…** on a clip | Clips |
+| [**Speed…**](#the-retime-menus) | **Layer ▸ Retime ▸ Speed…**, and **Retime ▸ Speed…** on a layer's or a clip's right-click menu | Footage and Precomp layers, and clips |
 | [**Retime**](#retime-on-a-layer) | **Layer ▸ Retime ▸ Enable Retime**, `Ctrl+Alt+T` | Clips, Footage and Precomp layers |
-| [**Stretch…**](#stretch) | **Retime ▸ Stretch…** on a layer's right-click menu in the Timeline, or `Shift`+drag either end | Footage and Precomp layers |
-| [**Freeze frame**](#freeze-a-frame) | **Layer ▸ Retime ▸ Freeze frame**, a layer's right-click menu in the Timeline, the Retime panel, and `Ctrl`+`Shift`+`R` | Footage and Precomp layers, and clips |
-| [**Ramp…**](#the-retime-panel) | **Layer ▸ Retime ▸ Ramp…**, the Retime panel, and `Ctrl`+`Alt`+`R` | Footage and Precomp layers, and clips |
-| [**Reverse**](#play-backwards) | **Layer ▸ Retime ▸ Reverse**, a layer's right-click menu in the Timeline, and the Retime panel | Footage and Precomp layers, and clips |
-| [**Freeze frame…**](#freeze-a-frame) | A clip's right-click menu | Clips |
-| [**Retime panel**](#the-retime-panel) | **Window ▸ Panels ▸ Retime**, and the stack in the **Compositing** workspace | Footage and Precomp layers, and clips |
+| [**Stretch…**](#stretch) | **Retime ▸ Stretch…** on a layer's or a clip's right-click menu, or `Shift`+drag either end of a layer | Footage and Precomp layers, and clips |
+| [**Freeze frame**](#freeze-a-frame) | **Layer ▸ Retime ▸ Freeze frame**, a layer's or a clip's right-click menu, and `Ctrl`+`Shift`+`R` | Footage and Precomp layers, and clips |
+| [**Ramp…**](#the-retime-menus) | **Layer ▸ Retime ▸ Ramp…**, the Retime row's right-click menu, and `Ctrl`+`Alt`+`R` | Footage and Precomp layers, and clips |
+| [**Reverse**](#play-backwards) | **Layer ▸ Retime ▸ Reverse**, and a layer's right-click menu in the Timeline | Footage and Precomp layers, and clips |
 | [**Interpret footage…**](#interpret-footage) | The Project panel's right-click menu | Footage items |
 | [**Posterize time**](/effects/temporal/posterize-time/) | **Effect ▸ Temporal** | Any layer |
 
-## The Retime panel
+## The Retime menus
 
-The **Retime** panel works on the selected layers, or on the clips picked in the NLE timeline:
+The commands for speed are under **Retime** on the Layer menu and on a layer's or a clip's
+right-click menu. A right-click on the Retime row's name has them too. They work on the
+selected layers, or on the clips picked in the NLE timeline.
 
-- The toggle turns Retime on or off.
-- The strip draws the layer's speed from end to end. The speed at the playhead and the moment
-  of the source showing stand beside the playhead line. A click or a drag seeks. A click on
-  the speed types a new one, as a point at the playhead.
-- **Speed** and the percentage presets change playback speed within the current span.
-  **Duration** stretches the selected clip or layer to the requested length.
-- **Freeze frame** holds the frame at the playhead, for the length in the well beside it.
+- **Speed…** plays the layer or clip at one speed from end to end. Its length stays as it is.
+  The box starts on the speed it has now, taken over its whole length. **25**, **50**,
+  **100**, **200** and **400** fill it. A layer or clip that runs backwards still does.
+- **Stretch…** sets a speed or a length, and the end moves to fit. See [Stretch](#stretch).
+- **Freeze frame…** asks how long, then holds the frame at the playhead. See
+  [Freeze a frame](#freeze-a-frame).
 - **Ramp…**, or `Ctrl`+`Alt`+`R`, runs from the speed at the playhead to the speed in **To**,
   over **Over**, in frames or seconds, along the curve in **Ease**. **20**, **50**, **100**,
   **200** and **400** fill **To**. With no point after it, the speed stays there.
-- **Reverse** plays the layer backwards. Pressing it again puts it back.
+- **Reverse** plays the layer backwards. Choosing it again puts it back.
 - **Reset speed** sets the Retime back to 100%.
-- **In-between frames** picks **Nearest**, **Blend** or **Flow**, on a footage layer or a
+- **In-between frames ▸** picks **Nearest**, **Blend** or **Flow**, on a footage layer or a
   footage clip alone on its layer.
 
-<Shot file="retime-panel.webp" caption="The Retime panel on a layer ramped down to 20%." eager/>
+<Shot file="retime-speed.webp" caption="The Speed box, on a layer at 100%." eager/>
 
-The Retime row's name and the panel have the same right-click menu: **Stretch…**, **Freeze
-frame**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸** on a Footage layer,
-and **Enable Retime** or **Disable Retime**. On the row, the rows every property has follow
-them. With clips picked, the panel's menu is **Freeze frame**, **Ramp…**, **Reverse** and
-**Reset speed**, with **In-between frames ▸** on a footage clip alone on its layer.
-
-On a clip, **Duration** stretches its end. In the NLE timeline you can also
-hold `Ctrl` and drag that edge.
+| Menu | Its rows |
+| --- | --- |
+| **Layer ▸ Retime** | **Speed graph**, **Enable Retime** or **Disable Retime**, **Speed…**, **Reverse**, **Freeze frame** and **Ramp…** |
+| A layer's right-click menu, **Retime ▸** | **Enable Retime** or **Disable Retime**, **Speed…**, **Stretch…**, **Freeze frame…** and **Reverse** |
+| The Retime row's name | **Speed…**, **Stretch…**, **Freeze frame…**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸**, and on a layer **Disable Retime**, then the rows every property has |
+| A clip in the NLE timeline, **Retime ▸** | **Speed graph**, **Enable Retime**, **Speed envelope**, **Speed…**, **Stretch…**, **Reset speed**, **Copy speed** and **Paste speed** |
 
 ## Speed on a clip
 
@@ -148,7 +145,7 @@ Turning it on adds a **Retime** row above Transform, with two linear keyframes a
 in and out points. Nothing changes until a key moves. The row reads the moment of the source
 showing, as timecode at the footage's own frame rate. **Settings ▸ Timeline ▸ Editing ▸
 Retime values in seconds** shows seconds instead. Beside its name the row reads the speed at
-the playhead, where that is not 100%.
+the playhead. Type or drag another there, and it goes in as a point at the playhead.
 
 <Shot file="retime-row.webp" caption="The Retime row above Transform, with its keyframes and the source's timecode." />
 
@@ -173,11 +170,11 @@ curve keeps its shape.
 
 ## The graph editor
 
-**Speed graph** opens the graph editor on the speed of the selected layer or clip, with the
-**Retime** panel beside it. It is on **Layer ▸ Retime** (`Ctrl`+`Alt`+`Shift`+`R`), on a
-layer's right-click menu and under **Retime** on a clip's. On a Sequence layer of several
-clips it opens the clip under the playhead. A layer or clip with no Retime is given one. The
-speed mark beside a retimed layer's name does the same.
+**Speed graph** opens the graph editor on the speed of the selected layer or clip. It is on
+**Layer ▸ Retime** (`Ctrl`+`Alt`+`Shift`+`R`), on a layer's right-click menu and under
+**Retime** on a clip's. On a Sequence layer of several clips it opens the clip under the
+playhead. A layer or clip with no Retime is given one. The speed mark beside a retimed
+layer's name does the same.
 
 Or select the Retime row and open the [graph editor](/use/graph-editor/) (`Shift+F3`).
 **Value**, **Speed** and **Acceleration**, in the graph's top right corner, pick the graph.
@@ -238,14 +235,15 @@ Editing either moves the other. The layer's in point holds and its end moves.
 
 Stretch turns Retime on if it was off, and scales an existing Retime about the in point. With
 several layers selected each gets the same speed. On a Sequence layer
-holding one clip, **Stretch…** stretches that clip. With more, the clips have **Speed…**.
+holding one clip, **Stretch…** stretches that clip. With more, each clip has **Retime ▸
+Stretch…** on its own right-click menu in the NLE timeline.
 
 ## Freeze a frame
 
-Right-click the layer's row and choose **Retime ▸ Freeze frame**, or press
-`Ctrl`+`Shift`+`R`. The frame showing is held for the length in the Retime panel, one second
-until it is changed, everything after it moves that much later, and the layer keeps its
-length.
+Right-click the layer's row and choose **Retime ▸ Freeze frame…**, which asks how long. The
+frame showing is held, everything after it moves that much later, and the layer keeps its
+length. **Layer ▸ Retime ▸ Freeze frame**, or `Ctrl`+`Shift`+`R`, holds it at once for the
+length last asked for, one second to begin with.
 
 The hold is two ordinary keyframes on the Retime row. On a Sequence layer holding
 one clip, the clip is held. It is refused on one holding more, and on or outside the layer's
@@ -259,9 +257,8 @@ On a clip, **Freeze frame…** asks how long, two seconds until it is changed. S
 
 ## Play backwards
 
-**Reverse**, in the Retime panel, on the Retime row's menu and under **Retime** on the Layer
-menu and a layer's right-click menu, plays a layer backwards. A layer with no Retime is
-given one. A speed
+**Reverse**, on the Retime row's menu and under **Retime** on the Layer menu and a layer's
+right-click menu, plays a layer backwards. A layer with no Retime is given one. A speed
 below 0% plays backwards too: drag a point under 0%, or type a negative speed into **Set
 speed…**. In the value graph a line that falls plays backwards.
 
