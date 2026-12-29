@@ -3868,6 +3868,16 @@ class LayerReference {
   void duplicateSystem({required UuidValue effect}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceDuplicateSystem(that: this, effect: effect);
 
+  Future<CompositionReference> editTexture(
+          {required BridgeEffectInstance material,
+          required String compName,
+          required String linesName}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceEditTexture(
+          that: this,
+          material: material,
+          compName: compName,
+          linesName: linesName);
+
   void enableWordTiming({required UuidValue clip}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceEnableWordTiming(that: this, clip: clip);
 

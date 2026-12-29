@@ -320,6 +320,25 @@ class EffectCommands {
     onStackChanged();
   }
 
+  Future<void> _editTexture(BuildContext context) async {
+    final app = Provider.of<LumitState>(context, listen: false);
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final material =
+        instances().where((e) => e.id() == info.id).firstOrNull;
+    if (material == null) return;
+    try {
+      final made = await layer.editTexture(
+          material: material,
+          compName: l10n.editTextureName(
+              info.customName ?? effectLabelOf(info.name)),
+          linesName: l10n.editTextureLines);
+      onStackChanged();
+      ui.setSelectedComp(made);
+    } catch (_) {
+      app.postNotice(l10n.editTextureFailed, error: true);
+    }
+  }
+
   bool _copy(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     try {
@@ -528,6 +547,11 @@ class EffectCommands {
                   row('rename', l10n.rename, start,
                       action: 'effect.rename',
                       enabled: !locked),
+                if (material &&
+                    ui.model.byId(layer.internallayerId)?.info.kind ==
+                        BridgeLayerKind.model)
+                  row('edit-texture', l10n.editTexture,
+                      () => _editTexture(context), enabled: !locked),
                 if (!material)
                   row('reset', l10n.reset, () => reset(context),
                       enabled: !resting && !locked),

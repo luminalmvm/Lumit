@@ -65,6 +65,7 @@ pub mod mixer;
 pub mod model;
 pub mod model_patch;
 pub mod model_rows;
+pub mod model_texture;
 pub mod multicam;
 pub mod new_keys;
 pub mod notes;
@@ -146,6 +147,7 @@ pub enum BridgeError {
     /// No effect of that id in the layer's stack — a reference that outlived the
     /// effect it named.
     InvalidEffect,
+    NoTextureCoordinates,
     /// No built-in effect goes by that match name.
     UnknownEffectName,
     /// The effect named lives only in a node graph, so a layer's stack cannot
@@ -316,6 +318,9 @@ impl fmt::Display for BridgeError {
             }
             BridgeError::MediaPathUnresolved => write!(f, "Nothing to relink at that path"),
             BridgeError::InvalidParam => write!(f, "No such effect parameter"),
+            BridgeError::NoTextureCoordinates => {
+                write!(f, "This material has no texture coordinates")
+            }
             BridgeError::InvalidEffect => write!(f, "No such effect on this layer"),
             BridgeError::UnknownEffectName => write!(f, "No built-in effect by that name"),
             BridgeError::NotAStackEffect => {

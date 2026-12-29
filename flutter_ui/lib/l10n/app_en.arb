@@ -33256,6 +33256,27 @@
   "@fxBaseColourLayer": {
     "description": "Effect controls and the Timeline: a row on a Model layer's material. Which layer's picture stands in for the base colour."
   },
+  "editTexture": "Edit texture",
+  "@editTexture": {
+    "description": "A 3D model material's menu in Effect controls and the Timeline: opens the material's picture as a composition, made the first time."
+  },
+  "editTextureName": "{material} texture",
+  "@editTextureName": {
+    "description": "Name of the composition Edit texture makes for a 3D model's material.",
+    "placeholders": {
+      "material": {
+        "type": "String"
+      }
+    }
+  },
+  "editTextureLines": "Model lines",
+  "@editTextureLines": {
+    "description": "Name of the guide layer in the composition Edit texture makes, showing where the model's faces sit on the picture."
+  },
+  "editTextureFailed": "Couldn't make a texture for this material.",
+  "@editTextureFailed": {
+    "description": "Status-line notice when Edit texture can't write the picture or the model has nowhere to show one."
+  },
   "menuProjectFromCamera": "Project from camera",
   "@menuProjectFromCamera": {
     "description": "Layer menu and command palette: sets every material of the selected Model layers to read a picture from a camera, rather than on the model's own uvs."
