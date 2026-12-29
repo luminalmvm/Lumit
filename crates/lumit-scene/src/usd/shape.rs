@@ -426,7 +426,7 @@ impl Build<'_, '_> {
         made: &mut [Made],
     ) -> Result<Rc<Vec<String>>, SceneError> {
         let names = self.words(prim, "skel:blendShapes")?;
-        let targets = prim.targets("skel:blendShapeTargets");
+        let targets = prim.targets(self.r, "skel:blendShapeTargets")?;
         if names.len() != targets.len() {
             return Ok(Rc::default());
         }
