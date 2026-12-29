@@ -251,14 +251,7 @@ class BareDropdown<T> extends StatelessWidget {
                         group!(options[i]) != null &&
                         (i == 0 ||
                             group!(options[i - 1]) != group!(options[i])))
-                      Padding(
-                        padding:
-                            EdgeInsets.fromLTRB(10, i == 0 ? 6 : 10, 10, 2),
-                        child: Text(
-                          group!(options[i])!,
-                          style: t.small.copyWith(color: t.textMuted),
-                        ),
-                      ),
+                      MenuHeading(group!(options[i])!, top: i == 0 ? 6 : 10),
                     if (disabledReason?.call(options[i]) case final why?)
                       LumitTooltip(
                         message: why,
@@ -486,14 +479,7 @@ class _SearchPickerBodyState extends State<_SearchPickerBody> {
                         final e = _entries[i];
                         final heading = e.heading;
                         if (heading != null) {
-                          return Padding(
-                            padding: EdgeInsets.fromLTRB(
-                                10, i == 0 ? 2 : 8, 10, 2),
-                            child: Text(
-                              heading,
-                              style: t.small.copyWith(color: t.textMuted),
-                            ),
-                          );
+                          return MenuHeading(heading, top: i == 0 ? 2 : 8);
                         }
                         final idx = e.optionIndex!;
                         return MenuRow(

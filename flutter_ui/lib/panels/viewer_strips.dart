@@ -507,12 +507,11 @@ class _QualityDropdown extends StatelessWidget {
 List<Widget> viewerQualityRows(LumitUiState ui, {int? viewId}) => [
       StatefulBuilder(
         builder: (context, redraw) {
-          final t = ThemeScope.of(context).theme;
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _menuHeading(t, l10n.viewerQualityResolution),
+              MenuHeading(l10n.viewerQualityResolution),
               for (final resolution in PreviewResolution.values)
                 MenuRow.option(
                   key: ValueKey<String>('viewer-quality-${resolution.name}'),
@@ -527,7 +526,7 @@ List<Widget> viewerQualityRows(LumitUiState ui, {int? viewId}) => [
                         ui.previewResolutionOf(viewId ?? ui.activeViewId),
                   ),
                 ),
-              _menuHeading(t, l10n.viewerQualityPlayback),
+              MenuHeading(l10n.viewerQualityPlayback),
               for (final mode in PlaybackMode.values)
                 MenuRow.option(
                   key: ValueKey<String>('viewer-playback-${mode.name}'),
@@ -550,11 +549,6 @@ List<Widget> viewerQualityRows(LumitUiState ui, {int? viewId}) => [
         },
       ),
     ];
-
-Widget _menuHeading(LumitTheme t, String text) => Padding(
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
-      child: Text(text, style: t.small.copyWith(color: t.textMuted)),
-    );
 
 /// **What am I looking at?** — the colour pipeline, the header's third picker
 /// (docs/07 §2.2 item 8).
@@ -702,7 +696,8 @@ class _ColourDropdown extends StatelessWidget {
         if (problem != null && problem.isNotEmpty)
           Padding(
             key: const ValueKey('viewer-colour-problem'),
-            padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
+            padding: const EdgeInsets.fromLTRB(
+                menuRowInset, 6, menuRowInset, 2),
             child: SizedBox(
               width: 260,
               child: Text(problem, style: t.small.copyWith(color: t.textMuted)),
@@ -711,7 +706,7 @@ class _ColourDropdown extends StatelessWidget {
         // One section per display, its views the rows — the config's own
         // words, in the config's own order, never translated.
         for (final display in summary.displays) ...[
-          _menuHeading(t, display.name),
+          MenuHeading(display.name),
           for (final name in display.views)
             // A view the config cannot make stays in the list, drawn quiet,
             // with its reason on hover: the disabled-not-hidden rule.
