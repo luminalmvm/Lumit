@@ -14,6 +14,7 @@
 //! over, and `export_queue_cancel`/`export_queue_remove` take one out.
 
 pub mod check;
+pub mod finished;
 pub mod forecast;
 pub mod preview;
 pub mod session;
@@ -683,6 +684,7 @@ pub struct BridgeExportQueueItem {
     pub job: String,
     /// The files written beside `path`, in full.
     pub also: Vec<String>,
+    pub facts: finished::BridgeExportFacts,
 }
 
 /// Where one queued item has got to.
@@ -812,6 +814,7 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
     crate::export::queue_list()
         .into_iter()
         .map(|row| BridgeExportQueueItem {
+            facts: finished::facts(&row),
             held: row.held,
             armed: row.armed,
             activity: row.activity,

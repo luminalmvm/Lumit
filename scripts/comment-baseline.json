@@ -281,7 +281,7 @@
   "crates/lumit-bridge/src/export/also.rs": 2,
   "crates/lumit-bridge/src/export/caps.rs": 11,
   "crates/lumit-bridge/src/export/child.rs": 22,
-  "crates/lumit-bridge/src/export/driving.rs": 103,
+  "crates/lumit-bridge/src/export/driving.rs": 100,
   "crates/lumit-bridge/src/export/names.rs": 10,
   "crates/lumit-bridge/src/export/reveal.rs": 3,
   "crates/lumit-bridge/src/export/taken.rs": 7,

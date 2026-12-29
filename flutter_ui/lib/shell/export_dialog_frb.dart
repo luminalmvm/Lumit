@@ -955,10 +955,14 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     final frames =
         _rate == _compFps ? span : (seconds * _rate).round().clamp(1, 1 << 30);
     final (width, height) = _outputSize;
-    final bytes = _fileBytes?.round() ?? 0;
+    final bytes = (_caps.video ? _forecast?.bytes : _fileBytes?.round()) ?? 0;
+    final size = fileSize(bytes);
     final takes = _forecast?.seconds;
     final figures = [
-      if (bytes > 0) l10n.exportAbout(fileSize(bytes)),
+      if (bytes > 0)
+        _forecast?.under ?? false
+            ? l10n.exportUnder(size)
+            : l10n.exportAbout(size),
       if (takes != null) _takes(takes),
     ].join(' \u00b7 ');
     final line = l10n.exportSummary(

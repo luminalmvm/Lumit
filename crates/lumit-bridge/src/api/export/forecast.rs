@@ -9,10 +9,11 @@ use std::sync::{
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BridgeExportForecast {
     pub bytes: Option<u64>,
+    pub under: bool,
     pub seconds: f64,
 }
 
-#[derive(Default)]
+#[frb(ignore)]
 struct Sampling {
     stop: AtomicBool,
     drawing: AtomicBool,
@@ -106,7 +107,10 @@ impl CompositionReference {
             };
             let dir = std::env::temp_dir().join(format!("lumit-{}", uuid::Uuid::now_v7()));
             std::fs::create_dir(&dir).map_err(|e| BridgeError::ExportFailed(e.to_string()))?;
-            let sampling = Arc::new(Sampling::default());
+            let sampling = Arc::new(Sampling {
+                stop: AtomicBool::new(false),
+                drawing: AtomicBool::new(false),
+            });
             stop(false);
             *NOW.lock().unwrap_or_else(PoisonError::into_inner) = Some(sampling.clone());
             let found = crate::render::with_ready(|renderer| {
@@ -131,6 +135,7 @@ impl CompositionReference {
                 .flatten()
                 .map(|f| BridgeExportForecast {
                     bytes: f.bytes,
+                    under: f.under,
                     seconds: f.seconds,
                 });
             if let Some(found) = found {

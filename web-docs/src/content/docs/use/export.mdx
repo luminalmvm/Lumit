@@ -395,10 +395,19 @@ missing footage too, does not run.
 The Export workspace shows the queue beside the Viewer. **Window ▸
 Export queue…** (`Ctrl+Alt+0`) brings the queue to the front.
 
-One export runs at a time and the rest wait. Each row says which composition it came
-from, its filename, format and progress. Point at the filename to see the full
-path and any additional outputs. Point at a failure to read the error. The footer
-counts the rows waiting and done.
+One export runs at a time and the rest wait. The running export is at the top with any that
+failed, then the rows **Waiting** in the order they will run, then the ones **Done**, newest first.
+Each row has a picture, its filename, and its format and height. Point at the filename to see the
+composition it came from, the full path and any additional outputs. Point at a failure to read the
+error. Five seconds into an export, the footer says about how long the whole queue has left.
+
+A finished row reads its size and how long it took, or the day it was exported if that was not
+today. The newest 50 stay in the list after Lumit closes, on desktop, until you remove them. A row
+whose file has been moved or deleted reads **Missing**.
+
+**Edited since** means the composition, one nested in it or something it uses has changed since the
+row was queued or exported. It shows while the project is open. On a waiting row, **Update** exports
+the composition as it is now.
 
 <Shot file="export-queue-running.webp" caption="One export running, with its bar and how long is left."/>
 
@@ -428,18 +437,26 @@ its frames, stems and captions. That one waits beside the new one, with `.earlie
   **Continue queue** includes all waiting jobs that are ready.
 - **Cancel export** under the Viewer stops the current job. The cross on an
   inactive row removes it from the queue.
-- **Click a finished row** to open the folder its file was written to.
-- **Right-click a row** for **Show in folder**, **Settings…**, **Duplicate**, **Queue again**,
-  **Move to top**, **Move to bottom** and **Remove**, as far as they apply to it. **Duplicate**
-  keeps the original edit and gets a new filename. **Queue again** uses the latest edit
-  and writes over the row's file. Template rows keep the original version. On a failed
+- **Click a finished row** to open the folder its file was written to, or its picture to
+  open the file.
+- **Copy file** on a finished row puts its file on the clipboard, with its **Also write** files
+  and every frame of a sequence, to paste into a folder or a message.
+- **Right-click a row** for **Open file**, **Show in folder**, **Copy file**, **Add to project**,
+  **Settings…**, **Duplicate**, **Export again**, **Move to top**, **Move to bottom** and
+  **Remove**, as far as they apply to it. The three dots on a finished row open the same menu.
+  **Add to project** imports the finished file. **Duplicate** keeps the original edit and gets
+  a new filename. For a row finished before Lumit was last opened it uses the latest edit.
+  **Export again** exports the latest edit straight away with the row's settings. After a
+  finished row it writes a new file with the next free number. After a failed one it writes the
+  file that failed. Template rows have **Queue again**, which keeps the original version. On a failed
   row, **Settings…** queues it again with the changes, and its button reads **Queue
   again**. On the running row, **Remove** reads **Cancel export**, **Stop after this one**
   lets that export finish and starts nothing after it, and **Pause** holds it between two
   frames. **Stop after this one** is ticked while it is on, and choosing it
   again lets the queue go on. On a row reached with `Tab`, `Shift+F10` or the menu key
   opens the same menu.
-- **Right-click around the rows**, or the count under them, for **Start**, **Stop after
+- **Remove finished** beside **Done** clears the finished rows. Their files stay.
+- **Right-click around the rows** for **Start**, **Stop after
   this one**, **Add compositions…**, **Show in folder** for the last file written,
   **Cancel all**, which asks first, and **Remove finished**. `Shift+F10` or the menu key
   opens the same menu while no row has the focus.
@@ -489,7 +506,7 @@ and choose **Update from current edit** to replace its saved composition with yo
 latest edit. Its output path, range and encoding settings stay the same. An interrupted job comes back
 paused. Resume it and start the queue to write it again from the beginning. Keep the
 original media available. Removing a job removes its saved copy of the edit, leaving
-the project and any finished files alone.
+the project and any finished files alone. A finished job keeps no copy of the edit.
 
 A paired phone can follow the queue and start it. See [Devices](/use/profiles/#devices).
 

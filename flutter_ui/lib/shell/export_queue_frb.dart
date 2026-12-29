@@ -28,6 +28,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/finished.dart';
 import 'package:lumit_flutter/src/rust/api/remote.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:provider/provider.dart';
@@ -46,6 +47,7 @@ import '../state/export_session.dart';
 import '../state/external_links.dart';
 import 'export_dialog_frb.dart' show exportNumberWell, exportFormatLabel;
 import 'export_pick_frb.dart';
+import 'export_queue_rows.dart';
 import 'pro_window.dart' show writtenBytes;
 import 'profile_chip.dart' show proSweep;
 import 'review_link_parts.dart' show reviewTag;
@@ -136,6 +138,11 @@ class _ExportQueueState extends State<ExportQueueBody> {
   Map<String, CompositionReference> _comps = const {};
 
   List<_Line> _lines = const [];
+  int _waitFrom = 0;
+  int _doneFrom = 0;
+  int? _newest;
+  int? _copied;
+  Timer? _copiedFor;
   final Set<int> _openRuns = {};
 
   /// A drag that is marked rather than carried: the line in hand, where the
@@ -187,6 +194,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
     _session?.rows.removeListener(_received);
     _session?.releaseQueue();
     _poll?.cancel();
+    _copiedFor?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -225,6 +233,13 @@ class _ExportQueueState extends State<ExportQueueBody> {
     if (poll && !hadJobs && _jobs.isEmpty && items.isEmpty && _items.isEmpty) return;
     setState(() {
       _items = items;
+      _newest = items
+          .where((row) =>
+              row.state is BridgeExportQueueState_Done &&
+              row.group == null &&
+              row.job.isEmpty)
+          .lastOrNull
+          ?.id;
       _lines = _fold(_items);
       // A row that started exporting while it was in hand has lost the
       // gesture that would have ended the drag, so its mark is taken down
@@ -260,7 +275,33 @@ class _ExportQueueState extends State<ExportQueueBody> {
         }
       }
     }
+    if (widget.docked) return _sorted(lines);
+    _waitFrom = 0;
+    _doneFrom = lines.length;
     return lines;
+  }
+
+  List<_Line> _sorted(List<_Line> lines) {
+    final now = <_Line>[], waiting = <_Line>[];
+    final done = <List<_Line>>[];
+    var part = now;
+    for (final line in lines) {
+      if (!line.inRun) {
+        final rows = line.item == null ? line.run : [line.item!];
+        if (rows.every((r) => r.state is BridgeExportQueueState_Done)) {
+          done.add(part = []);
+        } else {
+          part = line.item == null ||
+                  line.item!.state is BridgeExportQueueState_Waiting
+              ? waiting
+              : now;
+        }
+      }
+      part.add(line);
+    }
+    _waitFrom = now.length;
+    _doneFrom = now.length + waiting.length;
+    return [...now, ...waiting, for (final part in done.reversed) ...part];
   }
 
   /// The items a drag of [line] moves: a waiting item, or the waiting rows of
@@ -292,7 +333,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
         if (!block.contains(id)) id,
     ];
     int? anchor;
-    if (to < rest.length) {
+    if (to < rest.length - (lines.length - _doneFrom)) {
       final line = rest[to];
       anchor = line.item?.id ??
           line.run.map((i) => i.id).where((id) => !block.contains(id)).firstOrNull;
@@ -346,6 +387,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
     final arrivingDone =
         arriving.where((j) => j.stage == BridgeRemoteStage.done).length;
     final empty = _items.isEmpty && sent.isEmpty && arriving.isEmpty;
+    final left = widget.docked ? _session?.delivery.left : null;
 
     return Focus(
         autofocus: !widget.docked,
@@ -412,6 +454,11 @@ class _ExportQueueState extends State<ExportQueueBody> {
                               else
                                 SliverList.builder(
                                   itemCount: _lines.length,
+                                  findChildIndexCallback: (key) {
+                                    final at = _lines
+                                        .indexWhere((l) => _rowKey(l) == key);
+                                    return at < 0 ? null : at;
+                                  },
                                   itemBuilder: (context, index) =>
                                       _markedRow(t, _lines[index], index),
                                 ),
@@ -450,7 +497,9 @@ class _ExportQueueState extends State<ExportQueueBody> {
                   summary: empty
                       ? ''
                       : [
-                          l10n.exportQueueSummary(
+                          if (left != null) exportMinutesLeft(left),
+                          if (!widget.docked)
+                            l10n.exportQueueSummary(
                               '${waiting + sentWaiting.length + arrivingWaiting}',
                               '${done + sentDone + arrivingDone}'),
                           if (_moving case final moving?) moving,
@@ -645,10 +694,13 @@ class _ExportQueueState extends State<ExportQueueBody> {
   /// Not a bare `Draggable`: inside a scrolling list that loses the gesture to
   /// the list itself, and this also scrolls the list when the row is carried
   /// past its edge.
+  static Key _rowKey(_Line line) =>
+      ValueKey<String>('export-queue-row-${line.key}');
+
   Widget _row(LumitTheme t, _Line line, int index) {
     final row = _lineFace(t, line);
     return KeyedSubtree(
-      key: ValueKey<String>('export-queue-row-${line.key}'),
+      key: _rowKey(line),
       child: _blockOf(line).isNotEmpty
           // The row is picked up anywhere along it, not only where there
           // happens to be a letter: a row of text and gaps hit-tests only on
@@ -668,9 +720,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
     final marked = from >= 0 && to == index && to != from;
     final below = marked && index > from;
     final line = BorderSide(color: t.m.drop, width: 2);
-    return KeyedSubtree(
-      key: ValueKey<String>('export-queue-row-${entry.key}'),
-      child: DecoratedBox(
+    final face = DecoratedBox(
         key: marked ? const ValueKey('export-queue-drop-line') : null,
         // Foreground, so the line sits over the row rather than under it,
         // and always in the tree so a row is not rebuilt by being aimed at.
@@ -711,7 +761,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                   }
                   final travel = d.globalPosition.dy + _scroll.offset - _markedFrom;
                   final next = (at + (travel / (widget.docked ? _dockedHeight : exportQueueRow)).round())
-                      .clamp(0, _lines.length - 1);
+                      .clamp(_waitFrom, _doneFrom - 1);
                   if (next != _markedTo) setState(() => _markedTo = next);
                 },
                 onVerticalDragEnd: (_) {
@@ -726,9 +776,50 @@ class _ExportQueueState extends State<ExportQueueBody> {
                 child: ColoredBox(color: _markedKey == entry.key ? t.m.raised : t.m.raised.withValues(alpha: 0), child: row),
               )
             : row,
-      ),
+    );
+    if (!widget.docked) return KeyedSubtree(key: _rowKey(entry), child: face);
+    final waits = index == _waitFrom && _doneFrom > _waitFrom;
+    return Column(
+      key: _rowKey(entry),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (waits || index == _doneFrom) _part(t, done: !waits, first: index == 0),
+        KeyedSubtree(key: const ValueKey('row'), child: face),
+      ],
     );
   }
+
+  Widget _part(LumitTheme t, {required bool done, required bool first}) =>
+      Padding(
+        padding: EdgeInsets.fromLTRB(8, first ? 0 : 12, 0, 2),
+        child: SizedBox(
+          height: 24,
+          child: Row(children: [
+            Expanded(
+              child: Row(children: [
+                Flexible(
+                  child: FittedText(
+                      done ? l10n.exportQueueDone : l10n.exportQueueWaiting,
+                      t.small.copyWith(color: t.textSecondary)),
+                ),
+                if (!done) ...[
+                  const SizedBox(width: 6),
+                  Text('${_pending(_items).length}',
+                      style: dialogMono(t).copyWith(color: t.textMuted)),
+                ],
+              ]),
+            ),
+            if (done)
+              HouseButton(
+                key: const ValueKey('export-queue-clear'),
+                small: true,
+                frameless: true,
+                onPressed: _clearDone,
+                child: Text(l10n.exportQueueRemoveFinished),
+              ),
+          ]),
+        ),
+      );
 
   void _endMarked() {
     if (!mounted) return;
@@ -926,7 +1017,9 @@ class _ExportQueueState extends State<ExportQueueBody> {
   /// Every other row is handed back as it is: there is no file to show yet.
   /// The remove mark still takes its own click, being the deeper of the two.
   Widget _opensFolder(BridgeExportQueueItem item, Widget row) =>
-      item.state is! BridgeExportQueueState_Done || kIsWeb
+      item.state is! BridgeExportQueueState_Done ||
+              item.facts.missing ||
+              kIsWeb
           ? row
           : LumitTooltip(
               message: l10n.projectShowInFolder,
@@ -940,55 +1033,206 @@ class _ExportQueueState extends State<ExportQueueBody> {
               ),
             );
 
-  static const _dockedHeight = 58.0;
+  static const _dockedHeight = 48.0;
+
+  Widget _mark(LumitTheme t, String icon, String label, VoidCallback press,
+          {Key? key}) =>
+      LumitTooltip(
+        message: label,
+        child: HouseButton(
+          key: key,
+          small: true,
+          frameless: true,
+          padding: const EdgeInsets.all(4),
+          onPressed: press,
+          child: glyph.LumitIcon(icon,
+              size: dialogCloseGlyph,
+              colour: t.textMuted,
+              semanticLabel: label),
+        ),
+      );
 
   Widget _dockedRow(LumitTheme t, BridgeExportQueueItem item, double lit) {
+    final id = item.id;
     final active = item.state is BridgeExportQueueState_Running;
-    final failed = item.state is BridgeExportQueueState_Failed;
+    final waiting = item.state is BridgeExportQueueState_Waiting;
+    final own = item.job.isEmpty;
+    final done = own && item.state is BridgeExportQueueState_Done;
+    final ready = done && !kIsWeb && !item.facts.missing;
+    final newest = ready && !item.facts.earlier && id == _newest;
+    final comp = _comps[item.comp.toString()];
+    final stale = item.facts.edited && comp != null;
     final spec = ThemeScope.of(context).motion.swap;
     final format = switch (item.codec) {
       'h264' => 'H.264',
       'hevc' => 'H.265',
       'webp_lossless' || 'webp' => 'WebP',
-      _ => item.codec.replaceAll('_',' ').toUpperCase(),
+      _ => item.codec.replaceAll('_', ' ').toUpperCase(),
     };
+    final failure = switch (item.state) {
+      BridgeExportQueueState_Failed() => _status(item),
+      _ => null,
+    };
+    final second = failure ??
+        (done
+            ? exportDoneLine(item)
+            : waiting && stale
+                ? l10n.exportEditedSince
+                : [
+                    if (waiting && item.held) l10n.remotePaused,
+                    format,
+                    if (item.height > 0 && !exportIsSound(item.codec))
+                      '${item.height}p',
+                  ].join(' · '));
+    final line = Text(second,
+        key: ValueKey<String>('export-queue-line-$id'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: t.small.copyWith(
+            color: failure != null || done && item.facts.missing
+                ? t.warning
+                : t.textMuted));
     return AnimatedContainer(
-      key: ValueKey<String>('export-queue-item-${item.id}'),
+      key: ValueKey<String>('export-queue-item-$id'),
       duration: spec.duration,
       curve: spec.curve,
-      height: _dockedHeight,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(t.m.rSm),
         color: t.textPrimary.withValues(alpha: active ? 0.075 : 0.035 * lit),
       ),
-      child:Row(children:[
-        Expanded(child:Column(mainAxisAlignment: MainAxisAlignment.center, children:[
-          Row(children:[
-            Expanded(child:_named(t,item.compName,_doing(item.job))),
-            const SizedBox(width:8),
-            ConstrainedBox(
-              constraints:const BoxConstraints(maxWidth:112),
-              child: _statusFace(t,item)),
+      child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: _dockedHeight,
+              child: Row(children: [
+                ExportRowPicture(
+                  item: item,
+                  live: _session,
+                  onOpen: ready && canOpenExport(item.path)
+                      ? () => _openFile(item.path)
+                      : null,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(children: [
+                          Expanded(
+                            child: MiddleEllipsis(
+                              item.also.isEmpty
+                                  ? _leaf(item.path)
+                                  : '${_leaf(item.path)} ${l10n.exportQueueAlsoMore(item.also.length)}',
+                              style: t.body,
+                              tip: [item.compName, item.path, ...item.also]
+                                  .join('\n'),
+                            ),
+                          ),
+                          if (_doing(item.job) case final job?) ...[
+                            const SizedBox(width: 6),
+                            Flexible(child: reviewTag(t, job.otherName)),
+                          ],
+                          if (active || !own) ...[
+                            const SizedBox(width: 8),
+                            ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 112),
+                                child: _statusFace(t, item)),
+                          ],
+                        ]),
+                        const SizedBox(height: 2),
+                        failure == null
+                            ? line
+                            : LumitTooltip(message: failure, child: line),
+                      ]),
+                ),
+                if (waiting && own && stale)
+                  HouseButton(
+                    key: ValueKey<String>('export-queue-update-$id'),
+                    small: true,
+                    onPressed: () {
+                      _takeEdit(item);
+                      _refresh();
+                    },
+                    child: Text(l10n.exportUpdate),
+                  )
+                else if (waiting || failure != null)
+                  _actionMark(t, item),
+                if (ready && !newest)
+                  _mark(
+                      t,
+                      _copied == id ? LumitIcons.tick : LumitIcons.copy,
+                      _copied == id ? l10n.exportCopied : l10n.exportCopyFile,
+                      () => unawaited(_copy(id)),
+                      key: ValueKey<String>('export-queue-copy-$id')),
+                if (done)
+                  Builder(
+                    builder: (context) =>
+                        _mark(t, LumitIcons.more, l10n.exportPresetMore, () {
+                      final box = context.findRenderObject()! as RenderBox;
+                      _showMenu(t, item,
+                          box.localToGlobal(Offset(0, box.size.height)));
+                    }),
+                  )
+                else if (!active)
+                  _mark(t, LumitIcons.close, l10n.exportQueueRemove, () {
+                    exportQueueRemove(id: id);
+                    _refresh();
+                  }),
+              ]),
+            ),
+            if (newest)
+              Padding(
+                padding: EdgeInsetsDirectional.only(
+                    start: exportRowPicture.width + 10, bottom: 10),
+                child: Wrap(spacing: 8, runSpacing: 6, children: [
+                  HouseButton(
+                    small: true,
+                    onPressed: () => revealInFolder(path: item.path),
+                    child: Text(l10n.projectShowInFolder),
+                  ),
+                  HouseButton(
+                    key: ValueKey<String>('export-queue-copy-$id'),
+                    small: true,
+                    onPressed: () => unawaited(_copy(id)),
+                    child: Text(_copied == id
+                        ? l10n.exportCopied
+                        : l10n.exportCopyFile),
+                  ),
+                  if (stale)
+                    HouseButton(
+                      key: ValueKey<String>('export-queue-again-$id'),
+                      small: true,
+                      onPressed: () {
+                        _again(comp, item);
+                        _refresh();
+                      },
+                      child: Text(l10n.remoteExportAgain),
+                    ),
+                ]),
+              ),
           ]),
-          const SizedBox(height:4),
-          Row(children:[
-            Expanded(child: MiddleEllipsis(
-              item.also.isEmpty ? _leaf(item.path) : '${_leaf(item.path)} ${l10n.exportQueueAlsoMore(item.also.length)}',
-              style:t.small.copyWith(color:t.textSecondary),
-              tip:[item.path,...item.also].join('\n'))),
-            const SizedBox(width:8),
-            ConstrainedBox(constraints:const BoxConstraints(maxWidth:104),child:Text([format,if(item.height>0 && item.codec!='wav' && item.codec!='m4a') '${item.height}p'].join('  '),
-              style:t.small.copyWith(color:t.textMuted),maxLines:1,overflow:TextOverflow.ellipsis)),
-          ]),
-        ])),
-        if (failed || item.state is BridgeExportQueueState_Waiting) _actionMark(t,item),
-        if (!active) LumitTooltip(message:l10n.exportQueueRemove,child:HouseButton(
-          small:true,frameless:true,padding:const EdgeInsets.all(4),
-          onPressed:(){exportQueueRemove(id:item.id);_refresh();},
-          child:glyph.LumitIcon(LumitIcons.close,size:dialogCloseGlyph,colour:t.textMuted,semanticLabel:l10n.exportQueueRemove))),
-      ]),
     );
+  }
+
+  Future<void> _copy(int id) async {
+    if (!await copyExport(id) || !mounted) return;
+    _copiedFor?.cancel();
+    setState(() => _copied = id);
+    _copiedFor = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _copied = null);
+    });
+  }
+
+  Future<void> _toProject(BridgeExportQueueItem item) async {
+    final app = context.read<LumitState>();
+    final files = await exportQueueFiles(id: item.id);
+    if (files.isEmpty || !await app.importFootagePaths([files.first])) return;
+    app.postNotice(l10n.exportToProjectDone(_leaf(item.path)));
   }
 
   Widget _rowFace(LumitTheme t, BridgeExportQueueItem item) => _MenuKeyRow(
@@ -1126,7 +1370,12 @@ class _ExportQueueState extends State<ExportQueueBody> {
     final waiting = item.state is BridgeExportQueueState_Waiting;
     final done = item.state is BridgeExportQueueState_Done;
     final index = _items.indexOf(item);
+    final turns = [
+      for (final row in _items)
+        if (row.state is BridgeExportQueueState_Waiting) row.id,
+    ];
     final job = item.job.isNotEmpty;
+    final here = done && !item.facts.missing;
     final log = job && item.state is BridgeExportQueueState_Failed
         ? remoteLog(job: item.job)
         : null;
@@ -1160,10 +1409,21 @@ class _ExportQueueState extends State<ExportQueueBody> {
           if (running && item.held && _canRevise(item) && _session != null)
             row('restart', l10n.exportRestart, () => _session!.toggle(item.id, restart:true)),
           if (done && canOpenExport(item.path))
-            row('file', l10n.exportOpenFile, () => _openFile(item.path)),
+            row('file', l10n.exportOpenFile,
+                here ? () => _openFile(item.path) : null),
           if (done && !kIsWeb)
             row('open', l10n.projectShowInFolder,
-                () => revealInFolder(path: item.path)),
+                here ? () => revealInFolder(path: item.path) : null),
+          if (done && !job && !kIsWeb) ...[
+            row('copy', l10n.exportCopyFile,
+                here ? () => unawaited(_copy(item.id)) : null),
+            row(
+                'project',
+                l10n.exportToProject,
+                here && context.read<LumitState>().project != null
+                    ? () => unawaited(_toProject(item))
+                    : null),
+          ],
           if (log != null && log.isNotEmpty && !kIsWeb)
             row('log', l10n.remoteShowLog, () => revealInFolder(path: log)),
           // A failed row too, where its settings are what has to change. Not
@@ -1177,11 +1437,18 @@ class _ExportQueueState extends State<ExportQueueBody> {
                     : () => openExportPage(
                         context: context, comp: comp, queued: item.id)),
           if (!running && !job)
-            row('duplicate', l10n.menuDuplicate, () => _duplicateRow(item)),
+            row(
+                'duplicate',
+                l10n.menuDuplicate,
+                item.facts.kept || comp != null
+                    ? () => _duplicateRow(item)
+                    : null),
           if (!job && (done || item.state is BridgeExportQueueState_Failed))
             row(
                 'again',
-                l10n.exportQueueAgain,
+                item.group != null
+                    ? l10n.exportQueueAgain
+                    : l10n.remoteExportAgain,
                 item.group != null
                     ? () {
                         if (exportQueueAgain(id: item.id) != null) {
@@ -1191,14 +1458,14 @@ class _ExportQueueState extends State<ExportQueueBody> {
                     : comp == null
                         ? null
                         : () => _again(comp, item)),
-          if (waiting && _items.length > 1) ...[
+          if (waiting && turns.length > 1) ...[
             const MenuDivider(),
             row('top', l10n.moveToTop,
-                index == 0 ? null : () => _move(index, 0)),
+                turns.first == item.id ? null : () => _move(index, 0)),
             row(
                 'bottom',
                 l10n.moveToBottom,
-                index == _items.length - 1
+                turns.last == item.id
                     ? null
                     : () => _move(index, _items.length - 1)),
           ],
@@ -1225,17 +1492,9 @@ class _ExportQueueState extends State<ExportQueueBody> {
         _items.any((item) => item.state is BridgeExportQueueState_Running);
     final waiting =
         _items.any((item) => item.state is BridgeExportQueueState_Waiting);
-    final done = [
-      for (final item in _items)
-        if (item.state is BridgeExportQueueState_Done) item.id,
-    ];
     final last = _items
         .where((item) => item.state is BridgeExportQueueState_Done)
         .lastOrNull;
-    final doneJobs = [
-      for (final job in _jobs)
-        if (job.stage == BridgeRemoteStage.done) job.job,
-    ];
     unawaited(showMenuAt<void>(
       context: context,
       position: at,
@@ -1271,20 +1530,25 @@ class _ExportQueueState extends State<ExportQueueBody> {
           row(
               'clear',
               l10n.exportQueueRemoveFinished,
-              done.isEmpty && doneJobs.isEmpty
+              last == null &&
+                      !_jobs.any((job) => job.stage == BridgeRemoteStage.done)
                   ? null
-                  : () {
-                      for (final id in done) {
-                        exportQueueRemove(id: id);
-                      }
-                      for (final job in doneJobs) {
-                        remoteRemove(job: job);
-                      }
-                      _refresh();
-                    }),
+                  : _clearDone),
         ];
       },
     ));
+  }
+
+  void _clearDone() {
+    for (final item in _items) {
+      if (item.state is BridgeExportQueueState_Done) {
+        exportQueueRemove(id: item.id);
+      }
+    }
+    for (final job in _jobs) {
+      if (job.stage == BridgeRemoteStage.done) remoteRemove(job: job.job);
+    }
+    _refresh();
   }
 
   void _duplicateRow(BridgeExportQueueItem item) {
@@ -1308,8 +1572,29 @@ class _ExportQueueState extends State<ExportQueueBody> {
   void _again(CompositionReference comp, BridgeExportQueueItem item) {
     final spec = exportQueueSpec(id: item.id);
     if (spec == null) return;
-    comp.queueExport(spec: spec, path: item.path, start: false);
-    exportQueueRemove(id: item.id);
+    final done = item.state is BridgeExportQueueState_Done;
+    final path = done &&
+            exportPathTaken(
+                path: item.path,
+                codec: item.codec,
+                captions: spec.captions,
+                also: spec.also)
+        ? exportFreePath(
+            path: item.path,
+            codec: item.codec,
+            captions: spec.captions,
+            also: spec.also)
+        : item.path;
+    try {
+      comp.queueExport(spec: spec, path: path, start: true);
+    } catch (error) {
+      context.read<LumitState>().postNotice(
+          comp.addonNeeded() ? l10n.exportAddonMissing : '$error',
+          error: true);
+      return;
+    }
+    if (!done) exportQueueRemove(id: item.id);
+    statusLineExportStarted.value++;
   }
 
   Widget _actionMark(LumitTheme t, BridgeExportQueueItem item) {

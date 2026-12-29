@@ -58,6 +58,7 @@ pub(crate) fn update_snapshot(
     let item = &mut guard.queue[index];
     item.comp_name.clone_from(&source.name);
     item.source = Source::Document(doc);
+    item.facts = facts::Facts::default();
     item.kept = None;
     changed();
     true
