@@ -7,7 +7,7 @@ pub(crate) fn has_edits(
 ) -> bool {
     let guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     guard.queue.iter().any(|item| item.id == id && item.comp == comp &&
-        matches!(&item.source,Source::Document(before) if !std::sync::Arc::ptr_eq(before,doc)))
+        matches!(&item.source,Source::Document(before) if before.id == doc.id && !std::sync::Arc::ptr_eq(before,doc)))
 }
 
 pub(crate) fn update_snapshot(
@@ -27,7 +27,11 @@ pub(crate) fn update_snapshot(
     let Source::Document(previous) = &item.source else {
         return false;
     };
-    if item.comp != comp || item.group.is_some() || !item.version.is_empty() {
+    if previous.id != doc.id
+        || item.comp != comp
+        || item.group.is_some()
+        || !item.version.is_empty()
+    {
         return false;
     }
     match item.state {
