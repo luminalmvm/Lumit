@@ -481,3 +481,49 @@ fn a_rebind_that_takes_a_chord_leaves_the_loser_unbound_through_a_restart() {
         Some(&taken)
     );
 }
+
+#[test]
+fn export_again_takes_the_key_export_had_and_no_one_elses() {
+    use KeyContext::Global;
+    let key = chord("Mod+Alt+M");
+    let (again, export) = (
+        ActionId::from("export.again"),
+        ActionId::from("file.export"),
+    );
+    for km in [default_keymap(), after_effects_preset(), vegas_preset()] {
+        assert_eq!(km.lookup(Global, &key), Some(&again));
+        assert_eq!(
+            km.lookup(Global, &chord("Mod+M")),
+            Some(&"export.queue.add".into())
+        );
+        assert!(km.conflicts().is_empty());
+    }
+    let mut old = default_keymap();
+    old.bindings.retain(|b| b.action != again);
+    let with = |chord: Chord, action: &ActionId| {
+        let mut stored = old.clone();
+        stored.unbound.retain(|(_, a)| a != action);
+        stored.bind(Global, chord, action.clone());
+        with_new_defaults(stored)
+    };
+    let moved = with(key.clone(), &export);
+    assert_eq!(moved.lookup(Global, &key), Some(&again), "the old default");
+    assert_eq!(with_new_defaults(moved.clone()), moved);
+
+    let own = with(chord("Mod+Alt+J"), &export);
+    assert_eq!(own.lookup(Global, &chord("Mod+Alt+J")), Some(&export));
+    assert_eq!(own.lookup(Global, &key), Some(&again));
+
+    let taken = with(key.clone(), &"window.monitor".into());
+    assert_eq!(taken.lookup(Global, &key), Some(&"window.monitor".into()));
+    assert_eq!(taken.binding_for(Global, &again), None);
+    assert_eq!(with_new_defaults(taken.clone()), taken);
+
+    let mut chosen = default_keymap();
+    chosen.rebind_action(Global, &export, key.clone());
+    assert_eq!(
+        with_new_defaults(chosen).lookup(Global, &key),
+        Some(&export),
+        "a file that knew Export again and gave the key back"
+    );
+}

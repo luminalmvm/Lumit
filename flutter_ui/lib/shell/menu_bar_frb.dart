@@ -1530,7 +1530,7 @@ List<MenuSection> lumitMenus(
                     : () => unawaited(importBlenderFrb(context, app))),
             MenuEntry(
                 l10n.menuExport, comp == null ? null : () => exportFrb(context),
-                action: 'file.export'),
+                action: 'export.queue.add'),
             MenuEntry.submenu(l10n.menuExportAs, [
               if (!kIsWeb)
                 MenuEntry(

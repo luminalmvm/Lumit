@@ -78,7 +78,7 @@ To use another timeline here, open it from the **Window** menu and dock it.
 <Shot file="export.png" caption="Export settings." eager/>
 
 1. Front the composition, or select it in the Project panel.
-2. Choose **File ▸ Export…**, or press `Ctrl+Alt+M`.
+2. Choose **File ▸ Export…**, or press `Ctrl+M`.
 3. Pick a preset, or set the fields yourself.
 4. Press **Export**. If you have not chosen where to write with **Browse…**,
    it asks.
@@ -86,6 +86,11 @@ To use another timeline here, open it from the **Window** menu and dock it.
 **Composition ▸ Add to export queue…** (`Ctrl+M`) opens the same page. **Export** sets
 that item running. **Add to queue** leaves it waiting for **Start queue**, even if another
 export is running.
+
+`Ctrl+Alt+M` exports the composition again with the settings of its last export, without
+opening anything. It writes a new file with the next free number, unless the last export was
+set to overwrite. A composition that has no finished or failed export in the queue opens
+**Export** instead.
 
 **Export** on the [Timeline](/panels/timeline/)'s top line opens it too, and so does
 **Export…** on a composition's right-click menu in the [Project panel](/panels/project/).

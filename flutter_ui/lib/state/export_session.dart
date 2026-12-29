@@ -11,6 +11,7 @@ import '../src/rust/api/export/preview.dart';
 import '../src/rust/api/export/strip.dart';
 import '../src/rust/api/state.dart';
 import '../l10n/strings.dart';
+import '../shell/status_line_frb.dart' show statusLineExportStarted;
 import 'app_state.dart';
 import 'export_delivery.dart';
 import 'dock.dart';
@@ -86,6 +87,56 @@ Future<void> openExportPage({
   if (comp != null) revealExportPanel(ui, Panel.exportSettings);
 }
 
+void exportAgain(BuildContext context, CompositionReference comp) {
+  BridgeExportQueueItem? last;
+  for (final item in kIsWeb ? const [] : exportQueueList()) {
+    if (item.comp == comp.internalid &&
+        item.group == null &&
+        item.state is! BridgeExportQueueState_Waiting &&
+        item.id > (last?.id ?? -1)) {
+      last = item;
+    }
+  }
+  final over = context.read<LumitUiState>().exportSession.over;
+  if (last == null ||
+      !exportItemAgain(context, comp, last, over: over.contains(comp))) {
+    unawaited(openExportPage(context: context, comp: comp));
+  }
+}
+
+bool exportItemAgain(
+    BuildContext context, CompositionReference comp, BridgeExportQueueItem item,
+    {required bool over}) {
+  final spec = exportQueueSpec(id: item.id);
+  if (spec == null) return false;
+  final taken = !over &&
+      exportPathTaken(
+          path: item.path,
+          codec: item.codec,
+          captions: spec.captions,
+          also: spec.also);
+  final path = taken
+      ? exportFreePath(
+          path: item.path,
+          codec: item.codec,
+          captions: spec.captions,
+          also: spec.also)
+      : item.path;
+  try {
+    comp.queueExport(spec: spec, path: path, start: true);
+  } catch (error) {
+    context.read<LumitState>().postNotice(
+        comp.addonNeeded() ? l10n.exportAddonMissing : '$error',
+        error: true);
+    return true;
+  }
+  if (item.state is BridgeExportQueueState_Failed) {
+    exportQueueRemove(id: item.id);
+  }
+  statusLineExportStarted.value++;
+  return true;
+}
+
 /// Bring an export panel to the front. Outside the Export workspace one that
 /// isn't open yet joins the Timeline's tabs, so exporting from a compositing
 /// workspace leaves the rest of it where it was.
@@ -122,6 +173,7 @@ class ExportSession extends ChangeNotifier {
   final LumitUiState _ui;
   final LumitState _app;
   final delivery = ExportDelivery();
+  final over = <CompositionReference>{};
   final rows = ValueNotifier<List<BridgeExportQueueItem>>(const []);
   Timer? _queueTimer;
   bool _closed = false;

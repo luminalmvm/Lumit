@@ -1312,7 +1312,7 @@
   "crates/lumit-ingress/src/lib.rs": 180,
   "crates/lumit-keymap/src/after_effects.rs": 30,
   "crates/lumit-keymap/src/chord.rs": 8,
-  "crates/lumit-keymap/src/defaults.rs": 159,
+  "crates/lumit-keymap/src/defaults.rs": 158,
   "crates/lumit-keymap/src/lib.rs": 102,
   "crates/lumit-keymap/src/tests.rs": 21,
   "crates/lumit-lottie/src/check.rs": 69,

@@ -3394,6 +3394,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
       });
       return;
     }
+    final over = widget.host?.exportSession.over;
+    _overwrites ? over?.add(widget.comp) : over?.remove(widget.comp);
     if (start) statusLineExportStarted.value++;
     _queued();
   }

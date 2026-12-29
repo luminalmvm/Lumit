@@ -3576,6 +3576,7 @@ Map<String, String> get _built => {
       "Save a version with a name": l10n.backupKeySaveVersion,
       "Import footage": l10n.keyImportFootage,
       "Export the composition": l10n.keyExportTheComposition,
+      "Export again": l10n.remoteExportAgain,
       "Export as Lottie or SVG": l10n.keyExportAsLottieOrSvg,
       "Export on another computer": l10n.keyExportOnAnotherComputer,
       "New composition": l10n.keyNewComposition,
