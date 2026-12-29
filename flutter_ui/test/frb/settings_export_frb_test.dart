@@ -17,6 +17,7 @@ import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'export_harness.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeSpan;
 import 'package:lumit_flutter/state/preset_export.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
@@ -90,6 +91,24 @@ void main() {
       expect(face(tester, 'export-preset'), 'YouTube 4K60',
           reason: 'not the first built-in, which is what it opens on when '
               'nothing has been said');
+    });
+
+    testWidgets('HAP Alpha as the default format opens with its alpha on',
+        (tester) async {
+      exportDefaultsSet(
+        defaults: const BridgeExportDefaults(
+          preset: '',
+          codec: 'hap_alpha',
+          filenameTemplate: '',
+          destination: exportDestinationAsk,
+          folder: '',
+        ),
+      );
+
+      await open(tester);
+
+      expect(face(tester, 'export-format'), 'HAP Alpha (.mov)');
+      expect(face(tester, 'export-channels'), 'RGB + alpha');
     });
 
     testWidgets('a queued export keeps the caption files already there',
@@ -198,6 +217,51 @@ void main() {
       addTearDown(() => exportQueueRemove(id: item.id));
       expect(item.path, endsWith('Opening titles_2.mp4'));
       expect(film.readAsStringSync(), 'finished');
+    });
+
+    testWidgets('transparency is said where the middle frame has some',
+        (tester) async {
+      exportDefaultsSet(defaults: nothingSaid);
+      const line = ValueKey('export-check-alpha');
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Titles');
+      final frames = comp.durationFrames();
+      BridgeSpan span(int first, int last) => BridgeSpan(
+            inPoint: comp.timeOfFrame(frame: first),
+            outPoint: comp.timeOfFrame(frame: last),
+            startOffset: comp.timeOfFrame(frame: 0),
+          );
+      comp.addSolidLayer().setSpan(span: span(0, frames * 3 ~/ 4));
+      comp.setWorkArea(span: span(frames * 3 ~/ 4, frames));
+      p.uiState.setSelectedComp(comp);
+      const size = Size(500, 1000);
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      if (await tester.runAsync(
+              () => comp.thumbnail(frame: 0, maxEdge: 64)) ==
+          null) {
+        return markTestSkipped('no graphics card');
+      }
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: size,
+        child: const ExportSettingsPanel(),
+      ));
+      await settleFrb(tester,
+          until: () => find.byKey(line).evaluate().isNotEmpty);
+      expect(find.byKey(line), findsOneWidget);
+
+      final range = find.byKey(const ValueKey('export-span'));
+      await tester.ensureVisible(range);
+      await tester.tap(range);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.exportSpanWholeComp).last);
+      await settleFrb(tester,
+          until: () => find.byKey(line).evaluate().isEmpty);
+      expect(find.byKey(line), findsNothing);
     });
 
     testWidgets('a fixed folder and a template fill the destination in',

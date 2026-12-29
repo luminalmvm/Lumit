@@ -70,6 +70,7 @@ pub mod remap;
 pub mod ring_wave;
 pub mod siceliot;
 pub mod smooth;
+pub mod sound;
 pub mod split;
 pub mod walk;
 pub mod wiggle;

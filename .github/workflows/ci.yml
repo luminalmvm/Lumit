@@ -368,7 +368,21 @@ jobs:
       # and run one at a time, in the next job.
       - name: flutter test
         working-directory: flutter_ui
-        run: flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh engine)
+        run: |
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%p
+          ulimit -c unlimited
+          flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh engine)
+      - name: What a crashed test process was doing
+        if: failure()
+        run: |
+          df -h
+          free -m
+          sudo dmesg | tail -n 40
+          tester=$(find -L "$FLUTTER_ROOT" -name flutter_tester -type f | head -n 1)
+          for core in $(ls /tmp/core.* 2>/dev/null); do
+            command -v gdb >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends gdb; }
+            gdb -batch -ex 'p $_siginfo' -ex 'bt 40' -ex 'x/i $pc' -ex 'info proc mappings' "$tester" "$core"
+          done
       - uses: ./.github/actions/proven
         with:
           job: frb

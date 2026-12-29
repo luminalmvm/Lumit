@@ -17,6 +17,7 @@ import '../state/comp_time.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
 import '../state/layer_bounds.dart' show shapeContentsRect;
+import '../widgets/alt_click.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'text_animator_rows_frb.dart';
@@ -31,6 +32,7 @@ import 'param_row_menu.dart';
 import 'layer_fold_frb.dart';
 import 'shape_entries.dart';
 import 'shape_ramp.dart';
+import 'shape_target.dart' show shapeAimed, shapeNextGradient;
 import 'timeline_mask_rows_frb.dart';
 import '../state/colour_links.dart';
 
@@ -1242,6 +1244,22 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
   /// The colour as it reads under the playhead. Picking one writes each keyed
   /// channel a key there and sets a still one, as an effect's colour does.
   Widget _swatch(BuildContext context) {
+    final outline = widget.value == ShapeValue.strokeColour;
+    if (!outline && widget.value != ShapeValue.fillColour) {
+      return _well(context);
+    }
+    return AltClick(
+      onAltClick: () => writeShapeEntries(
+          widget.layer,
+          widget.onChanged,
+          (entries) => entries.withItem(widget.item!.id,
+              (item) => shapeNextGradient(item, outline: outline)),
+          artwork: widget.artwork),
+      child: _well(context),
+    );
+  }
+
+  Widget _well(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final playhead = widget.artwork?.playhead ?? ui.playheadFrame;
     final rgb = _scalars;
@@ -1626,32 +1644,6 @@ class ShapePaintRow extends StatelessWidget {
           layer, onChanged, (entries) => entries.withItem(item.id, change),
           artwork: artwork);
 
-  /// Where a ramp nobody has aimed should start and end: down the art's own
-  /// box for a linear one, out from its middle for a radial or angle one. A
-  /// gradient that read as one flat colour the moment it was switched on would
-  /// look broken rather than unaimed.
-  BridgeShapeItem _aimed(BridgeShapeItem i, int kind) {
-    final aimed = i.gradientStartX != const BridgeScalar.static_(0) ||
-        i.gradientEndX != const BridgeScalar.static_(0) ||
-        i.gradientStartY != const BridgeScalar.static_(0) ||
-        i.gradientEndY != const BridgeScalar.static_(0);
-    if (kind == 0 || aimed) return shapeItemWith(i, gradient: kind);
-    final box = shapeContentsRect(
-        [BridgeShapeEntry(depth: 0, kind: BridgeShapeEntryKind.item(i))]);
-    if (box == null) return shapeItemWith(i, gradient: kind);
-    final (start, end) = kind == 2 || kind == 4
-        ? (box.center, Offset(box.right, box.center.dy))
-        : (Offset(box.center.dx, box.top), Offset(box.center.dx, box.bottom));
-    return shapeItemWith(
-      i,
-      gradient: kind,
-      gradientStartX: BridgeScalar.static_(start.dx),
-      gradientStartY: BridgeScalar.static_(start.dy),
-      gradientEndX: BridgeScalar.static_(end.dx),
-      gradientEndY: BridgeScalar.static_(end.dy),
-    );
-  }
-
   /// The ramp on the row. It follows the playhead only where one of the
   /// gradient's numbers is keyed, as a still one has nothing to follow.
   Widget _rampChip(BuildContext context, String key) {
@@ -1723,7 +1715,7 @@ class ShapePaintRow extends StatelessWidget {
                       4 => l10n.shapeGradientAngle,
                       _ => l10n.shapeGradientFlat,
                     },
-                    onChanged: (k) => _write((i) => _aimed(i, k)),
+                    onChanged: (k) => _write((i) => shapeAimed(i, k)),
                   ),
                 ),
               // The outline's, with along the path, which only a line has.
@@ -1746,13 +1738,17 @@ class ShapePaintRow extends StatelessWidget {
                     onChanged: (k) {
                       // Flat on an outline with no ramp is what it already is.
                       if (k == 0 && item.strokeGradient == null) return;
-                      _write((i) => _onRamp(i, (v) => _aimed(v, k)));
+                      _write((i) => _onRamp(i, (v) => shapeAimed(v, k)));
                     },
                   ),
                 ),
               ShapePaint.gradientStops ||
               ShapePaint.strokeGradientStops =>
-                _rampChip(context, key),
+                AltClick(
+                  onAltClick: () => _write(
+                      (i) => shapeNextGradient(i, outline: _outline)),
+                  child: _rampChip(context, key),
+                ),
               ShapePaint.gradientMixing ||
               ShapePaint.strokeGradientMixing =>
                 SizedBox(

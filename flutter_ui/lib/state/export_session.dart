@@ -127,13 +127,17 @@ class ExportSession extends ChangeNotifier {
 
   CompositionReference? get source {
     final item = delivery.active;
-    if (item == null) return null;
-    return _app
-        .comps()
-        .where((p) => p.$1.internalid == item.comp)
-        .firstOrNull
-        ?.$1;
+    return item == null ? null : _compOf(item);
   }
+
+  CompositionReference? _compOf(BridgeExportQueueItem item) =>
+      item.facts.elsewhere
+          ? null
+          : _app
+              .comps()
+              .where((p) => p.$1.internalid == item.comp)
+              .firstOrNull
+              ?.$1;
 
   void showSource() {
     final comp = source;
@@ -205,14 +209,9 @@ class ExportSession extends ChangeNotifier {
         .where((r) => r.state is BridgeExportQueueState_Running)
         .firstOrNull;
     final held = job?.held ?? false;
-    final canRevise = job?.activity?.canRevise == true;
-    final comp = canRevise && held
-        ? _app
-            .comps()
-            .where((p) => p.$1.internalid == job?.comp)
-            .firstOrNull
-            ?.$1
-        : null;
+    final canRevise =
+        job?.activity?.canRevise == true && !job!.facts.elsewhere;
+    final comp = canRevise && held ? _compOf(job) : null;
     var edited = false;
     if (comp != null && job != null) {
       try {
@@ -284,8 +283,9 @@ class ExportSession extends ChangeNotifier {
       }
       if (running?.internalid != id ||
           running?.internalproject != _app.project?.internalid) {
-        final comp =
-            _app.comps().where((p) => p.$1.internalid == id).firstOrNull?.$1;
+        final comp = delivery.active?.facts.elsewhere == true
+            ? null
+            : _app.comps().where((p) => p.$1.internalid == id).firstOrNull?.$1;
         if (comp == null) {
           if (running != null) {
             _clear();

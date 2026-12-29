@@ -93,8 +93,8 @@ extension _Checks on _ExportDialogState {
     final there = _remoteStays ? null : _inTheWay;
     final video = _format.type == ExportOutputType.video;
     final opaque = _picture && live && _seeThrough && !_alphaChannel;
-    final carrier =
-        _formats.where((f) => f.key == 'prores_4444').firstOrNull;
+    final keeps = _format.key.startsWith('hap') ? 'hap_alpha' : 'prores_4444';
+    final carrier = _formats.where((f) => f.key == keeps).firstOrNull;
     _Check line(_Tone tone, String id, String text,
             [String? fix, VoidCallback? mend]) =>
         (tone: tone, id: id, text: text, fix: fix, mend: mend);
@@ -174,7 +174,7 @@ extension _Checks on _ExportDialogState {
           if (!_caps.alpha) _setFormat(carrier!);
           _edit(() {
             _alphaChannel = true;
-            _straightAlpha = _format.key != 'exr';
+            _straightAlpha = _caps.straightAlpha;
           });
         }),
       if (there != null && _overwrites)

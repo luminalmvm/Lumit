@@ -2,6 +2,7 @@ use flutter_rust_bridge::frb;
 use lumit_core::anim::Property;
 use lumit_core::fx::phys::wires::Wires;
 use lumit_core::model::{Document, EffectValue};
+use lumit_core::planes::sources;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -84,7 +85,7 @@ impl LayerReference {
         at_frame: i64,
         staged: Vec<BridgeEffectInstance>,
     ) -> Result<Option<BridgeParticleWires>, BridgeError> {
-        let doc = self.staged(&staged)?;
+        let doc = self.staged(effect, &staged)?;
         let frame = self.own_frame(&doc, at_frame);
         Ok(
             lumit_render::sim::phys_box::wires(&doc, self.comp_id, self.layer_id, effect, frame)
@@ -98,14 +99,18 @@ impl LayerReference {
         })
     }
 
-    fn staged(&self, staged: &[BridgeEffectInstance]) -> Result<Arc<Document>, BridgeError> {
+    fn staged(
+        &self,
+        effect: Uuid,
+        staged: &[BridgeEffectInstance],
+    ) -> Result<Arc<Document>, BridgeError> {
         let mut doc = self.snapshot()?;
         if !staged.is_empty() {
             if let Some(l) = Arc::make_mut(&mut doc)
                 .comp_mut(self.comp_id)
                 .and_then(|c| c.layers.iter_mut().find(|l| l.id == self.layer_id))
             {
-                l.effects = staged
+                *sources::stack_mut(l, effect) = staged
                     .iter()
                     .map(BridgeEffectInstance::get_effects)
                     .collect();
@@ -126,7 +131,7 @@ impl LayerReference {
         let Ok([x, y, z]) = <[f64; 3]>::try_from(to) else {
             return Ok(None);
         };
-        let mut doc = self.staged(&staged)?;
+        let mut doc = self.staged(effect, &staged)?;
         let frame = self.own_frame(&doc, at_frame);
         let wires = |doc: &Arc<Document>| {
             lumit_render::sim::phys_box::wires(doc, self.comp_id, self.layer_id, effect, frame)
@@ -141,7 +146,10 @@ impl LayerReference {
         if let Some(inst) = Arc::make_mut(&mut doc)
             .comp_mut(self.comp_id)
             .and_then(|c| c.layers.iter_mut().find(|l| l.id == self.layer_id))
-            .and_then(|l| l.effects.iter_mut().find(|e| e.id == effect))
+            .and_then(|l| {
+                let mut stack = sources::stack_mut(l, effect).iter_mut();
+                stack.find(|e| e.id == effect)
+            })
         {
             for p in &mut inst.params {
                 if let Some((_, v)) = values.iter().find(|(row, _)| *row == p.id) {

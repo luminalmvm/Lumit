@@ -53,12 +53,33 @@ impl<'a> Reader<'a> {
         }
     }
 
+    pub fn miss(&mut self, name: &str) -> Result<(), SceneError> {
+        self.take(name.len().saturating_add(24))?;
+        self.missing.push(name.to_string());
+        Ok(())
+    }
+
     /// Charge `bytes` to the budget, and stop if the user has given up.
     pub fn take(&mut self, bytes: usize) -> Result<(), SceneError> {
         self.check()?;
         self.budget
             .take_bytes(bytes as u64)
             .map_err(|_| self.too_large())
+    }
+
+    pub fn step(&mut self, items: usize, work: usize) -> Result<(), SceneError> {
+        self.check()?;
+        let items = self.budget.take_items(items as u64);
+        items
+            .and_then(|()| self.budget.take_work(work as u64))
+            .map_err(|_| self.too_large())
+    }
+
+    pub fn brief(&mut self, bytes: usize) -> Result<(), SceneError> {
+        if bytes as u64 > self.budget.bytes_remaining() {
+            return Err(self.too_large());
+        }
+        self.step(0, bytes / 8)
     }
 
     /// Read a whole file, never more than the budget has left.
@@ -87,12 +108,25 @@ impl<'a> Reader<'a> {
             self.take(bytes.len())?;
             return Ok(Some(bytes));
         }
-        match find(&self.dir, &lumit_ingress::unescape(uri)) {
-            Some(file) => self.read_file(&file).map(Some),
-            None => {
-                self.missing.push(uri.to_string());
+        self.open(&lumit_ingress::unescape(uri), uri)
+    }
+
+    pub fn fetch_beside(&mut self, uri: &str) -> Result<Option<Vec<u8>>, SceneError> {
+        self.open(relative(&lumit_ingress::unescape(uri)), uri)
+    }
+
+    fn open(&mut self, named: &str, uri: &str) -> Result<Option<Vec<u8>>, SceneError> {
+        let left = self.budget.bytes_remaining();
+        match find(&self.dir, named).map(|file| lumit_ingress::read_capped(&file, left)) {
+            Some(Ok(bytes)) => {
+                self.take(bytes.len())?;
+                Ok(Some(bytes))
+            }
+            None | Some(Err(lumit_ingress::IngressError::Io { .. })) => {
+                self.miss(uri)?;
                 Ok(None)
             }
+            Some(Err(_)) => Err(self.too_large()),
         }
     }
 
@@ -106,7 +140,7 @@ impl<'a> Reader<'a> {
             reader.set_format(named);
         }
         let Ok(mut reader) = reader.with_guessed_format() else {
-            self.missing.push(name.to_string());
+            self.miss(name)?;
             return Ok(None);
         };
         let mut limits = image::Limits::default();
@@ -116,7 +150,7 @@ impl<'a> Reader<'a> {
             Ok(picture) => picture.into_rgba8(),
             Err(image::ImageError::Limits(_)) => return Err(self.too_large()),
             Err(_) => {
-                self.missing.push(name.to_string());
+                self.miss(name)?;
                 return Ok(None);
             }
         };
@@ -126,6 +160,14 @@ impl<'a> Reader<'a> {
             height: picture.height(),
             rgba8: picture.into_raw(),
         }))
+    }
+}
+
+pub(crate) fn relative(named: &str) -> &str {
+    if named.contains(':') || named.starts_with(['/', '\\']) {
+        named.rsplit(['/', '\\']).next().unwrap_or(named)
+    } else {
+        named
     }
 }
 

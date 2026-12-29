@@ -4896,6 +4896,17 @@ impl LayerReference {
         self.with_instances(InstanceHome::Effects, edit)
     }
 
+    #[frb(ignore)]
+    pub(crate) fn with_stack_of(
+        &self,
+        effect: Uuid,
+        edit: impl FnOnce(&mut Vec<EffectInstance>) -> Result<(), BridgeError>,
+    ) -> Result<(), BridgeError> {
+        let worn = lumit_core::planes::sources::wearing(&self.item()?, effect).map(|c| c.id);
+        let home = worn.or(self.graph_clip);
+        self.with_instances(home.map_or(InstanceHome::Effects, InstanceHome::Clip), edit)
+    }
+
     /// [`Self::with_effects`] for any list a param command can land on
     /// ([`InstanceHome`]). Each holds `EffectInstance`s, so all that differs is
     /// which list is read and which op commits it, and no command below grows
@@ -5023,9 +5034,14 @@ impl LayerReference {
     /// out of one render with one set of passes, so which file is read for the
     /// list does not matter, and the first is the one that is certainly there.
     #[cfg(feature = "media")]
-    fn exr_path(&self) -> Option<std::path::PathBuf> {
+    fn exr_path(&self, clip: Option<Uuid>) -> Option<std::path::PathBuf> {
+        use lumit_core::sequence::ClipSource;
         let layer = self.item().ok()?;
-        let item = layer.single_footage()?;
+        let on_clip = |id| match crate::editorial_placement::find(&layer, id).ok()?.source {
+            ClipSource::Footage(item) => Some(item),
+            _ => None,
+        };
+        let item = clip.map_or_else(|| layer.single_footage(), on_clip)?;
         let proj = self.project().ok()?;
         let proj = proj.read().ok()?;
         let doc = proj.store.snapshot();
@@ -5041,12 +5057,18 @@ impl LayerReference {
     /// an effect with no list shows four None dropdowns, which is the honest
     /// picture of "there is nothing here to extract".
     #[cfg(feature = "media")]
-    pub(crate) fn seed_extract_channels(&self, instance: &mut lumit_core::model::EffectInstance) {
+    pub(crate) fn seed_extract_channels(
+        &self,
+        clip: Option<Uuid>,
+        instance: &mut lumit_core::model::EffectInstance,
+    ) {
         use lumit_core::fx::effects::extract_channels as ec;
         if instance.effect.match_name != "extract_channels" {
             return;
         }
-        let Some(path) = self.exr_path() else { return };
+        let Some(path) = self.exr_path(clip) else {
+            return;
+        };
         let Ok(channels) = lumit_media::exr::channels(&path) else {
             return;
         };
@@ -5067,10 +5089,11 @@ impl LayerReference {
     #[cfg(feature = "media")]
     pub(crate) fn reload_extract_channels(&self, effect: Uuid) -> Result<(), BridgeError> {
         use lumit_core::fx::effects::extract_channels as ec;
-        let path = self.exr_path().ok_or(BridgeError::NotFootage)?;
+        let clip = lumit_core::planes::sources::wearing(&self.item()?, effect).map(|c| c.id);
+        let path = self.exr_path(clip).ok_or(BridgeError::NotFootage)?;
         let channels =
             lumit_media::exr::channels(&path).map_err(|_| BridgeError::MediaPathUnresolved)?;
-        self.with_effects(move |effects| {
+        self.with_stack_of(effect, move |effects| {
             let inst = effects
                 .iter_mut()
                 .find(|e| e.id == effect)
@@ -5105,7 +5128,12 @@ impl LayerReference {
     /// Extract channels lands with four None dropdowns. The same picture the
     /// effect shows on a layer that is not an OpenEXR.
     #[cfg(not(feature = "media"))]
-    pub(crate) fn seed_extract_channels(&self, _instance: &mut lumit_core::model::EffectInstance) {}
+    pub(crate) fn seed_extract_channels(
+        &self,
+        _clip: Option<Uuid>,
+        _instance: &mut lumit_core::model::EffectInstance,
+    ) {
+    }
 
     /// The Reload channels button in a build with no decoder: nothing to read,
     /// said plainly rather than by doing nothing.

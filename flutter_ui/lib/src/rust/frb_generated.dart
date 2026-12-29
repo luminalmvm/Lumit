@@ -49416,8 +49416,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeExportFacts dco_decode_bridge_export_facts(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return BridgeExportFacts(
       width: dco_decode_u_32(arr[0]),
       frames: dco_decode_u_32(arr[1]),
@@ -49426,6 +49426,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       missing: dco_decode_bool(arr[4]),
       earlier: dco_decode_bool(arr[5]),
       kept: dco_decode_bool(arr[6]),
+      elsewhere: dco_decode_bool(arr[7]),
     );
   }
 
@@ -50121,23 +50122,25 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeFormatCaps dco_decode_bridge_format_caps(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 14)
-      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return BridgeFormatCaps(
       video: dco_decode_bool(arr[0]),
       audio: dco_decode_bool(arr[1]),
       alpha: dco_decode_bool(arr[2]),
       alphaMode: dco_decode_bool(arr[3]),
-      gif: dco_decode_bool(arr[4]),
-      depths: dco_decode_list_prim_u_32_strict(arr[5]),
-      bitRate: dco_decode_bool(arr[6]),
-      audioBitRate: dco_decode_bool(arr[7]),
-      audioDepths: dco_decode_list_prim_u_32_strict(arr[8]),
-      audioRates: dco_decode_list_prim_u_32_strict(arr[9]),
-      metadata: dco_decode_bool(arr[10]),
-      colourSpaces: dco_decode_list_String(arr[11]),
-      maxFps: dco_decode_u_32(arr[12]),
-      subtitles: dco_decode_bool(arr[13]),
+      straightAlpha: dco_decode_bool(arr[4]),
+      gif: dco_decode_bool(arr[5]),
+      depths: dco_decode_list_prim_u_32_strict(arr[6]),
+      bitRate: dco_decode_bool(arr[7]),
+      audioBitRate: dco_decode_bool(arr[8]),
+      audioDepths: dco_decode_list_prim_u_32_strict(arr[9]),
+      audioRates: dco_decode_list_prim_u_32_strict(arr[10]),
+      metadata: dco_decode_bool(arr[11]),
+      colourSpaces: dco_decode_list_String(arr[12]),
+      maxFps: dco_decode_u_32(arr[13]),
+      subtitles: dco_decode_bool(arr[14]),
+      anySize: dco_decode_bool(arr[15]),
     );
   }
 
@@ -64103,6 +64106,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_missing = sse_decode_bool(deserializer);
     var var_earlier = sse_decode_bool(deserializer);
     var var_kept = sse_decode_bool(deserializer);
+    var var_elsewhere = sse_decode_bool(deserializer);
     return BridgeExportFacts(
         width: var_width,
         frames: var_frames,
@@ -64110,7 +64114,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         edited: var_edited,
         missing: var_missing,
         earlier: var_earlier,
-        kept: var_kept);
+        kept: var_kept,
+        elsewhere: var_elsewhere);
   }
 
   @protected
@@ -64913,6 +64918,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_audio = sse_decode_bool(deserializer);
     var var_alpha = sse_decode_bool(deserializer);
     var var_alphaMode = sse_decode_bool(deserializer);
+    var var_straightAlpha = sse_decode_bool(deserializer);
     var var_gif = sse_decode_bool(deserializer);
     var var_depths = sse_decode_list_prim_u_32_strict(deserializer);
     var var_bitRate = sse_decode_bool(deserializer);
@@ -64923,11 +64929,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_colourSpaces = sse_decode_list_String(deserializer);
     var var_maxFps = sse_decode_u_32(deserializer);
     var var_subtitles = sse_decode_bool(deserializer);
+    var var_anySize = sse_decode_bool(deserializer);
     return BridgeFormatCaps(
         video: var_video,
         audio: var_audio,
         alpha: var_alpha,
         alphaMode: var_alphaMode,
+        straightAlpha: var_straightAlpha,
         gif: var_gif,
         depths: var_depths,
         bitRate: var_bitRate,
@@ -64937,7 +64945,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         metadata: var_metadata,
         colourSpaces: var_colourSpaces,
         maxFps: var_maxFps,
-        subtitles: var_subtitles);
+        subtitles: var_subtitles,
+        anySize: var_anySize);
   }
 
   @protected
@@ -80983,6 +80992,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self.missing, serializer);
     sse_encode_bool(self.earlier, serializer);
     sse_encode_bool(self.kept, serializer);
+    sse_encode_bool(self.elsewhere, serializer);
   }
 
   @protected
@@ -81574,6 +81584,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self.audio, serializer);
     sse_encode_bool(self.alpha, serializer);
     sse_encode_bool(self.alphaMode, serializer);
+    sse_encode_bool(self.straightAlpha, serializer);
     sse_encode_bool(self.gif, serializer);
     sse_encode_list_prim_u_32_strict(self.depths, serializer);
     sse_encode_bool(self.bitRate, serializer);
@@ -81584,6 +81595,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_list_String(self.colourSpaces, serializer);
     sse_encode_u_32(self.maxFps, serializer);
     sse_encode_bool(self.subtitles, serializer);
+    sse_encode_bool(self.anySize, serializer);
   }
 
   @protected

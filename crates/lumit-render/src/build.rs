@@ -1506,9 +1506,13 @@ fn comp_walk(
                     // in point on the card, each from the driver walk at its own
                     // time, so there is nothing to scan here.
                     if lumit_core::fx::points::stepped::carried(comp, e) {
+                        let own = owner.map(|layer| {
+                            let doc = &context.document;
+                            crate::trails::on_own_clock(doc, comp, layer, e, clone_number, inset)
+                        });
                         return lumit_core::fx::points::schedule::PointsSchedule {
                             schedule: lumit_core::fx::points::schedule::Schedule::default(),
-                            t,
+                            t: t - own.as_ref().map_or(0.0, |(_, on)| *on),
                             projection,
                             late,
                             late_drive: late_drive.clone(),
@@ -1518,15 +1522,8 @@ fn comp_walk(
                             text,
                             label,
                             grow,
-                            trails: match owner {
-                                Some(layer) => Some(crate::trails::carriage(
-                                    &context.document,
-                                    comp,
-                                    layer,
-                                    e,
-                                    clone_number,
-                                    inset,
-                                )),
+                            trails: match own {
+                                Some((trails, _)) => Some(trails),
                                 None => crate::sim::stand_in::carriage(
                                     doc,
                                     comp,
@@ -2542,7 +2539,8 @@ fn comp_walk(
         comp.environment_backdrop(t_comp),
     ]
     .map(|s| s.filter(|_| !spliced));
-    let maps = crate::cloud::map_layers(comp, spliced);
+    let dressed = lumit_core::planes::dressed::at(doc, comp, t_comp);
+    let maps = crate::cloud::map_layers(dressed.as_ref().map_or(comp, |(_, c)| c), spliced);
     let mut draws: Vec<CompLayerDraw> = Vec::new();
     let lens = std::cell::OnceCell::new();
     for (idx, layer) in comp.layers.iter().enumerate().rev() {

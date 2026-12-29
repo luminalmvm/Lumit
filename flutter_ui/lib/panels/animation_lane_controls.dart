@@ -45,6 +45,31 @@ bool changeLanes(LumitUiState ui, String path,
 double _laneScale(bool colour, BridgeLaneBlend blend) =>
     colour && blend == BridgeLaneBlend.multiply ? 100 : 1;
 
+bool deletePickedLanes(LumitUiState ui, Iterable<String> paths) {
+  final picked = <String, Set<String>>{};
+  for (final path in paths) {
+    final split = path.lastIndexOf('/lane/');
+    if (split < 0) continue;
+    (picked[path.substring(0, split)] ??= {})
+        .add(path.substring(split + 6).split('/').first);
+  }
+  var deleted = false;
+  for (final MapEntry(key: parent, value: ids) in picked.entries) {
+    bool gone(BridgeAnimationLane lane) => ids.contains(lane.id.toString());
+    if (!currentGraphChannels(ui, [parent], laneAxes: true)
+            .any((c) => c.stored.lanes.any(gone)) ||
+        !changeLanes(ui, parent, (lanes, _) => lanes.removeWhere(gone))) {
+      continue;
+    }
+    deleted = true;
+    ui.model.refresh();
+    if (ids.contains(ui.animationTargets[parent])) {
+      ui.requestSelectProperty(parent);
+    }
+  }
+  return deleted;
+}
+
 class LaneButton extends StatelessWidget {
   final String path;
   final CompositionReference comp;

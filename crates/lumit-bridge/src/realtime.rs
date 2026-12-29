@@ -148,9 +148,10 @@ pub(crate) fn wireframe_document(document: &mut lumit_core::model::Document) {
             continue;
         };
         for layer in &mut std::sync::Arc::make_mut(comp).layers {
-            for fx in layer.effects.iter_mut().chain(layer.styles.iter_mut()) {
-                fx.enabled = false;
-            }
+            lumit_core::planes::sources::each_stack_mut(layer, &mut |stack| {
+                stack.iter_mut().for_each(|fx| fx.enabled = false);
+            });
+            layer.styles.iter_mut().for_each(|fx| fx.enabled = false);
             layer.matte = None;
             layer.switches.motion_blur = false;
             layer.blend = lumit_core::model::BlendMode::default();

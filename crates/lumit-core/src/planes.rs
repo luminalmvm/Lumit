@@ -22,6 +22,7 @@
 use crate::model::{Composition, EffectInstance, EffectValue, Layer};
 use crate::time::CompTime;
 
+pub mod dressed;
 pub mod sources;
 
 /// The `planes/` sidecar tier's version, fed into every hash here so a build
