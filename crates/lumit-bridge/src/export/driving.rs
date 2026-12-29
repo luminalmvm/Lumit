@@ -12,7 +12,7 @@ mod activity;
 pub(crate) mod carry;
 #[cfg(target_arch = "wasm32")]
 mod carry {
-    pub(super) type Kept = std::convert::Infallible;
+    pub(super) enum Kept {}
 }
 pub(crate) mod facts;
 pub(crate) mod finished;
