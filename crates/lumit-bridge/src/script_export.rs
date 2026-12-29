@@ -14,7 +14,11 @@ fn decode(value: Value) -> Result<ExportSpec, String> {
     if let Some(key) = fields.keys().find(|key| known.get(key.as_str()).is_none()) {
         return Err(format!("There is no export setting called {key}."));
     }
-    let spec: ExportSpec = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    let alpha_given = fields.contains_key("alpha");
+    let mut spec: ExportSpec = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    if !alpha_given {
+        spec.alpha = spec.format.usual_alpha();
+    }
     if spec
         .range
         .is_some_and(|(a, b)| a >= b || i64::try_from(b).is_err())
@@ -157,4 +161,22 @@ pub(crate) fn save(name: &str, value: Value) -> Result<(), ScriptError> {
     spec.check().map_err(ScriptError::BadArgs)?;
     library.put(name, spec).map_err(ScriptError::BadArgs)?;
     library.save_default().map_err(ScriptError::Failed)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use lumit_render::export::AlphaMode;
+
+    #[test]
+    fn alpha_left_unsaid_is_what_the_format_is_read_as() {
+        let alpha = |spec: Value| decode(spec).unwrap().alpha;
+        let vp9 = serde_json::json!({"format": {"Video": "Vp9"}});
+        assert_eq!(alpha(vp9), AlphaMode::Straight);
+        let exr = serde_json::json!({"format": {"Images": "Exr"}});
+        assert_eq!(alpha(exr), AlphaMode::Premultiplied);
+        let said = serde_json::json!({"format": {"Video": "Vp9"}, "alpha": "Premultiplied"});
+        assert_eq!(alpha(said), AlphaMode::Premultiplied);
+    }
 }

@@ -1,4 +1,6 @@
-use super::{ColourSpace, BUILT_IN_COLOUR_SPACES, EXPORT_AUDIO_RATES, UNTAGGED_COLOUR_SPACE};
+use super::{
+    AlphaMode, ColourSpace, BUILT_IN_COLOUR_SPACES, EXPORT_AUDIO_RATES, UNTAGGED_COLOUR_SPACE,
+};
 use lumit_media::encode::BitDepth;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -274,6 +276,13 @@ impl ExportFormat {
                 subtitles: false,
                 any_size: false,
             },
+        }
+    }
+
+    pub fn usual_alpha(self) -> AlphaMode {
+        match self {
+            ExportFormat::Images(lumit_media::encode::ImageFormat::Exr) => AlphaMode::Premultiplied,
+            _ => AlphaMode::Straight,
         }
     }
 

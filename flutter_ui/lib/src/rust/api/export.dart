@@ -962,6 +962,7 @@ class BridgeFormatCaps {
   /// The choice of premultiplied or straight alpha means something. False
   /// for a GIF, whose kept pixels are always straight.
   final bool alphaMode;
+  final bool straightAlpha;
 
   /// Dither, palette and plays apply, which only a GIF has.
   final bool gif;
@@ -1011,6 +1012,7 @@ class BridgeFormatCaps {
     required this.audio,
     required this.alpha,
     this.alphaMode = false,
+    this.straightAlpha = true,
     this.gif = false,
     required this.depths,
     required this.bitRate,
@@ -1033,6 +1035,7 @@ class BridgeFormatCaps {
       audio.hashCode ^
       alpha.hashCode ^
       alphaMode.hashCode ^
+      straightAlpha.hashCode ^
       gif.hashCode ^
       depths.hashCode ^
       bitRate.hashCode ^
@@ -1054,6 +1057,7 @@ class BridgeFormatCaps {
           audio == other.audio &&
           alpha == other.alpha &&
           alphaMode == other.alphaMode &&
+          straightAlpha == other.straightAlpha &&
           gif == other.gif &&
           depths == other.depths &&
           bitRate == other.bitRate &&

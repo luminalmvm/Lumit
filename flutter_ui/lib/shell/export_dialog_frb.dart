@@ -447,7 +447,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   bool _honourSolo = true;
   int _depth = 8;
   bool _alphaChannel = false;
-  bool _straightAlpha = false;
+  bool _straightAlpha = true;
 
   /// A GIF's own choices: the dither (0 diffusion, 1 pattern, 2 none), a
   /// palette for each frame, and how many times it plays, 0 for forever.
@@ -1919,8 +1919,12 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                 label: (alpha) => alpha
                     ? l10n.exportChannelsRgbAlpha
                     : l10n.exportChannelsRgb,
-                onChanged:
-                    _caps.alpha ? (a) => _edit(() => _alphaChannel = a) : null,
+                onChanged: _caps.alpha
+                    ? (a) => _edit(() {
+                          _alphaChannel = a;
+                          _straightAlpha = _caps.straightAlpha;
+                        })
+                    : null,
               ),
             ),
             dimmed: dim,
@@ -2988,6 +2992,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     final caps = exportFormatCaps(codec: _format.key);
     if (!caps.alpha) _alphaChannel = false;
     if (_format.key == 'hap_alpha') _alphaChannel = true;
+    if (caps.straightAlpha != _caps.straightAlpha) {
+      _straightAlpha = caps.straightAlpha;
+    }
     int held(List<int> offered, int now) => offered.isEmpty
         ? now
         : offered.lastWhere((v) => v <= now, orElse: () => offered.first);

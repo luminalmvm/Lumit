@@ -174,7 +174,7 @@ extension _Checks on _ExportDialogState {
           if (!_caps.alpha) _setFormat(carrier!);
           _edit(() {
             _alphaChannel = true;
-            _straightAlpha = _format.key != 'exr';
+            _straightAlpha = _caps.straightAlpha;
           });
         }),
       if (there != null && _overwrites)

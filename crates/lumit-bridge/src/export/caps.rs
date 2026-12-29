@@ -21,6 +21,7 @@ pub(crate) fn format_caps(codec: &str) -> BridgeFormatCaps {
         audio: caps.audio,
         alpha: caps.alpha,
         alpha_mode: caps.alpha_mode,
+        straight_alpha: format.usual_alpha() == lumit_render::export::AlphaMode::Straight,
         gif: caps.gif,
         depths: caps
             .depths
