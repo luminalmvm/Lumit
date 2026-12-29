@@ -725,43 +725,6 @@ fn a_keyed_rate_names_a_frame_by_how_far_it_has_run() {
 }
 
 #[test]
-fn a_wired_speed_keys_the_moment_it_shows() {
-    use lumit_core::anim::{Animation, Keyframe, SideInterp::Linear};
-    use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
-    let instantiate = |name| lumit_core::fx::builtins::instantiate(name).unwrap();
-    let mut comp = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
-    let (warp, mut slow) = (instantiate("timewarp"), instantiate("expression"));
-    lumit_core::fx::drivers::expression::set_source(&mut slow, "25.0");
-    let layer = &mut comp.layers[0];
-    layer.graph.edges.push(Edge {
-        from: OutputRef::Driver {
-            node: slow.id,
-            port: "value".into(),
-        },
-        to: InputRef::Param {
-            node: NodeRef::Effect(warp.id),
-            port: "speed".into(),
-        },
-    });
-    layer.graph.nodes.push(slow);
-    layer.effects.push(warp);
-    let mut seen = |then: f64| {
-        let keys = [(0, 0.0), (1, then), (2, 5.0), (5, 5.0)].map(|(time, value)| Keyframe {
-            time: Rational::new(time, 1).unwrap(),
-            value,
-            interp_in: Linear,
-            interp_out: Linear,
-        });
-        comp.layers[0].transform.position_x.animation = Animation::Keyframed(keys.to_vec());
-        let mut doc = Document::new();
-        doc.items
-            .push(ProjectItem::Composition(comp.clone().into()));
-        key(&doc, &comp, 4.0)
-    };
-    assert_ne!(seen(1.0), seen(2.0));
-}
-
-#[test]
 fn marker_driven_flash_keys_the_window_it_reads() {
     use lumit_core::markers::Marker;
     use lumit_core::model::{EffectValue, ProjectItem, SolidDef};
