@@ -176,6 +176,7 @@ impl TimeLoop {
         (t, frame): (f64, f64),
         lt: f64,
     ) -> Vec<(Uuid, Moment)> {
+        let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
         let Some(source) = e.layer_ref("source") else {
             return Vec::new();
         };

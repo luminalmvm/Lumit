@@ -113,7 +113,7 @@ impl Job {
         let to = from + rows.len() as u32;
         self.scan.spans(from, to, scratch, |y, x, cells| {
             let row = &mut rows[y - from as usize];
-            row.fill(x, y, cells, flat, &|px, j, y, v| paint(px, y, j, &[v]));
+            row.fill(x, y, cells, flat, &paint);
         });
     }
 }

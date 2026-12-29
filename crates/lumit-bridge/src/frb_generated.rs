@@ -51991,6 +51991,7 @@ impl SseDecode for crate::api::export::finished::BridgeExportFacts {
         let mut var_missing = <bool>::sse_decode(deserializer);
         let mut var_earlier = <bool>::sse_decode(deserializer);
         let mut var_kept = <bool>::sse_decode(deserializer);
+        let mut var_elsewhere = <bool>::sse_decode(deserializer);
         return crate::api::export::finished::BridgeExportFacts {
             width: var_width,
             frames: var_frames,
@@ -51999,6 +52000,7 @@ impl SseDecode for crate::api::export::finished::BridgeExportFacts {
             missing: var_missing,
             earlier: var_earlier,
             kept: var_kept,
+            elsewhere: var_elsewhere,
         };
     }
 }
@@ -73591,6 +73593,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::export::finished::BridgeExpor
             self.missing.into_into_dart().into_dart(),
             self.earlier.into_into_dart().into_dart(),
             self.kept.into_into_dart().into_dart(),
+            self.elsewhere.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -88457,6 +88460,7 @@ impl SseEncode for crate::api::export::finished::BridgeExportFacts {
         <bool>::sse_encode(self.missing, serializer);
         <bool>::sse_encode(self.earlier, serializer);
         <bool>::sse_encode(self.kept, serializer);
+        <bool>::sse_encode(self.elsewhere, serializer);
     }
 }
 
