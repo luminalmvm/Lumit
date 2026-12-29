@@ -77,9 +77,22 @@ double rollAt(BridgeTransform tf, BridgeMotionKey key) =>
     evaluateScalar(tf.rotationX, _seconds(key));
 
 BridgeTransform transformWithRoll(BridgeTransform tf, PathKeys across,
-        BridgeMotionKey key, double degrees) =>
-    withPath(tf,
-        roll: keyedAt(tf.rotationX, across, key, degrees, side: easyEase));
+    BridgeMotionKey key, double degrees) {
+  final end = otherEnd(across, across.indexWhere((k) => k.time == key.time));
+  final turns = end == null
+      ? 0
+      : ((rollAt(tf, end) - rollAt(tf, key)) / 360).roundToDouble();
+  var roll = keyedAt(tf.rotationX, across, key, degrees, side: easyEase);
+  if (end != null) {
+    roll = keyedAt(roll, across, end, degrees + turns * 360, side: easyEase);
+  }
+  return withPath(tf, roll: roll);
+}
+
+bool _keyedOnlyOn(PathKeys keys, List<BridgeKeyframe> scalar) {
+  final times = {for (final key in keys) _seconds(key)};
+  return scalar.every((k) => times.contains(rationalSeconds(k.time)));
+}
 
 bool endsJoined(PathKeys keys) =>
     keys.length > 3 && _apart(keys.first, keys.last) <= 1e-6;
@@ -104,17 +117,16 @@ BridgeTransform? transformWithEndsJoined(BridgeTransform tf, PathKeys keys,
   for (var i = 1; i < keys.length; i++) {
     long += _apart(keys[i - 1], keys[i]);
   }
+  if (long == 0) return null;
   final fits = long / (long + _apart(keys.last, keys.first));
-  final moved = <int, int>{};
+  final shift = <double, BridgeRational>{};
+  var least = first;
   for (final (i, key) in keys.indexed) {
     final to = (first + (key.frame - first) * fits).round();
-    final least = i == 0 ? first : moved[keys[i - 1].frame]! + 1;
-    moved[key.frame] =
-        math.min(math.max(to, least), last - (keys.length - i));
+    final frame = math.min(math.max(to, least), last - (keys.length - i));
+    shift[_seconds(key)] = timeOf(frame);
+    least = frame + 1;
   }
-  final shift = {
-    for (final key in keys) _seconds(key): timeOf(moved[key.frame]!),
-  };
   BridgeSideInterp quicker(BridgeSideInterp side) => switch (side) {
         BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
             BridgeBezierSide(
@@ -122,18 +134,20 @@ BridgeTransform? transformWithEndsJoined(BridgeTransform tf, PathKeys keys,
         _ => side,
       };
   BridgeScalar joined(BridgeScalar was) {
-    if (was is! BridgeScalar_Keyframed || was.field0.isEmpty) return was;
+    if (was is! BridgeScalar_Keyframed ||
+        was.field0.isEmpty ||
+        !_keyedOnlyOn(keys, was.field0)) {
+      return was;
+    }
     final kept = [
       for (final k in was.field0)
-        if (shift[rationalSeconds(k.time)] case final time?)
-          BridgeKeyframe(
-            time: time,
-            value: k.value,
-            interpIn: quicker(k.interpIn),
-            interpOut: quicker(k.interpOut),
-          ),
+        BridgeKeyframe(
+          time: shift[rationalSeconds(k.time)]!,
+          value: k.value,
+          interpIn: quicker(k.interpIn),
+          interpOut: quicker(k.interpOut),
+        ),
     ];
-    if (kept.isEmpty) return was;
     return BridgeScalar.keyframed([
       ...kept,
       BridgeKeyframe(
@@ -152,10 +166,13 @@ BridgeTransform? transformWithEndsJoined(BridgeTransform tf, PathKeys keys,
       roll: joined(tf.rotationX));
 }
 
-BridgeTransform transformWithoutKey(BridgeTransform tf, BridgeMotionKey key) {
+BridgeTransform transformWithoutKey(
+    BridgeTransform tf, PathKeys across, BridgeMotionKey key) {
   final at = _seconds(key);
   BridgeScalar without(BridgeScalar was) {
-    if (was is! BridgeScalar_Keyframed) return was;
+    if (was is! BridgeScalar_Keyframed || !_keyedOnlyOn(across, was.field0)) {
+      return was;
+    }
     final kept = [
       for (final k in was.field0)
         if (rationalSeconds(k.time) != at) k,

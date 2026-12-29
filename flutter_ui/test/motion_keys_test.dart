@@ -81,8 +81,66 @@ void main() {
     expect(otherEnd(ring, 3)!.frame, 0);
     expect(otherEnd(ring, 1), isNull);
     final open = transformWithoutKey(
-        _transform(x: _keyed([(0, 0), (20, 300), (50, 300), (60, 0)])), ring.last);
+        _transform(x: _keyed([(0, 0), (20, 300), (50, 300), (60, 0)])),
+        ring,
+        ring.last);
     expect(_values(open.positionX), [(0, 0), (20, 300), (50, 300)]);
+  });
+
+  test('rotation keyed apart from the path is left alone', () {
+    for (final roll in [
+      _keyed([(0, 0), (100, 360)]),
+      _keyed([(0, 0), (10, 90), (50, 360)]),
+    ]) {
+      final tf = withPath(along, roll: roll, z: _keyed([(0, 0), (30, 900)]));
+      final joined = transformWithEndsJoined(tf, path, _at)!;
+      expect(joined.rotationX, roll);
+      expect(joined.positionZ, tf.positionZ);
+      final cut = transformWithoutKey(tf, path, path.last);
+      expect(cut.rotationX, roll);
+      expect(_values(cut.positionX), [(0, 0), (20, 300)]);
+    }
+    final rolled = withPath(along, roll: _keyed([(0, 5), (50, 90)]));
+    expect(_values(transformWithEndsJoined(rolled, path, _at)!.rotationX),
+        [(0, 5), (29, 90), (50, 5)]);
+    expect(_values(transformWithoutKey(rolled, path, path.last).rotationX),
+        [(0, 5)]);
+  });
+
+  test('keys that share a place or a frame', () {
+    final still = _path([(0, 5.0, 5.0, 0.0), (20, 5.0, 5.0, 0.0), (50, 5.0, 5.0, 0.0)]);
+    expect(transformWithEndsJoined(along, still, _at), isNull);
+
+    BridgeRational t(int num) => BridgeRational(num: num, den: 100);
+    final close = [
+      for (final (time, x) in [(0, 0.0), (41, 100.0), (43, 200.0), (200, 300.0)])
+        BridgeMotionKey(
+            time: t(time), frame: time * _fps ~/ 100, x: x, y: 0, z: 0),
+    ];
+    final joined = transformWithEndsJoined(
+        _transform(
+            x: BridgeScalar.keyframed([
+          for (final key in close)
+            BridgeKeyframe(
+                time: key.time,
+                value: key.x,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear()),
+        ])),
+        close,
+        _at)!;
+    expect(_values(joined.positionX),
+        [(0, 0), (5, 100), (6, 200), (25, 300), (50, 0)]);
+  });
+
+  test('joined ends roll together and keep their whole turns', () {
+    final ring = _path([...corners, (60, 0.0, 0.0, 0.0)]);
+    final tf = _transform(
+        roll: _keyed([(0, 10), (20, 0), (50, 0), (60, 370)]));
+    expect(_values(transformWithRoll(tf, ring, ring.first, 0).rotationX),
+        [(0, 0), (20, 0), (50, 0), (60, 360)]);
+    expect(_values(transformWithRoll(tf, ring, ring.last, 400).rotationX),
+        [(0, 40), (20, 0), (50, 0), (60, 400)]);
   });
 
   test('a path with no frame to spare cannot be joined', () {

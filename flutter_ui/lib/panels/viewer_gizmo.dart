@@ -2421,7 +2421,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
 
   int? _motionKey;
   HandleSide? _motionSide;
-  ({UuidValue layer, int frame})? _pickedKey;
+  ({UuidValue layer, BridgeRational time})? _pickedKey;
   PathSpot? _hotLine;
   RingTurn? _roll;
 
@@ -2970,6 +2970,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final boxed = [for (final box in outlined) if (_showsBox(box)) box];
     final frame = _pointsFrame;
     if (frame == null && _turnBox != null) _turnBox = null;
+    if (!widget.uiState.selectedLayerIds.contains(_pickedKey?.layer)) {
+      _pickedKey = null;
+    }
     final boxMap = _boxMap();
     final handled = [
       for (final box in selected)
@@ -3002,7 +3005,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
                   ),
                 null => null,
               },
-        addsAt: _drag == _GizmoDrag.none ? _hotLine?.at : null,
+        addsAt: _drag == _GizmoDrag.none && _selectionTool
+            ? _hotLine?.at
+            : null,
         hover: widget.showControls &&
                 _hover != null &&
                 _selectionTool &&
@@ -3083,7 +3088,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       child: MouseRegion(
         cursor: _driven3d
             ? SystemMouseCursors.forbidden
-            : _hotLine != null
+            : _hotLine != null && _selectionTool
                 ? SystemMouseCursors.copy
                 : MouseCursor.defer,
         onHover: _onHover,
@@ -3321,7 +3326,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // expression drives.
     final driven = hot != null &&
         hot.$1.driven &&
-        hot.$2.kind != GizmoKind.scale;
+        hot.$2.kind != GizmoKind.scale &&
+        hot.$2.kind != GizmoKind.ring;
     final named = hot == null || driven ? null : (hot.$1.props.first, hot.$2);
     if (named != _hot3d || driven != _driven3d) {
       setState(() {
@@ -3331,9 +3337,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     }
     _rest?.cancel();
     final at = event.localPosition;
-    final line = hot != null || motionGripAt(_motionBoxes, at) != null
-        ? null
-        : _lineAt(at);
+    final line = hot != null ? null : _lineAt(at);
     if (line?.at != _hotLine?.at) setState(() => _hotLine = line);
     if (hot != null || line != null) return _setHover(null);
     final ids = widget.uiState.selectedLayerIds;
@@ -3819,7 +3823,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final whole = !box.isClip && box.transformEffect == null;
     BridgeTransform? endsJoinedAs(BridgeTransform was) =>
         transformWithEndsJoined(was, keys,
-            (frame) => timeOfFrame(_compositionOf(box), frame));
+            (frame) => timeOfFrame(flatComp(_compositionOf(box)), frame));
     final joinedAs = endsJoinedAs(tf);
     void write(BridgeTransform? Function(BridgeTransform was) change) {
       final was = box.currentTransform;
@@ -3865,7 +3869,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               l10n.viewerMenuJoinEnds,
               joined || joinedAs != null
                   ? () => write((was) => joined
-                      ? transformWithoutKey(was, keys.last)
+                      ? transformWithoutKey(was, keys, keys.last)
                       : endsJoinedAs(was))
                   : null,
               close,
@@ -3880,36 +3884,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   }
 
   void _deleteMotionKey(LayerBox box, BridgeMotionKey key) {
-    BridgeScalar without(BridgeScalar was, int? index, double value) {
-      if (index == null || was is! BridgeScalar_Keyframed) return was;
-      final keys = [...was.field0]..removeAt(index);
-      return keys.isEmpty
-          ? BridgeScalar.static_(value)
-          : BridgeScalar.keyframed(keys);
-    }
-
-    try {
-      final tf = box.currentTransform;
-final z = switch (tf.positionZ) {
-        BridgeScalar_Keyframed(:final field0) when box.map.depth != null =>
-          field0.indexWhere((k) => k.time == key.time),
-        _ => -1,
-      };
-      _editLayer(box, (layer) => box.writeTransform(layer,
-        props: [
-          if (key.xIndex != null) BridgeTransformProp.positionX,
-          if (key.yIndex != null) BridgeTransformProp.positionY,
-          if (z >= 0) BridgeTransformProp.positionZ,
-        ],
-        values: [
-          if (key.xIndex != null) without(tf.positionX, key.xIndex, key.x),
-          if (key.yIndex != null) without(tf.positionY, key.yIndex, key.y),
-          if (z >= 0) without(tf.positionZ, z, key.z),
-        ],
-      ));
-      _changed();
-    } catch (_) {
-    }
+    final was = box.currentTransform;
+    _writePath(
+        box, was, transformWithoutKey(was, box.motionPath!.keys, key));
   }
 
   void _axesMenu(Offset at) {
@@ -4424,7 +4401,7 @@ final z = switch (tf.positionZ) {
       setState(() {
         _acting = box;
         _motionKey = index;
-        _pickedKey = (layer: box.id, frame: spot.frame);
+        _pickedKey = (layer: box.id, time: box.motionPath!.keys[index].time);
         _hotLine = null;
         _drag = _GizmoDrag.motionKey;
       });
@@ -4475,7 +4452,7 @@ final z = switch (tf.positionZ) {
           ? _pickedKey
           : (
               layer: grip.box.id,
-              frame: grip.box.motionPath!.keys[grip.index].frame,
+              time: grip.box.motionPath!.keys[grip.index].time,
             );
       _link = link;
       _drag = _GizmoDrag.motionKey;
@@ -4494,6 +4471,9 @@ final z = switch (tf.positionZ) {
     _delta = details.localPosition - at;
     _acting = null;
     _handle = null;
+
+    final picked = _pickedKey;
+    _pickedKey = null;
 
     if (_refreshSweep()) {
       setState(() {
@@ -4592,8 +4572,12 @@ final z = switch (tf.positionZ) {
     // within its own tight reach drags it, whatever layer's body sits under
     // it. The nearest wins, a key on a tie, and a smooth key's other handle
     // turns with it.
-    if (aimedAt == null && widget.showMotionPaths && _takeMotion(at)) return;
-    if (aimedAt == null && _takeKeySet(at)) return;
+    if (aimedAt == null) {
+      _pickedKey = picked;
+      if (widget.showMotionPaths && _takeMotion(at)) return;
+      if (_takeKeySet(at)) return;
+      _pickedKey = null;
+    }
 
     // A 3D arrow or square beats the box's own handles, all but the anchor,
     // which sits in the middle of them and is aimed at more tightly.
@@ -4882,12 +4866,14 @@ final z = switch (tf.positionZ) {
 
   (LayerBox, int)? get _picked {
     final picked = _pickedKey;
-    if (picked == null || !widget.showMotionPaths) return null;
+    if (picked == null || !widget.showMotionPaths || !_selectionTool) {
+      return null;
+    }
     for (final box in _motionBoxes) {
       if (box.id != picked.layer) continue;
       final shown = _live(box);
       final index = shown.motionPath?.keys
-              .indexWhere((key) => key.frame == picked.frame) ??
+              .indexWhere((key) => key.time == picked.time) ??
           -1;
       if (index >= 0) return (shown, index);
     }
@@ -4926,19 +4912,26 @@ final z = switch (tf.positionZ) {
   }
 
   void _pickKey(LayerBox box, BridgeMotionKey key) =>
-      setState(() => _pickedKey = (layer: box.id, frame: key.frame));
+      setState(() => _pickedKey = (layer: box.id, time: key.time));
 
   PathSpot? _lineAt(Offset at) {
     if (!_selectionTool ||
         !widget.showMotionPaths ||
         widget.uiState.pickedPart.value != null ||
-        _boxHandleAt(_boxedSelection, at) != null) {
+        _selected.any((box) => box.contains(at)) ||
+        _boxHandleAt(_boxedSelection, at) != null ||
+        motionGripAt(_motionBoxes, at) != null ||
+        (widget.showControls &&
+            (pathPointAt(_editablePointBoxes, at, only: _pathBeingEdited) !=
+                    null ||
+                pathHandleAt(_editablePointBoxes, at, _points,
+                        only: _pathBeingEdited) !=
+                    null))) {
       return null;
     }
     return motionLineAt([
       for (final box in _motionBoxes)
-        if (!box.contains(at) &&
-            [box.transform?.positionX, box.transform?.positionY]
+        if ([box.transform?.positionX, box.transform?.positionY]
                 .every((s) => s is! BridgeScalar_Expression))
           box,
     ], at, motionToolReach);
@@ -4946,7 +4939,7 @@ final z = switch (tf.positionZ) {
 
   (LayerBox, int) _withKeyAt(PathSpot spot) {
     final path = spot.box.motionPath!;
-    final time = timeOfFrame(_compositionOf(spot.box), spot.frame);
+    final time = timeOfFrame(flatComp(_compositionOf(spot.box)), spot.frame);
     final grown = pathWithKey(path, keyOnPath(path, spot.frame, time));
     return (
       spot.box.copyWith(motionPath: grown),
