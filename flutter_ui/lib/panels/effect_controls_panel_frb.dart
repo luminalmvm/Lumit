@@ -1555,6 +1555,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     );
   }
 
+  VoidCallback? _interfaceOf(BuildContext context, LumitUiState ui,
+          BridgeEffectInstanceInfo fx) =>
+      ui.extensions.carrying(fx.name)?.$2.interface_ ?? false
+          ? () => showLfxInterface(context,
+              matchName: fx.name, title: effectLabelOf(fx.name))
+          : null;
+
   /// One clip effect's card: the layer card with the clip as the list its
   /// commands read. Like a group header's, it takes no part in the effect
   /// selection, and its heading only twirls.
@@ -1597,10 +1604,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       vectorReason: fx.name == 'clone_deformer'
           ? cloneVectorReason(stack, stack.indexOf(fx), ui.model.layers)
           : null,
-      onOpenInterface: ui.extensions.carrying(fx.name)?.$2.interface_ ?? false
-          ? () => showLfxInterface(context,
-              matchName: fx.name, title: effectLabelOf(fx.name))
-          : null,
+      onOpenInterface: _interfaceOf(context, ui, fx),
       onOpenShaderGraph: fx.name == 'custom_shader' ? openShader : null,
       stagedValue: _effects.stagedValue,
       onStackChanged: changed,
@@ -1807,6 +1811,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       graphName: _graphNameOf(context, fx),
       group: group.id,
       open: _isOpen('fx-${fx.id}'),
+      onOpenInterface: _interfaceOf(context, ui, fx),
       onToggle: () => _toggleEffect(fx.id, ui.selectedEffects.value),
       onFoldAll: (open) => _foldAll(group.effects, open),
       driven: const {},
@@ -2564,10 +2569,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 effectName: fx.customName ?? effectLabelOf(fx.name));
           }
         },
-        onOpenInterface: interface
-            ? () => showLfxInterface(context,
-                matchName: fx.name, title: effectLabelOf(fx.name))
-            : null,
+        onOpenInterface: interface ? _interfaceOf(context, ui, fx) : null,
         onOpenShaderGraph: fx.name == 'custom_shader' && !style
             ? () => ui.enterShaderGraph(layer, fx.id,
                 effectName: fx.customName ?? effectLabelOf(fx.name))
