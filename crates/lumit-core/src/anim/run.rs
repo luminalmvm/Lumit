@@ -120,7 +120,8 @@ pub fn travelled(
         | ("holographic_foil" | "hologram", "auto_tilt_speed")
         | ("random" | "colour_cycle", "rate")
         | ("oscillator" | "value_noise" | "wiggle", "frequency")
-        | ("time", "speed") => lt,
+        | ("time" | "timewarp", "speed")
+        | ("jolt", "rate") => lt,
         _ => return None,
     };
     Some(track.run(to))
