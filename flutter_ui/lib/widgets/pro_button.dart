@@ -23,6 +23,9 @@ class ProButton extends StatefulWidget {
   final double? radius;
   final Color? face;
 
+  final bool? lit;
+  final double side;
+
   const ProButton({
     super.key,
     required this.onPressed,
@@ -30,6 +33,8 @@ class ProButton extends StatefulWidget {
     this.padding = EdgeInsets.zero,
     this.radius,
     this.face,
+    this.lit,
+    this.side = 0,
     required this.child,
   });
 
@@ -40,7 +45,7 @@ class ProButton extends StatefulWidget {
 class _ProButtonState extends State<ProButton>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final ControlFocusNode _focus = ControlFocusNode(debugLabel: 'pro button');
-  final _Light _light = _Light();
+  late final _Light _light = _Light(widget.lit ?? true);
   late final Ticker _ticker = createTicker(_tick);
   ui.FragmentShader? _shader;
   Duration _last = Duration.zero;
@@ -62,6 +67,15 @@ class _ProButtonState extends State<ProButton>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _run();
+  }
+
+  @override
+  void didUpdateWidget(ProButton old) {
+    super.didUpdateWidget(old);
+    final lit = widget.lit ?? true;
+    if (lit == _light.lit) return;
+    _light.cross(lit, widget.side);
+    if (!loops(context)) _light.rest(_hover);
   }
 
   @override
@@ -125,6 +139,8 @@ class _ProButtonState extends State<ProButton>
     return Semantics(
       button: true,
       enabled: enabled,
+      inMutuallyExclusiveGroup: widget.lit == null ? null : true,
+      checked: widget.lit,
       child: FocusableActionDetector(
         focusNode: _focus,
         enabled: enabled,
@@ -207,9 +223,27 @@ class _Light extends ChangeNotifier {
   Offset _pointer = Offset.zero;
   double _phase = 0.04;
   bool _over = false, _placed = false;
+  bool lit;
+  double _on;
+  double? _away;
+
+  _Light(this.lit) : _on = lit ? 1 : 0;
 
   bool get quick =>
-      _over || pulse >= 0 || come < 1 || wake > 0.01;
+      _over || pulse >= 0 || come < 1 || wake > 0.01 || (_on - _target).abs() > 0.01;
+
+  double get _target => lit ? 1 : 0;
+  double get strength => (1 - math.pow(1 - come, 3)) * _on;
+
+  void cross(bool on, double side) {
+    lit = on;
+    final edge = side * size.width / 2;
+    _away = on ? null : edge;
+    if (on) {
+      jade = Offset(edge, -8);
+      blue = Offset(edge, 8);
+    }
+  }
 
   Offset _fromCentre(Offset at) => at - size.center(Offset.zero);
 
@@ -229,6 +263,7 @@ class _Light extends ChangeNotifier {
 
   void rest(bool over) {
     come = 1;
+    _on = _target;
     pulse = -1;
     wake = over ? 1 : 0;
     touch = _pointer;
@@ -253,19 +288,25 @@ class _Light extends ChangeNotifier {
   void step(double dt) {
     if (size.isEmpty) return;
     double ease(double rate) => 1 - math.exp(-dt * rate);
+    if (!quick && !lit) return;
+    _on += (_target - _on) * ease(lit ? 9 : 7);
     time += dt;
     come = math.min(1, come + dt / 1.1);
     wake += ((_over ? 1 : 0) - wake) * ease(_over ? 11 : 5);
     touch += (_pointer - touch) * ease(16);
     _phase += dt / 26 * (1 - wake);
     final apart = Offset(math.min(26, size.width * 0.12), 0);
-    final pull = ease(_over
-        ? 12
-        : come < 1
-            ? 5
-            : 3.2);
-    jade += ((_over ? touch - apart : _round(_phase)) - jade) * pull;
-    blue += ((_over ? touch + apart : _round(_phase + 0.5)) - blue) * pull;
+    final away = _away == null ? null : Offset(_away!, 0);
+    final pull = ease(away != null
+        ? 14
+        : _over
+            ? 12
+            : come < 1
+                ? 5
+                : 3.2);
+    jade += ((away ?? (_over ? touch - apart : _round(_phase))) - jade) * pull;
+    blue += ((away ?? (_over ? touch + apart : _round(_phase + 0.5))) - blue) *
+        pull;
     if (pulse >= 0) {
       pulse += dt / 0.75;
       if (pulse >= 1) pulse = -1;
@@ -298,6 +339,12 @@ class _Light extends ChangeNotifier {
   }
 }
 
+final List<double> _inks = [
+  ...oklab(brandKeyJade),
+  ...oklab(brandKeyBlueLight),
+  ...oklab(brandKeyBlue),
+];
+
 class _LightPainter extends CustomPainter {
   final _Light light;
   final ui.FragmentShader? shader;
@@ -316,12 +363,6 @@ class _LightPainter extends CustomPainter {
     required this.pixel,
   }) : super(repaint: light);
 
-  static final List<double> _inks = [
-    ...oklab(brandKeyJade),
-    ...oklab(brandKeyBlueLight),
-    ...oklab(brandKeyBlue),
-  ];
-
   late final List<double> _face = oklab(face);
 
   @override
@@ -330,14 +371,13 @@ class _LightPainter extends CustomPainter {
     light.fit(size, radius);
     final shader = this.shader;
     if (shader == null) return _plain(canvas, size);
-    final come = 1 - math.pow(1 - light.come, 3).toDouble();
     final pulse = light.pulse;
     var i = 0;
     for (final value in [
       size.width, size.height,
       light.radius, _margin, pixel, filled ? 1.0 : 0.0,
       light.jade.dx, light.jade.dy, light.blue.dx, light.blue.dy,
-      light.touch.dx, light.touch.dy, light.wake, come,
+      light.touch.dx, light.touch.dy, light.wake, light.strength,
       light.pressed.dx, light.pressed.dy,
       pulse < 0 ? -1.0 : 1 - (1 - pulse) * (1 - pulse),
       light.time, solid ? 0.0 : 1.0, dark ? 1.0 : 0.0,
@@ -368,4 +408,76 @@ class _LightPainter extends CustomPainter {
       old.dark != dark ||
       old.solid != solid ||
       old.pixel != pixel;
+}
+
+class ProRipple extends StatefulWidget {
+  final Animation<double> run;
+  final Offset from;
+  final double radius;
+
+  const ProRipple(
+      {super.key, required this.run, required this.from, required this.radius});
+
+  @override
+  State<ProRipple> createState() => _ProRippleState();
+}
+
+class _ProRippleState extends State<ProRipple> {
+  final ui.FragmentShader? _shader = Wave.button();
+
+  @override
+  void dispose() {
+    _shader?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: RepaintBoundary(
+          child: CustomPaint(
+            painter: _RipplePainter(_shader, widget.run, widget.from,
+                widget.radius, ThemeScope.of(context).theme.mode == ThemeMode2.dark),
+          ),
+        ),
+      );
+}
+
+class _RipplePainter extends CustomPainter {
+  final ui.FragmentShader? shader;
+  final Animation<double> run;
+  final Offset from;
+  final double radius;
+  final bool dark;
+
+  _RipplePainter(this.shader, this.run, this.from, this.radius, this.dark)
+      : super(repaint: run);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shader = this.shader, at = run.value;
+    if (shader == null || at <= 0 || at >= 1) return;
+    final centre = from - size.center(Offset.zero);
+    var i = 0;
+    for (final value in [
+      size.width, size.height,
+      radius, 0.0, 1 / Materials.pixelRatio, 2.0,
+      0.0, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, 1.0,
+      centre.dx, centre.dy, 1 - (1 - at) * (1 - at),
+      0.0, 1.0, dark ? 1.0 : 0.0,
+      0.0, 0.0, 0.0,
+      ..._inks,
+    ]) {
+      shader.setFloat(i++, value);
+    }
+    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+  }
+
+  @override
+  bool shouldRepaint(_RipplePainter old) =>
+      old.shader != shader ||
+      old.run != run ||
+      old.from != from ||
+      old.radius != radius ||
+      old.dark != dark;
 }

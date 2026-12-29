@@ -66,6 +66,21 @@ void main() {
   float rim = clamp(0.5 + (0.5 - abs(d + 0.5)) / pixel, 0.0, 1.0);
   float up = -p.y / h.y;
 
+  float grain = fract(52.9829189 *
+      fract(dot(FlutterFragCoord().xy / pixel, vec2(0.06711056, 0.00583715)))) - 0.5;
+  if (filled > 1.5) {
+    float q = uPulse.z;
+    float r = length(p - uPulse.xy) - q * length(uSize) * 1.05;
+    float wide = 30.0 + 90.0 * q;
+    float wash = exp(-r * r / (wide * wide)) * pow(1.0 - q, 1.2);
+    vec3 ink = mix(uJade, uBlue, smoothstep(-h.x, h.x, p.x + r * 0.6));
+    ink = mix(ink, vec3(0.99, 0.0, 0.0), wash * 0.35 * dark);
+    float alpha = clamp(wash * 0.34 + rim * wash * 0.6, 0.0, 1.0) * inside;
+    alpha = clamp(alpha + grain / 255.0 * step(0.002, alpha), 0.0, 1.0);
+    fragColor = vec4(screen(ink) * alpha, alpha);
+    return;
+  }
+
   float reach = mix(0.30, 0.26, wake) * uSize.x + 12.0;
   float a = fall(p - uLights.xy, reach);
   float b = fall(p - uLights.zw, reach);
@@ -121,8 +136,6 @@ void main() {
   }
   halo *= (1.0 - smoothstep(margin * 0.45, margin, d)) * air;
 
-  float grain = fract(52.9829189 *
-      fract(dot(FlutterFragCoord().xy / pixel, vec2(0.06711056, 0.00583715)))) - 0.5;
   vec3 colour = mix(screen(haloInk) * halo, screen(lab), inside);
   float alpha = mix(halo, 1.0, inside);
   alpha = clamp(alpha + grain / 255.0 * (1.0 - inside), 0.0, 1.0);

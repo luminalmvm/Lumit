@@ -573,7 +573,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
           const SizedBox(height: 20),
           HouseProgressBar(
             fraction: send.total <= 0 ? 0 : send.done / send.total,
-            fill: proSweep,
+            pro: true,
           ),
           const SizedBox(height: 22),
           Center(

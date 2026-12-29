@@ -80,7 +80,7 @@ rest are in `widgets/` and `shell/`.
 | For | Use |
 |---|---|
 | Buttons | `HouseButton` (`primary`, `frameless`, `active`, `small`) |
-| Lumit Pro buttons | `ProButton` (`widgets/pro_button.dart`), `filled` for the one that buys it |
+| Lumit Pro | `ProButton` (`widgets/pro_button.dart`), `filled` for the one that buys it and `lit` for one of a pair, `ProSee` for a row, `ProBadge`, `open` on what Pro would add. A lit edge invites, a filled shape is paid for |
 | Ticks and choices | `HouseCheckbox`, `HouseToggle`, `HouseRadio`, `HouseCard` |
 | Text and numbers | `HouseTextField`, `DragValueField`, `HouseSlider` |
 | Angles | `TurnsAndDegreesField`, `AngleDial` (`widgets/angle_dial.dart`) |
@@ -92,7 +92,7 @@ rest are in `widgets/` and `shell/`.
 | Settings | `settingsSection`, `settingsRow` (`shell/settings_rows.dart`) |
 | Effect controls | `FxSection` (`panels/fx_section.dart`) |
 | Notices | `postNotice` on the app state |
-| Progress and marks | `HouseProgressBar`, `DoneMark`, `HintPill`, `HouseBadge`, `GlassChip` |
+| Progress and marks | `HouseProgressBar`, `pro` for a job Lumit Pro does, `DoneMark`, `HintPill`, `HouseBadge`, `GlassChip` |
 | Colour and curves | `ColourSwatchButton`, `showColourPicker`, `CurveEditor` |
 | Icons | `LumitIcon(LumitIcons.name)` from `icons/lumit_icon.dart`, not the older `lumitIcon()`. Glyphs are drawn in `flutter_ui/tool/icons/glyphs.json` |
 | Drag and drop | `LiftDraggable`, `DropZone`, `DropSlot`, `MarqueeSelect` |
