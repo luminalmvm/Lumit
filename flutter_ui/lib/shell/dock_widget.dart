@@ -125,27 +125,31 @@ double dockMinWidth(DockNode node) => switch (node) {
     };
 
 /// The height below which a stacked split stops shrinking a panel and takes
-/// the room from a sibling instead. The timelines have one: their header,
-/// their column header and six rows. So does the Audio panel: its meter, a
-/// layer's rows and the Beats row, under its header and a shut panel's.
-/// Everything else scales or scrolls.
-double panelMinHeight(Panel panel) => switch (panel) {
+/// the room from a sibling instead: a timeline's headers and six rows, the
+/// Audio panel's meter, a layer's rows and the Beats row, and a picture under
+/// a narrow Viewer's wrapped bars. Everything else scales or scrolls.
+double panelMinHeight(Panel panel, [double width = double.infinity]) =>
+    switch (panel) {
       Panel.timeline || Panel.audioTimeline || Panel.cutTimeline => 250,
       Panel.audio => 350,
+      Panel.viewer when width < 300 => 260,
       _ => 0,
     };
 
-double dockMinHeight(DockNode node) => switch (node) {
-      DockPane(:final panel) => panelMinHeight(panel),
+double dockMinHeight(DockNode node, [double width = double.infinity]) =>
+    switch (node) {
+      DockPane(:final panel) => panelMinHeight(panel, width),
       DockTabs(:final children) => children.isEmpty
           ? 0
           : children
-              .map((c) => panelMinHeight(c.panel))
+              .map((c) => panelMinHeight(c.panel, width))
               .reduce((a, b) => a > b ? a : b),
       DockSplit(:final axis, :final children) => children.isEmpty
           ? 0
           : axis == DockAxis.vertical
-              ? children.map(dockMinHeight).reduce((a, b) => a + b)
+              ? children
+                  .map((c) => dockMinHeight(c, width))
+                  .reduce((a, b) => a + b)
               : children.map(dockMinHeight).reduce((a, b) => a > b ? a : b),
     };
 
@@ -1073,8 +1077,11 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
         final seams =
             (split.children.length - 1) * _Divider.extentFor(t.tokens.tileGap);
         final weights = _givenWay(
-            split, (horizontal ? box.maxWidth : box.maxHeight) - seams);
-        final children = _splitChildren(context, t, split, weights, edge);
+            split,
+            (horizontal ? box.maxWidth : box.maxHeight) - seams,
+            box.maxWidth);
+        final children =
+            _splitChildren(context, t, split, weights, box.maxWidth, edge);
         // Every child fills its slot across the split too. A stack with
         // every panel shut is no taller than its headers, and stood in the
         // middle of its slot.
@@ -1094,21 +1101,23 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     );
   }
 
-  double _least(DockSplit split, DockNode child) =>
+  double _least(DockSplit split, DockNode child, double width) =>
       split.axis == DockAxis.horizontal
           ? dockMinWidth(child)
-          : dockMinHeight(child);
+          : dockMinHeight(child, width);
 
   /// What each child of a split is drawn at along [room]: its share,
   /// except that a child smaller than its panels' least is grown to it, the
   /// room coming off the sibling with the most to spare above its own. Only
   /// the drawing gives way; the shares the user dragged stay as they were,
   /// and a bigger window puts them back.
-  List<double> _givenWay(DockSplit split, double room) {
+  List<double> _givenWay(DockSplit split, double room, double across) {
     final total = split.shares.fold<double>(0, (sum, share) => sum + share);
     if (total <= 0 || !room.isFinite || room <= 0) return split.shares;
     final width = [for (final share in split.shares) share / total * room];
-    final least = [for (final child in split.children) _least(split, child)];
+    final least = [
+      for (final child in split.children) _least(split, child, across)
+    ];
     for (var k = 0; k < width.length; k++) {
       var short = least[k] - width[k];
       while (short > 0.5) {
@@ -1131,7 +1140,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   }
 
   List<Widget> _splitChildren(BuildContext context, LumitTheme t,
-      DockSplit split, List<double> weights,
+      DockSplit split, List<double> weights, double width,
       [_Edge? edge]) {
     final horizontal = split.axis == DockAxis.horizontal;
     // The buttons are in the corner the line ends at: the left one in a
@@ -1166,7 +1175,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
           onDrag: (delta, totalExtent) {
             setState(() {
               _resize(split, i, i + 1, horizontal ? delta.dx : delta.dy,
-                  totalExtent);
+                  totalExtent, width);
             });
           },
           onDragEnd: widget.onLayoutChanged,
@@ -1177,8 +1186,8 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     return children;
   }
 
-  void _resize(
-      DockSplit split, int i, int j, double deltaPx, double totalExtent) {
+  void _resize(DockSplit split, int i, int j, double deltaPx,
+      double totalExtent, double width) {
     if (totalExtent <= 0) return;
     final total = split.shares.reduce((a, b) => a + b);
     final deltaShare = deltaPx / totalExtent * total;
@@ -1193,7 +1202,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     // anything it could draw. Growing one already under its least is fine.
     final shrunk = deltaShare > 0 ? j : i;
     final shrunkPx = (deltaShare > 0 ? b : a) / total * totalExtent;
-    if (shrunkPx < _least(split, split.children[shrunk])) return;
+    if (shrunkPx < _least(split, split.children[shrunk], width)) return;
     split.shares[i] = a;
     split.shares[j] = b;
   }
