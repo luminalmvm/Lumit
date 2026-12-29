@@ -442,6 +442,38 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     ).whenComplete(ui.model.refresh));
   }
 
+  List<BridgeEffectInstanceInfo> _systemsIn(BridgeEffectInstanceInfo fx,
+          List<BridgeEffectInstanceInfo> stack) =>
+      fx.name != 'particulate'
+          ? const []
+          : [fx, ...stack.where((e) => e.partOf == fx.id)];
+
+  BridgeEffectInstanceInfo? _systemShown(
+          List<BridgeEffectInstanceInfo> systems) =>
+      systems.where((e) => e.id == _systemOf[systems.first.id]).firstOrNull ??
+      systems.firstOrNull;
+
+  Widget? _systemList(LumitUiState ui, LayerReference layer,
+          List<BridgeEffectInstanceInfo> systems,
+          {required List<UuidValue> Function() order,
+          required VoidCallback onChanged}) =>
+      systems.isEmpty
+          ? null
+          : ParticulateSystems(
+              key: ValueKey<String>('fx-systems-${systems.first.id}'),
+              systems: systems,
+              selected: _systemShown(systems)!.id,
+              layer: layer,
+              atFrame: () => ui.playheadFrame.value,
+              onSelect: (id) {
+                setState(() => _systemOf[systems.first.id] = id);
+                ui.pickEffect(layer.forGraph(null), id,
+                    clip: layer.graphClip, order: order());
+              },
+              onChanged: onChanged,
+              onDesign: (id) => _openDesigner(layer, systems.first.id, id),
+            );
+
   void _press(BuildContext context, LumitUiState ui, LayerReference layer,
       BridgeEffectInstanceInfo fx, UuidValue effect, String param,
       {List<BridgeEffectInstance> Function()? read, UuidValue? clip}) {
@@ -1363,7 +1395,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                           _groupHeading(context, 'clip-effects', l10n.clipEffectsHeading),
                           if (_isOpen('clip-effects'))
                             for (var i = 0; i < stack.length; i++)
-                              if (!stack[i].transformCrop && clip.isAppliedEffect(stack[i].id))
+                              if (!stack[i].transformCrop && stack[i].partOf == null &&
+                                  clip.isAppliedEffect(stack[i].id))
                               _clipEffectCard(context, ui, comp, layer, clipId, stack[i], i,
                                   changed, stack: stack),
                         ],
@@ -1535,8 +1568,16 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     required List<BridgeEffectInstanceInfo> stack,
     Set<String> hideRows = const {},
   }) {
+    final systems = _systemsIn(fx, stack);
+    final system = _systemShown(systems);
+    final worn = layer.forGraph(clip);
     return _EffectSection(
       key: ValueKey<String>('fx-card-clip-$index'),
+      system: system,
+      systemList: _systemList(ui, worn, systems,
+          order: () => [for (final e in stack) e.id], onChanged: changed),
+      onDesign:
+          system == null ? null : () => _openDesigner(worn, fx.id, system.id),
       hideRows: hideRows,
       info: fx,
       graphName: _graphNameOf(context, fx),
@@ -2345,13 +2386,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     }
     final interface =
         !fixed && (ui.extensions.carrying(fx.name)?.$2.interface_ ?? false);
-    final systems = fixed || material || fx.name != 'particulate'
+    final systems = fixed || material
         ? const <BridgeEffectInstanceInfo>[]
-        : [fx, ...info.effects.where((e) => e.partOf == fx.id)];
-    final system = systems
-            .where((e) => e.id == _systemOf[fx.id])
-            .firstOrNull ??
-        systems.firstOrNull;
+        : _systemsIn(fx, info.effects);
+    final system = _systemShown(systems);
     return SameCard(
       effect: fx.id,
       key: ValueKey<String>(
@@ -2420,28 +2458,20 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       ],
       card: () => _EffectSection(
         info: fx,
-        system: systems.isEmpty ? null : system,
-        systemList: systems.isEmpty
+        system: system,
+        systemList: _systemList(ui, layer, systems,
+            order: () => [
+                  for (final e in ui.model
+                          .byId(layer.internallayerId)
+                          ?.info
+                          .effects ??
+                      info.effects)
+                    e.id,
+                ],
+            onChanged: ui.model.refresh),
+        onDesign: system == null
             ? null
-            : ParticulateSystems(
-                key: ValueKey<String>('fx-systems-${fx.id}'),
-                systems: systems,
-                selected: system!.id,
-                layer: layer,
-                atFrame: () => ui.playheadFrame.value,
-                onSelect: (id) {
-                  setState(() => _systemOf[fx.id] = id);
-                  final stack =
-                      ui.model.byId(layer.internallayerId)?.info.effects ??
-                          info.effects;
-                  ui.pickEffect(layer, id, order: [for (final e in stack) e.id]);
-                },
-                onChanged: ui.model.refresh,
-                onDesign: (id) => _openDesigner(layer, fx.id, id),
-              ),
-        onDesign: systems.isEmpty
-            ? null
-            : () => _openDesigner(layer, fx.id, system!.id),
+            : () => _openDesigner(layer, fx.id, system.id),
         vectorReason: vectorReason,
         graphName: graphName,
         style: style,

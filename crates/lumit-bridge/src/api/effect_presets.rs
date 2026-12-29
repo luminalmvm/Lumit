@@ -65,8 +65,13 @@ impl LayerReference {
             _ => None,
         };
         self.fit_preset(&mut systems, clip)?;
-        let own = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
-        lumit_core::fx::particle_presets::fit(&text, &mut systems, (comp.width, comp.height), own);
+        let own = self.preset_size(clip)?.map(|v| v as u32);
+        lumit_core::fx::particle_presets::fit(
+            &text,
+            &mut systems,
+            (comp.width, comp.height),
+            own.into(),
+        );
         let home = self.instance_home(&effect.effect)?;
         let at = self.own_time(&home, at_frame)?;
         let first = lumit_core::preset::first_key_time(&systems);
@@ -659,7 +664,7 @@ const RASTER_SIZE: &str = "preset_raster_size";
 const LEGACY_SIZE: &str = "preset_transform_size";
 impl LayerReference {
     #[frb(ignore)]
-    fn preset_size(&self, clip: Option<uuid::Uuid>) -> Result<[f64; 2], BridgeError> {
+    pub(crate) fn preset_size(&self, clip: Option<uuid::Uuid>) -> Result<[f64; 2], BridgeError> {
         if let Some(id) = clip {
             let (w, h) = self.clip_picture_size(id)?;
             return Ok([w, h]);
