@@ -328,6 +328,19 @@ class ExportSession extends ChangeNotifier {
     _ui.requestFrame();
   }
 
+  void showLayer(BridgeExportQueueItem item) {
+    final (comp, fault) = (_compOf(item), item.fault);
+    if (comp == null || fault == null || !_close()) return;
+    pickSettings();
+    final space = _ui.workspace;
+    space.openWorkspace(space.compWorkspace(comp.internalid.toString(),
+        nle: comp.durationInfo().$1));
+    _front(comp, frame: fault.frame);
+    _ui.scrubTo(fault.frame);
+    final layer = _ui.model.byId(fault.layer)?.layer;
+    if (layer != null) _ui.setSelection([layer]);
+  }
+
   void pickSettings() {
     if (look.value == null || look.value == opened.value) return;
     look.value = null;

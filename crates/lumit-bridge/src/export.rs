@@ -649,6 +649,8 @@ pub(crate) struct QueueRow {
     pub kept: bool,
     pub armed: bool,
     pub activity: Option<crate::api::export::session::BridgeExportActivity>,
+    pub stopped: Option<crate::api::export::session::BridgeExportStopped>,
+    pub fault: Option<crate::api::export::session::BridgeExportFault>,
     pub held: bool,
     pub id: u32,
     pub group: Option<u32>,

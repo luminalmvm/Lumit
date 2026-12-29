@@ -425,9 +425,11 @@ pub(super) fn frames(
         // was lost. One that still can't be drawn fails the export: a file is
         // never written with a frame missing from it.
         let broken = std::cell::Cell::new(false);
+        let drawing = std::cell::Cell::new(skip);
         let guarded = |renderer: &mut crate::headless::HeadlessRenderer,
                        src: usize|
          -> Result<Result<Vec<Rendered>, String>, String> {
+            drawing.set(src);
             renderer.watch_faults();
             let over_before = renderer.frames_over_budget();
             let _ = crate::gpufx::ofx::take_missed();
@@ -719,6 +721,10 @@ pub(super) fn frames(
         let written = writer
             .join()
             .unwrap_or_else(|_| Err("the export's writer stopped".into()));
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Err(_), Some(p)) = (&rendered, pass.as_mut()) {
+            p.lost = Some(drawing.get());
+        }
         Ok::<_, String>((rendered, written))
     })?;
     rendered?;
@@ -882,6 +888,13 @@ impl Sink {
                 .map(|n| lumit_media::encode::sequence_frame_path(chosen_path, n))
                 .collect(),
             _ => vec![chosen_path.to_path_buf()],
+        }
+    }
+
+    pub(super) fn leave(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Sink::Video { encoder, .. } = self {
+            encoder.leave();
         }
     }
 

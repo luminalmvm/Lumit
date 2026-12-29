@@ -12,6 +12,7 @@ import 'package:lumit_flutter/shell/export_queue_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/files.dart';
+import 'package:lumit_flutter/src/rust/api/export/session.dart';
 import 'package:lumit_flutter/src/rust/api/export/strip.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
@@ -129,7 +130,8 @@ void main() {
     await shown(tester);
   }
 
-  BridgeExportQueueItem at(int id, BridgeExportQueueState state) {
+  BridgeExportQueueItem at(int id, BridgeExportQueueState state,
+      {BridgeExportStopped? stopped, BridgeExportFault? fault}) {
     final item = row(id);
     return BridgeExportQueueItem(
         byScript: item.byScript,
@@ -145,6 +147,8 @@ void main() {
         height: item.height,
         fps: item.fps,
         state: state,
+        stopped: stopped,
+        fault: fault,
         job: item.job,
         also: item.also,
         facts: item.facts);
@@ -376,6 +380,41 @@ void main() {
       expect(percent.left - name.right, 8);
       expect(at(find.byKey(ValueKey('export-queue-line-$first'))).top,
           greaterThanOrEqualTo(bar.bottom));
+    });
+
+    check('a stopped row says why and what it kept, and shows its layer',
+        (tester) async {
+      final first = queue('first', from: 0, to: 40);
+      final layer = comp.getLayers().single;
+      Finder button(String name) =>
+          find.byKey(ValueKey('export-queue-$name-$first'));
+      Future<void> stop(BridgeExportStopped stopped) async {
+        ui.exportSession.rows.value = [
+          at(first, const BridgeExportQueueState.failed(error: 'Blur stopped'),
+              stopped: stopped,
+              fault: BridgeExportFault(layer: layer.internallayerId, frame: 30)),
+        ];
+        await shown(tester);
+      }
+
+      await stop(const BridgeExportStopped(
+          frames: 12, total: 40, full: true, needs: 0, free: 0));
+      expect(find.text(l10n.exportFramesKept('12', '40')), findsOneWidget);
+      expect(find.text(l10n.exportDriveFull(l10n.deviceThisComputer)),
+          findsWidgets);
+      expect(button('carry'), findsOneWidget);
+      expect(button('move'), findsOneWidget);
+      expect(button('layer'), findsNothing);
+
+      await stop(const BridgeExportStopped(
+          frames: 12, total: 40, full: false, needs: 0, free: 0));
+      expect(find.text('Blur stopped'), findsWidgets);
+      expect(button('move'), findsNothing);
+      await tap(tester, button('layer'));
+      expect(ui.workspace.activePreset, isNot(WorkspacePreset.export));
+      expect(ui.playheadFrame.value, 30);
+      expect(ui.selectedLayers.value.map((l) => l.internallayerId),
+          [layer.internallayerId]);
     });
 
     check('the arrows pick rows and stay in the queue', (tester) async {

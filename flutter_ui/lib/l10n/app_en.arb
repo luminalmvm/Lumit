@@ -41014,6 +41014,43 @@
   "@exportQueueFailed": {
     "description": "Export progress and queue. Queue Failed."
   },
+  "exportStopped": "Stopped",
+  "@exportStopped": {
+    "description": "Export queue. An export that failed or was cut off and kept its frames."
+  },
+  "exportCarryOn": "Carry on",
+  "@exportCarryOn": {
+    "description": "Export queue. Goes on with a stopped export from the frames it kept."
+  },
+  "exportFramesKept": "{done} of {total} frames kept",
+  "@exportFramesKept": {
+    "description": "Export queue. How much of a stopped export is kept.",
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "exportDriveFull": "{drive} is full",
+  "@exportDriveFull": {
+    "description": "Export queue. Why an export stopped. drive is the drive's name.",
+    "placeholders": {
+      "drive": {
+        "type": "String"
+      }
+    }
+  },
+  "exportChangeFolder": "Change folder",
+  "@exportChangeFolder": {
+    "description": "Export queue. Goes on with a stopped export in another folder."
+  },
+  "exportShowLayer": "Show layer",
+  "@exportShowLayer": {
+    "description": "Export queue. Opens the composition at the layer that stopped an export."
+  },
   "exportMoreOptions": "Resume options",
   "@exportMoreOptions": {
     "description": "Export progress and queue. More Options."

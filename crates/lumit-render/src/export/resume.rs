@@ -8,11 +8,16 @@ use lumit_media::encode::{
 use std::path::Path;
 use std::sync::Mutex;
 
+pub mod blame;
 pub mod folder;
+mod left;
 
 use folder::Folder;
+pub use left::Left;
 
-type FreeSpace = fn(&Path) -> Option<u64>;
+pub const NO_ROOM: &str = "there is no room to carry on";
+
+pub type FreeSpace = fn(&Path) -> Option<u64>;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Phase {
@@ -50,9 +55,19 @@ struct Request {
     activity: Activity,
     doc: Option<(Arc<Document>, Arc<ExportAnalyses>)>,
     room: Option<FreeSpace>,
+    left: Option<Left>,
+    blame: Option<blame::Blame>,
 }
 
 impl Control {
+    fn leave(&self, left: Option<Left>, blame: Option<blame::Blame>) {
+        if let Ok(mut state) = self.state.lock() {
+            state.done = true;
+            state.left = left;
+            state.blame = blame;
+        }
+    }
+
     fn update(&self, change: impl FnOnce(&mut Activity)) {
         if let Ok(mut state) = self.state.lock() {
             if state.doc.is_none() {
@@ -69,6 +84,14 @@ impl ExportHandle {
             .lock()
             .map(|state| state.activity)
             .unwrap_or_default()
+    }
+
+    pub fn left(&self) -> Option<Left> {
+        self.control.state.lock().ok()?.left.take()
+    }
+
+    pub fn blame(&self) -> Option<blame::Blame> {
+        self.control.state.lock().ok()?.blame
     }
 
     pub fn restart_with(&self, doc: Arc<Document>) -> bool {
@@ -104,8 +127,9 @@ impl ExportHandle {
 
 pub(super) struct Completed {
     folder: Folder,
+    paths: Vec<PathBuf>,
     document: Arc<Document>,
-    analyses: Arc<ExportAnalyses>,
+    analyses: Option<Arc<ExportAnalyses>>,
     span: frame::Span,
     written: usize,
     settings: Vec<Option<Settings>>,
@@ -118,9 +142,12 @@ pub(super) struct Pass<'a> {
     current: Option<Completed>,
     folder: Option<Folder>,
     room: Option<FreeSpace>,
+    left: bool,
+    chosen: &'a Path,
     path: PathBuf,
-    stills: Vec<PathBuf>,
+    stills: Vec<(PathBuf, PathBuf)>,
     incompatible: bool,
+    pub(super) lost: Option<usize>,
     pub(super) skip: usize,
     pub(super) written: usize,
 }
@@ -189,6 +216,8 @@ impl Completed {
         if limit == 0 || stop() {
             return 0;
         }
+        let current = || ExportAnalyses::current(&self.document);
+        let analyses = self.analyses.clone().unwrap_or_else(current);
         let a = probes(&self.document, old);
         let b = probes(doc, comp);
         let q = spec.render.quality;
@@ -198,7 +227,7 @@ impl Completed {
             }
             let at = self.span.time(i, old);
             let key = || crate::cache::frame_key_at(&self.document, old, at, q, &a);
-            let key = self.analyses.with(key);
+            let key = analyses.with(key);
             if key.is_none()
                 || key != crate::cache::frame_key_at(doc, comp, span.time(i, comp), q, &b)
             {
@@ -208,29 +237,16 @@ impl Completed {
         limit
     }
 
-    fn checkpoints(
-        &self,
-        limit: usize,
-        total: usize,
-        primary: &Path,
-        spec: &ExportSpec,
-        stop: &dyn Fn() -> bool,
-    ) -> usize {
+    fn checkpoints(&self, limit: usize, total: usize, stop: &dyn Fn() -> bool) -> usize {
         if limit == 0 {
             return 0;
         }
         let fed = limit.min(total.saturating_sub(1));
         let mut common: Option<Vec<usize>> = None;
-        let paths = std::iter::once(primary.to_path_buf())
-            .chain(spec.also.iter().map(|o| outputs::path_for(primary, o)));
-        for (path, settings) in paths.zip(&self.settings) {
-            let Some(name) = path.file_name() else {
-                return 0;
-            };
-            let file = self.folder.path().join(name);
+        for (file, settings) in self.paths.iter().zip(&self.settings) {
             if let Some(settings) = settings {
                 let Ok(points) =
-                    Prefix::open(&file, settings).and_then(|p| p.checkpoints(settings, fed, stop))
+                    Prefix::open(file, settings).and_then(|p| p.checkpoints(settings, fed, stop))
                 else {
                     return 0;
                 };
@@ -271,10 +287,15 @@ impl Pass<'_> {
         cancel: &AtomicBool,
     ) -> Result<usize, String> {
         let folder = self.folder.take().ok_or("missing export folder")?;
+        let beside = spec
+            .also
+            .iter()
+            .map(|also| outputs::path_for(&self.path, also));
         self.current = Some(Completed {
             folder,
+            paths: std::iter::once(self.path.clone()).chain(beside).collect(),
             document: doc.clone(),
-            analyses: ExportAnalyses::current(doc),
+            analyses: Some(ExportAnalyses::current(doc)),
             span: frame::Span::of(comp, spec),
             written: 0,
             settings: Vec::new(),
@@ -283,11 +304,12 @@ impl Pass<'_> {
         if let Some(old) = &self.old {
             let stop = || cancel.load(Ordering::Relaxed);
             let limit = old.unchanged(doc, comp, span, spec, &stop);
-            self.skip = old.checkpoints(limit, span.total, &self.path, spec, &stop);
-            if !old.fits(
-                self.skip,
-                self.room.and_then(|free| free(old.folder.path())),
-            ) {
+            self.skip = old.checkpoints(limit, span.total, &stop);
+            let into = self.path.parent().unwrap_or(&self.path);
+            if !old.fits(self.skip, self.room.and_then(|free| free(into))) {
+                if self.left {
+                    return Err(NO_ROOM.into());
+                }
                 self.skip = 0;
             }
         }
@@ -319,6 +341,7 @@ impl Pass<'_> {
                 _ => None,
             });
         }
+        current.describe(self.chosen);
         if self.skip == 0 {
             return Ok(Vec::new());
         }
@@ -328,20 +351,14 @@ impl Pass<'_> {
             return Err("encoder configuration changed".into());
         }
         outs.iter()
-            .zip(&old.settings)
-            .map(|(out, settings)| {
-                let path = old
-                    .folder
-                    .path()
-                    .join(out.path.file_name().ok_or("missing export filename")?);
-                match settings {
-                    Some(settings) => Prefix::open(&path, settings)
-                        .map(Some)
-                        .map_err(|e| e.to_string()),
-                    None => {
-                        self.stills.push(out.path.clone());
-                        Ok(None)
-                    }
+            .zip(old.paths.iter().zip(&old.settings))
+            .map(|(out, (path, settings))| match settings {
+                Some(settings) => Prefix::open(path, settings)
+                    .map(Some)
+                    .map_err(|e| e.to_string()),
+                None => {
+                    self.stills.push((path.clone(), out.path.clone()));
+                    Ok(None)
                 }
             })
             .collect()
@@ -353,17 +370,12 @@ impl Pass<'_> {
     }
 
     pub(super) fn copy_stills(&self, frame: usize) -> Result<(), String> {
-        for path in &self.stills {
-            let old = self.old.as_ref().ok_or("missing paused sequence")?;
-            let source = old
-                .folder
-                .path()
-                .join(path.file_name().ok_or("missing sequence filename")?);
-            std::fs::rename(
-                sequence_frame_path(&source, frame),
-                sequence_frame_path(path, frame),
-            )
-            .map_err(|e| e.to_string())?;
+        for (from, to) in &self.stills {
+            let from = sequence_frame_path(from, frame);
+            let to = sequence_frame_path(to, frame);
+            std::fs::rename(&from, &to)
+                .or_else(|_| std::fs::copy(&from, &to).map(|_| ()))
+                .map_err(|e| e.to_string())?;
         }
         Ok(())
     }
@@ -379,6 +391,7 @@ pub(super) fn run(
     tx: &Sender<ExportEvent>,
     cancel: &AtomicBool,
     control: &Control,
+    left: Option<(Left, FreeSpace)>,
 ) -> Result<(), String> {
     let dir = path
         .parent()
@@ -390,8 +403,11 @@ pub(super) fn run(
         folder::replaceable(&target).map_err(|e| folder::could_not_replace(&target, &e))?;
     }
     folder::clear_left(dir);
-    let mut old = None;
-    let mut room = None;
+    let mut carried = left.is_some();
+    let (mut old, mut room) = match left {
+        Some((left, free)) => (Some(left.kept), Some(free)),
+        None => (None, None),
+    };
     let mut analyses = ExportAnalyses::current(&doc);
     let stop = || cancel.load(Ordering::Relaxed);
     loop {
@@ -399,8 +415,14 @@ pub(super) fn run(
         if stop() {
             return Err("cancelled".into());
         }
-        own_footage::check(&doc, comp_id, &audio, path, spec)?;
-        let folder = Folder::beside(dir)?;
+        let ready = own_footage::check(&doc, comp_id, &audio, path, spec);
+        let folder = match ready.and_then(|()| Folder::beside(dir)) {
+            Ok(folder) => folder,
+            Err(why) => {
+                control.leave(old.filter(|_| carried).and_then(Completed::left), None);
+                return Err(why);
+            }
+        };
         let staged = folder.path().join(name);
         let mut pass = Pass {
             control,
@@ -408,32 +430,56 @@ pub(super) fn run(
             current: None,
             folder: Some(folder),
             room,
+            left: carried,
+            chosen: path,
             path: staged.clone(),
             stills: vec![],
             incompatible: false,
+            lost: None,
             skip: 0,
             written: 0,
         };
-        let mut earlier = super::earlier::Earlier::default();
-        captions::write_files(&doc, comp_id, &staged, spec, &mut earlier, &stop)?;
-        sound_only::write_stems(&doc, comp_id, &audio, &staged, spec, &mut earlier, cancel)?;
-        let delivered = deliver::run(
-            &doc,
-            comp_id,
-            &audio,
-            &staged,
-            spec,
-            tx,
-            cancel,
-            &AtomicBool::new(false),
-            &mut Vec::new(),
-            Some(&mut pass),
-        );
+        let deliver = || {
+            let mut earlier = super::earlier::Earlier::default();
+            captions::write_files(&doc, comp_id, &staged, spec, &mut earlier, &stop)?;
+            sound_only::write_stems(&doc, comp_id, &audio, &staged, spec, &mut earlier, cancel)?;
+            deliver::run(
+                &doc,
+                comp_id,
+                &audio,
+                &staged,
+                spec,
+                tx,
+                cancel,
+                &AtomicBool::new(false),
+                &mut Vec::new(),
+                Some(&mut pass),
+            )
+        };
+        let delivered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(deliver))
+            .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
         if pass.incompatible {
             old = None;
             continue;
         }
-        delivered?;
+        if let Err(mut why) = delivered {
+            if !stop() {
+                let lost = pass.lost.zip(pass.current.as_ref());
+                let blamed = lost
+                    .and_then(|(at, now)| blame::find(&now.document, comp_id, &now.span, at, spec));
+                let blame = blamed.map(|(blame, words)| {
+                    let said = format!("frame {} could not be drawn", blame.frame);
+                    why = match why.strip_prefix(&said) {
+                        Some(rest) => format!("{words} could not draw frame {}{rest}", blame.frame),
+                        None => format!("{words}: {why}"),
+                    };
+                    blame
+                });
+                let kept = pass.old.take().or(pass.current.take());
+                control.leave(kept.and_then(Completed::left), blame);
+            }
+            return Err(why);
+        }
         if stop() {
             return Err("cancelled".into());
         }
@@ -457,6 +503,7 @@ pub(super) fn run(
             analyses = kept;
             let _ = tx.send(ExportEvent::Progress { frame: 0, total: 0 });
             old = (!restart).then_some(result);
+            carried = false;
             room = free;
             doc = apply_render_overrides(&latest, &spec.render_options()).unwrap_or(latest);
             let comp = doc.comp(comp_id).ok_or("composition missing")?;

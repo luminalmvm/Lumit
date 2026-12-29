@@ -1,4 +1,5 @@
 use super::{err_json, to_export_spec, with_format_extension, BridgeExportSpec};
+use crate::api::export::session::BridgeExportFault;
 use lumit_render::export::{ExportEvent, ExportHandle};
 use lumit_render::retained::ExportAnalyses;
 use serde_json::json;
@@ -7,6 +8,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
 
 mod activity;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod carry;
+#[cfg(target_arch = "wasm32")]
+mod carry {
+    pub(super) type Kept = std::convert::Infallible;
+}
 pub(crate) mod facts;
 pub(crate) mod finished;
 #[cfg(not(target_arch = "wasm32"))]
@@ -73,6 +80,8 @@ struct Item {
     group: Option<u32>,
     relinks: Vec<Uuid>,
     facts: facts::Facts,
+    left: Option<carry::Kept>,
+    fault: Option<BridgeExportFault>,
 }
 
 /// Where an item is in its life. Progress is not held here: the in-flight
@@ -168,7 +177,7 @@ pub(super) fn start_with_document(
     }
 
     let out_path = with_format_extension(out_path, &spec.codec);
-    match launch(&mut guard, &doc, comp, spec, &out_path) {
+    match launch(&mut guard, &doc, comp, spec, &out_path, None) {
         Ok(()) => {
             guard.current = None;
             guard.direct_unread = true;
@@ -191,6 +200,7 @@ fn launch(
     comp: Uuid,
     spec: &BridgeExportSpec,
     out_path: &str,
+    left: Option<carry::Kept>,
 ) -> Result<(), String> {
     crate::api::export::preview::cancel_encoded_preview();
     let (cw, ch) = doc
@@ -199,6 +209,8 @@ fn launch(
         .ok_or("export: unknown composition")?;
     #[cfg(target_arch = "wasm32")]
     let codec = spec.codec.clone();
+    #[cfg(target_arch = "wasm32")]
+    let _ = left;
     let spec = to_export_spec(spec, cw, ch)?;
 
     // Build the audio inputs through the headless seam, then hand
@@ -224,7 +236,8 @@ fn launch(
         crate::framecache::governor::publish_machine();
         crate::api::export::forecast::cancel_export_forecast();
         crate::render::make_room();
-        lumit_render::export::start(
+        lumit_render::export::start_from(
+            left.map(carry::Kept::carried),
             doc.clone(),
             comp,
             audio,
@@ -362,6 +375,8 @@ fn add(
         group,
         relinks,
         facts: facts::Facts::default(),
+        left: None,
+        fault: None,
     });
     if start {
         guard.running = true;
@@ -408,6 +423,11 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
             held: item.paused,
             armed: item.armed,
             activity: activity::read(&guard, item),
+            #[cfg(not(target_arch = "wasm32"))]
+            stopped: item.left.as_ref().map(carry::Kept::said),
+            #[cfg(target_arch = "wasm32")]
+            stopped: None,
+            fault: item.fault,
             id: item.id,
             group: item.group,
             group_name: item
@@ -611,6 +631,7 @@ pub(super) fn queue_update(id: u32, spec: &BridgeExportSpec, out_path: &str) -> 
     }
     changed();
     item.facts = facts::Facts::default();
+    item.left = None;
     item.spec = spec.clone();
     item.out_path = with_format_extension(out_path, &spec.codec);
     Ok(())
@@ -690,6 +711,7 @@ fn pump(run: &mut Run) {
                 .any(|item| item.armed && matches!(item.state, ItemState::Waiting) && !item.paused);
             break;
         };
+        let left = run.queue[index].left.take();
         let item = &run.queue[index];
         let kept = item.kept.clone();
         let (comp, spec, out_path, id) =
@@ -697,7 +719,7 @@ fn pump(run: &mut Run) {
         changed();
         let launched = match &item.source {
             Source::Document(doc) => versioned(doc, &item.version).and_then(|doc| {
-                let mut start = || launch(run, &doc, comp, &spec, &out_path);
+                let start = || launch(run, &doc, comp, &spec, &out_path, left);
                 match kept {
                     Some(analyses) => analyses.with(start),
                     None => start(),
@@ -897,7 +919,21 @@ fn hear(run: &mut Run) {
         // strip are two readings of one export, never two answers.
         changed();
         if let Some(id) = run.current.take() {
+            #[cfg(not(target_arch = "wasm32"))]
+            let fault = carry::fault(run);
+            #[cfg(not(target_arch = "wasm32"))]
+            let left = match (&state, run.queue.iter().find(|item| item.id == id)) {
+                (State::Failed { error }, Some(item)) => {
+                    carry::Kept::after(run, &item.out_path, error)
+                }
+                _ => None,
+            };
             if let Some(item) = run.queue.iter_mut().find(|item| item.id == id) {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    item.left = left;
+                    item.fault = fault;
+                }
                 item.paused = false;
                 item.facts.ended = facts::now();
                 item.state = match &state {

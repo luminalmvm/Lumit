@@ -685,6 +685,7 @@ pub struct Encoder {
     /// ([`Self::open_with_sound`]). Empty for every export.
     more_audio: Vec<AudioTrack>,
     subtitles: Vec<subtitles::SubtitleStream>,
+    indexed_last: Option<std::path::PathBuf>,
     finished: bool,
 }
 
@@ -920,6 +921,8 @@ fn set_container_metadata(output: &mut AVFormatContextOutput, metadata: &Metadat
 mod context;
 #[cfg(not(target_arch = "wasm32"))]
 use context::*;
+#[cfg(not(target_arch = "wasm32"))]
+mod front;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod prefix;
 

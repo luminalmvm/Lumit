@@ -187,9 +187,18 @@ impl Encoder {
             track.ctx.send_frame(None)?;
             drain_packets(&mut track.ctx, output, track.stream_index, true)?;
         }
+        let failed = |e| MediaError::Ffmpeg(format!("finishing the file: {e}"));
+        if let Some(path) = &self.indexed_last {
+            let frames = self.video.as_ref().map_or(0, |v| v.next_pts.max(0) as u64);
+            let sounds = 1 + self.more_audio.len() as u64;
+            super::front::room_for_index(path, frames * (1 + 2 * sounds)).map_err(failed)?;
+        }
         self.output
             .write_trailer()
             .map_err(at("finishing the file"))?;
+        if let Some(path) = &self.indexed_last {
+            super::front::index_first(path).map_err(failed)?;
+        }
         Ok(())
     }
 }

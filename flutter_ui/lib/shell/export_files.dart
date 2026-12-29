@@ -329,6 +329,8 @@ class _ExportFilesState extends State<ExportFiles> {
     if (at.every((s) => s != null)) {
       if (at.contains(ExportStanding.paused)) {
         words = l10n.remotePaused;
+      } else if (at.contains(ExportStanding.stopped)) {
+        words = l10n.exportStopped;
       } else if (at.contains(ExportStanding.running) ||
           at.contains(ExportStanding.waiting) &&
               at.contains(ExportStanding.done)) {
@@ -448,7 +450,7 @@ class _ExportFilesState extends State<ExportFiles> {
     );
     return spec.alphaChannel
         ? picture
-        : ColoredBox(color: const Color(0xFF000000), child: picture);
+        : ColoredBox(color: LumitTheme.opaqueBlack, child: picture);
   }
 
   String _second(ExportGroup of, ExportFile file, bool edited) {

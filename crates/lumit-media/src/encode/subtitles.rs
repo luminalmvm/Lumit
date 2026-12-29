@@ -167,15 +167,14 @@ pub(super) fn open_using(
 
     set_container_metadata(&mut output, metadata);
 
-    // +faststart moves the index to the front of the file when the
-    // trailer is written, so exports stream straight away (media-io §7).
-    // Only the mp4/mov family understands it — which is exactly the family
-    // that wants a global header — and a stray option would sit unread in
-    // the dictionary rather than being an error, so the guard is honesty
-    // rather than necessity.
-    let mut header_opts = global_header
-        .then(|| dict_set(None, "movflags", "+faststart"))
-        .flatten();
+    let mut header_opts = None;
+    let recoverable = global_header && video.is_some();
+    if recoverable {
+        header_opts = dict_set(header_opts, "movflags", "+hybrid_fragmented+frag_keyframe");
+        header_opts = dict_set(header_opts, "use_editlist", "1");
+    } else if global_header {
+        header_opts = dict_set(header_opts, "movflags", "+faststart");
+    }
     if sound.past_riff {
         header_opts = dict_set(header_opts, "rf64", "auto");
     }
@@ -189,6 +188,7 @@ pub(super) fn open_using(
         audio: audio_track,
         more_audio,
         subtitles,
+        indexed_last: recoverable.then(|| path.to_path_buf()),
         finished: false,
     })
 }

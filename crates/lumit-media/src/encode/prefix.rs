@@ -2,9 +2,9 @@ use super::*;
 use rsmpeg::avcodec::AVPacket;
 use rsmpeg::avformat::AVFormatContextInput;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
-    encoder: &'static str,
+    encoder: String,
     width: i32,
     height: i32,
     rate: (i32, i32),
@@ -30,13 +30,26 @@ impl Encoder {
             }
         };
         Some(Settings {
-            encoder: v.encoder,
+            encoder: v.encoder.to_owned(),
             width: v.width,
             height: v.height,
             rate: (ctx.time_base.num, ctx.time_base.den),
             delay: ctx.has_b_frames,
             header,
         })
+    }
+
+    pub fn leave(&mut self) {
+        if let Some(v) = self.video.as_mut() {
+            let _ = v.ctx.send_frame(None);
+            let _ = drain_packets(&mut v.ctx, &mut self.output, 0, true);
+        }
+        #[allow(unsafe_code)]
+        unsafe {
+            ffi::av_interleaved_write_frame(self.output.as_mut_ptr(), std::ptr::null_mut());
+            ffi::av_write_frame(self.output.as_mut_ptr(), std::ptr::null_mut());
+        }
+        self.finished = true;
     }
 }
 

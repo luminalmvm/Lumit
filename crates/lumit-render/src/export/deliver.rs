@@ -1,5 +1,11 @@
 use super::*;
 
+pub(super) fn drawn(doc: &Arc<Document>, comp: Uuid, spec: &ExportSpec) -> Arc<Document> {
+    let doc = apply_render_overrides(doc, &spec.render_options()).unwrap_or_else(|| doc.clone());
+    let doc = captions::leave_out(&doc, comp, spec).unwrap_or(doc);
+    super::rate::drawn(&doc, comp, spec).unwrap_or(doc)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     doc: &Arc<Document>,
@@ -34,10 +40,7 @@ pub(super) fn run(
         .iter()
         .map(|s| captions::Embedded::of(doc, comp_id, s, &stop))
         .collect();
-    let hidden = captions::leave_out(doc, comp_id, spec);
-    let doc = hidden.as_ref().unwrap_or(doc);
-    let paced = super::rate::drawn(doc, comp_id, spec);
-    let doc = paced.as_ref().unwrap_or(doc);
+    let doc = &drawn(doc, comp_id, spec);
     // A Stabilise drawn before its analysis lands would go out unsteadied.
     // No progress is sent until it has, so the queue reads Preparing and the
     // strip stays at nought meanwhile.
@@ -147,6 +150,10 @@ pub(super) fn run(
             }
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let kept = pass.is_some();
+    #[cfg(target_arch = "wasm32")]
+    let kept = false;
     if result.is_ok() {
         result = write::frames(
             &mut renderer,
@@ -167,7 +174,11 @@ pub(super) fn run(
     // The one way out of a run that did not finish: the stills removed, every
     // file closed, then the files beside the chosen one removed. The chosen
     // file and its caption files are the caller's to remove.
-    if result.is_err() || cancel.load(Ordering::Relaxed) {
+    if kept && result.is_err() {
+        for out in &mut outs {
+            out.sink.leave();
+        }
+    } else if result.is_err() || cancel.load(Ordering::Relaxed) {
         for out in &outs {
             out.sink.remove_written();
         }

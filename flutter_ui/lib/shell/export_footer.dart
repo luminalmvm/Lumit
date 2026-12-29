@@ -217,6 +217,15 @@ extension _ListFooter on _ExportDialogState {
       return line(left == null ? words : exportLeftAlone(left), files,
           [button('export-start', words, null)]);
     }
+    if (mine.where(exportHalted).firstOrNull case final halted?) {
+      return line(l10n.exportStopped, exportHaltedWhy(halted), [
+        button('export-carry-on', l10n.exportCarryOn, () {
+          exportQueueCarryOn(id: halted.id);
+          statusLineExportStarted.value++;
+          session.refresh();
+        }, primary: true),
+      ]);
+    }
     if (waits.isNotEmpty) {
       return line(l10n.exportQueueWaiting, files, [
         button('export-start-queue', l10n.exportQueueStartRun, () {

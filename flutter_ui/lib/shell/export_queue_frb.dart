@@ -29,6 +29,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/finished.dart';
+import 'package:lumit_flutter/src/rust/api/export/session.dart';
 import 'package:lumit_flutter/src/rust/api/remote.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:provider/provider.dart';
@@ -43,8 +44,10 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
+import '../state/export_plan.dart' show exportHalted;
 import '../state/export_session.dart';
 import '../state/external_links.dart';
+import '../state/file_dialogs.dart' show pickFolder;
 import 'export_dialog_frb.dart'
     show exportNumberWell, exportFormatLabel, exportFormatName;
 import 'export_pick_frb.dart';
@@ -1058,10 +1061,12 @@ class _ExportQueueState extends State<ExportQueueBody> {
     final stale = item.facts.edited && comp != null;
     final picked = _session?.looked?.id == id;
     final spec = ThemeScope.of(context).motion.swap;
-    final failure = switch (item.state) {
-      BridgeExportQueueState_Failed() => _status(item),
-      _ => null,
-    };
+    final halted = exportHalted(item);
+    final failure = halted
+        ? exportHaltedWhy(item)
+        : item.state is BridgeExportQueueState_Failed
+            ? _status(item)
+            : null;
     final along = _along(item);
     final second = failure ??
         (done
@@ -1190,6 +1195,44 @@ class _ExportQueueState extends State<ExportQueueBody> {
                   }),
               ]),
             ),
+            if (halted)
+              Padding(
+                padding: EdgeInsetsDirectional.only(
+                    start: exportRowPicture.width + 10, bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        l10n.exportFramesKept('${item.stopped!.frames}',
+                            '${item.stopped!.total}'),
+                        key: ValueKey<String>('export-queue-kept-$id'),
+                        style: t.small.copyWith(color: t.textMuted)),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 6, children: [
+                      HouseButton(
+                        key: ValueKey<String>('export-queue-carry-$id'),
+                        small: true,
+                        onPressed: () => _carryOn(item),
+                        child: Text(l10n.exportCarryOn),
+                      ),
+                      if (item.stopped!.full)
+                        HouseButton(
+                          key: ValueKey<String>('export-queue-move-$id'),
+                          small: true,
+                          onPressed: () => unawaited(_elsewhere(item)),
+                          child: Text(l10n.exportChangeFolder),
+                        )
+                      else if (item.fault != null && comp != null)
+                        HouseButton(
+                          key: ValueKey<String>('export-queue-layer-$id'),
+                          small: true,
+                          onPressed: () => _session?.showLayer(item),
+                          child: Text(l10n.exportShowLayer),
+                        ),
+                    ]),
+                  ],
+                ),
+              ),
             if (newest)
               Padding(
                 padding: EdgeInsetsDirectional.only(
@@ -1222,6 +1265,25 @@ class _ExportQueueState extends State<ExportQueueBody> {
               ),
           ]),
     );
+  }
+
+  void _carryOn(BridgeExportQueueItem item, [String? path]) {
+    exportQueueCarryOn(id: item.id, path: path);
+    statusLineExportStarted.value++;
+    _refresh();
+  }
+
+  Future<void> _elsewhere(BridgeExportQueueItem item) async {
+    final folder = await pickFolder();
+    final spec = exportQueueSpec(id: item.id);
+    if (folder == null || spec == null || !mounted) return;
+    _carryOn(
+        item,
+        exportFreePath(
+            path: '$folder/${_leaf(item.path)}',
+            codec: item.codec,
+            captions: spec.captions,
+            also: spec.also));
   }
 
   Future<void> _copy(int id) async {
@@ -1424,9 +1486,15 @@ class _ExportQueueState extends State<ExportQueueBody> {
             id: 'export-queue-menu-$id');
         return [
           if (running) _stopAfterRow(() => close(null)),
+          if (exportHalted(item)) ...[
+            row('carry', l10n.exportCarryOn, () => _carryOn(item)),
+            if (!kIsWeb)
+              row('move', l10n.exportChangeFolder,
+                  () => unawaited(_elsewhere(item))),
+          ],
           if (waiting && !job && item.group == null && comp != null)
             row('refresh', l10n.exportRefreshEdit, () => _takeEdit(item)),
-          if (waiting && !job)
+          if (waiting && !job && !exportHalted(item))
             row('hold', item.held ? l10n.remoteGoOn : l10n.remotePause,
                 () => exportQueuePause(id: item.id, paused: !item.held)),
           if (running)
@@ -1730,7 +1798,8 @@ class _ExportQueueState extends State<ExportQueueBody> {
       widget.docked && item.state is BridgeExportQueueState_Done
           ? l10n.exportQueueDone
           : failed && widget.docked && (item.state as BridgeExportQueueState_Failed).error != 'cancelled'
-          ? l10n.exportQueueFailed : _status(item),
+          ? (exportHalted(item) ? l10n.exportStopped : l10n.exportQueueFailed)
+          : _status(item),
       key: key,
       style: dialogMono(t).copyWith(color: failed ? t.warning : t.textMuted),
       overflow: TextOverflow.ellipsis,

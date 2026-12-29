@@ -1369,7 +1369,7 @@
   "crates/lumit-media/src/encode/images.rs": 19,
   "crates/lumit-media/src/encode/planes.rs": 17,
   "crates/lumit-media/src/encode/sound.rs": 5,
-  "crates/lumit-media/src/encode/subtitles.rs": 46,
+  "crates/lumit-media/src/encode/subtitles.rs": 40,
   "crates/lumit-media/src/encode/tests.rs": 31,
   "crates/lumit-media/src/encode/webp.rs": 10,
   "crates/lumit-media/src/encode/writer.rs": 27,

@@ -495,8 +495,18 @@ sizes, and so it does for smoke or a 3D model the card can't hold. A frame the c
 A frame a [plugin](/use/plugins/#when-something-goes-wrong) missed is drawn again the same way. If the
 plugin still misses it the export fails, naming the plugin.
 
-A cancelled or failed export removes what it wrote: its file, the frames of a sequence, its
-caption files and its **Also write** files. An earlier export it was to replace is put back, with
+A video or image sequence that stops partway keeps the frames already written, whether a frame
+could not be drawn, the drive filled up or Lumit closed. Its row says why, and how many are kept.
+**Carry on** goes on from there. Frames after the last keyframe are drawn again. After a full
+drive, **Change folder** carries on in another folder. Carrying on writes a new file beside the
+frames kept, so the drive needs room for the whole file. Without it, the row says how much is
+needed. Frames whose footage has changed since are drawn again.
+
+**Remove** on the row removes its frames. Changing its settings does too. The frames wait in a
+hidden folder beside the file, and an earlier export of the same name stays until the new one is done.
+
+A cancelled export removes what it wrote, and so does a failed one that has no frames to
+keep: its file, the frames of a sequence, its caption files and its **Also write** files. An earlier export it was to replace is put back, with
 its frames, stems and captions. That one waits beside the new one, with `.earlier1` on the end of its name, until the export is done.
 
 - **Start queue** runs the waiting rows in order. Paused rows stay put. Rows added or

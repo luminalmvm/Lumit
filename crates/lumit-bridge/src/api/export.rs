@@ -658,6 +658,8 @@ pub struct BridgeExportQueueItem {
     #[frb(default = false)]
     pub armed: bool,
     pub activity: Option<session::BridgeExportActivity>,
+    pub stopped: Option<session::BridgeExportStopped>,
+    pub fault: Option<session::BridgeExportFault>,
     #[frb(default = false)]
     pub held: bool,
     pub id: u32,
@@ -823,6 +825,8 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
             held: row.held,
             armed: row.armed,
             activity: row.activity,
+            stopped: row.stopped,
+            fault: row.fault,
             id: row.id,
             group: row.group,
             group_name: row.group_name,

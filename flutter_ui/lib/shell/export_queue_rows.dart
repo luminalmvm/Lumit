@@ -4,6 +4,7 @@ import 'dart:ui' as pixels;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/finished.dart';
+import 'package:lumit_flutter/src/rust/api/export/session.dart';
 import 'package:pasteboard/pasteboard.dart';
 
 import '../icons/lumit_icon.dart' as glyph;
@@ -17,6 +18,7 @@ import '../widgets/controls.dart';
 import 'dialog_frame.dart' show dialogCloseGlyph;
 import 'export_queue_frb.dart' show fileSize;
 import 'pro_window.dart' show writtenDay;
+import 'settings_rows.dart' show byteSize;
 
 const Size exportRowPicture = Size(46, 28);
 
@@ -218,6 +220,26 @@ String _when(BridgeExportFacts facts, int seconds) {
 String exportTook(int seconds) => seconds < 60
     ? l10n.exportTookSeconds('${seconds < 1 ? 1 : seconds}')
     : l10n.exportTookMinutes('${seconds ~/ 60}', '${seconds % 60}');
+
+String exportHaltedWhy(BridgeExportQueueItem item) {
+  final BridgeExportStopped(:full, :needs, :free) = item.stopped!;
+  if (needs > 0) return l10n.exportCheckRoom(fileSize(needs), byteSize(free));
+  if (full) return l10n.exportDriveFull(_drive(item.path));
+  return switch (item.state) {
+    BridgeExportQueueState_Failed(:final error) => error,
+    _ => l10n.exportStopped,
+  };
+}
+
+String _drive(String path) {
+  if (Platform.isWindows) return path.substring(0, 2);
+  final parts = path.split('/').skip(1).toList();
+  final at = parts.indexWhere((p) => const {'Volumes', 'media', 'mnt'}.contains(p));
+  final name = at + (at >= 0 && parts[at] == 'media' ? 2 : 1);
+  return at < 0 || at > 1 || name >= parts.length - 1
+      ? l10n.deviceThisComputer
+      : parts[name];
+}
 
 Future<bool> copyExport(int id) async {
   final files = await exportQueueFiles(id: id);
