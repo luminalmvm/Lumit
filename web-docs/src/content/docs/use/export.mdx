@@ -126,8 +126,13 @@ automatic duration. Choose the whole composition to include a fixed ending,
 frame numbers. A time selection on the NLE timeline opens as **Selected region**.
 Changing the export span leaves the composition and its work area untouched.
 
-The footer states what pressing the button would produce: frames, length, size, rate, and
-an estimate of the file where its bit rate is known. When a setting is one the format
+The footer holds the size of the file, how long the export takes and how much room is left on
+the drive. The first two are worked out by exporting a few short pieces of the composition once
+the settings have been still for a moment, and the number of frames and the length stand there
+until they are ready. Both are always beside **Time** too. **Under**
+means the picture needs less than its bit rate allows. No size shows when the pieces can't
+tell, and neither shows for a GIF or an animated WebP that takes over two seconds. The working out stops while the Viewer plays, and there is no time for a sound file,
+another computer or a queued export. When a setting is one the format
 cannot carry, the footer says so, and both buttons go quiet until it is fixed.
 
 Lines above the buttons say what may go wrong, each with a button that puts it right. You can
@@ -147,7 +152,8 @@ export anyway. With three or more, the first shows and **2 more** opens the rest
 | **film.mp4 is already there** | **Overwrite** |
 | **Black bars** | None. The size is another shape than the composition. |
 
-Transparency is looked for in the middle frame, when the composition's background is black.
+Transparency is looked for a quarter, half and three quarters of the way through, when the
+composition's background is black.
 Room on the drive is checked when the format's bit rate is known. Layers left out by Solo are
 counted in nested compositions too.
 

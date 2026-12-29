@@ -32,6 +32,7 @@ import 'effect.dart';
 import 'effect/dynamic_side.dart';
 import 'export.dart';
 import 'export/check.dart';
+import 'export/forecast.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_lut.dart';
@@ -2228,6 +2229,17 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceExportFaults(
               that: this, spec: spec, path: path, except: except);
+
+  Future<BridgeExportForecast?> exportForecast(
+          {required BridgeExportSpec spec}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportForecast(
+              that: this, spec: spec);
+
+  BridgeExportForecast? exportForecastKnown({required BridgeExportSpec spec}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExportForecastKnown(
+              that: this, spec: spec);
 
   /// Write one shot's grade to `path` as a `.cube` of `size` points a side
   /// (17, 33 or 65), read at comp `frame`, which is moved inside the shot.

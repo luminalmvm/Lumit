@@ -2159,7 +2159,9 @@ String clockTime(int seconds) {
 /// A file's size, in kilobytes under one megabyte.
 String fileSize(int bytes) => bytes < 1 << 20
     ? '${(bytes / 1024).ceil()} ${l10n.unitKb}'
-    : byteSize(bytes);
+    : bytes < 10 << 20
+        ? '${(bytes / (1 << 20)).toStringAsFixed(1)} ${l10n.unitMb}'
+        : byteSize(bytes);
 
 const EdgeInsets exportBodyPaddingForQueue =
     EdgeInsets.fromLTRB(14, 10, 14, 12);

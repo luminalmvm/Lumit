@@ -7,7 +7,9 @@
 // before it ran.
 
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,9 +18,13 @@ import 'package:lumit_flutter/panels/caption_styles.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'export_harness.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeSpan;
+import 'package:lumit_flutter/src/rust/lib.dart';
 import 'package:lumit_flutter/state/preset_export.dart';
+import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
@@ -109,6 +115,106 @@ void main() {
 
       expect(face(tester, 'export-format'), 'HAP Alpha (.mov)');
       expect(face(tester, 'export-channels'), 'RGB + alpha');
+    });
+
+    testWidgets(
+        'the panel says how big the file is, how long it takes and what is free',
+        (tester) async {
+      addTearDown(() => useLocale(const Locale('en')));
+      await tester.runAsync(() async {
+        for (final (family, stem) in [
+          ('Hanken Grotesk', 'HankenGrotesk'),
+          ('Paper Mono', 'PaperMono'),
+          ('Inter', 'Inter'),
+          ('Geist Mono', 'GeistMono'),
+        ]) {
+          final loader = FontLoader(family);
+          for (final weight in ['Regular', 'Medium']) {
+            loader.addFont(rootBundle.load('assets/fonts/$stem-$weight.otf'));
+          }
+          await loader.load();
+        }
+      });
+      final dir = Directory.systemTemp.createTempSync('lumit-export-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      exportDefaultsSet(
+        defaults: BridgeExportDefaults(
+          preset: '',
+          codec: 'prores_422',
+          filenameTemplate: '',
+          destination: 'folder',
+          folder: dir.path,
+        ),
+      );
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(
+          name: 'Small',
+          settings: BridgeCompSettings(
+              name: 'Small',
+              width: 64,
+              height: 36,
+              fpsNum: 10,
+              fpsDen: 1,
+              duration: const BridgeRational(num: 1, den: 1),
+              background: F32Array4(Float32List.fromList([0, 0, 0, 1])),
+              shutterAngle: 180,
+              motionBlurSamples: 16,
+              motionBlurLimit: 128));
+      comp.addSolidLayer();
+      var opened = 0;
+      Future<void> open(ThemeShape shape) => tester.pumpWidget(hostPanel(
+            child: ExportSettingsBody(
+              key: ValueKey(opened++),
+              comp: comp,
+              project: p.state.project,
+              colour: p.uiState.colourSummary,
+              picker: null,
+              region: null,
+              cut: false,
+              selection: null,
+              onClose: () {},
+            ),
+            state: p.state,
+            uiState: p.uiState,
+            shape: shape,
+            size: const Size(432, 760),
+          ));
+      final footer = find.byKey(const ValueKey('export-footer'));
+      final first = find.byKey(const ValueKey('export-summary'));
+      final second = find.byKey(const ValueKey('export-summary-more'));
+      final words = find.descendant(of: footer, matching: find.byType(RichText));
+      Future<Map<String, double>> heights() async {
+        final found = <String, double>{};
+        for (final shape in ThemeShape.values) {
+          for (final locale in Strings.supportedLocales) {
+            useLocale(locale);
+            await open(shape);
+            final name = '${shape.name} $locale';
+            expect(tester.takeException(), isNull, reason: name);
+            for (final word in words.evaluate()) {
+              final box = word.renderObject! as RenderParagraph;
+              expect(box.getMaxIntrinsicWidth(double.infinity),
+                  lessThanOrEqualTo(box.size.width + 0.5),
+                  reason: '$name ${box.text.toPlainText()}');
+            }
+            found[name] = tester.getSize(footer).height;
+          }
+        }
+        useLocale(const Locale('en'));
+        await open(ThemeShape.studio);
+        return found;
+      }
+
+      final before = await heights();
+      expect(tester.widget<Text>(first).data, '10 frames \u00b7 1.0 s');
+      expect(second, findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+      await settleFrb(tester,
+          maxRounds: 1500, until: () => second.evaluate().isNotEmpty);
+      expect(tester.widget<Text>(first).data, matches(r'^About \S+ [KM]?B$'));
+      expect(tester.widget<Text>(second).data,
+          matches(r'^Takes 1 s \u00b7 \S+ [KMGT]?B free$'));
+      expect(await heights(), before);
     });
 
     testWidgets('a queued export keeps the caption files already there',
@@ -219,7 +325,7 @@ void main() {
       expect(film.readAsStringSync(), 'finished');
     });
 
-    testWidgets('transparency is said where the middle frame has some',
+    testWidgets('transparency is said where the export has some',
         (tester) async {
       exportDefaultsSet(defaults: nothingSaid);
       const line = ValueKey('export-check-alpha');
@@ -231,8 +337,8 @@ void main() {
             outPoint: comp.timeOfFrame(frame: last),
             startOffset: comp.timeOfFrame(frame: 0),
           );
-      comp.addSolidLayer().setSpan(span: span(0, frames * 3 ~/ 4));
-      comp.setWorkArea(span: span(frames * 3 ~/ 4, frames));
+      comp.addSolidLayer().setSpan(span: span(0, frames * 5 ~/ 8));
+      comp.setWorkArea(span: span(0, frames ~/ 2));
       p.uiState.setSelectedComp(comp);
       const size = Size(500, 1000);
       tester.view
@@ -250,18 +356,19 @@ void main() {
         size: size,
         child: const ExportSettingsPanel(),
       ));
-      await settleFrb(tester,
-          until: () => find.byKey(line).evaluate().isNotEmpty);
-      expect(find.byKey(line), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 300));
+      await settleFrb(tester, minRounds: 25);
+      expect(find.byKey(line), findsNothing);
 
       final range = find.byKey(const ValueKey('export-span'));
       await tester.ensureVisible(range);
       await tester.tap(range);
       await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.exportSpanWholeComp).last);
+      await tester.pump(const Duration(milliseconds: 300));
       await settleFrb(tester,
-          until: () => find.byKey(line).evaluate().isEmpty);
-      expect(find.byKey(line), findsNothing);
+          until: () => find.byKey(line).evaluate().isNotEmpty);
+      expect(find.byKey(line), findsOneWidget);
     });
 
     testWidgets('a fixed folder and a template fill the destination in',

@@ -19380,41 +19380,68 @@
   "@exportAudioOff": {
     "description": "Export dialog: audio: no sound is written."
   },
-  "exportSummary": "{frames} frames · {seconds} s · {width}×{height} · {fps} fps",
+  "exportSummary": "{frames} frames · {seconds} s",
   "@exportSummary": {
-    "description": "Export dialog: the footer line stating what pressing Export would produce.",
+    "description": "Export panel: how much is exported, as a number of frames and a length in seconds. Beside the buttons until the size of the file is known, and beside Time.",
     "placeholders": {
       "frames": {
         "type": "String"
       },
       "seconds": {
         "type": "String"
-      },
-      "width": {
-        "type": "String"
-      },
-      "height": {
-        "type": "String"
-      },
-      "fps": {
-        "type": "String"
       }
     }
   },
-  "exportSummarySize": "≈ {size} GB",
-  "@exportSummarySize": {
-    "description": "Export dialog: the footer line’s estimate of the file size, appended to the summary.",
+  "exportAbout": "About {size}",
+  "@exportAbout": {
+    "description": "Export panel, beside the buttons: about how big the exported file will be. {size} is a size with its unit.",
     "placeholders": {
       "size": {
         "type": "String"
       }
     }
   },
-  "exportSummarySizeMb": "≈ {size} MB",
-  "@exportSummarySizeMb": {
-    "description": "Export dialog: the footer line’s estimate of the file size when it is under a gigabyte.",
+  "exportUnder": "Under {size}",
+  "@exportUnder": {
+    "description": "Export panel, beside the buttons: the exported file will be smaller than this. {size} is a size with its unit.",
     "placeholders": {
       "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportFree": "{size} free",
+  "@exportFree": {
+    "description": "Export settings, bottom line: how much room is left on the drive the files go to.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTakesSeconds": "Takes {n} s",
+  "@exportTakesSeconds": {
+    "description": "Export panel, beside the buttons, under the file size: about how long the export will take, in seconds.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTakesMinutes": "Takes {n} min",
+  "@exportTakesMinutes": {
+    "description": "Export panel, beside the buttons, under the file size: about how long the export will take, in minutes.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTakesHours": "Takes {n} h",
+  "@exportTakesHours": {
+    "description": "Export panel, beside the buttons, under the file size: about how long the export will take, in hours with one decimal place.",
+    "placeholders": {
+      "n": {
         "type": "String"
       }
     }
