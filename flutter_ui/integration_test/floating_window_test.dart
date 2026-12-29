@@ -1,5 +1,7 @@
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
 
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/src/widgets/_window.dart'
     show createDefaultWindowingOwner;
 import 'package:flutter/widgets.dart';
@@ -16,9 +18,23 @@ Widget _page(String text, [PopOutWindow? out]) => Directionality(
       ),
     );
 
+class _RealEngine extends TestPlatformDispatcher {
+  _RealEngine() : super(platformDispatcher: PlatformDispatcher.instance);
+
+  @override
+  int? get engineId => PlatformDispatcher.instance.engineId;
+}
+
+class _Binding extends IntegrationTestWidgetsFlutterBinding {
+  late final _engine = _RealEngine();
+
+  @override
+  TestPlatformDispatcher get platformDispatcher => _engine;
+}
+
 void main() {
   enablePopOut();
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = _Binding();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   binding.windowingOwner = createDefaultWindowingOwner();
 
