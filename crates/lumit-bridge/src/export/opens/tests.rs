@@ -59,8 +59,17 @@ fn after(opening: &BridgeExportOpening, on: &Composition) -> ExportDefaults {
 }
 
 fn opens(stored: &ExportDefaults, comp: &Composition, silent: bool) -> BridgeExportOpening {
+    opens_from(library(), stored, comp, silent)
+}
+
+fn opens_from(
+    library: PresetLibrary,
+    stored: &ExportDefaults,
+    comp: &Composition,
+    silent: bool,
+) -> BridgeExportOpening {
     let opens = Opens {
-        library: library(),
+        library,
         comp: Some(comp),
         colour: Some(&ColourState::default()),
         silent: &|| silent,
@@ -121,6 +130,26 @@ fn changed_settings_open_as_custom_and_leave_the_last_composition_behind() {
     let stored = after(&typed, &wide);
     assert_eq!(opens(&stored, &wide, false).spec.width, 1280);
     assert_eq!(opens(&stored, &tall, false).spec.width, 0);
+}
+
+#[test]
+fn a_crop_taken_off_a_preset_of_one_s_own_stays_off() {
+    let wide = comp(1920, 1080, 24);
+    let mut cropped = sent("YouTube", &wide);
+    cropped.spec.crop_top = 100;
+    let mut library = library();
+    let spec = to_export_spec(&cropped.spec, 0, 0).unwrap();
+    library.put("Mine", spec).unwrap();
+    let mut opening = sent("YouTube", &wide);
+    opening.base = "Mine".into();
+    let last = used(&library, &opening, &wide).unwrap();
+    let stored = ExportDefaults {
+        last,
+        ..Default::default()
+    };
+    let again = opens_from(library, &stored, &wide, false);
+    assert_eq!((&*again.spec.preset, &*again.base), ("", "Mine"));
+    assert_eq!(again.spec.crop_top, 0);
 }
 
 #[test]

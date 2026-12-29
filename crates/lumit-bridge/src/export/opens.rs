@@ -122,7 +122,7 @@ pub(crate) fn used(
         None => ("", base_of(library, "", Some(comp)).unwrap_or_default()),
     };
     let mut changed = changes(&spec, &base, preset);
-    if changed.remove("crop").is_some() {
+    if base.crop.is_none() && changed.remove("crop").is_some() {
         changed.retain(|field, size| field != "target" || size.is_null());
     }
     if changed.get("target").is_some_and(|size| !size.is_null()) {
