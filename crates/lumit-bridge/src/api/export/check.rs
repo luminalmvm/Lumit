@@ -59,24 +59,14 @@ impl CompositionReference {
         spec: BridgeExportSpec,
         frame: u32,
     ) -> Result<bool, BridgeError> {
-        if crate::export::export_running() {
-            return Ok(false);
-        }
-        let doc = self.document()?;
-        let asked = Asked {
+        Ok(Asked {
             project: self.project,
-            doc,
+            doc: self.document()?,
             comp: self.id,
             spec: &spec,
-        };
-        let Some((doc, _)) = asked.delivered() else {
-            return Ok(false);
-        };
-        let longest = doc
-            .comp(self.id)
-            .map_or(1, |c| c.width.max(c.height).max(1));
-        let scale = (128.0 / longest as f32).min(1.0);
-        let small = crate::render::thumbnail(&doc, self.id, u64::from(frame), scale);
-        Ok(small.is_some_and(|(rgba, ..)| rgba.chunks_exact(4).any(|px| px[3] < 250)))
+        }
+        .see_through(frame, || {
+            !crate::export::export_running() && !crate::turns::is_playing()
+        }))
     }
 }

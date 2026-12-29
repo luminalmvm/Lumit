@@ -962,6 +962,7 @@ class BridgeFormatCaps {
   /// The choice of premultiplied or straight alpha means something. False
   /// for a GIF, whose kept pixels are always straight.
   final bool alphaMode;
+  final bool straightAlpha;
 
   /// Dither, palette and plays apply, which only a GIF has.
   final bool gif;
@@ -1004,12 +1005,14 @@ class BridgeFormatCaps {
 
   /// Can carry captions inside the file as subtitles.
   final bool subtitles;
+  final bool anySize;
 
   const BridgeFormatCaps({
     required this.video,
     required this.audio,
     required this.alpha,
     this.alphaMode = false,
+    this.straightAlpha = true,
     this.gif = false,
     required this.depths,
     required this.bitRate,
@@ -1020,6 +1023,7 @@ class BridgeFormatCaps {
     this.colourSpaces = const [],
     this.maxFps = 0,
     this.subtitles = false,
+    this.anySize = false,
   });
 
   static Future<BridgeFormatCaps> default_() =>
@@ -1031,6 +1035,7 @@ class BridgeFormatCaps {
       audio.hashCode ^
       alpha.hashCode ^
       alphaMode.hashCode ^
+      straightAlpha.hashCode ^
       gif.hashCode ^
       depths.hashCode ^
       bitRate.hashCode ^
@@ -1040,7 +1045,8 @@ class BridgeFormatCaps {
       metadata.hashCode ^
       colourSpaces.hashCode ^
       maxFps.hashCode ^
-      subtitles.hashCode;
+      subtitles.hashCode ^
+      anySize.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1051,6 +1057,7 @@ class BridgeFormatCaps {
           audio == other.audio &&
           alpha == other.alpha &&
           alphaMode == other.alphaMode &&
+          straightAlpha == other.straightAlpha &&
           gif == other.gif &&
           depths == other.depths &&
           bitRate == other.bitRate &&
@@ -1060,7 +1067,8 @@ class BridgeFormatCaps {
           metadata == other.metadata &&
           colourSpaces == other.colourSpaces &&
           maxFps == other.maxFps &&
-          subtitles == other.subtitles;
+          subtitles == other.subtitles &&
+          anySize == other.anySize;
 }
 
 /// One key/value pair written into the container.

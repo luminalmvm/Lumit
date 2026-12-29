@@ -258,7 +258,7 @@ impl Default for ExportSpec {
             audio_layout: AudioLayout::default(),
             depth: BitDepth::default(),
             channels: Channels::default(),
-            alpha: AlphaMode::default(),
+            alpha: AlphaMode::Straight,
             colour_space: ColourSpace::default(),
             resample: lumit_core::pixels::Resample::default(),
             crop: Crop::NONE,

@@ -7,7 +7,9 @@ use lumit_core::model::{
 };
 use lumit_core::time::{CompTime, Rational};
 use lumit_render::export::format::ExportFormat;
-use lumit_render::export::{apply_render_overrides, own_footage, sound_only, ExportSpec};
+use lumit_render::export::{
+    apply_render_overrides, frame_span, own_footage, sound_only, ExportSpec,
+};
 use lumit_render::headless::AudioJobsBuilder;
 use uuid::Uuid;
 
@@ -16,6 +18,7 @@ use crate::api::export::check::BridgeExportFaults;
 use crate::api::export::BridgeExportSpec;
 use crate::api::footage::FootageReference;
 use crate::footage::Here;
+use crate::render::{preset_picture, PreviewAlpha};
 
 pub(crate) struct Asked<'a> {
     pub project: Uuid,
@@ -58,6 +61,26 @@ impl Asked<'_> {
             self.place(path, except, (&doc, comp, &spec), &mut sound, &mut found);
         }
         found
+    }
+
+    pub(crate) fn see_through(&self, middle: u32, quiet: impl Fn() -> bool) -> bool {
+        let Some((doc, spec)) = self.delivered() else {
+            return false;
+        };
+        let Some(comp) = doc
+            .comp(self.comp)
+            .filter(|c| c.background.0[..3] == [0.0; 3])
+        else {
+            return false;
+        };
+        let (first, end) = frame_span(comp, &spec);
+        let ends = [first as u64, end as u64 - 1];
+        std::iter::once(u64::from(middle))
+            .chain(ends.into_iter().filter(|_| quiet()))
+            .any(|frame| {
+                preset_picture(&doc, self.comp, frame, 128, PreviewAlpha::Straight)
+                    .is_some_and(|(rgba, ..)| rgba.chunks_exact(4).any(|px| px[3] < 250))
+            })
     }
 
     fn missing(&self, found: &mut BridgeExportFaults) {
