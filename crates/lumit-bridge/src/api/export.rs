@@ -7,11 +7,10 @@
 //! than one — `start`, `poll`, `cancel` — and why nothing here returns a
 //! finished file.
 //!
-//! Only one export runs at a time, because two exports competing for the same
-//! GPU would make both slower and neither predictable. The rest wait in the
-//! **queue**: `queue_export` adds one (with the document snapshotted there and
-//! then, docs/06 §7.1), `export_queue_list` reads the whole list and turns it
-//! over, and `export_queue_cancel`/`export_queue_remove` take one out.
+//! Only one export runs at a time, because two on the same GPU would both be
+//! slower. The rest wait in the **queue**: `queue_export` adds one (with the
+//! document snapshotted there and then, docs/06 §7.1), `export_queue_list` reads
+//! the list, and `export_queue_cancel`/`export_queue_remove` take one out.
 
 pub mod check;
 pub mod files;

@@ -127,7 +127,7 @@
   "crates/lumit-bridge/src/api/effect/values.rs": 81,
   "crates/lumit-bridge/src/api/effect_duplicate.rs": 7,
   "crates/lumit-bridge/src/api/effect_presets.rs": 39,
-  "crates/lumit-bridge/src/api/export.rs": 325,
+  "crates/lumit-bridge/src/api/export.rs": 324,
   "crates/lumit-bridge/src/api/extensions.rs": 136,
   "crates/lumit-bridge/src/api/flare.rs": 70,
   "crates/lumit-bridge/src/api/folder.rs": 9,
