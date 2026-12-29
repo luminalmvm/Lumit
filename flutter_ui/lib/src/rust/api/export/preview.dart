@@ -34,3 +34,31 @@ class BridgeExportMonitor {
           comp == other.comp &&
           image == other.image;
 }
+
+class BridgeSampleFrame {
+  final int offset;
+  final int width;
+  final int height;
+  final Uint8List rgba;
+
+  const BridgeSampleFrame({
+    required this.offset,
+    required this.width,
+    required this.height,
+    required this.rgba,
+  });
+
+  @override
+  int get hashCode =>
+      offset.hashCode ^ width.hashCode ^ height.hashCode ^ rgba.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSampleFrame &&
+          runtimeType == other.runtimeType &&
+          offset == other.offset &&
+          width == other.width &&
+          height == other.height &&
+          rgba == other.rgba;
+}

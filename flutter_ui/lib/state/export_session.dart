@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' as pixels;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -8,7 +9,6 @@ import 'package:provider/provider.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/export.dart';
 import '../src/rust/api/export/preview.dart';
-import '../src/rust/api/state.dart';
 import '../l10n/strings.dart';
 import 'app_state.dart';
 import 'export_delivery.dart';
@@ -78,9 +78,9 @@ void revealExportPanel(LumitUiState ui, Panel panel) {
   }
 }
 
-Future<pixels.Image> decodeExportFrame(BridgeRenderedFrame frame) {
+Future<pixels.Image> decodeExportFrame(Uint8List rgba, int width, int height) {
   final image = Completer<pixels.Image>();
-  pixels.decodeImageFromPixels(frame.rgba, frame.width, frame.height,
+  pixels.decodeImageFromPixels(rgba, width, height,
       pixels.PixelFormat.rgba8888, image.complete);
   return image.future;
 }
@@ -301,7 +301,7 @@ class ExportSession extends ChangeNotifier {
       if (state.image case final frame?) {
         final source = running;
         if (source == null) return;
-        final decoded = await decodeExportFrame(frame);
+        final decoded = await decodeExportFrame(frame.rgba, frame.width, frame.height);
         if (revision != _revision ||
             source.internalproject != _app.project?.internalid) {
           decoded.dispose();

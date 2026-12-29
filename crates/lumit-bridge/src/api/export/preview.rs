@@ -3,7 +3,7 @@ use crate::api::{
     BridgeError,
 };
 use crate::frb_generated::StreamSink;
-use flutter_rust_bridge::frb;
+use flutter_rust_bridge::{for_generated::DcoCodec, frb};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -21,6 +21,13 @@ pub fn cancel_encoded_preview() {
 }
 
 #[frb(non_opaque)]
+pub struct BridgeSampleFrame {
+    pub offset: u32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
 pub struct BridgeExportMonitor {
     pub comp: Option<uuid::Uuid>,
     pub image: Option<BridgeRenderedFrame>,
@@ -52,7 +59,7 @@ impl CompositionReference {
         &self,
         spec: BridgeExportSpec,
         playback: bool,
-        sink: StreamSink<BridgeRenderedFrame>,
+        sink: StreamSink<BridgeSampleFrame, DcoCodec>,
     ) -> Result<(), BridgeError> {
         #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
         {
@@ -97,6 +104,7 @@ impl CompositionReference {
             let decode = || -> Option<()> {
                 let frames = frames?;
                 let total = frames.len();
+                let start = spec.range?.0 as u64;
                 if cancel.load(Ordering::Acquire) {
                     return None;
                 }
@@ -123,8 +131,8 @@ impl CompositionReference {
                     if cancel.load(Ordering::Acquire) {
                         return None;
                     }
-                    sink.add(BridgeRenderedFrame {
-                        frame: at,
+                    sink.add(BridgeSampleFrame {
+                        offset: u32::try_from(at.checked_sub(start)?).ok()?,
                         width,
                         height,
                         rgba,

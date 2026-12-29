@@ -12147,8 +12147,8 @@ fn wire__crate__api__composition__composition_reference_encoded_preview_impl(
             let api_spec = <crate::api::export::BridgeExportSpec>::sse_decode(&mut deserializer);
             let api_playback = <bool>::sse_decode(&mut deserializer);
             let api_sink = <StreamSink<
-                crate::api::state::BridgeRenderedFrame,
-                flutter_rust_bridge::for_generated::SseCodec,
+                crate::api::export::preview::BridgeSampleFrame,
+                flutter_rust_bridge::for_generated::DcoCodec,
             >>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -48713,8 +48713,8 @@ impl SseDecode
 
 impl SseDecode
     for StreamSink<
-        crate::api::state::BridgeRenderedFrame,
-        flutter_rust_bridge::for_generated::SseCodec,
+        crate::api::export::preview::BridgeSampleFrame,
+        flutter_rust_bridge::for_generated::DcoCodec,
     >
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -57048,6 +57048,22 @@ impl SseDecode for crate::api::addons::BridgeRuntimeStatus {
             provider: var_provider,
             version: var_version,
             detail: var_detail,
+        };
+    }
+}
+
+impl SseDecode for crate::api::export::preview::BridgeSampleFrame {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_offset = <u32>::sse_decode(deserializer);
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
+        let mut var_rgba = <Vec<u8>>::sse_decode(deserializer);
+        return crate::api::export::preview::BridgeSampleFrame {
+            offset: var_offset,
+            width: var_width,
+            height: var_height,
+            rgba: var_rgba,
         };
     }
 }
@@ -79961,6 +79977,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::addons::BridgeRuntimeStatus>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::export::preview::BridgeSampleFrame {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.offset.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+            self.rgba.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::export::preview::BridgeSampleFrame
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::export::preview::BridgeSampleFrame>
+    for crate::api::export::preview::BridgeSampleFrame
+{
+    fn into_into_dart(self) -> crate::api::export::preview::BridgeSampleFrame {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::state::BridgeSampledPixels {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -85863,8 +85902,8 @@ impl SseEncode
 
 impl SseEncode
     for StreamSink<
-        crate::api::state::BridgeRenderedFrame,
-        flutter_rust_bridge::for_generated::SseCodec,
+        crate::api::export::preview::BridgeSampleFrame,
+        flutter_rust_bridge::for_generated::DcoCodec,
     >
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -92135,6 +92174,16 @@ impl SseEncode for crate::api::addons::BridgeRuntimeStatus {
         <String>::sse_encode(self.provider, serializer);
         <String>::sse_encode(self.version, serializer);
         <String>::sse_encode(self.detail, serializer);
+    }
+}
+
+impl SseEncode for crate::api::export::preview::BridgeSampleFrame {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.offset, serializer);
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
+        <Vec<u8>>::sse_encode(self.rgba, serializer);
     }
 }
 

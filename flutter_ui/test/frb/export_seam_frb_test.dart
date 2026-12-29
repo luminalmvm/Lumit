@@ -26,6 +26,7 @@ import 'test_signal.dart';
 /// assertion: it does not compile if one of them became required.
 BridgeExportSpec plainSpec({
   String codec = 'h264',
+  int start = 0,
   int end = -1,
   int audioRate = 0,
   int audioDepth = 0,
@@ -41,7 +42,7 @@ BridgeExportSpec plainSpec({
       bitrateAuto: true,
       constantBitrate: false,
       fps: 0,
-      rangeStartFrame: end > 0 ? 0 : -1,
+      rangeStartFrame: end > 0 ? start : -1,
       rangeEndFrame: end,
       includeAudio: true,
       audioBitRate: 320000,
@@ -71,6 +72,22 @@ void main() {
   setUpAll(initEngineForTests);
   setUpAll(initTestSignals);
   tearDownAll(removeTestSignals);
+
+  test('Export comparison delivers the requested pictures in order', () async {
+    final session = freshProject();
+    final comp = session.state.project!.newComposition(name: 'Compare');
+    comp.addSolidLayer();
+    final spec = plainSpec(start: 41, end: 44);
+    for (final playback in [false, true]) {
+      final shown = <int>[];
+      await for (final sample in comp.encodedPreview(spec: spec, playback: playback)) {
+        shown.add(spec.rangeStartFrame + sample.offset);
+        expect(sample.rgba.length, sample.width * sample.height * 4);
+        expect(sample.rgba[3], 255);
+      }
+      expect(shown, playback ? [41, 42, 43] : [43]);
+    }
+  });
 
   test('refreshing a queued edit cannot substitute a different composition', () {
     final session = freshProject();

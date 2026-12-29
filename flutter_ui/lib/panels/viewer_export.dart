@@ -145,13 +145,13 @@ class _ExportViewerState extends State<ExportViewer> {
     try {
       final frames = source.comp.encodedPreview(spec: spec, playback: playback);
       var received = false;
-      await for (final frame in frames) {
+      await for (final sample in frames) {
         if (!mounted || generation != _revision) return;
         received = true;
-        final index = frame.frame.toInt();
+        final index = spec.rangeStartFrame + sample.offset;
         if (playback) _next = index + 1;
         if (index < widget.ui.playheadFrame.value) continue;
-        final image = await decodeExportFrame(frame);
+        final image = await decodeExportFrame(sample.rgba, sample.width, sample.height);
         if (!mounted || generation != _revision) {
           image.dispose();
           return;

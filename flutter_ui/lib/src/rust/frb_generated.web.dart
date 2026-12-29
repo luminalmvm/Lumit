@@ -606,8 +606,8 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
-  RustStreamSink<BridgeRenderedFrame>
-      dco_decode_StreamSink_bridge_rendered_frame_Sse(dynamic raw);
+  RustStreamSink<BridgeSampleFrame>
+      dco_decode_StreamSink_bridge_sample_frame_Dco(dynamic raw);
 
   @protected
   RustStreamSink<BridgeScanProgress>
@@ -2553,6 +2553,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeRuntimeStatus dco_decode_bridge_runtime_status(dynamic raw);
+
+  @protected
+  BridgeSampleFrame dco_decode_bridge_sample_frame(dynamic raw);
 
   @protected
   BridgeSampledPixels dco_decode_bridge_sampled_pixels(dynamic raw);
@@ -4954,8 +4957,8 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
-  RustStreamSink<BridgeRenderedFrame>
-      sse_decode_StreamSink_bridge_rendered_frame_Sse(
+  RustStreamSink<BridgeSampleFrame>
+      sse_decode_StreamSink_bridge_sample_frame_Dco(
           SseDeserializer deserializer);
 
   @protected
@@ -7240,6 +7243,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeRuntimeStatus sse_decode_bridge_runtime_status(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeSampleFrame sse_decode_bridge_sample_frame(
       SseDeserializer deserializer);
 
   @protected
@@ -10009,8 +10016,8 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       RustStreamSink<BridgeRemoteSay> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_StreamSink_bridge_rendered_frame_Sse(
-      RustStreamSink<BridgeRenderedFrame> self, SseSerializer serializer);
+  void sse_encode_StreamSink_bridge_sample_frame_Dco(
+      RustStreamSink<BridgeSampleFrame> self, SseSerializer serializer);
 
   @protected
   void sse_encode_StreamSink_bridge_scan_progress_Sse(
@@ -12461,6 +12468,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_runtime_status(
       BridgeRuntimeStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_sample_frame(
+      BridgeSampleFrame self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_sampled_pixels(

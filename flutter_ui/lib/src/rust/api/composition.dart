@@ -31,6 +31,7 @@ import 'cut/transcript.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
 import 'export.dart';
+import 'export/preview.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_lut.dart';
@@ -2156,7 +2157,7 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceEditSelection(
               that: this, action: action, revision: revision);
 
-  Stream<BridgeRenderedFrame> encodedPreview(
+  Stream<BridgeSampleFrame> encodedPreview(
           {required BridgeExportSpec spec, required bool playback}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceEncodedPreview(
