@@ -8,6 +8,7 @@
 
 import 'dart:ui' show Rect;
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:lumit_flutter/l10n/strings.dart';
 
 enum Panel {
@@ -335,7 +336,7 @@ class DockPane extends DockNode {
 /// above another, each under a header that twirls it open or shut, the way
 /// After Effects stacks its side panels. It is the same group either way, so
 /// a panel is dragged into a stack exactly as it is dragged into a tab group.
-class DockTabs extends DockNode {
+class DockTabs extends DockNode with ChangeNotifier {
   final List<DockPane> children;
   int active;
 
@@ -373,7 +374,10 @@ class DockTabs extends DockNode {
   void front(int i) {
     active = i.clamp(0, children.length - 1);
     if (stacked) setOpen(children[active].id, true);
+    notifyListeners();
   }
+
+  void changed() => notifyListeners();
 
   /// Twirl [pane] open or shut. With [solo] on, opening one shuts the rest.
   void setOpen(PaneId pane, bool value) {

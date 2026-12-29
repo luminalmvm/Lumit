@@ -452,6 +452,13 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     }
     // A window's title names its panels, which move in and out of it. Set
     // after the frame: the window tells its listeners, which build.
+    _syncTitles();
+    if (_opening || wanted.every(_hosts.containsKey)) return;
+    _opening = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openMissing());
+  }
+
+  void _syncTitles() {
     for (final w in widget.root.windows) {
       final host = _hosts[w.id];
       final title = _windowTitle(w);
@@ -460,9 +467,6 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
       WidgetsBinding.instance
           .addPostFrameCallback((_) => host.window.setTitle(title));
     }
-    if (_opening || wanted.every(_hosts.containsKey)) return;
-    _opening = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _openMissing());
   }
 
   Future<void> _openMissing() async {
@@ -1039,29 +1043,39 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
               child: widget.buildPanel(context, pane.id),
             ),
           ),
-        DockTabs() when node.stacked => _StackGroup(
-            tabs: node,
-            buildPanel: widget.buildPanel,
-            activePanel: widget.activePanel,
-            drag: _drag,
-            onClose: _closePanel,
-            onChanged: _groupChanged,
-          ),
-        DockTabs() => _TabGroup(
-            tabs: node,
-            buildPanel: widget.buildPanel,
-            activePanel: widget.activePanel,
-            drag: _drag,
-            onClose: _closePanel,
-            onChanged: _groupChanged,
-            edge: edge,
+        DockTabs() => ListenableBuilder(
+            listenable: node,
+            builder: (_, __) => _buildGroup(node, edge),
           ),
         DockSplit() => _buildSplit(context, node, edge: edge),
       };
 
-  void _groupChanged() {
-    setState(() {});
-    widget.onLayoutChanged();
+  Widget _buildGroup(DockTabs tabs, _Edge? edge) {
+    if (_hosts.isNotEmpty) _syncTitles();
+    void changed() {
+      tabs.changed();
+      widget.onLayoutChanged();
+    }
+
+    if (tabs.stacked) {
+      return _StackGroup(
+        tabs: tabs,
+        buildPanel: widget.buildPanel,
+        activePanel: widget.activePanel,
+        drag: _drag,
+        onClose: _closePanel,
+        onChanged: changed,
+      );
+    }
+    return _TabGroup(
+      tabs: tabs,
+      buildPanel: widget.buildPanel,
+      activePanel: widget.activePanel,
+      drag: _drag,
+      onClose: _closePanel,
+      onChanged: changed,
+      edge: edge,
+    );
   }
 
   Widget _buildSplit(BuildContext context, DockSplit split, {_Edge? edge}) {
@@ -2389,10 +2403,34 @@ class _KeepAlivePaneState extends State<_KeepAlivePane> {
     if (widget.visible) _built = widget.builder(context);
     final built = _built;
     if (built == null) return const SizedBox.shrink();
-    return Offstage(
+    return _TabVisibility(
       offstage: !widget.visible,
       child: TickerMode(enabled: widget.visible, child: built),
     );
+  }
+}
+
+class _TabVisibility extends Offstage {
+  const _TabVisibility({required super.offstage, required super.child});
+
+  @override
+  RenderOffstage createRenderObject(BuildContext context) =>
+      _TabLayout(offstage: offstage);
+}
+
+class _TabLayout extends RenderOffstage {
+  _TabLayout({required super.offstage});
+
+  BoxConstraints? _shown;
+
+  @override
+  void performLayout() {
+    if (offstage) {
+      child?.layout(_shown ?? constraints);
+    } else {
+      _shown = constraints;
+      super.performLayout();
+    }
   }
 }
 

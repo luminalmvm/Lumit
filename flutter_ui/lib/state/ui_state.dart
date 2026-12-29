@@ -749,11 +749,9 @@ class LumitUiState extends ChangeNotifier {
     // Nothing focused yet: the first pane is where a cycle begins, whichever
     // way it was asked to go.
     final next = at < 0 ? panes.first : panes[(at + by) % panes.length];
-    activatePanelTab(split, next.panel, pane: next);
+    final changed = activatePanelTab(split, next.panel, pane: next);
     activePane.value = next;
-    // Which tab a group fronts is part of the arrangement, and the arrangement
-    // persists — `touch` both redraws the dock and writes it down.
-    workspace.touch();
+    if (changed) saveLayout();
     return true;
   }
 
@@ -773,7 +771,7 @@ class LumitUiState extends ChangeNotifier {
   /// (docs/impl/ui-performance.md §4.4).
   void frontPanel(Panel panel) {
     if (!panelVisible(split, panel)) return;
-    if (activatePanelTab(split, panel)) workspace.touch();
+    if (activatePanelTab(split, panel)) saveLayout();
   }
 
   final libraryPickRequest = ValueNotifier<String?>(null);
@@ -4489,7 +4487,7 @@ class LumitUiState extends ChangeNotifier {
     for (final entry in views.paneViews.entries) {
       if (!entry.value.contains(view.id)) continue;
       final pane = entry.key;
-      if (activatePanelTab(split, pane.panel, pane: pane)) workspace.touch();
+      if (activatePanelTab(split, pane.panel, pane: pane)) saveLayout();
       activePane.value = pane;
       return;
     }
