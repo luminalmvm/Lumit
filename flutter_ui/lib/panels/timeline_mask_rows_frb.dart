@@ -369,7 +369,8 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
       ]);
       return;
     }
-    final mine = pickedMasks(ui).any((p) => p.$1 == widget.layer && p.$2.contains(widget.mask.id));
+    final mine = pickedMasks(ui, paths: _ownMaskRows(ui))
+        .any((p) => p.$1 == widget.layer && p.$2.contains(widget.mask.id));
     if (!mine) widget.onLabelTap?.call();
     final picked = pickedMaskSet(ui);
     final perPoint = picked.isNotEmpty &&
@@ -434,15 +435,16 @@ List<(LayerReference, List<UuidValue>)> pickedMasks(LumitUiState ui,
     (layer, [for (final mask in masks) mask.id]),
 ];
 
+Iterable<String> _ownMaskRows(LumitUiState ui) =>
+    ui.selectedProperties.value.where((path) => !path.endsWith('/masks'));
+
 Iterable<(LayerReference, List<BridgeMask>)> selectedMaskGroups(
     LumitUiState ui, Iterable<String> paths, {bool includePath = false, bool includeValues = false}) sync* {
   final wanted = <String, Set<String>>{};
-  final whole = <String>{};
   for (final path in paths) {
     final owner = layerIdOfPath(path);
     if (owner == null) continue;
     if (path == masksPath(owner)) {
-      whole.add(owner);
       wanted[owner] ??= {};
       continue;
     }
@@ -469,9 +471,10 @@ Iterable<(LayerReference, List<BridgeMask>)> selectedMaskGroups(
   }
   if (wanted.isEmpty) return;
   for (final (owner, layer, masks) in owners()) {
-    final picked = whole.contains(owner)
+    final ids = wanted[owner]!;
+    final picked = ids.isEmpty
         ? masks
-        : masks.where((m) => wanted[owner]!.contains(m.id.toString())).toList();
+        : masks.where((m) => ids.contains(m.id.toString())).toList();
     if (picked.isNotEmpty) yield (layer, picked);
   }
 }
@@ -798,7 +801,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
     }
     final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final paths = ui.selectedProperties.value;
+    final paths = _ownMaskRows(ui);
     final picked = [
       for (final (layer, masks) in selectedMaskGroups(ui, paths, includePath: true))
         for (final mask in masks) (layer: layer, mask: mask),

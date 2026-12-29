@@ -457,6 +457,34 @@ void main() {
       expect(layer.getMasks(), hasLength(2));
     });
 
+    testWidgets('A mask picked under the Masks heading is the only one to go',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      await openMaskRow(tester, p, layer, 'Ellipse');
+      final first = layer.getMasks().single.id;
+      layer.duplicateMasks(masks: [first]);
+      p.uiState.model.refresh();
+      p.uiState.activePane.value = Panel.timeline.pane();
+      await tester.pumpAndSettle();
+      final heading = '${layer.internallayerId}/masks';
+
+      p.uiState.selectedProperties.value = [heading];
+      await tester.pump();
+      await tester.tap(find.text('Ellipse').first, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedProperties.value, isNot(contains(heading)));
+      await tester.tapAt(const Offset(1270, 590));
+      await tester.pumpAndSettle();
+
+      p.uiState.selectedProperties.value = [heading, '$heading/$first'];
+      await tester.pump();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pumpAndSettle();
+      expect(layer.getMasks(), hasLength(1));
+      expect(layer.getMasks().single.id, isNot(first));
+    });
+
     /// **A feather per point is switched on from the mask's own menu, and
     /// gives every point a row.**
     ///
