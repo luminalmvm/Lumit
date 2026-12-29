@@ -56,6 +56,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   String? _naming;
   BridgeColourLink? _link;
   bool _asking = false;
+  int? _used;
   final GlobalKey<ColourPickerTapState> _opened = GlobalKey();
 
   @override
@@ -344,9 +345,29 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
       r: colour.r, g: colour.g, b: colour.b, a: 1, name: name);
 
   void _use(PickedColour colour) {
+    final before = _app.project?.revision();
     final gave = giveColour(_ui, colour);
-    if (!gave) _app.postNotice(l10n.paletteNoProperty);
+    final now = _app.project?.revision();
+    _used = now == before ? null : now;
+    if (!gave && colourTargets(_ui).isEmpty) {
+      _app.postNotice(l10n.paletteNoProperty);
+    }
     _changed(gave);
+  }
+
+  void _linkUsed(KeptPalette palette, int index) {
+    final project = _app.project;
+    final folds =
+        project != null && project.revision() == _used && !_app.historyHeld;
+    _used = null;
+    if (folds) {
+      project.undo();
+      _ui.model.refresh();
+    }
+    if (!_linkTo(palette, index) && folds) {
+      project.redo();
+      _changed(true);
+    }
   }
 
   void _hide(KeptPalette palette) {
@@ -395,19 +416,29 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
     _askLink();
   }
 
-  void _linkTo(KeptPalette palette, int index) {
+  bool _linkTo(KeptPalette palette, int index) {
     final targets = colourTargets(_ui);
     if (targets.spots.isEmpty) {
-      _app.postNotice(targets.channels.isNotEmpty
-          ? l10n.paletteNotLinked
-          : l10n.paletteNoProperty);
-      return;
+      _app.postNotice(
+          targets.isEmpty ? l10n.paletteNoProperty : l10n.paletteNotLinked);
+      return false;
     }
-    if (_tied(palette, index) case (final held, final at)?) {
-      final wrote = linkColour(_ui, held.id, held.colours[at].id!);
-      if (!wrote) _app.postNotice(l10n.paletteNotLinked);
-      _changed(wrote);
+    final project = _app.project;
+    var linked = false;
+    project?.beginUndoGroup();
+    try {
+      if (_tied(palette, index) case (final held, final at)?) {
+        final colour = held.colours[at].id!;
+        linked = linkColour(_ui, held.id, colour) ||
+            selectedColourLink(_ui) ==
+                BridgeColourLink(palette: held.id, colour: colour);
+        if (!linked) _app.postNotice(l10n.paletteNotLinked);
+      }
+    } finally {
+      linked ? project?.endUndoGroup() : project?.abandonUndoGroup();
     }
+    _changed(true);
+    return linked;
   }
 
   void _point(KeptPalette palette) {
@@ -687,7 +718,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
                   final c = palette.colours[at];
                   _use(PickedColour(c.r, c.g, c.b));
                 },
-                onLink: (at) => _linkTo(palette, at),
+                onLink: (at) => _linkUsed(palette, at),
                 onMenu: (at, where) => _colourMenu(palette, at, where),
                 onDrop: (drag, onto, side, size) =>
                     _place(drag, palette, onto, side, size),

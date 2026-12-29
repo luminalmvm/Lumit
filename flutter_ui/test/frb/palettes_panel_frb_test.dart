@@ -13,6 +13,7 @@ import 'package:lumit_flutter/panels/graph_channels.dart';
 import 'package:lumit_flutter/panels/palettes_panel_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show effectPath;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/palettes.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/state/palettes.dart';
@@ -293,6 +294,84 @@ void main() {
     await settleFrb(tester);
     expect(tester.getSize(tile), isNot(before));
     expect(project.projectPalettes().single.board, isNotEmpty);
+  }, skip: !engineAvailable);
+
+  testWidgets('a double click on a palette colour is one undo step',
+      (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    comp.addSolidLayer();
+    final layer = comp.getLayers().single;
+    project.setProjectPalettes(palettes: [
+      freshPalette('Brand',
+          const [BridgeSwatch(r: 1, g: 0, b: 0, a: 1, name: '')])
+    ]);
+    final id = project.projectPalettes().single.id;
+    p.uiState.setSelectedComp(comp);
+    p.uiState.setSelection([layer]);
+    p.uiState.workspace.paletteUse = true;
+    addTearDown(() => p.uiState.workspace.paletteUse = false);
+    await tester.pumpWidget(hostPanel(
+      child: const PalettesPanelFrb(),
+      state: p.state,
+      uiState: p.uiState,
+    ));
+    await settleFrb(tester);
+
+    BridgeScalar green() =>
+        p.uiState.model.layers.single.info.transform.ownColour!.g;
+    bool linked() =>
+        layer
+            .colourLink(
+                spot: BridgeColourSpot(
+                    owner: layer.internallayerId, slot: 'fill'))
+            ?.palette ==
+        id;
+    Future<void> doubleClick() async {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 350)));
+      final tile = find.byKey(ValueKey('palette-use-$id-0'));
+      await tester.tap(tile);
+      await tester.tap(tile);
+      await settleFrb(tester);
+    }
+
+    Future<void> undo() async {
+      p.state.undo();
+      await settleFrb(tester);
+    }
+
+    final was = green();
+    await doubleClick();
+    expect(linked(), isTrue);
+    expect(green(), const BridgeScalar.static_(0));
+    await doubleClick();
+    expect(linked(), isTrue);
+    expect(p.state.notice.value, isNull);
+    await undo();
+    expect(linked(), isFalse);
+    expect(green(), was);
+
+    BridgeKeyframe key(int second) => BridgeKeyframe(
+          time: BridgeRational(num: second, den: 1),
+          value: 0.5,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear(),
+        );
+    layer.setTransforms(props: const [
+      BridgeTransformProp.ownColourG
+    ], values: [
+      BridgeScalar.keyframed([key(0), key(2)])
+    ]);
+    p.state.notifyDocumentChanged();
+    await settleFrb(tester);
+    await doubleClick();
+    expect(linked(), isFalse);
+    expect(p.state.notice.value?.message, 'This colour can’t be linked');
+    expect([
+      for (final k in (green() as BridgeScalar_Keyframed).field0) k.value
+    ], [0, 0.5]);
   }, skip: !engineAvailable);
 
   testWidgets('a full palette keeps its colours when another is dropped on it',

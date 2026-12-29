@@ -42,6 +42,8 @@ class ColourTargets {
 
   const ColourTargets(this.channels, this.fills);
 
+  bool get isEmpty => channels.isEmpty && fills.isEmpty;
+
   List<ColourSpot> get spots => [
         for (final channel in channels)
           if (colourPartOf(channel) == 0)
