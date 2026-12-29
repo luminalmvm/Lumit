@@ -41122,7 +41122,11 @@
       }
     }
   },
-  "exportDriveFull": "{drive} is full",
+  "exportNoSpace": "No space left on this computer",
+  "@exportNoSpace": {
+    "description": "Export queue. Why an export stopped, when it was writing to the computer's own drive."
+  },
+  "exportDriveFull": "No space left on {drive}",
   "@exportDriveFull": {
     "description": "Export queue. Why an export stopped. drive is the drive's name.",
     "placeholders": {

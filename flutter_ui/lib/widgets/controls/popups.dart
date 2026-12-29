@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart'
@@ -227,6 +228,7 @@ Future<T?> showLumitPopup<T>({
   Rect? keepOpenOn,
   bool passes = false,
   bool hangsFromEnd = false,
+  bool keepsTop = false,
 }) {
   final opener = context.findRenderObject();
   final from = (opener: opener, position: position);
@@ -240,6 +242,7 @@ Future<T?> showLumitPopup<T>({
   final rtl = (direction == TextDirection.rtl) != hangsFromEnd;
   final completer = Completer<T?>();
   final flipped = ValueNotifier<bool>(false);
+  final tops = keepsTop ? <Size, double>{} : null;
   final ghost = GlobalKey();
   late OverlayEntry entry;
   late _PopupHandle handle;
@@ -335,7 +338,7 @@ Future<T?> showLumitPopup<T>({
           Positioned.fill(
             child: CustomSingleChildLayout(
               delegate: _PopupLayout(anchor,
-                  above: above, flipped: flipped, rtl: rtl),
+                  above: above, flipped: flipped, rtl: rtl, tops: tops),
               child: EdgeFade(
                 axis: Axis.vertical,
                 child: SingleChildScrollView(
@@ -554,8 +557,10 @@ class _PopupLayout extends SingleChildLayoutDelegate {
 
   /// Whether [anchor] is the popup's top right corner rather than its left.
   final bool rtl;
+
+  final Map<Size, double>? tops;
   const _PopupLayout(this.anchor,
-      {this.above, this.flipped, this.rtl = false});
+      {this.above, this.flipped, this.rtl = false, this.tops});
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
@@ -575,11 +580,12 @@ class _PopupLayout extends SingleChildLayoutDelegate {
       // After the frame, as a rebuild cannot be asked for during layout.
       SchedulerBinding.instance.addPostFrameCallback((_) => flip.value = up);
     }
-    final top = up ? over - childSize.height : anchor.dy;
+    final top = (up ? over - childSize.height : anchor.dy)
+        .clamp(0.0, (size.height - childSize.height).clamp(0.0, 1e6));
     final left = rtl ? anchor.dx - childSize.width : anchor.dx;
     return Offset(
       left.clamp(0.0, (size.width - childSize.width).clamp(0.0, 1e6)),
-      top.clamp(0.0, (size.height - childSize.height).clamp(0.0, 1e6)),
+      tops?.update(size, (was) => min(was, top), ifAbsent: () => top) ?? top,
     );
   }
 

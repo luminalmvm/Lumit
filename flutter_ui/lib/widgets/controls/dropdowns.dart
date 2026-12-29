@@ -250,6 +250,7 @@ class BareDropdown<T> extends StatelessWidget {
     final picked = await showLumitPopup<List<T>>(
       context: context,
       position: origin + Offset(0, box.size.height + 2),
+      keepsTop: _searched,
       builder: (close) => MouseRegion(
         onExit: (_) => onPreviewEnd?.call(),
         child: FloatSurface(
@@ -522,7 +523,7 @@ class _Found<T> extends StatefulWidget {
 class _FoundState<T> extends State<_Found<T>> {
   final TextEditingController _query = TextEditingController();
   late List<T> _shown = widget.find(const []).$1;
-  Size? _size;
+  double? _width;
 
   @override
   void initState() {
@@ -539,7 +540,7 @@ class _FoundState<T> extends State<_Found<T>> {
   void _find() {
     final (shown, lit) = widget.find(_wordsOf(_query.text).toList());
     setState(() {
-      _size ??= context.size;
+      _width ??= context.size?.width;
       _shown = shown;
     });
     FloatSurface.litRow(context)?.value = lit;
@@ -561,14 +562,7 @@ class _FoundState<T> extends State<_Found<T>> {
           widget.rows(_shown),
       ],
     );
-    final size = _size;
-    return ConstrainedBox(
-      constraints: size == null
-          ? const BoxConstraints()
-          : BoxConstraints.tightFor(width: size.width)
-              .copyWith(minHeight: size.height),
-      child: IntrinsicWidth(child: list),
-    );
+    return SizedBox(width: _width, child: IntrinsicWidth(child: list));
   }
 }
 

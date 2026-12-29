@@ -1080,7 +1080,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                   ].join(' · '));
     final line = Text(second,
         key: ValueKey<String>('export-queue-line-$id'),
-        maxLines: 1,
+        maxLines: failure == null ? 1 : 2,
         overflow: TextOverflow.ellipsis,
         style: t.small.copyWith(
             color: failure != null || done && item.facts.missing
@@ -1100,8 +1100,9 @@ class _ExportQueueState extends State<ExportQueueBody> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: _dockedHeight,
+            Container(
+              constraints: const BoxConstraints(minHeight: _dockedHeight),
+              padding: const EdgeInsets.symmetric(vertical: 5),
               child: Row(children: [
                 ExportRowPicture(
                   item: item,

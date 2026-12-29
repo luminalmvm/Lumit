@@ -400,8 +400,7 @@ void main() {
       await stop(const BridgeExportStopped(
           frames: 12, total: 40, full: true, needs: 0, free: 0));
       expect(find.text(l10n.exportFramesKept('12', '40')), findsOneWidget);
-      expect(find.text(l10n.exportDriveFull(l10n.deviceThisComputer)),
-          findsWidgets);
+      expect(find.text(l10n.exportNoSpace), findsWidgets);
       expect(button('carry'), findsOneWidget);
       expect(button('move'), findsOneWidget);
       expect(button('layer'), findsNothing);

@@ -81,7 +81,9 @@ void main() {
       (tester) async {
     var picked = '';
     const sizes = {'Ash': '1 MB', 'Beech wood': '20 MB', 'Cedar': '300 MB'};
-    await tester.pumpWidget(host(BareDropdown<String>(
+    await tester.pumpWidget(host(Align(
+        alignment: Alignment.bottomCenter,
+        child: BareDropdown<String>(
       value: 'Ash',
       options: sizes.keys.toList(),
       label: (o) => o,
@@ -93,7 +95,7 @@ void main() {
       section: (o) => o != 'Cedar',
       spoken: (o) => '$o, ${sizes[o]}',
       onChanged: (o) => picked = o,
-    )));
+    ))));
     await tester.tap(find.byType(BareDropdown<String>));
     await tester.pumpAndSettle();
     expect(find.byType(MenuDivider), findsOneWidget);
@@ -106,11 +108,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(picked, '');
 
-    final size = tester.getSize(find.byType(FloatSurface));
+    final open = tester.getRect(find.byType(FloatSurface));
     await tester.enterText(find.byType(HouseTextField), 'ced');
     await tester.pumpAndSettle();
     expect(find.byType(MenuDivider), findsNothing);
-    expect(tester.getSize(find.byType(FloatSurface)), size);
+    final found = tester.getRect(find.byType(FloatSurface));
+    expect(found.topLeft, open.topLeft);
+    expect(found.width, open.width);
+    expect(found.height, lessThan(open.height));
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(picked, '');

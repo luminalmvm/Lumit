@@ -224,20 +224,23 @@ String exportTook(int seconds) => seconds < 60
 String exportHaltedWhy(BridgeExportQueueItem item) {
   final BridgeExportStopped(:full, :needs, :free) = item.stopped!;
   if (needs > 0) return l10n.exportCheckRoom(fileSize(needs), byteSize(free));
-  if (full) return l10n.exportDriveFull(_drive(item.path));
+  if (full) {
+    final drive = _drive(item.path);
+    return drive == null ? l10n.exportNoSpace : l10n.exportDriveFull(drive);
+  }
   return switch (item.state) {
     BridgeExportQueueState_Failed(:final error) => error,
     _ => l10n.exportStopped,
   };
 }
 
-String _drive(String path) {
+String? _drive(String path) {
   if (Platform.isWindows) return path.substring(0, 2);
   final parts = path.split('/').skip(1).toList();
   final at = parts.indexWhere((p) => const {'Volumes', 'media', 'mnt'}.contains(p));
   final name = at + (at >= 0 && parts[at] == 'media' ? 2 : 1);
   return at < 0 || at > 1 || name >= parts.length - 1
-      ? l10n.deviceThisComputer
+      ? null
       : parts[name];
 }
 
