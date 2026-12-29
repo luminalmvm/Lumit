@@ -732,6 +732,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
       expect(item().gradient, 2);
+      expect(item().gradientStartY, item().gradientEndY,
+          reason: 'laid out from the middle, as Radial is from the dropdown');
 
       await tester
           .tap(find.byKey(ValueKey<String>('tl-shape-gradient-$itemId')));

@@ -944,7 +944,8 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
           resetTo: ToolColour.white,
           onAltClick: target == null || !paint.fillOn
               ? null
-              : () => _commit(ui, targets, nextGradientEdit(outline: false)),
+              : () => _commit(ui, targets,
+                  nextGradientEdit(shownShape(target), outline: false)),
           onPicked: (colour) => target == null
               ? tools.setPaint(group, fill: colour)
               : _commit(ui, targets, fillColourEdit(colour)),
@@ -964,7 +965,8 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
           resetTo: ToolColour.black,
           onAltClick: target == null || !paint.strokeOn
               ? null
-              : () => _commit(ui, targets, nextGradientEdit(outline: true)),
+              : () => _commit(ui, targets,
+                  nextGradientEdit(shownShape(target), outline: true)),
           onPicked: (colour) => target == null
               ? tools.setPaint(group, stroke: colour)
               : _commit(ui, targets, strokeColourEdit(colour)),
