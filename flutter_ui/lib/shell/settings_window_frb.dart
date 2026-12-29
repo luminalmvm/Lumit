@@ -3498,17 +3498,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           ),
           for (final offer in service.available)
             _addonRow(offer.id, _offerRow(t, service, offer)),
-          if (widget.row == blendAddonId && service.lacks(blendAddonId))
-            _addonRow(
-              blendAddonId,
-              _row(
-                t,
-                l10n.blendAddon,
-                Text(l10n.tipExportColourSpaceUnavailable,
-                    key: const ValueKey('settings-addon-unavailable'),
-                    style: t.small.copyWith(color: t.textMuted)),
-              ),
-            ),
           _row(
             t,
             l10n.settingsAddonsInstallFromFile,

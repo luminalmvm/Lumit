@@ -281,11 +281,6 @@ void main() {
       final offer = service.available.single;
       expect(offer.kind, AddonKind.program);
       expect(service.runsAlone(offer), isTrue);
-      expect(service.lacks(blendAddonId), isFalse);
-      final before = serviceWith();
-      expect(before.lacks(blendAddonId), isFalse, reason: 'nothing read yet');
-      await before.check();
-      expect(before.lacks(blendAddonId), isTrue);
 
       await service.install(blendAddonId);
       expect(service.failure, AddonFailure.room);

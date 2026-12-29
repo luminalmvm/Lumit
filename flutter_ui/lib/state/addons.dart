@@ -422,11 +422,6 @@ class AddonService extends ChangeNotifier {
           if (e.kind != AddonKind.runtime && canRun(e) && _worthOffering(e)) e
       ];
 
-  bool lacks(String id) =>
-      _entries.isNotEmpty &&
-      installedById(id) == null &&
-      !_entries.any((e) => e.id == id);
-
   bool runsAlone(Addon offer) => offer.kind == AddonKind.program || hasRuntime;
 
   bool canRun(Addon offer) => runsAlone(offer) || runtimeOffered != null;
