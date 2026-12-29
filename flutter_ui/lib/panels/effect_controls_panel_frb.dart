@@ -36,6 +36,7 @@
 // one undo entry rather than one per tick, which is the whole reason the staged
 // shape exists.
 
+import 'animation_lane_controls.dart';
 import '../panels/paste_attributes.dart';
 import '../shell/menu_bar_frb.dart' show newLayerFrb;
 import 'package:lumit_flutter/state/group_clock.dart';
@@ -734,7 +735,24 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     if (!mounted || ui == null || !_editsLayers(ui)) {
       return _priorDeleteClaim?.call() ?? false;
     }
-    return _deletePickedEffects(ui) || (_priorDeleteClaim?.call() ?? false);
+    return _deletePickedEffects(ui) ||
+        _deletePickedLanes(ui) ||
+        (_priorDeleteClaim?.call() ?? false);
+  }
+
+  bool _deletePickedLanes(LumitUiState ui) {
+    if (ui.activePanel != Panel.effectControls) return false;
+    final app = Provider.of<LumitState>(context, listen: false);
+    final picked = ui.selectedProperties.value.where((p) => p.contains('/lane/')).toSet();
+    var deleted = false;
+    asOneUndoStep(app.project, () => deleted = deletePickedLanes(ui, picked));
+    if (!deleted) return false;
+    ui.selectedProperties.value = [
+      for (final path in ui.selectedProperties.value)
+        if (!picked.contains(path)) path
+    ];
+    app.notifyDocumentChanged();
+    return true;
   }
 
   /// Remove every picked effect from the layer this panel is showing.

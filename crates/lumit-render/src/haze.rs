@@ -36,6 +36,9 @@ pub(crate) fn add(
     t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &crate::decode::CompLayerPixels>,
 ) {
+    if let Some((doc, comp)) = lumit_core::planes::dressed::at(doc, comp, t) {
+        return add(draws, &doc, &comp, t, pixels_by_layer);
+    }
     let named = crate::cloud::take_maps(draws, doc, comp, t, pixels_by_layer);
     let volumes = crate::sim::smoke::volumes(doc, comp, t);
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);

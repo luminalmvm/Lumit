@@ -33,7 +33,9 @@ def Xform "Room" (
         over "Seat" { token visibility = "invisible" }
     }
 
-    def "Gone" (active = false) { def Cube "Box" { } }
+    // Kept in the file, { and turned off.
+    /* def Cube "Old" { */
+    def "Gone" (active = false) { def Cube "Box" { } } // the end
 }
 "##;
 

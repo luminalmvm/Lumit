@@ -20,7 +20,9 @@ const SMALL: Limits = Limits {
 
 fn read_within(name: &str, bytes: &[u8], limits: Limits) -> Result<ModelScene, SceneError> {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(name);
+    let own = dir.path().join("own");
+    std::fs::create_dir(&own).unwrap();
+    let path = own.join(name);
     std::fs::write(&path, bytes).unwrap();
     crate::read_native(&path, limits, &AtomicBool::new(false))
 }
