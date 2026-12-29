@@ -237,7 +237,7 @@ extension _Checks on _ExportDialogState {
             () => _setOver(true)),
       if (_limits && _bitrateBps <= 0)
         line(_Tone.error, 'fit',
-            l10n.exportCheckFit('${_ExportDialogState._megabits(_maxSize)} ${l10n.unitMb}'))
+            l10n.exportCheckFit('${_ExportDialogState._typed(_maxSize)} ${l10n.unitMb}'))
       else if (_low case (final width, final height)?)
         line(
             _Tone.warning,
