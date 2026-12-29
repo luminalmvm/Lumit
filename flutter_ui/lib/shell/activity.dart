@@ -181,6 +181,11 @@ class _ActivityHostState extends State<ActivityHost> {
     if (widget.poll == null && _ui.workspace.activePreset == WorkspacePreset.export &&
         (_ui.exportSession.delivery.active != null || _ui.exportSession.delivery.finished.isNotEmpty) &&
         (_export is BridgeExportState_Running || _export is BridgeExportState_Done)) {
+      for (final said in [..._app.noticeStack.value]) {
+        if (said.slot == slot && (said.error || _export is BridgeExportState_Done)) {
+          _app.dismissNotice(said);
+        }
+      }
       return;
     }
     switch (_export) {
