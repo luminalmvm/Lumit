@@ -12146,6 +12146,10 @@ fn wire__crate__api__composition__composition_reference_encoded_preview_impl(
                 <crate::api::composition::CompositionReference>::sse_decode(&mut deserializer);
             let api_spec = <crate::api::export::BridgeExportSpec>::sse_decode(&mut deserializer);
             let api_playback = <bool>::sse_decode(&mut deserializer);
+            let api_sink = <StreamSink<
+                crate::api::state::BridgeRenderedFrame,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, BridgeError>((move || {
@@ -12153,6 +12157,7 @@ fn wire__crate__api__composition__composition_reference_encoded_preview_impl(
                         &api_that,
                         api_spec,
                         api_playback,
+                        api_sink,
                     )?;
                     Ok(output_ok)
                 })())
@@ -48708,6 +48713,19 @@ impl SseDecode
 
 impl SseDecode
     for StreamSink<
+        crate::api::state::BridgeRenderedFrame,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
+impl SseDecode
+    for StreamSink<
         crate::api::effect::BridgeScanProgress,
         flutter_rust_bridge::for_generated::SseCodec,
     >
@@ -62997,20 +63015,6 @@ impl SseDecode for Vec<crate::api::cut::transcript::BridgeRemovedRun> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::cut::transcript::BridgeRemovedRun>::sse_decode(
-                deserializer,
-            ));
-        }
-        return ans_;
-    }
-}
-
-impl SseDecode for Vec<crate::api::state::BridgeRenderedFrame> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ {
-            ans_.push(<crate::api::state::BridgeRenderedFrame>::sse_decode(
                 deserializer,
             ));
         }
@@ -85859,6 +85863,18 @@ impl SseEncode
 
 impl SseEncode
     for StreamSink<
+        crate::api::state::BridgeRenderedFrame,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
+impl SseEncode
+    for StreamSink<
         crate::api::effect::BridgeScanProgress,
         flutter_rust_bridge::for_generated::SseCodec,
     >
@@ -96603,16 +96619,6 @@ impl SseEncode for Vec<crate::api::cut::transcript::BridgeRemovedRun> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::cut::transcript::BridgeRemovedRun>::sse_encode(item, serializer);
-        }
-    }
-}
-
-impl SseEncode for Vec<crate::api::state::BridgeRenderedFrame> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <crate::api::state::BridgeRenderedFrame>::sse_encode(item, serializer);
         }
     }
 }

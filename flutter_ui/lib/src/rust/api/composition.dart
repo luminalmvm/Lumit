@@ -2156,7 +2156,7 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceEditSelection(
               that: this, action: action, revision: revision);
 
-  Future<List<BridgeRenderedFrame>> encodedPreview(
+  Stream<BridgeRenderedFrame> encodedPreview(
           {required BridgeExportSpec spec, required bool playback}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceEncodedPreview(

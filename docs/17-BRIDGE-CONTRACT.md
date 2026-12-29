@@ -83,6 +83,9 @@ property changes together.
   window. The engine caps their size.
 - Scope traces, dropper reads, progress and frame timings ride the frame response stream.
   Timings only while the frontend asks for them.
+- The Export comparison streams full-size decoded samples in frame order.
+  Each preview is bounded to a short run. The Viewer drops stale frames and
+  cancels the run when the source or settings change.
 
 ## Timeline media
 

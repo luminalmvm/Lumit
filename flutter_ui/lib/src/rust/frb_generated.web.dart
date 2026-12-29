@@ -606,6 +606,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  RustStreamSink<BridgeRenderedFrame>
+      dco_decode_StreamSink_bridge_rendered_frame_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<BridgeScanProgress>
       dco_decode_StreamSink_bridge_scan_progress_Sse(dynamic raw);
 
@@ -3528,9 +3532,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeRemovedRun> dco_decode_list_bridge_removed_run(dynamic raw);
 
   @protected
-  List<BridgeRenderedFrame> dco_decode_list_bridge_rendered_frame(dynamic raw);
-
-  @protected
   List<BridgeRotoPrompt> dco_decode_list_bridge_roto_prompt(dynamic raw);
 
   @protected
@@ -4951,6 +4952,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   RustStreamSink<BridgeRemoteSay> sse_decode_StreamSink_bridge_remote_say_Sse(
       SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<BridgeRenderedFrame>
+      sse_decode_StreamSink_bridge_rendered_frame_Sse(
+          SseDeserializer deserializer);
 
   @protected
   RustStreamSink<BridgeScanProgress>
@@ -8423,10 +8429,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
-  List<BridgeRenderedFrame> sse_decode_list_bridge_rendered_frame(
-      SseDeserializer deserializer);
-
-  @protected
   List<BridgeRotoPrompt> sse_decode_list_bridge_roto_prompt(
       SseDeserializer deserializer);
 
@@ -10005,6 +10007,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_StreamSink_bridge_remote_say_Sse(
       RustStreamSink<BridgeRemoteSay> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_StreamSink_bridge_rendered_frame_Sse(
+      RustStreamSink<BridgeRenderedFrame> self, SseSerializer serializer);
 
   @protected
   void sse_encode_StreamSink_bridge_scan_progress_Sse(
@@ -13704,10 +13710,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_removed_run(
       List<BridgeRemovedRun> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_bridge_rendered_frame(
-      List<BridgeRenderedFrame> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_roto_prompt(

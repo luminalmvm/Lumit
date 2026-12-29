@@ -1415,7 +1415,7 @@ abstract class BridgeLibApi extends BaseApi {
       required BridgeSelectionEdit action,
       int? revision});
 
-  Future<List<BridgeRenderedFrame>>
+  Stream<BridgeRenderedFrame>
       crateApiCompositionCompositionReferenceEncodedPreview(
           {required CompositionReference that,
           required BridgeExportSpec spec,
@@ -14426,37 +14426,40 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           );
 
   @override
-  Future<List<BridgeRenderedFrame>>
+  Stream<BridgeRenderedFrame>
       crateApiCompositionCompositionReferenceEncodedPreview(
           {required CompositionReference that,
           required BridgeExportSpec spec,
           required bool playback}) {
-    return handler.executeNormal(NormalTask(
+    final sink = RustStreamSink<BridgeRenderedFrame>();
+    unawaited(handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_composition_reference(that, serializer);
         sse_encode_box_autoadd_bridge_export_spec(spec, serializer);
         sse_encode_bool(playback, serializer);
+        sse_encode_StreamSink_bridge_rendered_frame_Sse(sink, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 296, port: port_);
       },
       codec: SseCodec(
-        decodeSuccessData: sse_decode_list_bridge_rendered_frame,
+        decodeSuccessData: sse_decode_unit,
         decodeErrorData:
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta:
           kCrateApiCompositionCompositionReferenceEncodedPreviewConstMeta,
-      argValues: [that, spec, playback],
+      argValues: [that, spec, playback, sink],
       apiImpl: this,
-    ));
+    )));
+    return sink.stream;
   }
 
   TaskConstMeta
       get kCrateApiCompositionCompositionReferenceEncodedPreviewConstMeta =>
           const TaskConstMeta(
             debugName: "composition_reference_encoded_preview",
-            argNames: ["that", "spec", "playback"],
+            argNames: ["that", "spec", "playback", "sink"],
           );
 
   @override
@@ -45243,6 +45246,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  RustStreamSink<BridgeRenderedFrame>
+      dco_decode_StreamSink_bridge_rendered_frame_Sse(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
   RustStreamSink<BridgeScanProgress>
       dco_decode_StreamSink_bridge_scan_progress_Sse(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -56424,14 +56434,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  List<BridgeRenderedFrame> dco_decode_list_bridge_rendered_frame(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>)
-        .map(dco_decode_bridge_rendered_frame)
-        .toList();
-  }
-
-  @protected
   List<BridgeRotoPrompt> dco_decode_list_bridge_roto_prompt(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_bridge_roto_prompt).toList();
@@ -59517,6 +59519,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   @protected
   RustStreamSink<BridgeRemoteSay> sse_decode_StreamSink_bridge_remote_say_Sse(
       SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
+  RustStreamSink<BridgeRenderedFrame>
+      sse_decode_StreamSink_bridge_rendered_frame_Sse(
+          SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     throw UnimplementedError('Unreachable ()');
   }
@@ -72342,19 +72352,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  List<BridgeRenderedFrame> sse_decode_list_bridge_rendered_frame(
-      SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <BridgeRenderedFrame>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_bridge_rendered_frame(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
   List<BridgeRotoPrompt> sse_decode_list_bridge_roto_prompt(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -76725,6 +76722,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         self.setupAndSerialize(
             codec: SseCodec(
           decodeSuccessData: sse_decode_bridge_remote_say,
+          decodeErrorData: sse_decode_AnyhowException,
+        )),
+        serializer);
+  }
+
+  @protected
+  void sse_encode_StreamSink_bridge_rendered_frame_Sse(
+      RustStreamSink<BridgeRenderedFrame> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+        self.setupAndSerialize(
+            codec: SseCodec(
+          decodeSuccessData: sse_decode_bridge_rendered_frame,
           decodeErrorData: sse_decode_AnyhowException,
         )),
         serializer);
@@ -86864,16 +86874,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_bridge_removed_run(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_bridge_rendered_frame(
-      List<BridgeRenderedFrame> self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_bridge_rendered_frame(item, serializer);
     }
   }
 

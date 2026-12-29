@@ -143,12 +143,13 @@ class _ExportViewerState extends State<ExportViewer> {
     _encoding = true;
     if (playback) _next = spec.rangeEndFrame;
     try {
-      final result =
-          await source.comp.encodedPreview(spec: spec, playback: playback);
-      if (!mounted || generation != _revision || result.isEmpty) return;
-      if (playback) _next = result.last.frame.toInt() + 1;
-      for (final frame in result) {
+      final frames = source.comp.encodedPreview(spec: spec, playback: playback);
+      var received = false;
+      await for (final frame in frames) {
+        if (!mounted || generation != _revision) return;
+        received = true;
         final index = frame.frame.toInt();
+        if (playback) _next = index + 1;
         if (index < widget.ui.playheadFrame.value) continue;
         final image = await decodeExportFrame(frame);
         if (!mounted || generation != _revision) {
@@ -165,6 +166,7 @@ class _ExportViewerState extends State<ExportViewer> {
           image.dispose();
         }
       }
+      if (!received || !mounted || generation != _revision) return;
       if (!playback && !widget.ui.playing.value) {
         _next = head + 1;
         _timer = Timer(
