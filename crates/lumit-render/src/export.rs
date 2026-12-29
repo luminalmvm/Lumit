@@ -742,6 +742,7 @@ pub struct ExportSpec {
     /// Pixels taken off each edge on the way out, already resolved from the
     /// region of interest where that was asked for ([`crop_for`]).
     pub crop: Crop,
+    pub fill: bool,
     pub metadata: lumit_media::encode::Metadata,
     pub render: RenderOptions,
     pub when_done: WhenDone,
