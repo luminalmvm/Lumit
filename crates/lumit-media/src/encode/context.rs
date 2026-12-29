@@ -2,9 +2,6 @@ use super::*;
 
 impl VideoCodec {
     pub fn in_this_build(self) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        return true;
-        #[cfg(not(target_arch = "wasm32"))]
         encoder_candidates(self).iter().any(|name| {
             CString::new(*name).is_ok_and(|name| AVCodec::find_encoder_by_name(&name).is_some())
         })

@@ -280,6 +280,9 @@ impl ExportFormat {
     }
 
     pub fn in_this_build(self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return true;
+        #[cfg(not(target_arch = "wasm32"))]
         match self {
             ExportFormat::Video(codec) => codec.in_this_build(),
             ExportFormat::Webp { .. } => lumit_media::encode::webp::in_this_build(),
