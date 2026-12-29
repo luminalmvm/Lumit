@@ -55,13 +55,13 @@ impl CompositionReference {
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let frame = (comp.width as f32, comp.height as f32);
         let mut sizes = Vec::new();
-        let mut footage = |doc: &lumit_core::model::Document,
-                           item: &lumit_core::model::FootageItem| {
+        let filmed = (comp.layers.iter()).any(|l| matches!(l.kind, LayerKind::Camera { .. }));
+        let mut footage = |item: &lumit_core::model::FootageItem, dropped: bool| {
             if lumit_scene::is_model(item.media.on_disk()) {
                 let layer = crate::api::model::dropped_layer(comp, item);
-                if let LayerKind::Model { settings, .. } = &layer.kind {
+                if let (LayerKind::Model { settings, .. }, false) = (&layer.kind, filmed) {
                     sizes.extend(
-                        lumit_render::model::size_in_comp(doc, item.id, settings, frame)
+                        lumit_render::model::size_in_comp(item, settings, frame)
                             .map(|(w, h)| (f64::from(w), f64::from(h))),
                     );
                 }
@@ -69,7 +69,7 @@ impl CompositionReference {
             }
             let source =
                 crate::editorial_placement::sources::Source::footage(file.as_deref(), item);
-            if source.picture() {
+            if source.picture() && (source.known() || !dropped) {
                 let (_, w, h) = source.span_and_size(comp);
                 sizes.push((w, h));
             }
@@ -79,7 +79,7 @@ impl CompositionReference {
             match item {
                 ItemReference::Footage(f) => {
                     if let Some(ProjectItem::Footage(item)) = doc.item(f.id()) {
-                        footage(&doc, item);
+                        footage(item, false);
                     }
                 }
                 ItemReference::Composition(c) => {
@@ -92,11 +92,14 @@ impl CompositionReference {
             }
         }
         let mut listing = crate::listing::Listing::default();
+        let mut runs = std::collections::HashSet::new();
         for path in paths {
-            let item = ProjectReference::footage_listed(&path, &mut listing)?;
-            let mut held = lumit_core::model::Document::clone(&doc);
-            held.items.push(ProjectItem::Footage(item.clone()));
-            footage(&held, &item);
+            let Ok(item) = ProjectReference::footage_listed(&path, &mut listing) else {
+                continue;
+            };
+            if item.sequence.is_none() || runs.insert(item.media.absolute_path.clone()) {
+                footage(&item, true);
+            }
         }
         sizes.extend(others);
         Ok(sizes)

@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use lumit_core::expression::ExpressionContext;
-use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem, ShadowMode};
+use lumit_core::model::{
+    Composition, Document, FootageItem, Layer, LayerKind, ProjectItem, ShadowMode,
+};
 use lumit_core::model_layer::{ModelSettings, UpAxis, CARD};
 use lumit_gpu::mesh::display::ModelDisplay;
 use lumit_media::sequence::MediaSource;
@@ -363,6 +365,10 @@ fn key_of(doc: &Document, item: Uuid) -> Option<Key> {
     let Some(ProjectItem::Footage(f)) = doc.item(item) else {
         return None;
     };
+    key_of_file(f)
+}
+
+fn key_of_file(f: &FootageItem) -> Option<Key> {
     let path = PathBuf::from(f.media.on_disk());
     let (len, at) = MediaSource::file(&path).stamp_now()?;
     let ours = f.interpretation.read_by_lumit;
@@ -699,12 +705,19 @@ fn fitted(up: UpAxis, bounds: &Bounds, comp: (f32, f32)) -> Option<f32> {
 }
 
 pub fn size_in_comp(
-    doc: &Document,
-    item: Uuid,
+    file: &FootageItem,
     settings: &ModelSettings,
     comp: (f32, f32),
 ) -> Option<(f32, f32)> {
-    let bounds = scene(doc, item)?.bounds;
+    const QUICK: lumit_ingress::Limits = lumit_ingress::Limits {
+        bytes: 1 << 30,
+        ..lumit_ingress::Limits::MODEL
+    };
+    let key = key_of_file(file)?;
+    let bounds = match kept(&key) {
+        Some(read) => read?.bounds,
+        None => (lumit_scene::read_here(&key.0, QUICK, &AtomicBool::new(false)).ok()?).bounds,
+    };
     let to_comp = glam::Mat4::from_cols_array_2d(&model_to_comp(settings, &bounds, comp));
     let size = to_comp
         .transform_vector3(glam::Vec3::from(bounds.max) - glam::Vec3::from(bounds.min))

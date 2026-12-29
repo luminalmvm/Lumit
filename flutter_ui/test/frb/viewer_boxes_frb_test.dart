@@ -167,6 +167,87 @@ void main() {
         near(outline[0], box.topLeft);
         near(outline[2], box.bottomRight);
       }
+
+      File picture(String name) => File('${dir.path}/$name')
+        ..writeAsBytesSync([...'P6\n4 2\n255\n'.codeUnits, ...List.filled(24, 9)]);
+      final notes = File('${dir.path}/notes.pdf')..writeAsStringSync('no');
+      final sizes = await tester.runAsync(() => p.comp.dropSizes(
+              items: const [],
+              paths: [
+                picture('wide.ppm').path,
+                notes.path,
+                '${dir.path}/gone.png',
+                dir.path,
+                model.path
+              ]));
+      expect(sizes, hasLength(2));
+      expect(sizes!.first, (4.0, 2.0));
+      p.comp.addCameraLayer();
+      final filmed = await tester.runAsync(
+          () => p.comp.dropSizes(items: const [], paths: [model.path]));
+      expect(filmed, isEmpty);
+
+      p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      await tester.pump();
+      final cut =
+          tester.widget<TimelineDropTarget>(find.byType(TimelineDropTarget));
+      cut.onMove(
+          DragTargetDetails(data: CompDragData(inner, 'Inner'), offset: at));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await tester.pump();
+      final outline = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((w) => w.foregroundPainter)
+          .whereType<ItemDropOutline>()
+          .single;
+      expect(outline.boxes.on(outline.space), isEmpty);
+    });
+
+    testWidgets('a file dropped on what covers the Viewer stays off it',
+        (tester) async {
+      final p = withComp();
+      final dir = Directory.systemTemp.createTempSync('lumit_drop');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final picture = File('${dir.path}/wide.ppm')
+        ..writeAsBytesSync([...'P6\n4 2\n255\n'.codeUnits, ...List.filled(24, 9)]);
+      p.uiState.model.refresh();
+      await tester.pumpWidget(hostPanel(
+        child: const Stack(children: [
+          ViewerPanelFrb(),
+          Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                  width: 200,
+                  child: ColoredBox(color: Color(0xff000000)))),
+        ]),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(700, 500),
+      ));
+      await tester.pump();
+      Future<void> send(String method, Object? args) => TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+              'desktop_drop',
+              const StandardMethodCodec()
+                  .encodeMethodCall(MethodCall(method, args)),
+              (_) {});
+      final view = tester.getRect(find.byType(ViewerPanelFrb));
+      Future<void> drop(double x) async {
+        await send('entered', [view.left + x, view.center.dy]);
+        await send('updated', [view.left + x, view.center.dy + 1]);
+        await send('performOperation', [picture.path]);
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 300)));
+        await tester.pump();
+      }
+
+      await drop(100);
+      expect(p.comp.getLayers(), isEmpty);
+      await drop(400);
+      await until(tester, () => p.comp.getLayers().isNotEmpty);
+      expect(p.comp.getLayers().single.getInfo().name, 'wide.ppm');
     });
 
     testWidgets('a keyed shape takes its box and its children with it',

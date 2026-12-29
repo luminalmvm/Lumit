@@ -17,8 +17,10 @@ import '../src/rust/api/footage.dart';
 import '../src/rust/api/place.dart';
 import '../src/rust/api/project_item.dart';
 import '../state/drag_payloads.dart';
-import '../state/file_dialogs.dart' show footageExtensions, itemsIn;
+import '../state/file_dialogs.dart'
+    show droppedPaths, footageExtensions, itemsIn;
 import '../state/media_library.dart';
+import '../widgets/file_drop.dart';
 import 'project_panel_frb.dart' show importDroppedPaths;
 
 class TimelineFiles extends FootageDragData {
@@ -226,6 +228,18 @@ class _TimelineDropTargetState extends State<TimelineDropTarget> {
     }
   }
 
+  void _over(DropEventDetails details) {
+    final drag = _files;
+    _position = details.globalPosition;
+    if (!dropLandsOn(context, _position)) {
+      if (drag != null) _exit(drag);
+    } else if (drag == null) {
+      _enter(details);
+    } else {
+      _move(drag);
+    }
+  }
+
   void _exit(TimelineFiles drag) {
     if (!mounted || _files != drag) return;
     setState(() => _files = null);
@@ -240,17 +254,18 @@ class _TimelineDropTargetState extends State<TimelineDropTarget> {
   @override
   Widget build(BuildContext context) => DropTarget(
         enable: widget.files,
-        onDragEntered: _enter,
-        onDragUpdated: (d) {
-          _position = d.globalPosition;
-          if (_files case final drag?) _move(drag);
-        },
+        onDragEntered: _over,
+        onDragUpdated: _over,
         onDragExited: (_) {
           if (_files case final drag?) scheduleMicrotask(() => _exit(drag));
         },
-        onDragDone: (d) {
-          final paths = [for (final file in d.files) file.path];
+        onDragDone: (d) async {
+          if (!dropLandsOn(context, d.globalPosition)) return;
           final drag = _files;
+          final paths = kIsWeb
+              ? await droppedPaths(d.files)
+              : [for (final file in d.files) file.path];
+          if (!mounted) return;
           _accept(
               drag != null && listEquals(drag.paths, paths)
                   ? drag
@@ -261,7 +276,7 @@ class _TimelineDropTargetState extends State<TimelineDropTarget> {
           onWillAcceptWithDetails: widget.onWillAcceptWithDetails,
           onMove: (d) {
             _position = d.offset;
-            if (d.data case final LibraryDragData library) {
+            if (d.data case final LibraryDragData library when widget.files) {
               final current = _files;
               if (current == null || current.library != library) {
                 _start(TimelineFiles(library.paths, library: library));

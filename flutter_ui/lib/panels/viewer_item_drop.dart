@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../src/rust/api.dart' show BridgeError;
 import '../src/rust/api/composition.dart';
+import '../src/rust/api/footage.dart' show BridgeSourceStreams;
 import '../state/drag_payloads.dart';
 import 'timeline_drop.dart' show TimelineFiles;
 import 'viewer_shape_layer.dart' show ShapeSpace;
@@ -33,7 +34,10 @@ class ItemDropBoxes extends ChangeNotifier {
   Future<void> _measure(CompositionReference comp, Object data) async {
     final paths = data is TimelineFiles ? data.paths : const <String>[];
     final items = droppedProjectItems(data) ?? const [];
-    if (paths.isEmpty && items.isEmpty) return;
+    if (paths.isEmpty && items.isEmpty ||
+        sourceDragOf(data)?.streams == BridgeSourceStreams.audio) {
+      return;
+    }
     try {
       final sizes = await comp.dropSizes(items: items, paths: paths);
       if (_data != data) return;

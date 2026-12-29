@@ -4,10 +4,10 @@
 // joins the library, and a script is run after a question.
 //
 // The drop plugin tells every drop target about every drop, and each one acts
-// if the drop was inside its own box. A target the size of the window would
-// therefore act alongside the Project panel's own and import the files twice.
-// So this one stands down whenever the drop landed inside another target, by
-// the same test the plugin makes, and that target is left to do its own work.
+// if the drop landed on it. A target the size of the window would therefore
+// act alongside the Project panel's own and import the files twice. So this
+// one stands down whenever the drop landed on another target, by the same test
+// those make, and that target is left to do its own work.
 
 import 'dart:async';
 
@@ -27,6 +27,7 @@ import '../state/app_state.dart';
 import '../state/dock.dart';
 import '../state/ui_state.dart';
 import '../widgets/controls.dart' show lumitModalOpen;
+import '../widgets/file_drop.dart';
 import 'run_script_frb.dart';
 
 class WindowDropFrb extends StatelessWidget {
@@ -87,18 +88,17 @@ class WindowDropFrb extends StatelessWidget {
 bool _inAnotherTarget(BuildContext context, Offset position) {
   Element? own;
   context.visitChildElements((child) => own = child);
+  final under = dropTargetsAt(position) ?? const {};
   var found = false;
   void visit(Element element) {
     if (found) return;
     final widget = element.widget;
-    if (widget is DropTarget && widget.enable && !identical(element, own)) {
-      final box = element.renderObject;
-      if (box is RenderBox &&
-          box.attached &&
-          box.paintBounds.contains(box.globalToLocal(position))) {
-        found = true;
-        return;
-      }
+    if (widget is DropTarget &&
+        widget.enable &&
+        !identical(element, own) &&
+        under.contains(element.renderObject)) {
+      found = true;
+      return;
     }
     element.visitChildren(visit);
   }

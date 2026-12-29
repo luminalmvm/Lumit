@@ -891,7 +891,10 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               : box.globalToLocal(global);
         }
 
-        final files = ui.workspace.activePreset != WorkspacePreset.cut;
+        final files = ui.workspace.activePreset != WorkspacePreset.cut &&
+            context.read<LumitState>()
+                    .compositionKinds[comp.internalid.toString()]?.nodeGraph !=
+                true;
         bool takes(Object data) =>
             data is FootageDragData ||
             data is CompDragData ||
@@ -901,7 +904,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
           files: files,
           onWillAcceptWithDetails: (details) => takes(details.data),
           onMove: (details) {
-            if (takes(details.data)) {
+            if (files && takes(details.data)) {
               _dropBoxes.show(comp, details.data, within(details.offset));
             }
           },
@@ -1234,6 +1237,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       if (items != null) insert(items);
       return;
     }
+    ui.frontView(widget.view.id);
     await data.place(
         context,
         comp,
