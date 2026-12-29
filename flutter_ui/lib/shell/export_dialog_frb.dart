@@ -1116,7 +1116,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   bool get _limits => _hasMaxSize && _caps.bitRate && _caps.video;
 
-  int get _written {
+  int get _writtenFrames {
     final list = widget.list;
     final spans = list == null || widget.file == null
         ? [('', _range.$1, _range.$2)]
@@ -1375,7 +1375,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
             width: width,
             height: height,
             fps: _rate,
-            frames: _written)
+            frames: _writtenFrames)
         .toInt();
     // Asked of the composition, not free-standing: whether a colour space can
     // be delivered is a question about this project's colour config.
@@ -1421,7 +1421,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
           width: width,
           height: height,
           fps: _rate,
-          frames: _written);
+          frames: _writtenFrames);
     }, range: _spanRange, mark: _setRange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && identical(_preview, source)) {
