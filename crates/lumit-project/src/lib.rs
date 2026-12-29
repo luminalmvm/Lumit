@@ -559,11 +559,15 @@ pub fn recover(
     let mut doc = read_document(&mut zip, &manifest)?;
     let ops = journal(doc.id)?;
     let mut replay = |doc: &mut Document, mut done: usize| {
+        let unplaced = lumit_core::fx::builtins::unplaced_copies(doc);
         while let Some(op) = ops.get(done) {
             if !carry_on(done, ops.len()) || lumit_core::ops::apply(doc, op).is_err() {
                 break;
             }
             done += 1;
+        }
+        if !unplaced.is_empty() {
+            lumit_core::fx::builtins::keep_unplaced_copies(doc, |id| unplaced.contains(&id));
         }
         done
     };
@@ -624,7 +628,7 @@ fn bring_up_to_date(doc: &mut Document, manifest: &Manifest) {
     let wrote = manifest.written_by.strip_prefix("lumit ");
     let wrote = wrote.and_then(|v| semver_triple(v.split('-').next()?));
     if wrote.is_some_and(|v| v < (0, 11, 0)) {
-        lumit_core::fx::builtins::keep_unplaced_copies(doc);
+        lumit_core::fx::builtins::keep_unplaced_copies(doc, |_| true);
     }
     lumit_core::captions::titles::upgrade(doc);
 }

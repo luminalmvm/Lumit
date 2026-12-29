@@ -259,3 +259,32 @@ fn copies_in_a_file_from_before_they_took_their_layers_place_stay_put() {
         assert!(unplaced().0, "{version}, saved again");
     }
 }
+
+#[test]
+fn recovering_effect_edits_from_before_copies_were_placed_keeps_them_unplaced() {
+    use lumit_core::fx::builtins::{instantiate, stamps_unplaced};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edit.lum");
+    let mut layer = text_layer(None);
+    layer.effects = vec![instantiate("clone_to_points").unwrap()];
+    let doc = holding(layer);
+    let main = comp(&doc);
+    let mut effects = main.layers[0].effects.clone();
+    effects.push(instantiate("blur").unwrap());
+    let edit = Op::SetLayerEffects {
+        comp: main.id,
+        layer: main.layers[0].id,
+        effects,
+    };
+    for (version, kept) in [("0.10.2", true), ("0.12.0", false)] {
+        written_by(version, &doc, &path);
+        let (doc, _, applied) = recover(&path, |_| Ok(vec![edit.clone()]), |_, _| true).unwrap();
+        let effects = &comp(&doc).layers[0].effects;
+        assert_eq!((applied, effects.len()), (1, 2));
+        assert_eq!(
+            stamps_unplaced(&effects[0], "clone_layer"),
+            kept,
+            "{version}"
+        );
+    }
+}

@@ -436,6 +436,6 @@ fn an_older_projects_copies_leave_their_layers_place_behind() {
         copy.place.is_some()
     };
     assert!(placed(&doc));
-    lumit_core::fx::builtins::keep_unplaced_copies(&mut doc);
+    lumit_core::fx::builtins::keep_unplaced_copies(&mut doc, |_| true);
     assert!(!placed(&doc));
 }

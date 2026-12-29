@@ -84,8 +84,16 @@ pub fn stamps_unplaced(e: &EffectInstance, row: &str) -> bool {
         && e.param(UNPLACED_COPIES).is_some()
 }
 
-pub fn keep_unplaced_copies(doc: &mut crate::model::Document) {
-    for e in doc.all_effects_mut() {
+#[must_use]
+pub fn unplaced_copies(doc: &crate::model::Document) -> Vec<uuid::Uuid> {
+    let marked = doc
+        .all_effects()
+        .filter(|e| stamps_unplaced(e, "clone_layer"));
+    marked.map(|e| e.id).collect()
+}
+
+pub fn keep_unplaced_copies(doc: &mut crate::model::Document, of: impl Fn(uuid::Uuid) -> bool) {
+    for e in doc.all_effects_mut().filter(|e| of(e.id)) {
         if e.effect.match_name == "clone_to_points" && e.param(UNPLACED_COPIES).is_none() {
             e.params.push(EffectParam {
                 id: UNPLACED_COPIES.into(),

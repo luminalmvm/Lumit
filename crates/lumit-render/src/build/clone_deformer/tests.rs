@@ -85,7 +85,7 @@ fn copied(radius: f64, wired: Option<f64>, art_x: f64, older: bool) -> Outline {
         apply(&mut doc, &Op::AddLayer { comp, index, layer }).unwrap();
     }
     if older {
-        lumit_core::fx::builtins::keep_unplaced_copies(&mut doc);
+        lumit_core::fx::builtins::keep_unplaced_copies(&mut doc, |_| true);
     }
     let doc = Arc::new(doc);
     let comp = doc.comp(comp).unwrap();
