@@ -27,6 +27,7 @@ mod ply_file;
 pub mod pose;
 mod settle;
 mod stl_file;
+mod usd;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fixtures;
@@ -431,8 +432,8 @@ pub enum SceneError {
 
 /// The extensions [`read`] opens itself, lower case. The rest of
 /// [`is_model`]'s go through Blender.
-pub const EXTENSIONS: [&str; 9] = [
-    "gltf", "glb", "fbx", "obj", "vdb", "stl", "ply", "dae", "abc",
+pub const EXTENSIONS: [&str; 13] = [
+    "gltf", "glb", "fbx", "obj", "vdb", "stl", "ply", "dae", "abc", "usd", "usda", "usdc", "usdz",
 ];
 
 pub const READS_AS: u32 = 1;
@@ -538,6 +539,7 @@ fn read_native(
             "ply" => ply_file::read(&mut r),
             "dae" => dae_file::read(&mut r),
             "abc" => abc_file::read(&mut r),
+            "usd" | "usda" | "usdc" | "usdz" => usd::read(&mut r),
             _ => Err(SceneError::Unsupported {
                 path: path.to_path_buf(),
             }),
@@ -562,9 +564,10 @@ pub fn dependants(path: &FilePath) -> Vec<PathBuf> {
     let cancel = AtomicBool::new(false);
     let mut r = files::Reader::new(path, Budget::new(Limits::MODEL), &cancel);
     let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        match extension(path).as_str() {
+        let mut found = match extension(path).as_str() {
             "gltf" | "glb" => gltf_file::dependants(&mut r),
             "dae" => dae_file::dependants(&mut r),
+            "usd" | "usda" | "usdc" | "usdz" => usd::dependants(&mut r),
             #[cfg(not(target_arch = "wasm32"))]
             "fbx" | "obj" => fbx_file::dependants(&mut r),
             #[cfg(not(target_arch = "wasm32"))]
@@ -573,12 +576,36 @@ pub fn dependants(path: &FilePath) -> Vec<PathBuf> {
                 .filter(|p| p != path)
                 .collect(),
             _ => Vec::new(),
-        }
+        };
+        found.sort();
+        found.dedup();
+        found.retain(|file| usable(path, file));
+        found
     }));
-    let mut found = found.unwrap_or_default();
-    found.sort();
-    found.dedup();
-    found
+    found.unwrap_or_default()
+}
+
+fn usable(model: &FilePath, file: &FilePath) -> bool {
+    match extension(file).as_str() {
+        "vdb" | "mtl" | "usd" | "usda" | "usdc" | "usdz" => true,
+        "bin" | "glbin" | "glbuf" => model.parent().is_some_and(|dir| below(dir, file)),
+        _ => files::is_picture(file),
+    }
+}
+
+#[must_use]
+pub fn below(dir: &FilePath, file: &FilePath) -> bool {
+    let plain = |part| matches!(part, std::path::Component::Normal(_));
+    let mut inside = file.ancestors().take_while(|at| *at != dir);
+    file.strip_prefix(dir)
+        .is_ok_and(|rest| rest.components().all(plain))
+        && !inside.any(FilePath::is_symlink)
+}
+
+#[must_use]
+pub fn leads_to_its_kind(file: &FilePath) -> bool {
+    !file.is_symlink()
+        || std::fs::canonicalize(file).is_ok_and(|real| extension(&real) == extension(file))
 }
 
 fn extension(path: &FilePath) -> String {

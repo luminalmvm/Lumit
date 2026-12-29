@@ -22,6 +22,7 @@ use flutter_rust_bridge::frb;
 use serde_json::Value;
 
 use crate::api::{composition::CompositionReference, BridgeError};
+use crate::export::check::addon_missing;
 
 /// What the export dialogue is asking for — the whole of
 /// `lumit_render::export::ExportSpec`, in the flat shape the seam carries.
@@ -418,7 +419,7 @@ impl CompositionReference {
         // may stand the built-in engine in and say so, but a file is a thing
         // the user keeps, and docs/08 §3.1 says an export never silently
         // downgrades (docs/impl/addons.md §6.3).
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        if addon_missing(&document, self.id, &spec).is_some() {
             return Err(BridgeError::AddonMissing);
         }
 
@@ -722,7 +723,7 @@ impl CompositionReference {
         // machine cannot run is an item that will fail whenever the queue
         // reaches it. Refusing here says so while the person who pressed the
         // button is still looking at the dialogue (docs/impl/addons.md §6.3).
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        if addon_missing(&document, self.id, &spec).is_some() {
             return Err(BridgeError::AddonMissing);
         }
         let comp_name = self.get_settings()?.name;
@@ -737,7 +738,8 @@ impl CompositionReference {
             let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
             state.store.snapshot()
         };
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        let spec = export_queue_spec(id);
+        if (spec.and_then(|spec| addon_missing(&document, self.id, &spec))).is_some() {
             return Err(BridgeError::AddonMissing);
         }
         Ok(crate::export::driving::snapshots::update_snapshot(
@@ -745,7 +747,7 @@ impl CompositionReference {
         ))
     }
 
-    /// Whether this composition names an addon this machine has not got, which
+    /// The addon this export needs and this machine has not got, by its id, which
     /// is the one refusal the export pre-flight makes that a person can act on.
     ///
     /// The dialogue asks after a refusal, to tell that one from the encoder's:
@@ -755,17 +757,17 @@ impl CompositionReference {
     /// one, and it refuses nothing until a layer asks for a model (§6.3).
     #[frb(sync)]
     #[must_use]
-    pub fn addon_needed(&self) -> bool {
+    pub fn addon_needed(&self, spec: BridgeExportSpec) -> Option<String> {
         let document = {
             let Ok(state) = self.project() else {
-                return false;
+                return None;
             };
             let Ok(state) = state.read() else {
-                return false;
+                return None;
             };
             state.store.snapshot()
         };
-        !lumit_render::decode::addon_needs(&document).is_empty()
+        addon_missing(&document, self.id, &spec).map(Into::into)
     }
 }
 

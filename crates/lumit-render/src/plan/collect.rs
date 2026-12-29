@@ -23,6 +23,7 @@ pub(super) fn walk(
         held,
         ..
     } = *ctx;
+    crate::audio_tap::lend();
     let _on = lumit_core::expression::OnLayer::at(
         shared.map_or_else(
             || lumit_core::model::timed_context(comp, t),
@@ -323,6 +324,17 @@ pub(super) fn walk(
                 let measured = lumit_core::comp_graph::time::layer_measures_motion(doc, layer);
                 use lumit_core::retime::Interpolation;
                 use lumit_core::sequence::{Clip, ClipSource, Shown};
+                let row = &comp.layers[idx];
+                let shared = layer.effects.iter().filter(|e| {
+                    e.effect.match_name == "extract_channels"
+                        && lumit_core::planes::sources::wearing(row, e.id).is_none()
+                });
+                let shared: Vec<_> = shared.cloned().collect();
+                let extracted = |clip: &Clip| {
+                    use lumit_core::fx::temporal::stack_extracted_channels as asked;
+                    let on = row.switches.fx && clip.fx;
+                    asked(&shared, layer.switches.fx).or_else(|| asked(&clip.effects, on))
+                };
                 // The job for one clip at layer time `lt`, alone (a clip
                 // whose source is a comp has no job). `pick` stands in for
                 // the clip's policy: Nearest is one real frame, as a neighbour
@@ -391,10 +403,7 @@ pub(super) fn walk(
                         temporal: Vec::new(),
                         flow_neighbours: Vec::new(),
                         slate: probe.slates(),
-                        channels: lumit_core::fx::temporal::stack_extracted_channels(
-                            &layer.effects,
-                            layer.switches.fx,
-                        ),
+                        channels: extracted(clip),
                         shutter: Vec::new(),
                         shutter_flow: None,
                         cuts: Vec::new(),
@@ -562,6 +571,7 @@ pub(super) fn walk(
                         layer.switches.fx,
                     )
                 {
+                    let _on = lumit_core::expression::OnLayer::of(layer, lt);
                     let window = lumit_core::fx::temporal::stack_temporal_window(
                         &layer.effects,
                         layer.switches.fx,
@@ -840,6 +850,7 @@ pub(super) fn walk(
                     &layer.effects,
                     layer.switches.fx,
                 ) {
+                    let _on = lumit_core::expression::OnLayer::of(layer, lt);
                     let comp_dt = comp.frame_seconds();
                     // Asked at the layer's frame, the unit a plugin counts
                     // in, and the same number the frame key asks at.

@@ -52,14 +52,10 @@ pub(super) const ARM: &str = r##"<?xml version="1.0"?>
 #[test]
 fn a_dae_file_opens_with_its_picture_and_its_bones_turning() {
     let dir = tempfile::tempdir().unwrap();
-    let mut picture =
-        b"BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\x18".to_vec();
-    picture.resize(54, 0);
-    picture.extend([10, 20, 30, 0]);
     let path = dir.path().join("arm.dae");
     let beside = dir.path().join("wood grain.bmp");
     std::fs::write(&path, ARM).unwrap();
-    std::fs::write(&beside, picture).unwrap();
+    std::fs::write(&beside, picture()).unwrap();
     let scene = crate::read_native(&path, Limits::MODEL, &AtomicBool::new(false)).unwrap();
 
     assert!(scene.missing.is_empty(), "{:?}", scene.missing);
@@ -84,6 +80,20 @@ fn a_dae_file_opens_with_its_picture_and_its_bones_turning() {
     close(corner(0.25, 2), [0.0, 1.0, -1.0]);
     close(corner(0.5, 2), [-1.0, 1.0, 0.0]);
     close(corner(0.5, 1), [1.0, 0.0, 0.0]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_picture_that_cannot_be_read_is_left_out() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("arm.dae");
+    let beside = dir.path().join("wood grain.bmp");
+    std::fs::write(&path, ARM).unwrap();
+    std::fs::write(&beside, picture()).unwrap();
+    std::fs::set_permissions(&beside, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let scene = crate::read_native(&path, Limits::MODEL, &AtomicBool::new(false)).unwrap();
+    assert_eq!(scene.missing.len(), 1, "{:?}", scene.missing);
 }
 
 #[test]

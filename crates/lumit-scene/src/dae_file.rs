@@ -5,7 +5,7 @@ use glam::{Mat4, Vec3};
 use roxmltree::{Document, Node as Xml, NodeId, ParsingOptions};
 
 use crate::curves::{moments, Curve, Source};
-use crate::faces::{linear, node, placed_by, turns, Faces, Tree, CORNER_BYTES};
+use crate::faces::{heaviest, linear, node, placed_by, turns, Faces, Tree, CORNER_BYTES};
 use crate::files::Reader;
 use crate::{
     AlphaMode, Camera, Clip, Material, Mesh, ModelScene, Primitive, Projection, SceneError, Skin,
@@ -100,10 +100,7 @@ pub(crate) fn dependants(r: &mut Reader) -> Vec<std::path::PathBuf> {
     images
         .filter_map(|image| {
             let uri = lumit_ingress::unescape(picture_name(image)?);
-            let file = crate::files::find(&r.dir, crate::files::relative(&uri))?;
-            let picture = image::ImageReader::open(&file).ok()?;
-            let known = picture.with_guessed_format().ok()?.format();
-            known.map(|_| file)
+            crate::files::find(&r.dir, crate::files::relative(&uri))
         })
         .collect()
 }
@@ -727,15 +724,7 @@ impl<'a> Dae<'a> {
                         mine.push((share, u16::try_from(row[joint_at]).unwrap_or(u16::MAX)));
                     }
                 }
-                mine.sort_by(|a, b| b.0.total_cmp(&a.0));
-                mine.truncate(4);
-                let total: f32 = mine.iter().map(|m| m.0).sum();
-                let mut joints = [0; 4];
-                let mut shares = [1.0, 0.0, 0.0, 0.0];
-                for (k, &(share, joint)) in mine.iter().enumerate() {
-                    joints[k] = joint;
-                    shares[k] = share / total;
-                }
+                let (joints, shares) = heaviest(&mut mine);
                 made.joints.push(joints);
                 made.shares.push(shares);
             }

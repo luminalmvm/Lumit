@@ -230,17 +230,17 @@ void main() {
     expect(w.activeUserWorkspace, 'Mine');
     change(Panel.notes);
     w.applyWorkspacePreset(WorkspacePreset.edit);
-    change(Panel.text);
+    change(Panel.easing);
 
     await profiles.switchTo(mine);
     expect(w.activeUserWorkspace, 'Mine');
     expect(shown(Panel.notes), isTrue);
     w.applyWorkspacePreset(WorkspacePreset.edit);
-    expect((shown(Panel.align), shown(Panel.text)), (false, true));
+    expect((shown(Panel.align), shown(Panel.easing)), (false, true));
 
     await profiles.switchTo(theirs);
     expect(w.activePreset, WorkspacePreset.edit);
-    expect(shown(Panel.text), isFalse);
+    expect(shown(Panel.easing), isFalse);
     w.applyUserWorkspace('Mine');
     expect(shown(Panel.notes), isFalse);
   });

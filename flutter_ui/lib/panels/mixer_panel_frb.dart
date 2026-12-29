@@ -25,6 +25,7 @@ import '../shell/number_dialog_frb.dart';
 import '../state/app_state.dart';
 import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel;
+import '../state/keymap.dart' show claimWheel;
 import '../state/ui_state.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
@@ -295,11 +296,14 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   /// A plain wheel turn carries the strips sideways: the list only runs one
   /// way, so there is nothing else for it to mean.
   void _wheel(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !_strips.hasClients) return;
-    final by =
-        event.scrollDelta.dx != 0 ? event.scrollDelta.dx : event.scrollDelta.dy;
-    final p = _strips.position;
-    _strips.jumpTo((p.pixels + by).clamp(0.0, p.maxScrollExtent));
+    if (!_strips.hasClients || _strips.position.maxScrollExtent <= 0) return;
+    claimWheel(event, (event) {
+      final by = event.scrollDelta.dx != 0
+          ? event.scrollDelta.dx
+          : event.scrollDelta.dy;
+      final p = _strips.position;
+      _strips.jumpTo((p.pixels + by).clamp(0.0, p.maxScrollExtent));
+    });
   }
 
   void _refreshSidechains() {

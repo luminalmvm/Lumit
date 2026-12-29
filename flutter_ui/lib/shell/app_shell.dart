@@ -37,7 +37,7 @@ import 'package:lumit_flutter/shell/fx_console_frb.dart'
     show lastKnownPointerPosition;
 import 'package:lumit_flutter/shell/library_window.dart' show showLibrary;
 import 'package:lumit_flutter/panels/retime_commands.dart' show holdHere, retimeTargets,
-    retimeClips, toggleClipRetime;
+    retimeClips, speedGraphRow, toggleClipRetime;
 import 'package:lumit_flutter/panels/template_place.dart'
     show installTemplateFiles;
 import 'package:lumit_flutter/panels/caption_layers.dart'
@@ -1043,6 +1043,13 @@ class _LumitAppViewState extends State<LumitAppView> {
         }
       case 'layer.retime.hold':
         holdHere(context, ui);
+      case 'layer.retime.speed':
+        final show = speedGraphRow(context, ui);
+        if (show == null) {
+          handled = false;
+        } else {
+          show();
+        }
       case 'layer.retime.ramp':
         final ramp = rampRow(context, ui);
         if (ramp == null) {
@@ -1693,6 +1700,7 @@ bool _pressedOnce(String action) =>
       'layer.retime.enable',
       'layer.retime.hold',
       'layer.retime.ramp',
+      'layer.retime.speed',
       'layer.unlock.all',
       'layer.centre',
       'layer.centre.anchor',

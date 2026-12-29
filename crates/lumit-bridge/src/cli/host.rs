@@ -130,6 +130,7 @@ impl Headless {
     }
 
     fn with(doc: Document, path: Option<PathBuf>, read_out: Option<File>) -> Self {
+        crate::api::blender::use_addon();
         let store = Arc::new(DocumentStore::new(doc));
         Self {
             saved: Cell::new(path.is_some().then(|| store.revision())),

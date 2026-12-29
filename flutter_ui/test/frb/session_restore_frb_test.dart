@@ -60,7 +60,7 @@ void main() {
     ui.setSelection([layer]);
     ui.playheadFrame.value = 12;
     workspace.applyWorkspacePreset(WorkspacePreset.edit);
-    groupOf(workspace.dock, Panel.text.pane())!.stacked = false;
+    groupOf(workspace.dock, Panel.align.pane())!.stacked = false;
     workspace.dock.shares[0] = 0.31;
     ui.folds.foldedGroups.add('a-group');
     final arranged = layoutOf(workspace);
@@ -125,7 +125,7 @@ void main() {
     state.newProject();
     workspace.sessions.remove(path);
 
-    groupOf(workspace.dock, Panel.text.pane())!.stacked = false;
+    groupOf(workspace.dock, Panel.align.pane())!.stacked = false;
     workspace.dock.shares[0] = 0.22;
     ui.saveLayout();
     final mine = layoutOf(workspace);
@@ -139,7 +139,7 @@ void main() {
       state.newProject();
       expect(layoutOf(workspace), mine, reason: 'visit $visit');
     }
-    workspace.applyWorkspacePreset(WorkspacePreset.effects);
+    workspace.applyWorkspacePreset(WorkspacePreset.nodes);
     workspace.applyWorkspacePreset(WorkspacePreset.edit);
     expect(layoutOf(workspace), mine);
 
@@ -214,7 +214,7 @@ void main() {
     expect(layoutOf(workspace), laptop);
 
     void leaveAndComeBack() => workspace
-      ..applyWorkspacePreset(WorkspacePreset.effects)
+      ..applyWorkspacePreset(WorkspacePreset.nodes)
       ..applyWorkspacePreset(WorkspacePreset.edit);
     leaveAndComeBack();
     expect(layoutOf(workspace), laptop);

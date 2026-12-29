@@ -435,9 +435,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   bool _stays = false;
   Timer? _computersTimer;
 
-  /// Whether [_refused] is the addon one, which is the only refusal with
+  /// The addon [_refused] is about, which is the only refusal with
   /// somewhere to send the reader: the Addons page.
-  bool _refusedForAddon = false;
+  String? _addon;
 
   /// The output size: a fraction of the comp's, or the pixels typed into the
   /// Resize row when it is ticked.
@@ -599,9 +599,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     _recompute();
     try {
       _lacking = widget.comp.shareLacking();
-      _unread = widget.comp.unreadModels();
     } catch (_) {
     }
+    _readModels();
     // The frames it reads, where everything can be had from someone: the
     // least to send that still delivers at full quality.
     if (_lacking.isNotEmpty && _lacking.every((l) => l.holders.isNotEmpty)) {
@@ -694,6 +694,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       _span = _Span.wholeComp;
     }
     _readRegion(ui, select: false);
+    _readModels();
     _looked = null;
     _edit(() {});
   }
@@ -1163,10 +1164,8 @@ class _ExportDialogState extends State<ExportSettingsBody> {
           _checkLines(t),
           dialogFooter(
             t,
-            summary: _waiting ??
-                _refused ??
-                (_check.isNotEmpty ? _check : _remoteSummary ?? _summary),
-            leading: _waiting == null && _refused == null && _check.isEmpty
+            summary: _waiting ?? _remoteSummary ?? _summary,
+            leading: _waiting == null && _refusal.isEmpty
                 ? _lacksLine(t)
                 : null,
             keyPrefix: 'export',
@@ -1177,14 +1176,6 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                   onPressed: _stopWaiting,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Text(l10n.cancel),
-                ),
-              if (_refusedForAddon)
-                HouseButton(
-                  key: const ValueKey('export-open-addons'),
-                  onPressed: () => unawaited(showSettingsWindowFrb(context,
-                      initialPage: SettingsPage.addons)),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(l10n.openAddons),
                 ),
               if (widget.queued != null)
                 HouseButton(
@@ -1235,8 +1226,27 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     );
   }
 
-  /// A spec the format will actually carry. A refusal stands in the footer
-  /// where the summary was, so the reason is read before the button is missed.
+  String get _refusal => _waiting != null ? '' : _refused ?? _check;
+
+  Future<void> _openAddons() async {
+    await showSettingsWindowFrb(context,
+        initialPage: SettingsPage.addons, row: _addon);
+    if (mounted) setState(_readModels);
+  }
+
+  void _readModels() {
+    try {
+      _unread = widget.comp.unreadModels();
+      if (_addon != null) {
+        _addon = widget.comp.addonNeeded(spec: _spec);
+        if (_addon == null) _refused = null;
+      }
+    } catch (_) {
+    }
+  }
+
+  /// A spec the format will actually carry. A refusal heads the lines above the
+  /// footer, so the reason is read before the button is missed.
   /// Somewhere to write is not asked for here: with none chosen yet, pressing
   /// the button asks.
   bool get _canQueue => _check.isEmpty && _waiting == null;
@@ -3244,14 +3254,13 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   }
 
   /// Queue the export, and show the queue. A refusal — a spec the encoder will
-  /// not take — is shown in the footer where the summary was, rather than
-  /// swallowed.
+  /// not take — is shown above the footer, rather than swallowed.
   Future<void> _queue({required bool start}) async {
     final path = await _where();
     if (path == null || !mounted) return;
     setState(() {
       _refused = null;
-      _refusedForAddon = false;
+      _addon = null;
     });
     if (_lacking.isNotEmpty && _footage != _footageAsItIs) {
       return _queueWithFootage(path, start: start);
@@ -3267,10 +3276,10 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       // engine is the one the pre-flight asked, over this composition. Asking
       // the machine instead would call every blank path and every lost comp an
       // addon problem, on the usual machine with no addons installed.
-      final addon = widget.comp.addonNeeded();
+      final addon = widget.comp.addonNeeded(spec: _spec);
       setState(() {
-        _refusedForAddon = addon;
-        _refused = addon ? l10n.exportAddonMissing : '$error';
+        _addon = addon;
+        _refused = addon != null ? l10n.exportAddonMissing : '$error';
       });
       return;
     }

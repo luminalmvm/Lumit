@@ -3,8 +3,8 @@ use std::rc::Rc;
 use crate::files::Reader;
 use crate::{Interpolation, SceneError};
 
-const DENSE: f32 = 30.0;
-const MOST_DENSE: f32 = 100_000.0;
+const DENSE: f64 = 30.0;
+const MOST_DENSE: f64 = 100_000.0;
 
 pub(crate) struct Source {
     pub values: Rc<Vec<f32>>,
@@ -33,6 +33,13 @@ pub(crate) struct Curve<'a> {
     pub coming: Option<Source>,
 }
 
+pub(crate) fn between(first: f64, last: f64, rate: f64) -> impl Iterator<Item = f64> {
+    let step = rate / DENSE;
+    let count = (last - first) / step;
+    let count = if count < MOST_DENSE { count as u32 } else { 0 };
+    (0..count).map(move |k| first + f64::from(k) * step)
+}
+
 pub(crate) fn moments(
     r: &mut Reader,
     moving: &[(usize, Rc<Curve>)],
@@ -55,9 +62,8 @@ pub(crate) fn moments(
     };
     let first = times.iter().copied().fold(f32::INFINITY, f32::min);
     let last = times.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    let count = (last - first) * DENSE;
-    if how == Interpolation::Linear && (turning || !all("LINEAR")) && count < MOST_DENSE {
-        times.extend((0..count as u32).map(|k| first + k as f32 / DENSE));
+    if how == Interpolation::Linear && (turning || !all("LINEAR")) {
+        times.extend(between(first.into(), last.into(), 1.0).map(|t| t as f32));
     }
     times.sort_by(f32::total_cmp);
     times.dedup();

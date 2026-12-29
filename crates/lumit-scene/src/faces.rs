@@ -4,7 +4,11 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use glam::{Mat4, Vec2, Vec3};
 
 use crate::files::{Reader, VERTEX_BYTES};
-use crate::{Channel, Clip, Interpolation, Mesh, ModelScene, Node, Path, Primitive, SceneError};
+use crate::{
+    Channel, Clip, Interpolation, Mesh, ModelScene, MorphTarget, Node, Path, Primitive, SceneError,
+};
+
+pub(crate) const MOST_MOVING: usize = if usize::BITS > 32 { 2 << 30 } else { 1 << 29 };
 
 pub(crate) const CORNER_BYTES: usize = 64;
 
@@ -17,7 +21,7 @@ pub(crate) struct Faces<'a> {
     pub uv0: Vec<[f32; 2]>,
     pub uv1: Vec<[f32; 2]>,
     pub colours: Vec<[f32; 4]>,
-    pub moving: Vec<u64>,
+    moving: Vec<u64>,
 }
 
 impl<'a> Faces<'a> {
@@ -146,6 +150,29 @@ impl<'a> Faces<'a> {
             p.colours.clear();
         }
         Ok((p, from))
+    }
+
+    pub fn seam(&mut self, turned: &[[f32; 3]]) {
+        self.moving.resize(turned.len(), 0);
+        for (seam, turned) in self.moving.iter_mut().zip(turned) {
+            let mut h = DefaultHasher::new();
+            (*seam, turned.map(f32::to_bits)).hash(&mut h);
+            *seam = h.finish();
+        }
+    }
+
+    pub fn shift(&self, from: &[u32], now: &[[f32; 3]], turned: &[[f32; 3]]) -> MorphTarget {
+        let less = |a: [f32; 3], b: [f32; 3]| (Vec3::from(a) - Vec3::from(b)).to_array();
+        let moved = |&c: &u32| {
+            let v = self.corners[c as usize] as usize;
+            less(now[v], self.points[v])
+        };
+        let turn = |&c: &u32| less(turned[c as usize], self.normals[c as usize]);
+        MorphTarget {
+            positions: from.iter().map(moved).collect(),
+            normals: from.iter().map(turn).collect(),
+            ..MorphTarget::default()
+        }
     }
 
     fn key(&self, c: usize) -> u64 {
@@ -295,6 +322,39 @@ pub(crate) fn turns(
             });
         }
     }
+}
+
+pub(crate) fn flow(
+    r: &mut Reader,
+    clip: &mut Clip,
+    node: usize,
+    times: &[f32],
+) -> Result<(), SceneError> {
+    for (k, near) in times.windows(2).enumerate() {
+        r.take(120)?;
+        let times: Vec<f32> = near.iter().chain(times.get(k + 2)).copied().collect();
+        clip.channels.push(Channel {
+            node,
+            path: Path::Weight(k as u16),
+            interpolation: Interpolation::Linear,
+            values: [0.0, 1.0, 0.0][..times.len()].to_vec(),
+            times,
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn heaviest(mine: &mut Vec<(f32, u16)>) -> ([u16; 4], [f32; 4]) {
+    mine.sort_by(|a, b| b.0.total_cmp(&a.0));
+    mine.truncate(4);
+    let total: f32 = mine.iter().map(|m| m.0).sum();
+    let mut joints = [0; 4];
+    let mut shares = [1.0, 0.0, 0.0, 0.0];
+    for (k, &(share, joint)) in mine.iter().enumerate() {
+        joints[k] = joint;
+        shares[k] = share / total;
+    }
+    (joints, shares)
 }
 
 pub(crate) fn stand(p: [f32; 3]) -> [f32; 3] {

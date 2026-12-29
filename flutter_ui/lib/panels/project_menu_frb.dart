@@ -23,6 +23,7 @@ import '../shell/template_save_dialog.dart';
 import '../shell/dialog_frame.dart' show askLumitChoice;
 import '../state/export_session.dart';
 import '../shell/interpret_footage_frb.dart';
+import '../shell/menu_layer_frb.dart' show editInBlender;
 import '../shell/create_captions_dialog_frb.dart'
     show rememberedTranscribeOptions;
 import '../shell/speech_install_dialog_frb.dart' show transcribeWithPrompt;
@@ -889,7 +890,7 @@ Future<void> showProjectMenuFrb({
       }
     case _ProjectMenuAction.editInBlender:
       if (item case ItemReference_Footage(:final field0)) {
-        unawaited(field0.editInBlender());
+        await editInBlender(context, field0);
       }
     case _ProjectMenuAction.findMissing:
       onFindMissing?.call();

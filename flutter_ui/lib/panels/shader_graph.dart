@@ -40,7 +40,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/fx_console_frb.dart';
 import '../state/dock.dart';
-import '../state/keymap.dart' show wheelDelta;
+import '../state/keymap.dart' show claimWheel, wheelDelta;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'node_menus.dart';
@@ -1352,8 +1352,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
         onFrameAll: _frameAll,
       );
 
-  void _wheel(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent) return;
+  void _wheel(PointerScrollEvent event) {
     final was = _zoom;
     final next = (was * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
     if (next == was) return;
@@ -1523,7 +1522,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
           onPointerCancel: (_) => canvasDragCancelled(),
           onPointerHover: (e) =>
               tieHover(_toCanvas(e.localPosition), _wiresOf(boxes)),
-          onPointerSignal: _wheel,
+          onPointerSignal: (event) => claimWheel(event, _wheel),
           behavior: HitTestBehavior.opaque,
           child: tieCursorRegion(Container(
             key: const ValueKey<String>('shader-canvas'),

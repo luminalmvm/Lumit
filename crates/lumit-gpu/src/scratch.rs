@@ -1,14 +1,19 @@
 use crate::{texture_bytes, GpuContext, WORK_USAGE};
 use lumit_budget::{Reservation, Tier};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use web_time::{Duration, Instant};
 
 const KEEP: Duration = Duration::from_secs(2);
+const KEEP_FRAMES: u64 = 4;
+
+type Kept = (StoredTexture, Instant, u64);
 
 #[derive(Default)]
 pub(super) struct ScratchTextures {
-    kept: Mutex<VecDeque<(StoredTexture, Instant)>>,
+    kept: Mutex<VecDeque<Kept>>,
+    frames: AtomicU64,
 }
 
 pub(crate) struct StoredTexture {
@@ -19,7 +24,7 @@ pub(crate) struct StoredTexture {
 impl ScratchTextures {
     pub(super) fn available(&self) -> u64 {
         self.kept.lock().map_or(0, |kept| {
-            kept.iter().map(|(t, _)| t.reservation.bytes()).sum()
+            kept.iter().map(|(t, ..)| t.reservation.bytes()).sum()
         })
     }
 
@@ -33,10 +38,19 @@ impl ScratchTextures {
     }
 
     pub(super) fn expire(&self, now: Instant) {
+        self.keep_while(|(_, at, _)| now.duration_since(*at) < KEEP);
+    }
+
+    fn next_frame(&self) {
+        let frame = self.frames.fetch_add(1, Ordering::Relaxed) + 1;
+        self.keep_while(|(.., at)| frame.saturating_sub(*at) <= KEEP_FRAMES);
+    }
+
+    fn keep_while(&self, fresh: impl Fn(&Kept) -> bool) {
         let Ok(mut kept) = self.kept.lock() else {
             return;
         };
-        let fresh = kept.partition_point(|(_, at)| now.duration_since(*at) < KEEP);
+        let fresh = kept.partition_point(fresh);
         let expired = kept.split_off(fresh);
         drop(kept);
         drop(expired);
@@ -46,24 +60,29 @@ impl ScratchTextures {
     pub(crate) fn contains(&self, matches: impl Fn(&wgpu::Texture) -> bool) -> bool {
         self.kept
             .lock()
-            .is_ok_and(|kept| kept.iter().any(|(entry, _)| matches(&entry.texture)))
+            .is_ok_and(|kept| kept.iter().any(|(entry, ..)| matches(&entry.texture)))
     }
 
     pub(crate) fn take(&self, matches: impl Fn(&wgpu::Texture) -> bool) -> Option<StoredTexture> {
         let mut held = self.kept.lock().ok()?;
-        let index = held.iter().position(|(entry, _)| matches(&entry.texture))?;
-        held.remove(index).map(|(entry, _)| entry)
+        let index = held
+            .iter()
+            .position(|(entry, ..)| matches(&entry.texture))?;
+        held.remove(index).map(|(entry, ..)| entry)
     }
 
     pub(crate) fn store(&self, incoming: impl IntoIterator<Item = StoredTexture>, allowance: u64) {
         let Ok(mut kept) = self.kept.lock() else {
             return;
         };
-        let now = Instant::now();
+        let (now, frame) = (Instant::now(), self.frames.load(Ordering::Relaxed));
         for entry in incoming {
-            kept.push_front((entry, now));
+            kept.push_front((entry, now, frame));
         }
-        let mut used = kept.iter().map(|(t, _)| t.reservation.bytes()).sum::<u64>();
+        let mut used = kept
+            .iter()
+            .map(|(t, ..)| t.reservation.bytes())
+            .sum::<u64>();
         let mut expired = Vec::new();
         while used > allowance {
             let Some(entry) = kept.pop_back() else { break };
@@ -208,6 +227,9 @@ impl GpuContext {
     }
 
     pub(super) fn keep_work_textures(&self) {
+        if !self.subcomposite {
+            self.scratch.next_frame();
+        }
         if self.pool.borrow().is_empty() || self.vram_overdrawn() != 0 {
             return;
         }
@@ -329,6 +351,19 @@ mod tests {
         ctx.scratch.expire(Instant::now());
         assert!(ctx.ledger().used(Tier::Vram) > before);
         ctx.scratch.expire(Instant::now() + KEEP);
+        assert_eq!(ctx.ledger().used(Tier::Vram), before);
+
+        ctx.begin_frame();
+        ctx.charge_vram(crate::texture_bytes(ctx.working(), 64, 36));
+        ctx.recycle(new_texture(&ctx, 64, 36));
+        ctx.end_frame();
+        for _ in 0..super::KEEP_FRAMES {
+            assert!(ctx.ledger().used(Tier::Vram) > before);
+            ctx.begin_frame();
+            ctx.end_frame();
+        }
+        ctx.begin_frame();
+        ctx.end_frame();
         assert_eq!(ctx.ledger().used(Tier::Vram), before);
     }
 

@@ -120,21 +120,17 @@ impl Row {
         y: usize,
         mut cells: &[u8],
         flat: bool,
-        pixel: &impl Fn(&mut [u8], usize, usize, u8),
+        paint: &impl Fn(&mut [u8], usize, usize, &[u8]),
     ) {
         while !cells.is_empty() {
             let i = x % BLOCK;
             let (values, rest) = cells.split_at((BLOCK - i).min(cells.len()));
             let full = flat && values == [255; BLOCK];
-            let covered = full && self.block(x).cover(|px| pixel(px, x, y, 255));
+            let covered = full && self.block(x).cover(|px| paint(px, y, x, &[255]));
             if !covered && values != [0; BLOCK] {
                 let block = self.block(x).pixels();
-                for ((px, &v), j) in block[i..].iter_mut().zip(values).zip(x..) {
-                    let c = v;
-                    if c != 0 {
-                        pixel(px, j, y, c);
-                    }
-                }
+                let pixels = block[i..i + values.len()].as_flattened_mut();
+                paint(pixels, y, x, values);
             }
             x += values.len();
             cells = rest;

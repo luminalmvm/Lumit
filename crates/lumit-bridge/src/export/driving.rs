@@ -395,7 +395,13 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
         .queue
         .iter()
         .map(|item| super::QueueRow {
-            facts: item.facts.clone(),
+            facts: facts::Facts {
+                project: match &item.source {
+                    Source::Document(doc) => doc.id,
+                    _ => item.facts.project,
+                },
+                ..item.facts.clone()
+            },
             kept: !matches!(item.source, Source::Finished),
             held: item.paused,
             armed: item.armed,

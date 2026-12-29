@@ -128,10 +128,34 @@ void main() {
     scan = <Addon>[];
   });
 
+  final program = {
+    'format': 2,
+    'id': blendAddonId,
+    'kind': 'program',
+    'name': 'Blender import',
+    'version': '5.2.6',
+    'licence': 'GPL-3.0',
+    'platforms': {
+      'windows-x86_64': {
+        'runs': 'program/program.exe',
+        'installed_bytes': 9000,
+        'downloads': [
+          {
+            'url': 'https://example.invalid/release/program.zip',
+            'sha256': digest,
+            'size': 2048,
+            'unpack': 'folder',
+          },
+        ],
+      },
+    },
+  };
+
   AddonService serviceWith({
     TextFetcher? fetch,
     AssetDownloader? download,
     AddonSpace? space,
+    RuntimeState runtime = RuntimeState.present,
   }) =>
       AddonService(
         list: () => scan,
@@ -142,7 +166,7 @@ void main() {
           removed.add(id);
           scan = [for (final a in scan) if (a.id != id) a];
         },
-        runtime: () => const RuntimeStatus(state: RuntimeState.present),
+        runtime: () => RuntimeStatus(state: runtime),
         folder: () => scratch.path,
         space: space,
         fetch: fetch ?? (url) async => indexJson(),
@@ -241,6 +265,30 @@ void main() {
       await service.install('rife');
       expect(service.failure, isNull, reason: 'the disk would not say');
       expect(asked, 2);
+    });
+
+    test('a program needs no runtime, and room for its folder', () async {
+      var free = 11047;
+      final service = serviceWith(
+        runtime: RuntimeState.missing,
+        space: () async => free,
+        fetch: (url) async => jsonEncode({
+          'addons': [],
+          'programs': [program],
+        }),
+      );
+      await service.check();
+      final offer = service.available.single;
+      expect(offer.kind, AddonKind.program);
+      expect(service.runsAlone(offer), isTrue);
+
+      await service.install(blendAddonId);
+      expect(service.failure, AddonFailure.room);
+
+      free++;
+      await service.install(blendAddonId);
+      expect(service.stage, AddonStage.done);
+      expect(jsonDecode(installs.single.manifest), program);
     });
 
     test('an interrupted GPU install keeps the shared runtime usable',
@@ -425,6 +473,32 @@ void main() {
       expect(downloads.single['sha256'], digest,
           reason: 'the digest is the file that is actually there');
       expect(downloads.single['size'], 2048);
+    });
+
+    test('is a program only when it is the published file', () async {
+      final sep = Platform.pathSeparator;
+      final manifest = File('${scratch.path}${sep}addon.json')
+        ..writeAsStringSync(jsonEncode(program));
+      final archive = File('${scratch.path}${sep}program.zip')
+        ..writeAsBytesSync([...body.skip(1), 1]);
+
+      final service = serviceWith(runtime: RuntimeState.missing);
+      await service.installFromFile(manifest.path);
+      expect(service.failure, AddonFailure.checksum);
+      expect(installs, isEmpty);
+
+      final nameless = File('${scratch.path}${sep}nameless.json')
+        ..writeAsStringSync(jsonEncode(program)
+            .replaceAll(RegExp('"url":"[^"]*"'), '"url":5'));
+      await service.installFromFile(nameless.path);
+      expect(service.failure, AddonFailure.manifest);
+      expect(installs, isEmpty);
+
+      archive.writeAsBytesSync(body);
+      await service.installFromFile(manifest.path);
+      expect(service.stage, AddonStage.done);
+      expect(jsonDecode(installs.single.manifest), program);
+      expect(installs.single.files, [archive.path]);
     });
   });
 }

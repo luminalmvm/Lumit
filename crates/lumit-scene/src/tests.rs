@@ -9,6 +9,7 @@ use crate::{ModelScene, SceneError};
 
 mod alembic;
 mod collada;
+mod usd;
 
 const SMALL: Limits = Limits {
     bytes: 32 << 20,
@@ -19,7 +20,9 @@ const SMALL: Limits = Limits {
 
 fn read_within(name: &str, bytes: &[u8], limits: Limits) -> Result<ModelScene, SceneError> {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(name);
+    let own = dir.path().join("own");
+    std::fs::create_dir(&own).unwrap();
+    let path = own.join(name);
     std::fs::write(&path, bytes).unwrap();
     crate::read_native(&path, limits, &AtomicBool::new(false))
 }
@@ -45,6 +48,14 @@ fn at(scene: &ModelScene, seconds: f64, node: usize, vertex: usize) -> Vec3 {
 
 fn close(a: Vec3, b: [f32; 3]) {
     assert!(a.abs_diff_eq(b.into(), 1e-3), "{a} is not {b:?}");
+}
+
+fn picture() -> Vec<u8> {
+    let mut picture =
+        b"BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\x18".to_vec();
+    picture.resize(54, 0);
+    picture.extend([10, 20, 30, 0]);
+    picture
 }
 
 fn stl(triangles: &[[[f32; 3]; 3]]) -> Vec<u8> {
@@ -240,7 +251,9 @@ fn a_model_in_an_old_project_keeps_its_converted_copy() {
         crate::read(&path, ours, Limits::MODEL, &cache, &stop).unwrap()
     };
     assert!(read(true).ours && read(false).ours);
-    assert_eq!(crate::blender::state(&path), None);
+    let turned = crate::blender::to_glb(&path, &cache, &AtomicBool::new(false));
+    assert!(matches!(turned, Err(crate::SceneError::NoBlender { .. })));
+    assert_eq!(crate::blender::state(&path), None, "it needs no addon");
     assert!(!crate::blender::converted(&path, &cache));
 
     use std::hash::{DefaultHasher, Hash, Hasher};

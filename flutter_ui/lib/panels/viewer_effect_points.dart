@@ -596,8 +596,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   /// Whether a wire drives either half. The graph is read here, on a hover or
   /// a press, never in a build.
   bool _wired(_Mark m) {
-    if (m.clip != null || m.ramp != null) return false;
-    final driven = drivenParamsOf(m.layer);
+    if (m.ramp != null) return false;
+    final driven = drivenParamsOf(m.layer.forGraph(m.clip));
     return driven.containsKey('${m.effect}/${m.x}') ||
         driven.containsKey('${m.effect}/${m.y}');
   }
