@@ -78,31 +78,6 @@ pub struct ItemInfo {
     pub missing: Option<(u32, u32)>,
 }
 
-/// Delivery presets (docs/06-RENDER-PIPELINE.md §7.5): frame, codec, and
-/// bitrates as data, not code. Custom keeps the comp's own size and the
-/// dialogue's choices; it is also the default (Settings → Export),
-/// matching the implicit behaviour every "Export…" action had before that
-/// setting existed.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub enum ExportPreset {
-    #[default]
-    Custom,
-    Youtube1080p60,
-    Youtube1440p60,
-    Youtube4k60,
-    Vertical1080p60,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct PresetParams {
-    pub size: (u32, u32),
-    pub codec: lumit_media::encode::VideoCodec,
-    /// VBR average target, bits/second.
-    pub target_bps: i64,
-    /// VBR peak, bits/second.
-    pub peak_bps: i64,
-}
-
 pub const PRESET_AUDIO_BPS: i64 = 320_000;
 pub const EXPORT_AUDIO_RATE: u32 = 48_000;
 

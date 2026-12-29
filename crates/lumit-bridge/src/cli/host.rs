@@ -658,13 +658,12 @@ impl Host for Headless {
         out: Option<&Path>,
         options: lumit_script::ExportOptions,
     ) -> Result<u64, ScriptError> {
-        let spec = crate::script_export::settings(options)?;
-        let name = self
-            .store
-            .snapshot()
+        let doc = self.store.snapshot();
+        let found = doc
             .comp(comp)
-            .map(|c| c.name.clone())
             .ok_or_else(|| ScriptError::NotFound("There is no such comp.".into()))?;
+        let spec = crate::script_export::settings(options, Some(found))?;
+        let name = found.name.clone();
         let mut path = match out {
             Some(out) => std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf()),
             None => self.export_path(&name, spec.format.extension()),

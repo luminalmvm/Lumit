@@ -19950,6 +19950,30 @@
   "@formatWavPicker": {
     "description": "Export dialog: the file type shown in the system save dialog when writing sound to a .wav."
   },
+  "exportPresetsOwn": "Yours",
+  "@exportPresetsOwn": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets the person saved themselves."
+  },
+  "exportPresetsOlder": "Older",
+  "@exportPresetsOlder": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over a built-in preset from an earlier Lumit that is still in use."
+  },
+  "exportPresetsEdit": "Edit",
+  "@exportPresetsEdit": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets for files that will be edited further, such as ProRes 422 HQ. A kind of work, not a command."
+  },
+  "exportPresetsPost": "Post",
+  "@exportPresetsPost": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets for posting online, such as YouTube. A kind of work, as in posting a video, not a command."
+  },
+  "exportPresetsLive": "Live",
+  "@exportPresetsLive": {
+    "description": "Export window, Settings > Export and Export rows: a heading in the preset list, over the presets for live streams and shows, such as Stream overlay. As in a live broadcast."
+  },
+  "exportPresetNoSound": "No sound",
+  "@exportPresetNoSound": {
+    "description": "Export window, the preset list: beside the greyed Sound only preset and as its tooltip, when the composition makes no sound."
+  },
   "exportPresetMore": "More",
   "@exportPresetMore": {
     "description": "Tooltip on the three dots beside the Export window's preset list, which open Edit and Set as default, and on a finished row of the Export queue, which open its menu."
@@ -21789,7 +21813,7 @@
   },
   "settingsExportPresetNone": "None",
   "@settingsExportPresetNone": {
-    "description": "Option in the default-preset dropdown on Settings > Export, meaning no preset has been chosen and the Export dialog opens on the first built-in one."
+    "description": "Option in the default-preset dropdown on Settings > Export, meaning no preset has been chosen and the Export dialog opens on YouTube."
   },
   "settingsExportFilename": "Filename template",
   "@settingsExportFilename": {
@@ -34051,7 +34075,7 @@
   },
   "templateRowsStill": "Still (PNG)",
   "@templateRowsStill": {
-    "description": "Export rows dialogue: the last choice in the Preset list, one PNG picture for each row at the template's poster frame."
+    "description": "Export rows dialogue: the first choice in the Preset list, one PNG picture for each row at the template's poster frame."
   },
   "templateRowsFaults": "Faults",
   "@templateRowsFaults": {

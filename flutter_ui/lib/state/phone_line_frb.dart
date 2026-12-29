@@ -239,7 +239,12 @@ class PhoneLine extends ChangeNotifier {
   List<String> _presetNames() {
     if (!_presetsRead.isRunning ||
         _presetsRead.elapsed >= const Duration(seconds: 10)) {
-      _presets = [for (final preset in exportPresetList()) preset.name];
+      final first = exportPresetToOpenOn();
+      _presets = [
+        first,
+        for (final preset in exportPresetList())
+          if (preset.name != first) preset.name,
+      ];
       _presetsRead
         ..reset()
         ..start();
@@ -484,7 +489,7 @@ class PhoneLine extends ChangeNotifier {
         ?.$1;
     final preset = j['preset'];
     if (comp == null || preset is! String || preset.isEmpty) return 'not_found';
-    final stored = exportPresetGet(name: preset);
+    final stored = exportPresetGet(name: preset, comp: comp);
     if (stored == null) return 'not_found';
     final settings = comp.getSettings();
     var path = exportDefaultPath(exportDefaultsGet(),

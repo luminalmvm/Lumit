@@ -25,6 +25,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
 import 'export_dialog_frb.dart';
+import 'export_presets.dart';
 import 'export_queue_frb.dart' show exportQueueListMax, exportQueueRow;
 import 'status_line_frb.dart';
 
@@ -72,6 +73,7 @@ class _Pick {
   String automatic = '';
   String suffix = '';
   String file = '';
+  List<BridgeExportPresetEntry> presets = const [];
 
   String get stem {
     final typed = name.text.trim();
@@ -108,7 +110,6 @@ class _ExportPick extends StatefulWidget {
 
 class _ExportPickState extends State<_ExportPick> {
   late final BridgeExportDefaults _defaults = exportDefaultsGet();
-  late final List<BridgeExportPresetEntry> _presets = exportPresetList();
   final List<_Pick> _rows = [];
   final ScrollController _scroll = ScrollController();
 
@@ -136,10 +137,7 @@ class _ExportPickState extends State<_ExportPick> {
     if (widget.comps.isEmpty) return;
     final front = widget.comps
         .indexWhere((c) => c.$1.internalid == widget.front?.internalid);
-    final preset = _presets.any((p) => p.name == _defaults.preset)
-        ? _defaults.preset
-        : (_presets.firstOrNull?.name ?? '');
-    _rows.add(_newRow(front < 0 ? 0 : front, preset));
+    _rows.add(_newRow(front < 0 ? 0 : front, exportPresetToOpenOn()));
   }
 
   @override
@@ -152,13 +150,15 @@ class _ExportPickState extends State<_ExportPick> {
     super.dispose();
   }
 
-  BridgeExportSpec? _spec(_Pick row) => exportPresetGet(name: row.preset);
+  BridgeExportSpec? _spec(_Pick row) =>
+      exportPresetGet(name: row.preset, comp: widget.comps[row.comp].$1);
 
   String _compName(int index) => widget.comps[index].$2;
 
   /// Work out the file a row writes. Called when its comp, its preset or the
   /// folder changes, never in `build`.
   void _name(_Pick row) {
+    row.presets = exportPresetList(comp: widget.comps[row.comp].$1);
     final codec = _spec(row)?.codec ?? 'h264';
     final path = exportDefaultPath(
         BridgeExportDefaults(
@@ -338,8 +338,10 @@ class _ExportPickState extends State<_ExportPick> {
             id: 'export-pick-preset-$index',
             width: _presetColumn,
             value: row.preset,
-            options: [for (final p in _presets) p.name],
+            options: [for (final p in row.presets) p.name],
             label: (name) => name,
+            group: row.presets.heading,
+            aside: row.presets.beside,
             onChanged: (name) => setState(() {
               row.preset = name;
               _name(row);

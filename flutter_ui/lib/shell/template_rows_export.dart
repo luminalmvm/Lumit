@@ -37,6 +37,7 @@ import 'export_dialog_frb.dart'
         exportTokenComp,
         exportTokenDate;
 import '../state/export_session.dart';
+import 'export_presets.dart';
 import 'status_line_frb.dart';
 
 typedef CopyHost = ({LayerReference layer, UuidValue? clip, BridgeCopy copy});
@@ -111,7 +112,8 @@ class _RowsExport extends StatefulWidget {
 
 class _RowsExportState extends State<_RowsExport> {
   late final BridgeExportDefaults _defaults = exportDefaultsGet();
-  late final List<BridgeExportPresetEntry> _presets = exportPresetList();
+  late final List<BridgeExportPresetEntry> _presets =
+      exportPresetList(comp: widget.comp);
   final TextEditingController _pattern = TextEditingController();
   final FocusNode _patternFocus = FocusNode(debugLabel: 'rows-pattern');
 
@@ -138,9 +140,7 @@ class _RowsExportState extends State<_RowsExport> {
   @override
   void initState() {
     super.initState();
-    _preset = _presets.any((p) => p.name == _defaults.preset)
-        ? _defaults.preset
-        : _presets.firstOrNull?.name;
+    _preset = exportPresetToOpenOn();
     _folder = exportDefaultFolder(_defaults, projectPath: widget.projectPath);
     _pattern.text = _startingPattern();
     _pattern.addListener(_patternChanged);
@@ -229,7 +229,7 @@ class _RowsExportState extends State<_RowsExport> {
     final host = _inHost ? widget.host : null;
     final preset = _preset;
     if (preset == null) return _stills(host);
-    final spec = exportPresetGet(name: preset);
+    final spec = exportPresetGet(name: preset, comp: widget.comp);
     if (spec == null) {
       setState(() => _outcome = l10n.templateRowsFailed);
       return;
@@ -345,8 +345,10 @@ class _RowsExportState extends State<_RowsExport> {
                       t,
                       id: 'template-rows-preset',
                       value: _preset,
-                      options: [for (final p in _presets) p.name, null],
+                      options: [null, for (final p in _presets) p.name],
                       label: (name) => name ?? l10n.templateRowsStill,
+                      group: _presets.heading,
+                      aside: _presets.beside,
                       onChanged: (name) => setState(() => _preset = name),
                     ),
                   ),

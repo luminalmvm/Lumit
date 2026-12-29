@@ -79,6 +79,7 @@ import '../widgets/escape_ladder.dart';
 import 'about_window_frb.dart';
 import 'cache_confirm_frb.dart';
 import 'dialog_frame.dart' show dialogSurface;
+import 'export_presets.dart';
 import 'usage_notice.dart' show showUsageSent;
 import 'extension_install_frb.dart';
 import 'export_dialog_frb.dart'
@@ -689,6 +690,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     required String Function(T) label,
     required ValueChanged<T> onChanged,
     String? Function(T)? group,
+    String? Function(T)? aside,
     double width = _ddNarrow,
     ValueChanged<T>? onPreview,
     VoidCallback? onPreviewEnd,
@@ -702,6 +704,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           options: options,
           label: label,
           group: group,
+          aside: aside,
           onChanged: onChanged,
           onPreview: onPreview,
           onPreviewEnd: onPreviewEnd,
@@ -3031,6 +3034,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               width: _ddWide,
               label: (name) =>
                   name.isEmpty ? l10n.settingsExportPresetNone : name,
+              group: _exportPresets.heading,
+              aside: _exportPresets.beside,
               onChanged: (name) => _setExportDefaults(preset: name),
             ),
           ),

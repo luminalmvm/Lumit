@@ -763,6 +763,7 @@ Widget dialogDropdown<T>(
   required ValueChanged<T>? onChanged,
   double? width,
   String? Function(T)? group,
+  String? Function(T)? aside,
 
   /// Why an option cannot be chosen: disabled, never hidden.
   String? Function(T)? disabledReason,
@@ -777,6 +778,7 @@ Widget dialogDropdown<T>(
         label: label,
         onChanged: onChanged,
         group: group,
+        aside: aside,
         disabledReason: disabledReason,
       ),
     );

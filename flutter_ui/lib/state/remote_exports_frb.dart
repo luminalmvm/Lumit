@@ -435,7 +435,7 @@ class RemoteExports extends ChangeNotifier {
         ?.$1;
     final preset = j['preset'];
     if (comp == null || preset is! String || preset.isEmpty) return 'not_found';
-    final stored = exportPresetGet(name: preset);
+    final stored = exportPresetGet(name: preset, comp: comp);
     if (stored == null) return 'not_found';
     final computer = remoteComputers().where((c) => c.id == on).firstOrNull;
     if (computer == null) return 'not_found';
@@ -455,11 +455,10 @@ class RemoteExports extends ChangeNotifier {
             codec: stored.codec,
             projectPath: project.path()) ??
         (lands == BridgeRemoteLands.worker
-            ? exportPreset(
-                    preset: preset,
-                    compName: settings.name,
-                    template: exportDefaultsGet().filenameTemplate)
-                .defaultName
+            ? exportDefaultName(
+                preset: preset,
+                compName: settings.name,
+                template: exportDefaultsGet().filenameTemplate)
             : null);
     if (path == null || path.isEmpty) return 'no_folder';
     // Nobody at a phone was asked about a file already there, so it is kept,

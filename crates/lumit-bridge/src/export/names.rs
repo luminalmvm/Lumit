@@ -1,21 +1,25 @@
-use super::preset_default_file_name;
+fn preset_default_file_name(name: &str) -> &'static str {
+    match name {
+        "YouTube 1080p60" => "youtube-1080p60.mp4",
+        "YouTube 1440p60" => "youtube-1440p60.mp4",
+        "YouTube 4K60" => "youtube-4k60.mp4",
+        "Vertical 1080×1920p60" => "vertical-1080x1920.mp4",
+        _ => "export.mp4",
+    }
+}
 
 /// The suggested file name for `preset`: with no (or a blank) template, the
 /// preset's own default file name byte-for-byte.
-pub(super) fn export_default_file_name(
-    preset: &str,
-    comp_name: &str,
-    template: Option<&str>,
-) -> String {
-    match template.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(t) => {
+pub(crate) fn export_default_file_name(preset: &str, comp_name: &str, template: &str) -> String {
+    match template.trim() {
+        "" => preset_default_file_name(preset).to_string(),
+        t => {
             let stem = match preset_default_file_name(preset) {
                 "export.mp4" if !preset.trim().is_empty() => preset.trim(),
                 own => own.trim_end_matches(".mp4"),
             };
             render_filename_template(t, comp_name, stem)
         }
-        None => preset_default_file_name(preset).to_string(),
     }
 }
 

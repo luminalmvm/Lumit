@@ -88,8 +88,14 @@ void main() {
       await open(tester);
 
       expect(face(tester, 'export-preset'), 'YouTube 4K60',
-          reason: 'not the first built-in, which is what it opens on when '
-              'nothing has been said');
+          reason: 'an old name still opens');
+      await tester.tap(find.byKey(const ValueKey('export-preset')));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.exportPresetsOlder), findsOneWidget);
+      await tester.tap(find.text('GIF'));
+      await tester.pumpAndSettle();
+      expect(face(tester, 'export-preset'), 'GIF');
+      expect(find.text('GIF (.gif)'), findsOneWidget);
     });
 
     testWidgets('a queued export keeps the caption files already there',
@@ -107,7 +113,7 @@ void main() {
       final film = '${dir.path}/film.mp4';
       File('${dir.path}/film.srt').writeAsStringSync('mine');
       final id = comp.queueExport(
-          spec: exportPresetGet(name: 'YouTube 1080p60')!,
+          spec: exportPresetGet(name: 'Vertical', comp: comp)!,
           path: film,
           start: false);
       addTearDown(() => exportQueueRemove(id: id));
@@ -152,7 +158,7 @@ void main() {
       expect(kept.qualityDivisor, 2);
       final sent =
           presetExportSpec(preset: '', stored: kept, start: 0, end: 10);
-      expect((sent.width, sent.height), (1920, 1080));
+      expect((sent.width, sent.height), (1080, 1920));
     });
 
     testWidgets('Overwrite changes nothing until the export starts',
@@ -282,10 +288,10 @@ void main() {
       tester
           .widget<BareDropdown<String>>(
               find.byKey(const ValueKey('settings-export-preset')))
-          .onChanged!('YouTube 4K60');
+          .onChanged!('YouTube 4K');
       await tester.pumpAndSettle();
       final kept = exportDefaultsGet();
-      expect((kept.preset, kept.codec), ('YouTube 4K60', ''));
+      expect((kept.preset, kept.codec), ('YouTube 4K', ''));
     });
   });
 }

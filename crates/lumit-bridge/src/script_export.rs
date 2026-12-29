@@ -1,3 +1,4 @@
+use lumit_core::model::Composition;
 use lumit_render::export::ExportSpec;
 use lumit_render::export_presets::PresetLibrary;
 use lumit_script::{ExportOptions, ScriptError};
@@ -38,16 +39,21 @@ pub(crate) fn read(path: &std::path::Path) -> Result<BridgeExportSpec, String> {
         .ok_or_else(|| "This build of Lumit cannot export.".into())
 }
 
-pub(crate) fn settings(options: ExportOptions) -> Result<ExportSpec, ScriptError> {
+pub(crate) fn settings(
+    options: ExportOptions,
+    comp: Option<&Composition>,
+) -> Result<ExportSpec, ScriptError> {
     let mut spec = match (options.preset, options.spec) {
         (Some(_), Some(_)) => {
             return Err(ScriptError::BadArgs(
                 "Give a preset or export settings, one at a time.".into(),
             ))
         }
-        (Some(name), None) => PresetLibrary::load_default().get(&name).ok_or_else(|| {
-            ScriptError::NotFound(format!("There is no export preset called {name}."))
-        })?,
+        (Some(name), None) => PresetLibrary::load_default()
+            .get(&name, comp)
+            .ok_or_else(|| {
+                ScriptError::NotFound(format!("There is no export preset called {name}."))
+            })?,
         (None, Some(value)) => decode(value).map_err(ScriptError::BadArgs)?,
         (None, None) => ExportSpec::default(),
     };
@@ -152,7 +158,7 @@ pub(crate) fn frame(
 
 pub(crate) fn save(name: &str, value: Value) -> Result<(), ScriptError> {
     let mut library = PresetLibrary::load_default();
-    if library.get(name.trim()).is_some() {
+    if library.get(name.trim(), None).is_some() {
         return Err(ScriptError::BadArgs(
             "That preset name is already taken.".into(),
         ));

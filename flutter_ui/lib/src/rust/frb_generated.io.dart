@@ -1792,9 +1792,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeExportPhase dco_decode_bridge_export_phase(dynamic raw);
 
   @protected
-  BridgeExportPreset dco_decode_bridge_export_preset(dynamic raw);
-
-  @protected
   BridgeExportPresetEntry dco_decode_bridge_export_preset_entry(dynamic raw);
 
   @protected
@@ -2420,6 +2417,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePrefixPoint dco_decode_bridge_prefix_point(dynamic raw);
+
+  @protected
+  BridgePresetGroup dco_decode_bridge_preset_group(dynamic raw);
 
   @protected
   BridgePresetIndex dco_decode_bridge_preset_index(dynamic raw);
@@ -6362,10 +6362,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
-  BridgeExportPreset sse_decode_bridge_export_preset(
-      SseDeserializer deserializer);
-
-  @protected
   BridgeExportPresetEntry sse_decode_bridge_export_preset_entry(
       SseDeserializer deserializer);
 
@@ -7093,6 +7089,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePrefixPoint sse_decode_bridge_prefix_point(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgePresetGroup sse_decode_bridge_preset_group(
       SseDeserializer deserializer);
 
   @protected
@@ -11478,10 +11478,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportPhase self, SseSerializer serializer);
 
   @protected
-  void sse_encode_bridge_export_preset(
-      BridgeExportPreset self, SseSerializer serializer);
-
-  @protected
   void sse_encode_bridge_export_preset_entry(
       BridgeExportPresetEntry self, SseSerializer serializer);
 
@@ -12299,6 +12295,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_prefix_point(
       BridgePrefixPoint self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_preset_group(
+      BridgePresetGroup self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_preset_index(
