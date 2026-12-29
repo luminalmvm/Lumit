@@ -60,6 +60,7 @@ pub struct Prefix {
     input: AVFormatContextInput,
     base: AVRational,
     origin: Option<i64>,
+    decoded: i64,
     annex_b: bool,
 }
 
@@ -88,6 +89,7 @@ impl Prefix {
             input,
             base,
             origin: None,
+            decoded: -i64::from(settings.delay),
             annex_b,
         })
     }
@@ -98,7 +100,6 @@ impl Prefix {
                 continue;
             }
             if packet.pts == ffi::AV_NOPTS_VALUE
-                || packet.dts == ffi::AV_NOPTS_VALUE
                 || packet.flags & ffi::AV_PKT_FLAG_CORRUPT as i32 != 0
             {
                 return Err(MediaError::Ffmpeg("invalid video checkpoint".into()));
@@ -106,9 +107,15 @@ impl Prefix {
             let start = *self.origin.get_or_insert(packet.pts);
             let pts = packet.pts.saturating_sub(start);
             packet.set_pts(pts);
-            let dts = packet.dts.saturating_sub(start);
-            packet.set_dts(dts);
+            if packet.dts != ffi::AV_NOPTS_VALUE {
+                let dts = packet.dts.saturating_sub(start);
+                packet.set_dts(dts);
+            }
             packet.rescale_ts(self.base, clock);
+            if packet.dts == ffi::AV_NOPTS_VALUE {
+                packet.set_dts(self.decoded);
+            }
+            self.decoded += 1;
             return Ok(Some(packet));
         }
         Ok(None)

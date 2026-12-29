@@ -104,6 +104,8 @@ mod tests {
             (VideoCodec::H264, "a.mp4", true),
             (VideoCodec::ProRes422, "a.mov", false),
             (VideoCodec::ProRes422, "a.mov", true),
+            (VideoCodec::H264, "a.mkv", false),
+            (VideoCodec::H264, "a.mkv", true),
             (VideoCodec::Vp9, "a.webm", false),
             (VideoCodec::Vp9, "a.webm", true),
         ] {
@@ -155,7 +157,7 @@ mod tests {
             encoder.leave();
             let index = crate::index::build_frame_index(&path).unwrap();
             assert_eq!(index.frame_count(), 600, "{name}");
-            if codec != VideoCodec::Vp9 {
+            if name.ends_with(".mp4") || name.ends_with(".mov") {
                 let bytes = std::fs::read(&path).unwrap();
                 let first = u32::from_be_bytes(*bytes.first_chunk().unwrap()) as usize;
                 assert_eq!(&bytes[first + 4..first + 8], b"moov", "{name}");
