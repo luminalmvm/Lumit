@@ -74,6 +74,8 @@ pub struct ExportDefaults {
     pub destination: String,
     /// The folder [`DESTINATION_FOLDER`] means. Empty is the same as asking.
     pub folder: String,
+    #[serde(flatten)]
+    pub unread: serde_json::Map<String, serde_json::Value>,
 }
 
 impl ExportDefaults {
@@ -98,10 +100,20 @@ impl ExportDefaults {
     /// has been said", never an error: losing this must cost a re-save, not an
     /// export.
     pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Self>(&text).ok())
-            .unwrap_or_default()
+        let Ok(text) = std::fs::read(path) else {
+            return Self::default();
+        };
+        let Ok(mut fields) =
+            serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&text)
+        else {
+            let _ = std::fs::copy(path, path.with_extension("json.bad"));
+            return Self::default();
+        };
+        let read = |fields| serde_json::from_value::<Self>(serde_json::Value::Object(fields));
+        fields.retain(|name, value| {
+            read(serde_json::Map::from_iter([(name.clone(), value.clone())])).is_ok()
+        });
+        read(fields).unwrap_or_default()
     }
 
     pub fn load_default() -> Self {
@@ -142,6 +154,7 @@ mod tests {
             filename_template: "{comp}-{date}".to_owned(),
             destination: DESTINATION_FOLDER.to_owned(),
             folder: "/deliveries".to_owned(),
+            unread: serde_json::Map::from_iter([("from_later".to_owned(), 1.into())]),
         }
     }
 
@@ -157,5 +170,27 @@ mod tests {
         let earlier = ExportDefaults::load(&path);
         assert_eq!((earlier.chosen.name(), &*earlier.codec), ("Master", "hevc"));
         assert!(!earlier.last.is_set());
+    }
+
+    #[test]
+    fn a_bad_value_costs_only_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("export-defaults.json");
+        some_defaults().save(&path).unwrap();
+        let whole = std::fs::read_to_string(&path).unwrap();
+        let mut fields: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&whole).unwrap();
+        fields.insert("last".to_owned(), serde_json::Value::Null);
+        std::fs::write(&path, serde_json::to_vec(&fields).unwrap()).unwrap();
+        let kept = ExportDefaults {
+            last: Start::default(),
+            ..some_defaults()
+        };
+        assert_eq!(ExportDefaults::load(&path), kept);
+
+        std::fs::write(&path, "{").unwrap();
+        assert_eq!(ExportDefaults::load(&path), ExportDefaults::default());
+        let aside = path.with_extension("json.bad");
+        assert_eq!(std::fs::read_to_string(aside).unwrap(), "{");
     }
 }
