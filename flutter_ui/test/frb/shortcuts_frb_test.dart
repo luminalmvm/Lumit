@@ -1078,6 +1078,26 @@ void main() {
             reason: 'the whole selection, not the primary alone');
       });
 
+      testWidgets('the timeline keeps the keyboard through a workspace change',
+          (tester) async {
+        final p = await mount(tester);
+        final ui = p.uiState;
+        final layer = ui.selectedComp!.addSolidLayer();
+        ui.model.refresh();
+        ui.setSelection([layer]);
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+        await tester.pumpAndSettle();
+        ui.activePane.value = Panel.cutTimeline.pane();
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+        await tester.pumpAndSettle();
+        expect(ui.activePanel, Panel.timeline);
+        await chord(tester, LogicalKeyboardKey.keyX);
+        expect(layer.getSwitches().visible, isFalse);
+        ui.activePane.value = Panel.shots.pane();
+        ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+        expect(ui.activePanel, isNull);
+      });
+
       testWidgets('F10 to F12 switch 3D views and Escape waits its turn',
           (tester) async {
         final p = await mount(tester);
