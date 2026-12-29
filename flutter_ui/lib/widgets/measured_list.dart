@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/motion.dart';
+import 'viewport_items.dart';
 
 class ReadingScrollController extends ScrollController {
   double? _target;
@@ -118,9 +119,12 @@ class MeasuredList extends ListView {
     super.key,
     super.controller,
     super.padding,
-    required super.itemBuilder,
+    required IndexedWidgetBuilder itemBuilder,
     required this.rows,
-  }) : super.builder(itemCount: rows.length);
+  }) : super.custom(
+          childrenDelegate: ViewportItems(itemBuilder, rows.length),
+          semanticChildCount: rows.length,
+        );
 
   final MeasuredHeights rows;
 
