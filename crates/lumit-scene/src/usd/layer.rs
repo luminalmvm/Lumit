@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use glam::{DQuat, DVec4};
@@ -6,6 +7,8 @@ use glam::{DQuat, DVec4};
 use super::binary::Packed;
 use crate::files::Reader;
 use crate::SceneError;
+
+const LONGEST_NAME: usize = 4096;
 
 #[derive(Clone, Debug)]
 pub(super) enum Value {
@@ -17,6 +20,16 @@ pub(super) enum Value {
 }
 
 impl Value {
+    fn len(&self) -> usize {
+        match self {
+            Self::Blocked => 0,
+            Self::Numbers(v) => v.len(),
+            Self::Floats(v) => v.len(),
+            Self::Whole(v) => v.len(),
+            Self::Words(v) => v.len(),
+        }
+    }
+
     pub fn numbers(&self) -> Vec<f64> {
         match self {
             Self::Numbers(v) => v.to_vec(),
@@ -87,17 +100,33 @@ pub(super) enum Held {
     Packed(u64),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(super) struct Link {
     pub asset: String,
     pub path: String,
     pub clock: Clock,
 }
 
+impl Link {
+    fn work(&self) -> usize {
+        1 + (self.asset.len() + self.path.len()) / 16
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Clock {
     pub offset: f64,
     pub scale: f64,
+}
+
+impl Eq for Clock {}
+
+impl Hash for Clock {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        [self.offset, self.scale]
+            .map(|n| (n + 0.0).to_bits())
+            .hash(h);
+    }
 }
 
 impl Default for Clock {
@@ -165,14 +194,26 @@ impl List {
         }
     }
 
-    pub fn over(&self, by: usize, weaker: &mut Vec<(usize, Link)>) {
+    pub fn over(
+        &self,
+        r: &mut Reader,
+        weaker: &mut Vec<(usize, Link)>,
+        kept: impl Fn(&Link) -> (usize, Link),
+    ) -> Result<(), SceneError> {
         if self.whole {
             weaker.clear();
         }
-        let lists = [&self.gone, &self.first, &self.last];
-        weaker.retain(|w| !lists.iter().any(|l| l.contains(&w.1)));
-        weaker.splice(0..0, self.first.iter().map(|l| (by, l.clone())));
-        weaker.extend(self.last.iter().map(|l| (by, l.clone())));
+        let [gone, first, last] = [&self.gone, &self.first, &self.last]
+            .map(|list| list.iter().map(&kept).collect::<Vec<_>>());
+        let mine = || gone.iter().chain(&first).chain(&last);
+        r.step(0, mine().chain(&*weaker).map(|l| l.1.work()).sum())?;
+        if !weaker.is_empty() {
+            let mine: HashSet<&Link> = mine().map(|l| &l.1).collect();
+            weaker.retain(|w| !mine.contains(&w.1));
+        }
+        weaker.splice(0..0, first);
+        weaker.extend(last);
+        Ok(())
     }
 }
 
@@ -196,9 +237,8 @@ pub(super) struct Prop {
     pub kind: String,
     pub value: Option<Held>,
     pub samples: Vec<(f64, Held)>,
-    pub targets: Option<Vec<String>>,
+    pub targets: Option<List>,
     pub spread: String,
-    pub each: usize,
 }
 
 #[derive(Default)]
@@ -252,6 +292,9 @@ impl Layer {
     }
 
     pub fn make(&mut self, r: &mut Reader, of: usize, name: &str) -> Result<usize, SceneError> {
+        if name.len() > LONGEST_NAME {
+            return Err(r.too_large());
+        }
         if let Some(&at) = self.found.get(&(of, name.to_owned())) {
             return Ok(at);
         }
@@ -278,13 +321,19 @@ impl Layer {
     }
 
     pub fn prop(&mut self, r: &mut Reader, of: usize, name: &str) -> Result<&mut Prop, SceneError> {
+        if name.len() > LONGEST_NAME {
+            return Err(r.too_large());
+        }
         r.take(256 + name.len())?;
         Ok(self.specs[of].props.entry(name.to_owned()).or_default())
     }
 
     pub fn value(&self, r: &mut Reader, held: &Held) -> Result<Option<Value>, SceneError> {
         match (held, &self.packed) {
-            (Held::Ready(value), _) => Ok(Some(value.clone())),
+            (Held::Ready(value), _) => {
+                r.step(0, value.len())?;
+                Ok(Some(value.clone()))
+            }
             (Held::Packed(rep), Some(packed)) => packed.value(r, *rep),
             _ => Ok(None),
         }

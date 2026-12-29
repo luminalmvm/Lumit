@@ -4,10 +4,14 @@ use glam::{Mat4, Vec3};
 
 use super::bones::{Bent, Bound, Influences};
 use super::stage::Prim;
-use super::{look, solid, Build, Given};
+use super::{solid, Build, Given};
 use crate::faces::{flow, Faces, MOST_MOVING};
 use crate::files::VERTEX_BYTES;
 use crate::{Mesh, MorphTarget, Primitive, SceneError};
+
+const MORPH: usize = size_of::<MorphTarget>();
+
+pub(super) type Worn = (Option<usize>, bool, Vec<Option<usize>>);
 
 pub(super) struct Shape {
     mesh: usize,
@@ -18,6 +22,7 @@ pub(super) struct Shape {
 
 type Made = (Primitive, Vec<u32>);
 type Painted = (Option<usize>, Vec<usize>);
+type Set = (Rc<Prim>, Option<usize>);
 
 struct Corners {
     sizes: Vec<u32>,
@@ -36,12 +41,14 @@ impl Build<'_, '_> {
             Some(path) => self.material(path)?,
             None => None,
         };
-        let key = (prim.key(), look);
+        let sets = self.sets(prim)?;
+        let worn = sets.iter().map(|s| s.1).collect();
+        let key = (prim.key(), (look, given.skeleton.is_some(), worn));
         let shape = match self.shapes.get(&key) {
             Some(kept) => kept.clone(),
             None => {
                 let made = match prim.kind() {
-                    "Mesh" => self.mesh(prim, look, given),
+                    "Mesh" => self.mesh(prim, look, &sets, given),
                     kind => self.solid(prim, kind, look).map(Some),
                 };
                 let made = match made {
@@ -79,6 +86,22 @@ impl Build<'_, '_> {
             });
         }
         Ok(())
+    }
+
+    fn sets(&mut self, prim: &Prim) -> Result<Vec<Set>, SceneError> {
+        let mut sets = Vec::new();
+        for name in prim.inside() {
+            let path = format!("{}/{name}", prim.path);
+            let Some(set) = self.stage.prim(self.r, &path)? else {
+                continue;
+            };
+            if set.kind() == "GeomSubset" {
+                if let Some(material) = self.binding(&set)? {
+                    sets.push((set, self.material(&material)?));
+                }
+            }
+        }
+        Ok(sets)
     }
 
     fn keep(&mut self, prim: &Prim, primitives: Vec<Primitive>) -> Shape {
@@ -137,8 +160,10 @@ impl Build<'_, '_> {
     fn points(&mut self, prim: &Prim, name: &str, time: f64) -> Result<Vec<[f32; 3]>, SceneError> {
         let value = self.value(prim, name, time)?;
         let values = value.map(|v| v.floats()).unwrap_or_default();
-        self.r.take(values.len() * 4)?;
-        Ok(values.as_chunks::<3>().0.to_vec())
+        self.r.brief(values.len() * 4)?;
+        let points = values.as_chunks::<3>().0.iter();
+        let sound = |&p: &[f32; 3]| Some(p).filter(|&p| Vec3::from(p).is_finite());
+        Ok(points.map(|p| sound(p).unwrap_or_default()).collect())
     }
 
     fn spread<const N: usize>(
@@ -167,7 +192,7 @@ impl Build<'_, '_> {
             let found = kinds.iter().find(|k| k.0 == count);
             found.map_or("", |k| k.1).into()
         });
-        self.r.take(shape.rows.len().saturating_mul(N * 4))?;
+        self.r.brief(shape.rows.len().saturating_mul(N * 4))?;
         let pick = |k: u32| {
             let k = match &order {
                 Some(order) => usize::try_from(*order.get(k as usize)?).ok()?,
@@ -192,6 +217,7 @@ impl Build<'_, '_> {
         &mut self,
         prim: &Prim,
         look: Option<usize>,
+        sets: &[Set],
         given: &Given,
     ) -> Result<Option<Shape>, SceneError> {
         let now = self.rest();
@@ -271,7 +297,7 @@ impl Build<'_, '_> {
         let colours: Vec<[f32; 4]> = colours.iter().map(|&[r, g, b]| [r, g, b, 1.0]).collect();
         let usual = self.usual_uv(prim);
         let mut worn = None;
-        for (material, list) in self.painted(prim, shape.sizes.len(), look)? {
+        for (material, list) in self.painted(prim, shape.sizes.len(), look, sets)? {
             let look = material.and_then(|m| self.looks.get(m));
             let (sets, painted) = look.map_or((&[][..], true), |l| (&l.sets[..], l.painted));
             let wanted = (sets.to_vec(), painted);
@@ -292,6 +318,10 @@ impl Build<'_, '_> {
                 worn = Some(wanted);
             }
             made.push(faces.primitive(self.r, list, material)?);
+        }
+        made.retain(|m| !m.0.indices.is_empty());
+        if made.is_empty() {
+            return Ok(None);
         }
 
         let weights = match &given.skeleton {
@@ -325,7 +355,7 @@ impl Build<'_, '_> {
             }
             let turned = up(self, &faces, &now, time)?;
             for (p, from) in &mut made {
-                self.r.take(from.len() * 24)?;
+                self.r.take(MORPH + from.len() * 24)?;
                 p.morph_targets.push(faces.shift(from, &now, &turned));
             }
         }
@@ -358,20 +388,13 @@ impl Build<'_, '_> {
         prim: &Prim,
         count: usize,
         look: Option<usize>,
+        sets: &[Set],
     ) -> Result<Vec<Painted>, SceneError> {
         self.r.take(count.saturating_mul(16))?;
         let mut owner = vec![Some(0); count];
         let mut lists = vec![(look, Vec::new())];
-        for name in prim.inside() {
-            let path = format!("{}/{name}", prim.path);
-            let Some(set) = self.stage.prim(self.r, &path)? else {
-                continue;
-            };
-            let Some(material) = look::binding(&set).filter(|_| set.kind() == "GeomSubset") else {
-                continue;
-            };
-            let material = self.material(&material)?;
-            let faces = self.value(&set, "indices", self.rest())?;
+        for (set, material) in sets {
+            let faces = self.value(set, "indices", self.rest())?;
             let faces = faces.map(|v| v.whole()).unwrap_or_default();
             self.r.step(0, faces.len())?;
             for &face in faces.iter() {
@@ -379,7 +402,7 @@ impl Build<'_, '_> {
                     *owner = Some(lists.len());
                 }
             }
-            lists.push((material, Vec::new()));
+            lists.push((*material, Vec::new()));
         }
         let holes = self.value(prim, "holeIndices", self.rest())?;
         for &face in holes.map(|v| v.whole()).unwrap_or_default().iter() {
@@ -429,7 +452,7 @@ impl Build<'_, '_> {
                 }
             }
             for (p, from) in made.iter_mut() {
-                self.r.take(from.len().saturating_mul(24))?;
+                self.r.take(MORPH + from.len() * 24)?;
                 let mut target = MorphTarget::default();
                 for &c in from.iter() {
                     let moved = moved.get(faces.corners[c as usize] as usize);

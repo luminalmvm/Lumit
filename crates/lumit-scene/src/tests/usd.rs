@@ -98,7 +98,11 @@ fn made(files: &[(&str, &[u8])], limits: Limits) -> Result<ModelScene, SceneErro
     let path = dir.path().join(files[0].0);
     let scene = crate::read_native(&path, limits, &AtomicBool::new(false));
     let used = crate::dependants(&path);
-    assert!(scene.is_err() || used.len() + 1 >= files.len(), "{used:?}");
+    if let Ok(scene) = &scene {
+        let missing = &scene.missing;
+        assert!(used.len() + missing.len() + 1 >= files.len(), "{used:?}");
+        assert!(!missing.iter().any(|m| used.iter().any(|u| u.ends_with(m))));
+    }
     scene
 }
 
@@ -182,12 +186,17 @@ def SkelRoot "Man"
 
 #[test]
 fn a_usd_skeleton_and_its_blend_shapes_move_the_mesh() {
-    let scene = read("man.usda", BENT.as_bytes());
-    let body = named(&scene, "Man/Body");
-    assert_eq!(scene.clips[0].duration, 1.0);
-    close(at(&scene, 0.0, body, 2), [1.0, 6.0, 0.0]);
-    close(at(&scene, 1.0, body, 2), [1.0, 4.0, 0.0]);
-    close(at(&scene, 0.5, body, 1), [3.0, 0.0, 0.0]);
+    let guide = "\"Bones\"\n    {\n uniform token purpose = \"guide\"";
+    let guide = BENT.replace("\"Bones\"\n    {", guide);
+    assert!(guide.contains("guide"));
+    for file in [BENT, guide.as_str()] {
+        let scene = read("man.usda", file.as_bytes());
+        let body = named(&scene, "Man/Body");
+        assert_eq!(scene.clips[0].duration, 1.0);
+        close(at(&scene, 0.0, body, 2), [1.0, 6.0, 0.0]);
+        close(at(&scene, 1.0, body, 2), [1.0, 4.0, 0.0]);
+        close(at(&scene, 0.5, body, 1), [3.0, 0.0, 0.0]);
+    }
 }
 
 #[test]
@@ -224,6 +233,7 @@ def Mesh "Flag"
 
 #[derive(Default)]
 struct Crate {
+    old: bool,
     file: Vec<u8>,
     tokens: Vec<&'static str>,
     fields: Vec<(i32, u64)>,
@@ -277,7 +287,9 @@ impl Crate {
     }
 
     fn array(&mut self, kind: u64, count: u64, bytes: Vec<u8>) -> u64 {
-        1 << 63 | kind << 48 | self.put(count.to_le_bytes().into_iter().chain(bytes))
+        let mut size = count.to_le_bytes().to_vec();
+        size.truncate(if self.old { 4 } else { 8 });
+        1 << 63 | kind << 48 | self.put(size.into_iter().chain(bytes))
     }
 
     fn points(&mut self, z: f32) -> u64 {
@@ -346,9 +358,13 @@ impl Crate {
     }
 }
 
-fn packed(jumps: [i32; 6]) -> Vec<u8> {
-    let mut c = Crate::default();
-    c.put(*b"PXR-USDC\0\x08\0\0\0\0\0\0");
+fn packed(jumps: [i32; 6], version: u8, side: Option<u64>) -> Vec<u8> {
+    let mut c = Crate {
+        old: version < 7,
+        ..Crate::default()
+    };
+    c.put(*b"PXR-USDC\0");
+    c.put([version, 0, 0, 0, 0, 0, 0]);
     c.put([0; 72]);
     let inline = |kind: u64, bits: u32| 1 << 62 | kind << 48 | u64::from(bits);
     let word = |c: &mut Crate, name| inline(11, c.token(name) as u32);
@@ -382,7 +398,7 @@ fn packed(jumps: [i32; 6]) -> Vec<u8> {
     let order = c.array(3, 3, ints(&[0, 1, 2]));
     c.spec(4, 1, &[("default", order)]);
     let left = word(&mut c, "leftHanded");
-    c.spec(5, 1, &[("default", left)]);
+    c.spec(5, 1, &[("default", side.unwrap_or(left))]);
 
     let props = [
         "points",
@@ -440,7 +456,7 @@ fn the_packed_and_zipped_kinds_of_usd_read_the_same_as_the_written_one() {
     let written = read("flag.usda", FLAG.as_bytes());
     close(at(&written, 1.0, 0, 2), [0.0, 0.0, 1.0]);
     assert_eq!(written.meshes[0].primitives[0].normals[0], [0.0, 0.0, -1.0]);
-    let packed = packed(JUMPS);
+    let packed = packed(JUMPS, 8, None);
     let outer = b"#usda 1.0\ndef \"Flag\" (references = @parts/flag.usdc@</Flag>) {}\n";
     let outer = [
         &b"#usda 1.0\n( metersPerUnit = 1 startTimeCode = 0 timeCodesPerSecond = 1 )\n"[..],
@@ -450,6 +466,7 @@ fn the_packed_and_zipped_kinds_of_usd_read_the_same_as_the_written_one() {
     let files: [(&str, &[u8]); 2] = [("scene.usda", &outer), ("parts/flag.usdc", &packed)];
     for (name, file) in [
         ("flag.usd", packed.clone()),
+        ("flag.usd", self::packed(JUMPS, 6, None)),
         ("flag.usdz", zipped(&files, 0)),
         ("flag.usdz", zipped(&[("flag.usdc", &packed)], 0)),
     ] {
@@ -488,7 +505,7 @@ def "Again" ( references = </Shelf> )
 
 #[test]
 fn a_usd_file_that_lies_never_panics_or_hangs() {
-    let whole = packed(JUMPS);
+    let whole = packed(JUMPS, 8, None);
     never_panics("flag.usdc", &whole);
     never_panics("flag.usdz", &zipped(&[("flag.usdc", &whole)], 0));
     never_panics("man.usda", BENT.as_bytes());
@@ -499,12 +516,34 @@ fn a_usd_file_that_lies_never_panics_or_hangs() {
         [i32::MAX; 6],
         [i32::MIN; 6],
     ] {
-        let _ = read_within("flag.usdc", &packed(jumps), SMALL);
+        let _ = read_within("flag.usdc", &packed(jumps, 8, None), SMALL);
     }
     let deep = format!("#usda 1.0\n{}", "def \"a\" {".repeat(100_000));
     refused("deep.usda", deep.as_bytes());
     let deep = format!("#usda 1.0\ndef \"a\" {{ int[] b = {}", "[".repeat(100_000));
     refused("deep.usda", deep.as_bytes());
+    let deep = "</b> (c = ".repeat(100_000);
+    let deep = format!("#usda 1.0\ndef \"a\" (references = {deep}");
+    refused("deep.usda", deep.as_bytes());
+    let long = format!("#usda 1.0\ndef Cube \"{}\" {{}}", "a".repeat(1 << 20));
+    refused("long.usda", long.as_bytes());
+}
+
+#[test]
+fn a_usd_file_opens_with_the_odd_things_people_write_in_it() {
+    let odd = r##"#usda 1.0
+( relocates = { </A/B>: </A/C> } )
+def """éa""" ( doc = """it's
+ \"good\"""" prefixSubstitutions = { "a": "b" } ) {}
+def Xform "B" { dictionary d = # one { "
+ { int a = 1 } }
+def Cube "Ok" {}
+"##;
+    named(&read("odd.usda", odd.as_bytes()), "Ok");
+    let lost = 1 << 63 | 11 << 48 | ((1 << 48) - 1);
+    let scene = read("flag.usdc", &packed(JUMPS, 8, Some(lost)));
+    assert_eq!(scene.missing, ["Flag"]);
+    close(at(&scene, 1.0, 0, 2), [0.0, 1.0, 1.0]);
 }
 
 #[test]
@@ -527,6 +566,138 @@ fn usd_parts_that_hold_each_other_come_to_an_end() {
     let under = b"#usda 1.0\n(subLayers = [@round.usda@, @./round.usda@])\ndef Cube \"A\" {}\n";
     read("round.usda", under);
     assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn long_usd_lists_come_to_an_end() {
+    let start = Instant::now();
+    let many = |each: &dyn Fn(usize) -> String| (0..20_000).map(each).collect::<String>();
+    let under = many(&|k| format!("</b{k}>,"));
+    let under = format!("#usda 1.0\ndef \"P\" (prepend references = [{under}]) {{}}");
+    let gone = many(&|k| format!("</a{k}>,"));
+    let sets = many(&|k| format!("variantSet \"s{k}\" = {{ \"a\" {{}} }}\n"));
+    for rest in [
+        format!("over \"P\" (delete references = [{gone}]) {{}}"),
+        format!("def \"P\" {{ {sets} }}"),
+        many(&|k| format!("def \"p{k}\" (references = @gone.usda@) {{}}\n")),
+    ] {
+        let head = "( subLayers = [@under.usda@] )\ndef Cube \"Shown\" {}";
+        let long = format!("#usda 1.0\n{head}\n{rest}");
+        let files: [(&str, &[u8]); 2] = [
+            ("long.usda", long.as_bytes()),
+            ("under.usda", under.as_bytes()),
+        ];
+        named(&made(&files, Limits::MODEL).unwrap(), "Shown");
+    }
+    let chain = many(&|k| format!("def \"p{k}\" (references = </p{}>) {{}}\n", k + 1));
+    let chain = format!("#usda 1.0\n{chain}");
+    assert!(read_within("chain.usda", chain.as_bytes(), Limits::MODEL).is_err());
+    assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn a_usd_reference_reaches_inside_a_part_from_another_file() {
+    let room = br#"#usda 1.0
+( metersPerUnit = 1 startTimeCode = 0 timeCodesPerSecond = 1 )
+class "_kit" { def Cube "Box" { double size = 6 } }
+def "Kit" ( inherits = </_kit> ) {}
+def "Chair" ( references = @chair.usda@</Chair> (offset = 1) ) {}
+def "Leg" ( references = </Chair/Legs/Leg> (offset = 1) ) {}
+def "Box" ( references = </Kit/Box> ) {}
+"#;
+    let chair = br#"#usda 1.0
+( metersPerUnit = 1 timeCodesPerSecond = 1 )
+def "Chair" { def "Legs" { def Cube "Leg"
+{
+    double size = 4
+    double3 xformOp:translate.timeSamples = { 0: (0, 0, 0), 8: (8, 0, 0) }
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+} } }
+"#;
+    let files: [(&str, &[u8]); 2] = [("room.usda", room), ("chair.usda", chair)];
+    let scene = made(&files, Limits::MODEL).unwrap();
+    for (path, time, corner) in [
+        ("Chair/Legs/Leg", 5.0, 6.0),
+        ("Leg", 5.0, 5.0),
+        ("Kit", 0.0, 3.0),
+        ("Box", 0.0, 3.0),
+    ] {
+        let node = named(&scene, path);
+        let all = (0..24).map(|v| at(&scene, time, node, v).x);
+        assert_eq!(all.fold(f32::MIN, f32::max), corner, "{path}");
+    }
+}
+
+#[test]
+fn usd_parts_from_one_file_keep_what_makes_them_differ() {
+    let chair = r#"#usda 1.0
+( metersPerUnit = 1 startTimeCode = 0 timeCodesPerSecond = 1 )
+def "Chair" ( variantSets = "look" variants = { string look = "red" } )
+{
+    variantSet "look" = {
+        "red" { over "Mat" { over "S" { color3f inputs:diffuseColor = (1, 0, 0) } } }
+        "blue" { over "Mat" { over "S" { color3f inputs:diffuseColor = (0, 0, 1) } } }
+    }
+    def Mesh "Seat"
+    {
+        point3f[] points.timeSamples = {
+            0: [(0, 0, 0), (1, 0, 0), (0, 1, 0)], 4: [(4, 0, 0), (5, 0, 0), (4, 1, 0)] }
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        def GeomSubset "Part" { int[] indices = [0] rel material:binding = </Chair/Mat> }
+    }
+    def Material "Mat"
+    {
+        token outputs:surface.connect = </Chair/Mat/S.outputs:surface>
+        def Shader "S" { uniform token info:id = "UsdPreviewSurface" }
+    }
+}
+def "Blue" ( references = </Chair> (offset = 2) variants = { string look = "blue" } ) {}
+"#;
+    let scene = read("chair.usda", chair.as_bytes());
+    for (path, x, colour) in [
+        ("Chair/Seat", 2.0, [1.0, 0.0, 0.0, 1.0]),
+        ("Blue/Seat", 0.0, [0.0, 0.0, 1.0, 1.0]),
+    ] {
+        let seat = named(&scene, path);
+        close(at(&scene, 2.0, seat, 0), [x, 0.0, 0.0]);
+        let mesh = &scene.meshes[scene.nodes[seat].mesh.unwrap()];
+        let material = mesh.primitives[0].material.unwrap();
+        assert_eq!(scene.materials[material].base_colour, colour, "{path}");
+    }
+}
+
+#[test]
+fn usd_instances_follow_the_lists_that_choose_them() {
+    let files: [(&str, &[u8]); 2] = [
+        (
+            "over.usda",
+            br#"#usda 1.0
+( metersPerUnit = 1 subLayers = [@base.usda@] )
+over "I" { append rel prototypes = </I/Q> int64[] invisibleIds = [7] def Cube "Q" {} }
+"#,
+        ),
+        (
+            "base.usda",
+            br#"#usda 1.0
+def PointInstancer "I"
+{
+    rel prototypes = </I/P>
+    int[] protoIndices = [0, 1, 1]
+    int64[] ids = [5, 7, 9]
+    point3f[] positions = [(0, 0, 0), (9, 0, 0), (5, 0, 0)]
+    def Sphere "P" {}
+    double xformOp:translateY = 3
+    uniform token[] xformOpOrder = ["xformOp:translateY"]
+}
+"#,
+        ),
+    ];
+    let scene = made(&files, Limits::MODEL).unwrap();
+    assert_eq!(scene.meshes.len(), 2);
+    let drawn = scene.nodes.iter().filter(|n| n.mesh.is_some());
+    assert_eq!(drawn.count(), 2);
+    close(scene.bounds.max.into(), [6.0, 4.0, 1.0]);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -10,10 +10,10 @@ use crate::files::Reader;
 use crate::{Camera, Channel, Clip, Interpolation, ModelScene, Path, Projection, SceneError};
 
 use bones::{Bent, Bones, Bound};
-use layer::Value;
+use layer::{Clock, Value};
 use look::Look;
-use shape::Shape;
-use stage::{Prim, Stage};
+use shape::{Shape, Worn};
+use stage::{told, Prim, Stage};
 
 mod binary;
 mod bones;
@@ -40,18 +40,18 @@ const SHAPES: [&str; 7] = [
     "Mesh", "Cube", "Sphere", "Cylinder", "Cone", "Capsule", "Plane",
 ];
 
-type Key = Vec<(usize, usize)>;
+type Key = Vec<(usize, usize, Clock)>;
 
 #[derive(Clone, Default)]
 struct Given {
-    material: Option<String>,
-    skeleton: Option<String>,
-    animation: Option<String>,
+    material: Option<Rc<str>>,
+    skeleton: Option<Rc<str>>,
+    animation: Option<Rc<str>>,
 }
 
 struct Build<'r, 'f> {
     r: &'r mut Reader<'f>,
-    stage: Stage,
+    stage: &'r mut Stage,
     base: Mat4,
     start: Option<f64>,
     end: f64,
@@ -60,7 +60,7 @@ struct Build<'r, 'f> {
     tree: Tree,
     clip: Clip,
     moving: usize,
-    shapes: HashMap<(Key, Option<usize>), Option<Rc<Shape>>>,
+    shapes: HashMap<(Key, Worn), Option<Rc<Shape>>>,
     looks: Vec<Look>,
     materials: HashMap<Key, Option<usize>>,
     textures: HashMap<look::Picture, Option<usize>>,
@@ -70,20 +70,22 @@ struct Build<'r, 'f> {
 }
 
 pub(crate) fn dependants(r: &mut Reader) -> Vec<PathBuf> {
-    match build(r) {
-        Ok(build) => build.stage.files,
-        Err(_) => Vec::new(),
-    }
+    let Ok(mut stage) = Stage::open(r) else {
+        return Vec::new();
+    };
+    let _ = build(r, &mut stage);
+    stage.files
 }
 
 pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
+    let mut stage = Stage::open(r)?;
     let Build {
         mut scene,
         tree,
         mut clip,
         start,
         ..
-    } = build(r)?;
+    } = build(r, &mut stage)?;
     if scene.meshes.is_empty() && scene.cameras.is_empty() {
         return Err(r.fail("it has no faces"));
     }
@@ -107,8 +109,7 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
     Ok(scene)
 }
 
-fn build<'r, 'f>(r: &'r mut Reader<'f>) -> Result<Build<'r, 'f>, SceneError> {
-    let stage = Stage::open(r)?;
+fn build<'r, 'f>(r: &'r mut Reader<'f>, stage: &'r mut Stage) -> Result<Build<'r, 'f>, SceneError> {
     let root = stage.root();
     let up = match root.up.as_str() {
         "Z" => Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2),
@@ -160,18 +161,23 @@ impl Build<'_, '_> {
                 continue;
             };
             let kind = prim.kind();
-            if !prim.shown() || UNSEEN.contains(&kind) || self.hidden(&prim)? {
+            if !prim.shown() || UNSEEN.contains(&kind) {
+                continue;
+            }
+            let hidden = self.hidden(&prim)?;
+            if hidden && kind != "Skeleton" {
                 continue;
             }
             let mut given = visit.given;
-            let own = |name: &str| prim.targets(name).into_iter().next();
             for (slot, name) in [
                 (&mut given.skeleton, "skel:skeleton"),
                 (&mut given.animation, "skel:animationSource"),
             ] {
-                *slot = own(name).or(slot.take());
+                if let Some(own) = prim.targets(self.r, name)?.first() {
+                    *slot = Some(own.as_str().into());
+                }
             }
-            given.material = look::binding(&prim).or(given.material);
+            given.material = self.binding(&prim)?.or(given.material);
             let placed = prim.attr("xformOpOrder").is_some();
             let at = match visit.parent {
                 Some(parent) if visit.alone && !placed && SHAPES.contains(&kind) => parent,
@@ -187,7 +193,9 @@ impl Build<'_, '_> {
                 _ if SHAPES.contains(&kind) => self.shape(&prim, at, &given)?,
                 _ => {}
             }
-            self.descend(&prim, Some(at), &given, &mut stack)?;
+            if !hidden {
+                self.descend(&prim, Some(at), &given, &mut stack)?;
+            }
         }
         Ok(())
     }
@@ -220,7 +228,8 @@ impl Build<'_, '_> {
             Some(attr) => {
                 let turning = name.starts_with("xformOp:orient")
                     || matches!(name, "rotations" | "orientations");
-                attr.at(self.r, time, turning)
+                let found = attr.at(self.r, time, turning);
+                found.or_else(|e| told(self.r, e, prim.name()).map(|()| None))
             }
             None => Ok(None),
         }
@@ -387,13 +396,16 @@ impl Build<'_, '_> {
         given: &Given,
         stack: &mut Vec<Visit>,
     ) -> Result<(), SceneError> {
-        let models = prim.targets("prototypes");
+        let models = prim.targets(self.r, "prototypes")?;
         let which = self.value(prim, "protoIndices", self.rest())?;
         let which = which.map(|v| v.whole()).unwrap_or_default();
         let [places, turned, sizes] = ["positions", "orientations", "scales"];
         let places = self.numbers(prim, places, self.rest())?;
         let turned = self.numbers(prim, turned, self.rest())?;
         let sizes = self.numbers(prim, sizes, self.rest())?;
+        let unseen = self.numbers(prim, "invisibleIds", self.rest())?;
+        let unseen: HashSet<i64> = unseen.into_iter().map(|id| id as i64).collect();
+        let ids = self.numbers(prim, "ids", self.rest())?;
         let part = |list: &[f64], k: usize, kind: &str, wide: usize| {
             let values = list.get(k * wide..(k + 1) * wide)?;
             stepped(kind, values)
@@ -405,6 +417,9 @@ impl Build<'_, '_> {
             let Some(mut m) = part(&places, k, "translate", 3) else {
                 break;
             };
+            if unseen.contains(&ids.get(k).map_or(k as i64, |&id| id as i64)) {
+                continue;
+            }
             m *= part(&turned, k, "orient", 4).unwrap_or(DMat4::IDENTITY);
             m *= part(&sizes, k, "scale", 3).unwrap_or(DMat4::IDENTITY);
             self.r.take(200 + model.len())?;
@@ -423,6 +438,13 @@ impl Build<'_, '_> {
 
 fn stepped(kind: &str, v: &[f64]) -> Option<DMat4> {
     let three = || Some(DVec3::new(*v.first()?, *v.get(1)?, *v.get(2)?));
+    for (name, mut by) in [("translate", DVec3::ZERO), ("scale", DVec3::ONE)] {
+        let axis = kind.strip_prefix(name).filter(|axis| axis.len() == 1);
+        if let Some(axis) = axis.and_then(|axis| "XYZ".find(axis)) {
+            by[axis] = *v.first()?;
+            return stepped(name, &by.to_array());
+        }
+    }
     Some(match kind {
         "translate" => DMat4::from_translation(three()?),
         "scale" => DMat4::from_scale(three()?),

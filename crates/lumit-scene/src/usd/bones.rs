@@ -20,14 +20,14 @@ pub(super) struct Bones {
 
 pub(super) struct Bound {
     pub node: usize,
-    pub skeleton: String,
+    pub skeleton: Rc<str>,
     pub joints: Rc<Vec<String>>,
     pub bind: Mat4,
 }
 
 pub(super) struct Bent {
     pub node: usize,
-    pub skeleton: String,
+    pub skeleton: Rc<str>,
     pub names: Rc<Vec<String>>,
 }
 
@@ -185,7 +185,7 @@ impl Build<'_, '_> {
 
     pub(super) fn join_bones(&mut self) -> Result<(), SceneError> {
         for bound in std::mem::take(&mut self.bound) {
-            let Some(bones) = self.skeletons.get(&bound.skeleton) else {
+            let Some(bones) = self.skeletons.get(&*bound.skeleton) else {
                 continue;
             };
             let names = match bound.joints.is_empty() {
@@ -206,14 +206,17 @@ impl Build<'_, '_> {
             self.tree.nodes[bound.node].skin = Some(self.scene.skins.len() - 1);
         }
         for bent in std::mem::take(&mut self.bent) {
-            let bones = self.skeletons.get(&bent.skeleton);
+            let bones = self.skeletons.get(&*bent.skeleton);
             let Some(animation) = bones.and_then(|b| b.animation.clone()) else {
                 continue;
             };
             const MUCH: &str = "blendShapeWeights";
             let names = self.words(&animation, "blendShapes")?;
-            let from = |name: &String| names.iter().position(|n| n == name);
-            let from: Vec<Option<usize>> = bent.names.iter().map(from).collect();
+            self.r.step(0, names.len())?;
+            let places = names.iter().enumerate().rev();
+            let places: HashMap<&String, usize> = places.map(|(k, name)| (name, k)).collect();
+            let from = bent.names.iter().map(|name| places.get(name).copied());
+            let from: Vec<Option<usize>> = from.collect();
             let much = |b: &mut Self, time: f64| {
                 b.r.take(from.len().saturating_mul(4))?;
                 let all = b.numbers(&animation, MUCH, time)?;

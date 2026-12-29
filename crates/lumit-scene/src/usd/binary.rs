@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use half::f16;
 
-use super::layer::{Clock, Edit, Held, Layer, Link, Prop, Value, JOINS};
+use super::layer::{Clock, Edit, Held, Layer, Link, List, Prop, Value, JOINS};
 use super::package::Bytes;
 use crate::files::Reader;
 use crate::SceneError;
@@ -217,7 +217,7 @@ pub(super) fn read(r: &mut Reader, bytes: Bytes) -> Result<Layer, SceneError> {
     let sizes = at.count().zip(at.count());
     let (count, size) = sizes.ok_or_else(|| damaged(r))?;
     let text = unpack(r, &mut at, size)?;
-    r.take(count.min(text.len() + 1).saturating_mul(24))?;
+    r.take(count.min(text.len() + 1).saturating_mul(24) + text.len())?;
     let texts = text.split(|&b| b == 0).take(count);
     packed.tokens = texts
         .map(|t| String::from_utf8_lossy(t).into_owned())
@@ -360,16 +360,17 @@ impl Packed {
         })
     }
 
-    fn token(&self, k: u32) -> String {
-        self.tokens.get(k as usize).cloned().unwrap_or_default()
+    fn token(&self, r: &mut Reader, k: u32) -> Result<String, SceneError> {
+        let token = self.tokens.get(k as usize).map_or("", String::as_str);
+        r.take(24 + token.len())?;
+        Ok(token.into())
     }
 
-    fn string(&self, k: u32) -> String {
-        let token = self.strings.get(k as usize);
-        token.map_or_else(String::new, |&t| self.token(t))
+    fn string(&self, r: &mut Reader, k: u32) -> Result<String, SceneError> {
+        self.token(r, self.strings.get(k as usize).copied().unwrap_or(NONE))
     }
 
-    fn path(&self, k: u32) -> String {
+    fn path(&self, r: &mut Reader, k: u32) -> Result<String, SceneError> {
         let mut names = Vec::new();
         let mut at = k;
         while let Some(step) = self.steps.get(at as usize) {
@@ -380,6 +381,8 @@ impl Packed {
             names.push((step.token < 0, name.map_or("", String::as_str)));
             at = step.above;
         }
+        r.step(0, names.len())?;
+        r.take(names.iter().map(|n| n.1.len() + 1).sum())?;
         let mut path = String::new();
         for (prop, name) in names.into_iter().rev() {
             if !name.starts_with(['{', '[']) {
@@ -387,7 +390,7 @@ impl Packed {
                 path.push_str(name);
             }
         }
-        path
+        Ok(path)
     }
 
     fn at(&self, rep: u64) -> At<'_> {
@@ -419,7 +422,7 @@ impl Packed {
                             break;
                         };
                         r.take(64)?;
-                        let pair = (self.string(set), self.string(chosen));
+                        let pair = (self.string(r, set)?, self.string(r, chosen)?);
                         layer.specs[at].chosen.push(pair);
                     }
                 }
@@ -437,7 +440,7 @@ impl Packed {
                     layer.specs[at].defined = rep as u32 != 1;
                     layer.specs[at].class = rep as u32 == 2;
                 }
-                "typeName" => layer.specs[at].kind = self.token(rep as u32),
+                "typeName" => layer.specs[at].kind = self.token(r, rep as u32)?,
                 "active" => layer.specs[at].active = Some(rep as u32 != 0),
                 "subLayers" => {
                     let names = self.value(r, rep)?.map(|v| v.words()).unwrap_or_default();
@@ -464,25 +467,12 @@ impl Packed {
         let mut made = Prop::default();
         for (name, rep) in fields {
             match name.as_str() {
-                "typeName" => made.kind = self.token(rep as u32),
+                "typeName" => made.kind = self.token(r, rep as u32)?,
                 "default" => made.value = Some(Held::Packed(rep)),
                 "timeSamples" => made.samples = self.samples(r, rep)?,
-                "interpolation" => made.spread = self.token(rep as u32),
-                "elementSize" => made.each = rep as u32 as usize,
+                "interpolation" => made.spread = self.token(r, rep as u32)?,
                 "connectionPaths" | "targetPaths" => {
-                    let mut list = Vec::new();
-                    self.lists(r, rep, |r, from, edit| {
-                        for _ in 0..from.count()? {
-                            r.take(64).ok()?;
-                            let path = self.path(from.u32()?);
-                            r.take(path.len()).ok()?;
-                            if !matches!(edit, Edit::Gone | Edit::Order) {
-                                list.push(path);
-                            }
-                        }
-                        Some(())
-                    })?;
-                    made.targets = Some(list);
+                    self.links(r, made.targets.insert(List::default()), rep)?;
                 }
                 _ => {}
             }
@@ -517,12 +507,7 @@ impl Packed {
         Ok(())
     }
 
-    fn links(
-        &self,
-        r: &mut Reader,
-        list: &mut super::layer::List,
-        rep: u64,
-    ) -> Result<(), SceneError> {
+    fn links(&self, r: &mut Reader, list: &mut List, rep: u64) -> Result<(), SceneError> {
         const PATHS: u8 = 34;
         const REFERENCES: u8 = 35;
         const PAYLOAD: u8 = 47;
@@ -532,10 +517,9 @@ impl Packed {
             r.take(160).ok()?;
             let asset = match kind {
                 PATHS => String::new(),
-                _ => self.string(from.u32()?),
+                _ => self.string(r, from.u32()?).ok()?,
             };
-            let path = self.path(from.u32()?);
-            r.take(asset.len() + path.len()).ok()?;
+            let path = self.path(r, from.u32()?).ok()?;
             let clock = if kind == REFERENCES || (kind != PATHS && self.version >= (0, 8, 0)) {
                 Clock::new(from.double()?, from.double()?)
             } else {
@@ -614,10 +598,11 @@ impl Packed {
         if rep & PLACE == 0 {
             return Ok((at, 0, false));
         }
-        if self.version < (0, 5, 0) {
+        let older = |than| self.version < than && (rep >> 48) as u8 != kind::DOUBLES;
+        if older((0, 5, 0)) {
             at.u32();
         }
-        let count = if self.version < (0, 7, 0) {
+        let count = if older((0, 7, 0)) {
             at.u32().map(|n| n as usize)
         } else {
             at.count()
@@ -643,7 +628,7 @@ impl Packed {
         let many = |r: &mut Reader, at: &mut At, count: usize| {
             let bytes = at.take(count.saturating_mul(size));
             let bytes = bytes.ok_or_else(|| damaged(r))?;
-            r.take(count.saturating_mul(8))?;
+            r.brief(count.saturating_mul(8))?;
             let mut all = At { bytes, at: 0 };
             Ok((0..count).map_while(|_| all.unit(unit)).collect())
         };
@@ -690,8 +675,8 @@ impl Packed {
                 let bytes = bytes.ok_or_else(|| damaged(r))?;
                 self.names(r, bytes, ty == STRINGS).and_then(words)
             }
-            STRING => words(vec![self.string(small)]),
-            TOKEN | ASSET => words(vec![self.token(small)]),
+            STRING => words(vec![self.string(r, small)?]),
+            TOKEN | ASSET => words(vec![self.token(r, small)?]),
             INT | UINT | INT64 | UINT64 if many => {
                 let wide = ty >= INT64;
                 let (mut at, count, squeezed) = self.array(r, rep, true)?;
@@ -789,7 +774,7 @@ impl Packed {
         if unit == Unit::Float && !squeezed {
             let bytes = at.take(count.saturating_mul(4));
             let bytes = bytes.ok_or_else(|| damaged(r))?;
-            r.take(bytes.len())?;
+            r.brief(bytes.len())?;
             let each = bytes.chunks_exact(4);
             let each = each.map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
             return Ok(Some(Value::Floats(Rc::new(each.collect()))));
@@ -808,13 +793,10 @@ impl Packed {
         let mut out = Vec::new();
         for b in bytes.chunks_exact(4) {
             let k = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-            let name = if strings {
-                self.string(k)
-            } else {
-                self.token(k)
-            };
-            r.take(24 + name.len())?;
-            out.push(name);
+            out.push(match strings {
+                true => self.string(r, k)?,
+                false => self.token(r, k)?,
+            });
         }
         Ok(out)
     }

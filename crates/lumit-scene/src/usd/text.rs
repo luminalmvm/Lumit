@@ -96,6 +96,7 @@ impl<'a> Text<'a, '_, '_> {
             if slashes % 2 == 0 {
                 return Ok(text);
             }
+            self.at -= mark.len() - 1;
             self.r.step(0, slashes)?;
         }
     }
@@ -229,11 +230,11 @@ impl<'a> Text<'a, '_, '_> {
             if !self.eat(b'=')? {
                 continue;
             }
-            return Ok(Some((edit, name, self.given()?)));
+            return Ok(Some((edit, name, self.given(name)?)));
         }
     }
 
-    fn given(&mut self) -> Result<Entry, SceneError> {
+    fn given(&mut self, name: &str) -> Result<Entry, SceneError> {
         let mut entry = Entry::default();
         let at = self.at;
         match self.next()? {
@@ -241,7 +242,7 @@ impl<'a> Text<'a, '_, '_> {
                 self.at = at;
                 entry.links.push(self.link()?);
             }
-            Token::Mark(b'{') => entry.pairs = self.pairs()?,
+            Token::Mark(b'{') if name == "variants" => entry.pairs = self.pairs()?,
             Token::Mark(b'[') if matches!(self.peek()?, Token::Asset(_) | Token::Path(_)) => {
                 while !self.eat(b']')? {
                     entry.links.push(self.link()?);
@@ -256,12 +257,9 @@ impl<'a> Text<'a, '_, '_> {
     }
 
     fn link(&mut self) -> Result<Link, SceneError> {
+        self.deeper()?;
         self.r.take(160)?;
-        let mut link = Link {
-            asset: String::new(),
-            path: String::new(),
-            clock: Clock::default(),
-        };
+        let mut link = Link::default();
         let mut token = self.next()?;
         if let Token::Asset(asset) = token {
             link.asset = asset.into();
@@ -271,7 +269,7 @@ impl<'a> Text<'a, '_, '_> {
             };
         }
         match token {
-            Token::Path(path) => link.path = self.whole_path(path),
+            Token::Path(path) => link.path = self.whole_path(path)?,
             Token::End if !link.asset.is_empty() => {}
             _ => return Err(self.odd()),
         }
@@ -287,12 +285,15 @@ impl<'a> Text<'a, '_, '_> {
             }
             link.clock = Clock::new(offset, scale);
         }
+        self.deep -= 1;
         Ok(link)
     }
 
-    fn whole_path(&self, path: &str) -> String {
+    fn whole_path(&mut self, path: &str) -> Result<String, SceneError> {
+        let above = self.above.iter().map(|name| name.len() + 1);
+        self.r.take(above.sum::<usize>() + path.len())?;
         if path.starts_with('/') || path.is_empty() {
-            return path.into();
+            return Ok(path.into());
         }
         let mut names = self.above.clone();
         let mut last = "";
@@ -305,29 +306,22 @@ impl<'a> Text<'a, '_, '_> {
                 _ => names.push(part),
             }
         }
-        format!("/{}{last}", names.join("/"))
+        Ok(format!("/{}{last}", names.join("/")))
     }
 
     fn pairs(&mut self) -> Result<Vec<(String, String)>, SceneError> {
-        self.deeper()?;
         let mut pairs = Vec::new();
         while !self.eat(b'}')? {
             self.word()?;
-            if self.eat(b'[')? {
-                self.need(b']')?;
-            }
             let name = self.word()?;
             self.need(b'=')?;
-            if self.eat(b'{')? {
-                self.pairs()?;
-            } else if let Some(Value::Words(words)) = self.value("")? {
+            if let Some(Value::Words(words)) = self.value("")? {
                 if let [word] = words.as_slice() {
                     self.r.take(64 + name.len() + word.len())?;
                     pairs.push((name.into(), word.clone()));
                 }
             }
         }
-        self.deep -= 1;
         Ok(pairs)
     }
 
@@ -336,7 +330,6 @@ impl<'a> Text<'a, '_, '_> {
         match self.next()? {
             Token::Word("None") => return Ok(Some(Value::Blocked)),
             Token::Mark(b'{') => {
-                self.at = at + self.text[at..].find('{').unwrap_or(0) + 1;
                 self.skip()?;
                 return Ok(None);
             }
@@ -369,10 +362,6 @@ impl<'a> Text<'a, '_, '_> {
         };
         match self.next()? {
             Token::Number(n) => put(n),
-            Token::Mark(b'-') if self.peek()? == Token::Number(f64::INFINITY) => {
-                self.next()?;
-                put(f64::NEG_INFINITY);
-            }
             Token::Word("true") => put(1.0),
             Token::Word("false") => put(0.0),
             Token::Text(word) => {
@@ -441,13 +430,14 @@ impl<'a> Text<'a, '_, '_> {
     }
 
     fn prim(&mut self, of: usize, how: &str) -> Result<(), SceneError> {
+        let at = self.at;
         let kind = match self.next()? {
             Token::Word(kind) => {
                 self.r.take(kind.len())?;
                 kind
             }
-            Token::Text(name) => {
-                self.at -= name.len() + 2;
+            Token::Text(_) => {
+                self.at = at;
                 ""
             }
             _ => return Err(self.odd()),
@@ -499,6 +489,7 @@ impl<'a> Text<'a, '_, '_> {
     fn prop(&mut self, of: usize) -> Result<(), SceneError> {
         self.r.check()?;
         let mut edit = Edit::Whole;
+        let mut targets = None;
         let mut kind = "";
         while kind.is_empty() {
             match self.edit()? {
@@ -531,8 +522,8 @@ impl<'a> Text<'a, '_, '_> {
         if self.eat(b'=')? {
             match part {
                 "timeSamples" => found.samples = self.samples(kind)?,
-                "connect" => found.targets = Some(self.targets()?),
-                "" if kind == "rel" => found.targets = Some(self.targets()?),
+                "connect" => targets = Some(self.targets()?),
+                "" if kind == "rel" => targets = Some(self.targets()?),
                 "" | "default" => found.value = self.value(kind)?.map(Held::Ready),
                 _ if self.eat(b'{')? => self.skip()?,
                 _ => {
@@ -546,15 +537,9 @@ impl<'a> Text<'a, '_, '_> {
                     ("interpolation", Some(Value::Words(w))) => {
                         found.spread = w.first().cloned().unwrap_or_default();
                     }
-                    ("elementSize", Some(value)) => {
-                        found.each = value.whole().first().map_or(0, |&n| n.max(0) as usize);
-                    }
                     _ => {}
                 }
             }
-        }
-        if edit == Edit::Gone || edit == Edit::Order {
-            return Ok(());
         }
         let kept = self.layer.prop(self.r, of, name)?;
         kept.kind = found.kind;
@@ -562,22 +547,26 @@ impl<'a> Text<'a, '_, '_> {
         if !found.samples.is_empty() {
             kept.samples = found.samples;
         }
-        kept.targets = found.targets.or(kept.targets.take());
+        if let Some(targets) = targets {
+            kept.targets.get_or_insert_default().add(edit, targets);
+        }
         if !found.spread.is_empty() {
             kept.spread = found.spread;
         }
-        kept.each = found.each.max(kept.each);
         Ok(())
     }
 
-    fn targets(&mut self) -> Result<Vec<String>, SceneError> {
+    fn targets(&mut self) -> Result<Vec<Link>, SceneError> {
         let mut targets = Vec::new();
         let many = self.eat(b'[')?;
         loop {
             match self.next()? {
                 Token::Path(path) => {
-                    self.r.take(64 + path.len())?;
-                    targets.push(self.whole_path(path));
+                    self.r.take(64)?;
+                    targets.push(Link {
+                        path: self.whole_path(path)?,
+                        ..Link::default()
+                    });
                 }
                 Token::Mark(b']') if many => return Ok(targets),
                 Token::Word("None") if !many => return Ok(targets),

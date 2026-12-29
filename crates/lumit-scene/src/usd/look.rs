@@ -19,7 +19,7 @@ pub(super) type Picture = (usize, String, [bool; 2], [bool; 2]);
 struct Map {
     texture: TextureRef,
     channel: usize,
-    scale: [f32; 3],
+    scale: [f32; 4],
 }
 
 enum Input {
@@ -28,14 +28,17 @@ enum Input {
     Painted,
 }
 
-pub(super) fn binding(prim: &Prim) -> Option<String> {
-    let mut all = PURPOSES
-        .iter()
-        .map(|p| prim.targets(&format!("material:binding{p}")));
-    all.find_map(|targets| targets.into_iter().next())
-}
-
 impl Build<'_, '_> {
+    pub(super) fn binding(&mut self, prim: &Prim) -> Result<Option<Rc<str>>, SceneError> {
+        for purpose in PURPOSES {
+            let name = format!("material:binding{purpose}");
+            if let Some(path) = prim.targets(self.r, &name)?.first() {
+                return Ok(Some(path.as_str().into()));
+            }
+        }
+        Ok(None)
+    }
+
     pub(super) fn material(&mut self, path: &str) -> Result<Option<usize>, SceneError> {
         let Some(prim) = self.stage.prim(self.r, path)? else {
             return Ok(None);
@@ -78,7 +81,7 @@ impl Build<'_, '_> {
     ) -> Result<Option<(Rc<Prim>, String)>, SceneError> {
         let mut at = (prim.clone(), name.to_owned());
         for _ in 0..FARTHEST {
-            let targets = at.0.targets(&at.1);
+            let targets = at.0.targets(self.r, &at.1)?;
             let Some(target) = targets.first() else {
                 return Ok(Some(at));
             };
@@ -108,16 +111,20 @@ impl Build<'_, '_> {
         if kind == "UsdUVTexture" {
             let texture = self.texture(&prim, look)?;
             let scale = self.numbers(&prim, "inputs:scale", self.rest())?;
-            let scale = [0, 1, 2].map(|k| scale.get(k).map_or(1.0, |&s| s as f32));
+            let scale = [0, 1, 2, 3].map(|k| scale.get(k).map_or(1.0, |&s| s as f32));
             let channel = ["r", "g", "b", "a"].iter().position(|c| *c == channel);
-            return Ok(match texture {
-                Some(texture) => Input::Map(Map {
+            if let Some(texture) = texture {
+                return Ok(Input::Map(Map {
                     texture,
                     channel: channel.unwrap_or(0),
                     scale,
-                }),
-                None => Input::Value(self.numbers(&prim, "inputs:fallback", self.rest())?),
-            });
+                }));
+            }
+            let mut usual = self.numbers(&prim, "inputs:fallback", self.rest())?;
+            if let Some(channel) = channel.filter(|&channel| channel < usual.len()) {
+                usual = vec![usual[channel]];
+            }
+            return Ok(Input::Value(usual));
         }
         if kind.starts_with("UsdPrimvarReader") {
             let read = self.linked_word(&prim, "inputs:varname")?;
@@ -165,7 +172,11 @@ impl Build<'_, '_> {
             None => {
                 let named = &key.1;
                 let picture = match self.stage.fetch(self.r, from, named)? {
-                    Some(bytes) => self.r.decode(&bytes, named)?,
+                    Some((bytes, file)) => {
+                        let picture = self.r.decode(&bytes, named)?;
+                        self.stage.files.extend(file.filter(|_| picture.is_some()));
+                        picture
+                    }
                     None => None,
                 };
                 let wrap = |k: usize| match (clamp[k], mirror[k]) {
@@ -261,13 +272,15 @@ impl Build<'_, '_> {
                 }));
             }
         }
+        let like = &textures[first.texture.texture];
         let made = Texture {
+            name: like.name.clone(),
             image: Some(Image {
                 width: wide,
                 height: tall,
                 rgba8,
             }),
-            ..textures[first.texture.texture].clone()
+            ..*like
         };
         let texture = first.texture;
         Ok(Some(TextureRef {
@@ -289,7 +302,7 @@ impl Build<'_, '_> {
         let diffuse = read(self, "diffuseColor")?;
         let [red, green, blue] = match &diffuse {
             Input::Value(v) => three(v, 0.18),
-            Input::Map(map) => map.scale,
+            Input::Map(map) => [map.scale[0], map.scale[1], map.scale[2]],
             Input::Painted => [1.0; 3],
         };
         let mut solid = 1.0;
@@ -298,7 +311,10 @@ impl Build<'_, '_> {
             _ => 0.0,
         };
         let cut = match read(self, "opacity")? {
-            Input::Map(map) => Some(map),
+            Input::Map(map) => {
+                solid = map.scale[map.channel].clamp(0.0, 1.0);
+                Some(map)
+            }
             Input::Value(v) => {
                 solid = one(&v, 1.0).clamp(0.0, 1.0);
                 None
@@ -336,7 +352,7 @@ impl Build<'_, '_> {
         let rough = read(self, "roughness")?;
         let part = |input: Input, or: f32| match input {
             Input::Value(v) => (one(&v, or), None),
-            Input::Map(map) => (map.scale[0], Some(map)),
+            Input::Map(map) => (map.scale[map.channel], Some(map)),
             Input::Painted => (or, None),
         };
         let (much, metal) = if old { (0.0, None) } else { part(metal, 0.0) };
@@ -353,7 +369,7 @@ impl Build<'_, '_> {
         match read(self, "emissiveColor")? {
             Input::Value(v) => made.emissive = three(&v, 0.0),
             Input::Map(map) => {
-                made.emissive = map.scale;
+                made.emissive = [map.scale[0], map.scale[1], map.scale[2]];
                 made.emissive_texture = Some(map.texture);
             }
             Input::Painted => {}
