@@ -44,6 +44,7 @@ import 'api/effect/samples.dart';
 import 'api/effect_colour_pairs.dart';
 import 'api/effect_presets.dart';
 import 'api/export.dart';
+import 'api/export/check.dart';
 import 'api/export/finished.dart';
 import 'api/export/preview.dart';
 import 'api/export/session.dart';
@@ -1793,6 +1794,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportFacts dco_decode_bridge_export_facts(dynamic raw);
+
+  @protected
+  BridgeExportFaults dco_decode_bridge_export_faults(dynamic raw);
 
   @protected
   BridgeExportLoudness dco_decode_bridge_export_loudness(dynamic raw);
@@ -6407,6 +6411,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportFacts sse_decode_bridge_export_facts(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExportFaults sse_decode_bridge_export_faults(
       SseDeserializer deserializer);
 
   @protected
@@ -11581,6 +11589,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_export_facts(
       BridgeExportFacts self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_export_faults(
+      BridgeExportFaults self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_export_loudness(

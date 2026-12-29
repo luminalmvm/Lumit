@@ -101,9 +101,9 @@ pub(super) fn derived(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
     let amplitude = fl("amplitude").unwrap_or(30.0).max(0.0);
     let (twist, settle) = match (e.effect.version < 3, e.param("amplitude")) {
         (false, _) => (amplitude / 30.0, (amplitude / SETTLE_PX).min(1.0)),
-        (true, Some(EffectValue::Float(p))) => match &p.animation {
+        (true, Some(EffectValue::Float(p))) => match p.animation.base() {
             Animation::Keyframed(keys) => {
-                let low = (keys.iter().map(|k| k.value))
+                let low = (keys.iter().map(|k| p.value_at(k.time.to_f64())))
                     .filter(|v| *v > 0.0)
                     .fold(f64::INFINITY, f64::min);
                 (

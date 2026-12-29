@@ -887,6 +887,11 @@ fn is_still_zero3(p: &[Property; 3]) -> bool {
     p.iter().all(crate::paint::is_static_zero)
 }
 
+fn is_laned(p: &Property) -> bool {
+    use crate::anim::Animation;
+    matches!(&p.animation, Animation::Layered(s) if !matches!(s.base, Animation::Expression(_)))
+}
+
 impl TransformGroup {
     /// The Orientation at layer time `lt`, each angle read by `read`.
     ///
@@ -898,10 +903,23 @@ impl TransformGroup {
     /// keys at all, reads each angle as it is.
     #[must_use]
     pub fn orientation_at(&self, lt: f64, read: &dyn Fn(&Property) -> f64) -> (f64, f64, f64) {
+        let (x, y, z) = self.orientation_under_lanes(lt, read);
+        let over = |i: usize, v: f64| match &self.orientation[i] {
+            p if is_laned(p) => p.under_lanes(v, read),
+            _ => v,
+        };
+        (over(0, x), over(1, y), over(2, z))
+    }
+
+    fn orientation_under_lanes(&self, lt: f64, read: &dyn Fn(&Property) -> f64) -> (f64, f64, f64) {
         use crate::anim::{evaluate, Animation};
         let o = &self.orientation;
+        let read = |p: &Property| match is_laned(p) {
+            true => p.animation.base().sample(lt, &|_| 0.0),
+            false => read(p),
+        };
         let each = || (read(&o[0]), read(&o[1]), read(&o[2]));
-        let keys = o.each_ref().map(|p| match &p.animation {
+        let keys = o.each_ref().map(|p| match p.animation.base() {
             Animation::Keyframed(keys) if !keys.is_empty() => Some(keys.as_slice()),
             _ => None,
         });
@@ -969,12 +987,12 @@ impl TransformGroup {
             return Vec::new();
         };
         let mut planted = Vec::new();
-        if let Animation::Keyframed(keys) = &animation {
+        if let Animation::Keyframed(keys) = animation.base() {
             for (j, other) in self.orientation.iter().enumerate() {
-                if j == i || matches!(other.animation, Animation::Expression(_)) {
+                if j == i || matches!(other.animation.base(), Animation::Expression(_)) {
                     continue;
                 }
-                let held = match &other.animation {
+                let held = match other.animation.base() {
                     Animation::Keyframed(held) => held.clone(),
                     _ => Vec::new(),
                 };
@@ -984,7 +1002,7 @@ impl TransformGroup {
                         continue;
                     }
                     let lt = key.time.to_f64();
-                    let now = self.orientation_at(lt, &|p: &Property| p.value_at(lt));
+                    let now = self.orientation_under_lanes(lt, &|p: &Property| p.value_at(lt));
                     // The written key's ease, unless it carries a speed, which
                     // belonged to that one angle.
                     let side = |side: SideInterp| match side {
@@ -1000,7 +1018,7 @@ impl TransformGroup {
                 }
                 if next.len() != held.len() {
                     next.sort_by_key(|k| k.time);
-                    planted.push((j, Animation::Keyframed(next)));
+                    planted.push((j, other.animation.with_base(Animation::Keyframed(next))));
                 }
             }
         }
@@ -1025,10 +1043,7 @@ impl TransformGroup {
     ) -> Option<Vec<(TransformProp, crate::anim::Animation)>> {
         use crate::anim::{Animation, Keyframe, SideInterp};
         let rows = [&self.rotation_x, &self.rotation_y, &self.rotation];
-        if rows
-            .iter()
-            .any(|p| matches!(p.animation, Animation::Expression(_)))
-        {
+        if rows.iter().any(|p| p.animation.has_expression()) {
             return None;
         }
         let from = self.after_effects_order;
@@ -1039,13 +1054,11 @@ impl TransformGroup {
                 rows[2].value_at(t),
             )
         };
-        let keys = rows.map(|p| match &p.animation {
+        let keys = rows.map(|p| match p.animation.base() {
             Animation::Keyframed(keys) => keys.clone(),
             _ => Vec::new(),
         });
-        let mut times: Vec<crate::time::Rational> = keys.iter().flatten().map(|k| k.time).collect();
-        times.sort();
-        times.dedup();
+        let (times, laned) = crate::anim::lanes::key_times(&rows);
         let props = [
             TransformProp::RotationX,
             TransformProp::RotationY,
@@ -1065,14 +1078,29 @@ impl TransformGroup {
             SideInterp::Bezier { speed, .. } if speed != 0.0 => SideInterp::Linear,
             other => other,
         };
+        let keys = match laned {
+            true => rows.map(|p| p.keys_at(&times)),
+            false => keys,
+        };
+        let here = |i: usize, to: Option<usize>| {
+            let turns = |row: &&Vec<Keyframe>| match (row.get(i), to.and_then(|to| row.get(to))) {
+                (Some(a), Some(b)) => a.value != b.value,
+                _ => false,
+            };
+            let turning = keys.iter().filter(|_| laned).find(turns);
+            turning
+                .and_then(|row| row.get(i))
+                .or_else(|| keys.iter().flatten().find(|k| k.time == times[i]))
+        };
         let mut lanes = [Vec::new(), Vec::new(), Vec::new()];
         let mut near = at(times[0].to_f64());
-        for time in times {
+        for (i, &time) in times.iter().enumerate() {
             let angles = at(time.to_f64());
             near = crate::camera::reordered(angles, from, after_effects, near);
-            let here = keys.iter().flatten().find(|k| k.time == time);
-            let interp_in = here.map_or(SideInterp::Linear, |k| side(k.interp_in));
-            let interp_out = here.map_or(SideInterp::Linear, |k| side(k.interp_out));
+            let interp_in =
+                here(i, i.checked_sub(1)).map_or(SideInterp::Linear, |k| side(k.interp_in));
+            let interp_out =
+                here(i, Some(i + 1)).map_or(SideInterp::Linear, |k| side(k.interp_out));
             for (lane, value) in lanes.iter_mut().zip([near.0, near.1, near.2]) {
                 lane.push(Keyframe {
                     time,
@@ -1653,9 +1681,7 @@ impl EffectInstance {
         (now, context): (f64, &Arc<ExpressionContext>),
     ) -> Option<f64> {
         match self.param(id)? {
-            EffectValue::Float(p)
-                if matches!(p.animation, crate::anim::Animation::Expression(_)) =>
-            {
+            EffectValue::Float(p) if p.animation.has_expression() => {
                 Some(p.value_in(lt, &context.moved(lt - now)))
             }
             EffectValue::Float(p) => Some(p.value_at(lt)),
@@ -1707,8 +1733,9 @@ impl EffectInstance {
     ) -> Option<[f64; 4]> {
         match self.param(id)? {
             EffectValue::Colour(ch) => {
-                let mut v = ch.each_ref().map(|c| c.value_in(lt, context));
-                crate::oklab::mix_keys(ch, &mut v, lt, context.document.colour_mixing);
+                let read = |c: &Property| c.value_in(lt, context);
+                let mut v = ch.each_ref().map(read);
+                crate::oklab::mix_keys(ch, &mut v, lt, context.document.colour_mixing, &read);
                 Some(v)
             }
             _ => None,
@@ -2123,7 +2150,7 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         // Flow makes its frame from two nested pictures.
         || matches!(layer.interpolation, crate::retime::Interpolation::Flow(_))
         || layer.blend != BlendMode::Normal
-        || matches!(layer.transform.opacity.animation, crate::anim::Animation::Expression(_))
+        || layer.transform.opacity.animation.has_expression()
         || layer.transform.opacity.value_at(lt) < 99.999
         || inner_forces
         || comp
@@ -3304,7 +3331,7 @@ pub fn context_reader(
     let held: std::cell::RefCell<Option<Arc<ExpressionContext>>> = std::cell::RefCell::new(None);
     move |layer, property| {
         let lt = crate::time::layer_time(t, layer.start_offset.0);
-        if !matches!(property.animation, crate::anim::Animation::Expression(_)) {
+        if !property.animation.has_expression() {
             return property.value_at(lt);
         }
         let own = {

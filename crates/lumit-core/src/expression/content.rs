@@ -17,13 +17,13 @@ use crate::text::{selector::SelectorKind, TextAnimator};
 
 type Found = (Weak<Document>, HashMap<Uuid, Arc<[Uuid]>>);
 
-struct Finder;
+struct Finder(&'static [&'static [u8]]);
 
 impl io::Write for Finder {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        match bytes {
-            b"Expression" => Err(io::ErrorKind::Other.into()),
-            _ => Ok(bytes.len()),
+        match self.0.contains(&bytes) {
+            true => Err(io::ErrorKind::Other.into()),
+            false => Ok(bytes.len()),
         }
     }
 
@@ -33,7 +33,11 @@ impl io::Write for Finder {
 }
 
 pub(crate) fn expressed(value: &impl Serialize) -> bool {
-    serde_json::to_writer(Finder, value).is_err()
+    serde_json::to_writer(Finder(&[b"Expression"]), value).is_err()
+}
+
+pub(crate) fn moves(value: &impl Serialize) -> bool {
+    serde_json::to_writer(Finder(&[b"Expression", b"interp_in"]), value).is_err()
 }
 
 fn driven(layer: &Layer) -> bool {

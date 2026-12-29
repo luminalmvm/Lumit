@@ -135,7 +135,7 @@ impl LightHaze {
     pub fn at(&self, lt: f64, mixing: u32, read: &dyn Fn(&Property) -> f64) -> HazeLook {
         let v = |p: &Property| read(p) as f32;
         let mut colour = self.colour.each_ref().map(read);
-        crate::oklab::mix_keys(&self.colour, &mut colour, lt, mixing);
+        crate::oklab::mix_keys(&self.colour, &mut colour, lt, mixing, read);
         HazeLook {
             amount: v(&self.amount).max(0.0),
             density: v(&self.density).max(0.0),
