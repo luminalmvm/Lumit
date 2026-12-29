@@ -562,6 +562,7 @@ void main() {
         LibraryAsset('hum', 'Hum', AssetKind.media, path: _sound('hum.wav')),
       ]);
     });
+    p.uiState.activePane.value = Panel.project.pane();
     await show(tester, (state: p.state, uiState: p.uiState),
         workspace: WorkspacePreset.edit);
     await press(tester, 'asset-tab-library');
@@ -575,6 +576,35 @@ void main() {
     expect(find.text('Hum'), findsOneWidget);
     await press(tester, 'library-twirl-loops');
     expect(find.text('Rain'), findsOneWidget);
+    expect(find.text(l10n.projectItemCount(4)), findsOneWidget);
+    await tester.tap(find.text('Loops'));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await settleFrb(tester);
+    expect(find.text('Night'), findsNothing);
+    expect(find.text(l10n.projectItemCount(4)), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settleFrb(tester);
+    Future<void> slip(String name, Offset by) async {
+      final hand = await tester.startGesture(tester.getCenter(find.text(name)),
+          kind: PointerDeviceKind.mouse);
+      await hand.moveBy(by / 2);
+      await hand.moveBy(by / 2);
+      await tester.pump();
+      await tester.runAsync(hand.up);
+      await settleFrb(tester);
+    }
+
+    final lib = MediaLibrary.current;
+    String parent(String id) => lib.entries[id]!.parent;
+    var written = false;
+    lib.addListener(() => written = true);
+    await slip('Rain', const Offset(4, 3));
+    await slip('Night', const Offset(4, 3));
+    await slip('Hum', at('Rain') - at('Hum'));
+    await settleFrb(tester, until: () => written);
+    expect((parent('rain'), parent('night'), parent('hum')),
+        ('night', 'loops', 'night'));
     await tester.drag(_key('asset-size'), const Offset(60, 0));
     await settleFrb(tester);
     expect(find.text('Loops'), findsOneWidget);

@@ -859,7 +859,7 @@ class _AssetTileState extends State<_AssetTile>
                 cell(56, fps == null ? null : '$fps ${l10n.unitFps}'),
               ],
               const SizedBox(width: projectRowGap),
-              if (box.maxWidth >= 180)
+              if (box.maxWidth >= (widget.twirl == null ? 180 : 260))
                 SizedBox(
                     width: 40,
                     child: seconds > 0 && !missing

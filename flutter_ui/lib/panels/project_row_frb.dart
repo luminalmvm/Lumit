@@ -1168,14 +1168,18 @@ Widget projectTwirl(
         builder: (context, lit) => TwirlSweep(
             open: open,
             onToggle: toggle,
-            child: GestureDetector(
-                key: ValueKey<String>(key),
-                behavior: HitTestBehavior.opaque,
-                onTap: toggle,
-                child: TwirlTurn(
-                    open: open,
-                    child: lumitIcon(
-                        open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
-                        size: projectRowIconSize,
-                        color:
-                            Color.lerp(t.textMuted, t.textPrimary, lit)!)))));
+            child: Semantics(
+                button: true,
+                expanded: open,
+                label: open ? l10n.collapse : l10n.expand,
+                child: GestureDetector(
+                    key: ValueKey<String>(key),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: toggle,
+                    child: TwirlTurn(
+                        open: open,
+                        child: lumitIcon(
+                            open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
+                            size: projectRowIconSize,
+                            color: Color.lerp(
+                                t.textMuted, t.textPrimary, lit)!))))));

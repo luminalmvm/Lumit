@@ -452,6 +452,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
       ...items.where((e) => e.folder),
       ...items.where((e) => !e.folder),
     ];
+    total = sorted.length;
     return _folds ? _nested(sorted) : sorted;
   }
 
@@ -462,11 +463,12 @@ class _LibraryContentsState extends State<_LibraryContents> {
       b.kind == null &&
       query.trim().isEmpty;
 
+  int total = 0;
   final depths = <String, int>{};
   List<LibraryAsset> _nested(List<LibraryAsset> items) {
     final inside = <String, List<LibraryAsset>>{};
     for (final e in items) {
-      (inside[lib.lost(e.parent) ? '' : e.parent] ??= []).add(e);
+      (inside[lib.entries.containsKey(e.parent) ? e.parent : ''] ??= []).add(e);
     }
     final rows = <LibraryAsset>[];
     void add(String id, int depth) {
@@ -487,18 +489,24 @@ class _LibraryContentsState extends State<_LibraryContents> {
 
   Widget _twirl(LumitTheme t, LibraryAsset e) => Padding(
       padding: EdgeInsetsDirectional.only(
-          start: math.min(depths[e.id] ?? 0, 5) * projectIndentPerDepth,
+          start: math.min(math.min(depths[e.id] ?? 0, 5) * projectIndentPerDepth,
+              math.max(0, layout.width - 150)),
           end: projectRowGap),
       child: SizedBox(
           width: projectRowIconSize,
           child: e.kind != AssetKind.folder
               ? null
               : projectTwirl(
-                  t, 'library-twirl-${e.id}', !b.shut.contains(e.id), () {
-                  if (!b.shut.remove(e.id)) b.shut.add(e.id);
-                  b.save();
-                  _redraw();
-                })));
+                  t,
+                  'library-twirl-${e.id}',
+                  !b.shut.contains(e.id),
+                  () => _fold(e.id, !b.shut.contains(e.id)))));
+
+  void _fold(String id, bool shut) {
+    shut ? b.shut.add(id) : b.shut.remove(id);
+    b.save();
+    _redraw();
+  }
 
   (Set<String>, String?, String?) _beforeBox = (const {}, null, null);
   Set<String> _boxedOnto = const {};
@@ -565,6 +573,12 @@ class _LibraryContentsState extends State<_LibraryContents> {
         selected.length == 1 &&
         lib.entries.containsKey(e.id)) {
       _editName(e);
+    } else if (_folds &&
+        e?.kind == AssetKind.folder &&
+        selected.length == 1 &&
+        (key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowRight)) {
+      _fold(e!.id, key == LogicalKeyboardKey.arrowLeft);
     } else {
       final from = current.indexWhere((a) => a.id == cursor);
       final delta = layout.step(from, key);
@@ -576,10 +590,10 @@ class _LibraryContentsState extends State<_LibraryContents> {
     return true;
   }
 
-  Widget _drop(String folder, Widget child) =>
+  Widget _drop(String folder, Widget child, {bool moves = true}) =>
       folder.isNotEmpty && lib.entries[folder]?.kind != AssetKind.folder
           ? child
-          : _saveTarget(context, folder, child);
+          : _saveTarget(context, folder, child, moves: moves);
   Future<List<_Source>> _inside(LibraryAsset folder) async {
     var items = folder.kind == AssetKind.external
         ? (await _listFolder(folder.path, folder.id, deep: false)).items
@@ -709,7 +723,11 @@ class _LibraryContentsState extends State<_LibraryContents> {
             child: _tile(t, e, pick)));
     final group = pick && selected.length > 1;
     final payload = group ? _groupPayload : _payload([e]);
-    final child = e.folder ? _drop(e.id, card) : card;
+    final child = e.folder
+        ? _drop(e.id, card)
+        : _folds
+            ? _drop(e.parent, card)
+            : card;
     if (payload == null) return child;
     return LiftDraggable<Object>(
         key: ValueKey(e.id),
@@ -843,8 +861,8 @@ class _LibraryContentsState extends State<_LibraryContents> {
     final count = Flexible(
         child: Text(
             selected.length > 1
-                ? l10n.projectPickedCount(selected.length, current.length)
-                : l10n.projectItemCount(current.length),
+                ? l10n.projectPickedCount(selected.length, total)
+                : l10n.projectItemCount(total),
             style: t.kicker,
             maxLines: 1,
             overflow: TextOverflow.ellipsis));
@@ -1070,7 +1088,10 @@ class _LibraryContentsState extends State<_LibraryContents> {
                                     if (_navigates(b) && room)
                                       _navigation(
                                           context, b, _trail, _enter, _drop),
-                                    Expanded(child: _drop(b.folder, body)),
+                                    Expanded(
+                                        child: _drop(b.folder, body,
+                                            moves: !b.flat &&
+                                                query.trim().isEmpty)),
                                     if (b.strip &&
                                         !b.strips &&
                                         selected.length == 1 &&
