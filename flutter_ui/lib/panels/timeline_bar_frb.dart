@@ -370,6 +370,7 @@ class Bar extends StatefulWidget {
   final CompositionReference comp;
   final BridgeLayerEntry entry;
   final TimelineAxis axis;
+  final ScrollController? hScroll;
   final bool razor;
 
   /// Read when the razor is clicked, not captured when the bar is built.
@@ -440,6 +441,7 @@ class Bar extends StatefulWidget {
     required this.comp,
     required this.entry,
     required this.axis,
+    this.hScroll,
     required this.razor,
     required this.selected,
     required this.playheadFrame,
@@ -1096,6 +1098,7 @@ class _BarState extends State<Bar> {
                               child: CustomPaint(
                                 painter: SequenceGapsPainter(
                                   clips: info.clips,
+                                  scroll: _animateSpan || shift != 0 ? null : widget.hScroll,
                                   axis: widget.axis,
                                   left: left - shift * widget.axis.perFrame,
                                   ink: t.surface0,

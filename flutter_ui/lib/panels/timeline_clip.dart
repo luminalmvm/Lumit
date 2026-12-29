@@ -144,13 +144,22 @@ class ClipLook {
   PartStyle _style(bool selected, bool muted) =>
       muted ? _quiet : (selected ? _on : _rest);
 
+  (Color, bool, bool, BoxDecoration)? _lastFace;
+
   BoxDecoration decoration(
     Color label, {
     required bool selected,
     required bool muted,
-  }) =>
-      m.barFace(label, _style(selected, muted),
-          selected: selected, muted: muted, strength: strength);
+  }) {
+    final last = _lastFace;
+    if (last != null && last.$1 == label && last.$2 == selected && last.$3 == muted) {
+      return last.$4;
+    }
+    final face = m.barFace(label, _style(selected, muted),
+        selected: selected, muted: muted, strength: strength);
+    _lastFace = (label, selected, muted, face);
+    return face;
+  }
 
   Color header(Color label, {required bool selected, required bool muted}) =>
       m.barStrip(label, selected: selected, muted: muted, strength: strength);
@@ -205,12 +214,19 @@ class ClipLook {
         ? decoration(label, selected: amount == null ? selected : amount == 1, muted: muted)
         : BoxDecoration.lerp(decoration(label, selected: false, muted: muted),
             decoration(label, selected: true, muted: muted), amount)!;
-    final painter = face.createBoxPainter();
-    painter.paint(canvas, box.topLeft, ImageConfiguration(size: box.size));
-    painter.dispose();
     final corners =
         face.borderRadius?.resolve(TextDirection.ltr) ?? BorderRadius.zero;
-    return corners.toRRect(box);
+    final shape = corners.toRRect(box);
+    if (face.color != null && face.border == null && face.gradient == null &&
+        face.image == null && face.boxShadow == null &&
+        face.backgroundBlendMode == null && face.shape == BoxShape.rectangle) {
+      canvas.drawRRect(shape, Paint()..color = face.color!);
+    } else {
+      final painter = face.createBoxPainter();
+      painter.paint(canvas, box.topLeft, ImageConfiguration(size: box.size));
+      painter.dispose();
+    }
+    return shape;
   }
 
   void marks(
