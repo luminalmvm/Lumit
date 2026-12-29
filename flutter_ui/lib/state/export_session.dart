@@ -236,6 +236,9 @@ class ExportSession extends ChangeNotifier {
 
   final _lists = <ExportList>[];
 
+  @visibleForTesting
+  bool get settled => _lists.every((list) => list.settled);
+
   ExportList listOf(CompositionReference comp) {
     final list = _lists.where((l) => l.front(comp)).firstOrNull ??
         ExportList.of(comp, _app,
