@@ -1160,6 +1160,8 @@ pub struct BridgeSourceMap {
 pub struct BridgeLayerInfo {
     #[frb(default = false)]
     pub caption_row: bool,
+    #[frb(default = "const []")]
+    pub linked_colours: Vec<crate::api::palettes::BridgeColourSpot>,
     pub has_timeline_span: bool,
     pub name: String,
     pub kind: BridgeLayerKind,
@@ -1560,6 +1562,7 @@ pub struct BridgeTransform {
     /// Orientation, Anchor Z and Scale Z, on a 3D layer, a camera or a light;
     /// `None` on a 2D layer, which has none of them.
     pub depth: Option<BridgeDepthChannels>,
+    pub own_colour: Option<BridgeOwnColour>,
 }
 
 /// After Effects' Orientation, three angles keyed as one turn, and the z of
@@ -1575,6 +1578,14 @@ pub struct BridgeDepthChannels {
     /// X, Y and Z Rotation turn in After Effects' `Rx · Ry · Rz`, as an
     /// imported layer's do, rather than Lumit's `Ry · Rx · Rz`.
     pub after_effects_order: bool,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeOwnColour {
+    pub r: BridgeScalar,
+    pub g: BridgeScalar,
+    pub b: BridgeScalar,
 }
 
 /// A layer's Material options, percentages as After Effects shows them.
@@ -1934,6 +1945,9 @@ pub enum BridgeTransformProp {
     GrazingColourR,
     GrazingColourG,
     GrazingColourB,
+    OwnColourR,
+    OwnColourG,
+    OwnColourB,
 }
 
 /// Which two-axis transform property an axis-mode edit names
@@ -2102,6 +2116,9 @@ impl BridgeTransformProp {
             BridgeTransformProp::GrazingColourR => P::GrazingColourR,
             BridgeTransformProp::GrazingColourG => P::GrazingColourG,
             BridgeTransformProp::GrazingColourB => P::GrazingColourB,
+            BridgeTransformProp::OwnColourR => P::OwnColourR,
+            BridgeTransformProp::OwnColourG => P::OwnColourG,
+            BridgeTransformProp::OwnColourB => P::OwnColourB,
         }
     }
 }
@@ -2134,14 +2151,19 @@ impl BridgeTransform {
             light: None,
             material: None,
             depth: None,
+            own_colour: None,
         }
     }
 
     /// A layer's transform with its camera channels, when it has any.
     #[frb(ignore)]
-    pub(crate) fn read_layer(layer: &lumit_core::model::Layer) -> BridgeTransform {
+    pub(crate) fn read_layer(
+        doc: &lumit_core::model::Document,
+        layer: &lumit_core::model::Layer,
+    ) -> BridgeTransform {
         let offset = layer.start_offset.0;
         let mut out = Self::read_at(&layer.transform, offset);
+        out.own_colour = crate::api::layer_solid::own_colour_of(doc, layer);
         if let lumit_core::model::LayerKind::Camera { zoom, options, .. } = &layer.kind {
             out.camera = Some(BridgeCameraChannels {
                 poi_x: BridgeScalar::read_at(&options.point_of_interest[0], offset),
@@ -2366,6 +2388,11 @@ impl BridgeTransform {
                 from.put(to, from.animation_at(offset)?, offset);
             }
         }
+        if let Some(own) = &self.own_colour {
+            for (to, from) in target.own_colour.iter_mut().zip([&own.r, &own.g, &own.b]) {
+                from.put(to, from.animation_at(offset)?, offset);
+            }
+        }
         if let Some(m) = &self.material {
             let to = &mut target.material;
             let [red, green, blue] = &mut to.grazing_colour;
@@ -2513,7 +2540,7 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn leaving_document(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
+    pub(crate) fn leaving_document(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
         let doc = self.document()?;
         // Only a packed project that was opened here holds such a path.
         if doc.packed.values().all(|entry| entry.original.is_none()) {
@@ -4131,7 +4158,7 @@ impl LayerReference {
     #[frb(sync)]
     pub fn get_transform(&self) -> Result<BridgeTransform, BridgeError> {
         let layer = self.item()?;
-        Ok(BridgeTransform::read_layer(&layer))
+        Ok(BridgeTransform::read_layer(&*self.document()?, &layer))
     }
 
     /// This layer's **motion path** (docs/07 §2.4), or `None` while its
@@ -4756,7 +4783,9 @@ impl LayerReference {
         // Confirm the layer is there before committing, so a stale reference is
         // a calm error rather than a failed op — and its offset is what carries
         // the keys back onto its own clock.
-        let mut ops = self.transform_ops(&self.item()?, prop, &value)?;
+        let layer = self.item()?;
+        let mut ops = self.transform_ops(&layer, prop, &value)?;
+        ops.extend(self.own_colour_ops(&layer, &[(prop, value)])?);
         // An expression's note rides with it as a second op, and the two are
         // one step.
         let op = match ops.len() {

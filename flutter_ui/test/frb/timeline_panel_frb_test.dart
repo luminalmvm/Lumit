@@ -1094,6 +1094,33 @@ void main() {
           reason: 'the dropped footage landed in it as a layer');
     });
 
+    testWidgets('Layer settings asks about every layer only on a shared solid',
+        (tester) async {
+      final p = withComp();
+      final solid = p.comp.addSolidLayer();
+      solid.rename(name: 'Backdrop');
+      await mount(tester, p);
+      final all = find.byKey(const ValueKey('layer-settings-all'));
+      Future<void> open() async {
+        await tester.tap(find.text('Backdrop').first, buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Layer settings…'));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      expect(find.byKey(const ValueKey('layer-settings-colour')), findsOneWidget);
+      expect(all, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('layer-settings-cancel')));
+      await tester.pumpAndSettle();
+
+      solid.duplicate().rename(name: 'Copy');
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      await open();
+      expect(tester.widget<HouseCheckbox>(all).value, isFalse);
+    });
+
     testWidgets('New layer adds every kind, newest on top', (tester) async {
       final p = withComp();
       await mount(tester, p);

@@ -11,6 +11,7 @@ use super::{
 };
 use crate::fx::params::Unit;
 use crate::fx::schema::ParamKind;
+use crate::model::own_colour::OWN_COLOUR;
 use crate::model::{Composition, Document, Layer, LayerKind, ProjectItem, TransformProp};
 use crate::ops::Op;
 
@@ -244,8 +245,13 @@ pub fn ops(doc: &Document, comp: Uuid, settings: &[Setting]) -> Vec<Op> {
 fn layer_ops(comp: Uuid, settings: &[Setting], before: &Layer, after: &Layer, made: &mut Vec<Op>) {
     let layer = after.id;
     for setting in settings {
-        let Target::Transform { layer: on, props } = &setting.target else {
-            continue;
+        let (on, props) = match &setting.target {
+            Target::Transform { layer, props } => (layer, props.as_slice()),
+            Target::TextRow {
+                layer,
+                value: TextRow::Fill,
+            } => (layer, OWN_COLOUR.as_slice()),
+            _ => continue,
         };
         if *on != layer {
             continue;

@@ -64,7 +64,7 @@ Widget roomPacedBar(double fraction, {double height = 4}) => Builder(
             ? Duration.zero
             : const Duration(seconds: 1),
         builder: (context, shown, _) => HouseProgressBar(
-            fraction: shown, height: height, eased: false, fill: proSweep),
+            fraction: shown, height: height, eased: false, pro: true),
       ),
     );
 

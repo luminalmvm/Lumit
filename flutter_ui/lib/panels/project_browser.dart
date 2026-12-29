@@ -304,7 +304,10 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
 
   /// Leave the rows the open folder shows. The list folds folders open where
   /// they stand; pictures and filmstrips show one folder at a time.
-  void _filterRows(List<_TreeRow> rows) {
+  bool _counts(String id) =>
+      _itemById[id] != null && _itemById[id] is! ItemReference_Folder;
+
+  int _filterRows(List<_TreeRow> rows) {
     final b = _browse;
     if (b.folder.isNotEmpty && !b.smart && !_parents.containsKey(b.folder)) {
       b.folder = '';
@@ -338,6 +341,10 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
         _ => !list && (_parents[id] ?? '') != b.folder,
       };
     });
+    final shown = [for (final row in rows) projectItemId(row.item)];
+    return (_filtering || b.smart ? shown : _itemById.keys.where(inside))
+        .where(_counts)
+        .length;
   }
 
   void _requestRow(FootageReference f, String id) {

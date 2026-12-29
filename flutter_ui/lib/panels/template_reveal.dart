@@ -55,6 +55,7 @@ import 'transform_rows_frb.dart';
         twoNode: info.camera?.twoNode ?? false,
         light: info.light,
         material: info.material,
+        ownColour: info.transform.ownColour != null,
       );
       for (final group in groups) {
         if (group.axes.any((axis) => axis.prop == row.props.first)) {
@@ -108,6 +109,9 @@ import 'transform_rows_frb.dart';
       final param = row.param;
       if (param == null) return none;
       return (open: [inputsPath(id)], row: '${inputsPath(id)}/$param');
+    case BridgeRowKind.textFill when info.transform.ownColour != null:
+      final path = transformGroupPath(id, ownColourGroup(info.kind));
+      return (open: [path], row: path);
     case BridgeRowKind.text ||
           BridgeRowKind.font ||
           BridgeRowKind.textSize ||

@@ -82,6 +82,7 @@ import 'timeline_extras_frb.dart' show showMenuAt;
 import 'property_link.dart';
 import 'package:syntax_highlight/syntax_highlight.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
+import '../state/colour_links.dart';
 
 /// Where a **logarithmic** slider's thumb sits, and what it is worth there.
 ///
@@ -391,7 +392,8 @@ class EffectParamRowFrb extends StatelessWidget {
     if(axes==null || axes.isEmpty)return child;
     final path=rowPath ?? ParamRowPath.of(context) ?? '${effectPath('$ownerLayerId','$effectId')}/${param.id}';
     return effectAnimationRows(context,child,path,comp,axes,onSeek,
-      ()=>context.read<LumitUiState>().model.refreshIfMoved());
+      ()=>context.read<LumitUiState>().model.refreshIfMoved(),
+      colour:value is BridgeEffectValue_Colour);
   }
 
   bool get _still {
@@ -1060,7 +1062,8 @@ class EffectParamRowFrb extends StatelessWidget {
         scalars.any((s) => s is BridgeScalar_Expression)) {
       return null;
     }
-    return (time) => sampledColour(_colourFrom(scalars), time, owner);
+    return (time) => sampledColour(
+        _colourFrom([for (final s in scalars) s.baseCurve]), time, owner);
   }
 
   BridgeEffectValue _valueOfScalars(List<BridgeScalar> next) => next.length == 4
@@ -1107,6 +1110,13 @@ class EffectParamRowFrb extends StatelessWidget {
   BridgeEffectValue? get _baseValue => switch (value) {
     BridgeEffectValue_Float(field0: final BridgeScalar_Layered s) =>
         BridgeEffectValue.float(s.baseCurve),
+    BridgeEffectValue_Colour(field0: final c)
+        when [c.r, c.g, c.b, c.a].any((s) => s.lanes.isNotEmpty) =>
+      BridgeEffectValue.colour(BridgeColour(
+          r: c.r.baseCurve,
+          g: c.g.baseCurve,
+          b: c.b.baseCurve,
+          a: c.a.baseCurve)),
     _ => value,
   };
 
@@ -2339,6 +2349,8 @@ class EffectParamRowFrb extends StatelessWidget {
     final held = [colour.r, colour.g, colour.b, colour.a].any(_bareExpression);
 
     final shown = now.onScreen.clipped;
+    final linked =
+        owner != null && colourLinked(context, owner, id, param.id);
 
     // The value written for a picked colour: the three channels clamped to the
     // parameter's declared range, with alpha left alone.
@@ -2388,6 +2400,7 @@ class EffectParamRowFrb extends StatelessWidget {
                         color: Color.lerp(
                             t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
                   ),
+                  child: linked ? PaletteMark(on: shown) : null,
                 ),
               ),
             ),

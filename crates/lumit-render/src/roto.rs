@@ -84,7 +84,7 @@ pub struct RotoKey {
     /// name says what that comp looked like when it was read, so a press of
     /// Propagate reads it again rather than believing the files from last
     /// time.
-    rendered: Option<[u8; 16]>,
+    rendered: Option<([u8; 16], Uuid)>,
 }
 
 impl RotoKey {
@@ -115,13 +115,13 @@ impl RotoKey {
         let older = Self::named(&h, block, settings).media;
         h.update(doc.as_bytes());
         RotoKey {
-            rendered: Some(older),
+            rendered: Some((older, comp)),
             ..Self::named(&h, block, settings)
         }
     }
 
     fn older(self) -> Option<Self> {
-        self.rendered.map(|media| RotoKey { media, ..self })
+        self.rendered.map(|(media, _)| RotoKey { media, ..self })
     }
 
     fn named(media_hash: &blake3::Hasher, block: &RotoBlock, settings: RotoSettings) -> Self {

@@ -6,6 +6,7 @@ use crate::shape::{GradientStop, ShapeItem};
 
 pub(super) fn properties(layer: &Layer) -> impl Iterator<Item = &Property> {
     let mut out: Vec<&Property> = vec![&layer.volume_db, &layer.pan];
+    out.extend(layer.transform.own_colour.iter());
     out.extend(layer.audio_routes.sends.iter().map(|send| &send.level_db));
     if let Interpolation::Flow(flow) = &layer.interpolation {
         out.push(&flow.input_fps);
