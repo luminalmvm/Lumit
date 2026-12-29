@@ -193,8 +193,10 @@ fn keep_at(path: &Path, comp: Uuid, list: BridgeExportList) {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+    #[cfg(feature = "media")]
     use crate::api::export::BridgeExportAlso;
 
+    #[cfg(feature = "media")]
     fn named(folder: &Path, name: &str, codec: &str) -> BridgeExportName {
         BridgeExportName {
             folder: folder.to_string_lossy().into_owned(),
@@ -208,6 +210,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "media")]
     fn leaves(asked: &[BridgeExportName]) -> Vec<String> {
         names(asked)
             .iter()
