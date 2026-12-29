@@ -196,14 +196,14 @@ pub(crate) fn private_bytes() -> u64 {
 }
 
 #[cfg(windows)]
-struct Card {
+struct VideoMemoryAdapter {
     adapter: windows::Win32::Graphics::Dxgi::IDXGIAdapter3,
     luid: (i32, u32),
     dedicated: u64,
 }
 
 #[cfg(windows)]
-impl Card {
+impl VideoMemoryAdapter {
     fn open() -> Option<Self> {
         use windows::core::Interface;
         use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
@@ -270,13 +270,13 @@ pub(crate) fn card_usage() -> Option<((u64, u64), (u64, u64))> {
     #[cfg(windows)]
     {
         use std::sync::Arc;
-        static CARD: Mutex<Option<Arc<Card>>> = Mutex::new(None);
+        static CARD: Mutex<Option<Arc<VideoMemoryAdapter>>> = Mutex::new(None);
         let held = || CARD.lock().unwrap_or_else(|p| p.into_inner());
         let current = held().clone();
         let card = match current {
             Some(card) => card,
             None => {
-                let opened = Arc::new(Card::open()?);
+                let opened = Arc::new(VideoMemoryAdapter::open()?);
                 let mut cache = held();
                 cache.get_or_insert_with(|| opened.clone()).clone()
             }
