@@ -69,6 +69,7 @@ fn in_format(base: &ExportSpec, format: ExportFormat) -> ExportSpec {
     let also = AlsoWrite {
         format,
         suffix: String::new(),
+        own: None,
     };
     let mut spec = ExportSpec {
         bitrate: base.bitrate,
@@ -77,13 +78,6 @@ fn in_format(base: &ExportSpec, format: ExportFormat) -> ExportSpec {
     };
     if format == ExportFormat::Video(VideoCodec::HapAlpha) {
         spec.channels = Channels::RgbAlpha;
-    }
-    if let Some(depth) = caps
-        .depths
-        .first()
-        .filter(|_| !caps.depths.contains(&spec.depth))
-    {
-        spec.depth = *depth;
     }
     if caps.audio && !caps.audio_rates.contains(&spec.audio_rate) {
         spec.audio_rate = ExportSpec::default().audio_rate;
