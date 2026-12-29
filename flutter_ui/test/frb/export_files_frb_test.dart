@@ -284,9 +284,13 @@ void main() {
         await add(tester, kind);
       }
       expect(find.byType(ExportFiles), findsOneWidget);
-      expect(find.byKey(const ValueKey('export-start')), findsOneWidget);
+      expect(find.byKey(const ValueKey('export-start')).hitTestable(),
+          findsOneWidget);
+      tester.view.physicalSize = const Size(400, 900);
+      await shown(tester);
+      expect(find.byType(ExportFiles), findsOneWidget);
       expect(tester.takeException(), isNull);
-    }, size: const Size(400, 420));
+    }, size: const Size(400, 370));
 
     check('Command and Return export, and Export again repeats it all',
         (tester) async {

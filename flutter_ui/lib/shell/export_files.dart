@@ -27,6 +27,7 @@ import 'export_queue_rows.dart';
 const double _rowHeight = 44;
 const double _headHeight = 30;
 const double exportFilesLeast = _headHeight * 2 + _rowHeight + 8;
+const double exportFilesShort = 440;
 
 String exportSpanLabel(ExportSpan span, (int, int)? work) => switch (span) {
       ExportSpan.workArea => work == null
@@ -105,6 +106,7 @@ class _ExportFilesState extends State<ExportFiles> {
           children: [
             Flexible(
               child: SingleChildScrollView(
+                primary: false,
                 padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -135,37 +137,36 @@ class _ExportFilesState extends State<ExportFiles> {
     return SizedBox(
       height: _headHeight,
       child: Row(children: [
-        Flexible(
-          child: _opens(
-            t,
-            const ValueKey('export-comp'),
-            [
-              glyph.LumitIcon(LumitIcons.composition,
-                  size: 14, colour: t.textMuted),
-              const SizedBox(width: 6),
-              Flexible(child: MiddleEllipsis(of.name, style: t.bodyStrong)),
-            ],
-            (close) =>
-                _comps(close, _list.app.comps(), _session.show, of.comp),
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _opens(
+              t,
+              const ValueKey('export-comp'),
+              [
+                glyph.LumitIcon(LumitIcons.composition,
+                    size: 14, colour: t.textMuted),
+                const SizedBox(width: 6),
+                Flexible(child: MiddleEllipsis(of.name, style: t.bodyStrong)),
+              ],
+              (close) =>
+                  _comps(close, _list.app.comps(), _session.show, of.comp),
+            ),
           ),
         ),
         const SizedBox(width: 8),
-        const Spacer(),
-        Flexible(
-          flex: 2,
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: _opens(
-              t,
-              const ValueKey('export-span'),
-              [
-                Flexible(
-                  child: _text(exportSpanLabel(of.span, of.timing.work),
-                      t.body.copyWith(color: t.textSecondary)),
-                ),
-              ],
-              (close) => _spans(close, of),
-            ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 180),
+          child: _opens(
+            t,
+            const ValueKey('export-span'),
+            [
+              Flexible(
+                child: _text(exportSpanLabel(of.span, of.timing.work),
+                    t.body.copyWith(color: t.textSecondary)),
+              ),
+            ],
+            (close) => _spans(close, of),
           ),
         ),
         const SizedBox(width: 6),

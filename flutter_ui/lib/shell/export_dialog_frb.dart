@@ -283,7 +283,8 @@ class ExportSettingsPanel extends StatelessWidget {
         final list =
             kIsWeb || queued != null ? null : session.listOf(comp);
         final fresh = list == null || list.asked != request;
-        Widget settings() => ExportSettingsBody(
+        Widget settings([Widget? above]) => ExportSettingsBody(
+          above: above,
           key: ValueKey((comp, queued, list?.open, request)),
           list: list,
           file: list?.open,
@@ -308,24 +309,29 @@ class ExportSettingsPanel extends StatelessWidget {
           child: list == null
               ? settings()
               : LayoutBuilder(
-                  builder: (context, box) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                            maxHeight: max(
-                                exportFilesLeast, box.maxHeight * 0.4)),
-                        child: ExportFiles(
-                            key: ObjectKey(list), list: list, ui: ui),
-                      ),
-                      Expanded(
-                        child: ListenableBuilder(
-                          listenable: list,
-                          builder: (context, _) => settings(),
-                        ),
-                      ),
-                    ],
-                  ),
+                  builder: (context, box) {
+                    final short = box.maxHeight < exportFilesShort;
+                    final files = ExportFiles(
+                        key: GlobalObjectKey(list), list: list, ui: ui);
+                    final below = ListenableBuilder(
+                      listenable: list,
+                      builder: (context, _) => settings(short ? files : null),
+                    );
+                    return short
+                        ? below
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                    maxHeight: max(
+                                        exportFilesLeast, box.maxHeight * 0.4)),
+                                child: files,
+                              ),
+                              Expanded(child: below),
+                            ],
+                          );
+                  },
                 ),
         );
       },
@@ -357,6 +363,7 @@ class ExportSettingsBody extends StatefulWidget {
   final String? on;
   final ExportList? list;
   final ExportFile? file;
+  final Widget? above;
   final Object? asked;
   final VoidCallback onClose;
 
@@ -374,6 +381,7 @@ class ExportSettingsBody extends StatefulWidget {
     this.on,
     this.list,
     this.file,
+    this.above,
     this.asked,
     required this.onClose,
   });
@@ -1409,6 +1417,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (widget.above case final above?) above,
                 if (_lacking.isNotEmpty)
                   Padding(
                     padding: exportBodyPadding,
