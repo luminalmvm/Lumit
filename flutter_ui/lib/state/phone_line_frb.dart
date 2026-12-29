@@ -294,7 +294,8 @@ class PhoneLine extends ChangeNotifier {
     }
     if (state is BridgeExportQueueState_Done ||
         state is BridgeExportQueueState_Failed) {
-      _ended.putIfAbsent(item.id, () => now);
+      _ended.putIfAbsent(
+          item.id, () => item.facts.ended > 0 ? item.facts.ended : now);
     }
     final running = state is BridgeExportQueueState_Running ? state : null;
     return {

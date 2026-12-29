@@ -31,6 +31,7 @@ import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/finished.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart';
@@ -1240,7 +1241,7 @@ void main() {
       expect(find.text('An addon this project needs is not installed'),
           findsOneWidget,
           reason: 'the window says what is wrong, in the reader\'s language');
-      expect(find.byKey(const ValueKey('export-open-addons')), findsOneWidget,
+      expect(find.byKey(const ValueKey('export-check-fix-refused')), findsOneWidget,
           reason: 'and the page that mends it is one press away');
       expect(exportQueueList().where((i) => i.path == target), isEmpty,
           reason: 'nothing was queued and nothing was written');
@@ -1352,6 +1353,14 @@ void main() {
           state: state,
           job: '',
           also: const [],
+          facts: const BridgeExportFacts(
+              width: 0,
+              frames: 0,
+              ended: 0,
+              edited: false,
+              missing: false,
+              earlier: false,
+              kept: false),
         );
 
     test('the export monitor follows running rows only on the Export page', () {

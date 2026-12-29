@@ -37,14 +37,16 @@ import 'dart:io' show Directory, File;
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerKind;
+import 'package:lumit_flutter/src/rust/api/export/check.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart'
+    show BridgeLayerKind, BridgeLayerSwitch;
 import 'package:lumit_flutter/src/rust/api/mixer.dart' show BridgeLoudnessTarget;
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/remote.dart';
@@ -58,6 +60,7 @@ import '../l10n/strings.dart';
 import '../main.dart';
 import '../panels/loudness_commands.dart'
     show loudnessPresets, loudnessTargetLabel, presetTruePeakDb;
+import '../panels/project_row_frb.dart' show relinkFootage;
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
 import '../state/addons.dart' show blendAddonId;
 import '../state/file_dialogs.dart';
@@ -71,12 +74,14 @@ import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
 import '../state/dock.dart' show Panel;
 import '../state/export_session.dart';
+import 'settings_rows.dart' show byteSize;
 import 'settings_window_frb.dart';
 import 'status_line_frb.dart';
 
 part 'export_rows.dart';
 part 'export_formats.dart';
 part 'export_also.dart';
+part 'export_checks.dart';
 
 const double exportDialogWidth = 640;
 
@@ -386,9 +391,12 @@ class _ExportDialogState extends State<ExportSettingsBody> {
 
   String? _path;
 
-  /// The path the system's Save dialogue handed back, which has already asked
-  /// about writing over a file. Any other path is asked about here.
-  String? _picked;
+  Object? _over;
+  BridgeExportFaults? _faults;
+  String? _faultsPath;
+  Object? _faultsAsked;
+  bool _seeThrough = false;
+  bool _allChecks = false;
   bool _openFolder = false;
   bool _makeANoise = false;
   String? _refused;
@@ -609,9 +617,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     _recompute();
     try {
       _lacking = widget.comp.shareLacking();
-      _unread = widget.comp.unreadModels();
     } catch (_) {
     }
+    _readModels();
     // The frames it reads, where everything can be had from someone: the
     // least to send that still delivers at full quality.
     if (_lacking.isNotEmpty && _lacking.every((l) => l.holders.isNotEmpty)) {
@@ -640,6 +648,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     if (spec != null && item != null) _reopen(spec, item.path);
     widget.host?.cutTimeSelection.addListener(_followRegion);
     widget.host?.model.addListener(_scheduleRefresh);
+    unawaited(_lookThrough());
   }
 
   Timer? _refreshTimer;
@@ -699,7 +708,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       _span = _Span.wholeComp;
     }
     _readRegion(ui, select: false);
+    _readModels();
     _edit(() {});
+    unawaited(_lookThrough());
   }
 
   void _readRegion(LumitUiState ui, {required bool select}) {
@@ -845,17 +856,13 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       }
       _openFolder = spec.openFolder;
       _makeANoise = spec.makeANoise;
-      _path = _picked = _queuedPath = path;
-      _queuedCaptions = spec.captions;
-      _queuedAlso = spec.also;
+      _path = path;
+      _over = _target;
     });
   }
 
   Float64List? _queuedRegion;
-  String? _queuedPath;
   (int, int)? _unsaidRange;
-  BridgeCaptionsOut? _queuedCaptions;
-  List<BridgeExportAlso>? _queuedAlso;
 
   @override
   void dispose() {
@@ -924,6 +931,16 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     return most > 0 && rate > most ? most.toDouble() : rate;
   }
 
+  double? get _fileBytes {
+    // A bit rate the encoder chose for itself is not a number this dialog may
+    // multiply out, so the estimate simply is not offered — a file with a
+    // picture whose rate nobody set has no size anyone can state.
+    if (_caps.video && _bitrateBps <= 0 || _compFps <= 0) return null;
+    final (start, end) = _range;
+    final bits = (_caps.video ? _bitrateBps : 0) + (_sounds ? _audioRate : 0);
+    return bits * (end - start).clamp(0, 1 << 30) / _compFps / 8;
+  }
+
   String get _summary {
     final (start, end) = _range;
     final span = (end - start).clamp(0, 1 << 30);
@@ -940,15 +957,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       '$height',
       _formatRate(_rate),
     );
-    // A bit rate the encoder chose for itself is not a number this dialog may
-    // multiply out, so the estimate simply is not offered — a file with a
-    // picture whose rate nobody set has no size anyone can state.
-    if (_caps.video && _bitrateBps <= 0) return line;
-    final bits = (_caps.video ? _bitrateBps : 0) + (_sounds ? _audioRate : 0);
-    if (bits <= 0) return line;
     // Megabytes under a gigabyte, and nothing at all under a megabyte: an
     // estimate of nought is no estimate.
-    final megabytes = bits * seconds / 8 / 1e6;
+    final megabytes = (_fileBytes ?? 0) / 1e6;
     if (megabytes < 1) return line;
     final size = megabytes >= 1000
         ? l10n.exportSummarySize((megabytes / 1000).toStringAsFixed(1))
@@ -1063,6 +1074,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     // be delivered is a question about this project's colour config.
     _check = widget.comp.exportSpecCheck(spec: spec);
     _recomputeAlso();
+    unawaited(_lookForFaults());
     final ui = widget.host;
     if (ui == null || kIsWeb) return;
     final source = _preview = ExportSource(widget.comp, (at, playback) {
@@ -1087,6 +1099,32 @@ class _ExportDialogState extends State<ExportSettingsBody> {
         ui.exportSource.value = source;
       }
     });
+  }
+
+  Future<void> _lookForFaults() async {
+    final asked = _faultsAsked = Object();
+    final path = _path;
+    try {
+      final found = await widget.comp.exportFaults(
+          spec: _spec, path: path ?? '', except: widget.queued);
+      if (!mounted || !identical(asked, _faultsAsked)) return;
+      setState(() {
+        _faults = found;
+        _faultsPath = path;
+      });
+    } catch (_) {
+    }
+  }
+
+  Future<void> _lookThrough() async {
+    if (widget.host == null || kIsWeb) return;
+    final (first, last) = _range;
+    try {
+      final seen = await widget.comp
+          .exportSeeThrough(spec: _spec, frame: (first + last) ~/ 2);
+      if (mounted && seen != _seeThrough) setState(() => _seeThrough = seen);
+    } catch (_) {
+    }
   }
 
   @override
@@ -1135,88 +1173,94 @@ class _ExportDialogState extends State<ExportSettingsBody> {
             ),
           ),
         ),
-        if (_refusal.isNotEmpty)
-          Padding(
-            padding: exportBodyPadding,
-            child: Text(_refusal,
-                key: const ValueKey('export-refused'), style: dialogMono(t)),
-          ),
-        dialogFooter(
-          t,
-          summary: _waiting ?? _remoteSummary ?? _summary,
-          leading: _waiting == null && _refusal.isEmpty
-              ? _lacksLine(t)
-              : null,
-          keyPrefix: 'export',
-          actions: [
-            if (_waiting != null)
-              HouseButton(
-                key: const ValueKey('export-footage-cancel'),
-                onPressed: _stopWaiting,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(l10n.cancel),
-              ),
-            if (_refusedForAddon)
-              HouseButton(
-                key: const ValueKey('export-open-addons'),
-                onPressed: () => unawaited(showSettingsWindowFrb(context,
-                    initialPage: SettingsPage.addons,
-                    row: _unread.isEmpty ? null : blendAddonId)),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(l10n.openAddons),
-              ),
-            if (widget.queued != null)
-              HouseButton(
-                onPressed: widget.onClose,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(l10n.cancel),
-              ),
-            if (widget.queued != null)
-              HouseButton(
-                key: const ValueKey('export-save-queued'),
-                primary: true,
-                autofocus: true,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                onPressed: _canQueue ? _saveQueued : null,
-                child: Text(_failedItem ? l10n.exportQueueAgain : l10n.save),
-              )
-            else ...[
-              // Another computer's queue is its own, so there is nothing to
-              // add to here.
-              if (_on.isEmpty)
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          _checkLines(t),
+          dialogFooter(
+            t,
+            summary: _waiting ?? _remoteSummary ?? _summary,
+            leading: _waiting == null && _refusal.isEmpty
+                ? _lacksLine(t)
+                : null,
+            keyPrefix: 'export',
+            actions: [
+              if (_waiting != null)
                 HouseButton(
-                  key: const ValueKey('export-add-to-queue'),
-                  onPressed: _canQueue ? () => _queue(start: false) : null,
+                  key: const ValueKey('export-footage-cancel'),
+                  onPressed: _stopWaiting,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(l10n.exportAddToQueue),
+                  child: Text(l10n.cancel),
                 ),
-              ListenableBuilder(
-                listenable: widget.host?.exportSession.delivery ?? const AlwaysStoppedAnimation(0),
-                builder: (context, button) => _on.isEmpty && widget.host?.exportSession.delivery.active != null
-                    ? const SizedBox.shrink() : button!,
-                child: HouseButton(
-                key: const ValueKey('export-start'),
-                primary: true,
-                autofocus: widget.host == null,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                onPressed: !_canQueue
-                    ? null
-                    : _on.isEmpty
-                        ? () => _queue(start: true)
-                        : _send,
-                child: Text(l10n.exportAction),
-              )),
+              if (widget.queued != null)
+                HouseButton(
+                  onPressed: widget.onClose,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(l10n.cancel),
+                ),
+              if (widget.queued != null)
+                HouseButton(
+                  key: const ValueKey('export-save-queued'),
+                  primary: true,
+                  autofocus: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  onPressed: _canQueue ? _saveQueued : null,
+                  child: Text(_failedItem ? l10n.exportQueueAgain : l10n.save),
+                )
+              else ...[
+                // Another computer's queue is its own, so there is nothing to
+                // add to here.
+                if (_on.isEmpty)
+                  HouseButton(
+                    key: const ValueKey('export-add-to-queue'),
+                    onPressed: _canQueue ? () => _queue(start: false) : null,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(l10n.exportAddToQueue),
+                  ),
+                ListenableBuilder(
+                  listenable: widget.host?.exportSession.delivery ?? const AlwaysStoppedAnimation(0),
+                  builder: (context, button) => _on.isEmpty && widget.host?.exportSession.delivery.active != null
+                      ? const SizedBox.shrink() : button!,
+                  child: HouseButton(
+                  key: const ValueKey('export-start'),
+                  primary: true,
+                  autofocus: widget.host == null,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  onPressed: !_canQueue
+                      ? null
+                      : _on.isEmpty
+                          ? () => _queue(start: true)
+                          : _send,
+                  child: Text(l10n.exportAction),
+                )),
+              ],
             ],
-          ],
-        ),
+          ),
+        ]),
       ],
     );
   }
 
   String get _refusal => _waiting != null ? '' : _refused ?? _check;
 
-  /// A spec the format will actually carry. A refusal stands above the footer,
-  /// so the reason is read before the button is missed.
+  Future<void> _openAddons() async {
+    await showSettingsWindowFrb(context,
+        initialPage: SettingsPage.addons,
+        row: _unread.isEmpty ? null : blendAddonId);
+    if (mounted) setState(_readModels);
+  }
+
+  void _readModels() {
+    try {
+      _unread = widget.comp.unreadModels();
+      if (_refusedForAddon && !widget.comp.addonNeeded()) {
+        _refused = null;
+        _refusedForAddon = false;
+      }
+    } catch (_) {
+    }
+  }
+
+  /// A spec the format will actually carry. A refusal heads the lines above the
+  /// footer, so the reason is read before the button is missed.
   /// Somewhere to write is not asked for here: with none chosen yet, pressing
   /// the button asks.
   bool get _canQueue => _check.isEmpty && _waiting == null;
@@ -1386,10 +1430,12 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                             lead: _computerName(_on))
                         : _well(
                             t,
-                            _path == null ? l10n.exportNotChosen : _leaf(_path!),
+                            _path == null
+                                ? l10n.exportNotChosen
+                                : _leaf(_lands!),
                             key: const ValueKey('export-path'),
                             tone: t.textMuted,
-                            tip: _path,
+                            tip: _lands,
                           ),
                   ),
                 ),
@@ -3187,12 +3233,21 @@ class _ExportDialogState extends State<ExportSettingsBody> {
             label: _format.pickerLabel,
             numbered: _format.type == ExportOutputType.imageSequence,
           );
-    if (path != null) _edit(() => _path = _picked = path);
+    if (path == null) return;
+    _edit(() {
+      _path = path;
+      _over = !_images &&
+              !_captionsBeside &&
+              !_stems &&
+              _also.isEmpty &&
+              _taken(path)
+          ? _target
+          : null;
+    });
   }
 
   /// Queue the export, and show the queue. A refusal — a spec the encoder will
-  /// not take — is shown in the footer where the summary was, rather than
-  /// swallowed.
+  /// not take — is shown above the footer, rather than swallowed.
   Future<void> _queue({required bool start}) async {
     final path = await _where();
     if (path == null || !mounted) return;
@@ -3229,46 +3284,14 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   void _queued() {
     if (widget.host case final ui?) revealExportPanel(ui, Panel.exportQueue);
     widget.onClose();
+    if (mounted) _edit(() {});
   }
 
-  /// Where the file goes, asked for when nothing is chosen yet. A file it would
-  /// write over is asked about first. Null for none.
+  /// Where the file goes, asked for when nothing is chosen yet. Null for none.
   Future<String?> _where() async {
     if (_path == null) await _choose();
     if (!mounted) return null;
-    var path = _path;
-    if (path == null) return null;
-    // A sequence's frames were never in the Save dialogue's question, so its
-    // first frame is always asked about.
-    if ((path != _picked ||
-            _images ||
-            _captionsBeside ||
-            _also.isNotEmpty) &&
-        exportPathTaken(
-            path: path,
-            codec: _format.key,
-            captions: _captionsOut,
-            also: _spec.also)) {
-      final keep = await askLumitChoice<bool>(
-        context: context,
-        title: l10n.exportOverwriteTitle,
-        question: l10n.exportOverwriteQuestion(_leaf(path)),
-        answers: [
-          (l10n.exportOverwrite, false),
-          (l10n.exportKeepBoth, true),
-        ],
-      );
-      if (keep == null || !mounted) return null;
-      if (keep) {
-        path = exportFreePath(
-            path: path,
-            codec: _format.key,
-            captions: _captionsOut,
-            also: _spec.also);
-        setState(() => _path = path);
-      }
-    }
-    return path;
+    return _free;
   }
 
   Future<void> _send() async {
@@ -3499,41 +3522,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   }
 
   Future<void> _saveQueued() async {
-    var path = _path;
+    final path = _free;
     final id = widget.queued;
     if (path == null || id == null) return;
-    final same = path == _queuedPath &&
-        _captionsOut == _queuedCaptions &&
-        listEquals(_spec.also, _queuedAlso);
-    if (!same &&
-        (path != _picked ||
-            _images ||
-            _captionsBeside ||
-            _also.isNotEmpty) &&
-        exportPathTaken(
-            path: path,
-            codec: _format.key,
-            captions: _captionsOut,
-            also: _spec.also,
-            except: id)) {
-      final keep = await askLumitChoice<bool>(
-        context: context,
-        title: l10n.exportOverwriteTitle,
-        question: l10n.exportOverwriteQuestion(_leaf(path)),
-        answers: [
-          (l10n.exportOverwrite, false),
-          (l10n.exportKeepBoth, true),
-        ],
-      );
-      if (keep == null || !mounted) return;
-      if (keep) {
-        path = exportFreePath(
-            path: path,
-            codec: _format.key,
-            captions: _captionsOut,
-            also: _spec.also);
-      }
-    }
     if (_failedItem) {
       try {
         final copy = _ofRun ? exportQueueAgain(id: id) : null;

@@ -303,6 +303,7 @@ fn a_config_defined_working_space_carries_the_built_in_edges_across() {
 #[test]
 fn a_footage_layers_pixels_carry_the_items_colour_space() {
     use lumit_core::model::LayerKind;
+    use lumit_core::sequence::{Clip, ClipSource};
     use lumit_render::colour::footage_colour_space;
 
     let dir = tempfile::tempdir().unwrap();
@@ -313,16 +314,31 @@ fn a_footage_layers_pixels_carry_the_items_colour_space() {
 
     let footage = LayerKind::Footage { item };
     assert_eq!(
-        footage_colour_space(&doc, &footage).as_deref(),
+        footage_colour_space(&doc, &footage, 0.0).as_deref(),
         Some("srgb_texture")
     );
+
+    let second = |n| lumit_core::time::Rational::new(n, 1).unwrap();
+    let clip = |source, at| Clip::new(source, second(0), second(1), second(at), second(1));
+    let row = LayerKind::Sequence {
+        clips: vec![
+            clip(ClipSource::Solid(Uuid::now_v7()), 0),
+            clip(ClipSource::Footage(item), 1),
+        ]
+        .into(),
+    };
+    let shown = |lt| footage_colour_space(&doc, &row, lt);
+    assert_eq!(shown(0.5), None);
+    assert_eq!(shown(1.5).as_deref(), Some("srgb_texture"));
+    assert_eq!(shown(2.5), None);
 
     assert_eq!(
         footage_colour_space(
             &doc,
             &LayerKind::Solid {
                 def: Uuid::now_v7()
-            }
+            },
+            0.0
         ),
         None
     );
@@ -331,5 +347,5 @@ fn a_footage_layers_pixels_carry_the_items_colour_space() {
     if let Some(ProjectItem::Footage(f)) = plain.items.first_mut() {
         f.colour_space = None;
     }
-    assert_eq!(footage_colour_space(&plain, &footage), None);
+    assert_eq!(footage_colour_space(&plain, &footage, 0.0), None);
 }

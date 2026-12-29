@@ -355,8 +355,9 @@ class ExtensionHost with WidgetsBindingObserver {
     try {
       ended = [
         for (final item in exportQueueList())
-          if (item.state is BridgeExportQueueState_Done ||
-              item.state is BridgeExportQueueState_Failed)
+          if (!item.facts.earlier &&
+              (item.state is BridgeExportQueueState_Done ||
+                  item.state is BridgeExportQueueState_Failed))
             item,
       ];
     } catch (_) {
