@@ -14,6 +14,7 @@ fn revised_export_keeps_the_prefix_and_replaces_the_changed_frames() {
         (Hevc, "mp4"),
         (Vp9, "webm"),
         (QtAnimation, "mov"),
+        (HapQ, "mov"),
         (ProRes422Proxy, "mov"),
         (ProRes422Lt, "mov"),
         (ProRes422, "mov"),

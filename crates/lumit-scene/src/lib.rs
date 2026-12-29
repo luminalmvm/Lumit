@@ -1,10 +1,9 @@
 //! A 3D model read from a file, as plain data.
 //!
-//! Every format Lumit opens (glTF and GLB, FBX, OBJ, and whatever Blender turns
-//! into GLB for us) is read into one [`ModelScene`], so the draw never needs to
-//! know where a model came from. It lives in the engine's cache, never in the
-//! project: the project keeps the file and the layer's rows, and the scene is
-//! read again from the file.
+//! Every format Lumit opens, and whatever Blender turns into GLB for us, is read
+//! into one [`ModelScene`], so the draw never needs to know where a model came
+//! from. It lives in the engine's cache, never in the project: the project keeps
+//! the file and the layer's rows, and the scene is read again from the file.
 //!
 //! The space is glTF's: metres, Y up, right-handed, a camera looking down -Z.
 //! A composition is Y down with Z going away from the eye, so a model reaches
@@ -15,13 +14,19 @@ use std::sync::atomic::AtomicBool;
 
 use lumit_ingress::{Budget, Limits};
 
+mod abc_file;
+mod curves;
+mod dae_file;
+mod faces;
 #[cfg(not(target_arch = "wasm32"))]
 mod fbx_file;
 mod files;
 mod gltf_file;
 pub mod parts;
+mod ply_file;
 pub mod pose;
 mod settle;
+mod stl_file;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fixtures;
@@ -45,6 +50,7 @@ pub struct ModelScene {
     pub bounds: Bounds,
     /// Files the model asked for that could not be found, as it named them.
     pub missing: Vec<String>,
+    pub ours: bool,
 }
 
 /// A card: one square metre facing the comp's default camera, seen from both
@@ -294,7 +300,7 @@ pub struct UvTransform {
     pub scale: [f32; 2],
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Wrap {
     #[default]
     Repeat,
@@ -425,7 +431,11 @@ pub enum SceneError {
 
 /// The extensions [`read`] opens itself, lower case. The rest of
 /// [`is_model`]'s go through Blender.
-pub const EXTENSIONS: [&str; 5] = ["gltf", "glb", "fbx", "obj", "vdb"];
+pub const EXTENSIONS: [&str; 9] = [
+    "gltf", "glb", "fbx", "obj", "vdb", "stl", "ply", "dae", "abc",
+];
+
+pub const READS_AS: u32 = 1;
 
 pub fn is_model(path: impl AsRef<FilePath>) -> bool {
     let ext = extension(path.as_ref());
@@ -438,12 +448,19 @@ pub fn is_volume(path: impl AsRef<FilePath>) -> bool {
     extension(path.as_ref()) == "vdb"
 }
 
+pub fn opens_either_way(path: impl AsRef<FilePath>) -> bool {
+    let ext = extension(path.as_ref());
+    EXTENSIONS.contains(&ext.as_str()) && blender::EXTENSIONS.contains(&ext.as_str())
+}
+
 /// Read the model at `path`, held to `limits` and stopped when `cancel` is
 /// set. A file only Blender reads is turned into a GLB in `cache` first, and
-/// so is an FBX the native reader refuses. Never panics, whatever the file
-/// holds.
+/// so is one the native reader refuses. A format both open goes to the native
+/// reader first when `ours`, and otherwise only when Blender can't. Never
+/// panics, whatever the file holds.
 pub fn read(
     path: &FilePath,
+    ours: bool,
     limits: Limits,
     cache: &FilePath,
     cancel: &AtomicBool,
@@ -452,6 +469,9 @@ pub fn read(
     #[cfg(not(target_arch = "wasm32"))]
     if ext == "vdb" {
         return vdb::scene(path);
+    }
+    if opens_either_way(path) {
+        return read_either_way(path, ours, limits, cache, cancel);
     }
     if blender::EXTENSIONS.contains(&ext.as_str()) {
         return read_native(&blender::to_glb(path, cache, cancel)?, limits, cancel);
@@ -468,6 +488,39 @@ pub fn read(
     }
 }
 
+fn read_either_way(
+    path: &FilePath,
+    ours: bool,
+    limits: Limits,
+    cache: &FilePath,
+    cancel: &AtomicBool,
+) -> Result<ModelScene, SceneError> {
+    let native = || {
+        let scene = read_native(path, limits, cancel)?;
+        blender::set_state(path, None);
+        Ok(ModelScene {
+            ours: true,
+            ..scene
+        })
+    };
+    let converted = || read_native(&blender::to_glb(path, cache, cancel)?, limits, cancel);
+    let first = if ours { native() } else { converted() };
+    let refused = match first {
+        Err(SceneError::Cancelled) | Ok(_) => return first,
+        _ if blender::state(path) == Some(blender::State::Stopped) => return first,
+        Err(refused) => refused,
+    };
+    let second = if ours { converted() } else { native() };
+    match second {
+        Err(SceneError::Cancelled) | Ok(_) => second,
+        Err(second) => {
+            let told = if ours { refused } else { second };
+            blender::set_state(path, Some(blender::State::Failed(told.to_string())));
+            Err(told)
+        }
+    }
+}
+
 fn read_native(
     path: &FilePath,
     limits: Limits,
@@ -481,13 +534,17 @@ fn read_native(
             "gltf" | "glb" => gltf_file::read(&mut r),
             #[cfg(not(target_arch = "wasm32"))]
             "fbx" | "obj" => fbx_file::read(&mut r),
+            "stl" => stl_file::read(&mut r),
+            "ply" => ply_file::read(&mut r),
+            "dae" => dae_file::read(&mut r),
+            "abc" => abc_file::read(&mut r),
             _ => Err(SceneError::Unsupported {
                 path: path.to_path_buf(),
             }),
         }?;
         link(&mut scene).map_err(|reason| r.fail(reason))?;
         tangents(&mut scene);
-        scene.bounds = bounds(&scene);
+        scene.bounds = bounds(&mut r, &scene)?;
         let broken = settle::settle(&mut scene);
         r.missing.extend(broken);
         Ok(scene)
@@ -507,6 +564,7 @@ pub fn dependants(path: &FilePath) -> Vec<PathBuf> {
     let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         match extension(path).as_str() {
             "gltf" | "glb" => gltf_file::dependants(&mut r),
+            "dae" => dae_file::dependants(&mut r),
             #[cfg(not(target_arch = "wasm32"))]
             "fbx" | "obj" => fbx_file::dependants(&mut r),
             #[cfg(not(target_arch = "wasm32"))]
@@ -695,7 +753,7 @@ fn repeat<T: Copy>(values: &mut Vec<T>, from: &[usize]) {
     values.extend(more);
 }
 
-fn bounds(scene: &ModelScene) -> Bounds {
+fn bounds(r: &mut files::Reader, scene: &ModelScene) -> Result<Bounds, SceneError> {
     use glam::{Mat4, Quat, Vec3};
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = Vec3::splat(f32::NEG_INFINITY);
@@ -715,13 +773,10 @@ fn bounds(scene: &ModelScene) -> Bounds {
                 Quat::from_array(node.rotation),
                 Vec3::from(node.translation),
             );
-        let points = node
-            .mesh
-            .and_then(|m| scene.meshes.get(m))
-            .into_iter()
-            .flat_map(|m| &m.primitives)
-            .flat_map(|p| &p.positions);
-        for &p in points {
+        let mesh = node.mesh.and_then(|m| scene.meshes.get(m));
+        let parts = mesh.map_or(&[][..], |m| &m.primitives);
+        r.step(0, parts.iter().map(|p| p.positions.len()).sum())?;
+        for &p in parts.iter().flat_map(|p| &p.positions) {
             let p = world.transform_point3(Vec3::from(p));
             lo = lo.min(p);
             hi = hi.max(p);
@@ -729,10 +784,14 @@ fn bounds(scene: &ModelScene) -> Bounds {
         stack.extend(node.children.iter().map(|&c| (c, world, depth + 1)));
     }
     if lo.x > hi.x {
-        return Bounds::default();
+        return Ok(Bounds::default());
     }
-    Bounds {
+    Ok(Bounds {
         min: lo.to_array(),
         max: hi.to_array(),
-    }
+    })
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod tests;

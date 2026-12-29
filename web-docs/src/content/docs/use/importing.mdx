@@ -83,8 +83,8 @@ Timeline's and the Viewer's menus work.
 The dialogue's **Footage** filter lists the common formats: MP4, MOV, MKV, AVI, WebM,
 M4V, MPEG, TS, MTS, M2TS, WMV, FLV, 3GP, OGV, MXF and GIF; PNG, JPEG, TIFF, OpenEXR, HDR,
 Targa, DPX, BMP, WebP, PSD, AI and the Netpbm family; WAV, MP3, FLAC, AAC, M4A, OGG, Opus, AIFF
-and WMA; and the 3D models glTF, GLB, FBX and OBJ, plus OpenVDB volumes, Blender, USD, Alembic, PLY, STL and
-Collada files. It also lists [Lottie](#lottie-files) `.json` and `.lottie` files, and
+and WMA; and the 3D models glTF, GLB, FBX, OBJ, STL, PLY, Collada and Alembic, plus OpenVDB volumes, Blender
+and USD files. It also lists [Lottie](#lottie-files) `.json` and `.lottie` files, and
 [SVG and EPS](#svg-and-eps-files) files.
 
 The dialogue has three more filters. **Lumit project** shows `.lum` files, see
@@ -284,11 +284,21 @@ solid. A material's menu has **Presets** (Chrome, Gold, Brushed metal, Glass, Fr
 glass, Plastic, Rubber, Emissive, and any saved), **Save preset…** and **Reset**, which puts
 the file's values back. A preset starts from the file's values and turns Textures off.
 
-A `.blend`, USD (`.usd`, `.usdz`, `.usdc`, `.usda`), Alembic (`.abc`), PLY, STL or Collada
-(`.dae`) file opens through your own Blender, which turns it into a glTF in the cache. Its row
+Lumit reads STL, PLY, Collada (`.dae`) and Alembic (`.abc`) files itself. An Alembic file
+keeps its moving points, transforms, cameras and face sets. A mesh whose faces change
+through the file stays at its first sample, and so does one whose movement would take more
+than 2 GB of memory. Curves, points and the older HDF5 kind of Alembic aren't read, and
+neither are the lights in an Alembic or Collada file. A
+Collada file keeps its materials, pictures, bones and animation, without morphs. A PLY needs
+faces, so a point cloud doesn't open. One of these files added to a project by an earlier version of Lumit
+keeps its converted copy, and opens through your Blender when there is one. Import the file
+again to have Lumit read it.
+
+A `.blend` or USD (`.usd`, `.usdz`, `.usdc`, `.usda`) file opens through your own Blender,
+which turns it into a glTF in the cache. Its row
 wears a `converting` badge until then; click it to stop Blender, and click `stopped` to
 start again.
-An FBX Lumit can't read goes the same way. Saving the file again converts it again, and the
+An FBX, STL, PLY, Collada or Alembic file Lumit can't read goes the same way. Saving the file again converts it again, and the
 layer keeps the old model until the new one is ready, or if it won't convert. Objects hidden in
 Blender are left out. With no Blender found the row wears `no 3D app`; click it to choose
 one in [Settings](/use/settings/#general). Blender 5 and later have no Collada importer. Two Blenders
