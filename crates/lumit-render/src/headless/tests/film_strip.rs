@@ -328,3 +328,84 @@ fn a_gap_in_a_sequence_is_blank_film() {
         }
     }
 }
+
+#[test]
+fn a_film_strip_on_a_clip_is_the_one_its_layer_would_have() {
+    use lumit_core::sequence::{Clip, ClipSource};
+    let Some(mut s) = Scene::new() else {
+        return;
+    };
+    let at = |n: i64| Rational::new(n, 30).unwrap();
+    let LayerKind::Precomp { comp } = s.grey.kind else {
+        return;
+    };
+    let mut sources = vec![("precomp", LayerKind::Precomp { comp })];
+    sources.extend(s.item.map(|item| ("footage", LayerKind::Footage { item })));
+    let shutter = [
+        ("samples", 3.0),
+        ("shutter_angle", 180.0),
+        ("shutter_phase", 0.0),
+    ];
+    let above = [
+        ("alone", None),
+        (
+            "held",
+            Some(effect("posterize_time", &[("rate", 10.0)], &[])),
+        ),
+        ("blurred", Some(effect("accumulation_mb", &shutter, &[]))),
+    ]
+    .map(|(name, e)| (name, e.map(adjustment)));
+    let mut wrong = Vec::new();
+    for (kind, played) in sources {
+        let source = match played {
+            LayerKind::Footage { item } => ClipSource::Footage(item),
+            _ => ClipSource::Comp(comp),
+        };
+        let clip = |from: i64, long: i64, on: i64| {
+            Clip::new(source, at(from), at(from + long), at(on), at(long))
+        };
+        let row = |clips: Vec<Clip>| {
+            let clips = clips.into();
+            matrix_layer("Cut", LayerKind::Sequence { clips }, 480, 360)
+        };
+        for (choices, masked) in [(&[][..], false), (PLAYS, false), (PLAYS, true)] {
+            let film = strip(&[("step", 3.0)], choices);
+            let half = WIDE as f64 / 2.0;
+            let mask = lumit_core::mask::Mask::rectangle(half, 0.0, half, HIGH as f64);
+            let mut worn = clip(4, 16, 6);
+            worn.effects = vec![film.clone()];
+            let mut layer = matrix_layer("Alone", played.clone(), 480, 360);
+            layer.start_offset = CompTime(at(2));
+            (layer.in_point, layer.out_point) = (CompTime(at(6)), CompTime(at(22)));
+            layer.effects = vec![film];
+            if masked {
+                worn.masks.push(mask.clone());
+                layer.masks.push(mask);
+            }
+            let cut = row(vec![clip(20, 4, 0), worn, clip(0, 4, 22)]);
+            for (name, over) in &above {
+                for frame in [6, 13, 21] {
+                    let with = |under| Vec::from_iter(over.iter().chain([under]));
+                    let want = s.draw(&with(&layer), frame);
+                    let got = s.draw(&with(&cut), frame);
+                    let far = want.iter().zip(&got);
+                    let far = far.filter(|(a, b)| a.abs_diff(**b) > 2).count();
+                    let (want, got) = (cells(&want, 1), cells(&got, 1));
+                    if far > 0 || want[2] < 20.0 {
+                        wrong.push((kind, choices, masked, name, frame, far, got, want));
+                    }
+                }
+            }
+        }
+        let [first, last] = [0, 10].map(|on| {
+            let mut worn = clip(4, 16, on);
+            worn.effects = vec![strip(&[], &[])];
+            worn
+        });
+        let mixed = row(vec![first, last]);
+        let seen = [5, 13, 20].map(|frame| cells(&s.draw(&[&mixed], frame), 1));
+        let still = rises(seen[0]) && seen.iter().all(|other| same(seen[0], *other));
+        assert!(still, "{kind} through a dissolve {seen:?}");
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
