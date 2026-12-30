@@ -1822,11 +1822,10 @@ impl ProjectReference {
     /// against them, to be opened as copies. Each is a project of its own,
     /// and opening it joins nothing. Empty when there are none.
     ///
-    /// There are two at most. The first return that holds or drops
-    /// anything writes one, and it is left alone from then: it alone has
-    /// what that return dropped. Each such return after it writes the
-    /// other, over the one before. So the list is the latest return and
-    /// the earliest the person has not dealt with. A file is written
+    /// There are ten at most. Each return that holds or drops anything
+    /// writes one, and it is left alone from then: it alone has what that
+    /// return dropped. Once there are ten, each such return after writes
+    /// over the one before. A file is written
     /// before its `Back` is said, and they stay, across Lumit closing,
     /// until [`Self::share_return_copy_forget`]. They are in Lumit's own
     /// folder, so each wants saving somewhere else. Footage packed into
@@ -2258,32 +2257,29 @@ impl ProjectReference {
         if with_sharing(self.id, online) != Some(true) {
             return Ok(Vec::new());
         }
-        let doc = {
-            let state = self.state()?;
-            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
-            state.store.snapshot()
-        };
+        let doc = self.item_snapshot()?;
+        let used = doc.used_items();
         let footage = doc.items.iter().filter_map(|item| match item {
             lumit_core::model::ProjectItem::Footage(f) if f.sequence.is_none() => Some(f),
             _ => None,
         });
-        let used = doc.used_items();
-        let listed = footage.map(|footage| {
-            let (here, bytes) = match crate::footage::sized_here(footage) {
-                (Here::Original(_), bytes) => (BridgeFootageHere::Original, bytes),
-                (Here::StandIn(_), _) => (BridgeFootageHere::StandIn, 0),
-                (Here::Missing, _) => (BridgeFootageHere::Missing, 0),
-            };
-            BridgeOnlineFootage {
-                item: FootageReference::new(self.id, footage.id),
-                name: footage.name.clone(),
-                key: crate::footage::key(footage),
-                here,
-                used: used.contains(&footage.id),
-                bytes,
-            }
-        });
-        Ok(listed.collect())
+        Ok(footage
+            .map(|footage| {
+                let (here, bytes) = match crate::footage::sized_here(footage) {
+                    (Here::Original(_), bytes) => (BridgeFootageHere::Original, bytes),
+                    (Here::StandIn(_), _) => (BridgeFootageHere::StandIn, 0),
+                    (Here::Missing, _) => (BridgeFootageHere::Missing, 0),
+                };
+                BridgeOnlineFootage {
+                    item: FootageReference::new(self.id, footage.id),
+                    name: footage.name.clone(),
+                    key: crate::footage::key(footage),
+                    here,
+                    used: used.contains(&footage.id),
+                    bytes,
+                }
+            })
+            .collect())
     }
 
     /// Seal the file at `source` into a new file at `sealed`, for Lumit's

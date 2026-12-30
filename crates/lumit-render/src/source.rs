@@ -144,8 +144,15 @@ pub fn imported_interpretation(
     file: &std::path::Path,
 ) -> lumit_core::interpretation::Interpretation {
     use lumit_core::interpretation::{AlphaMode, Interpretation};
-    let mut interpretation = Interpretation::default();
-    if lumit_media::exr::is_exr(file) {
+    let mut interpretation = Interpretation {
+        read_by_lumit: lumit_scene::opens_either_way(file),
+        ..Interpretation::default()
+    };
+    #[cfg(target_arch = "wasm32")]
+    let premultiplied = None;
+    #[cfg(not(target_arch = "wasm32"))]
+    let premultiplied = crate::export_alpha::premultiplied(file);
+    if premultiplied.unwrap_or_else(|| lumit_media::exr::is_exr(file)) {
         interpretation.alpha = AlphaMode::Premultiplied { matte: [0; 3] };
     }
     interpretation

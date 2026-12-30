@@ -8,8 +8,8 @@
 //! footage, one effect on it, one frame out. The same walk the Viewer uses, so
 //! a picture on the website is a picture the application would actually make.
 //!
-//! Output is raw RGBA8 (`<slug>.<w>x<h>.raw`), for the reason `blur_proof.rs`
-//! gives: nothing in the workspace encodes PNG or WebP, and a throwaway encoder
+//! Output is raw RGBA8 (`<slug>.<w>x<h>.raw`), because
+//! nothing in the workspace encodes PNG or WebP, and a throwaway encoder
 //! written for a diagnostic is exactly the code that should not exist. The
 //! runner (`web-docs/scripts/gen-effect-shots.mjs`) makes the source clip with
 //! ffmpeg, calls this, and encodes the results with sharp.
@@ -168,6 +168,12 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("direction", choice(1)),
             ("min", f(0.08)),
             ("max_span", f(35.0)),
+        ],
+        "film_strip" => vec![
+            ("direction", choice(1)),
+            ("view", f(2.4)),
+            ("step", f(8.0)),
+            ("speed", f(0.0)),
         ],
         "kaleidoscope" => vec![("centre_y", f(f64::from(H) * 0.5))],
         // Radial blur's centre is px@comp, and the schema default is the

@@ -8,7 +8,6 @@ use lumit_core::time::FrameRate;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use lumit_script::{
     commands::COMMANDS, dispatch, one_step, script::run, script::RunOptions, ExportStatus,
@@ -18,6 +17,10 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 struct Bare(DocumentStore);
+
+thread_local! {
+    static ASKED_FOR: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 impl Host for Bare {
     fn store(&self) -> &DocumentStore {
@@ -42,11 +45,15 @@ impl Host for Bare {
         std::fs::write(out, serde_json::to_vec(doc.comp(comp).unwrap()).unwrap()).unwrap();
         Ok((1, 1))
     }
-    fn import_footage(&self, _: &[PathBuf]) -> Result<Vec<Uuid>, ScriptError> {
+    fn import_footage(&self, files: &[PathBuf]) -> Result<Vec<Uuid>, ScriptError> {
+        ASKED_FOR.with_borrow_mut(|asked| asked.extend_from_slice(files));
         Err(ScriptError::Failed("no footage here".into()))
     }
     fn footage_layers(&self, _: &Composition, _: Uuid) -> Result<Vec<Layer>, ScriptError> {
         Err(ScriptError::Failed("no footage here".into()))
+    }
+    fn layer_has_audio(&self, _: &Document, _: &Layer) -> bool {
+        false
     }
     fn export_start(&self, _: Uuid, _: Option<&Path>) -> Result<u64, ScriptError> {
         Err(ScriptError::Failed("no export here".into()))
@@ -287,23 +294,21 @@ fn a_script_that_runs_away_stops_on_the_flag_and_leaves_nothing() {
 
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
-    let stopper = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(200));
-        flag.store(true, Ordering::Relaxed);
-    });
+    let press = |_: &str| flag.store(true, Ordering::Relaxed);
     let report = run(
         &host,
         "lumit.layer.add({ comp: \"Main\", kind: \"null\" });
 print(\"added\");
+alert(\"go\");
 while (true) {}
 ",
         RunOptions {
             name: "Runaway.js".into(),
             stop,
+            alert: Some(&press),
             ..RunOptions::default()
         },
     );
-    stopper.join().unwrap();
 
     let failed = report.result.unwrap_err();
     assert_eq!(failed.error, ScriptError::Stopped);
@@ -835,6 +840,7 @@ fn the_live_endpoint_answers_only_a_program_holding_the_secret() {
     let (listener, secret) = live::open(&file).unwrap();
     let host = Bare(DocumentStore::new(Document::new()));
     let (stop, leave) = (AtomicBool::new(false), AtomicBool::new(false));
+    let working = AtomicBool::new(false);
 
     // Stops the endpoint however the checks end, or a failed one would
     // leave the scope waiting on it for ever.
@@ -853,7 +859,14 @@ fn the_live_endpoint_answers_only_a_program_holding_the_secret() {
                 &stop,
                 &leave,
                 &mut |_| {},
-                &mut |line| lumit_script::mcp::answer(line, &host),
+                &mut |line| {
+                    if line == "slow" {
+                        working.store(true, Ordering::Relaxed);
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        return None;
+                    }
+                    lumit_script::mcp::answer(line, &host)
+                },
             );
         });
         let _stop = Stop(&stop);
@@ -866,15 +879,40 @@ fn the_live_endpoint_answers_only_a_program_holding_the_secret() {
         assert_eq!(live::connect(&wrong).err(), Some(live::Unreached::Denied));
 
         let mut link = live::connect(&file).unwrap();
-        writeln!(
-            link.to,
-            r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18","capabilities":{{}},"clientInfo":{{"name":"test","version":"1"}}}}}}"#
-        )
-        .unwrap();
+        let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#;
+        let named = |reply: &str| {
+            let reply: Value = serde_json::from_str(reply).unwrap();
+            assert_eq!(reply["result"]["serverInfo"]["name"], json!("lumit"));
+        };
+        writeln!(link.to, "{hello}").unwrap();
         let mut reply = String::new();
         link.from.read_line(&mut reply).unwrap();
-        let reply: Value = serde_json::from_str(&reply).unwrap();
-        assert_eq!(reply["result"]["serverInfo"]["name"], json!("lumit"));
+        named(&reply);
+
+        let (heard, hears) = std::sync::mpsc::channel();
+        let live::Link { mut from, mut to } = link;
+        s.spawn(move || {
+            let mut reply = String::new();
+            let _ = from.read_line(&mut reply);
+            let _ = heard.send(reply);
+        });
+        let quiet = hears.recv_timeout(std::time::Duration::from_millis(300));
+        assert!(quiet.is_err(), "a quiet program was let go: {quiet:?}");
+        assert_eq!(live::connect(&file).err(), Some(live::Unreached::Busy));
+        writeln!(to, "{hello}").unwrap();
+        named(&hears.recv().unwrap());
+
+        writeln!(to, "slow").unwrap();
+        while !working.load(Ordering::Relaxed) {
+            std::thread::yield_now();
+        }
+        let restarted = s.spawn(|| live::connect(&file).err());
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        drop(to);
+        assert_eq!(restarted.join().unwrap(), None);
+        for _ in 0..20 {
+            drop(live::connect(&file).unwrap());
+        }
     });
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -948,6 +986,58 @@ fn a_copy_takes_its_own_values_and_its_data_row() {
 }
 
 #[test]
+fn rows_kept_in_a_project_bring_in_only_files_beside_their_own() {
+    use lumit_core::template::{author, ControlKind, Target, Template};
+
+    let host = Bare(DocumentStore::new(Document::new()));
+    let card = call(&host, "comp.new", json!({ "name": "Card" }));
+    let card = Uuid::parse_str(card["id"].as_str().unwrap()).unwrap();
+    let title = json!({ "comp": "Card", "kind": "text", "name": "Title" });
+    let title = call(&host, "layer.add", title);
+    let layer = Uuid::parse_str(title["id"].as_str().unwrap()).unwrap();
+    let doc = host.store().snapshot();
+    let target = Target::Text { layer };
+    let comp = doc.comp(card).unwrap();
+    let mut control = author::control_for(&doc, comp, target, "Logo").unwrap();
+    control.id = "logo".into();
+    control.kind = ControlKind::Footage;
+    let template = Template {
+        controls: vec![control],
+        ..Template::default()
+    };
+    host.store()
+        .commit(lumit_core::ops::Op::SetCompTemplate {
+            comp: card,
+            template: Some(Box::new(template)),
+        })
+        .unwrap();
+
+    let dir = std::env::temp_dir().join(format!("lumit-cells-{}", Uuid::now_v7()));
+    let rows = dir.join("rows");
+    std::fs::create_dir_all(&rows).unwrap();
+    let away = dir.join("away.png");
+    for file in [&away, &rows.join("near.png")] {
+        std::fs::write(file, "a picture").unwrap();
+    }
+    let file = rows.join("rows.csv");
+    let text = format!("Logo\nnear.png\n../away.png\n{}\n", away.display());
+    std::fs::write(&file, text).unwrap();
+
+    let asked = |args: Value| {
+        ASKED_FOR.take();
+        call(&host, "data.rows", args);
+        ASKED_FOR.take()
+    };
+    let near = rows.join("near.png");
+    let all = vec![near.clone(), rows.join("../away.png"), away.clone()];
+    let read = asked(json!({ "comp": "Card", "file": file }));
+    let kept = asked(json!({ "comp": "Card", "feeds": { "Logo": "Logo" } }));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(read, all);
+    assert_eq!(kept, vec![near]);
+}
+
+#[test]
 fn a_script_setting_emit_rate_sets_the_physical_rate() {
     use lumit_core::anim::{Animation, Keyframe, SideInterp};
     use lumit_core::{model::EffectValue, ops::Op, time::Rational};
@@ -1018,6 +1108,19 @@ fn a_script_setting_emit_rate_sets_the_physical_rate() {
         on(json!({ "effect": 0, "param": param, "times": [0, { "num": 2, "den": 1 }] })),
     );
     assert_eq!(sampled["values"], json!([3, 8]));
+}
+
+#[test]
+fn a_script_finds_a_control_by_the_name_it_had() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    let script = r#"var comp = app.project.items.addComp("Shot", 1920, 1080, 1, 4, 30);
+var dot = comp.layers.addSolid([1, 0, 0], "Dot", 100, 100, 1);
+var wave = dot.property("ADBE Effect Parade").addProperty("Wave warp");
+wave.property("Wave speed").setValue(3);
+[wave.property("Wave frequency").value, wave.property("Wave speed").name]
+"#;
+    let read = run(&host, script, RunOptions::default()).result.unwrap();
+    assert_eq!(read, json!([3, "Wave frequency"]));
 }
 
 #[test]
@@ -1128,4 +1231,46 @@ fn a_clip_can_be_trimmed_to_before_or_after_where_it_was() {
         (&back["at"], &back["duration"]),
         (&clip["at"], &clip["duration"])
     );
+}
+
+#[test]
+fn an_added_clip_is_sized_to_the_comp_as_a_dragged_one_is() {
+    use lumit_core::model::{LayerKind, ProjectItem};
+    use lumit_core::sequence::geometry::{PicturePlacement, Sizing};
+    let host = Bare(DocumentStore::new(Document::new()));
+    let comp = |name: &str, width: u32, height: u32| {
+        let args = json!({ "name": name, "width": width, "height": height });
+        call(&host, "comp.new", args)
+    };
+    comp("Inner", 640, 360);
+    let main = comp("Main", 1920, 1080);
+    let footage = serde_json::from_value(json!({
+        "id": Uuid::now_v7(),
+        "name": "still",
+        "media": { "relative_path": "still.png" },
+    }));
+    let item = Box::new(ProjectItem::Footage(footage.unwrap()));
+    let op = lumit_core::ops::Op::AddItem { index: 0, item };
+    host.store().commit(op).unwrap();
+    let row = json!({ "comp": "Main", "kind": "sequence", "name": "Row" });
+    let row = call(&host, "layer.add", row);
+    for (item, at) in [("still", 0), ("Inner", 50), ("Main 2", 100)] {
+        if item == "Main 2" {
+            comp(item, 1920, 1080);
+        }
+        let args = json!({ "comp": "Main", "layer": row["id"], "item": item, "at": at,
+            "duration": 50 });
+        call(&host, "clip.add", args);
+    }
+    let doc = host.store().snapshot();
+    let main = Uuid::try_parse(main["id"].as_str().unwrap()).unwrap();
+    let main = doc.comp(main).unwrap();
+    let LayerKind::Sequence { clips } = &main.layers[0].kind else {
+        panic!("not a row of clips")
+    };
+    let placed: Vec<_> = clips.iter().map(|c| c.placement.as_deref()).collect();
+    let canvas = (1920.0, 1080.0);
+    let still = PicturePlacement::new((2544.0, 1373.0), canvas, Sizing::Fit);
+    let inner = PicturePlacement::new((640.0, 360.0), canvas, Sizing::Original);
+    assert_eq!(placed, [Some(&still), Some(&inner), None]);
 }

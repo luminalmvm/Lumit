@@ -916,7 +916,7 @@ pub fn read_paths(
         let mut bounds: Option<[f32; 4]> = None;
         for i in 0..line.points.len() {
             // A step with no length joins two paths of one run.
-            if i > 0 && line.arc[i] <= line.arc[i - 1] {
+            if line.starts_path(i) {
                 out.extend(bounds.take());
             }
             let p = line.points[i];

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use crate::anim::Animation;
 use crate::camera::Place;
 use crate::expression::{space, ExpressionContext};
 use crate::fx::phys::carry::Rows;
@@ -32,10 +31,14 @@ fn world(doc: &Arc<Document>, comp: &Composition, layer: &Layer, t: f64) -> (Pla
         current_depth: 0,
         inputs: None,
     };
-    let read = space::reader(&context, comp.id, |_| t);
+    let at = space::clock(comp, Some(layer.id), t);
+    let read = space::reader(&context, comp.id, &at);
     let tr = &layer.transform;
     let anchor = [&tr.anchor_x, &tr.anchor_y, &tr.anchor_z].map(|p| read(layer, p));
-    (space::space(doc, comp, layer, &|_| t, &read).world, anchor)
+    (
+        space::space(&context, comp, layer, &at, &read).world,
+        anchor,
+    )
 }
 
 #[must_use]
@@ -77,7 +80,7 @@ pub fn expressed(comp: &Composition, layer: &Layer) -> bool {
             .chain(more)
             .chain(rest)
             .chain(&t.orientation)
-            .any(|p| matches!(p.animation, Animation::Expression(_)))
+            .any(|p| p.animation.has_expression())
     };
     let parents = crate::model::layer_parent_chain(comp, layer.id);
     moved(layer) || (comp.layers.iter()).any(|l| parents.contains(&l.id) && moved(l))

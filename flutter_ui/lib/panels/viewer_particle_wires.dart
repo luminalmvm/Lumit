@@ -13,8 +13,10 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../state/comp_time.dart' show onClock;
+import '../state/effect_target.dart' show StackGraphReference;
 import '../widgets/controls.dart' show ThemeScope, dragDevices;
 import '../widgets/drag_escape.dart';
+import 'clip_curve_clock.dart' show ProgrammeClipEffects;
 import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'graph_panel.dart' show drivenParamsOf;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
@@ -286,6 +288,31 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
     }
   }
 
+  final ProgrammeClipEffects _clipRead = ProgrammeClipEffects();
+
+  ({
+    BridgeLayerEntry entry,
+    UuidValue? clip,
+    List<BridgeEffectInstanceInfo> effects,
+  })? _pickedStack() {
+    final target = _ui.selectedEffectTarget;
+    if (target == null) return null;
+    final clip = target.clip;
+    final entry =
+        _ui.model.byId(target.layer.internallayerId, placement: clip != null);
+    if (entry == null) return null;
+    if (clip == null) {
+      return (entry: entry, clip: null, effects: entry.info.effects);
+    }
+    final frame = _ui.frameOn(target.layer);
+    for (final c in entry.info.clips) {
+      if (c.id != clip || frame < c.startFrame || frame >= c.endFrame) continue;
+      final effects = _clipRead.read((entry: entry, clip: c));
+      return (entry: entry, clip: clip, effects: effects);
+    }
+    return null;
+  }
+
   void _refresh() {
     if (widget.host != null || widget.tool.group != ToolGroup.select) return;
     final picked = _ui.pickedEffects.value;
@@ -296,24 +323,21 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
       _heldAt = at;
     }
     if (picked.layer == null || picked.effects.isEmpty) return;
-    for (final entry in _ui.model.layers) {
-      if (entry.layer.internallayerId.toString() != picked.layer) continue;
-      for (final fx in entry.info.effects) {
-        if (fx.name != 'particulate' || !picked.effects.contains(fx.id)) {
-          continue;
-        }
-        final key = '${picked.layer}/${fx.id}';
-        if (_held.containsKey(key)) continue;
-        BridgeParticleWires? wires;
-        try {
-          wires = entry.layer.getParticleWires(
-              effect: fx.id, atFrame: frame, staged: const []);
-        } catch (_) {
-          continue;
-        }
-        setState(() => _held[key] = wires);
+    final stack = _pickedStack();
+    if (stack == null) return;
+    final layer = stack.entry.layer;
+    for (final fx in stack.effects) {
+      if (fx.name != 'particulate' || !picked.effects.contains(fx.id)) continue;
+      final key = '${layer.internallayerId}/${fx.id}';
+      if (_held.containsKey(key)) continue;
+      BridgeParticleWires? wires;
+      try {
+        wires = layer
+            .getParticleWires(effect: fx.id, atFrame: frame, staged: const []);
+      } catch (_) {
+        continue;
       }
-      break;
+      setState(() => _held[key] = wires);
     }
   }
 
@@ -394,25 +418,24 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
     }
     if (widget.tool.group != ToolGroup.select) return const [];
     final picked = _ui.pickedEffects.value;
-    final id = picked.layer;
-    if (id == null || picked.effects.isEmpty) return const [];
-    final box = widget.boxes().where((b) => b.id.toString() == id).firstOrNull;
+    if (picked.layer == null || picked.effects.isEmpty) return const [];
+    final stack = _pickedStack();
+    if (stack == null) return const [];
+    final entry = stack.entry;
+    final id = entry.layer.internallayerId;
+    final box = widget.boxes().where((b) => b.id == id).firstOrNull;
     if (box == null) return const [];
     final out = <_System>[];
-    for (final entry in _ui.model.layers) {
-      if (entry.layer.internallayerId.toString() != id) continue;
-      for (final fx in entry.info.effects) {
-        if (fx.name != 'particulate' || !picked.effects.contains(fx.id)) {
-          continue;
-        }
-        final key = '$id/${fx.id}';
-        final drag = _drag;
-        final wires = drag != null && drag.system.key == key
-            ? drag.wires ?? drag.system.wires
-            : stagedParticleWires.value[key] ?? _held[key];
-        if (wires == null) continue;
-        out.add(_System(key, entry.layer, fx, entry.info.label, box, wires));
-      }
+    for (final fx in stack.effects) {
+      if (fx.name != 'particulate' || !picked.effects.contains(fx.id)) continue;
+      final key = '$id/${fx.id}';
+      final drag = _drag;
+      final wires = drag != null && drag.system.key == key
+          ? drag.wires ?? drag.system.wires
+          : stagedParticleWires.value[key] ?? _held[key];
+      if (wires == null) continue;
+      out.add(_System(key, entry.layer.forGraph(stack.clip), fx,
+          entry.info.label, box, wires));
     }
     return out;
   }
@@ -530,8 +553,9 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
     } else {
       for (final e in values.entries) {
         _editor.live(
-            widget.comp, d.system.layer, _homeOf(d, e.key), e.key, e.value,
-            frame: frame, scale: _ui.viewerScale);
+            widget.comp, d.system.layer.forGraph(null), _homeOf(d, e.key), e.key, e.value,
+            frame: frame, scale: _ui.viewerScale,
+            clip: d.system.layer.graphClip);
       }
     }
     setState(() {
@@ -561,10 +585,10 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
         asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
             () {
           for (final home in {for (final row in d.values.keys) _homeOf(d, row)}) {
-            _editor.writeAll(d.system.layer, home, {
+            _editor.writeAll(d.system.layer.forGraph(null), home, {
               for (final e in d.values.entries)
                 if (_homeOf(d, e.key) == home) e.key: e.value,
-            });
+            }, clip: d.system.layer.graphClip);
           }
         });
         widget.onChanged();

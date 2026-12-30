@@ -23,26 +23,6 @@ pub fn up_variance(level: usize) -> f64 {
     (f64::powi(4.0, level as i32) - 1.0) / 4.0
 }
 
-pub fn blur_plan(levels: usize, stretch: f64) -> Vec<[f64; 3]> {
-    let mut plan = Vec::with_capacity(levels);
-    let (mut feed, mut scale) = (0.0, 1.0);
-    for level in 0..levels {
-        let (s1, s2) = level_sigmas(level);
-        let (s1, s2) = (s1 * stretch, s2 * stretch);
-        let up = up_variance(level);
-        let total1 = (s1 * s1 - up) / scale;
-        let total2 = (s2 * s2 - up) / scale;
-        plan.push([
-            (total1 - feed).max(0.0).sqrt(),
-            (total2 - total1).max(0.0).sqrt(),
-            feed,
-        ]);
-        feed = (total2 + 0.25) / 4.0;
-        scale *= 4.0;
-    }
-    plan
-}
-
 pub fn level_res(level: usize) -> u32 {
     if level == 0 {
         1

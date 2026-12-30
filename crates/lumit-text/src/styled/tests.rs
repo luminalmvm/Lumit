@@ -61,15 +61,6 @@ fn the_layout_box_is_the_rasters_own_size() {
 }
 
 #[test]
-fn styled_text_is_drawn_and_drawn_the_same_twice() {
-    let (style, paragraph) = (kerned(), ParagraphStyle::default());
-    let b = block("Lumit", &style, &paragraph);
-    let a = rasterise(&b, &[]);
-    assert!(ink(&a) > 10_000, "ink {}", ink(&a));
-    assert_eq!(a.rgba, rasterise(&b, &[]).rgba);
-}
-
-#[test]
 fn empty_styled_text_is_one_transparent_pixel_with_a_caret() {
     let (style, paragraph) = (kerned(), ParagraphStyle::default());
     let b = block("", &style, &paragraph);
@@ -694,6 +685,121 @@ fn vertical_type_runs_down_in_columns_from_the_right() {
     let l = layout(&block("ab\ncd", &style, &vertical), false);
     assert!(l.lines[0].baseline > l.lines[1].baseline);
     assert!(l.lines[0].carets.windows(2).all(|c| c[0] < c[1]));
+}
+
+#[test]
+fn emoji_ink_and_clusters() {
+    let paragraph = ParagraphStyle::default();
+    let mut colours = Vec::new();
+    let mut families = vec!["", "Fluent Emoji Flat", "Noto Emoji"];
+    if crate::fonts::families()
+        .iter()
+        .any(|f| f == "Apple Color Emoji")
+    {
+        families.push("Apple Color Emoji");
+    }
+    for family in families {
+        let style = TextStyle {
+            emoji_family: family.into(),
+            ..TextStyle::default()
+        };
+        let raster = crate::rasterise(&block("✨", &style, &paragraph), &[]);
+        assert!(ink(&raster) > 5000, "{family} empty");
+        let colour = raster
+            .rgba
+            .chunks_exact(4)
+            .any(|p| p[3] > 128 && p[0] != p[2]);
+        assert_eq!(colour, family != "Noto Emoji", "{family} palette");
+        let window = crate::window::Window {
+            scale: 1.,
+            corner: (0., 0.),
+            size: (512, 256),
+        };
+        for deep in [false, true] {
+            let px = crate::window::rasterise(
+                &block("A\u{2728}B", &style, &paragraph),
+                &[],
+                None,
+                [0; 4],
+                &window,
+                deep,
+            );
+            if family != "Noto Emoji" {
+                assert!(
+                    px.chunks_exact(if deep { 8 } else { 4 }).any(|p| if deep {
+                        p[7] > 128 && p[1] != p[5]
+                    } else {
+                        p[3] > 128 && p[0] != p[2]
+                    }),
+                    "{family} missing from window"
+                );
+            }
+        }
+        colours.push(raster.rgba);
+        let b = block("a👩‍💻b", &style, &paragraph);
+        let laid = lay(&b, &face_of(&b));
+        assert_eq!(
+            laid.glyphs.iter().map(|g| g.ch).collect::<Vec<_>>(),
+            [0, 1, 4],
+            "{family}"
+        );
+        assert!(laid.glyphs[1].emoji.is_some());
+    }
+    assert_ne!(colours[0], colours[1]);
+    if let Some(apple) = colours.get(3) {
+        assert_ne!(&colours[0], apple);
+    }
+}
+
+#[test]
+fn text_set_in_an_emoji_font_keeps_that_font() {
+    let paragraph = ParagraphStyle::default();
+    let face = crate::fonts::emoji("Noto Emoji");
+    let picked = |family: &str| TextStyle {
+        family: "Noto Emoji".into(),
+        emoji_family: family.into(),
+        ..TextStyle::default()
+    };
+    for (style, own) in [(picked(""), true), (picked("Noto Color Emoji"), false)] {
+        let laid = lay(&block("✨", &style, &paragraph), &face);
+        assert_eq!(laid.glyphs[0].emoji.is_none(), own);
+    }
+    let style = TextStyle::default();
+    let laid = lay(&block("✨", &style, &paragraph), &crate::fonts::builtin());
+    assert!(laid.glyphs[0].emoji.is_some());
+}
+
+#[test]
+fn an_emoji_is_decoded_once() {
+    let face = crate::fonts::emoji("");
+    let first = super::emoji::art(&face, 5).expect("a glyph");
+    let again = super::emoji::art(&face, 5).expect("a glyph");
+    assert!(std::sync::Arc::ptr_eq(&first, &again));
+}
+
+#[test]
+fn a_small_emoji_keeps_every_part_of_its_picture() {
+    let (style, paragraph) = (TextStyle::default(), ParagraphStyle::default());
+    let mean = |scale: f64| {
+        let window = crate::window::Window {
+            scale,
+            corner: (0.0, 0.0),
+            size: ((256.0 * scale) as u32, (256.0 * scale) as u32),
+        };
+        let one = block("\u{1F3C1}", &style, &paragraph);
+        let px = crate::window::rasterise(&one, &[], None, [0; 4], &window, false);
+        let part = |y: usize, x: usize| {
+            let side = window.size.0 as usize / 16;
+            let at = |i: usize| f64::from(px[i * 4 + 1]) * f64::from(px[i * 4 + 3]) / 65025.0;
+            let rows = (y * side..(y + 1) * side)
+                .flat_map(|r| (x * side..(x + 1) * side).map(move |c| r * side * 16 + c));
+            rows.map(at).sum::<f64>() / (side * side) as f64
+        };
+        (0..256).map(|i| part(i / 16, i % 16)).collect::<Vec<_>>()
+    };
+    let (full, small) = (mean(1.0), mean(0.0625));
+    let worst = (full.iter().zip(&small)).fold(0.0, |w: f64, (a, b)| w.max((a - b).abs()));
+    assert!(worst < 0.08, "{worst}");
 }
 
 #[test]

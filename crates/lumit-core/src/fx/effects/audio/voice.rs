@@ -24,7 +24,10 @@
 //! split. The answer is a function of the input alone, which is what makes a
 //! second bake the same as the first.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, AtomicI64, Ordering},
+    Arc, Mutex,
+};
 
 use lumit_fx_macros::Effect;
 
@@ -98,6 +101,14 @@ pub trait VoiceModel: Send + Sync {
     /// The voice in `input`, interleaved stereo at `rate`, the whole of a
     /// link's input from its first sample.
     fn voices(&self, input: &[f32], rate: u32) -> Heard;
+
+    fn voices_until(&self, input: &[f32], rate: u32, stop: &AtomicBool) -> Heard {
+        if stop.load(Ordering::Relaxed) {
+            Heard::Stopped
+        } else {
+            self.voices(input, rate)
+        }
+    }
 }
 
 pub struct AudioVoiceDef;
@@ -136,6 +147,7 @@ pub fn open(
     Arc::new(VoiceAudio {
         model,
         rate,
+        position: AtomicI64::new(i64::MIN),
         state: Mutex::new(VoiceState {
             heard: None,
             voice: Smoother::new(SMOOTH_MS, per_second, levels.voice),
@@ -178,6 +190,7 @@ struct VoiceState {
 struct VoiceAudio {
     model: Option<Arc<dyn VoiceModel>>,
     rate: u32,
+    position: AtomicI64,
     /// Behind a mutex because `look` and `process` take `&self`; uncontended
     /// by construction, since one instance is driven by one bake.
     state: Mutex<VoiceState>,
@@ -209,17 +222,26 @@ impl AudioProcessor for VoiceAudio {
         state.voice.set_target(levels.voice);
         state.background.set_target(levels.background);
         state.wet.set_target(levels.wet);
-        let first = usize::try_from(steady).unwrap_or(0);
+        let positioned = self.position.load(Ordering::Relaxed);
+        let first = if positioned == i64::MIN {
+            steady
+        } else {
+            positioned
+        };
         for (j, (i, o)) in input
             .chunks_exact(AUDIO_CHANNELS)
             .zip(output.chunks_exact_mut(AUDIO_CHANNELS))
             .enumerate()
         {
             let (l, r) = frame(i);
-            let at = first + j;
+            let at = usize::try_from(first.saturating_add(j as i64)).ok();
             let heard = (
-                voices.left.get(at).copied().unwrap_or(0.0),
-                voices.right.get(at).copied().unwrap_or(0.0),
+                at.and_then(|at| voices.left.get(at))
+                    .copied()
+                    .unwrap_or(0.0),
+                at.and_then(|at| voices.right.get(at))
+                    .copied()
+                    .unwrap_or(0.0),
             );
             let (voice, background, wet) = (
                 state.voice.step() as f32,
@@ -241,6 +263,36 @@ impl AudioProcessor for VoiceAudio {
 
     fn bakes_whole(&self) -> bool {
         true
+    }
+
+    fn can_prepare_analysis(&self) -> bool {
+        true
+    }
+
+    fn prepared_analysis(
+        &self,
+        input: &[f32],
+        cancel: &AtomicBool,
+    ) -> Option<crate::fx::audio_chain::AudioAnalysis> {
+        let heard = self.model.as_ref().map_or(Heard::Missing, |model| {
+            model.voices_until(input, self.rate, cancel)
+        });
+        Some(Arc::new(heard))
+    }
+
+    fn use_analysis(&self, analysis: &crate::fx::audio_chain::AudioAnalysis) -> bool {
+        let Some(heard) = analysis.downcast_ref::<Heard>() else {
+            return false;
+        };
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        state.heard = Some(heard.clone());
+        true
+    }
+
+    fn analysis_position(&self, frame: i64) {
+        self.position.store(frame, Ordering::Relaxed);
     }
 
     fn look(&self, input: &[f32], _values: &[Vec<(ParamId, f64)>]) {

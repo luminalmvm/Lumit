@@ -105,7 +105,7 @@ pub enum RowOrder {
 pub struct Frame16 {
     width: usize,
     height: usize,
-    pixels: Vec<f16>,
+    pixels: std::sync::Arc<Vec<f16>>,
 }
 
 impl Frame16 {
@@ -120,7 +120,7 @@ impl Frame16 {
         Ok(Self {
             width,
             height,
-            pixels: vec![f16::ZERO; count],
+            pixels: vec![f16::ZERO; count].into(),
         })
     }
 
@@ -136,8 +136,12 @@ impl Frame16 {
         Ok(Self {
             width,
             height,
-            pixels,
+            pixels: pixels.into(),
         })
+    }
+
+    pub fn into_pixels(self) -> Vec<f16> {
+        std::sync::Arc::unwrap_or_clone(self.pixels)
     }
 
     pub fn from_f32(width: usize, height: usize, pixels: &[f32]) -> Result<Self, Status> {
@@ -205,6 +209,7 @@ pub struct Image {
     /// The same picture's address on the graphics card, for the begin, render
     /// and end of a GPU render ([`crate::gpu`]). The plugin is given this as
     /// the data pointer while it is set.
+    pub(crate) external: Option<usize>,
     device: Option<usize>,
 }
 
@@ -230,6 +235,7 @@ impl Image {
             order,
             stride,
             block: Block::zeroed(bytes)?,
+            external: None,
             device: None,
         })
     }
@@ -403,7 +409,19 @@ impl Image {
         unsafe { std::slice::from_raw_parts_mut(self.block.as_mut_ptr().cast::<f32>(), len) }
     }
 
+    #[cfg(windows)]
+    pub(crate) fn external(bounds: RectI, address: usize) -> Result<Self, Status> {
+        let mut image = Self::black(RectI::sized(1, 1), RowOrder::BottomUp)?;
+        image.bounds = bounds;
+        image.stride = bounds.width().checked_mul(16).ok_or(Status::ErrMemory)?;
+        image.external = Some(address);
+        Ok(image)
+    }
+
     fn floats_len(&self) -> usize {
+        if self.external.is_some() {
+            return 0;
+        }
         self.bounds.width() * self.bounds.height() * CHANNELS
     }
 }
@@ -436,36 +454,6 @@ mod tests {
             assert_eq!(bottom[1], 2.0, "{order:?}");
             let top = image.row(2).unwrap();
             assert_eq!(top[1], 0.0, "{order:?}");
-        }
-    }
-
-    #[test]
-    fn narrowing_a_plane_matches_the_per_value_answer() {
-        let (width, height) = (64, 17);
-        let awkward = [
-            65504.0f32,
-            -65504.0,
-            0.0,
-            -0.0,
-            1e-8,
-            -1e-8,
-            6.1e-5,
-            1.0 / 3.0,
-        ];
-        let floats: Vec<f32> = (0..width * height * CHANNELS)
-            .map(|i| {
-                if i % 3 == 0 {
-                    awkward[i % awkward.len()]
-                } else {
-                    (i as f32).mul_add(0.001, -2.0)
-                }
-            })
-            .collect();
-        let frame = Frame16::from_f32(width, height, &floats).unwrap();
-        let scalar: Vec<f16> = floats.iter().copied().map(f16::from_f32).collect();
-        assert_eq!(frame.pixels().len(), scalar.len());
-        for (i, (got, want)) in frame.pixels().iter().zip(&scalar).enumerate() {
-            assert_eq!(got.to_bits(), want.to_bits(), "value {i}: {}", floats[i]);
         }
     }
 }

@@ -200,9 +200,9 @@ class ShareState extends ChangeNotifier {
 
   /// This machine's own project from just before a return that held or
   /// dropped any of its edits, as the files the engine keeps, each with when
-  /// it was written and what its own return dropped. Two at most: the
-  /// latest such return first, and after it the earliest one not yet dealt
-  /// with, which alone holds what that return dropped. Read when sharing
+  /// it was written and what its own return dropped. Ten at most, the
+  /// latest such return first, and each alone holds what its own return
+  /// dropped. Read when sharing
   /// begins and on every return, so they are known after Lumit is opened
   /// again too. A copy that could not be written is simply not here.
   List<BridgeShareReturnCopy> returnCopies = const [];

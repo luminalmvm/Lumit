@@ -6,6 +6,7 @@
 //! Gaussian Blur lands as the same effect does in an imported project.
 
 use lumit_core::anim::{Animation, Property};
+use lumit_core::fx::colour_stops::ColourRamp;
 use lumit_core::fx::{self, schema::FxCategory, schema::ParamKind, schema::ParamSchema};
 use lumit_core::group::LayerGroup;
 use lumit_core::model::{
@@ -119,7 +120,9 @@ fn fill(e: &mut EffectInstance, row: &ParamSchema) {
 
 pub(super) fn row_of(e: &EffectInstance, key: &str) -> Option<EffectParam> {
     let mut e = e.clone();
-    for row in rows_of(&e) {
+    let rows = rows_of(&e);
+    let key = fx::names::label_now(rows.iter().map(|p| p.label), key);
+    for row in rows {
         if !e.params.iter().any(|p| p.id == row.id) {
             fill(&mut e, row);
         }
@@ -167,13 +170,17 @@ pub(super) fn effect_json(index: usize, e: &EffectInstance, offset: Rational) ->
                 EffectValue::Layer(id) => ("layer", json!(id)),
                 EffectValue::Clip(id) => ("clip", json!(id)),
                 EffectValue::MaskPath(id) => ("mask", json!(id)),
-                EffectValue::Gradient(stops) => ("gradient", json!(stops)),
+                EffectValue::Gradient(ramp) => ("gradient", json!(ramp.stops)),
                 EffectValue::Curve(points) => ("curve", json!(points)),
             };
             let mut row =
                 json!({ "id": p.id, "label": label_of(e, &p.id), "kind": kind, "value": value });
             if let (EffectValue::Choice(_), options @ [_, ..]) = (&p.value, options_of(e, &p.id)) {
                 row["options"] = json!(options);
+            }
+            if let EffectValue::Gradient(ramp) = &p.value {
+                row["ends"] = json!([ramp.start, ramp.end]);
+                row["midpoints"] = json!(ramp.midpoints);
             }
             row
         })
@@ -249,9 +256,7 @@ impl<'a> Target<'a> {
 
     fn set(self, effects: Vec<EffectInstance>) -> Op {
         match self.owner {
-            Owner::Layer(l) => {
-                fx::effects::particulate::rows::set_effects(self.comp.id, l, effects)
-            }
+            Owner::Layer(l) => fx::effects::film_strip::ways::set_effects(self.comp.id, l, effects),
             Owner::Group(g) => Op::SetGroupEffects {
                 comp: self.comp.id,
                 group: g.id,
@@ -395,6 +400,15 @@ pub(super) fn add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
         fx::builtins::spread_on_art(&mut instance, &layer.kind);
         lumit_core::scene_layer::start_on(&layer.kind, &mut instance);
     }
+    if let Owner::Group(group) = target.owner {
+        if group.pass_through
+            && !lumit_core::group::supports_pass_through(&instance.effect.match_name)
+        {
+            return Err(bad(
+                "This effect needs a group with pass_through off. group.set turns it off.",
+            ));
+        }
+    }
     instance.custom_name = a.name;
     let id = instance.id;
     let mut effects = target.effects().to_vec();
@@ -505,6 +519,13 @@ pub(super) fn set(
     if let Some(name) = a.name {
         e.custom_name = name;
     }
+    let frame = || {
+        let (w, h) = match target.owner {
+            Owner::Layer(l) => lumit_text::seed::seed_size(&doc, target.comp, l),
+            Owner::Group(_) => (target.comp.width, target.comp.height),
+        };
+        (f64::from(w), f64::from(h))
+    };
     if let Some(name) = a.preset {
         let preset = fx::presets::presets(e)
             .iter()
@@ -516,11 +537,7 @@ pub(super) fn set(
             .at(target.comp.frame_rate)?
             .checked_sub(target.offset())
             .map_err(|_| bad("That time is out of range."))?;
-        let size = match target.owner {
-            Owner::Layer(l) => lumit_text::seed::seed_size(&doc, target.comp, l),
-            Owner::Group(_) => (target.comp.width, target.comp.height),
-        };
-        fx::presets::apply(e, preset, at, (f64::from(size.0), f64::from(size.1)));
+        fx::presets::apply(e, preset, at, frame());
     } else if a.time.is_some() {
         return Err(bad("Give a preset with time."));
     }
@@ -576,6 +593,7 @@ pub(super) fn set(
         effects.insert(to, moved);
     }
     fx::settle::settle(target.effects(), &mut effects);
+    fx::settle::fit(target.effects(), &mut effects, &frame);
     commit(store, vec![target.set(effects)])?;
     now(store, target, id)
 }
@@ -606,6 +624,7 @@ pub(super) fn set_param(
     change: Change,
 ) -> Result<(), ScriptError> {
     let rows = rows_of(e);
+    let key = fx::names::label_now(rows.iter().map(|p| p.label), key);
     let physical = fx::effects::particulate::convert::is_physical(e);
     let classic = |id: &str| physical && fx::effects::particulate::convert::rule(id).is_some();
     let declared = rows
@@ -715,12 +734,18 @@ fn set_own(
             *text = next;
             return Ok(());
         }
-        EffectValue::Gradient(stops) => {
+        EffectValue::Gradient(ramp) => {
             let Change::Value(v) = change else {
                 return Err(bad(format!("{what} takes gradient stops.")));
             };
-            *stops = serde_json::from_value(v)
+            let whole = v.is_object();
+            let next: ColourRamp = serde_json::from_value(v)
                 .map_err(|_| bad(format!("{what} takes a list of gradient stops.")))?;
+            if whole {
+                *ramp = next;
+            } else {
+                ramp.stops = next.stops;
+            }
             return Ok(());
         }
         EffectValue::File(file) => {

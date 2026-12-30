@@ -14,6 +14,8 @@ use crate::api::{
 };
 use crate::frb_generated::StreamSink;
 
+mod contents;
+mod filing;
 mod import;
 mod swatch;
 
@@ -48,6 +50,7 @@ pub struct BridgeSwatch {
     pub b: f32,
     pub a: f32,
     pub name: String,
+    pub id: Option<Uuid>,
 }
 
 /// How much of the project's footage its `.lum` carries, for the File menu's
@@ -141,21 +144,7 @@ pub struct BridgeFileComp {
 /// Not `#[frb(sync)]`: it reads and parses a whole file.
 pub fn comps_in_file(path: String) -> Option<Vec<BridgeFileComp>> {
     let (doc, _) = lumit_project::open(std::path::Path::new(&path)).ok()?;
-    let comps = doc.items.iter().filter_map(|item| match item {
-        lumit_core::model::ProjectItem::Composition(comp) => Some(BridgeFileComp {
-            id: comp.id,
-            name: comp.name.clone(),
-            width: comp.width,
-            height: comp.height,
-            fps_num: comp.frame_rate.num(),
-            fps_den: comp.frame_rate.den(),
-            duration_frames: comp
-                .frame_rate
-                .frame_at(lumit_core::time::CompTime(comp.duration.0)),
-        }),
-        _ => None,
-    });
-    Some(comps.collect())
+    Some(doc.project_compositions().map(BridgeFileComp::of).collect())
 }
 
 #[derive(Debug, Clone)]
@@ -175,10 +164,7 @@ impl ProjectReference {
     pub fn state(
         &self,
     ) -> Result<Arc<std::sync::RwLock<super::state::LumitBridgeState>>, BridgeError> {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        let project = projects.get(&self.id).ok_or(BridgeError::InvalidProject)?;
-
-        Ok(project.clone())
+        crate::api::state::lookup::project(self.id)
     }
 
     #[frb(sync)]
@@ -190,6 +176,8 @@ impl ProjectReference {
 
     #[frb(sync)]
     pub fn start_worker(&self, on_reponse: WorkerResponseStream) {
+        #[cfg(not(any(test, target_arch = "wasm32")))]
+        crate::timeline_cache::start();
         worker_thread::run_worker(self.clone(), on_reponse);
     }
 
@@ -253,6 +241,9 @@ impl ProjectReference {
             // are not this one's to drop. The `planes/` sidecar is untouched,
             // so reopening reads them back.
             lumit_render::planes::forget(&lumit_render::planes::owned_ids(&doc));
+            // The roto mattes go the same way and for the same reason: the
+            // `roto/` sidecar is untouched, so reopening reads them back.
+            lumit_render::roto::forget(&lumit_render::roto::owned_ids(&doc));
             // A transcription of the project going stops, and its watchers go.
             crate::speech::forget(self.id);
             lumit_render::stabilise::forget_document(&doc);
@@ -262,40 +253,15 @@ impl ProjectReference {
             lumit_render::puppet::forget_document(&doc);
             crate::api::state::discard_unsaved_journal(&state);
         }
-        // The roto mattes go the same way and for the same reason: the
-        // `roto/` sidecar is untouched, so reopening reads them back.
-        lumit_render::roto::clear();
         drop(removed);
         Ok(())
     }
 
     #[frb(sync)]
     pub fn get_items(&self) -> Result<Vec<ItemReference>, BridgeError> {
-        let s = self.state()?;
-        let s = s.read().map_err(|_| BridgeError::ReadFailed)?;
-
-        let snapshot = s.store.snapshot();
-
-        // The panel's ROOTS only — items no folder lists. `Document::items` is the
-        // flat set of every item in the project, so returning it whole made a
-        // filed item appear twice: once at the top level and again under its
-        // folder, because the panel recurses through
-        // `FolderReference::get_children`. Nesting is that method's job; this one
-        // answers "what does the tree start from".
-        let filed: std::collections::HashSet<Uuid> = snapshot
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                lumit_core::model::ProjectItem::Folder(f) => Some(f.children.iter().copied()),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-
-        Ok(snapshot
-            .items
-            .iter()
-            .filter(|i| !filed.contains(&i.id()))
+        Ok(self
+            .item_snapshot()?
+            .project_roots()
             .map(|i| item_reference(self.id, i))
             .collect())
     }
@@ -470,7 +436,7 @@ impl ProjectReference {
             let Some(layered) = crate::layered::Layered::open(&file, BridgeAiImport::Layers) else {
                 return Ok(None);
             };
-            self.place(|gathered| gathered.layered(&file, &layered, None))
+            self.place(None, |gathered| gathered.layered(&file, &layered, None))
                 .map(Some)
         }
     }
@@ -492,6 +458,7 @@ impl ProjectReference {
         &self,
         paths: Vec<String>,
         bins: Vec<String>,
+        parent: Option<Uuid>,
         ai_import: Option<BridgeAiImport>,
         on_progress: Option<StreamSink<f64>>,
     ) -> Result<BridgeImported, BridgeError> {
@@ -499,6 +466,7 @@ impl ProjectReference {
         self.import_while(
             paths,
             bins,
+            parent,
             ai_import.unwrap_or_default(),
             &mut crate::packing::progress(|fraction| {
                 if let Some(sink) = &on_progress {
@@ -548,7 +516,7 @@ impl ProjectReference {
     }
 
     #[frb(ignore)]
-    fn footage_listed(
+    pub(crate) fn footage_listed(
         path: &str,
         listing: &mut crate::listing::Listing,
     ) -> Result<lumit_core::model::FootageItem, BridgeError> {
@@ -681,8 +649,6 @@ impl ProjectReference {
         earlier_save: bool,
         source: String,
     ) -> Result<Option<Vec<CompositionReference>>, BridgeError> {
-        use lumit_core::model::ProjectItem;
-        use lumit_core::ops::AutoFolderKind;
         use std::path::{Path, PathBuf};
 
         let file = PathBuf::from(path);
@@ -718,35 +684,7 @@ impl ProjectReference {
                 return Ok(None);
             };
             let mut ops = brought.ops;
-            let mut filed = [
-                (AutoFolderKind::Compositions, Vec::new()),
-                (AutoFolderKind::Solids, Vec::new()),
-            ];
-            let mut footage = Vec::new();
-            for op in &ops {
-                let Op::AddItem { item, .. } = op else {
-                    continue;
-                };
-                match &**item {
-                    ProjectItem::Composition(comp) => filed[0].1.push(comp.id),
-                    ProjectItem::Solid(solid) => filed[1].1.push(solid.id),
-                    ProjectItem::Footage(f) => footage.push(PathBuf::from(&f.media.absolute_path)),
-                    ProjectItem::Folder(_) => {}
-                }
-            }
-            for (kind, ids) in filed {
-                if ids.is_empty() {
-                    continue;
-                }
-                let (folder, make) = crate::edits::ensure_auto_folder_ops(&doc, kind);
-                ops.extend(make);
-                let mut children = doc
-                    .folder(folder)
-                    .map(|f| f.children.clone())
-                    .unwrap_or_default();
-                children.extend(ids);
-                ops.push(Op::SetFolderChildren { folder, children });
-            }
+            let footage = crate::arrivals::file(&doc, &mut ops);
             state
                 .store
                 .commit(Op::Batch { ops })
@@ -971,7 +909,7 @@ impl ProjectReference {
                 .journal
                 .lock()
                 .ok()
-                .and_then(|journal| journal.as_ref().map(lumit_project::JournalFile::size))
+                .and_then(|journal| journal.as_ref().map(lumit_project::JournalFile::checkpoint))
                 .unwrap_or(0);
             let target = if path.trim().is_empty() {
                 // Never saved and no path given: the caller has to pick one.
@@ -1012,7 +950,8 @@ impl ProjectReference {
         // would share its journal.
         let claim = crate::claim::take(&target).map_err(|_| BridgeError::WriteFailed)?;
         let dir = target.parent().unwrap_or_else(|| std::path::Path::new(""));
-        let doc = lumit_project::rebase_for_save(&document, dir);
+        let (doc, restore) = lumit_project::publication::snapshot(&document, dir)
+            .map_err(|_| BridgeError::WriteFailed)?;
         let is_footage = |doc: &lumit_core::model::Document, id: Uuid| {
             matches!(
                 doc.item(id),
@@ -1117,14 +1056,17 @@ impl ProjectReference {
         // edit made while the disk was busy stays, and the journal carries on
         // for the edits after this save.
         if let Ok(mut journal) = state.journal.lock() {
-            if let Some(file) = journal.as_ref() {
-                let _ = file.forget(journalled);
+            if let Some(file) = journal.as_mut() {
+                file.saved(journalled, &restore)
+                    .map_err(|_| BridgeError::WriteFailed)?;
             }
             // A journal belongs to the file its edits were made on. Saved
             // under a new name, or for the first time, the edits still in it
             // go with the document to that file's own journal, and the name
             // it had is left with none.
-            if let Some(named) = named.for_document(state.store.snapshot().id, &target) {
+            let document = state.store.snapshot().id;
+            if let Some(mut named) = named.for_document(document, &target) {
+                named.carry_snapshot(restore);
                 if let Some(was) = journal.as_ref().filter(|was| !was.same_as(&named)) {
                     was.hand_to(&named);
                 }
@@ -1469,6 +1411,31 @@ impl ProjectReference {
         let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
         state.store.set_ui_state(parsed);
         Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn remember_edit_playhead(
+        &self,
+        comp: Uuid,
+        before: i64,
+        after: i64,
+    ) -> Result<(), BridgeError> {
+        self.state()?
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .store
+            .remember_playhead(comp, before, after);
+        Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn take_history_playhead(&self) -> Result<Option<(Uuid, i64)>, BridgeError> {
+        Ok(self
+            .state()?
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .store
+            .take_history_playhead())
     }
 
     /// Whether there is anything to undo or redo, for greying the menu items.

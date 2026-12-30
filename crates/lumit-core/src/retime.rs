@@ -463,7 +463,7 @@ impl FlowParams {
         // A freeze (speed 0) holds one frame indefinitely: nothing to
         // interpolate *towards*, so flow stays out of it too.
         let advance = speed.abs() * source_fps / comp_fps;
-        advance > 0.0 && advance < 1.0
+        advance > 0.0 && advance < 1.0 - 1e-6
     }
 }
 
@@ -479,24 +479,25 @@ fn default_true() -> bool {
 }
 
 /// How fast a retime *property* is running at local time `lt` — source seconds
-/// per local second, 1.0 being 100%.
-///
-/// Both a Layer's and a Clip's retime are stored as an [`crate::anim::Property`]
-/// mapping local time to source time (not as a [`Retime`] store, which has its
-/// own closed-form [`Retime::speed_at`]), so the speed is the slope of that
-/// curve. A central difference gives it: exact on the linear stretches that
-/// dominate, and at a keyframe it averages the two sides, which is the right
-/// answer for the one thing this feeds — the flow engagement gate,
-/// where being a hair out at the instant a ramp changes gradient decides
-/// nothing. `None` is un-retimed: 100%.
+/// per local second, 1.0 being 100%, and 100% for `None`. The slope over the
+/// next millisecond, or coming in to the last key, so the holds either side of
+/// the keys never count.
 pub fn property_speed_at(retime: Option<&crate::anim::Property>, lt: f64) -> f64 {
     let Some(p) = retime else {
         return 1.0;
     };
-    // Small enough to be local on a real ramp, large enough that the
-    // subtraction keeps its significant digits at ordinary timeline times.
+    // Local on a real ramp, and still exact at ordinary timeline times.
     const H: f64 = 1e-3;
-    (p.value_at(lt + H) - p.value_at(lt - H)) / (2.0 * H)
+    let mut from = lt;
+    if let crate::anim::Animation::Keyframed(keys) = &p.animation {
+        let ends = keys.first().zip(keys.last());
+        let ends = ends.map(|(a, b)| (a.time.to_f64(), b.time.to_f64()));
+        if let Some((a, b)) = ends.filter(|(a, b)| lt >= a - 1e-9 && lt <= b + 1e-9) {
+            from = lt.min(b - H).max(a);
+        }
+    }
+    let at = |t| crate::sequence::placement::mapped_time(p, t);
+    (at(from + H) - at(from)) / H
 }
 
 /// A map's keys said over a span `k` times as long, scaled about local time
@@ -716,82 +717,11 @@ impl Retime {
         }
     }
 
-    /// Build a value-lens retime from AE Time Remap keyframes: local time →
-    /// source time, each side carrying the same bezier tangent (`SideInterp`)
-    /// the transform graph uses. Every consecutive pair becomes a
-    /// [`MapSegment`] whose control handles are the left key's out-tangent and
-    /// the right key's in-tangent — the exact control-point construction of
-    /// [`crate::anim::CubicSpan::from_ae`] — so the source curve evaluates
-    /// identically to `anim::evaluate` over the same keys. A Linear side lies on
-    /// the chord (AE semantics); a Hold side is treated as Linear here (a
-    /// stepped Time Remap is future work). Source positions round onto the flick
-    /// grid. Needs ≥ 2 keys, the first at local time 0, strictly increasing
-    /// times; returns None otherwise (caller keeps its store).
-    pub fn from_source_keyframes(keys: &[crate::anim::Keyframe]) -> Option<Self> {
-        use crate::anim::SideInterp;
-        let keys = &*crate::anim::dynamic::baked(keys);
-        if keys.len() < 2 || keys[0].time != Rational::ZERO {
-            return None;
-        }
-        if keys.windows(2).any(|w| w[1].time <= w[0].time) {
-            return None;
-        }
-        let grid = Rational::FLICK_DEN;
-        let one_third = Rational::new(1, 3).ok()?;
-        let on_grid = |x: f64| Rational::from_f64_on_grid(x, grid).unwrap_or(Rational::ZERO);
-        let influence_of = |inf: f64| {
-            if (inf - 1.0 / 3.0).abs() < 1e-9 {
-                one_third // keep the exact 1/3 so the polynomial fast path holds
-            } else {
-                Rational::from_f64_on_grid(inf.clamp(1e-3, 1.0), grid).unwrap_or(one_third)
-            }
-        };
-        let boundaries = keys
-            .iter()
-            .map(|k| Boundary::new(k.time, on_grid(k.value)))
-            .collect();
-        let mut segments = Vec::with_capacity(keys.len() - 1);
-        let mut any_reverse = false;
-        for w in keys.windows(2) {
-            let dt = w[1].time.to_f64() - w[0].time.to_f64();
-            let chord = if dt > 0.0 {
-                (w[1].value - w[0].value) / dt
-            } else {
-                0.0
-            };
-            // A Linear/Hold side sits on the chord with influence ⅓ — the same
-            // convention `anim::side_params` uses, so the two curves agree.
-            let side = |si: SideInterp| -> (Rational, Rational) {
-                match si {
-                    SideInterp::Bezier { speed, influence } => {
-                        (on_grid(speed), influence_of(influence))
-                    }
-                    _ => (on_grid(chord), one_third),
-                }
-            };
-            let (m0, b0) = side(w[0].interp_out);
-            let (m1, b1) = side(w[1].interp_in);
-            any_reverse |= m0.is_negative() || m1.is_negative() || chord < 0.0;
-            segments.push(RetimeSegment::Map(MapSegment::new(m0, m1, b0, b1)));
-        }
-        let r = Self {
-            boundaries,
-            segments,
-            allow_reverse: any_reverse,
-            interpolation: Interpolation::default(),
-            extra: serde_json::Map::new(),
-        };
-        r.validate().ok()?;
-        Some(r)
-    }
-
     /// The value-lens keyframes with bezier tangents (local time → source time,
-    /// each side a `SideInterp`) — the inverse of [`Self::from_source_keyframes`],
-    /// so the value lens can draw and edit *any* store with the transform
-    /// graph's own handles. A [`MapSegment`] contributes its stored
+    /// each side a `SideInterp`), which is how a store from an older project
+    /// becomes the Retime property. A [`MapSegment`] contributes its stored
     /// tangents exactly; a [`RateSegment`] shows as a straight (Linear) side,
-    /// since its eased source advance has no single per-key tangent — dragging a
-    /// handle there recommits the whole channel through `from_source_keyframes`.
+    /// since its eased source advance has no single per-key tangent.
     pub fn source_keyframes(&self) -> Vec<crate::anim::Keyframe> {
         use crate::anim::{Keyframe, SideInterp};
         let out_side = |seg: &RetimeSegment| match seg {
@@ -1077,78 +1007,6 @@ mod tests {
     }
 
     #[test]
-    fn source_keyframes_evaluate_like_a_transform_property() {
-        use crate::anim::{Keyframe, SideInterp};
-        let keys = vec![
-            Keyframe {
-                time: rat(0, 1),
-                value: 0.0,
-                interp_in: SideInterp::Linear,
-                interp_out: SideInterp::Bezier {
-                    speed: 0.0,
-                    influence: 1.0 / 3.0,
-                },
-            },
-            Keyframe {
-                time: rat(2, 1),
-                value: 3.0,
-                interp_in: SideInterp::Bezier {
-                    speed: 4.0,
-                    influence: 0.6,
-                },
-                interp_out: SideInterp::Bezier {
-                    speed: 4.0,
-                    influence: 0.4,
-                },
-            },
-            Keyframe {
-                time: rat(5, 1),
-                value: 1.0,
-                interp_in: SideInterp::Bezier {
-                    speed: 0.0,
-                    influence: 1.0 / 3.0,
-                },
-                interp_out: SideInterp::Linear,
-            },
-        ];
-        let r = Retime::from_source_keyframes(&keys).unwrap();
-        for i in 0..=50 {
-            let t = 5.0 * i as f64 / 50.0;
-            let want = crate::anim::evaluate(&keys, t).unwrap();
-            assert!(
-                (r.evaluate(t) - want).abs() < 1e-6,
-                "at t={t}: retime {} vs property {want}",
-                r.evaluate(t)
-            );
-        }
-    }
-
-    #[test]
-    fn validate_rejects_malformed_stores() {
-        let good = Retime::identity(rat(1, 1), rat(0, 1));
-
-        let mut no_segments = good.clone();
-        no_segments.segments.clear();
-        assert!(no_segments.validate().is_err());
-
-        let mut miscounted = good.clone();
-        miscounted
-            .boundaries
-            .push(Boundary::new(rat(2, 1), rat(2, 1)));
-        assert!(miscounted.validate().is_err());
-
-        let mut late_start = good.clone();
-        late_start.boundaries[0].t = rat(1, 2);
-        assert!(late_start.validate().is_err());
-
-        let mut not_increasing = good.clone();
-        not_increasing.boundaries[1].t = rat(0, 1);
-        assert!(not_increasing.validate().is_err());
-
-        assert!(good.validate().is_ok());
-    }
-
-    #[test]
     fn retime_round_trips_through_serde() {
         let mut r = Retime::identity(rat(4, 1), rat(0, 1));
         r.segments.push(RetimeSegment::Map(MapSegment::new(
@@ -1219,36 +1077,5 @@ mod tests {
         let back: FlowParams =
             serde_json::from_value(serde_json::to_value(&chosen).unwrap()).unwrap();
         assert_eq!(back.engine, FlowEngineChoice::Rife, "and a choice survives");
-    }
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod keyframe_seam_tests {
-    use super::*;
-    use crate::time::Rational;
-
-    /// A curve already in the value vocabulary — which is what the envelope
-    /// writes, and what `from_source_keyframes` produces — does round-trip
-    /// exactly. The seam is lossy in one direction only.
-    #[test]
-    fn a_map_shaped_curve_round_trips_exactly() {
-        let seed = Retime::single_ramp(
-            Rational::new(2, 1).unwrap(),
-            Rational::ZERO,
-            Rational::ONE,
-            Rational::new(3, 1).unwrap(),
-            Ease::Linear,
-        );
-        let mapped = Retime::from_source_keyframes(&seed.source_keyframes()).expect("a curve");
-        let again = Retime::from_source_keyframes(&mapped.source_keyframes()).expect("a curve");
-
-        for i in 0..=20 {
-            let t = f64::from(i) / 10.0;
-            assert!(
-                (mapped.evaluate(t) - again.evaluate(t)).abs() < 1e-9,
-                "drifted at t={t}"
-            );
-        }
     }
 }

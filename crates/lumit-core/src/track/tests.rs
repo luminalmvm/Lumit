@@ -665,57 +665,6 @@ fn pin_value(effects: &[crate::model::EffectInstance], id: &str, t: f64) -> f64 
     }
 }
 
-#[test]
-fn a_corner_pin_from_a_track_lands_the_quad_frame_for_frame() {
-    let media = Uuid::now_v7();
-    let shot = planar(layer("shot", LayerKind::Footage { item: media }, 2));
-    let effect = shot.effects[0].id;
-    let target = layer("screen", LayerKind::Null, 2);
-    let (tracked_id, target_id) = (shot.id, target.id);
-    let c = comp("main", vec![target, shot]);
-    let comp_id = c.id;
-    let mut doc = document(vec![c]);
-    let store = SyntheticPlane { track: effect };
-
-    let op = corner_pin_from_track(&doc, comp_id, tracked_id, effect, target_id, &store)
-        .expect("a track with an answer in it writes a pin");
-    let inverse = apply(&mut doc, &op).unwrap();
-
-    let effects = &doc
-        .comp(comp_id)
-        .unwrap()
-        .layers
-        .iter()
-        .find(|l| l.id == target_id)
-        .unwrap()
-        .effects;
-    for n in [0i64, 7, 29, 59] {
-        let t = n as f64 / 30.0;
-        let want = SyntheticPlane::quad(n);
-        for (i, (x, y)) in CORNER_PIN_POINTS.into_iter().enumerate() {
-            assert!(
-                (pin_value(effects, x, t) - want[i][0]).abs() < 1e-6,
-                "corner {i} x at frame {n}"
-            );
-            assert!(
-                (pin_value(effects, y, t) - want[i][1]).abs() < 1e-6,
-                "corner {i} y at frame {n}"
-            );
-        }
-    }
-
-    apply(&mut doc, &inverse).unwrap();
-    assert!(doc
-        .comp(comp_id)
-        .unwrap()
-        .layers
-        .iter()
-        .find(|l| l.id == target_id)
-        .unwrap()
-        .effects
-        .is_empty());
-}
-
 /// A written-down planar track of a **rigid** rectangle, so the pose the
 /// bake is supposed to recover is an exact formula rather than a
 /// measurement: the quad slides by (2, 3) px a frame, turns 7° a frame and

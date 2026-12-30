@@ -105,14 +105,25 @@ pub fn mix(from: [f32; 3], to: [f32; 3], k: f32, blend: u32) -> [f32; 3] {
 }
 
 #[allow(clippy::cast_possible_truncation)]
-pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) -> bool {
+pub fn mix_keys(
+    channels: &[Property],
+    values: &mut [f64],
+    t: f64,
+    mode: u32,
+    read: &dyn Fn(&Property) -> f64,
+) -> bool {
     let mode = keyed_mixing(channels).unwrap_or(mode);
     if mode == RGB || mode > DISPLAY || channels.len() < 3 || values.len() < 3 {
         return false;
     }
     let (mut from, mut to, mut span) = ([0.0; 3], [0.0; 3], None);
+    let mut now = [0.0; 3];
     for (c, p) in channels.iter().take(3).enumerate() {
-        match &p.animation {
+        now[c] = match &p.animation {
+            Animation::Layered(stack) => stack.base.sample(t, &|_| 0.0),
+            _ => values[c],
+        };
+        match p.animation.base() {
             Animation::Static(v) => (from[c], to[c]) = (*v, *v),
             Animation::Keyframed(keys) => {
                 let next = keys.partition_point(|k| k.time.to_f64() <= t);
@@ -127,13 +138,13 @@ pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) ->
                 }
                 (from[c], to[c]) = (a.value, b.value);
             }
-            Animation::Expression(_) => return false,
+            Animation::Expression(_) | Animation::Layered(_) => return false,
         }
     }
     let (mut along, mut length) = (0.0, 0.0);
     for c in 0..3 {
         let d = to[c] - from[c];
-        along += (values[c] - from[c]) * d;
+        along += (now[c] - from[c]) * d;
         length += d * d;
     }
     let k = along / length;
@@ -141,8 +152,8 @@ pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) ->
         return false;
     }
     let mixed = mix(from.map(|v| v as f32), to.map(|v| v as f32), k as f32, mode);
-    for (value, v) in values.iter_mut().zip(mixed) {
-        *value = f64::from(v);
+    for ((value, v), p) in values.iter_mut().zip(mixed).zip(channels) {
+        *value = p.under_lanes(f64::from(v), read);
     }
     true
 }
@@ -205,10 +216,11 @@ mod tests {
             p.animation = Animation::Keyframed(vec![key(0, a), key(2, b)]);
             p
         };
+        let read = |p: &Property| p.value_at(1.0);
         let red_to_green = [keyed(1.0, 0.0), keyed(0.0, 1.0), keyed(0.0, 0.0)];
         let at = |mode| {
             let mut v = [0.5, 0.5, 0.0];
-            mix_keys(&red_to_green, &mut v, 1.0, mode);
+            mix_keys(&red_to_green, &mut v, 1.0, mode, &read);
             v.map(|v| v as f32)
         };
         assert_eq!(at(RGB), [0.5, 0.5, 0.0]);
@@ -216,10 +228,10 @@ mod tests {
         let mut channels = red_to_green;
         set_keyed_mixing(&mut channels, Some("display"));
         let mut v = [0.5, 0.5, 0.0];
-        assert!(mix_keys(&channels, &mut v, 1.0, RGB));
+        assert!(mix_keys(&channels, &mut v, 1.0, RGB, &read));
         assert!((v[0] - 0.214_041).abs() < 1e-6 && v[0] == v[1]);
         set_keyed_mixing(&mut channels, None);
-        assert!(!mix_keys(&channels, &mut v, 1.0, RGB));
+        assert!(!mix_keys(&channels, &mut v, 1.0, RGB, &read));
     }
 
     #[test]

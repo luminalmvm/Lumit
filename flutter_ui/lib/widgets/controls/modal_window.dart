@@ -177,7 +177,7 @@ Future<T?> showLumitModal<T>({
                 onTap: id == null ? () => close(null) : null,
                 child: MetaData(
                   metaData: popupPressStops,
-                  child: Entrance.fade(
+                  child: Entrance.scrim(
                     spec: takesOver || still ? MotionSpec.still : motion.scrim,
                     child: ColoredBox(
                       color: dimBackground
@@ -292,13 +292,19 @@ class _MovableWindow extends StatefulWidget {
 }
 
 class _MovableWindowState extends State<_MovableWindow> {
+  final FocusScopeNode _focus = FocusScopeNode();
   Offset _offset = Offset.zero;
   Size? _size;
 
   @override
   void initState() {
     super.initState();
-    if (!widget.modeless) _openModals++;
+    if (!widget.modeless) {
+      _openModals++;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_focus.hasFocus) _focus.requestFocus();
+      });
+    }
     final dismiss = widget.onDismiss;
     if (dismiss != null) {
       _escapeRelease = EscapeLadder.register(EscapeRung.dialog, () {
@@ -322,6 +328,7 @@ class _MovableWindowState extends State<_MovableWindow> {
     if (!widget.modeless) _openModals--;
     _escapeRelease?.call();
     _escapeRelease = null;
+    _focus.dispose();
     super.dispose();
   }
 
@@ -383,6 +390,7 @@ class _MovableWindowState extends State<_MovableWindow> {
             child: Stack(
               children: [
                 GestureDetector(
+                  supportedDevices: dragDevices,
                   // Anything with its own drag — a slider, a scrolling list, a
                   // text selection — wins the gesture over this, so dragging a
                   // control still does what the control does and dragging the
@@ -401,6 +409,7 @@ class _MovableWindowState extends State<_MovableWindow> {
                     // inside rows and visits them in whatever order the
                     // layout code happened to compose them.
                     child: FocusScope(
+                      node: _focus,
                       child: FocusTraversalGroup(
                         policy: ReadingOrderTraversalPolicy(),
                         child: _WindowScope(window: this, child: widget.child),
@@ -415,6 +424,7 @@ class _MovableWindowState extends State<_MovableWindow> {
                     child: MouseRegion(
                       cursor: SystemMouseCursors.resizeDownRight,
                       child: GestureDetector(
+                        supportedDevices: dragDevices,
                         key: const ValueKey('window-resize-grip'),
                         behavior: HitTestBehavior.opaque,
                         onPanUpdate: (d) => setState(() {

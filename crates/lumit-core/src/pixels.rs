@@ -170,21 +170,19 @@ fn sample_bilinear<C: Channel>(src: &[C], w: u32, h: u32, x: f64, y: f64) -> [C;
 ///
 /// In plain terms: shrinking a picture has to decide what happens to the
 /// detail that no longer fits. *Fast* reads the four nearest pixels and mixes
-/// them, which is quick and is what Lumit has always done. *High* uses a
+/// them. *High*, what an export starts on, uses a
 /// Lanczos-3 window whose reach grows with the shrink, so every source pixel
 /// that lands inside an output pixel actually contributes to it — the
 /// difference between a shrunken fine check pattern turning into an even grey
 /// (correct) and into a moiré (what point sampling gives you).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum Resample {
-    /// Bilinear: the four nearest source pixels, weighted by distance. The
-    /// behaviour every Lumit export has had, kept as the default so a file
-    /// exported today is byte-identical to the same export yesterday.
-    #[default]
+    /// Bilinear: the four nearest source pixels, weighted by distance.
     Fast,
     /// Lanczos-3 (`sinc(x)·sinc(x/3)`, |x| < 3), separable, with the window
     /// widened by the shrink factor on a downscale so the filter covers the
     /// whole source footprint of each output pixel.
+    #[default]
     High,
 }
 
@@ -192,7 +190,7 @@ pub enum Resample {
 /// negative or run past the edge — reads clamp) and the normalised weights.
 struct Taps {
     first: i64,
-    weights: Vec<f64>,
+    weights: Vec<f32>,
 }
 
 fn lanczos3(x: f64) -> f64 {
@@ -223,45 +221,48 @@ fn lanczos_taps(src: u32, dst: u32) -> Vec<Taps> {
             let centre = (f64::from(i) + 0.5) * ratio - 0.5;
             let first = (centre - support).ceil() as i64;
             let last = (centre + support).floor() as i64;
-            let mut weights: Vec<f64> = (first..=last)
+            let weights: Vec<f64> = (first..=last)
                 .map(|s| lanczos3((s as f64 - centre) / filter_scale))
                 .collect();
             let sum: f64 = weights.iter().sum();
-            for w in &mut weights {
-                *w /= sum;
+            Taps {
+                first,
+                weights: weights.iter().map(|w| (w / sum) as f32).collect(),
             }
-            Taps { first, weights }
         })
         .collect()
 }
 
 /// Separable Lanczos-3 resample of RGBA `src` into a fresh `dst_w × dst_h`
-/// buffer of raw f64 channel values (not yet quantised).
+/// buffer of raw channel values (not yet quantised).
 fn lanczos_resample<C: Channel>(
     src: &[C],
     src_w: u32,
     src_h: u32,
     dst_w: u32,
     dst_h: u32,
-) -> Vec<f64> {
+) -> Vec<f32> {
     let xt = lanczos_taps(src_w, dst_w);
     let yt = lanczos_taps(src_h, dst_h);
-    let mut mid = vec![0.0f64; (dst_w as usize) * (src_h as usize) * 4];
+    let mut mid = vec![0.0f32; (dst_w as usize) * (src_h as usize) * 4];
     let wide = (dst_w as usize) * 4;
     let rows = src.par_chunks_exact((src_w as usize) * 4);
     mid.par_chunks_exact_mut(wide)
         .zip(rows)
         .for_each(|(to, row)| {
+            let row: Vec<f32> = row.iter().map(|c| c.to_f64() as f32).collect();
             for (px, t) in to.chunks_exact_mut(4).zip(&xt) {
+                let mut sum = [0.0f32; 4];
                 for (k, w) in t.weights.iter().enumerate() {
                     let sx = (t.first + k as i64).clamp(0, i64::from(src_w) - 1) as usize;
-                    for (o, c) in px.iter_mut().zip(&row[sx * 4..sx * 4 + 4]) {
-                        *o += c.to_f64() * w;
+                    for (o, c) in sum.iter_mut().zip(&row[sx * 4..sx * 4 + 4]) {
+                        *o += c * w;
                     }
                 }
+                px.copy_from_slice(&sum);
             }
         });
-    let mut out = vec![0.0f64; (dst_w as usize) * (dst_h as usize) * 4];
+    let mut out = vec![0.0f32; (dst_w as usize) * (dst_h as usize) * 4];
     out.par_chunks_exact_mut(wide).zip(&yt).for_each(|(to, t)| {
         for (k, w) in t.weights.iter().enumerate() {
             let sy = (t.first + k as i64).clamp(0, i64::from(src_h) - 1) as usize;
@@ -280,7 +281,7 @@ fn lanczos_resample<C: Channel>(
 ///
 /// Generic over the channel width, so an eight-bit and a sixteen-bit export
 /// letterbox through the identical arithmetic (docs/06 §7.4). Both filters run
-/// in `f64` in a fixed order, so the result is deterministic (docs/06 §7.3).
+/// in a fixed order, so the result is deterministic (docs/06 §7.3).
 pub fn letterbox_resize<C: Channel>(
     src: &[C],
     src_w: u32,
@@ -289,8 +290,18 @@ pub fn letterbox_resize<C: Channel>(
     dst_h: u32,
     how: Resample,
 ) -> Vec<C> {
+    let at = fit_contain(src_w, src_h, dst_w, dst_h);
+    resize_into(src, (src_w, src_h), (dst_w, dst_h), at, how)
+}
+
+pub fn resize_into<C: Channel>(
+    src: &[C],
+    (src_w, src_h): (u32, u32),
+    (dst_w, dst_h): (u32, u32),
+    (w, h, ox, oy): (u32, u32, u32, u32),
+    how: Resample,
+) -> Vec<C> {
     let mut out = vec![C::from_f64(0.0); (dst_w as usize) * (dst_h as usize) * 4];
-    let (w, h, ox, oy) = fit_contain(src_w, src_h, dst_w, dst_h);
     if w == 0 || h == 0 || src.len() < (src_w as usize) * (src_h as usize) * 4 {
         return out;
     }
@@ -315,10 +326,11 @@ pub fn letterbox_resize<C: Channel>(
         Resample::High => {
             let fit = lanczos_resample(src, src_w, src_h, w, h);
             rows.for_each(|(y, row)| {
-                for (to, v) in row.iter_mut().zip(&fit[y * (w as usize) * 4..]) {
-                    // Lanczos rings past the ends of the range; `from_f64`
-                    // is the one place a channel is clamped and rounded.
-                    *to = C::from_f64(*v);
+                let fit = fit[y * (w as usize) * 4..].chunks_exact(4);
+                for (to, v) in row.chunks_exact_mut(4).zip(fit) {
+                    let v = [v[0], v[1], v[2], v[3]].map(f64::from);
+                    let alpha = v[3].clamp(0.0, C::SCALE);
+                    to.copy_from_slice(&[v[0], v[1], v[2], alpha].map(C::from_f64));
                 }
             });
         }

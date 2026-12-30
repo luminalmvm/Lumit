@@ -170,7 +170,7 @@ impl CompGraph {
             return None;
         }
         if let Some(EffectValue::Float(p)) = inst.param("index") {
-            if matches!(p.animation, crate::anim::Animation::Expression(_)) {
+            if p.animation.has_expression() {
                 return None;
             }
         }

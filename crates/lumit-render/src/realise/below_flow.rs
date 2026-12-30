@@ -35,7 +35,11 @@ impl Realiser<'_> {
             let mut every = l.flow_below.iter().flat_map(|(.., measure)| measure);
             every.any(|&(under, want)| under == side && want != FlowWant::Still)
         };
-        for (offset, draws, camera, measure) in &l.flow_below {
+        let drawn = l
+            .flow_below
+            .iter()
+            .filter(|(_, draws, ..)| !draws.is_empty());
+        for (offset, draws, camera, measure) in drawn {
             let then = self.realise_moment(*camera, (width, height), background, draws);
             // Only an offset a flow consumer asked for is measured. An Echo
             // or a plugin reads the neighbour picture and nothing more. A

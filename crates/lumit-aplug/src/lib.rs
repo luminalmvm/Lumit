@@ -62,17 +62,29 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod abi;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod catalogue;
+#[cfg(not(target_arch = "wasm32"))]
+mod clap_routing;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod def;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod describe;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod discover;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod editor;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod exclusive;
+#[cfg(not(target_arch = "wasm32"))]
+mod gestures;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod instance;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ipc;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod module;
+#[cfg(not(target_arch = "wasm32"))]
+mod port_routing;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod process;
 #[cfg(not(target_arch = "wasm32"))]
@@ -83,12 +95,25 @@ pub mod schema;
 pub mod transport;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vst3;
+#[cfg(windows)]
+pub mod win_editor;
+#[cfg(windows)]
+use win_editor as plug_window;
+#[cfg(all(unix, not(target_os = "macos")))]
+pub mod linux_editor;
+#[cfg(all(unix, not(target_os = "macos")))]
+use linux_editor as plug_window;
+#[cfg(target_os = "macos")]
+pub mod mac_editor;
+#[cfg(target_os = "macos")]
+use mac_editor as plug_window;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn callback<T>(on_failure: T, f: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(on_failure)
+}
 #[cfg(not(target_arch = "wasm32"))]
 mod vst3_bundle;
-#[cfg(not(target_arch = "wasm32"))]
-mod vst3_buses;
-#[cfg(not(target_arch = "wasm32"))]
-mod vst3_handle;
 #[cfg(not(target_arch = "wasm32"))]
 mod vst3_units;
 
@@ -118,11 +143,10 @@ mod tests_vst3;
 /// The list assumes one plugin with one input port, one output port, one
 /// parameter and one block; the reporter personality of the test plugin records
 /// exactly this.
-pub const HOST_ACTIONS: [&str; 21] = [
+pub const HOST_ACTIONS: [&str; 31] = [
     "factory",
-    // Describe: create it, ask, destroy it. The latency is deliberately *not*
-    // asked for here — CLAP's `latency.get` is an active-state call, and a
-    // describe never activates.
+    // Describe: create it, ask, destroy it. It is made active before its
+    // parameters are read, since some plugins only take their settings up then.
     "create",
     "init",
     "audio_ports.count",
@@ -131,6 +155,12 @@ pub const HOST_ACTIONS: [&str; 21] = [
     "audio_ports.get",
     "params.count",
     "params.get_info",
+    "audio_ports.count",
+    "audio_ports.get",
+    "audio_ports.count",
+    "audio_ports.get",
+    "activate",
+    "deactivate",
     "destroy",
     "create",
     "init",
@@ -138,6 +168,10 @@ pub const HOST_ACTIONS: [&str; 21] = [
     "state.load",
     // …then the project's values over the top of it: properties win.
     "params.flush",
+    "audio_ports.count",
+    "audio_ports.get",
+    "audio_ports.count",
+    "audio_ports.get",
     "activate",
     "start_processing",
     // Now that it is active, and only now, it can be asked how far behind it
@@ -166,25 +200,44 @@ pub const HOST_ACTIONS: [&str; 21] = [
 /// controller answers are prefixed with its name, because both halves have an
 /// `initialize`, a `terminate` and a `setState` and a log that did not say which
 /// object answered would prove nothing.
-pub const VST3_HOST_ACTIONS: [&str; 37] = [
+pub const VST3_HOST_ACTIONS: [&str; 63] = [
     "factory",
-    // Describe: create both halves, ask, throw them away. The latency is
-    // deliberately *not* asked for here — it is an active-state number, and a
-    // describe never activates.
+    // Describe: create both halves, ask, throw them away.
     "create",
     "initialize",
     "controller.initialize",
+    "connect",
     "getBusCount",
     "getBusInfo",
     "getBusCount",
     "getBusInfo",
     "getParameterCount",
     "getParameterInfo",
+    "getBusCount",
+    "getBusInfo",
+    "getBusCount",
+    "getBusInfo",
+    "setBusArrangements",
+    "getBusCount",
+    "getBusInfo",
+    "getBusCount",
+    "getBusInfo",
+    "getBusCount",
+    "activateBus",
+    "getBusCount",
+    "activateBus",
+    "setupProcessing",
+    "setActive",
+    "getState",
+    "setComponentState",
+    "setActive",
+    "disconnect",
     "controller.terminate",
     "terminate",
     "create",
     "initialize",
     "controller.initialize",
+    "connect",
     // The plugin's own memory of itself, into **both** halves: the processor's
     // own blob, the same blob to the controller so the two agree, then the
     // controller's own.
@@ -201,6 +254,10 @@ pub const VST3_HOST_ACTIONS: [&str; 37] = [
     "getBusInfo",
     "setBusArrangements",
     "getBusCount",
+    "getBusInfo",
+    "getBusCount",
+    "getBusInfo",
+    "getBusCount",
     "activateBus",
     "getBusCount",
     "activateBus",
@@ -212,6 +269,7 @@ pub const VST3_HOST_ACTIONS: [&str; 37] = [
     "process",
     "setProcessing",
     "setActive",
+    "disconnect",
     "controller.terminate",
     "terminate",
 ];
@@ -224,8 +282,6 @@ pub mod discover {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
-    use lumit_core::fx::registry::EffectDef;
-
     use crate::ipc::broker::DisableList;
 
     pub type ScanCache = BTreeMap<PathBuf, serde_json::Value>;
@@ -233,16 +289,6 @@ pub mod discover {
     pub struct DiscoveredPlugin {
         pub match_name: String,
         pub label: String,
-        pub def: NoPlugin,
-    }
-
-    pub enum NoPlugin {}
-
-    impl NoPlugin {
-        #[must_use]
-        pub fn leak(self) -> &'static dyn EffectDef {
-            match self {}
-        }
     }
 
     #[derive(Default)]

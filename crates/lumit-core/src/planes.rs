@@ -22,6 +22,7 @@
 use crate::model::{Composition, EffectInstance, EffectValue, Layer};
 use crate::time::CompTime;
 
+pub mod dressed;
 pub mod sources;
 
 /// The `planes/` sidecar tier's version, fed into every hash here so a build
@@ -113,12 +114,20 @@ pub fn source_walked(fx: &EffectInstance, layer: &Layer, comp: &Composition) -> 
     let (first, last) = on_screen(fx, Some(layer), comp)?;
     let clocks = clocks_of(fx, comp);
     let fps = comp.frame_rate.fps();
-    Some(
+    let wider = |(a, b): (f64, f64), (from, to): (f64, f64)| (a.min(from), b.max(to));
+    let walk = || {
         (first..=last)
             .map(|n| layer.source_time_at(clocks.local_time(layer, n as f64 / fps)))
             .filter(|t| t.is_finite())
-            .fold(ends, |(a, b), t| (a.min(t), b.max(t))),
-    )
+            .fold((f64::MAX, f64::MIN), |ends, t| wider(ends, (t, t)))
+    };
+    let shown = if clocks.is_empty() {
+        let under = [first as u64, last as u64, fps.to_bits(), 0, 0, 0];
+        crate::stabilise::rows::SHOWN.read(fx.id, layer, under, walk)
+    } else {
+        walk()
+    };
+    Some(wider(ends, shown))
 }
 
 /// What a planes-tier effect asks a model for.

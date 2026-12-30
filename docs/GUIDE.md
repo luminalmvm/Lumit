@@ -8,7 +8,8 @@ The other docs here:
 | Doc | What it holds |
 |---|---|
 | [01-GLOSSARY.md](01-GLOSSARY.md) | What things are called. Binding on code, UI text and commits |
-| [05-ARCHITECTURE.md](05-ARCHITECTURE.md) | Threads, snapshots, the evaluation graph, the GPU |
+| [Editing across workspaces](cut-editing-design.md#what-owns-an-edit) | How sources, placements and layers share editing commands across NLE, Layers, Nodes and Audio |
+| [05-ARCHITECTURE.md](05-ARCHITECTURE.md) | Threads, snapshots, how a frame is worked out, the GPU |
 | [13-PERFORMANCE-RULES.md](13-PERFORMANCE-RULES.md) | Budgets, the resource governor, the degradation ladder |
 | [14-ENGINEERING-RULES.md](14-ENGINEERING-RULES.md) | The rules every line of code follows |
 | [17-BRIDGE-CONTRACT.md](17-BRIDGE-CONTRACT.md) | How the frontend and the engine talk |
@@ -18,23 +19,30 @@ The user manual is docs.lumitlab.com, built from `web-docs/`.
 
 ## 1. Build and run
 
+Before the first Cargo build, run `python3 scripts/prepare-crates.py` from the repository root. It verifies the published crates and applies Lumit's Vulkan and FFmpeg patches. Use `--offline` with populated Cargo registry caches.
+
 | Tool | Version | Why |
 |---|---|---|
 | Rust | pinned by `rust-toolchain.toml` | rustup reads the file, you don't pick one |
-| FFmpeg | 8.x, shared build | rsmpeg's bindings describe FFmpeg 8, and `lumit-media` stops the build on any other major |
+| FFmpeg | 9.1 on Windows and Linux, 8 on macOS | the Rust bindings are generated from the headers of the linked SDK |
 | LLVM | 18 | The binding generator reads FFmpeg's headers through libclang. Newer ones emit blank structures |
-| Flutter | stable (CI pins the version) | On Windows you also need Visual Studio's C++ desktop workload |
+| Flutter | see `scripts/desktop-runtime.json` | On Windows you also need Visual Studio's C++ desktop workload |
 
 ### Windows
 
-1. Unzip `ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip` from the BtbN FFmpeg builds under
-   `%USERPROFILE%\ffmpeg\`. Unzipped anywhere else it needs `-FfmpegDir <folder>`.
-2. `winget install LLVM.LLVM --version 18.1.8` and `winget install Rustlang.Rustup`.
-3. From the repo root: `. .\scripts\win-dev-env.ps1 -Persist`. The leading dot matters.
-4. `cargo test --workspace`, then `cd flutter_ui; flutter run -d windows`.
+1. Follow [Windows build setup](../README.md#building-from-source) for the paired media SDK and LLVM 18. Install Rust with `winget install Rustlang.Rustup`.
+2. From the repository root, run `. .\scripts\win-dev-env.ps1`. The leading dot sets the environment for this shell. Use `-Persist` to keep it in new shells.
+3. Get the [debug Vulkan shell](../flutter_ui/native/vulkan/README.md#build-the-desktop-package) once with `python flutter_ui/native/vulkan/desktop_shell.py build --mode debug`, which downloads it. Run `.\scripts\check.ps1`, then `cd flutter_ui` and `flutter run -d windows`.
 
-If the window opens and closes straight away, FFmpeg's `bin` isn't on `PATH` in that
-terminal.
+For Windows validation use the Vulkan SDK 1.4.363.1 or later. In 1.4.357.0 the
+validation layer can crash when the thread that loaded it exits before the next
+test creates a texture. To test with a separate SDK, set `VK_LAYER_PATH` in the
+test shell to the folder containing its validation layer manifest and DLL.
+
+On a fresh checkout Flutter creates plug-in links for both Windows and Linux.
+If Flutter reports that building with plug-ins requires symlink support, check
+that your account can create symbolic links. Windows Developer Mode allows
+Flutter to create them without running the editor as administrator.
 
 ### macOS
 
@@ -49,13 +57,16 @@ Xcode's own libclang works, so there's no LLVM to install. The app icon needs Xc
 or newer. A release build needs `FLUTTER_XCODE_ARCHS="$(uname -m)"`, as Flutter otherwise
 builds both architectures and Homebrew only has FFmpeg for yours.
 
+Homebrew's `ffmpeg@8` is built without Snappy, which HAP export needs, so its test skips and
+an app built this way can't write HAP. CI and the releases build their own FFmpeg with it, in
+`.github/actions/ffmpeg8-macos`.
+
 ### Linux
 
-Ubuntu 26.04 is the only release here whose own FFmpeg is 8, so there it's the FFmpeg
-dev packages, `pkg-config`, `libclang-18-dev` and the desktop libraries. Debian 13 and
-older Ubuntu are on 7 and Arch is on 9, so they unpack the BtbN 8.1 tarball instead. The
-commands for both are in the README's Linux section. Set
-`LIBCLANG_PATH` to LLVM 18's `lib` either way (on Arch, install `clang18 llvm18`).
+Follow the [Linux setup](../README.md#building-from-source) for the paired media SDK,
+development libraries and environment. Use LLVM 18 (`clang18 llvm18` on Arch).
+Build a [Vulkan shell](../flutter_ui/native/vulkan/README.md#build-the-desktop-package)
+for each Flutter mode you use. `flutter run` uses debug by default.
 
 ### Commands
 
@@ -69,7 +80,13 @@ cargo fmt --all
 cargo build -p lumit_bridge                 # the library the Flutter tests load
 .\scripts\check.ps1                         # CI's Rust checks, in CI's order
 .\scripts\check.ps1 -Crate lumit-core       # workspace lint, one crate's tests
+scripts/check.sh                            # on a Mac or Linux: workspace lint, changed crates' tests
+scripts/check.sh lumit-core                 # or these crates, or --all
 ```
+
+`scripts/check.ps1` and `flutter test` keep test playback out of your speakers.
+For other local playback tests, set `LUMIT_TEST_SILENT_OUTPUT=1` on the test process only.
+The mix, meters, playback clock and exported sound still run as usual.
 
 From `flutter_ui/`:
 
@@ -83,7 +100,8 @@ flutter analyze
   package name.
 - `flutter run` builds the Rust side itself. A Rust change needs `q` and a fresh run.
 - The dev profile optimises (`opt-level` 1, deps 2, hot crates 3), so a
-  debugger steps unevenly. Use the tests.
+  debugger steps unevenly. Use the tests. It also keeps line numbers only. To see variables
+  in a debugger, set `CARGO_PROFILE_DEV_DEBUG=full` before you build.
 
 ### Short test runs and disk space
 
@@ -116,7 +134,7 @@ a target directory between checkouts or run a blanket clean on a shared machine.
 2. Only add a test when it's essential, such as one that guards lost work, a crash, or
    wrong pixels. When behaviour changes, update the test that covers it rather than
    adding another.
-3. `.\scripts\check.ps1` before a commit.
+3. `.\scripts\check.ps1` before a commit, or `scripts/check.sh --all` on a Mac or Linux.
 4. If the change breaks a rule in these docs, change the doc in the same commit.
 5. If the change adds or alters something a user can do, see or set, update the manual in
    `web-docs/` in the same pull request. The manual covers every feature. One that's hard
@@ -165,13 +183,15 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 |---|---|---|
 | Every pull request and push | `plan` | fmt, comment lines, colours outside the theme, panics in `lumit-bridge/src/api` |
 | | `linux` | the engine's tests, GPU tests on lavapipe with `LUMIT_REQUIRE_GPU=1` |
+| | `linux-render` | the GPU and render tests in the crates' `all` programs |
 | | `checks` | clippy `-D warnings`, the bridge without media, a release and a browser compile |
 | | `dart` | analyze, and the Flutter tests that need no engine |
-| | `app-linux` | the rest of the Flutter tests, an extension's page on a real window, a release build |
+| | `frb` | the Flutter tests that load the engine |
+| | `app-linux` | the Flutter tests that open a project, an extension's page on a real window, a release build |
 | | `codegen` | regenerates the bridge and fails on any diff |
 | Files with `cfg` code for that system | `windows-lint`, `macos-lint` | clippy on Windows and on a Mac |
-| Pushes to `main` and `nightly` | `windows` | clippy, and the engine's tests but for `lumit-gpu` and `lumit-render` |
-| | `windows-render` | the `lumit-gpu` and `lumit-render` tests, on lavapipe |
+| Pushes to `main` and `nightly` | `windows` | clippy, and the same tests as `linux` |
+| | `windows-render` | the same tests as `linux-render` |
 | | `macos` | the engine's tests, and the app with an extension's page |
 | | `web` | the browser build, which `main` deploys |
 | Once a day, and releases | `performance` | `lumit-bench` against the runner's baseline, fails at 1.6x worse |
@@ -181,8 +201,8 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 | | `ofx`, `ofx-fuzz` | the OFX host against real plugins, and under ASan |
 | | `deps` | licences, advisories, sources |
 
-A pull request that touches what a later job is about, such as `Cargo.lock` for `deps` or a file with
-`cfg(windows)` for `windows`, runs it early.
+A pull request that touches what a later job is about, such as `Cargo.lock` for `deps` or a change in or
+beside `cfg(windows)` code for `windows`, runs it early.
 
 When the checks after a merge or the daily ones fail, `report` opens an issue that names the jobs and the
 pull requests merged since they last passed. It closes the issue when they pass again. A job that GitHub
@@ -248,7 +268,7 @@ One Cargo workspace. Every `crates/lumit-*` folder is a member, one job each.
 |---|---|
 | `lumit-core` | Rational time, the document, ops and undo, the snapshot store, expressions, the effect declarations |
 | `lumit-project` | The `.lum` file and the footage packed into it, the op journal, autosave, crash recovery |
-| `lumit-eval` | Frame keys, the graph compiler, epochs, the worker pool, the scheduler core |
+| `lumit-eval` | Frame keys, epochs, the worker thread count, the scheduler core |
 | `lumit-render` | The pixel pass: decode worker, draw lists, compositor, effect dispatch, cache tiers, export, the headless renderer |
 | `lumit-gpu` | The one wgpu device, the WGSL kernels, the compositor, colour, readback |
 | `lumit-cache` | The frame cache: RAM and disk tiers with byte budgets |
@@ -269,7 +289,7 @@ One Cargo workspace. Every `crates/lumit-*` folder is a member, one job each.
 | `lumit-surface` | Control surfaces: Tangent panels through Tangent's Hub, and MIDI controllers through MIDI learn |
 | `lumit-script` | Commands: the named edits scripts, the command line and MCP make, all through one `dispatch`, the JavaScript script runner with After Effects' scripting objects (`ae.js`), and the live endpoint other programs drive the open Lumit through (`live.rs`) |
 | `lumit-cli` | The command line's launcher, `lumit-cli`: loads the bridge library from beside it and runs the command line in it. Ships beside the bridge, in `lib\` on Windows |
-| `lumit-scene` | A 3D model read from a file (glTF, FBX, OBJ, or anything else the user's Blender turns into glTF) as plain data |
+| `lumit-scene` | A 3D model read from a file (glTF, FBX, OBJ, STL, PLY, DAE, Alembic, USD, or anything else the user's Blender turns into glTF) as plain data |
 | `lumit-ingress` | Limits for reading untrusted input |
 | `lumit-peer` | Authenticating the plugin broker pipes and the live endpoint |
 | `lumit-share` | Shared projects: the host's end, a guest's end, the encrypted channel between them, a member's end of a project kept online (`online.rs`), and the link a remote export's files cross (`remote.rs`). Lumit's own relay and its server are each dialled through a door the interface keeps (`state/relay_door.dart`, `state/online_door.dart`) |

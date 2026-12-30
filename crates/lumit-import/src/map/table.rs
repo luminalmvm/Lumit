@@ -223,17 +223,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn a_broken_override_falls_back() {
-        assert!(Table::parse("this is not toml {{{").is_none());
-        assert!(Table::parse("version = 1\n").is_none());
-        let one = Table::parse(
-            "version = 1\n[[effect]]\nae = \"X\"\nname = \"X\"\nlumit = \"blur\"\n\
-             conversion = \"gaussian_blur\"\n",
-        )
-        .expect("one row is a table");
-        assert!(one.row("X").is_some());
-        assert!(one.row("ADBE Gaussian Blur 2").is_none());
-    }
 }

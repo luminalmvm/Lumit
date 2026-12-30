@@ -28,6 +28,8 @@ use crate::expression::ExpressionContext;
 use crate::fx::effects::stabilise::planned;
 use crate::model::{Document, TransformProp};
 use crate::ops::Op;
+use crate::planes::sources::{played, rewrite};
+use crate::sequence::effect_stack::is_intrinsic;
 use crate::time::Rational;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -102,11 +104,12 @@ pub fn moved(w: &Mat3, size: [f64; 2], before: Moved, near: f64) -> Option<(Move
     let raw = -b.atan2(a).to_degrees();
     let turn = near + (raw - near + 180.0).rem_euclid(360.0) - 180.0;
     let anchor = apply(&super::motion::from_similarity(fit), before.anchor)?;
+    let mirrored = before.scale[0] * before.scale[1] < 0.0;
     Some((
         Moved {
             anchor,
             scale: [before.scale[0] / s, before.scale[1] / s],
-            rotation: before.rotation + turn,
+            rotation: before.rotation + if mirrored { -turn } else { turn },
         },
         turn,
     ))
@@ -152,12 +155,16 @@ fn kept_with(own: &Property, mut baked: Vec<Keyframe>) -> Vec<Keyframe> {
 /// moved edges, and the shutter's lean stays in it.
 ///
 /// `None` when the effect is not a switched-on Stabilise taking the shake out,
-/// when nothing is analysed for what the layer shows, or when no frame of the
-/// layer falls in the analysis.
+/// when nothing is analysed for what the layer shows, when no frame of the
+/// layer falls in the analysis, or on a clip with a transform of its own.
 #[must_use]
 pub fn bake(doc: &Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -> Option<(Op, u32)> {
     let c = doc.comp(comp)?;
-    let l = c.layers.iter().find(|l| l.id == layer)?;
+    let raw = c.layers.iter().find(|l| l.id == layer)?;
+    let l = &*played(raw, effect);
+    if l.effects.iter().any(is_intrinsic) {
+        return None;
+    }
     let inst = l
         .effects
         .iter()
@@ -255,22 +262,11 @@ pub fn bake(doc: &Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -> Optio
         .collect();
     // Switched off, not removed: switching it back on and taking the keys
     // away is the effect as it was.
-    let effects = l
-        .effects
-        .iter()
-        .map(|e| {
-            let mut e = e.clone();
-            if e.id == effect {
-                e.enabled = false;
-            }
-            e
-        })
-        .collect();
-    ops.push(Op::SetLayerEffects {
-        comp,
-        layer,
-        effects,
-    });
+    ops.push(rewrite(comp, raw, effect, |effects| {
+        for e in effects.iter_mut().filter(|e| e.id == effect) {
+            e.enabled = false;
+        }
+    }));
     Some((Op::Batch { ops }, count))
 }
 
@@ -289,33 +285,35 @@ mod tests {
         let (s, th) = (1.1f64, 7f64.to_radians());
         let a = from_similarity([s * th.cos(), s * th.sin(), 12.0, -5.0]);
         let w = invert(&a).expect("invertible");
-        let before = Moved {
-            anchor: [300.0, 200.0],
-            scale: [80.0, 80.0],
-            rotation: 20.0,
-        };
-        let position = (960.0, 540.0, 0.0);
-        let (after, _) = moved(&w, size, before, 0.0).expect("moved");
-        let t = place(
-            position,
-            (before.anchor[0], before.anchor[1], 0.0),
-            (before.scale[0], before.scale[1], 100.0),
-            (0.0, 0.0, before.rotation),
-        );
-        let t2 = place(
-            position,
-            (after.anchor[0], after.anchor[1], 0.0),
-            (after.scale[0], after.scale[1], 100.0),
-            (0.0, 0.0, after.rotation),
-        );
-        for q in [[0.0, 0.0], [1920.0, 0.0], [640.0, 900.0], [-50.0, 333.0]] {
-            let aq = apply(&a, q).expect("finite");
-            let want = t.point((aq[0], aq[1], 0.0));
-            let got = t2.point((q[0], q[1], 0.0));
-            assert!(
-                (want.0 - got.0).abs() < 1e-6 && (want.1 - got.1).abs() < 1e-6,
-                "{q:?}: {want:?} against {got:?}"
+        for scale in [[80.0, 80.0], [-80.0, 80.0]] {
+            let before = Moved {
+                anchor: [300.0, 200.0],
+                scale,
+                rotation: 20.0,
+            };
+            let position = (960.0, 540.0, 0.0);
+            let (after, _) = moved(&w, size, before, 0.0).expect("moved");
+            let t = place(
+                position,
+                (before.anchor[0], before.anchor[1], 0.0),
+                (before.scale[0], before.scale[1], 100.0),
+                (0.0, 0.0, before.rotation),
             );
+            let t2 = place(
+                position,
+                (after.anchor[0], after.anchor[1], 0.0),
+                (after.scale[0], after.scale[1], 100.0),
+                (0.0, 0.0, after.rotation),
+            );
+            for q in [[0.0, 0.0], [1920.0, 0.0], [640.0, 900.0], [-50.0, 333.0]] {
+                let aq = apply(&a, q).expect("finite");
+                let want = t.point((aq[0], aq[1], 0.0));
+                let got = t2.point((q[0], q[1], 0.0));
+                assert!(
+                    (want.0 - got.0).abs() < 1e-6 && (want.1 - got.1).abs() < 1e-6,
+                    "{q:?}: {want:?} against {got:?}"
+                );
+            }
         }
     }
 }

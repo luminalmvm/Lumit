@@ -13,6 +13,7 @@ const SPARE: f64 = 2.0;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SortPlan {
     pub size: [u32; 2],
+    pub middle: [f32; 2],
     pub path: u32,
     pub cos: f32,
     pub sin: f32,
@@ -67,7 +68,7 @@ pub fn circle_steps(k: u32, cell: u32) -> u32 {
 }
 
 impl TvSignal {
-    pub(super) fn sorting(self, w: u32, h: u32, amount: f32) -> SortPlan {
+    pub(super) fn sorting(self, w: u32, h: u32, frame: [i32; 4], amount: f32) -> SortPlan {
         let path = self.sort_path.min(PATH_CIRCLES);
         let cell = (self.sort_cell.round() as u32).clamp(1, 1000);
         let (sin, cos) = self.sort_angle.to_radians().sin_cos();
@@ -75,18 +76,27 @@ impl TvSignal {
         let centre = near_enough([self.sort_centre_x, self.sort_centre_y], wf, hf);
         let far = |c: f32, size: f32| c.abs().max((size - c).abs());
         let reach = far(centre[0], wf).hypot(far(centre[1], hf)).ceil().max(1.0) as u32;
-        let turn = (2 * (w + h)).max(3 * reach).max(4);
+        let [left, top, fw, fh] = frame.map(|v| v as f32);
+        let near = far(centre[0] - left, fw).hypot(far(centre[1] - top, fh));
+        let turn = (2 * (fw + fh) as u32)
+            .max(3 * near.ceil().max(1.0) as u32)
+            .max(4);
+        let middle = [left + fw * 0.5, top + fh * 0.5];
+        let past = [far(middle[0], wf) - fw * 0.5, far(middle[1], hf) - fh * 0.5];
+        let long = |x: f32, y: f32| {
+            let own = ((fw * x).abs() + (fh * y).abs()).ceil().max(1.0) as u32;
+            let more = (past[0] * x).abs() + (past[1] * y).abs();
+            own + 2 * cell * (more / cell as f32).ceil() as u32
+        };
         let (line_w, line_h) = match path {
-            PATH_LINES => (
-                ((wf * cos).abs() + (hf * sin).abs()).ceil().max(1.0) as u32,
-                ((wf * sin).abs() + (hf * cos).abs()).ceil().max(1.0) as u32,
-            ),
+            PATH_LINES => (long(cos, sin), long(sin, cos)),
             PATH_RAYS => (reach, turn),
             _ => (circle_steps(reach.div_ceil(cell) - 1, cell), reach),
         };
         let (lower, upper) = (self.sort_lower / 100.0, self.sort_upper / 100.0);
         SortPlan {
             size: [w, h],
+            middle,
             path,
             cos,
             sin,
@@ -212,8 +222,8 @@ impl SortPlan {
                     middle(k) - f64::from(self.line_h) * 0.5,
                 );
                 let from = [
-                    f64::from(self.size[0]) * 0.5 + u * cos - v * sin,
-                    f64::from(self.size[1]) * 0.5 + u * sin + v * cos,
+                    f64::from(self.middle[0]) + u * cos - v * sin,
+                    f64::from(self.middle[1]) + u * sin + v * cos,
                 ];
                 across(from, [cos, sin], self.size).into_iter().collect()
             }
@@ -265,8 +275,8 @@ impl SortPlan {
             let du = u as f32 + 0.5 - self.line_w as f32 * 0.5;
             let dv = v as f32 + 0.5 - self.line_h as f32 * 0.5;
             (
-                w * 0.5 + du * self.cos - dv * self.sin,
-                h * 0.5 + du * self.sin + dv * self.cos,
+                self.middle[0] + du * self.cos - dv * self.sin,
+                self.middle[1] + du * self.sin + dv * self.cos,
             )
         } else {
             let (r, i, turn) = if self.path == PATH_RAYS {
@@ -284,10 +294,9 @@ impl SortPlan {
 
     #[must_use]
     pub fn inverse(&self, x: u32, y: u32) -> Option<(u32, u32)> {
-        let [w, h] = self.size.map(|v| v as f32);
         let (u, v) = if self.path == PATH_LINES {
-            let dx = x as f32 + 0.5 - w * 0.5;
-            let dy = y as f32 + 0.5 - h * 0.5;
+            let dx = x as f32 + 0.5 - self.middle[0];
+            let dy = y as f32 + 0.5 - self.middle[1];
             (
                 (self.line_w as f32 * 0.5 + dx * self.cos + dy * self.sin).floor(),
                 (self.line_h as f32 * 0.5 - dx * self.sin + dy * self.cos).floor(),

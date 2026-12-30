@@ -313,7 +313,7 @@ pub struct EnergyLine {
 
     /// Dips a second.
     #[slider(
-        label = "Flicker speed",
+        label = "Flicker frequency",
         min = 0.0,
         max = 30.0,
         default = 12.0,
@@ -378,7 +378,7 @@ pub struct EnergyLine {
 
     /// How fast the noise changes, a second.
     #[slider(
-        label = "Evolution speed",
+        label = "Evolution frequency",
         min = 0.0,
         max = 10.0,
         default = 1.0,
@@ -497,7 +497,11 @@ impl EnergyLine {
         // line, so the gain makes up the difference: the glow beside a thin
         // core is as bright as beside a thick one.
         let gain = if radius > 0.0 && core_half > 0.0 {
-            self.glow_intensity.max(0.0) / 100.0 * (radius / (2.0 * core_half)).max(1.0) * 0.6
+            let faint = (2.0 * core_half / px_scale).min(1.0);
+            self.glow_intensity.max(0.0) / 100.0
+                * (radius / (2.0 * core_half)).max(1.0)
+                * 0.6
+                * faint
         } else {
             0.0
         };
@@ -631,7 +635,7 @@ fn core_reach(look: &Look) -> f32 {
     } else {
         0.0
     };
-    r + halo + look.core_warp + 1.0
+    r + halo.max(0.5 * look.softness * r) + look.core_warp + 1.0
 }
 
 /// Glow falloff's per cent onto Glow's Falloff, where 0 keeps the light in
@@ -687,10 +691,9 @@ fn shutter(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         }
         .sample_offsets();
     }
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let at = |t: f64| {
-        let f =
-            |id: &str, or: f64| e.float_at_with_context(id, t, ctx.clone()).unwrap_or(or) as f32;
+        let f = |id: &str, or: f64| e.float_at_moment(id, t, (cx.lt, ctx)).unwrap_or(or) as f32;
         (
             [
                 f("start_x", 480.0),

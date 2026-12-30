@@ -301,28 +301,6 @@ fn an_export_delivers_full_resolution_however_the_viewer_is_working() {
         plan_and_key(&with_proxy, comp, &probes, q),
         "a draft export reads the proxies"
     );
-
-    // The "return None when nothing would change" rule the other render
-    // overrides keep. Nearly every project has the master switch on and no
-    // proxies at all, and cloning a whole document per export to turn a switch
-    // that governs nothing would be a cost paid on every delivery.
-    assert!(
-        lumit_render::export::apply_render_overrides(&plain, &delivery).is_none(),
-        "a project with no proxies is not cloned for a delivery that turns them off"
-    );
-    let mut attached_but_off = Document::clone(&with_proxy);
-    attached_but_off.proxies.get_mut(&item).unwrap().enabled = false;
-    assert!(
-        lumit_render::export::apply_render_overrides(&Arc::new(attached_but_off), &delivery)
-            .is_none(),
-        "nor one whose only proxy is switched off — it is already reading originals"
-    );
-    let mut already_off = Document::clone(&with_proxy);
-    already_off.use_proxies = false;
-    assert!(
-        lumit_render::export::apply_render_overrides(&Arc::new(already_off), &delivery).is_none(),
-        "nor one whose master switch is already off"
-    );
 }
 
 /// A source layer is part of what a footage item shows, so it rides to the

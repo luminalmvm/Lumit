@@ -756,6 +756,8 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
               SizedBox(
                 width: portfolioShelfWidth,
                 child: AnimatedSwitcher(
+                  transitionBuilder: revealSwap,
+                  reverseDuration: Duration.zero,
                   duration: scope.motion.swap.duration,
                   layoutBuilder: (current, previous) => Stack(
                     fit: StackFit.expand,

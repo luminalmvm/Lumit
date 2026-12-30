@@ -143,7 +143,8 @@ fn a_clip_cuts_what_it_should_and_a_page_sized_one_is_dropped() {
         .find(|i| corners(i) == [150.0, 80.0, 170.0, 100.0]);
     assert!(whole.is_some(), "the box past the clip");
     let cut = art.iter().any(|i| corners(i) == [10.0, 10.0, 90.0, 90.0]);
-    assert!(cut || !layer.masks.is_empty(), "the clip");
+    assert!(cut, "the clip");
+    assert_eq!(art.len(), 3, "the page-sized clip leaves nothing");
 }
 
 #[test]
@@ -189,6 +190,22 @@ fn what_cannot_be_drawn_is_named_and_the_rest_still_comes() {
     );
     assert_eq!(told(&imported), ["-Picture", "-Text", "-wobble"]);
     assert_eq!(drawn(&imported).len(), 1);
+}
+
+#[test]
+fn raw_picture_bytes_end_where_the_drawing_goes_on() {
+    let pictures = [
+        "2 2 8 [2 0 0 2 0 0] currentfile image\nab)(",
+        "2 2 8 [2 0 0 2 0 0] {currentfile 2 string readstring pop} image\r\nab)(",
+        "(Binary) 4 StartData ab)(",
+        "2 2 8 [2 0 0 2 0 0] <~>>>>>~> image",
+    ];
+    for picture in pictures {
+        let imported = read(&format!("{picture}\n0 0 10 10 rectfill"));
+        assert_eq!(drawn(&imported).len(), 1, "{picture}");
+        let told = told(&imported);
+        assert!(told.iter().all(|t| t == "-Picture"), "{picture}: {told:?}");
+    }
 }
 
 #[test]

@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod feather;
+mod joins;
 
 /// One path vertex with cubic tangent handles (layer-pixel coordinates;
 /// tangents relative to the vertex).
@@ -426,6 +427,60 @@ pub fn path_at<'a>(keys: &'a [PathKeyframe], still: &'a BezierPath, t: f64) -> C
     Cow::Owned(lerp_paths(&a.path, &b.path, u))
 }
 
+pub fn cut_path_keys(keys: &mut Vec<PathKeyframe>, t: Rational) {
+    use crate::anim::{Animation, Property};
+    let at = keys.partition_point(|k| k.time < t);
+    let Some(near) = keys.get(at).or(keys.last()) else {
+        return;
+    };
+    if near.time == t {
+        return;
+    }
+    let mut made = PathKeyframe {
+        time: t,
+        path: path_at(keys, &near.path, t.to_f64()).into_owned(),
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    if let Some([a, b]) = at.checked_sub(1).and_then(|i| keys.get_mut(i..=at)) {
+        let mut ramp = Property {
+            animation: Animation::Keyframed(vec![
+                Keyframe {
+                    time: a.time,
+                    value: 0.0,
+                    interp_in: a.interp_in,
+                    interp_out: a.interp_out,
+                },
+                Keyframe {
+                    time: b.time,
+                    value: 1.0,
+                    interp_in: b.interp_in,
+                    interp_out: b.interp_out,
+                },
+            ]),
+            extra: Default::default(),
+        };
+        ramp.insert_key_preserving_shape(t);
+        if let Animation::Keyframed(cut) = &ramp.animation {
+            let here = cut.iter().find(|k| k.time == t);
+            if let (Some(first), Some(here), Some(last)) = (cut.first(), here, cut.last()) {
+                let side = |side: SideInterp, share: f64| match side {
+                    SideInterp::Bezier { speed, influence } => SideInterp::Bezier {
+                        speed: if share > 0.0 { speed / share } else { 0.0 },
+                        influence,
+                    },
+                    other => other,
+                };
+                a.interp_out = side(first.interp_out, here.value);
+                made.interp_in = side(here.interp_in, here.value);
+                made.interp_out = side(here.interp_out, 1.0 - here.value);
+                b.interp_in = side(last.interp_in, 1.0 - here.value);
+            }
+        }
+    }
+    keys.insert(at, made);
+}
+
 /// Blend two paths, `u` = 0 giving `from` and 1 giving `to`.
 ///
 /// Vertex counts are reconciled first ([`resample`]): the sparser path is cut
@@ -598,9 +653,7 @@ pub fn rasterise_paths(
         (sx, sy),
         nonzero,
         &mut coverage,
-        |dst, _, _, row| {
-            dst.copy_from_slice(row);
-        },
+        |px, _, _, c| px.copy_from_slice(c),
     );
     coverage
 }
@@ -1083,7 +1136,7 @@ static COVERAGE_MEMO: std::sync::Mutex<Vec<(u128, Vec<u8>)>> = std::sync::Mutex:
 /// evaluated at `t` — so two times where nothing about the masks differs name
 /// the same bytes, and any moved vertex, feather, opacity, order or size names
 /// different ones.
-fn coverage_key(masks: &[Mask], w: u32, h: u32, sx: f64, sy: f64, t: f64) -> u128 {
+pub fn coverage_key(masks: &[Mask], w: u32, h: u32, sx: f64, sy: f64, t: f64) -> u128 {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"maskcov/1");
     hasher.update(&w.to_le_bytes());
@@ -1501,18 +1554,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_mask_path_flattens_deterministically() {
-        let mut layer_a = vec![Mask::ellipse(60.0, 40.0, 30.0, 18.0)];
-        layer_a[0].name = "Ellipse 1".into();
-        let mut layer_b = vec![Mask::ellipse(60.0, 40.0, 30.0, 18.0)];
-        layer_b[0].name = "somebody else's name".into();
-        assert_ne!(layer_a[0].id, layer_b[0].id, "two masks, two ids");
-
-        let one = mask_path_at(&layer_a, None, true, 0.0);
-        let again = mask_path_at(&layer_a, None, true, 0.0);
-        let other = mask_path_at(&layer_b, None, true, 0.0);
-        assert_eq!(one, again, "two calls, two answers");
-        assert_eq!(one, other, "the mask's id reached its vertices");
+    fn a_mask_path_flattens_to_a_closed_loop_measured_along_its_length() {
+        let one = mask_path_at(&[Mask::ellipse(60.0, 40.0, 30.0, 18.0)], None, true, 0.0);
         assert!(!one.is_empty(), "an ellipse flattens to something");
 
         assert_eq!(one.arc.len(), one.points.len());

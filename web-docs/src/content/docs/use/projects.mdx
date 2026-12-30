@@ -29,9 +29,10 @@ computer.
 - **File ▸ Open project…**, `Ctrl+O`, opens a `.lum` file. **Open recent** lists the last
   ten, and **Clear recent projects** at its foot empties the list.
 - **File ▸ New**, `Ctrl+Alt+N`, starts an empty project, or a copy of the template chosen in
-  [Settings](/use/settings/). Footage packed inside a template is not unpacked. The copy is
-  unsaved and is a new project of its own. A template that cannot be read gives an empty
-  project and the notice *The project template would not open*.
+  [Settings](/use/settings/). The copy is a new, unsaved project. It keeps the
+  template's packed footage and saves it in its own file. **Pack automatically** is off
+  until you turn it on. A template that cannot be read gives an empty project and the
+  notice *The project template would not open*.
 - **File ▸ Close project** puts an empty project in place of the open one. It never uses
   the template.
 - **File ▸ Open from backup…** and **Save a version…** are part of
@@ -55,6 +56,14 @@ Lumit refuses to open:
 - A project holding a composition over 65,536 pixels a side, or over 1,073,741,824
   pixels in all.
 - A project that another Lumit window has open. That window comes forward.
+
+A title or shape made directly on a clip stays editable in the project. Its contents
+stay with that clip when you bring the composition into another project. Project,
+scripts and the Resolve preview list show the compositions you created. Saving
+leaves out private artwork after you remove its last use. Compositions you keep
+in the Project panel stay in the file, even if the timeline does not use them.
+Undo and local recovery can still restore deleted artwork. Older project versions
+and backups keep their original contents.
 
 ## Packed projects
 
@@ -81,7 +90,8 @@ A file that has changed on disk since it was packed is packed again on the next 
 
 :::note
 Proxies and the files effects read, such as a LUT, are packed with the footage, and so is
-the OCIO config with the look-up tables in its folder. Autosave copies hold the document
+the OCIO config with the look-up tables in its folder. A 3D model is packed with its
+pictures, its materials and the data in its own folder. Autosave copies hold the document
 only, and an autosave reads its footage from the project file it was written beside.
 :::
 
@@ -272,7 +282,7 @@ along it is.
 
 ### Exporting without the originals
 
-The export dialogue shows **Missing footage** when the composition uses footage the
+The Export page shows **Missing footage** when the composition uses footage the
 computer has no original of.
 
 | Choice | What happens |

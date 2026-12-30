@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart'
@@ -79,6 +80,8 @@ void _forgetShutAfter(int pointer) {
 
 const Object popupPressStops = 'popup-press-stops';
 
+const Object popupPressPasses = 'popup-press-passes';
+
 bool _onPopup(Offset at) => _popupChain.any((handle) {
       final box = handle.body.currentContext?.findRenderObject();
       return box is RenderBox && _isOn(box, at);
@@ -133,6 +136,9 @@ void _truncatePopups(int depth) {
 }
 
 void closeLumitPopups() => _truncatePopups(0);
+
+void closeLumitPopupsOver(BuildContext context) => _truncatePopups(
+    (context.getInheritedWidgetOfExactType<_PopupScope>()?.depth ?? -1) + 1);
 
 bool inLumitPopup(BuildContext context) =>
     context.getInheritedWidgetOfExactType<_PopupScope>() != null;
@@ -220,6 +226,9 @@ Future<T?> showLumitPopup<T>({
   // submenu row a flyout opened from, so clicking that row leaves the menu
   // open rather than closing the whole chain.
   Rect? keepOpenOn,
+  bool passes = false,
+  bool hangsFromEnd = false,
+  bool keepsTop = false,
 }) {
   final opener = context.findRenderObject();
   final from = (opener: opener, position: position);
@@ -230,9 +239,10 @@ Future<T?> showLumitPopup<T>({
   // from a control's left edge hangs from its right edge instead. The popup
   // takes the direction of the panel it opened from.
   final direction = Directionality.maybeOf(context) ?? TextDirection.ltr;
-  final rtl = direction == TextDirection.rtl;
+  final rtl = (direction == TextDirection.rtl) != hangsFromEnd;
   final completer = Completer<T?>();
   final flipped = ValueNotifier<bool>(false);
+  final held = keepsTop ? <Size, (bool, double)>{} : null;
   final ghost = GlobalKey();
   late OverlayEntry entry;
   late _PopupHandle handle;
@@ -264,7 +274,11 @@ Future<T?> showLumitPopup<T>({
   // opened at the pointer, never on top of either. A flyout is only pulled
   // up as far as fits, so it stays beside its row.
   double? above;
-  if (rtl && opener is RenderBox && opener.attached && opener.hasSize) {
+  if (rtl &&
+      !hangsFromEnd &&
+      opener is RenderBox &&
+      opener.attached &&
+      opener.hasSize) {
     final at = opener.localToGlobal(Offset.zero);
     if ((position.dx - at.dx).abs() <= 1) {
       anchor = overlayLocal(
@@ -309,6 +323,7 @@ Future<T?> showLumitPopup<T>({
             // keeps: any other shuts the popup on the way down.
             child: _Barrier(
               keepOpenOn: keepOpenOn,
+              passes: passes,
               child: GestureDetector(
                 behavior: hoverThrough
                     ? HitTestBehavior.translucent
@@ -323,7 +338,7 @@ Future<T?> showLumitPopup<T>({
           Positioned.fill(
             child: CustomSingleChildLayout(
               delegate: _PopupLayout(anchor,
-                  above: above, flipped: flipped, rtl: rtl),
+                  above: above, flipped: flipped, rtl: rtl, held: held),
               child: EdgeFade(
                 axis: Axis.vertical,
                 child: SingleChildScrollView(
@@ -364,23 +379,28 @@ Future<T?> showLumitPopup<T>({
 /// above everything, so the press is hit tested again without it and given to
 /// what it covered, on the way down so that a drag can still be won.
 class _Barrier extends SingleChildRenderObjectWidget {
-  const _Barrier({this.keepOpenOn, required super.child});
+  const _Barrier(
+      {this.keepOpenOn, required this.passes, required super.child});
 
   final Rect? keepOpenOn;
+  final bool passes;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderBarrier(keepOpenOn);
+      _RenderBarrier(keepOpenOn, passes);
 
   @override
   void updateRenderObject(BuildContext context, _RenderBarrier renderObject) =>
-      renderObject.keepOpenOn = keepOpenOn;
+      renderObject
+        ..keepOpenOn = keepOpenOn
+        ..passes = passes;
 }
 
 class _RenderBarrier extends RenderProxyBox {
-  _RenderBarrier(this.keepOpenOn);
+  _RenderBarrier(this.keepOpenOn, this.passes);
 
   Rect? keepOpenOn;
+  bool passes;
 
   /// Shared by every barrier: a closed popup's barrier stays in the tree
   /// until the next frame, so with two up each would hand the press to the
@@ -399,6 +419,12 @@ class _RenderBarrier extends RenderProxyBox {
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     if (_passing || !size.contains(position)) return false;
     final at = localToGlobal(position);
+    if (passes) {
+      final view = lumitPopupView;
+      if (view != null && _wears(_hitsUnder(at, view), popupPressPasses)) {
+        return false;
+      }
+    }
     _keeps = (keepOpenOn?.contains(at) ?? false) || _onPopup(at);
     _covers = hitTestChildren(_keeps ? result : BoxHitTestResult(),
         position: position);
@@ -419,7 +445,7 @@ class _RenderBarrier extends RenderProxyBox {
   }
 
   void _press(PointerDownEvent event) {
-    final under = _hitsUnder(event);
+    final under = _hitsUnder(event.position, event.viewId);
     if (event.buttons & kSecondaryButton == 0) {
       if (_keeps || event.buttons & kPrimaryButton == 0) return;
       final pressed = under.path
@@ -435,12 +461,7 @@ class _RenderBarrier extends RenderProxyBox {
     }
     closeLumitPopups();
     if (!_covers) return;
-    if (under.path.any((hit) => switch (hit.target) {
-          RenderMetaData(:final metaData) => metaData == popupPressStops,
-          _ => false,
-        })) {
-      return;
-    }
+    if (_wears(under, popupPressStops)) return;
     // What the press reaches anyway (the overlay, the window, the binding)
     // is left out, so nothing hears it twice.
     final reached = <Object>{WidgetsBinding.instance};
@@ -455,12 +476,17 @@ class _RenderBarrier extends RenderProxyBox {
     _deliver(targets, event);
   }
 
-  static HitTestResult _hitsUnder(PointerDownEvent event) {
+  static bool _wears(HitTestResult under, Object tag) =>
+      under.path.any((hit) => switch (hit.target) {
+            RenderMetaData(:final metaData) => metaData == tag,
+            _ => false,
+          });
+
+  static HitTestResult _hitsUnder(Offset at, int view) {
     final under = HitTestResult();
     _passing = true;
     try {
-      WidgetsBinding.instance
-          .hitTestInView(under, event.position, event.viewId);
+      WidgetsBinding.instance.hitTestInView(under, at, view);
     } finally {
       _passing = false;
     }
@@ -531,8 +557,10 @@ class _PopupLayout extends SingleChildLayoutDelegate {
 
   /// Whether [anchor] is the popup's top right corner rather than its left.
   final bool rtl;
+
+  final Map<Size, (bool, double)>? held;
   const _PopupLayout(this.anchor,
-      {this.above, this.flipped, this.rtl = false});
+      {this.above, this.flipped, this.rtl = false, this.held});
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
@@ -544,19 +572,24 @@ class _PopupLayout extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final over = above;
+    final was = held?[size];
     final up = over != null &&
-        anchor.dy + childSize.height > size.height &&
-        over > size.height - anchor.dy;
+        (was?.$1 ??
+            anchor.dy + childSize.height > size.height &&
+                over > size.height - anchor.dy);
     final flip = flipped;
     if (flip != null && flip.value != up) {
       // After the frame, as a rebuild cannot be asked for during layout.
       SchedulerBinding.instance.addPostFrameCallback((_) => flip.value = up);
     }
-    final top = up ? over - childSize.height : anchor.dy;
+    var top = (up ? over - childSize.height : anchor.dy)
+        .clamp(0.0, (size.height - childSize.height).clamp(0.0, 1e6));
+    if (was != null) top = min(top, was.$2);
+    held?[size] = (up, top);
     final left = rtl ? anchor.dx - childSize.width : anchor.dx;
     return Offset(
       left.clamp(0.0, (size.width - childSize.width).clamp(0.0, 1e6)),
-      top.clamp(0.0, (size.height - childSize.height).clamp(0.0, 1e6)),
+      top,
     );
   }
 

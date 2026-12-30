@@ -9,11 +9,12 @@ import Shot from "../../../components/Shot.astro";
 
 [Stabilise](/effects/distortion/stabilise/) analyses how the picture moves through a shot
 and moves each frame to steady it. It is an effect, applied to the footage layer or
-Precomp layer holding the shot.
+Precomp layer holding the shot. On a Sequence layer it goes on a footage clip, or on the layer
+where every clip plays the same footage. Clips placed in NLE take it one by one.
 
 ## Stabilise a shot
 
-1. Select the layer and choose **Animation ▸ Stabilise**, or apply **Effect ▸ Distortion ▸
+1. Select the layer, or the clip, and choose **Animation ▸ Stabilise**, or apply **Effect ▸ Distortion ▸
    Stabilise**.
 2. The analysis starts by itself and runs while you carry on editing. The effect's status
    line counts the frames, and the [progress bar](/use/preview/#the-progress-bar) on the
@@ -109,7 +110,7 @@ edge it stays empty.
 
 A thin bar above the line shows the analysed span against the frames asked for.
 
-<Shot file="stabilising-status.webp" caption="The Stabilise card on a finished shot, reading Stabilised at 101.5%." />
+<Shot file="stabilising-status.webp" caption="The Stabilise card on a finished shot, reading Stabilised at 100.4%." />
 
 ## The points
 
@@ -119,7 +120,7 @@ are hollow. **Point size** sets how big they are drawn.
 
 With the layer selected:
 
-- Click a point to pick it, `Shift`-click to add or remove one, or drag a box round several.
+- Click a point to pick it, `Shift`-click to add or remove one, or drag a box round several. Points highlight as you drag. Press `Esc` to cancel.
 - `Delete` or `Backspace` drops the picked points. Every point moving with them through the
   shot is dropped too, and the result is reworked without them.
 - Right-click a point, or anywhere with points picked, for **Drop points** and **Select
@@ -166,7 +167,7 @@ and its own status.
 
 **Convert to keyframes** writes the result onto the layer's own Anchor point, Scale and
 Rotation, one keyframe per frame, and switches the effect off. Values those properties
-already had are kept in the result.
+already had are kept in the result. It isn't offered on a clip placed in NLE.
 
 A transform cannot crop, fill or correct a rolling shutter, and *Perspective* is written as
 the nearest position, scale and rotation. A **Reverse** naming the layer stops following

@@ -44,17 +44,13 @@ pub fn shading_lights(
         return Vec::new();
     }
     let encoded = comp.lighting == lumit_core::model::CompLighting::AfterEffects { linear: false };
-    let read = lumit_core::model::context_reader(context, t_comp);
-    let mut lights = comp.lights_at(
-        t_comp,
-        &read,
-        crate::track::solves_for(&context.document),
-        context.document.colour_mixing,
-    );
+    let mut lights = seen_lights(comp, t_comp, context);
     if unlit {
         lights.retain(|l| l.shadow_darkness > 0.0);
     }
     if lights.len() > lumit_gpu::fx::lighting::MAX_LIT_LIGHTS {
+        let own = lumit_core::group::retime::GroupClocks::new(comp).comp_time(layer.id, t_comp);
+        let read = lumit_core::model::context_reader(context, own);
         let (lx, ly) = (
             read(layer, &layer.transform.position_x),
             read(layer, &layer.transform.position_y),
@@ -76,6 +72,24 @@ pub fn shading_lights(
     }
 
     lights.iter().map(|l| lighting_light(l, encoded)).collect()
+}
+
+pub(super) fn seen_lights(
+    comp: &lumit_core::model::Composition,
+    t_comp: f64,
+    context: &Arc<ExpressionContext>,
+) -> Vec<lumit_core::model::ResolvedLight> {
+    let scene = context.rebuilt_scene();
+    let (seen, at) = match &scene {
+        Some((seen, at)) => (&**seen, *at),
+        None => (comp, t_comp),
+    };
+    seen.lights_at(
+        at,
+        &lumit_core::model::context_reader(context, at),
+        crate::track::solves_for(&context.document),
+        context.document.colour_mixing,
+    )
 }
 
 /// A 3D layer from a collapsed precomp taking `lights` beside its own, up to
@@ -169,7 +183,8 @@ pub fn shading_material(
     if !layer.switches.three_d {
         return lumit_gpu::fx::lighting::LightingMaterial::default();
     }
-    let read = lumit_core::model::context_reader(context, t_comp);
+    let own = lumit_core::group::retime::GroupClocks::new(comp).comp_time(layer.id, t_comp);
+    let read = lumit_core::model::context_reader(context, own);
     let at = |p: &lumit_core::anim::Property| read(layer, p);
     let m = &layer.transform.material;
     let pct = |p: &lumit_core::anim::Property| (at(p) / 100.0).max(0.0) as f32;
@@ -193,6 +208,7 @@ pub fn shading_material(
         encoded,
         accepts_shadows: shadows(m.accepts_shadows),
         casts_shadows: shadows(m.casts_shadows),
+        shadow_sides: None,
         transmission: pct(&m.light_transmission).min(1.0),
         unlit: !layer.switches.accepts_lights,
         reflection: pct(&m.reflection).min(1.0),
@@ -225,9 +241,9 @@ pub(crate) fn caster_plane(
     tex: &wgpu::Texture,
     l: &crate::draw::CompLayerDraw,
     g: (f32, f32),
-) -> lumit_gpu::fx::lighting::CasterPlane {
+) -> lumit_gpu::fx::lighting::casters::CasterPlane {
     let world = crate::realise::placed_in_3d(tex, l, g).world();
-    lumit_gpu::fx::lighting::CasterPlane {
+    lumit_gpu::fx::lighting::casters::CasterPlane {
         origin: world.col(3).truncate().to_array(),
         u: world.col(0).truncate().to_array(),
         v: world.col(1).truncate().to_array(),
@@ -242,8 +258,11 @@ pub(crate) fn at_own_size(d: &mut crate::draw::CompLayerDraw) {
         rgba, tex_w, tex_h, ..
     } = &mut d.source
     {
-        let tile = (*tex_w, *tex_h) == (8, 8) && natural != (8, 8);
-        if tile && rgba.len() == 256 && rgba.chunks(4).all(|p| p == &rgba[..4]) {
+        if (*tex_w, *tex_h) == (8, 8)
+            && natural != (8, 8)
+            && rgba.len() == 256
+            && rgba.chunks(4).all(|p| p == &rgba[..4])
+        {
             let fit = lumit_core::largest_picture::fit;
             let (w, h) = (fit(natural.0), fit(natural.1));
             let px = [rgba[0], rgba[1], rgba[2], rgba[3]];

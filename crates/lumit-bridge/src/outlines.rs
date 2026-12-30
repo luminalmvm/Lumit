@@ -332,6 +332,7 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
                             position: Property::fixed(at * 100.0),
                             colour: colour::still(linear(c)),
                             opacity: Property::fixed(100.0),
+                            midpoint: gradient::middle(),
                         })
                         .collect();
                 }
@@ -373,6 +374,20 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
         }
     }
     groups
+}
+
+impl LayerReference {
+    pub(crate) fn at_head(
+        &self,
+        layer: &lumit_core::model::Layer,
+    ) -> Option<lumit_core::expression::OnLayer> {
+        let doc = self.document().ok()?;
+        Some(lumit_core::expression::OnLayer::head(
+            doc,
+            self.comp_id,
+            layer,
+        ))
+    }
 }
 
 #[cfg(all(test, feature = "media"))]

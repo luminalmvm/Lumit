@@ -505,6 +505,7 @@ impl Sharing {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
+    mod both_ways;
     use super::bulk::News;
     use super::guest::join;
     use super::guest::resume;
@@ -948,15 +949,6 @@ mod tests {
 
         host.stop();
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn a_guest_with_the_wrong_key_is_not_let_in() {
-        let hosted = Arc::new(DocumentStore::new(Document::new()));
-        let host = host(hosted, "Host", LOOPBACK, 0, None, None, None, quiet()).unwrap();
-        let mut invite = host.invite("127.0.0.1");
-        invite.key[0] ^= 1;
-        assert!(join(invite, "Guest", None).is_err());
     }
 
     #[test]

@@ -13,6 +13,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/first_run_frb.dart';
+import 'package:lumit_flutter/state/dock.dart' show WorkspacePreset;
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
@@ -56,11 +57,6 @@ void main() {
     expect(
         find.byKey(const ValueKey('first-run-workspace-cut')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('first-run-continue')));
-    await tester.pumpAndSettle();
-    expect(
-        find.byKey(const ValueKey('first-run-workspace-cut')), findsOneWidget);
-
     await tester.tap(find.byKey(const ValueKey('first-run-workspace-cut')));
     await tester.tap(find.byKey(const ValueKey('first-run-keys-vegas')));
     await tester.pumpAndSettle();
@@ -69,25 +65,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(workspace.interface.retimeOpensToSpeed, isTrue);
-    expect(workspace.interface.videoAsSequenceLayer, isTrue);
     expect(workspace.firstRunDone, isTrue);
     expect(find.byKey(const ValueKey('first-run-workspace-cut')), findsNothing,
         reason: 'answering closes the screen');
   });
 
-  testWidgets('unticking the update box is remembered', (tester) async {
+  testWidgets('Continue works straight away', (tester) async {
     await tester.pumpWidget(host());
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const ValueKey('first-run-auto-update')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('first-run-workspace-cut')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('first-run-continue')));
     await tester.pumpAndSettle();
-
-    expect(workspace.autoUpdate, isFalse);
-    expect(workspace.interface.videoAsSequenceLayer, isTrue);
+    expect(workspace.firstRunDone, isTrue);
+    expect(workspace.activePreset, WorkspacePreset.edit);
   });
 
   testWidgets('Escape keeps both boxes as they were left', (tester) async {

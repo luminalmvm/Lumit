@@ -9,7 +9,7 @@ import 'effect/dynamic_side.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bridge_sends`
+// These functions are ignored because they are not marked as `pub`: `bridge_sends`, `bus_layer`, `commit_audio_routes`, `sidechain_port`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
 /// One send: the bus, how much goes to it in dB, whether it is taken
@@ -40,4 +40,108 @@ class BridgeSend {
           level == other.level &&
           pre == other.pre &&
           muted == other.muted;
+}
+
+class BridgeSidechainAssignment {
+  final UuidValue effect;
+  final String source;
+
+  const BridgeSidechainAssignment({
+    required this.effect,
+    required this.source,
+  });
+
+  @override
+  int get hashCode => effect.hashCode ^ source.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSidechainAssignment &&
+          runtimeType == other.runtimeType &&
+          effect == other.effect &&
+          source == other.source;
+}
+
+class BridgeSidechainMonitor {
+  final String source;
+  final String layer;
+  final String effectLabel;
+  final String? customName;
+
+  const BridgeSidechainMonitor({
+    required this.source,
+    required this.layer,
+    required this.effectLabel,
+    this.customName,
+  });
+
+  @override
+  int get hashCode =>
+      source.hashCode ^
+      layer.hashCode ^
+      effectLabel.hashCode ^
+      customName.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSidechainMonitor &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          layer == other.layer &&
+          effectLabel == other.effectLabel &&
+          customName == other.customName;
+}
+
+class BridgeSidechainOptions {
+  final String port;
+  final UuidValue? selected;
+  final bool listening;
+  final List<BridgeSidechainSource> sources;
+
+  const BridgeSidechainOptions({
+    required this.port,
+    this.selected,
+    required this.listening,
+    required this.sources,
+  });
+
+  @override
+  int get hashCode =>
+      port.hashCode ^ selected.hashCode ^ listening.hashCode ^ sources.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSidechainOptions &&
+          runtimeType == other.runtimeType &&
+          port == other.port &&
+          selected == other.selected &&
+          listening == other.listening &&
+          sources == other.sources;
+}
+
+class BridgeSidechainSource {
+  final UuidValue id;
+  final String name;
+  final bool allowed;
+
+  const BridgeSidechainSource({
+    required this.id,
+    required this.name,
+    required this.allowed,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode ^ allowed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSidechainSource &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          allowed == other.allowed;
 }

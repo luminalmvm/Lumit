@@ -1,4 +1,6 @@
-use lumit_core::model::{Composition, Document, Layer};
+use lumit_core::fx::temporal::{flow_fields_on, FlowWant};
+use lumit_core::model::Layer;
+use lumit_core::model::{Composition, Document};
 use uuid::Uuid;
 
 use lumit_core::fx::follow::{self, Follow};
@@ -23,7 +25,7 @@ pub(super) fn of_nested(
     (rebuilt, shutter): (&[Moment], &[Open]),
     collapsed: bool,
 ) -> (Vec<f64>, Vec<f64>) {
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let nested_at_moment = |at: &Moment| {
         let lt = clocks.local_time_at(layer, at);
         lumit_core::model::nested_source_time(layer, nested, lt)
@@ -116,7 +118,7 @@ pub(super) fn under_adjustments(
 fn stepped_then(
     comp: &Composition,
     clocks: &GroupClocks<'_>,
-    rebuilt: &[&[Moment]],
+    (stepped, rebuilt): (&[f64], &[&[Moment]]),
 ) -> Vec<Vec<Moment>> {
     use lumit_core::fx::temporal::posterize_sample_times;
     let mut out: Vec<Vec<Moment>> = vec![Vec::new(); comp.layers.len()];
@@ -133,9 +135,14 @@ fn stepped_then(
         }
         seen.push(at.time);
         let sampled = posterize_sample_times(comp, clocks, at.time);
-        for ((out, held), rebuilt) in out.iter_mut().zip(sampled).zip(rebuilt) {
+        let shown = sampled.into_iter().zip(stepped);
+        for ((out, (held, shown)), rebuilt) in out.iter_mut().zip(shown).zip(rebuilt) {
             let held = Moment::plain(held.time);
-            if held.time != at.time && rebuilt.contains(at) && !out.contains(&held) {
+            if held.time != at.time
+                && held.time != *shown
+                && rebuilt.contains(at)
+                && !out.contains(&held)
+            {
                 out.push(held);
             }
         }
@@ -151,7 +158,7 @@ pub(super) fn read_across(
     (stepped, opened, rebuilt): (&[f64], &[Vec<Open>], &[&[Moment]]),
 ) -> Vec<Vec<Moment>> {
     use lumit_core::model::EffectValue;
-    let mut out = stepped_then(comp, clocks, rebuilt);
+    let mut out = stepped_then(comp, clocks, (stepped, rebuilt));
     let mut read = vec![false; comp.layers.len()];
     let timed = |idx: usize| {
         let open = opened[idx].iter().map(|open| Moment::plain(open.time));
@@ -191,6 +198,13 @@ pub(super) fn read_across(
                     out[at].push(moment);
                 }
             }
+        }
+    }
+    for (layer, asked) in comp.layers.iter().zip(&mut out) {
+        for at in 0..asked.len() {
+            let own =
+                lumit_core::fx::moments::own_moments_at(doc, comp, clocks, layer, &asked[at], t);
+            asked.extend(own);
         }
     }
     out
@@ -292,4 +306,60 @@ pub(crate) fn push_moments(
             blend,
         });
     }
+}
+
+/// The neighbour frames a Precomp or adjustment layer's stack reads at layer
+/// time `lt`, each with whether a flow consumer wants motion measured against
+/// it. These layers have no decoded frames, so their picture is built again at
+/// each offset. The planner and the builder both ask here, so the footage one
+/// fetches is the footage the other draws. Empty for a stack that reads only
+/// its own frame.
+///
+/// The second half of each entry is the key each field measured against that
+/// picture is filed under and how it is wanted, empty when nothing measures
+/// it. On the frame before a cut (`crosses`, asked per offset) Motion blur is
+/// measured a frame back and filed as its own `1` turned round, so the next
+/// shot is never read as motion.
+pub(crate) fn rebuild_offsets(
+    layer: &lumit_core::model::Layer,
+    lt: f64,
+    comp_dt: f64,
+    crosses: impl Fn(i32) -> bool,
+) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
+    stack_offsets(&layer.effects, layer.switches.fx, lt, comp_dt, crosses)
+}
+
+pub(crate) fn stack_offsets(
+    effects: &[lumit_core::model::EffectInstance],
+    fx_on: bool,
+    lt: f64,
+    comp_dt: f64,
+    crosses: impl Fn(i32) -> bool,
+) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
+    let flow = lumit_core::fx::temporal::stack_flow_sides_wanted(effects, fx_on, crosses);
+    let mut offsets: Vec<i32> = flow.iter().map(|&(_, side, _)| side).collect();
+    if lumit_core::fx::temporal::stack_is_temporal(effects, fx_on) {
+        // Asked at the layer's frame, as a footage layer's window is.
+        offsets.extend(lumit_core::fx::temporal::stack_temporal_window(
+            effects,
+            fx_on,
+            lt / comp_dt,
+            1.0 / comp_dt,
+        ));
+    }
+    offsets.retain(|&o| o != 0);
+    offsets.sort_unstable();
+    offsets.dedup();
+    offsets
+        .into_iter()
+        .map(|o| (o, flow_fields_on(&flow, o)))
+        .collect()
+}
+
+/// How far comp time `tau` is from the frame time `t`, in comp frames: the
+/// key a clip's picture at another moment is filed under and found by
+/// ([`CompLayerPixels::shutter`](crate::decode::CompLayerPixels::shutter)).
+pub(crate) fn moment_offset(tau: f64, t: f64, comp_dt: f64) -> f64 {
+    (tau - t) / comp_dt
 }

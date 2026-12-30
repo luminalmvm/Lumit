@@ -657,6 +657,7 @@ fn transform(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Transf
         after_effects_order: false,
         z_along_path: false,
         extra: serde_json::Map::new(),
+        own_colour: TransformGroup::default().own_colour,
     }
 }
 
@@ -765,7 +766,7 @@ fn switches(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Propert
                 0,
             )
             .is_none_or(|v| v != 0.0),
-        solo_safe: false,
+        ..Switches::default()
     }
 }
 

@@ -214,6 +214,10 @@ impl<'a> Source<'a> {
         })
     }
 
+    pub(crate) fn on_own_clock(&self) -> std::borrow::Cow<'a, Composition> {
+        lumit_core::group::retime::on_own_clock(self.comp, self.layer.id)
+    }
+
     pub(crate) fn context(&self, tc: f64) -> Arc<ExpressionContext> {
         Arc::new(ExpressionContext {
             document: Arc::clone(self.doc),
@@ -489,6 +493,18 @@ pub fn let_go() {
     if let Ok(mut stores) = STORES.lock() {
         stores.clear();
     }
+}
+
+pub(crate) fn start_again(ctx: &GpuContext) {
+    let _ = with_store(ctx, |s| {
+        s.clear_kept();
+        s.smoke.clear();
+        s.solids.clear();
+        s.phys.start_again();
+        #[cfg(not(target_arch = "wasm32"))]
+        s.files.clear();
+    });
+    phys_air::start_again(ctx);
 }
 
 pub fn clear_kept() {

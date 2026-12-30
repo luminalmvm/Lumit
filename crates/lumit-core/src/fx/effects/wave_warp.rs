@@ -86,7 +86,7 @@ pub struct WaveWarp {
     /// Waves a second that pass a point, AE's Wave Speed. Read by
     /// [`WaveWarpDef::resolve_derived`], which turns it and layer time into
     /// turns of Phase.
-    #[slider(label = "Wave speed", min = -5.0, max = 5.0, default = 1.0, unit = Raw)]
+    #[slider(label = "Wave frequency", min = -5.0, max = 5.0, default = 1.0, unit = Raw)]
     pub wave_speed: f32,
 
     /// Which of the frame's edges are held still. A pinned edge cannot move, so

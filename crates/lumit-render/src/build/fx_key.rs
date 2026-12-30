@@ -30,7 +30,7 @@ fn fx_input_key(
     tex_h: u32,
 ) -> Option<u128> {
     use lumit_core::model::LayerKind;
-    if layer.puppet.is_some() || super::outlines_only() {
+    if super::puppet_warp::active(layer, lt) || super::outlines_only() {
         return None;
     }
     let mut h = blake3::Hasher::new();
@@ -46,7 +46,11 @@ fn fx_input_key(
         LayerKind::Solid { def } => {
             let sd = doc.solid(*def)?;
             h.update(b"solid/");
-            for ch in sd.colour.0 {
+            let own = &layer.transform.own_colour;
+            if own.iter().any(|p| p.animation.has_expression()) {
+                return None;
+            }
+            for ch in layer.shaded(sd.colour, &|p| p.value_at(lt)).0 {
                 h.update(&ch.to_le_bytes());
             }
             h.update(&sd.width.to_le_bytes());
@@ -85,7 +89,7 @@ pub(crate) fn still_input_key(
     if clocked(stack) {
         return None;
     }
-    let moves = !layer.masks.is_empty() || !layer.paint.is_empty();
+    let moves = !layer.masks.is_empty() || !layer.paint.is_empty() || !layer.own_colour_is_plain();
     let lt = match moves {
         true => lumit_core::time::layer_time(t_comp, layer.start_offset.0),
         false => 0.0,
@@ -160,6 +164,11 @@ pub(super) fn draw_key(
             Some((*key, lumit_media::decode::PixelFormat::Srgb8)),
             src.width(),
             src.height(),
+        ),
+        DrawSource::Resident { texture, .. } => (
+            pixels.get(&layer.id).map(|p| (p.source_key, p.format)),
+            texture.width(),
+            texture.height(),
         ),
         DrawSource::Pixels { tex_w, tex_h, .. } => (
             pixels.get(&layer.id).map(|p| match sampled {

@@ -6,11 +6,11 @@ use super::*;
 /// no slate, no picture at all, since flagging a valid audio-only source as
 /// "missing" would be actively wrong. A clean video caches its exact rate and
 /// frame count, warming the on-disk frame index so the decoder open reuses it.
-pub(super) fn probe_item(src: &lumit_media::sequence::MediaSource) -> Probe {
+pub(crate) fn probe_item(src: &lumit_media::sequence::MediaSource) -> Probe {
     if !lumit_media::is_file(src.on_disk()) {
         return Probe::Slate;
     }
-    let Ok(probe) = lumit_media::probe::probe(src) else {
+    let Ok(probe) = crate::media_index::probe(src) else {
         return Probe::Slate;
     };
     let Some(video) = probe.video.as_ref() else {
@@ -145,7 +145,7 @@ impl SourceProbes for ProbeView<'_> {
     }
 }
 
-pub(super) fn seen(probe: Option<&Probe>) -> SourceProbe {
+pub(crate) fn seen(probe: Option<&Probe>) -> SourceProbe {
     match probe {
         None => SourceProbe::Unprobed,
         Some(Probe::NoVideo) => SourceProbe::AudioOnly,
@@ -235,7 +235,7 @@ pub(super) type Stills = Vec<(
     lumit_budget::Reservation,
 )>;
 
-pub(super) fn take_stills(stills: &mut Stills, pool: &mut DecodePool, jobs: &[CompJob]) {
+pub(super) fn take_stills(stills: &mut Stills, pool: &mut DecodePool, jobs: &[&CompJob]) {
     for (item, rx, held) in std::mem::take(stills) {
         let got = if jobs.iter().any(|j| j.item == item && !j.slate) {
             rx.recv().ok()

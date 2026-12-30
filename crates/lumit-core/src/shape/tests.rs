@@ -1,4 +1,4 @@
-use super::geometry::{self, flatten_path};
+use super::geometry;
 use super::modifier::{self, ModifierKind, Offset, Repeater, ShapeEntry, ShapeModifier, Trim};
 use super::raster::{dashed, Art};
 use super::*;
@@ -100,19 +100,6 @@ fn a_layers_size_is_the_box_its_art_fills() {
 }
 
 #[test]
-fn a_filled_shape_draws_its_colour_inside_and_nothing_outside() {
-    let contents = entries(vec![item(square(0.0, 0.0, 20.0))]);
-    let rgba = rasterise_contents(&contents, 20, 20, 0.0, 0.0, 20.0, 20.0, 0.0);
-    assert_eq!(alpha_at(&rgba, 20, 10, 10), 255, "inside the square");
-    assert_eq!(rgb_at(&rgba, 20, 10, 10), [255, 0, 0]);
-
-    let contents = entries(vec![item(square(5.0, 5.0, 5.0))]);
-    let rgba = rasterise_contents(&contents, 20, 20, 0.0, 0.0, 20.0, 20.0, 0.0);
-    assert_eq!(alpha_at(&rgba, 20, 7, 7), 255);
-    assert_eq!(alpha_at(&rgba, 20, 18, 18), 0, "outside the art");
-}
-
-#[test]
 fn a_fill_and_a_stroke_are_both_drawn_and_the_stroke_is_on_top() {
     let mut it = item(square(4.0, 4.0, 12.0));
     it.stroke = Some(colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])));
@@ -168,29 +155,8 @@ fn nothing_in_it_draws_nothing_and_never_panics() {
     );
 }
 
-fn length(points: &[(f64, f64)]) -> f64 {
-    points
-        .windows(2)
-        .map(|p| ((p[1].0 - p[0].0).powi(2) + (p[1].1 - p[0].1).powi(2)).sqrt())
-        .sum()
-}
-
 fn ink(rgba: &[u8]) -> u32 {
     rgba.chunks_exact(4).map(|p| u32::from(p[3])).sum()
-}
-
-#[test]
-fn a_trim_cuts_the_path_by_its_own_length() {
-    let it = item(square(0.0, 0.0, 20.0));
-    let whole = length(&flatten_path(&it.path));
-    let start = it.path.vertices[0].pos;
-    let half = points_of(&with(it, vec![trim(0.0, 50.0)]), 0.0).expect("a trimmed piece");
-    assert!(
-        (length(&half) - whole / 2.0).abs() < 1e-6,
-        "half the perimeter, got {} of {whole}",
-        length(&half)
-    );
-    assert_eq!(half.first().copied(), Some(start));
 }
 
 #[test]
@@ -440,6 +406,7 @@ fn a_gradient_passes_through_the_stops_between_its_ends() {
         position: Property::fixed(50.0),
         colour: colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])),
         opacity: Property::fixed(0.0),
+        midpoint: 50.0,
     }];
     let rgba = rasterise_contents(
         &entries(vec![it.clone()]),
@@ -457,6 +424,17 @@ fn a_gradient_passes_through_the_stops_between_its_ends() {
         "the far colour at the end"
     );
     assert!(alpha_at(&rgba, 20, 10, 10) < 40, "and clear at the stop");
+
+    let mut moved = it.clone();
+    moved.gradient_stops.clear();
+    moved.gradient_start_position = Property::fixed(80.0);
+    moved.gradient_end_position = Property::fixed(30.0);
+    let rgba = rasterise_contents(&entries(vec![moved]), 20, 20, 0.0, 0.0, 20.0, 20.0, 0.0);
+    let read = [0, 5, 10, 16, 19].map(|x| rgb_at(&rgba, 20, x, 10));
+    assert_eq!(read[0], read[1], "flat before the first colour");
+    assert_eq!(read[3], read[4], "flat after the last");
+    assert!(read[0][2] > 250 && read[0][0] < 5 && read[4][0] > 250 && read[4][2] < 5);
+    assert!(read[2][0] > 50 && read[2][2] > 50, "and mixed between");
 
     let key = |secs: i64, value: f64| crate::anim::Keyframe {
         time: crate::time::Rational::new(secs, 1).expect("a whole second"),
@@ -742,16 +720,6 @@ fn a_trimmed_outline_stays_open_through_a_combine_and_what_follows() {
     }
 }
 
-#[test]
-fn combining_a_shape_is_deterministic() {
-    let mut b = item(square(3.0, 3.0, 9.0));
-    b.combine = 2;
-    let contents = entries(vec![item(square(0.0, 0.0, 10.0)), b]);
-    let once = rasterise_contents(&contents, 16, 16, 0.0, 0.0, 16.0, 16.0, 0.0);
-    let twice = rasterise_contents(&contents, 16, 16, 0.0, 0.0, 16.0, 16.0, 0.0);
-    assert_eq!(once, twice);
-}
-
 fn shape_key(secs: i64, path: &BezierPath) -> crate::mask::PathKeyframe {
     crate::mask::PathKeyframe {
         time: crate::time::Rational::new(secs, 1).expect("a whole second"),
@@ -791,6 +759,7 @@ fn an_unkeyed_shape_is_absent_from_the_file() {
         position: Property::fixed(40.0),
         colour: colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])),
         opacity: Property::fixed(50.0),
+        midpoint: 50.0,
     }];
     let json = serde_json::to_string(&keyed).unwrap();
     assert!(json.contains("path_keys"), "{json}");

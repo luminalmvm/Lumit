@@ -6,10 +6,7 @@ pub(super) fn faded_out(layer: &Layer, lt: f64) -> bool {
         && layer.blend == BlendMode::Normal
         && layer.styles.is_empty()
         && layer.graph.is_empty()
-        && !matches!(
-            opacity.animation,
-            lumit_core::anim::Animation::Expression(_)
-        )
+        && !opacity.animation.has_expression()
         && opacity.value_at(lt) <= 0.0
 }
 
@@ -43,7 +40,7 @@ pub(super) fn outside_frame(
             &tr.opacity,
         ]
         .iter()
-        .any(|p| matches!(p.animation, lumit_core::anim::Animation::Expression(_)))
+        .any(|p| p.animation.has_expression())
     {
         return false;
     }

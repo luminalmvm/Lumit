@@ -26,6 +26,12 @@ impl HeadlessRenderer {
         }
     }
 
+    pub(crate) fn drawn_again(&mut self, again: bool) {
+        if let Some(parts) = self.parts.as_ref() {
+            parts.fx_cache.borrow_mut().drawn_again(again);
+        }
+    }
+
     #[must_use]
     pub fn recomposites(
         &self,
@@ -37,7 +43,7 @@ impl HeadlessRenderer {
         let (Some(parts), Some(comp)) = (self.parts.as_ref(), doc.comp(comp_id)) else {
             return false;
         };
-        let t = frame as f64 / comp.frame_rate.fps().max(1.0);
+        let t = comp.frame_rate.seconds_at(frame);
         let samples = self
             .gpu
             .sample_count(doc.anti_aliasing.samples_for(comp.width, comp.height));
@@ -45,7 +51,8 @@ impl HeadlessRenderer {
             doc,
             probes: &self.probes,
         };
-        let keys = crate::cache::NestedKeys::new(&probes, quality, self.colour.frame_identity());
+        let colour = self.colour.frame_identity();
+        let keys = crate::cache::NestedKeys::new(doc, &probes, quality, true, colour);
         let (asked, missed) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
         let held = |read: &Arc<Document>,
                     nested: &lumit_core::model::Composition,

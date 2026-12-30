@@ -1,7 +1,9 @@
 use crate::{bulk::Held, link::Look, weigh, Person, Presence, Refusal, ShareError};
-use lumit_core::{model::Document, ops::Op};
+use lumit_core::model::{Composition, Document, MediaRef};
+use lumit_core::ops::Op;
+use lumit_core::preset::{self, EffectPreset};
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 use snow::StatelessTransportState;
 use std::collections::HashMap;
@@ -82,11 +84,13 @@ pub(crate) enum Message {
     },
     Refused(Refusal),
     /// The host's answer: who the guest is, the document, and who is here.
-    /// `heard` is the last edit the host took from this guest on a connection
-    /// before this one, which the document already holds. 0 for none.
+    /// `heard` is the last edit the host had from this guest before, or 0.
+    /// The document holds every one up to it but those in `refused`.
     Welcome {
         you: u32,
         heard: u64,
+        #[serde(default)]
+        refused: Vec<u64>,
         document: Box<Document>,
         people: Vec<Person>,
     },
@@ -144,11 +148,11 @@ pub(crate) enum Message {
 }
 
 /// File name to this machine's path for it, for every file an effect on this
-/// machine names. An effect's file, such as a LUT, crosses as its name only,
-/// and each machine puts its own path back.
+/// machine names, by the effect's id too. An effect's file, such as a LUT,
+/// crosses as its name only, and each machine puts its own path back.
 ///
-/// Bounded by the distinct files the project's effects name, and dropped when
-/// sharing stops.
+/// Bounded by the files the project's effects name, and dropped when sharing
+/// stops.
 pub(crate) type Names = Mutex<Named>;
 
 #[derive(Default)]
@@ -167,8 +171,16 @@ const LONGEST_PATH: usize = 32 << 10;
 
 const PATHS_MAY_TAKE: usize = 64 << 20;
 
-fn file_name(path: &str) -> &str {
-    path.rsplit(['/', '\\', ':']).next().unwrap_or(path)
+pub(crate) fn file_name(path: &str) -> &str {
+    let name = path.rsplit(['/', '\\', ':']).next();
+    name.filter(|name| !matches!(*name, "." | ".."))
+        .unwrap_or_default()
+}
+
+fn name_only(path: Option<&mut Value>) {
+    if let Some(Value::String(path)) = path {
+        *path = file_name(path).to_owned();
+    }
 }
 
 /// Take everything machine-specific out of a message on its way out, and
@@ -178,18 +190,35 @@ fn file_name(path: &str) -> &str {
 /// without a list of them:
 /// - no path on the sender's disk crosses. A media reference keeps its file
 ///   name and fingerprint, which is what the other end finds its copy by.
-/// - an effect's file keeps its name, and the receiver puts back its own path
-///   for a file of that name if it has one, or else the path of one of that
-///   name in `root`, the folder it keeps the project's footage under.
+/// - an effect's file or a template's data keeps its name. The receiver puts
+///   back its own path for an effect's, or else the path of one of that name in
+///   `root`, where it keeps the project's footage. `local::place` does a template's.
 /// - the cache folder is each machine's own. An edit to it becomes an empty
 ///   batch, which keeps its place in the order and changes nothing.
-fn scrub(value: &mut Value, names: &Names, looking: &mut Option<Looking>) {
+fn scrub(value: &mut Value, names: &Names, looking: &mut Option<Looking>, effect: &str) {
     match value {
         Value::Object(map) => {
+            let id = map.get("id").filter(|_| map.contains_key("params"));
+            let id = id.and_then(Value::as_str).map(str::to_owned);
+            let effect = id.as_deref().unwrap_or(effect);
             map.remove("absolute_path");
             map.remove("cache_location");
+            map.remove("ui_state");
+            if map.contains_key("entry") {
+                map.remove("original");
+            }
             if let Some(Value::String(path)) = map.get_mut("relative_path") {
                 *path = file_name(path).to_owned();
+                if map.contains_key("fingerprint") {
+                    map.remove(MediaRef::SENT_BY_NAME);
+                } else {
+                    map.insert(MediaRef::SENT_BY_NAME.into(), true.into());
+                }
+            }
+            if map.contains_key("slot") {
+                if let Some(Value::String(grade)) = map.get_mut("grade") {
+                    *grade = scrubbed_grade(grade, names, looking).unwrap_or_default();
+                }
             }
             if map.contains_key("index") {
                 if let Some(Value::Array(paths)) = map.get_mut("paths") {
@@ -197,15 +226,23 @@ fn scrub(value: &mut Value, names: &Names, looking: &mut Option<Looking>) {
                         let Value::String(path) = path else { continue };
                         let name = file_name(path).to_owned();
                         if let Some(looking) = looking {
-                            *path = looking.path_here(&name, names).unwrap_or(name);
+                            *path = looking.path_here(&name, names, effect).unwrap_or(name);
                         } else {
                             if name != *path && path.len() <= LONGEST_PATH {
-                                names.lock().here.insert(name.clone(), path.clone());
+                                let mut held = names.lock();
+                                held.here.insert(name.clone(), path.clone());
+                                held.here.insert(format!("{effect}/{name}"), path.clone());
                             }
                             *path = name;
                         }
                     }
                 }
+            }
+            if map.contains_key("table") {
+                name_only(map.get_mut("file"));
+            }
+            if let Some(data) = map.get_mut(Composition::TEMPLATE_DATA_KEY) {
+                name_only(data.get_mut("file"));
             }
             if map.get("op_type").and_then(Value::as_str) == Some("SetCacheLocation") {
                 map.clear();
@@ -213,16 +250,24 @@ fn scrub(value: &mut Value, names: &Names, looking: &mut Option<Looking>) {
                 map.insert("ops".into(), Value::Array(Vec::new()));
             }
             for inner in map.values_mut() {
-                scrub(inner, names, looking);
+                scrub(inner, names, looking, effect);
             }
         }
         Value::Array(items) => {
             for inner in items {
-                scrub(inner, names, looking);
+                scrub(inner, names, looking, effect);
             }
         }
         _ => {}
     }
+}
+
+fn scrubbed_grade(text: &str, names: &Names, looking: &mut Option<Looking>) -> Option<String> {
+    weigh::held_to(weigh::weight(text.as_bytes()), weigh::A_GRADE_MAY_TAKE).ok()?;
+    let mut grade = serde_json::to_value(preset::from_json(text).ok()?).ok()?;
+    scrub(&mut grade, names, looking, "");
+    let grade: EffectPreset = serde_json::from_value(grade).ok()?;
+    serde_json::to_string_pretty(&grade).ok()
 }
 
 struct Looking<'a> {
@@ -232,20 +277,21 @@ struct Looking<'a> {
 }
 
 impl Looking<'_> {
-    fn path_here(&mut self, name: &str, names: &Names) -> Option<String> {
-        let path = self.found(name, names)?;
+    fn path_here(&mut self, name: &str, names: &Names, effect: &str) -> Option<String> {
+        let path = self.found(name, names, effect)?;
         self.room = self.room.checked_sub(path.len())?;
         Some(path)
     }
 
-    fn found(&mut self, name: &str, names: &Names) -> Option<String> {
+    fn found(&mut self, name: &str, names: &Names, effect: &str) -> Option<String> {
         if name.len() > LONGEST_NAME {
             return None;
         }
         let known = |held: &Named| {
             let missed = held.missed.get(name);
             let lately = missed.is_some_and(|at| at.elapsed() < LOOK_AGAIN);
-            (held.here.get(name).cloned(), lately)
+            let own = held.here.get(&format!("{effect}/{name}"));
+            (own.or_else(|| held.here.get(name)).cloned(), lately)
         };
         let (path, lately) = known(&names.lock());
         if path.is_some() || lately {
@@ -304,6 +350,12 @@ pub(crate) struct Packet {
 }
 
 impl Packet {
+    pub(crate) fn fits(&self, limit: u32) -> bool {
+        self.plain != TOO_LARGE_TO_SEND
+            && self.plain.len() <= limit as usize
+            && self.takes <= weigh::most(limit)
+    }
+
     pub(crate) fn wire(&self) -> &[u8] {
         if self.plain.len() < PACK_FROM {
             return &self.plain;
@@ -386,22 +438,34 @@ pub(crate) fn scrubbed(value: &impl Serialize, names: &Names) -> Result<Vec<u8>,
 fn weighed(value: &impl Serialize, names: &Names) -> Result<(u64, Vec<u8>), ShareError> {
     let takes = weigh::written(value)?;
     let mut value = serde_json::to_value(value)?;
-    scrub(&mut value, names, &mut None);
+    scrub(&mut value, names, &mut None, "");
     Ok((takes, serde_json::to_vec(&value)?))
 }
 
-pub(crate) fn unscrubbed<T: serde::de::DeserializeOwned>(
+fn unscrubbed<T: Serialize + DeserializeOwned>(
     bytes: &[u8],
     names: &Names,
     root: Option<&Path>,
 ) -> Result<T, ShareError> {
-    let mut value: Value = serde_json::from_slice(bytes)?;
+    let said: T = serde_json::from_slice(bytes)?;
+    cleaned(said, weigh::written_again(bytes), names, root)
+}
+
+pub(crate) fn cleaned<T: Serialize + DeserializeOwned>(
+    said: T,
+    most: u64,
+    names: &Names,
+    root: Option<&Path>,
+) -> Result<T, ShareError> {
+    weigh::held_to(weigh::written(&said)?, most)?;
+    let mut value = serde_json::to_value(&said)?;
+    drop(said);
     let looking = Looking {
         root,
         under: None,
         room: PATHS_MAY_TAKE,
     };
-    scrub(&mut value, names, &mut Some(looking));
+    scrub(&mut value, names, &mut Some(looking), "");
     Ok(serde_json::from_value(value)?)
 }
 
@@ -682,6 +746,10 @@ pub(crate) fn write_loop(
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+pub(crate) mod paths;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
@@ -701,7 +769,7 @@ mod tests {
                 },
                 {
                     "op_type": "SetCacheLocation",
-                    "location": { "Custom": { "folder": r"\\elsewhere\share" } },
+                    "location": { "kind": "custom", "folder": r"\\elsewhere\share" },
                 },
             ],
         }}});
@@ -835,5 +903,28 @@ mod tests {
         assert_eq!(asked(LONGEST_NAME + 1), 0);
         assert_eq!(asked(200), 1);
         std::fs::remove_dir(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_templates_data_crosses_as_its_name_only() {
+        let link = |file: &str| {
+            let table = serde_json::json!({ "columns": ["Name"], "rows": [["Ada"]] });
+            serde_json::json!({ "file": file, "table": table })
+        };
+        let own = link(r"D:\clients\names.csv");
+        let names = Names::default();
+        let sent: Value = serde_json::from_slice(&scrubbed(&own, &names).unwrap()).unwrap();
+        assert_eq!(sent, link("names.csv"));
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for theirs in ["Cargo.toml", r"D:\theirs\names.csv"] {
+            let bytes = serde_json::to_vec(&link(theirs)).unwrap();
+            let got: Value = unscrubbed(&bytes, &names, Some(root)).unwrap();
+            assert_eq!(got, link(file_name(theirs)));
+            let kept = |file: &str| serde_json::json!({ "template_data": { "file": file } });
+            let bytes = serde_json::to_vec(&kept(theirs)).unwrap();
+            let got: Value = unscrubbed(&bytes, &names, Some(root)).unwrap();
+            assert_eq!(got, kept(file_name(theirs)));
+        }
     }
 }

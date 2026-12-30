@@ -7,11 +7,12 @@ import '../../theme/motion.dart';
 import '../../theme/theme.dart';
 import '../../theme/style_sheet.dart';
 import 'base.dart';
+import 'selection.dart';
 import 'motion.dart';
 
 /// Enter, numpad Enter and Space, once per press (never on key repeat) —
 /// what "press the focused control" means for every house control.
-const Map<ShortcutActivator, Intent> _activateShortcuts = {
+const Map<ShortcutActivator, Intent> activateShortcuts = {
   SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
       ActivateIntent(),
   SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false):
@@ -19,6 +20,68 @@ const Map<ShortcutActivator, Intent> _activateShortcuts = {
   SingleActivator(LogicalKeyboardKey.space, includeRepeats: false):
       ActivateIntent(),
 };
+
+class ControlTap extends StatefulWidget {
+  final VoidCallback onTap;
+  final GestureTapUpCallback? onSecondaryTapUp;
+  final GestureTapUpCallback? onTertiaryTapUp;
+  final double? radius;
+  final Widget child;
+
+  const ControlTap({
+    super.key,
+    required this.onTap,
+    this.onSecondaryTapUp,
+    this.onTertiaryTapUp,
+    this.radius,
+    required this.child,
+  });
+
+  @override
+  State<ControlTap> createState() => _ControlTapState();
+}
+
+class _ControlTapState extends State<ControlTap> {
+  final _focus = ControlFocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = ThemeScope.of(context).theme.m;
+    return FocusableActionDetector(
+      focusNode: _focus,
+      shortcuts: activateShortcuts,
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+          widget.onTap();
+          return null;
+        }),
+      },
+      child: ListenableBuilder(
+        listenable: _focus,
+        builder: (context, child) => DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: _focus.hasPrimaryFocus
+              ? m.focusRing(radius: widget.radius ?? m.rSm, inset: true)
+              : const BoxDecoration(),
+          child: child,
+        ),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          onSecondaryTapUp: widget.onSecondaryTapUp,
+          onTertiaryTapUp: widget.onTertiaryTapUp,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
 
 /// The house button, in the faces the materials give it:
 ///
@@ -119,16 +182,7 @@ class _HouseButtonState extends State<HouseButton> {
             : ghost && !widget.active && !widget.current && !lit
                 ? t.textSecondary
                 : t.textPrimary);
-    final capitals = t.kicker.copyWith(
-        fontSize: t.body.fontSize,
-        color: label,
-        letterSpacing:
-            t.kicker.letterSpacing! * t.body.fontSize! / t.kicker.fontSize!);
-    final pad = (widget.padding ??
-            (widget.small
-                ? const EdgeInsets.symmetric(horizontal: 5, vertical: 2)
-                : const EdgeInsets.symmetric(horizontal: 8, vertical: 3))) +
-        const EdgeInsets.all(1);
+    final pad = _paddingOf(widget);
     final radius = BorderRadius.circular(m.rAction);
     final step = widget.snaps
         ? MotionSpec.still
@@ -159,10 +213,7 @@ class _HouseButtonState extends State<HouseButton> {
               primary: widget.primary,
               style: dressed),
           child: DefaultTextStyle(
-            style: widget.primary
-                ? capitals
-                : (widget.dropdown ? t.body : t.bodyStrong)
-                    .copyWith(color: label),
+            style: _labelOf(t, widget).copyWith(color: label),
             child: widget.dropdown
                 ? _face(widget.child)
                 : _centred(_capitalised(t, widget.child, widget.primary)),
@@ -173,7 +224,7 @@ class _HouseButtonState extends State<HouseButton> {
       enabled: enabled,
       autofocus: widget.autofocus,
       mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onPressed?.call();
@@ -255,6 +306,41 @@ Widget _face(Widget face) => LayoutBuilder(
 /// once, and [LumitTheme.kickerCase] sets it on the way to the screen. A child
 /// that is anything but a bare [Text] (an icon, a row) is handed back
 /// untouched.
+EdgeInsets _paddingOf(HouseButton button) =>
+    (button.padding ??
+        (button.small
+            ? const EdgeInsets.symmetric(horizontal: 5, vertical: 2)
+            : const EdgeInsets.symmetric(horizontal: 8, vertical: 3))) +
+    const EdgeInsets.all(1);
+
+TextStyle _labelOf(LumitTheme t, HouseButton button) => button.primary
+    ? t.kicker.copyWith(
+        fontSize: t.body.fontSize,
+        letterSpacing:
+            t.kicker.letterSpacing! * t.body.fontSize! / t.kicker.fontSize!)
+    : button.dropdown
+        ? t.body
+        : t.bodyStrong;
+
+Size lineSize(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final size = Size(painter.width.ceilToDouble(), painter.height);
+  painter.dispose();
+  return size;
+}
+
+double houseButtonWidth(BuildContext context, HouseButton button) {
+  final t = ThemeScope.of(context).theme;
+  final label = _capitalised(t, button.child, button.primary) as Text;
+  return lineSize(context, label.data!, _labelOf(t, button)).width +
+      _paddingOf(button).horizontal;
+}
+
 Widget _capitalised(LumitTheme t, Widget child, bool on) =>
     on && child is Text && child.data != null
         ? Text(t.kickerCase(child.data!), style: child.style)
@@ -377,7 +463,7 @@ class _HouseCheckboxState extends State<HouseCheckbox> {
     if (onChanged == null) return labelled(0);
     return FocusableActionDetector(
       focusNode: _focusNode,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           onChanged(!widget.value);
@@ -424,7 +510,7 @@ class _HouseToggleState extends State<HouseToggle> {
     final m = scope.theme.m;
     return FocusableActionDetector(
       focusNode: _focusNode,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onChanged(!widget.value);
@@ -538,7 +624,7 @@ class _HouseRadioState extends State<HouseRadio> {
     return FocusableActionDetector(
       focusNode: _focusNode,
       enabled: widget.enabled,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onChanged?.call();
@@ -650,23 +736,21 @@ class _HouseCardState extends State<HouseCard> {
             scale: gives && _down ? 0.98 : 1,
             duration: scope.motion.hoverIn.duration,
             curve: scope.motion.hoverIn.curve,
-            child: AnimatedContainer(
-              duration: step.duration,
-              curve: step.curve,
-              height: widget.height,
-              padding: widget.padding,
-              alignment: widget.alignment,
-              decoration: m.raisedBox(
-                context,
-                {
+            child: SelectionFrame(
+              selected: widget.chosen,
+              radius: m.rMd,
+              child: AnimatedContainer(
+                duration: step.duration,
+                curve: step.curve,
+                height: widget.height,
+                padding: widget.padding,
+                alignment: widget.alignment,
+                decoration: m.raisedBox(context, {
                   if (_hover) WidgetState.hovered,
                   if (_down) WidgetState.pressed,
-                },
-                radius: m.rMd,
+                }, radius: m.rMd),
+                child: widget.child,
               ),
-              foregroundDecoration:
-                  m.pickRing(selected: widget.chosen, radius: m.rMd),
-              child: widget.child,
             ),
           ),
         ),

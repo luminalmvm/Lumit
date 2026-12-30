@@ -28,6 +28,7 @@ import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
 import '../shell/over_budget_window.dart';
+import '../state/effect_target.dart';
 import '../state/file_dialogs.dart';
 import '../state/preview_throttle.dart';
 import '../state/workspace.dart' show writeWhole;
@@ -44,8 +45,10 @@ import 'effect_param_row_frb.dart'
         curvePointsOf,
         disabledParams,
         curveValue,
+        EffectStackEditor,
         scalarValueAt;
-import 'gradient_stops_popover.dart';
+import 'gradient_ramp.dart';
+import 'gradient_stops_popover.dart' show rampMixing;
 import 'keyframe_controls_frb.dart' show RowPlayhead, scalarWithValueAt;
 import 'particle_count_line_frb.dart';
 import 'particulate_systems.dart';
@@ -252,15 +255,7 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   void _dropDrag() {
     _dropped = true;
     if (_wireBefore != null) return _cancelWire();
-    setState(() {
-      _dragging = false;
-      _coalesce = null;
-      if (_undo.isEmpty) return;
-      final before = _undo.removeLast();
-      _values = before.values;
-      _linked = before.linked;
-    });
-    _changed();
+    _putBack();
   }
 
   void _dragOver(PointerEvent _) => scheduleMicrotask(() => _dropped = false);
@@ -391,11 +386,27 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   void _set(UuidValue system, String param, BridgeEffectValue value,
       {bool live = false}) {
     if (!_dragging && _values[system]?[param] == value) return;
-    final row = '$system/$param';
+    if (live) EffectStackEditor.onAbandon = _putBack;
     _edit(() {
       _dragging = live;
       _values[system]?[param] = value;
-    }, coalesce: row, joined: _dragging && row == _coalesce);
+    }, coalesce: '$system/$param', joined: _joins(system));
+  }
+
+  bool _joins(UuidValue system) =>
+      _dragging && (_coalesce?.startsWith('$system/') ?? false);
+
+  void _putBack() {
+    if (!mounted || !_dragging) return;
+    setState(() {
+      _dragging = false;
+      _coalesce = null;
+      if (_undo.isEmpty) return;
+      final before = _undo.removeLast();
+      _values = before.values;
+      _linked = before.linked;
+    });
+    _changed();
   }
 
   void _changed() {
@@ -413,10 +424,11 @@ class _ParticleDesignerState extends State<ParticleDesigner>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final picked = ui.pickedEffects.value;
     final layer = widget.layer.internallayerId;
+    final owner = widget.layer.graphTarget.path;
     final frame = ui.playheadFrame.value;
     final wires = <String, BridgeParticleWires>{};
     for (final s in _systems) {
-      if (picked.layer != '$layer' || !picked.effects.contains(s.id)) continue;
+      if (picked.layer != owner || !picked.effects.contains(s.id)) continue;
       try {
         final w = widget.layer
             .getParticleWires(effect: s.id, atFrame: frame, staged: _stack());

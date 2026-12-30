@@ -21,26 +21,13 @@ impl LayerReference {
 
         #[cfg(feature = "media")]
         {
-            let path = {
-                let proj = self.project()?;
-                let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-                let snapshot = proj.store.snapshot();
-                let Some(lumit_core::model::ProjectItem::Footage(footage)) = snapshot.item(item)
-                else {
-                    return Ok(BridgeAudioPeaks::empty());
-                };
-                crate::api::footage::FootageReference::resolve_path(&proj, footage)
-            };
-            let Some(path) = path else {
+            let Some(source) = self.peak_source(item)? else {
                 return Ok(BridgeAudioPeaks::empty());
             };
+            let path = source.path;
             // The streams this clip sounds are the ones its wave is of.
             let sound =
                 lumit_media::audio::SoundSource::streams_of(path, clip.audio_streams.places());
-            let Some(pyramid) = crate::peaks::pyramid_for(&sound) else {
-                return Ok(BridgeAudioPeaks::empty());
-            };
-
             let buckets = buckets.clamp(1, MAX_PEAK_BUCKETS) as usize;
             let clip_start = clip.place_start.to_f64();
             let clip_end = clip_start + clip.place_duration.to_f64();
@@ -55,46 +42,80 @@ impl LayerReference {
             if end <= start {
                 return Ok(BridgeAudioPeaks::empty());
             }
-            let step = (end - start) / buckets as f64;
-            // Where each bucket's edge lands in the source, through the clip's
-            // map. One more edge than buckets, so neighbouring buckets share
-            // theirs and no sliver of source falls between two columns.
-            let edges: Vec<f64> = (0..=buckets)
-                .map(|i| clip.source_time(start + step * i as f64))
-                .collect();
-            let bands = BridgeAudioPeaks::bands_of(multiwave);
-            // Left over right where asked and the sound has two channels.
-            let sides = if stereo {
-                crate::peaks::channel_pyramids_for(&sound)
-            } else {
-                None
-            };
-            let summaries: Vec<&lumit_audio::peaks::PeakPyramid> = match &sides {
-                Some(both) => both.iter().collect(),
-                None => vec![&pyramid],
-            };
-            let mut values = Vec::with_capacity(summaries.len() * bands.len() * buckets * 3);
-            for summary in &summaries {
-                for band in &bands {
-                    for i in 0..buckets {
-                        let (Some(&a), Some(&b)) = (edges.get(i), edges.get(i + 1)) else {
-                            values.extend_from_slice(&[0.0, 0.0, 0.0]);
-                            continue;
-                        };
-                        let block = summary.window(*band, a, b);
-                        values.extend_from_slice(&[block.min, block.max, block.rms]);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                return Ok(source
+                    .readers
+                    .read(
+                        &sound,
+                        crate::wave_tiles::Query {
+                            range: start..end,
+                            buckets,
+                            stereo,
+                            multiwave,
+                        },
+                        |t| clip.held_source_time(t),
+                    )
+                    .unwrap_or_else(BridgeAudioPeaks::empty));
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                if !multiwave && clip.constant_speed().is_some() {
+                    if let Some(peaks) = fine_clip_peaks(&sound, clip, start, end, buckets, stereo)
+                    {
+                        return Ok(peaks);
                     }
                 }
+                let channels = stereo
+                    .then(|| crate::peaks::channel_pyramids_for(&sound))
+                    .flatten();
+                let mono;
+                let summaries: &[lumit_audio::peaks::PeakPyramid] = if let Some(pair) = &channels {
+                    pair.as_slice()
+                } else {
+                    let Some(pyramid) = crate::peaks::pyramid_for(&sound) else {
+                        return Ok(BridgeAudioPeaks::empty());
+                    };
+                    mono = pyramid;
+                    std::slice::from_ref(&*mono)
+                };
+                let bands = BridgeAudioPeaks::bands_of(multiwave);
+                let mut values = Vec::with_capacity(summaries.len() * bands.len() * buckets * 3);
+                let edges = clip.retime.as_ref().map(|_| {
+                    let step = (end - start) / buckets as f64;
+                    (0..=buckets)
+                        .map(|i| clip.source_time(start + step * i as f64))
+                        .collect::<Vec<_>>()
+                });
+                for summary in summaries {
+                    for &band in &bands {
+                        if let Some(edges) = &edges {
+                            for edge in edges.windows(2) {
+                                let block = summary.window(band, edge[0], edge[1]);
+                                values.extend_from_slice(&[block.min, block.max, block.rms]);
+                            }
+                        } else {
+                            for block in summary.range(
+                                band,
+                                clip.source_time(start),
+                                clip.source_time(end),
+                                buckets,
+                            ) {
+                                values.extend_from_slice(&[block.min, block.max, block.rms]);
+                            }
+                        }
+                    }
+                }
+                Ok(BridgeAudioPeaks {
+                    duration_seconds: summaries[0].duration_seconds(),
+                    start_seconds: start,
+                    end_seconds: end,
+                    bands: bands.len() as u32,
+                    buckets: buckets as u32,
+                    values,
+                    channels: summaries.len() as u32,
+                })
             }
-            Ok(BridgeAudioPeaks {
-                duration_seconds: pyramid.duration_seconds(),
-                start_seconds: start,
-                end_seconds: end,
-                bands: bands.len() as u32,
-                buckets: buckets as u32,
-                values,
-                channels: summaries.len() as u32,
-            })
         }
 
         #[cfg(not(feature = "media"))]
@@ -103,6 +124,82 @@ impl LayerReference {
             Ok(BridgeAudioPeaks::empty())
         }
     }
+}
+
+/// A short source window can be drawn from decoded samples even when the
+/// whole-file pyramid dropped its PCM. Bound the work independently of the
+/// file's length, and leave the wide views to the persistent pyramid.
+#[cfg(all(feature = "media", target_arch = "wasm32"))]
+fn fine_clip_peaks(
+    sound: &lumit_media::audio::SoundSource,
+    clip: &lumit_core::sequence::Clip,
+    start: f64,
+    end: f64,
+    buckets: usize,
+    stereo: bool,
+) -> Option<BridgeAudioPeaks> {
+    let rate = f64::from(crate::peaks::PEAK_RATE);
+    let at = clip.source_time(start) * rate;
+    let through = clip.source_time(end) * rate;
+    let step = (through - at) / buckets as f64;
+    let lo = at.min(through);
+    let hi = at.max(through);
+    if !lo.is_finite()
+        || !hi.is_finite()
+        || hi <= 0.0
+        || step == 0.0
+        || step.abs() >= 256.0
+        || hi - lo > 262_144.0
+    {
+        return None;
+    }
+    let first = lo.floor().max(0.0) as u64;
+    let frames = (hi.ceil() as u64).saturating_sub(first) as usize;
+    let mut reader = lumit_media::audio::SoundReader::open(sound, crate::peaks::PEAK_RATE).ok()?;
+    let (samples, _) = reader.read(first, frames, false).ok()?;
+    let channels = if stereo && samples.chunks_exact(2).any(|frame| frame[0] != frame[1]) {
+        2
+    } else {
+        1
+    };
+    let mut values = Vec::with_capacity(channels * buckets * 3);
+    for channel in 0..channels {
+        for bucket in 0..buckets {
+            let a = at + step * bucket as f64;
+            let b = a + step;
+            let from = (a.min(b).floor() - first as f64).max(0.0) as usize;
+            let to = ((a.max(b).ceil() - first as f64).max(0.0) as usize).min(samples.len() / 2);
+            let mut min = f32::INFINITY;
+            let mut max = f32::NEG_INFINITY;
+            let mut energy = 0.0;
+            for frame in from..to {
+                let v = if channels == 1 {
+                    (samples[frame * 2] + samples[frame * 2 + 1]) * 0.5
+                } else {
+                    samples[frame * 2 + channel]
+                };
+                min = min.min(v);
+                max = max.max(v);
+                energy += v * v;
+            }
+            if to > from {
+                values.extend_from_slice(&[min, max, (energy / (to - from) as f32).sqrt()]);
+            } else {
+                values.extend_from_slice(&[0.0; 3]);
+            }
+        }
+    }
+    Some(BridgeAudioPeaks {
+        duration_seconds: reader
+            .total()
+            .map_or_else(|| hi / rate, |total| total as f64 / rate),
+        start_seconds: start,
+        end_seconds: end,
+        bands: 1,
+        buckets: buckets as u32,
+        values,
+        channels: channels as u32,
+    })
 }
 
 /// The most frames per channel one sample query answers: a wave asks for
@@ -180,10 +277,8 @@ impl LayerReference {
         end_seconds: f64,
         stereo: bool,
     ) -> Result<BridgeAudioSamples, BridgeError> {
-        let (clips, index) = self.clips_and_index(clip)?;
-        let Some(clip) = clips.get(index) else {
-            return Ok(BridgeAudioSamples::empty());
-        };
+        let doc = self.document()?;
+        let clip = self.clip_in(&doc, clip)?;
         let lumit_core::sequence::ClipSource::Footage(item) = clip.source else {
             return Ok(BridgeAudioSamples::empty());
         };
@@ -248,6 +343,9 @@ impl LayerReference {
             let n = frames as usize;
             read.resize(n * 2, 0.0);
             // Two channels where the wave draws two, as the peaks decide it.
+            #[cfg(not(target_arch = "wasm32"))]
+            let two = stereo && !reader.is_mono();
+            #[cfg(target_arch = "wasm32")]
             let two = stereo && crate::peaks::channel_pyramids_for(&sound).is_some();
             let mut values: Vec<f32> = if two {
                 let left = read.chunks_exact(2).map(|f| f[0]);
@@ -280,5 +378,34 @@ impl LayerReference {
             let _ = (item, streams, stereo);
             Ok(BridgeAudioSamples::empty())
         }
+    }
+}
+
+#[cfg(feature = "media")]
+pub(super) struct PeakSource {
+    pub(super) path: std::path::PathBuf,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) readers: std::sync::Arc<crate::wave_tiles::Readers>,
+}
+
+#[cfg(feature = "media")]
+impl LayerReference {
+    #[frb(ignore)]
+    pub(super) fn peak_source(&self, item: Uuid) -> Result<Option<PeakSource>, BridgeError> {
+        let proj = self.project()?;
+        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        let snapshot = proj.store.snapshot();
+        let Some(lumit_core::model::ProjectItem::Footage(footage)) = snapshot.item(item) else {
+            return Ok(None);
+        };
+        Ok(
+            crate::api::footage::FootageReference::resolve_path(&proj, footage).map(|path| {
+                PeakSource {
+                    path,
+                    #[cfg(not(target_arch = "wasm32"))]
+                    readers: proj.media.readers.clone(),
+                }
+            }),
+        )
     }
 }

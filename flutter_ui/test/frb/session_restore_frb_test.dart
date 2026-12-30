@@ -60,7 +60,7 @@ void main() {
     ui.setSelection([layer]);
     ui.playheadFrame.value = 12;
     workspace.applyWorkspacePreset(WorkspacePreset.edit);
-    groupOf(workspace.dock, Panel.text.pane())!.stacked = false;
+    groupOf(workspace.dock, Panel.align.pane())!.stacked = false;
     workspace.dock.shares[0] = 0.31;
     ui.folds.foldedGroups.add('a-group');
     final arranged = layoutOf(workspace);
@@ -125,7 +125,7 @@ void main() {
     state.newProject();
     workspace.sessions.remove(path);
 
-    groupOf(workspace.dock, Panel.text.pane())!.stacked = false;
+    groupOf(workspace.dock, Panel.align.pane())!.stacked = false;
     workspace.dock.shares[0] = 0.22;
     ui.saveLayout();
     final mine = layoutOf(workspace);
@@ -139,7 +139,7 @@ void main() {
       state.newProject();
       expect(layoutOf(workspace), mine, reason: 'visit $visit');
     }
-    workspace.applyWorkspacePreset(WorkspacePreset.effects);
+    workspace.applyWorkspacePreset(WorkspacePreset.nodes);
     workspace.applyWorkspacePreset(WorkspacePreset.edit);
     expect(layoutOf(workspace), mine);
 
@@ -214,7 +214,7 @@ void main() {
     expect(layoutOf(workspace), laptop);
 
     void leaveAndComeBack() => workspace
-      ..applyWorkspacePreset(WorkspacePreset.effects)
+      ..applyWorkspacePreset(WorkspacePreset.nodes)
       ..applyWorkspacePreset(WorkspacePreset.edit);
     leaveAndComeBack();
     expect(layoutOf(workspace), laptop);
@@ -326,6 +326,49 @@ void main() {
     expect(ui.selectedComp, isNull);
     expect(ui.selectedLayer.value, isNull);
     expect(ui.playheadFrame.value, 7, reason: 'the frame is still the frame');
+  });
+
+  testWidgets('two copies of one project each go back to their own workspace',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('lumit-template-copies');
+    final one = '${dir.path}/one.lum', two = '${dir.path}/two.lum';
+    final workspace = Workspace();
+    final state = LumitState()..newProject();
+    final ui = LumitUiState(state, workspace: workspace);
+    settleProgressOf(ui);
+    final scene = state.project!.newComposition(name: 'Scene');
+    final id = scene.internalid.toString();
+    var saved = false;
+    state.project!.save(path: one).then((_) => saved = true);
+    await settleFrb(tester, until: () => saved);
+    File(one).copySync(two);
+    state.newProject();
+
+    Future<void> open(String path) async {
+      final adopted = state.project;
+      state.openProject(path);
+      await settleFrb(tester, until: () => !identical(state.project, adopted));
+      ui.setSelectedComp(state.comps().single.$1);
+    }
+
+    await open(one);
+    workspace.applyWorkspacePreset(WorkspacePreset.colour);
+    await open(two);
+    expect(ui.selectedComp?.internalid.toString(), id);
+    workspace.applyWorkspacePreset(WorkspacePreset.nodes);
+    workspace.applyWorkspacePreset(WorkspacePreset.export);
+    expect(workspace.compWorkspace(id, nle: false).preset,
+        WorkspacePreset.nodes);
+
+    await open(one);
+    workspace.applyWorkspacePreset(WorkspacePreset.export);
+    expect(workspace.compWorkspace(id, nle: false).preset,
+        WorkspacePreset.colour);
+    await open(two);
+    expect(workspace.compWorkspace(id, nle: false).preset,
+        WorkspacePreset.nodes);
+    workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    await settleFrb(tester);
   });
 
   /// **Laying the panels out costs nothing.** Putting an arrangement back is

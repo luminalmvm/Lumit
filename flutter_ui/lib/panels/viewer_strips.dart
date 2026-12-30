@@ -26,9 +26,9 @@ import '../state/workspace.dart' show ViewerLook;
 import '../theme/materials.dart' show CurrentMark;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import '../widgets/edge_fade.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_menus.dart';
+import 'viewer_zoom.dart' show maxViewerZoom, minViewerZoom;
 
 /// The magnifications the picker offers. `null` means fit-to-panel, which is
 /// the default and the only one that changes as the panel is resized.
@@ -151,14 +151,9 @@ BoxDecoration viewerStripDecoration(LumitTheme t, bool detached) =>
 /// picture, so each end of the outline rounds with whichever stands at it.
 BorderRadius viewerPaneCorners(BuildContext context, LumitTheme t) {
   // Lantern's own arrangement where there is no shell above, as in a test.
-  final bars = context
-          .watch<LumitUiState?>()
-          ?.workspace
-          .interface
-          .viewerBars ??
+  final bars = context.watch<LumitUiState?>()?.workspace.interface.viewerBars ??
       ViewerBars.deck;
-  Radius strip(double height) =>
-      Radius.circular(math.min(t.m.rLg, height / 2));
+  Radius strip(double height) => Radius.circular(math.min(t.m.rLg, height / 2));
   final bar = strip(viewerStripHeightFor(t));
   final card = Radius.circular(t.tokens.cardRadius);
   return BorderRadius.vertical(
@@ -221,154 +216,105 @@ class ViewerHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    return dockTopLine(context, (room) => Container(
-      key: const ValueKey('viewer-header'),
-      height: viewerStripHeightFor(t),
-      decoration: viewerStripDecoration(t, detached),
-      padding:
-          EdgeInsets.symmetric(horizontal: viewerStripPaddingFor(t)) + room,
-      // The header strip narrows exactly as the bottom bar does (§12A.6's
-      // ladder): the panel's name ellipsises first, and below the width the
-      // three pickers themselves need, the strip slides sideways rather than
-      // painting over its own edge.
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // The panel's name, a kicker like every other container label
-          // (§7.1), and lit because this is the container rather than one of
-          // several tabs in it.
-          final word = Text(
-              t.paneTitleCase(
-                  viewport ? l10n.panel3dViewport : l10n.panelViewer),
-              style: t.paneTitleOn,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis);
-          // A tight strip gives up the composition's name first: the tabs say
-          // it too.
-          final named =
-              name != null && constraints.maxWidth >= _headerMinimum;
-          final title = Row(mainAxisSize: MainAxisSize.min, children: [
-            if (t.tokens.headerDot) ...[
-              DockPaneFocus(
-                builder: (context, focused) => Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                      color: focused ? t.m.accentLine : t.m.lineStrong,
-                      shape: BoxShape.circle),
-                ),
+    return dockTopLine(
+        context,
+        (room) => Container(
+              key: const ValueKey('viewer-header'),
+              decoration: viewerStripDecoration(t, detached),
+              padding:
+                  EdgeInsets.symmetric(horizontal: viewerStripPaddingFor(t)) +
+                      room,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // The panel's name, a kicker like every other container label
+                  // (§7.1), and lit because this is the container rather than one of
+                  // several tabs in it.
+                  final word = Text(
+                      t.paneTitleCase(
+                          viewport ? l10n.panel3dViewport : l10n.panelViewer),
+                      style: t.paneTitleOn,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis);
+                  final named = name != null;
+                  final title = Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (t.tokens.headerDot) ...[
+                      DockPaneFocus(
+                        builder: (context, focused) => Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                              color: focused ? t.m.accentLine : t.m.lineStrong,
+                              shape: BoxShape.circle),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    Flexible(child: viewerTitle(t, word)),
+                    if (named && name!.isNotEmpty) ...[
+                      const SizedBox(width: viewerBarGap),
+                      Flexible(
+                        child: Text(
+                          name!,
+                          key: const ValueKey('viewer-comp-name'),
+                          style: t.small.copyWith(color: t.textMuted),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ]);
+                  final pickers = viewerPickers(
+                    viewId: viewId,
+                    zoom: zoom,
+                    shownScale: shownScale,
+                    look: look,
+                    showToneMap: showToneMap,
+                    onToneMap: onToneMap,
+                    onZoom: onZoom,
+                    host: host,
+                  );
+                  final height = viewerStripHeightFor(t);
+                  final innerHeight = height - (detached ? 2 : 0);
+                  return DockPaneHandle(
+                    child: constraints.maxWidth < _headerMinimum
+                        ? viewerControlRows([
+                            title,
+                            ...viewerPickerControls(pickers),
+                          ], height, detached)
+                        : SizedBox(
+                            height: innerHeight,
+                            child: NavigationToolbar(
+                              centerMiddle: t.tokens.titleCentred,
+                              middleSpacing: viewerHeaderGap,
+                              middle: title,
+                              trailing: Row(mainAxisSize: MainAxisSize.min, children: pickers),
+                            ),
+                          ),
+                  );
+                },
               ),
-              const SizedBox(width: 6),
-            ],
-            Flexible(child: viewerTitle(t, word)),
-            if (named && name!.isNotEmpty) ...[
-              const SizedBox(width: viewerBarGap),
-              Flexible(
-                child: Text(
-                  name!,
-                  key: const ValueKey('viewer-comp-name'),
-                  style: t.small.copyWith(color: t.textMuted),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ]);
-          final pickers = viewerPickers(
-            viewId: viewId,
-            zoom: zoom,
-            shownScale: shownScale,
-            look: look,
-            showToneMap: showToneMap,
-            onToneMap: onToneMap,
-            onZoom: onZoom,
-            host: host,
-          );
-          if (constraints.maxWidth >= _headerMinimum) {
-            // Lantern centres the title on the strip, with the pickers still
-            // at the right; the pickers sit over it only on a strip too
-            // narrow for both, which is under the minimum and slides.
-            // The title and the empty strip round it lift the pane, since a
-            // Viewer standing alone has no tab to drag.
-            if (t.tokens.titleCentred) {
-              return Stack(children: [
-                DockPaneHandle(child: Center(child: title)),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: pickers),
-                ),
-              ]);
-            }
-            // The title takes all the free space itself, so the pickers still
-            // reach the strip's right-hand padding. Above the minimum there is
-            // room for the whole word anyway — below it, the strip slides.
-            return Row(children: [
-              Expanded(
-                child: DockPaneHandle(
-                  child: Align(alignment: Alignment.centerLeft, child: title),
-                ),
-              ),
-              ...pickers,
-            ]);
-          }
-          if (constraints.maxWidth < _headerFolds) {
-            return Row(
-              children: [
-                Expanded(
-                  child: DockPaneHandle(
-                    child: Align(alignment: Alignment.centerLeft, child: title),
-                  ),
-                ),
-                pickers.first,
-                const SizedBox(width: viewerHeaderGap),
-                OverflowMark(
-                  buttonKey: const ValueKey('viewer-header-overflow'),
-                  width: viewerBarIconSize,
-                  height: viewerStripHeight - 2 * viewerMarkEdge,
-                  onOpen: (context) => _openFolded(context, pickers.sublist(2)),
-                ),
-              ],
-            );
-          }
-          return EdgeFade(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DockPaneHandle(child: title),
-                  const SizedBox(width: _headerGatheredGap),
-                  ...pickers,
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    ));
-  }
-
-  /// The folded pickers in a floating strip under their mark: the very same
-  /// widgets, so nothing here can drift from the header.
-  void _openFolded(BuildContext context, List<Widget> pickers) {
-    final box = context.findRenderObject();
-    if (box is! RenderBox) return;
-    showLumitPopup<void>(
-      context: context,
-      position: box.localToGlobal(Offset(0, box.size.height + 2)),
-      builder: (close) => FloatSurface(
-        child: Row(mainAxisSize: MainAxisSize.min, children: pickers),
-      ),
-    );
+            ));
   }
 }
 
-/// Below this the header strip stops spreading and starts scrolling: the three
-/// pickers at their own widths, the panel's name, and air between them.
-const double _headerMinimum = 440;
+const double _headerMinimum = 480;
 
-const double _headerFolds = 360;
+Iterable<Widget> viewerPickerControls(List<Widget> pickers) =>
+    pickers.where((item) => item is! SizedBox);
 
-const double _headerGatheredGap = 24;
+Widget viewerControlRows(List<Widget> controls, double height, bool detached) =>
+    Wrap(
+      spacing: viewerHeaderGap,
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final item in controls)
+          SizedBox(
+            height: height - (detached ? 2 : 0),
+            child: Center(widthFactor: 1, child: item),
+          ),
+      ],
+    );
 
 /// The three pickers the drawing puts at the header's right-hand end, 6 apart.
 ///
@@ -394,24 +340,28 @@ List<Widget> viewerPickers({
       _rightClick(
         host,
         (ui, host, close) => viewerZoomRows(ui, host, close),
-        BareDropdown<int>(
+        DragValueField(
           key: const ValueKey('viewer-zoom'),
+          name: l10n.viewerMenuZoom,
           dense: true,
-          // -1: a wheel zoom between the listed steps; the face then reads the
-          // true percentage and the menu still offers the steps.
-          value: viewerZoomSteps.indexOf(zoom),
-          options: [for (var i = 0; i < viewerZoomSteps.length; i++) i],
-          label: (i) => i == -1
-              ? '${(shownScale * 100).round()}%'
-              : viewerZoomSteps[i] == null
-                  ? l10n.menuFit
-                  : '${(viewerZoomSteps[i]! * 100).round()}%',
-          // Fit is a rule, so the face also says what it comes to. This is the
-          // one place the picture's magnification is read.
-          face: zoom == null
-              ? _ZoomFace(percent: '${(shownScale * 100).round()}%')
-              : null,
-          onChanged: (i) => onZoom(viewerZoomSteps[i]),
+          value: zoom == null ? shownScale * 100 : zoom * 100,
+          min: minViewerZoom * 100,
+          max: maxViewerZoom * 100,
+          detent: 1,
+          suffix: '%',
+          stageLive: false,
+          choices: [
+            for (final step in viewerZoomSteps)
+              step == null
+                  ? ValueChoice.word(l10n.menuFit,
+                      value: shownScale * 100,
+                      chosen: zoom == null,
+                      onPicked: () => onZoom(null))
+                  : ValueChoice(step * 100),
+          ],
+          onChanged: (v) => onZoom(v / 100),
+          onChangeLive: (v) => (host?.onZoomLive ?? onZoom)(v / 100),
+          onDragCancel: host == null ? null : () => host.onZoomBack(),
         ),
       ),
       const SizedBox(width: viewerHeaderGap),
@@ -443,33 +393,14 @@ Widget _rightClick(
         ? picker
         : Builder(
             builder: (context) => ViewerRightClick(
+              overValues: true,
               rows: (close) => rows(
-                  Provider.of<LumitUiState>(context, listen: false), host, close),
+                  Provider.of<LumitUiState>(context, listen: false),
+                  host,
+                  close),
               child: picker,
             ),
           );
-
-class _ZoomFace extends StatelessWidget {
-  final String percent;
-  const _ZoomFace({required this.percent});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    return Flexible(
-      child: Text.rich(
-        TextSpan(children: [
-          TextSpan(
-              text: '${l10n.menuFit} ', style: TextStyle(color: t.textMuted)),
-          TextSpan(text: percent),
-        ]),
-        key: const ValueKey('viewer-zoom-percent'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
-  }
-}
 
 /// The Viewer's playback speeds, as how many times slower than the comp.
 const playbackSlows = [1, 2, 4];
@@ -560,12 +491,11 @@ class _QualityDropdown extends StatelessWidget {
 List<Widget> viewerQualityRows(LumitUiState ui, {int? viewId}) => [
       StatefulBuilder(
         builder: (context, redraw) {
-          final t = ThemeScope.of(context).theme;
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _menuHeading(t, l10n.viewerQualityResolution),
+              MenuHeading(l10n.viewerQualityResolution),
               for (final resolution in PreviewResolution.values)
                 MenuRow.option(
                   key: ValueKey<String>('viewer-quality-${resolution.name}'),
@@ -580,7 +510,7 @@ List<Widget> viewerQualityRows(LumitUiState ui, {int? viewId}) => [
                         ui.previewResolutionOf(viewId ?? ui.activeViewId),
                   ),
                 ),
-              _menuHeading(t, l10n.viewerQualityPlayback),
+              MenuHeading(l10n.viewerQualityPlayback),
               for (final mode in PlaybackMode.values)
                 MenuRow.option(
                   key: ValueKey<String>('viewer-playback-${mode.name}'),
@@ -603,11 +533,6 @@ List<Widget> viewerQualityRows(LumitUiState ui, {int? viewId}) => [
         },
       ),
     ];
-
-Widget _menuHeading(LumitTheme t, String text) => Padding(
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
-      child: Text(text, style: t.small.copyWith(color: t.textMuted)),
-    );
 
 /// **What am I looking at?** — the colour pipeline, the header's third picker
 /// (docs/07 §2.2 item 8).
@@ -755,7 +680,8 @@ class _ColourDropdown extends StatelessWidget {
         if (problem != null && problem.isNotEmpty)
           Padding(
             key: const ValueKey('viewer-colour-problem'),
-            padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
+            padding: const EdgeInsets.fromLTRB(
+                menuRowInset, 6, menuRowInset, 2),
             child: SizedBox(
               width: 260,
               child: Text(problem, style: t.small.copyWith(color: t.textMuted)),
@@ -764,7 +690,7 @@ class _ColourDropdown extends StatelessWidget {
         // One section per display, its views the rows — the config's own
         // words, in the config's own order, never translated.
         for (final display in summary.displays) ...[
-          _menuHeading(t, display.name),
+          MenuHeading(display.name),
           for (final name in display.views)
             // A view the config cannot make stays in the list, drawn quiet,
             // with its reason on hover: the disabled-not-hidden rule.

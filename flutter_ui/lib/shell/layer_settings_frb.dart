@@ -27,7 +27,9 @@ import 'package:provider/provider.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../panels/layer_fold_frb.dart' show asOneUndoStep;
+import '../panels/palette_use.dart' show giveMovingFill, movingFillAt;
 import '../state/staged_edit.dart';
+import '../state/ui_state.dart' show LumitUiState;
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
@@ -56,10 +58,32 @@ Future<bool> showLayerSettingsFrb({
   }
 
   final project = Provider.of<LumitState>(context, listen: false).project;
+  final ui = Provider.of<LumitUiState>(context, listen: false);
+  final still = definition;
+  final now = still == null
+      ? null
+      : movingFillAt(ui, layer, ui.playheadFrame.value);
+  final moving = still == null || now == null
+      ? null
+      : BridgeColourRgba(r: now.r, g: now.g, b: now.b, a: still.colour.a);
+  if (still != null && moving != null) {
+    definition = BridgeSolidDef(
+        name: still.name,
+        colour: moving,
+        width: still.width,
+        height: still.height);
+  }
   final staged = StagedEdit();
   void preview(BridgeColourRgba colour, bool all) {
     final def = definition;
     if (def == null) return;
+    if (moving != null) {
+      staged.tick(
+          project,
+          () => giveMovingFill(
+              ui, [layer], PickedColour(colour.r, colour.g, colour.b)));
+      return;
+    }
     staged.tick(
         project,
         () => layer.setSolidSettings(
@@ -90,7 +114,19 @@ Future<bool> showLayerSettingsFrb({
               layer.rename(name: wanted);
             }
             if (solid != null && def != null && def != definition) {
-              layer.setSolidSettings(definition: def, allLayers: all);
+              layer.setSolidSettings(
+                  definition: moving == null || still == null
+                      ? def
+                      : BridgeSolidDef(
+                          name: def.name,
+                          colour: still.colour,
+                          width: def.width,
+                          height: def.height),
+                  allLayers: all);
+              if (moving != null && def.colour != moving) {
+                giveMovingFill(ui, [layer],
+                    PickedColour(def.colour.r, def.colour.g, def.colour.b));
+              }
             }
           });
         } catch (_) {
@@ -110,17 +146,8 @@ Future<bool> showLayerSettingsFrb({
 /// as After Effects does.
 BridgeColourRgba _lastColour = const BridgeColourRgba(r: 1, g: 1, b: 1, a: 1);
 
-/// Layer ▸ New ▸ Solid: ask for its name, size and colour first, then make it
-/// above [row] as one undo step. Answers the new layer, or null when
-/// cancelled.
-Future<LayerReference?> newSolidFrb({
-  required BuildContext context,
-  required CompositionReference comp,
-  int? row,
-  void Function(LayerReference layer)? place,
-  VoidCallback? onDone,
-}) async {
-  final project = Provider.of<LumitState>(context, listen: false).project;
+Future<BridgeSolidDef?> chooseSolidFrb(
+    BuildContext context, CompositionReference comp) async {
   final size = comp.getSettings();
   final suggested = _solidName(comp, _lastColour);
   final picked = await showLumitModal<(String, BridgeSolidDef?)>(
@@ -145,31 +172,39 @@ Future<LayerReference?> newSolidFrb({
   final def = picked?.$2;
   if (picked == null || def == null) return null;
   _lastColour = def.colour;
-  final name = picked.$1.isNotEmpty ? picked.$1 : _solidName(comp, def.colour);
-  LayerReference? solid;
+  return BridgeSolidDef(
+      name: picked.$1.isEmpty ? _solidName(comp, def.colour) : picked.$1,
+      colour: def.colour, width: def.width, height: def.height);
+}
+
+Future<LayerReference?> newSolidFrb({
+  required BuildContext context,
+  required CompositionReference comp,
+  int? row,
+  void Function(LayerReference layer)? place,
+  VoidCallback? onDone,
+}) async {
+  final project = context.read<LumitState>().project;
+  final definition = await chooseSolidFrb(context, comp);
+  if (!context.mounted || definition == null) return null;
+  LayerReference? result;
   asOneUndoStep(project, () {
-    final layer = solid = comp.addSolidLayer(row: row);
-    final made = layer.getName();
-    if (name != made) layer.rename(name: name);
+    final layer = result = comp.addSolidLayer(row: row);
+    if (definition.name != layer.getName()) layer.rename(name: definition.name);
     if (layer.getSourceItem() case ItemReference_Solid(:final field0)) {
-      field0.setDefinition(
-          definition: BridgeSolidDef(
-              name: name,
-              colour: def.colour,
-              width: def.width,
-              height: def.height));
+      field0.setDefinition(definition: definition);
       layer.setTransforms(props: const [
         BridgeTransformProp.anchorX,
         BridgeTransformProp.anchorY,
       ], values: [
-        BridgeScalar.static_(def.width / 2),
-        BridgeScalar.static_(def.height / 2),
+        BridgeScalar.static_(definition.width / 2),
+        BridgeScalar.static_(definition.height / 2),
       ]);
     }
     place?.call(layer);
   });
   onDone?.call();
-  return solid;
+  return result;
 }
 
 String _solidName(CompositionReference comp, BridgeColourRgba colour) =>

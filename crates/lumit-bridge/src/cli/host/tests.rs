@@ -2,12 +2,23 @@ use super::*;
 use lumit_core::model::MediaRef;
 
 #[test]
-fn a_save_keeps_the_footage_the_project_packs() {
-    let dir = tempfile::tempdir().unwrap();
+fn a_save_keeps_the_footage_the_project_packs() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
     let clip = dir.path().join("footage").join("clip.mov");
-    std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
-    std::fs::write(&clip, vec![7u8; 100_000]).unwrap();
-    let mut doc = Document::new();
+    std::fs::create_dir_all(clip.parent().ok_or("footage folder")?)?;
+    std::fs::write(&clip, vec![7u8; 100_000])?;
+    let source = Headless::new_project();
+    lumit_script::dispatch(
+        &source,
+        "comp.new",
+        serde_json::json!({ "name": "Removed" }),
+    )?;
+    let private = source.active_comp().ok_or("missing artwork")?;
+    let mut doc = source.store.snapshot().as_ref().clone();
+    doc.comp_mut(private)
+        .ok_or("missing artwork")?
+        .extra
+        .insert(lumit_core::sequence::ownership::ARTWORK.into(), true.into());
     let id = Uuid::now_v7();
     doc.items.push(ProjectItem::Footage(FootageItem {
         id,
@@ -29,30 +40,53 @@ fn a_save_keeps_the_footage_the_project_packs() {
         item: id,
         files: vec![clip.clone()],
     };
-    lumit_project::pack::save_packed(&doc, &lum, None, &[source], &mut |_, _| true).unwrap();
-    std::fs::remove_dir_all(dir.path().join("footage")).unwrap();
+    lumit_project::pack::save_packed(&doc, &lum, None, &[source], &mut |_, _| true)?;
+    std::fs::remove_dir_all(dir.path().join("footage"))?;
 
-    let (host, missing) = Headless::open(&lum).unwrap();
+    let (host, missing) = Headless::open(&lum)?;
     assert!(missing.is_empty(), "{missing:?}");
-    lumit_script::dispatch(&host, "comp.new", serde_json::json!({ "name": "Added" })).unwrap();
-    host.save(None).unwrap();
+    lumit_script::dispatch(&host, "comp.new", serde_json::json!({ "name": "Added" }))?;
+    host.save(None)?;
 
-    let (mut saved, _) = lumit_project::open(&lum).unwrap();
+    let autosave = lumit_project::autosave(&host.store.snapshot(), &lum, 2)?;
+    let (recovered, missing) = Headless::open(&autosave)?;
+    assert!(missing.is_empty());
+    let rescued = recovered.save(Some(&dir.path().join("rescued.lum")))?;
+    assert!(lumit_project::open(&rescued)?.0.packed.contains_key(&id));
+
+    let moved = dir.path().join("moved.lum");
+    host.save(Some(&moved))?;
+    std::fs::remove_file(&lum)?;
+    host.save(None)?;
+
+    let (mut saved, _) = lumit_project::open(&moved)?;
     assert!(saved.items.iter().any(|item| match item {
         ProjectItem::Composition(c) => c.name == "Added",
         _ => false,
     }));
     assert!(saved.packed.contains_key(&id));
+    assert!(host.store.snapshot().comp(private).is_some());
+    let only = host.active_comp().ok_or("one visible composition")?;
+    assert_eq!(host.find_comp(None)?.0, only);
+    assert!(host.find_comp(Some("Removed")).is_err());
+    assert_eq!(host.comps().len(), 1);
+    let describe = |key| lumit_script::dispatch(&host, key, serde_json::json!({}));
+    assert_eq!(describe("project.info")?["comps"], 1);
+    assert_eq!(describe("comp.list")?["comps"][0]["id"], only.to_string());
+    assert!(describe("item.list")?["items"]
+        .as_array()
+        .is_some_and(|items| items.iter().all(|i| i["id"] != private.to_string())));
+    assert!(saved.comp(private).is_none());
     let out = dir.path().join("read-out");
     let restored = lumit_project::pack::restore_packed(
         &mut saved,
-        std::slice::from_ref(&lum),
+        std::slice::from_ref(&moved),
         dir.path(),
         &out,
         &mut |_, _| true,
-    )
-    .unwrap();
+    )?;
     assert_eq!(restored, (1, Vec::new()));
+    Ok(())
 }
 
 #[test]
@@ -86,6 +120,35 @@ fn a_frame_is_a_png_of_the_size_asked_for() {
     over["overwrite"] = true.into();
     lumit_script::dispatch(&host, "comp.frame", over).unwrap();
     assert_eq!(std::fs::read(&out).unwrap(), first);
+}
+
+#[test]
+fn a_frame_waits_for_the_stabilise_it_shows() {
+    use lumit_render::{stabilise::progress, track::Progress};
+    let dir = tempfile::tempdir().unwrap();
+    let host = Headless::new_project();
+    let run = |name: &str, args| lumit_script::dispatch(&host, name, args).unwrap();
+    for name in ["Inner", "Shot"] {
+        let args = serde_json::json!({ "name": name, "width": 64, "height": 32, "duration": 240 });
+        run("comp.new", args);
+    }
+    let solid = serde_json::json!({ "comp": "Inner", "kind": "solid", "colour": [1.0, 0.5, 0.0] });
+    run("layer.add", solid);
+    let inner = serde_json::json!({ "comp": "Shot", "kind": "precomp", "item": "Inner" });
+    let layer = run("layer.add", inner);
+    let args = serde_json::json!({ "comp": "Shot", "layer": layer["id"], "effect": "stabilise" });
+    let added = run("effect.add", args);
+    let effect = Uuid::try_parse(added["id"].as_str().unwrap()).unwrap();
+    let out = dir.path().join("shot.png");
+    let args = serde_json::json!({ "comp": "Shot", "out": out });
+    if lumit_script::dispatch(&host, "comp.frame", args).is_err() {
+        eprintln!("no graphics adapter; skipping");
+        return;
+    }
+    assert!(matches!(
+        progress(effect),
+        Some(Progress::Done | Progress::Failed(_))
+    ));
 }
 
 #[test]
@@ -161,4 +224,40 @@ fn a_part_matte_follows_the_copy_a_precompose_makes() {
     let copy = e.layer_ref("source").unwrap();
     assert_ne!(copy, read);
     assert_eq!(e.text("parts"), Some(number(copy).as_str()));
+}
+
+#[test]
+fn a_frame_already_made_is_used_until_it_changes() {
+    use crate::render::{held_still, quality_for, with_ready};
+
+    let host = Headless::new_project();
+    let args = serde_json::json!({ "name": "Shot", "width": 64, "height": 32 });
+    let made = lumit_script::dispatch(&host, "comp.new", args).unwrap();
+    let comp = Uuid::try_parse(made["id"].as_str().unwrap()).unwrap();
+    let doc = host.store.snapshot();
+    let quality = quality_for(1.0);
+    let Some(key) = with_ready(|r| r.frame_key(&doc, comp, 3, quality)).flatten() else {
+        eprintln!("no graphics adapter; skipping");
+        return;
+    };
+    let _guard = crate::framecache::test_guard();
+    assert_eq!(held_still(&doc, comp, 3, 16), None);
+    let at = lumit_render::headless::FrameProvenance {
+        comp,
+        frame: 3,
+        scale_q: 1000,
+        quality,
+    };
+    let pink = [255, 0, 255, 255].repeat(64 * 32);
+    crate::framecache::put_rendered(key, at, 64, 32, &pink);
+    let (width, height, rgba) = held_still(&doc, comp, 3, 16).unwrap();
+    assert_eq!((width, height), (16, 8));
+    assert_eq!(rgba, [255, 0, 255, 255].repeat(16 * 8));
+    assert_eq!(held_still(&doc, comp, 4, 16), None);
+
+    let solid = serde_json::json!({
+        "comp": "Shot", "kind": "solid", "colour": [1.0, 0.5, 0.0], "width": 21, "height": 13
+    });
+    lumit_script::dispatch(&host, "layer.add", solid).unwrap();
+    assert_eq!(held_still(&host.store.snapshot(), comp, 3, 16), None);
 }

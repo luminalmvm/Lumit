@@ -45,7 +45,11 @@ pub(super) fn of_layer(
         })
     });
     let made = made.map(|made| {
-        let along = |c| retime.as_ref().map_or(c, |r| r.source_at(c + r.origin_s));
+        let along = |c| {
+            retime.as_ref().map_or(c, |r| {
+                lumit_core::sequence::placement::mapped_time(&r.map, c)
+            })
+        };
         let span = (span.0 - offset_s, span.1 - offset_s);
         placed::heard(made, doc, comp, layer, None, span, along)
     });
@@ -97,9 +101,9 @@ pub(super) fn of_clip(
     let made = made.map(|made| {
         let along = |c| {
             let untimed = c + start_s - nested_s;
-            retime
-                .as_ref()
-                .map_or(untimed, |r| r.source_at(c + r.origin_s))
+            retime.as_ref().map_or(untimed, |r| {
+                lumit_core::sequence::placement::mapped_time(&r.map, c)
+            })
         };
         let span = (span.0 - start_s, span.1 - start_s);
         placed::heard(made, doc, comp, layer, Some(clip), span, along)

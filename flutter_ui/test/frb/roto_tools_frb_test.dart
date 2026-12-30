@@ -39,7 +39,7 @@ void main() {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Scene');
     final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-    comp.addFootageLayer(footage: footage, asSequence: false);
+    comp.addFootageLayer(footage: footage);
     final layer = comp.getLayers().single;
     UuidValue? effect;
     if (brush) {
@@ -467,8 +467,6 @@ void main() {
     testWidgets('a missing model says so and offers the Addons page',
         (tester) async {
       final w = withBrush();
-      expect(rotoFailureSentence(BridgeRotoFailure.modelMissing),
-          l10n.rotoFailedModelMissing);
       expect(rotoFailureSentence(BridgeRotoFailure.modelFailed),
           l10n.rotoFailedModelFailed);
       expect(rotoFailureSentence(BridgeRotoFailure.modelMissing),

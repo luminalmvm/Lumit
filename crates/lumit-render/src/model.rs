@@ -6,16 +6,19 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use lumit_core::expression::ExpressionContext;
-use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem, ShadowMode};
+use lumit_core::model::{
+    Composition, Document, FootageItem, Layer, LayerKind, ProjectItem, ShadowMode,
+};
 use lumit_core::model_layer::{ModelSettings, UpAxis, CARD};
 use lumit_gpu::mesh::display::ModelDisplay;
 use lumit_media::sequence::MediaSource;
-use lumit_scene::{Bounds, ModelScene};
+use lumit_scene::{blender::State, Bounds, ModelScene};
 use uuid::Uuid;
 
 pub struct ModelDraw {
     pub item: Uuid,
     pub scene: Arc<ModelScene>,
+    pub(crate) casts: Option<Arc<ModelScene>>,
     /// The layer's own pixels to comp pixels, parents and all, as every 3D
     /// layer is placed. Column-major.
     pub placement: [[f32; 4]; 4],
@@ -60,7 +63,7 @@ const KEPT_BYTES: usize = 2 << 30;
 /// A file by its path, the stamp it had when it was read and the Blender
 /// choices made by then, so a model saved over is read again, and so is one
 /// that wanted a Blender once one is picked.
-type Key = (PathBuf, u64, Option<SystemTime>, u64);
+type Key = (PathBuf, u64, Option<SystemTime>, u64, bool);
 
 /// A read that failed is kept too, so a broken file isn't read every frame.
 struct Kept(Option<Arc<ModelScene>>);
@@ -83,6 +86,8 @@ static LAST: Mutex<Option<HashMap<PathBuf, std::sync::Weak<ModelScene>>>> = Mute
 
 static HELD: Mutex<Option<HashMap<Key, Arc<ModelScene>>>> = Mutex::new(None);
 
+static LENT: Mutex<Option<HashMap<Uuid, Arc<ModelScene>>>> = Mutex::new(None);
+
 static READING: Mutex<Option<HashSet<Key>>> = Mutex::new(None);
 static READS: AtomicU64 = AtomicU64::new(0);
 static LEFT_OUT: AtomicU64 = AtomicU64::new(0);
@@ -93,6 +98,7 @@ thread_local! {
     /// waits for every model.
     static ASIDE: Cell<bool> = const { Cell::new(false) };
     static STOP: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+    static UNOPENED: Cell<bool> = const { Cell::new(false) };
     /// How the Viewer's view being drawn on this thread shows models. Export
     /// never sets it, so it draws them as they are.
     static DISPLAY: Cell<ModelDisplay> = const {
@@ -166,20 +172,28 @@ pub(crate) fn account_against(ledger: &Arc<lumit_budget::Ledger>) {
 /// The scene of model item `item`, read the first time it's asked for and
 /// kept after. `None` when the file is missing or won't open.
 pub fn scene(doc: &Document, item: Uuid) -> Option<Arc<ModelScene>> {
-    if item == CARD {
-        return Some(card());
+    if let Some(scene) = given(item) {
+        return Some(scene);
     }
     let key = key_of(doc, item)?;
-    if let Some(scene) = kept(&key) {
-        return scene;
+    let scene = match kept(&key) {
+        Some(scene) => scene,
+        None if ASIDE.with(Cell::get) => {
+            LEFT_OUT.fetch_add(1, Ordering::Relaxed);
+            let last = last_read(&key);
+            read_beside(key);
+            return last;
+        }
+        None => read_and_keep(key.clone()).or_else(|| last_read(&key)),
+    };
+    if scene.is_none() && lumit_scene::blender::state(&key.0) == Some(State::NoBlender) {
+        UNOPENED.with(|u| u.set(true));
     }
-    if ASIDE.with(Cell::get) {
-        LEFT_OUT.fetch_add(1, Ordering::Relaxed);
-        let last = last_read(&key);
-        read_beside(key);
-        return last;
-    }
-    read_and_keep(key.clone()).or_else(|| last_read(&key))
+    scene
+}
+
+pub(crate) fn take_unopened() -> Option<String> {
+    (UNOPENED.with(Cell::take)).then(|| "an addon this project needs is not installed".into())
 }
 
 pub(crate) type Pictures<'a> = (
@@ -197,7 +211,9 @@ pub(crate) fn draw(
     context: &Arc<ExpressionContext>,
     pictures: Pictures<'_>,
 ) -> Option<ModelDraw> {
-    let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let own = |t: f64| clocks.comp_time(layer.id, t);
+    let lt = clocks.local_time(layer, t_comp);
     let plates = crate::projection::Plates::new(comp, lt, pictures);
     let picture = |rows: &lumit_core::model::EffectInstance, row: &str| plates.fetch(rows, row);
     let mut tinted = None;
@@ -227,7 +243,7 @@ pub(crate) fn draw(
         });
         crate::placement::world_placement(comp, layer, t, context)
     };
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let offsets = match layer.switches.motion_blur {
         true => comp.motion_blur.sample_offsets(),
         false => Vec::new(),
@@ -243,7 +259,7 @@ pub(crate) fn draw(
     {
         shutter_scenes = (offsets.iter())
             .filter_map(|off| {
-                let t = t_comp + off * dt;
+                let t = own(t_comp + off * dt);
                 let context = Arc::new(ExpressionContext {
                     comp_time: t,
                     ..(**context).clone()
@@ -262,7 +278,7 @@ pub(crate) fn draw(
         LayerKind::Model { settings, .. } => Some(settings),
         _ => None,
     };
-    let pose_at = |t| crate::model_motion::pose_at(comp, layer, settings?, &scene, t, context);
+    let pose_at = |t| crate::model_motion::pose_at(comp, layer, settings?, &scene, own(t), context);
     let frame_pose = pose_at(t_comp);
     let mut poses: Vec<_> = match frame_pose.is_some() {
         true => (offsets.iter())
@@ -311,6 +327,7 @@ pub(crate) fn draw(
         shutter_scenes,
         poses,
         scene,
+        casts: None,
         opacity: layer
             .transform
             .opacity
@@ -330,10 +347,17 @@ fn card() -> Arc<ModelScene> {
     Arc::clone(SCENE.get_or_init(|| Arc::new(lumit_scene::card())))
 }
 
-fn read_so_far(doc: &Document, item: Uuid) -> Option<Option<Arc<ModelScene>>> {
+fn given(item: Uuid) -> Option<Arc<ModelScene>> {
     match item == CARD {
-        true => Some(Some(card())),
-        false => kept(&key_of(doc, item)?),
+        true => Some(card()),
+        false => LENT.lock().ok()?.as_ref()?.get(&item).cloned(),
+    }
+}
+
+pub(crate) fn read_so_far(doc: &Document, item: Uuid) -> Option<Option<Arc<ModelScene>>> {
+    match given(item) {
+        Some(scene) => Some(Some(scene)),
+        None => kept(&key_of(doc, item)?),
     }
 }
 
@@ -352,9 +376,14 @@ fn key_of(doc: &Document, item: Uuid) -> Option<Key> {
     let Some(ProjectItem::Footage(f)) = doc.item(item) else {
         return None;
     };
+    key_of_file(f)
+}
+
+fn key_of_file(f: &FootageItem) -> Option<Key> {
     let path = PathBuf::from(f.media.on_disk());
     let (len, at) = MediaSource::file(&path).stamp_now()?;
-    Some((path, len, Some(at), lumit_scene::blender::choices()))
+    let ours = f.interpretation.read_by_lumit;
+    Some((path, len, Some(at), lumit_scene::blender::choices(), ours))
 }
 
 /// What reading `key` came to, `None` when it hasn't been read. A file saved
@@ -380,8 +409,8 @@ fn last_read(key: &Key) -> Option<Arc<ModelScene>> {
 /// when it wouldn't open. `None` while it hasn't been, and a read beside
 /// starts, so a panel can ask as it draws.
 pub fn scene_if_read(doc: &Document, item: Uuid) -> Option<Option<Arc<ModelScene>>> {
-    if item == CARD {
-        return Some(Some(card()));
+    if let Some(scene) = given(item) {
+        return Some(Some(scene));
     }
     let Some(key) = key_of(doc, item) else {
         return Some(None);
@@ -391,6 +420,75 @@ pub fn scene_if_read(doc: &Document, item: Uuid) -> Option<Option<Arc<ModelScene
     }
     read_beside(key);
     None
+}
+
+pub struct Borrowed {
+    item: Uuid,
+    pub scene: Arc<ModelScene>,
+}
+
+impl Drop for Borrowed {
+    fn drop(&mut self) {
+        if let Ok(mut lent) = LENT.lock() {
+            lent.get_or_insert_with(HashMap::new).remove(&self.item);
+        }
+    }
+}
+
+const PREVIEW_LIMITS: lumit_ingress::Limits = lumit_ingress::Limits {
+    bytes: 1 << 30,
+    ..lumit_ingress::Limits::MODEL
+};
+
+pub fn borrow(doc: &Document, item: Uuid) -> Option<Borrowed> {
+    let key = key_of(doc, item)?;
+    let scene = match kept(&key) {
+        Some(scene) => scene?,
+        None => {
+            let stop = AtomicBool::new(false);
+            Arc::new(lumit_scene::read_here(&key.0, PREVIEW_LIMITS, &stop).ok()?)
+        }
+    };
+    (LENT.lock().ok()?)
+        .get_or_insert_with(HashMap::new)
+        .insert(item, Arc::clone(&scene));
+    Some(Borrowed { item, scene })
+}
+
+pub struct TurningView {
+    pub scale: f32,
+    pub tilt: f32,
+    pub upright: bool,
+    pub paper: bool,
+}
+
+const LIES_FLAT: f32 = 0.2;
+const PAPER_THIN: f32 = 0.01;
+
+pub fn turning_view(bounds: &Bounds, comp: (f32, f32)) -> TurningView {
+    let size = glam::Vec3::from(bounds.max) - glam::Vec3::from(bounds.min);
+    let least = size.x.min(size.z);
+    let upright = size.y < least * LIES_FLAT;
+    let (across, tall, tilt) = if upright {
+        (size.x.hypot(size.y), size.z, 0.0)
+    } else {
+        let across = size.x.hypot(size.z);
+        let flat = 1.0 - (size.y / (across * 0.5).max(f32::EPSILON)).min(1.0);
+        (across, size.y, 12.0 + 40.0 * flat)
+    };
+    let (sin, cos) = tilt.to_radians().sin_cos();
+    let round = Bounds {
+        min: [0.0; 3],
+        max: [across, tall * cos + across * sin, across * cos + tall * sin],
+    };
+    let now = fitted(UpAxis::Y, bounds, comp).unwrap_or(ModelSettings::default().units as f32);
+    let scale = fitted(UpAxis::Y, &round, comp).map_or(1.0, |round| round / now);
+    TurningView {
+        scale,
+        tilt,
+        upright,
+        paper: size.y < least * PAPER_THIN,
+    }
 }
 
 /// The eight corners of the box model item `item` fills in its layer's
@@ -435,6 +533,34 @@ pub fn known_still(doc: &Document, item: Uuid) -> bool {
         .and_then(|key| kept(&key))
         .flatten()
         .is_some_and(|scene| scene.clips.is_empty())
+}
+
+pub fn read_by_lumit(doc: &Document, item: Uuid) -> Option<bool> {
+    let Some(key) = key_of(doc, item) else {
+        return Some(false);
+    };
+    if key.4 || !lumit_scene::opens_either_way(&key.0) {
+        return Some(key.4);
+    }
+    if let Some(scene) = kept(&key) {
+        return Some(scene.is_some_and(|s| s.ours));
+    }
+    if lumit_scene::blender::converted(&key.0, &converted_dir()) {
+        return Some(false);
+    }
+    read_beside(key);
+    None
+}
+
+pub fn needs_addon(doc: &Document, item: Uuid) -> bool {
+    matches!(doc.item(item), Some(ProjectItem::Footage(f))
+        if lumit_scene::blender::needs_addon(Path::new(f.media.on_disk()), &converted_dir()))
+}
+
+fn converted_dir() -> PathBuf {
+    lumit_project::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("models")
 }
 
 /// How far along the ray from `origin` by `direction`, in its layer's pixels,
@@ -552,10 +678,8 @@ pub fn scene_hit(
 
 fn read_and_keep(key: Key) -> Option<Arc<ModelScene>> {
     let stop = STOP.with(|s| s.borrow().clone()).unwrap_or_default();
-    let cache = lumit_project::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("models");
-    let read = lumit_scene::read(&key.0, lumit_ingress::Limits::MODEL, &cache, &stop);
+    let cache = converted_dir();
+    let read = lumit_scene::read(&key.0, key.4, lumit_ingress::Limits::MODEL, &cache, &stop);
     // A read stopped part way says nothing about the file, so it isn't kept.
     if matches!(read, Err(lumit_scene::SceneError::Cancelled)) {
         return None;
@@ -660,6 +784,30 @@ fn fitted(up: UpAxis, bounds: &Bounds, comp: (f32, f32)) -> Option<f32> {
     (size.x > 0.0 && size.y > 0.0).then(|| fit(comp.0, size.x).min(fit(comp.1, size.y)) * 0.9)
 }
 
+pub fn size_in_comp(
+    file: &FootageItem,
+    settings: &ModelSettings,
+    comp: (f32, f32),
+) -> Option<(f32, f32)> {
+    const QUICK: lumit_ingress::Limits = lumit_ingress::Limits {
+        bytes: 1 << 30,
+        ..lumit_ingress::Limits::MODEL
+    };
+    let key = key_of_file(file)?;
+    let bounds = match kept(&key) {
+        Some(read) => read?.bounds,
+        None => (lumit_scene::read_here(&key.0, QUICK, &AtomicBool::new(false)).ok()?).bounds,
+    };
+    let to_comp = glam::Mat4::from_cols_array_2d(&model_to_comp(settings, &bounds, comp));
+    let size = to_comp
+        .transform_vector3(glam::Vec3::from(bounds.max) - glam::Vec3::from(bounds.min))
+        .abs();
+    let z = lumit_core::camera::default_zoom(f64::from(comp.0)) as f32;
+    let nearer = z / (z - size.z / 2.0).max(1.0);
+    let size = size.truncate() * nearer;
+    (size.is_finite() && size.min_element() > 0.0).then_some((size.x, size.y))
+}
+
 pub fn fitted_units(doc: &Document, item: Uuid, up: UpAxis, comp: (f32, f32)) -> Option<f32> {
     fitted(up, &read_so_far(doc, item)??.bounds, comp)
 }
@@ -676,6 +824,7 @@ mod tests {
             1,
             None,
             lumit_scene::blender::choices(),
+            false,
         );
         KEPT.lock()
             .unwrap()
@@ -683,5 +832,58 @@ mod tests {
             .insert(key.clone(), Kept(Some(card())));
         account_against(&lumit_budget::Ledger::with_budgets(1 << 30, 1 << 30));
         assert!(kept(&key).flatten().is_some());
+    }
+
+    #[test]
+    fn a_frame_is_named_by_what_read_its_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wall.stl");
+        std::fs::write(&path, b"solid wall").unwrap();
+        let item = Uuid::now_v7();
+        let mut footage = lumit_core::model::FootageItem {
+            sequence: None,
+            id: item,
+            name: "wall.stl".into(),
+            media: lumit_core::model::MediaRef {
+                relative_path: "wall.stl".into(),
+                absolute_path: path.to_string_lossy().into_owned(),
+                fingerprint: None,
+                extra: serde_json::Map::new(),
+            },
+            extra: serde_json::Map::new(),
+            colour_space: None,
+            source_layer: None,
+            interpretation: Default::default(),
+        };
+        let name = |footage: &lumit_core::model::FootageItem| {
+            let mut doc = Document::new();
+            doc.items.push(ProjectItem::Footage(footage.clone()));
+            let probes = crate::source::NoProbes;
+            let stamper = crate::cache::Stamper::new(&doc, &probes, Default::default());
+            lumit_eval::SourceStamper::stamp(&stamper, item, 0.0, true).map(|s| s.0)
+        };
+        let mut doc = Document::new();
+        doc.items.push(ProjectItem::Footage(footage.clone()));
+        let key = key_of(&doc, item).unwrap();
+        let mut reading = READING.lock().unwrap();
+        reading.get_or_insert_with(HashSet::new).insert(key.clone());
+        drop(reading);
+        assert_eq!(name(&footage), None, "not read yet");
+        for ours in [true, false] {
+            let scene = ModelScene {
+                ours,
+                ..ModelScene::default()
+            };
+            KEPT.lock()
+                .unwrap()
+                .get_or_insert_with(|| lumit_cache::ByteLru::new(KEPT_BYTES))
+                .insert(key.clone(), Kept(Some(Arc::new(scene))));
+            assert_eq!(name(&footage).unwrap().contains("#ours"), ours);
+        }
+        footage.interpretation.read_by_lumit = true;
+        assert!(
+            name(&footage).unwrap().contains("#ours"),
+            "new to a project"
+        );
     }
 }

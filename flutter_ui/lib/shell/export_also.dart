@@ -4,7 +4,8 @@ part of 'export_dialog_frb.dart';
 class _Also {
   String codec;
   final TextEditingController suffix;
-  _Also(this.codec, String suffix)
+  final BridgeExportSpec? spec;
+  _Also(this.codec, String suffix, [this.spec])
       : suffix = TextEditingController(text: suffix);
 }
 
@@ -16,7 +17,8 @@ extension _AlsoRows on _ExportDialogState {
   /// computer leaves them out on the way.
   List<BridgeExportAlso> get _alsoSpec => [
         for (final a in _also)
-          BridgeExportAlso(codec: a.codec, suffix: a.suffix.text.trim()),
+          BridgeExportAlso(
+              codec: a.codec, suffix: a.suffix.text.trim(), spec: a.spec),
       ];
 
   /// The formats the engine would write beside the chosen one as it stands,
@@ -57,7 +59,7 @@ extension _AlsoRows on _ExportDialogState {
   }
 
   String _extensionOf(String codec) =>
-      _formats.where((f) => f.key == codec).firstOrNull?.extension ?? codec;
+      _formatOf(codec)?.extension ?? codec;
 
   List<Widget> _alsoRows(LumitTheme t) {
     final remote = _on.isNotEmpty;

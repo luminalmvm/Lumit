@@ -24,12 +24,11 @@
 //! been touched renders the bits it always did.
 
 use crate::anim::Animation;
-use crate::fx::builtins::scale_property;
 use crate::fx::{
     cpu, maths::shake_affine, maths::transform_op, maths::ShakeSample, maths::NO_SKEW,
     maths::SHAKE_MB_SAMPLES, params::ParamId, params::Params, params::Value, registry::EffectDef,
     registry::EffectMetadata, registry::ResolveCx, schema::EdgesMode, schema::EffectSchema,
-    schema::EnabledWhen, schema::ParamGroup,
+    schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectValue};
 use lumit_fx_macros::Effect;
@@ -102,7 +101,7 @@ pub const SHAKE_GROUPS: &[ParamGroup] = &[
     },
     ParamGroup {
         label: "Motion blur",
-        params: &["motion_blur", "mb_amount", "mb_samples"],
+        params: &["motion_blur", "mb_amount", "mb_samples", "mb_even"],
         collapsed: true,
         visible_when: None,
         visible_when_lens_elements: None,
@@ -119,6 +118,12 @@ pub const SHAKE_GROUPS: &[ParamGroup] = &[
 pub const SHAKE_ENABLED_WHEN: &[EnabledWhen] = &[
     EnabledWhen::switched("mb_amount", "motion_blur"),
     EnabledWhen::switched("mb_samples", "motion_blur"),
+    EnabledWhen::switched("mb_even", "motion_blur"),
+    EnabledWhen {
+        param: "mb_even",
+        on: "style",
+        cond: EnabledCond::ChoiceIsNot(2),
+    },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
@@ -468,6 +473,17 @@ pub struct Shake {
     )]
     pub mb_samples: f32,
 
+    #[slider(
+        label = "Even spacing",
+        min = 0.0,
+        max = 100.0,
+        default = 100.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub mb_even: f32,
+
     /// A steady zoom on top of the wobble, so the picture can be pushed in
     /// far enough that the edges it reveals never show. 100 is natural size.
     #[slider(
@@ -615,14 +631,24 @@ impl Shaken {
 
     /// A Crop as whole pixels of a `w`×`h` frame: the first column and row
     /// kept and one past the last. Never empty.
-    pub fn crop_px(crop: [f32; 4], w: u32, h: u32) -> [u32; 4] {
-        let cut = |v: f32, n: u32| ((v * n as f32).round() as u32).min(n.saturating_sub(1));
-        let (x0, y0) = (cut(crop[0], w), cut(crop[1], h));
+    pub fn crop_px(crop: [f32; 4], p: Params<'_>, w: u32, h: u32) -> [u32; 4] {
+        let (wf, hf) = (w as f32, h as f32);
+        let [x, y, fw, fh] = crate::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, wf, hf]);
+        let cut = |v: f32, before: f32, size: f32, n: u32| {
+            if v > 0.0 {
+                ((before + v * size).round() as u32).min(n.saturating_sub(1))
+            } else {
+                0
+            }
+        };
+        let (x0, y0) = (cut(crop[0], x, fw, w), cut(crop[1], y, fh, h));
         [
             x0,
             y0,
-            w.saturating_sub(cut(crop[2], w)).max(x0 + 1),
-            h.saturating_sub(cut(crop[3], h)).max(y0 + 1),
+            w.saturating_sub(cut(crop[2], wf - x - fw, fw, w))
+                .max(x0 + 1),
+            h.saturating_sub(cut(crop[3], hf - y - fh, fh, h))
+                .max(y0 + 1),
         ]
     }
 }
@@ -755,7 +781,7 @@ pub fn migrate(e: &mut EffectInstance, wired: &dyn Fn(&str) -> bool) {
     let rows = |e: &mut EffectInstance, ids: &[&str], k: f64| {
         for p in &mut e.params {
             if let (true, EffectValue::Float(prop)) = (ids.contains(&p.id.as_str()), &mut p.value) {
-                scale_property(prop, k);
+                prop.animation.scale_values(k);
             }
         }
     };
@@ -795,7 +821,7 @@ pub fn migrate(e: &mut EffectInstance, wired: &dyn Fn(&str) -> bool) {
         Some(EffectValue::Float(p)) if !wired(id) => match &p.animation {
             Animation::Static(v) => v * k <= max,
             Animation::Keyframed(keys) => keys.iter().all(|key| key.value * k <= max),
-            Animation::Expression(_) => false,
+            Animation::Expression(_) | Animation::Layered(_) => false,
         },
         _ => false,
     };
@@ -866,7 +892,7 @@ impl EffectDef for ShakeDef {
                     let (m, o, _opacity) = transform_op(anchor, position, scale, rot, NO_SKEW, 1.0);
                     *op = (m, o, Shaken::tap_channels(i, count, split));
                 }
-                let crop = Shaken::crop_px(crop, w, h);
+                let crop = Shaken::crop_px(crop, p, w, h);
                 cpu::transform_average(rgba, w, h, &ops[..count], edge, crop, mix);
             }
         }

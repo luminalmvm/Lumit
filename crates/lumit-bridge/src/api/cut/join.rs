@@ -3,73 +3,93 @@
 //! with nothing done to either piece leaves them.
 
 use super::*;
-use lumit_core::model::EffectInstance;
-use lumit_core::sequence::Fade;
+use lumit_core::anim::{Animation, Property};
+use lumit_core::sequence::{placement, Fade};
 
 /// `a` and `b` as one clip, where `b` carries straight on from `a`: the same
-/// source, on from the moment `a` stops, neither retimed, nothing fading or
-/// dissolving at the join, and alike in everything else, effects keyed on
-/// one clock. A multicam clip takes `a`'s angle. `None` otherwise.
-///
-/// ponytail: retimed clips stay apart; the upgrade is joining their maps.
+/// source, on from the moment `a` stops, nothing fading or dissolving at the
+/// join, and alike in everything else, effects keyed on one clock. A
+/// multicam clip takes `a`'s angle. `None` otherwise.
 #[frb(ignore)]
 fn joined(a: &Clip, b: &Clip) -> Option<Clip> {
-    let near = |x: f64, y: f64| (x - y).abs() < 1e-9;
-    let versions = |clip: &Clip| -> Vec<String> {
-        let kept = clip.grade_versions.iter().flat_map(|g| &g.versions);
-        kept.map(|v| v.name.clone()).collect()
-    };
-    let meet = a.place_end() == b.place_start && a.source_out == b.source_in;
-    let plain = a.retime.is_none() && b.retime.is_none();
-    let open =
-        a.fade_out == Fade::default() && b.fade_in == Fade::default() && b.transition.is_none();
-    let alike = a.interpolation == b.interpolation
-        && a.fx == b.fx
-        && same_gain(a, b)
-        && near(a.opacity, b.opacity)
-        && a.audio_streams == b.audio_streams
-        && a.audible == b.audible
-        && a.blend == b.blend
-        && a.label == b.label
-        && a.takes == b.takes
-        && versions(a) == versions(b)
-        && a.extra == b.extra;
-    if a.source != b.source || !meet || !plain || !open || !alike {
+    if a.place_end() != b.place_start
+        || a.source_out != b.source_in
+        || a.fade_out != Fade::default()
+        || b.fade_in != Fade::default()
+        || b.transition.is_some()
+    {
         return None;
     }
+    let mut joined = a.clone();
+    joined.retime = match (&a.retime, &b.retime) {
+        (None, None) => None,
+        (Some(a_map), Some(b_map)) => Some(joined_map((a, a_map), (b, b_map))?),
+        _ => return None,
+    };
+    joined.source_out = b.source_out;
+    joined.place_duration = a.place_duration.checked_add(b.place_duration).ok()?;
+    joined.fade_out = b.fade_out;
+    joined.edges[1] = b.edges[1].clone();
     // The later piece's keys sit on its own clock, which starts where `a`'s
     // ends.
-    let stack = |clip: &Clip| -> Vec<EffectInstance> {
-        clip.effects.iter().chain(&clip.inputs).cloned().collect()
-    };
-    let mut later = stack(b);
-    lumit_core::preset::shift_keys(&mut later, a.place_duration);
-    let earlier = stack(a);
-    let same = a.effects.len() == b.effects.len()
-        && earlier.len() == later.len()
-        && earlier.iter().zip(&later).all(|(x, y)| {
-            *x == EffectInstance {
-                id: x.id,
-                ..y.clone()
-            }
-        });
-    if !same {
-        return None;
-    }
-    Some(Clip {
-        source_out: b.source_out,
-        place_duration: a.place_duration.checked_add(b.place_duration).ok()?,
-        fade_out: b.fade_out,
-        ..a.clone()
-    })
+    let mut later = b.clone();
+    later.shift_keys(a.place_duration);
+    lumit_core::stabilise::span::rejoin_held(a, &mut later);
+    later.retime = joined.retime.clone();
+    later.source_in = a.source_in;
+    later.place_start = a.place_start;
+    later.place_duration = joined.place_duration;
+    later.fade_in = a.fade_in;
+    later.transition = a.transition.clone();
+    later.edges[0] = a.edges[0].clone();
+    later.angle = a.angle;
+    later.link = a.link;
+    later.linked_by_user = a.linked_by_user;
+    later.group = a.group;
+    lumit_core::edits::identity::adopt_clip(&mut later, &joined);
+    (later == joined).then_some(joined)
 }
 
-#[frb(ignore)]
-fn same_gain(a: &Clip, b: &Clip) -> bool {
-    if !a.gain_keyed() && !b.gain_keyed() {
-        return (a.gain_level() - b.gain_level()).abs() < 1e-9;
+fn joined_map((left, a): (&Clip, &Property), (right, b): (&Clip, &Property)) -> Option<Property> {
+    let at = left.place_duration;
+    if placement::uses_source_clock(a) || a.extra != b.extra {
+        return None;
     }
-    a.gain_db == lumit_core::sequence::clip_gain::shifted(&b.gain_db, a.place_duration)
+    let (Animation::Keyframed(before), Animation::Keyframed(after)) = (&a.animation, &b.animation)
+    else {
+        return (a == b && matches!(a.animation, Animation::Static(_))).then(|| a.clone());
+    };
+    let (last, first) = (before.last()?, after.first()?);
+    let changed = (left.end_speeds()?.1 - right.end_speeds()?.0).abs() > 1e-3;
+    if last.time != at || first.time != Rational::ZERO || last.value != first.value || changed {
+        return None;
+    }
+    let mut seam = *last;
+    seam.interp_out = first.interp_out;
+    let mut rest = Vec::with_capacity(after.len());
+    for key in &after[1..] {
+        let mut key = *key;
+        key.time = key.time.checked_add(at).ok()?;
+        rest.push(key);
+    }
+    let of = |keys: Vec<_>| Property {
+        animation: Animation::Keyframed(keys),
+        extra: a.extra.clone(),
+    };
+    let whole = of([&before[..before.len() - 1], &[seam], &rest].concat());
+    let plain = of([&before[..before.len() - 1], &rest].concat());
+    let spare = before
+        .iter()
+        .nth_back(1)
+        .zip(after.get(1))
+        .is_some_and(|(from, to)| {
+            let (from, to) = (from.time.to_f64(), at.to_f64() + to.time.to_f64());
+            (1..32).all(|i| {
+                let t = from + (to - from) * f64::from(i) / 32.0;
+                (plain.value_at(t) - whole.value_at(t)).abs() < 1e-9
+            })
+        });
+    Some(if spare { plain } else { whole })
 }
 
 impl Edit<'_> {
@@ -140,7 +160,7 @@ impl Edit<'_> {
                 }
                 last = Some(id);
             }
-            row.clips = out;
+            row.clips = out.into();
         }
         self.commit()
     }
@@ -161,9 +181,11 @@ impl CompositionReference {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use lumit_core::anim::{Animation, Keyframe, SideInterp};
+    use lumit_core::sequence::geometry::{PicturePlacement, Sizing};
 
     #[test]
-    fn halves_whose_template_settings_differ_stay_apart() {
+    fn halves_whose_settings_or_place_differ_stay_apart() {
         let r = |n: i64| Rational::new(n, 1).unwrap();
         let mut whole = Clip::new(ClipSource::Comp(Uuid::now_v7()), r(0), r(8), r(0), r(8));
         whole.inputs = lumit_core::fx::builtins::instantiate("glow");
@@ -171,5 +193,79 @@ mod tests {
         assert!(joined(&a, &b).is_some());
         b.inputs = lumit_core::fx::builtins::instantiate("curves");
         assert!(joined(&a, &b).is_none());
+        let mut picture = Clip::new(ClipSource::Comp(Uuid::now_v7()), r(0), r(8), r(0), r(8));
+        picture
+            .effects
+            .extend(lumit_core::fx::builtins::instantiate("glow"));
+        let size = (1920.0, 1080.0);
+        let mut placed = PicturePlacement::new(size, size, Sizing::Fit);
+        placed.transform.position_x.animation = Animation::Keyframed(
+            [(0, 0.0), (8, 800.0)]
+                .map(|(at, value)| Keyframe {
+                    time: r(at),
+                    value,
+                    interp_in: SideInterp::Linear,
+                    interp_out: SideInterp::Linear,
+                })
+                .to_vec(),
+        );
+        picture.placement = Some(Box::new(placed));
+        let (a, mut b) = picture.cut(r(4)).unwrap();
+        assert_eq!(joined(&a, &b).unwrap().placement, picture.placement);
+        let moved = &mut b.placement.as_mut().unwrap().transform.position_y;
+        moved.animation = Animation::Static(20.0);
+        assert!(joined(&a, &b).is_none());
+    }
+
+    #[test]
+    fn halves_of_a_retimed_clip_join_and_play_as_before() {
+        let r = |n: i64| Rational::new(n, 1).unwrap();
+        let source = ClipSource::Footage(Uuid::now_v7());
+        let mut fast = Clip::new(source, r(0), r(8), r(0), r(8));
+        fast.set_speed(r(2), r(2)).unwrap();
+        let mut ramp = Clip::new(source, r(0), r(8), r(0), r(8));
+        ramp.set_speed(r(1), r(3)).unwrap();
+        for whole in [&fast, &ramp] {
+            let at = whole.place_duration.checked_div(r(3)).unwrap();
+            let (a, mut b) = whole.cut(at).unwrap();
+            let again = joined(&a, &b).unwrap();
+            assert!(again.ramp_view().is_some(), "no key is left at the cut");
+            for step in 0..=24 {
+                let t = whole.place_duration.to_f64() * f64::from(step) / 24.0;
+                let (was, now) = (whole.source_time(t), again.source_time(t));
+                assert!((was - now).abs() < 1e-6, "{was} became {now} at {t}");
+            }
+            b.set_speed(r(5), r(5)).unwrap();
+            assert!(joined(&a, &b).is_none(), "one half plays faster");
+        }
+    }
+
+    #[test]
+    fn halves_that_were_only_cut_join_whatever_picture_they_are_held_on() {
+        use lumit_core::anim::Property;
+        use lumit_core::model::EffectValue;
+        let r = |n: i64, d: i64| Rational::new(n, d).unwrap();
+        let hold = |clip: &mut Clip, at: f64| {
+            let rows = &mut clip.effects[0].params;
+            let row = rows.iter_mut().find(|p| p.id == "reference").unwrap();
+            row.value = EffectValue::Float(Property::fixed(at));
+        };
+        let source = ClipSource::Footage(Uuid::now_v7());
+        let mut whole = Clip::new(source, r(0, 1), r(2, 1), r(0, 1), r(2, 1));
+        whole
+            .effects
+            .extend(lumit_core::fx::builtins::instantiate("stabilise"));
+        for held in 0..60 {
+            hold(&mut whole, f64::from(held) / 30.0);
+            for at in 1..60 {
+                let (a, mut b) = whole.cut(r(at, 30)).unwrap();
+                let again = joined(&a, &b);
+                assert!(again.is_some(), "held at {held}, cut at {at}");
+                let was = whole.effects[0].param("reference");
+                assert_eq!(again.unwrap().effects[0].param("reference"), was);
+                hold(&mut b, 9.0);
+                assert!(joined(&a, &b).is_none(), "held elsewhere");
+            }
+        }
     }
 }

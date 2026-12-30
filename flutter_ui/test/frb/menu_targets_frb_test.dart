@@ -1,3 +1,4 @@
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,7 +7,8 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_commands.dart';
 import 'package:lumit_flutter/panels/graph_channels.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show masksPath;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show clipFoldPrefix, masksPath, retimePath;
 import 'package:lumit_flutter/panels/retime_commands.dart';
 import 'package:lumit_flutter/panels/shots_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_layer_menu_frb.dart';
@@ -21,6 +23,7 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/source_asks.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show DragValueField;
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -51,12 +54,8 @@ void main() {
     ui.setSelectedComp(comp);
     comp.cutPlaceComp(comp: inner, atFrame: 60);
     final layer = comp.getLayers().single;
-    comp.cutStretch(
-        clip: layer.getClips().single.id,
-        startFrame: 60,
-        endFrame: 120,
-        ripple: false,
-        linked: false);
+    comp.editSelection(action:BridgeSelectionEdit.stretch(
+      clips:[layer.getClips().single.id], frames:60, fromStart:false, ripple:false,linked:false));
     final group = comp.createLayerGroup(name: 'Slow');
     comp.moveGroupEntries(
         entries: [layer.internallayerId],
@@ -82,7 +81,7 @@ void main() {
     final context = await _host(tester, p);
     rampClips(context, [clip()], 50, 20, SpeedCurve.linear);
     expect(
-        keysOf(clip().clip.retime).map((k) => rationalSeconds(k.time) * fps),
+        keysOf(clip().clip.retime!).map((k) => rationalSeconds(k.time) * fps),
         containsAll([closeTo(15, .01), closeTo(25, .01)]));
     freezeClips(context, [clip()]);
     expect(layer.getClips().length, greaterThan(1));
@@ -117,6 +116,141 @@ void main() {
     expect(plain.getRetimeProperty(), isNull);
   });
 
+  testWidgets('Speed graph opens the clip under the playhead, or the layer',
+      (tester) async {
+    final p = freshProject();
+    final ui = p.uiState;
+    final project = p.state.project!;
+    final inner = project.newComposition(name: 'Inner');
+    final comp = project.newComposition(name: 'Scene');
+    ui.setSelectedComp(comp);
+    comp.cutPlaceComp(comp: inner, atFrame: 0);
+    final row = comp.getLayers().single;
+    comp.editSelection(
+        action: BridgeSelectionEdit.razor(
+            layers: [row], atFrame: 40, linked: false));
+    final plain = comp.addPrecompLayer(comp: inner);
+    ui.model.refresh();
+    ui.setSelection([]);
+    final context = await _host(tester, p);
+    expect(speedGraphRow(context, ui), isNull);
+    ui
+      ..setSelection([row])
+      ..playheadFrame.value = 60;
+    speedGraphRow(context, ui)!();
+    final [left, right] = row.getClips();
+    expect((left.retimed, right.retimed), (false, true));
+    expect(ui.selectPropertyRequest.value,
+        retimePath(clipFoldPrefix(right.id)));
+    ui.model.refresh();
+    ui.setSelection([plain]);
+    speedGraphRow(context, ui)!();
+    expect(plain.getRetimeProperty(), isNotNull);
+    expect(ui.selectPropertyRequest.value,
+        retimePath('${plain.internallayerId}'));
+    expect(ui.selectPropertyShowsSpeed, isTrue);
+
+    ui.model.refresh();
+    BridgeLayerEntry entry(LayerReference l) => ui.model.heldLayers
+        .singleWhere((e) => e.layer.internallayerId == l.internallayerId);
+    ui.setSelection([plain, row]);
+    speedGraphRow(context, ui, on: entry(row))!();
+    expect(ui.selectPropertyRequest.value,
+        retimePath(clipFoldPrefix(right.id)));
+
+    project.newComposition(name: 'Ink').addSolidLayer();
+    Iterable<ItemReference> under(List<ItemReference> items) => items.expand(
+        (i) => i is ItemReference_Folder ? under(i.field0.getChildren()) : [i]);
+    comp.cutPlaceSolid(
+        target: row,
+        solid: under(project.getItems())
+            .whereType<ItemReference_Solid>()
+            .first
+            .field0,
+        atFrame: 400);
+    ui.model.refresh();
+    final solid = row.getClips().singleWhere((c) => c.solid != null);
+    ui.selectTimelineClips({'${solid.id}'}, primary: '${solid.id}');
+    expect(speedGraphRow(context, ui, on: entry(row)), isNull);
+  });
+
+  testWidgets('a layer\'s menu asks for a speed, and for how long to freeze',
+      (tester) async {
+    final p = freshProject();
+    final ui = p.uiState;
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    ui.setSelectedComp(comp);
+    final layer = comp.addPrecompLayer(
+        comp: project.newComposition(name: 'Inner'));
+    ui.model.refresh();
+    ui.setSelection([layer]);
+    ui.scrubTo(10);
+    final context = await _host(tester, p);
+    BridgeLayerEntry entry() => ui.model.byId(layer.internallayerId)!;
+    Future<void> pick(String label) async {
+      layerMenuEntries(context, p.state, ui, entry())
+          .firstWhere((e) => e.label == l10n.retime)
+          .children!
+          .firstWhere((e) => e.label == label)
+          .onPressed!();
+      await tester.pumpAndSettle();
+    }
+
+    final out = entry().info.outFrame;
+    await pick(l10n.menuClipSpeed);
+    await tester.tap(find.byKey(const ValueKey('speed-chip-50')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('stretch-confirm')));
+    await tester.pumpAndSettle();
+    expect(averageSpeed(entry(), ui.model.fps), closeTo(50, .1));
+    expect(entry().info.outFrame, out);
+
+    await pick(l10n.cutFreezeFrame);
+    tester
+        .widget<DragValueField>(find.byKey(const ValueKey('hold-length')))
+        .onChanged(3);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('hold-go')));
+    await tester.pumpAndSettle();
+    expect(ui.workspace.interface.retimeHoldSeconds, 3);
+    final keys = retimeKeysOf(entry());
+    expect(evaluateKeys(keys, 10 / ui.model.fps),
+        closeTo(evaluateKeys(keys, 2.9), 1e-3));
+  });
+
+  testWidgets('a layer that takes no new speed keeps no other from it',
+      (tester) async {
+    final p = freshProject();
+    final ui = p.uiState;
+    final project = p.state.project!;
+    final inner = project.newComposition(name: 'Inner');
+    final comp = project.newComposition(name: 'Scene');
+    ui.setSelectedComp(comp);
+    final layers = [for (var i = 0; i < 3; i++) comp.addPrecompLayer(comp: inner)];
+    final [plain, locked, worked] = layers;
+    worked
+      ..toggleRetimeProperty()
+      ..setRetimeProperty(
+          value: const BridgeScalar.expression(
+              'time * 2', BridgeExpressionLanguage.javaScript));
+    locked.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+    plain.toggleRetimeProperty();
+    ui.model.refresh();
+    ui.setSelection(layers);
+    ui.scrubTo(10);
+    final context = await _host(tester, p);
+    setSpeedAtPlayhead(context, retimeTargets(ui), 50);
+    expect(keysOf(plain.getRetimeProperty()!), hasLength(greaterThan(2)));
+    expect(worked.getRetimeProperty(), isA<BridgeScalar_Expression>());
+    ui.model.refresh();
+    setLayersSpeed(context, retimeTargets(ui), 50);
+    expect(keysOf(plain.getRetimeProperty()!), hasLength(2));
+    expect(keysOf(worked.getRetimeProperty()!), hasLength(2));
+    expect(locked.getRetimeProperty(), isNull);
+    expect(p.state.notice.value, isNull);
+  });
+
   testWidgets('a reversed layer starts on its last frame', (tester) async {
     final p = freshProject();
     final ui = p.uiState;
@@ -136,6 +270,12 @@ void main() {
     expect(at(0) * fps, closeTo(last, 1e-3));
     expect(at(last) * fps, closeTo(0, 1e-3));
     reverseLayers(context, [entry()]);
+    ui.model.refresh();
+    expect(at(0) * fps, closeTo(0, 1e-3));
+    expect(at(last) * fps, closeTo(last, 1e-3));
+    reverseLayers(context, [entry()]);
+    ui.model.refresh();
+    resetSpeed(context, [entry()]);
     ui.model.refresh();
     expect(at(0) * fps, closeTo(0, 1e-3));
     expect(at(last) * fps, closeTo(last, 1e-3));

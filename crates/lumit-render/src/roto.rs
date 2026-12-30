@@ -84,7 +84,7 @@ pub struct RotoKey {
     /// name says what that comp looked like when it was read, so a press of
     /// Propagate reads it again rather than believing the files from last
     /// time.
-    rendered: bool,
+    rendered: Option<([u8; 16], Uuid)>,
 }
 
 impl RotoKey {
@@ -94,33 +94,43 @@ impl RotoKey {
         h.update(b"lumit-roto/media/");
         h.update(&fingerprint.size.to_le_bytes());
         h.update(fingerprint.head_tail_hash.as_bytes());
-        Self::named(&h, block, settings, false)
+        Self::named(&h, block, settings)
     }
 
     /// The key for the nested comp `comp`, propagated for `instance` on a
     /// Precomp layer. Named by who asked and what they asked about, since a
     /// comp has no content to hash the way a file has.
     #[must_use]
-    pub fn rendered(instance: Uuid, comp: Uuid, block: &RotoBlock, settings: RotoSettings) -> Self {
+    pub fn rendered(
+        doc: Uuid,
+        instance: Uuid,
+        comp: Uuid,
+        block: &RotoBlock,
+        settings: RotoSettings,
+    ) -> Self {
         let mut h = blake3::Hasher::new();
         h.update(b"lumit-roto/comp/");
         h.update(instance.as_bytes());
         h.update(comp.as_bytes());
-        Self::named(&h, block, settings, true)
+        let older = Self::named(&h, block, settings).media;
+        h.update(doc.as_bytes());
+        RotoKey {
+            rendered: Some((older, comp)),
+            ..Self::named(&h, block, settings)
+        }
     }
 
-    fn named(
-        media_hash: &blake3::Hasher,
-        block: &RotoBlock,
-        settings: RotoSettings,
-        rendered: bool,
-    ) -> Self {
+    fn older(self) -> Option<Self> {
+        self.rendered.map(|(media, _)| RotoKey { media, ..self })
+    }
+
+    fn named(media_hash: &blake3::Hasher, block: &RotoBlock, settings: RotoSettings) -> Self {
         let mut media = [0u8; 16];
         media.copy_from_slice(&media_hash.finalize().as_bytes()[..16]);
         RotoKey {
             media,
             run: Self::run_of(block, settings),
-            rendered,
+            rendered: None,
         }
     }
 
@@ -180,7 +190,9 @@ impl RotoJob {
     /// from them, so a scribble's own frame comes back as quickly as it does
     /// on footage.
     fn rereads(&self) -> bool {
-        self.propagate && self.stop_after.is_none() && self.key.is_some_and(|k| k.rendered)
+        self.propagate
+            && self.stop_after.is_none()
+            && self.key.is_some_and(|k| k.rendered.is_some())
     }
 }
 
@@ -419,92 +431,8 @@ impl RotoRun {
     }
 }
 
-/// The size LZ4 says its payload will decompress to, without decompressing it.
-///
-/// `lz4_flex::decompress_size_prepended` reads this same four-byte little-endian
-/// prefix and allocates it before it starts. The prefix is the file's number,
-/// and the file is a stranger's — nothing stops a ten-byte payload announcing
-/// four gigabytes. Since the caller already knows how many pixels the box holds,
-/// the announcement can simply be checked against that first, and the
-/// allocation never happens.
-fn lz4_advertised_size(lz4: &[u8]) -> Option<u32> {
-    let head = lz4.get(..4)?;
-    Some(u32::from_le_bytes([
-        *head.first()?,
-        *head.get(1)?,
-        *head.get(2)?,
-        *head.get(3)?,
-    ]))
-}
-
-/// Blow one record's boxed, compressed matte back out to the full raster.
-/// Anything that will not decompress reads as an empty matte rather than a
-/// panic — a corrupt cache costs a re-propagation, never a frame.
-///
-/// Every number this touches came out of a file: the raster size, the box, and
-/// the size LZ4 claims it will inflate to. [`validate`] has already refused a
-/// record whose numbers do not hold together, so the arithmetic below is
-/// checked as a second line rather than a first — but it is checked, because a
-/// panic here is a frame lost and `expand` is reached from the render path.
-fn expand(record: &FrameRecord, width: u32, height: u32) -> Vec<u8> {
-    // Checked multiplication is not on its own enough: `65535 x 65535` fits a
-    // 64-bit `usize` perfectly well and `vec![0; that]` still aborts the
-    // process on a capacity overflow. The ceiling has to be on the answer, not
-    // only on the arithmetic that produced it.
-    if !raster_is_sane(width, height) {
-        return Vec::new();
-    }
-    let (w, h) = (width as usize, height as usize);
-    let Some(n) = w.checked_mul(h) else {
-        return Vec::new();
-    };
-    let mut plane = vec![0u8; n];
-    let [bx, by, bw, bh] = record.bbox;
-    if bw == 0 || bh == 0 {
-        return plane;
-    }
-    let (bx, by, bw, bh) = (bx as usize, by as usize, bw as usize, bh as usize);
-    // The box must sit inside the raster, or the row arithmetic below writes
-    // where it should not and the copy is nonsense even when it fits.
-    let (Some(right), Some(bottom)) = (bx.checked_add(bw), by.checked_add(bh)) else {
-        return plane;
-    };
-    if right > w || bottom > h {
-        return plane;
-    }
-    let Some(boxed_len) = bw.checked_mul(bh) else {
-        return plane;
-    };
-    // Checked before the decompression, not after: afterwards is after the
-    // allocation the number asked for.
-    if lz4_advertised_size(&record.lz4).map(|n| n as usize) != Some(boxed_len) {
-        return plane;
-    }
-    let Ok(boxed) = lz4_flex::decompress_size_prepended(&record.lz4) else {
-        return plane;
-    };
-    if boxed.len() != boxed_len {
-        return plane;
-    }
-    for row in 0..bh {
-        let (Some(dst), Some(src)) = (
-            by.checked_add(row)
-                .and_then(|y| y.checked_mul(w))
-                .and_then(|row_start| row_start.checked_add(bx)),
-            row.checked_mul(bw),
-        ) else {
-            continue;
-        };
-        let (Some(d), Some(s)) = (
-            dst.checked_add(bw).and_then(|end| plane.get_mut(dst..end)),
-            src.checked_add(bw).and_then(|end| boxed.get(src..end)),
-        ) else {
-            continue;
-        };
-        d.copy_from_slice(s);
-    }
-    plane
-}
+mod records;
+use records::*;
 
 /// The inverse: crop a full-raster gray8 plane to its non-empty box and
 /// compress it.
@@ -569,27 +497,6 @@ pub(crate) struct Record {
     frames: Vec<FrameRecord>,
 }
 
-fn key_bytes(key: RotoKey) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    out[..16].copy_from_slice(&key.media);
-    out[16..].copy_from_slice(&key.run);
-    out
-}
-
-fn encode(key: RotoKey, run: &RotoRun) -> Option<Vec<u8>> {
-    let body = bincode::serialize(&Record {
-        key: key_bytes(key),
-        width: run.width,
-        height: run.height,
-        fps: run.fps,
-        clip_frames: run.clip_frames as u64,
-        made_with: run.made_with.clone(),
-        frames: run.records.clone(),
-    })
-    .ok()?;
-    Some(sidecar::frame(MAGIC, FORMAT_VERSION, &body))
-}
-
 // ---------------------------------------------------------------------------
 // What a sidecar may claim
 // ---------------------------------------------------------------------------
@@ -624,15 +531,6 @@ const MAX_RASTER_SIDE: u32 = 65_536;
 /// to catch. A gigapixel is 32768 on a side, past any comp anybody composites.
 const MAX_RASTER_PIXELS: u64 = 1 << 30;
 
-fn raster_is_sane(width: u32, height: u32) -> bool {
-    if width == 0 || height == 0 || width > MAX_RASTER_SIDE || height > MAX_RASTER_SIDE {
-        return false;
-    }
-    u64::from(width)
-        .checked_mul(u64::from(height))
-        .is_some_and(|pixels| pixels <= MAX_RASTER_PIXELS)
-}
-
 /// The most frames one run may hold. A feature at 24fps is around 150,000
 /// frames end to end; a single Roto brush run is a shot, not a feature.
 const MAX_FRAME_RECORDS: usize = 1_000_000;
@@ -643,64 +541,6 @@ const MAX_FRAME_RECORDS: usize = 1_000_000;
 /// the same answer for far less work.
 const MAX_LENDABLE_FILES: usize = 512;
 const MAX_LENDABLE_BYTES: u64 = 4 << 30;
-
-/// Whether every number in a decoded record holds together.
-///
-/// Called before a `Record` becomes a [`RotoRun`], so that everything
-/// downstream — [`expand`] most of all — is working from sizes that have been
-/// checked rather than sizes that were read.
-fn validate(record: &Record) -> bool {
-    if !raster_is_sane(record.width, record.height) {
-        return false;
-    }
-    // A rate that is not a positive finite number is not a rate. It reaches the
-    // retime maths, where an infinity or a NaN spreads silently.
-    if !record.fps.is_finite() || record.fps <= 0.0 {
-        return false;
-    }
-    if record.frames.len() > MAX_FRAME_RECORDS {
-        return false;
-    }
-    let Some(raster) = u64::from(record.width).checked_mul(u64::from(record.height)) else {
-        return false;
-    };
-    let mut previous: Option<i64> = None;
-    for frame in &record.frames {
-        // Ascending by frame is what makes a lookup a binary search. A file
-        // that is not sorted would make the search silently miss, which is a
-        // wrong matte rather than a slow one.
-        if previous.is_some_and(|p| frame.frame <= p) {
-            return false;
-        }
-        previous = Some(frame.frame);
-
-        let [bx, by, bw, bh] = frame.bbox;
-        if bw == 0 || bh == 0 {
-            // An empty matte carries no payload; one that does is not the file
-            // it says it is.
-            if !frame.lz4.is_empty() {
-                return false;
-            }
-            continue;
-        }
-        let (Some(right), Some(bottom)) = (bx.checked_add(bw), by.checked_add(bh)) else {
-            return false;
-        };
-        if right > record.width || bottom > record.height {
-            return false;
-        }
-        let boxed = u64::from(bw).saturating_mul(u64::from(bh));
-        if boxed > raster {
-            return false;
-        }
-        // The payload's own announcement, checked against the box it claims to
-        // fill — before anything decompresses it.
-        if lz4_advertised_size(&frame.lz4).map(u64::from) != Some(boxed) {
-            return false;
-        }
-    }
-    true
-}
 
 /// The inverse, refusing anything it cannot vouch for: wrong magic, a version
 /// from the future, a body that will not parse, a body whose numbers do not
@@ -738,64 +578,10 @@ pub(crate) fn record_to_run(record: Record) -> Option<RotoRun> {
     })
 }
 
-fn read_sidecar(dir: &Path, key: RotoKey) -> Option<RotoRun> {
-    let bytes = lumit_ingress::read_capped(&dir.join(key.file_name()), MAX_SIDECAR_BYTES).ok()?;
-    record_to_run(decode(&bytes, Some(key))?)
-}
-
 pub(crate) fn write_sidecar(dir: &Path, key: RotoKey, run: &RotoRun) {
     if let Some(bytes) = encode(key, run) {
         sidecar::write(dir, &key.file_name(), &bytes);
     }
-}
-
-/// Every frame any **other** run of the same media can lend this one, by chain
-/// hash, each beside the provenance of the file it came out of. The whole of
-/// prefix reuse: a frame whose contributing strokes did not change keeps its
-/// chain hash, and a matte filed under that hash is that frame's answer
-/// whichever run made it.
-fn lendable(dir: &Path, key: RotoKey) -> HashMap<[u8; 32], (FrameRecord, Arc<str>)> {
-    let mut out = HashMap::new();
-    let prefix = key.prefix();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return out;
-    };
-    // Each file is bounded on its own; the directory is not. A cache folder
-    // holding thousands of runs for one media prefix would otherwise be read
-    // whole, every time a propagation starts.
-    let mut files = 0usize;
-    let mut read_bytes = 0u64;
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with(&prefix) || !name.ends_with(".lrot") {
-            continue;
-        }
-        files = files.saturating_add(1);
-        if files > MAX_LENDABLE_FILES || read_bytes > MAX_LENDABLE_BYTES {
-            break;
-        }
-        let Ok(bytes) = lumit_ingress::read_capped(&entry.path(), MAX_SIDECAR_BYTES) else {
-            continue;
-        };
-        read_bytes = read_bytes.saturating_add(bytes.len() as u64);
-        // No key check, and the run's **own** file lends too: what makes a
-        // frame safe to borrow is its chain hash, which already covers the
-        // settings, the base and every stroke that decides it. Reading the
-        // same key's earlier file back is exactly what resuming a partial run
-        // is.
-        let Some(record) = decode(&bytes, None) else {
-            continue;
-        };
-        // The file's provenance rides with every frame it lends, because a run
-        // that lends its base frame never opens a model and so has nothing else
-        // to say what seeded it (docs/impl/addons.md §7).
-        let made: Arc<str> = Arc::from(record.made_with.as_str());
-        for frame in record.frames {
-            out.entry(frame.chain)
-                .or_insert_with(|| (frame, Arc::clone(&made)));
-        }
-    }
-    out
 }
 
 /// Where the sidecar lives. Overridable in tests, which must never write into
@@ -837,6 +623,7 @@ fn runs() -> &'static RwLock<HashMap<Uuid, Arc<RotoRun>>> {
 }
 
 struct Jobs {
+    warming: crate::retained::Warming,
     running: Option<(Uuid, Arc<AtomicBool>)>,
     progress: HashMap<Uuid, Progress>,
 }
@@ -845,6 +632,7 @@ fn jobs() -> &'static Mutex<Jobs> {
     static JOBS: OnceLock<Mutex<Jobs>> = OnceLock::new();
     JOBS.get_or_init(|| {
         Mutex::new(Jobs {
+            warming: Default::default(),
             running: None,
             progress: HashMap::new(),
         })
@@ -855,7 +643,10 @@ fn jobs() -> &'static Mutex<Jobs> {
 /// of the table so no lock is held while it is used.
 #[must_use]
 pub fn propagated(instance: Uuid) -> Option<Arc<RotoRun>> {
-    runs().read().ok()?.get(&instance).cloned()
+    crate::retained::EXPORT.read(
+        |export| export.mattes.get(&instance).cloned(),
+        || runs().read().ok()?.get(&instance).cloned(),
+    )
 }
 
 /// The span `instance`'s matte covers, inclusive — the panel's reading and the
@@ -895,11 +686,38 @@ pub fn publish(instance: Uuid, run: RotoRun) {
 }
 
 pub fn clear() {
-    if let Ok(mut held) = runs().write() {
-        held.clear();
-    }
+    discard(|_| true);
+}
+
+pub fn forget(ids: &[Uuid]) {
+    let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
+    discard(|id| ids.contains(id));
+}
+
+#[must_use]
+pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
+    let comps = doc.items.iter().filter_map(|item| match item {
+        lumit_core::model::ProjectItem::Composition(comp) => Some(comp),
+        _ => None,
+    });
+    comps
+        .flat_map(|comp| comp.effects())
+        .map(|fx| fx.id)
+        .collect()
+}
+
+fn discard(closing: impl Fn(&Uuid) -> bool) {
     if let Ok(mut held) = jobs().lock() {
-        held.progress.clear();
+        held.warming.forget(&closing);
+        if let Some((id, flag)) = &held.running {
+            if closing(id) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+        held.progress.retain(|id, _| !closing(id));
+    }
+    if let Ok(mut held) = runs().write() {
+        held.retain(|id, _| !closing(id));
     }
 }
 
@@ -1002,428 +820,10 @@ pub fn note_refusal(instance: Uuid, failure: RotoFailure) {
     report(instance, Progress::Failed(failure));
 }
 
-fn report(instance: Uuid, step: Progress) {
-    if let Ok(mut held) = jobs().lock() {
-        held.progress.insert(instance, step);
-    }
-}
-
-/// Take the job off the running slot and publish its outcome. `None` **forgets**
-/// the instance: a warm pass that found nothing has nothing to say about it.
-fn finish(instance: Uuid, outcome: Option<Progress>, owns_slot: bool) {
-    if let Ok(mut held) = jobs().lock() {
-        let running = held.running.as_ref().is_some_and(|(i, _)| *i == instance);
-        if running && !owns_slot {
-            return;
-        }
-        if running {
-            held.running = None;
-        }
-        match outcome {
-            Some(step) => held.progress.insert(instance, step),
-            None => held.progress.remove(&instance),
-        };
-    }
-}
-
-/// The whole of one job, on the propagation thread: read the sidecar, and only
-/// if there is nothing there, propagate.
+mod worker;
+use worker::*;
 pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
-    let instance = job.instance;
-    let owns_slot = job.propagate;
-    let key = job.key;
-    let dir = cache_dir();
-
-    let found = dir.as_deref().filter(|_| !job.rereads());
-    if let Some(hit) = found.and_then(|d| read_sidecar(d, filed::filed(d, &job)?)) {
-        // A whole run answers anybody, and a partial one answers a warm pass
-        // and a stop-after ask it already reaches. A **Propagate** over a
-        // partial run falls through instead: the resume §6 promises, with the
-        // file's own frames lent back by chain hash — a cancelled or
-        // stopped-early run used to answer `Done` here and never carry on.
-        let satisfied = match (job.stop_after, job.range) {
-            (Some(s), _) => hit.chain(s).is_some(),
-            (None, Some((first, last))) => {
-                let end = i64::try_from(hit.clip_frames).unwrap_or(i64::MAX) - 1;
-                hit.first_frame <= first.max(0) && hit.last_frame >= last.min(end)
-            }
-            (None, None) => !hit.is_partial(),
-        };
-        if !job.propagate || satisfied {
-            publish(instance, hit);
-            finish(instance, Some(Progress::Done), owns_slot);
-            return;
-        }
-    }
-    if !job.propagate {
-        // A warm pass found nothing. That is not a failure and must not look
-        // like one: nobody asked for this shot to be cut.
-        finish(instance, None, owns_slot);
-        return;
-    }
-
-    match propagate(job, cancel, &|step| report(instance, step)) {
-        Ok((run, cancelled)) => {
-            // Written before the store is filled, so a run the interface can see
-            // is a run the next session will find. A **cancelled** run is
-            // cached like any other: its frames are correct and correctly
-            // named, and re-deriving them would take the same minutes to reach
-            // the same place.
-            if let (Some(key), Some(dir)) = (key, dir.as_deref()) {
-                write_sidecar(dir, key, &run);
-            }
-            publish(instance, run);
-            finish(
-                instance,
-                Some(if cancelled {
-                    Progress::Cancelled
-                } else {
-                    Progress::Done
-                }),
-                owns_slot,
-            );
-        }
-        Err(e) => finish(instance, Some(Progress::Failed(e)), owns_slot),
-    }
-}
-
-/// Every tap deciding frame `frame`, gathered into one question: the points in
-/// document order and a label each.
-///
-/// One question rather than one per prompt, because that is how the model is
-/// asked: a second tap **refines** the first rather than proposing a second
-/// subject, and running the decoder twice would throw the first answer away. A
-/// prompt whose labels do not match its points reads the missing ones as taps
-/// on the subject, which is the tasteful default a bad file gets (docs/14 §4).
-fn prompt_at(block: &RotoBlock, frame: i64) -> (Vec<(f32, f32)>, Vec<u8>) {
-    let mut points = Vec::new();
-    let mut labels = Vec::new();
-    for prompt in block.contributing_prompts(frame) {
-        for (at, point) in prompt.points.iter().enumerate() {
-            points.push(*point);
-            labels.push(prompt.labels.get(at).copied().unwrap_or(1));
-        }
-    }
-    (points, labels)
-}
-
-/// The document's stroke, as the arithmetic crate wants it. Two types for one
-/// idea, because `lumit-core` sits below `lumit-roto` and may not depend on it
-/// (docs/05 §1.1) — the split the Camera track's density table already takes.
-fn to_engine(stroke: &lumit_core::roto::RotoStroke) -> RotoStroke {
-    RotoStroke {
-        id: stroke.id,
-        points: stroke.points.clone(),
-        radius: stroke.radius,
-        kind: match stroke.kind {
-            RotoStrokeKind::Foreground => StrokeKind::Foreground,
-            RotoStrokeKind::Background => StrokeKind::Background,
-            RotoStrokeKind::Refine => StrokeKind::Refine,
-        },
-        frame: stroke.frame,
-    }
-}
-
-fn to_rgb(rgba: &[u8], out: &mut Vec<f32>) {
-    out.clear();
-    out.reserve(rgba.len() / 4 * 3);
-    for px in rgba.chunks_exact(4) {
-        out.push(f32::from(px[0]) / 255.0);
-        out.push(f32::from(px[1]) / 255.0);
-        out.push(f32::from(px[2]) / 255.0);
-    }
-}
-
-fn flow_settings(settings: RotoSettings) -> lumit_flow::FlowSettings {
-    lumit_flow::FlowSettings {
-        divisor: lumit_core::fx::effects::roto_brush::flow_divisor(settings.flow_resolution),
-        smoothness: settings.flow_smoothness,
-        ..lumit_flow::FlowSettings::default()
-    }
-}
-
-fn solver_settings(settings: RotoSettings) -> lumit_roto::RotoSettings {
-    lumit_roto::RotoSettings {
-        guide_radius: settings.refine_radius.clamp(0.0, 256.0) as u32,
-        ..lumit_roto::RotoSettings::default()
-    }
-}
-
-/// Decode, cut, carry. The whole cost of a propagation, and — given the same
-/// frames — a pure function of its inputs.
-///
-/// Separated from [`run`] so the engine tests can drive it directly with a
-/// deterministic progress log, rather than racing a thread to observe one.
-/// Answers `(the run, whether it was cancelled)`: a cancelled run is an answer,
-/// not an error.
-fn propagate(
-    job: RotoJob,
-    cancel: &AtomicBool,
-    report: &dyn Fn(Progress),
-) -> Result<(RotoRun, bool), RotoFailure> {
-    let base = job.block.base_frame.ok_or(RotoFailure::NoBaseFrame)?;
-    let rereads = job.rereads();
-    let mut frames = (job.open)().ok_or(RotoFailure::Unreadable)?;
-    let (count, width, height, fps) = frames.info();
-    if count == 0 || width == 0 || height == 0 {
-        return Err(RotoFailure::NoFrames);
-    }
-    let last_index = i64::try_from(count.saturating_sub(1)).unwrap_or(i64::MAX);
-    let base = base.clamp(0, last_index);
-    let stop = job.stop_after.map(|f| f.clamp(0, last_index));
-    let (first, last) = job.range.map_or((0, last_index), |(a, b)| {
-        (a.min(base).max(0), b.max(base).min(last_index))
-    });
-    let total = usize::try_from(last - first + 1).unwrap_or(count);
-
-    // The flow engine, and the one refusal only it can answer. `new_auto` opens
-    // a headless device of its own; a build with no GPU flow degrades to the CPU
-    // oracle, which is exactly what this job may not use (§8). Not opened at all
-    // when no step could need a warp — a stop-after run ending at the base, or a
-    // one-frame clip — which is why the release-time solve of the scribbled base
-    // frame works on a machine with no GPU flow.
-    let needs_flow = first < last && stop != Some(base);
-    let mut flow = needs_flow.then(lumit_flow::FlowEngine::new_auto);
-    if let Some(engine) = &flow {
-        if !engine.backend().starts_with("dis-gpu") {
-            return Err(RotoFailure::FlowUnavailable);
-        }
-    }
-    let flow_set = flow_settings(job.settings);
-
-    let dir = cache_dir();
-    let lend = match (job.key, dir.as_deref()) {
-        (Some(key), Some(d)) if !rereads => lendable(d, key),
-        _ => HashMap::new(),
-    };
-
-    let mut solver = RotoSolver::new(solver_settings(job.settings));
-    let mut seeds = Seeds::new(width, height).map_err(|_| RotoFailure::NoFrames)?;
-    let mut rgb: Vec<f32> = Vec::new();
-    let n = (width as usize) * (height as usize);
-    let mut matte = vec![0f32; n];
-    let mut records: Vec<FrameRecord> = Vec::new();
-    let mut reused = 0usize;
-    let mut cancelled = false;
-
-    // The base frame first: both directions start from its answer.
-    let base_chain = chain_hash(&job.block, job.settings, base).ok_or(RotoFailure::NoBaseFrame)?;
-    let mut made_with = String::new();
-    let base_plane = match lend.get(&base_chain) {
-        Some((record, from)) => {
-            reused += 1;
-            // Carried off the file the base frame came out of. A resume, or a
-            // correction on a later frame, lends the base rather than cutting
-            // it again, and without this the record of which pack seeded the
-            // matte would be blanked on the first such press.
-            made_with = from.to_string();
-            expand(record, width, height)
-        }
-        None => {
-            let rgba = frames.rgba(base as usize).ok_or(RotoFailure::NoFrames)?;
-            let strokes: Vec<RotoStroke> = job
-                .block
-                .contributing(base)
-                .into_iter()
-                .map(to_engine)
-                .collect();
-            // The prompt, when the seed row asks for one: the model proposes
-            // the subject and the strokes are stamped over its answer, so the
-            // user still outranks the machine per pixel, the rule the warped
-            // seeds already follow (docs/impl/addons.md §6.2).
-            let taps = prompt_at(&job.block, base);
-            let base_field = if job.settings.segments() && !taps.0.is_empty() {
-                let mut model = (job.model)()?;
-                model.embed(&rgba, width, height)?;
-                let mask = model.mask(&taps.0, &taps.1)?;
-                made_with = model.made_with();
-                let mut field = Seeds::new(width, height).map_err(|_| RotoFailure::NoFrames)?;
-                lumit_roto::warp::mask_seeds(&mask, width, height, &mut field)
-                    .map_err(|_| RotoFailure::NoSeeds)?;
-                field.stamp_all(&strokes);
-                field
-            } else {
-                base_seeds(width, height, &strokes).map_err(|_| RotoFailure::NoSeeds)?
-            };
-            to_rgb(&rgba, &mut rgb);
-            let frame = FrameRgb::new(&rgb, width, height).map_err(|_| RotoFailure::NoFrames)?;
-            solver
-                .solve(frame, &base_field, &mut matte)
-                .map_err(|_| RotoFailure::NoSeeds)?;
-            to_gray8(&matte)
-        }
-    };
-    records.push(record_of(base, base_chain, &base_plane, width, height));
-    report(Progress::Solving {
-        done: 1,
-        total,
-        reused,
-    });
-
-    // Then outward, one direction at a time (docs/impl/roto.md §3).
-    let mut done = 1usize;
-    // Refilled by each solved frame, as `rgb` and `matte` are.
-    let mut interleaved: Vec<f32> = Vec::with_capacity(n * 2);
-    let mut prev_f: Vec<f32> = Vec::with_capacity(n);
-    let validity = vec![1u8; n];
-    for direction in [1i64, -1] {
-        // A stop-after run solves only toward its frame, and copies the other
-        // side as far as an earlier run can lend it.
-        let copy_only = stop.is_some_and(|s| (s - base).signum() != direction);
-        let mut prev_plane = base_plane.clone();
-        let mut prev_rgba: Option<Vec<u8>> = None;
-        let mut cursor = base;
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                cancelled = true;
-                break;
-            }
-            let next = cursor + direction;
-            if next < first || next > last {
-                break;
-            }
-            let Some(chain) = chain_hash(&job.block, job.settings, next) else {
-                break;
-            };
-            if let Some((record, _)) = lend.get(&chain) {
-                // **Copied, not re-solved.** No decode, no flow, no sweep —
-                // which is what makes a correction at frame 200 cost a hundred
-                // solves rather than three hundred.
-                prev_plane = expand(record, width, height);
-                records.push(record.clone());
-                reused += 1;
-                prev_rgba = None;
-            } else if copy_only {
-                break;
-            } else {
-                let previous = match prev_rgba.take() {
-                    Some(bytes) => bytes,
-                    None => match frames.rgba(cursor as usize) {
-                        Some(bytes) => bytes,
-                        None => break,
-                    },
-                };
-                let Some(current) = frames.rgba(next as usize) else {
-                    break;
-                };
-                if previous.len() != n * 4 || current.len() != n * 4 {
-                    break;
-                }
-                let a = lumit_flow::to_gray(&previous, width as usize, height as usize);
-                let b = lumit_flow::to_gray(&current, width as usize, height as usize);
-                // `a → b` is previous → next; the field a backward warp of the
-                // *next* frame needs is `b → a`, and its confidence is measured
-                // with the forward field as the reference.
-                // Unreachable without an engine — `needs_flow` covers every
-                // path that solves — but a break is honest where a panic is
-                // not (docs/14).
-                let Some(engine) = flow.as_mut() else {
-                    break;
-                };
-                let (fwd, bwd) = engine.flow_pair_with(&a, &b, &flow_set);
-                let conf = lumit_flow::confidence(&bwd, &fwd);
-                let (u, v, conf) =
-                    lumit_flow::field_to_size(&bwd, &conf, width as usize, height as usize);
-                interleaved.clear();
-                for i in 0..n {
-                    interleaved.push(u.get(i).copied().unwrap_or(0.0));
-                    interleaved.push(v.get(i).copied().unwrap_or(0.0));
-                }
-                prev_f.clear();
-                prev_f.extend(prev_plane.iter().map(|&b| f32::from(b) / 255.0));
-                let field = FlowField::new(&interleaved, &validity, &conf, width, height)
-                    .map_err(|_| RotoFailure::NoFrames)?;
-                if lumit_roto::warp::warp_and_seed(
-                    &prev_f,
-                    &field,
-                    solver_settings(job.settings).confidence_floor,
-                    &mut seeds,
-                )
-                .is_err()
-                {
-                    break;
-                }
-                // The frame's own corrections outrank the warped seeds, per
-                // pixel, which is how the user outranks the machine.
-                let corrections: Vec<RotoStroke> = job
-                    .block
-                    .strokes
-                    .iter()
-                    .filter(|s| s.frame == next)
-                    .map(to_engine)
-                    .collect();
-                seeds.stamp_all(&corrections);
-                to_rgb(&current, &mut rgb);
-                let Ok(frame) = FrameRgb::new(&rgb, width, height) else {
-                    break;
-                };
-                if solver.solve(frame, &seeds, &mut matte).is_err() {
-                    // No seed of one kind survived — the subject left the
-                    // frame, or the flow trusted nothing. The span ends here
-                    // rather than inventing an answer.
-                    break;
-                }
-                prev_plane = to_gray8(&matte);
-                records.push(record_of(next, chain, &prev_plane, width, height));
-                prev_rgba = Some(current);
-            }
-            cursor = next;
-            done += 1;
-            report(Progress::Solving {
-                done,
-                total,
-                reused,
-            });
-            if stop == Some(cursor) {
-                // The frame the release asked for is filed; Propagate is the
-                // road to the rest of the shot.
-                break;
-            }
-        }
-        if cancelled {
-            break;
-        }
-    }
-
-    let have: std::collections::HashSet<i64> = records.iter().map(|r| r.frame).collect();
-    let still = |r: &&FrameRecord| {
-        !have.contains(&r.frame) && chain_hash(&job.block, job.settings, r.frame) == Some(r.chain)
-    };
-    records.extend(lend.values().map(|(r, _)| r).filter(still).cloned());
-    records.sort_by_key(|r| r.frame);
-    let first_frame = records.first().map_or(base, |r| r.frame);
-    let last_frame = records.last().map_or(base, |r| r.frame);
-    Ok((
-        RotoRun {
-            width,
-            height,
-            fps,
-            clip_frames: count,
-            first_frame,
-            last_frame,
-            made_with,
-            records,
-            warm: Mutex::new(Vec::new()),
-        },
-        cancelled,
-    ))
-}
-
-fn to_gray8(matte: &[f32]) -> Vec<u8> {
-    matte
-        .iter()
-        .map(|a| (a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
-        .collect()
-}
-
-fn record_of(frame: i64, chain: [u8; 32], plane: &[u8], width: u32, height: u32) -> FrameRecord {
-    let (bbox, lz4) = shrink(plane, width, height);
-    FrameRecord {
-        frame,
-        chain,
-        bbox,
-        lz4,
-    }
+    worker::run(job, cancel);
 }
 
 pub struct MediaRgba {
@@ -1439,7 +839,7 @@ impl MediaRgba {
     /// file is seen, which is why this is called on the propagation thread.
     #[must_use]
     pub fn open(path: &lumit_media::sequence::MediaSource) -> Option<Self> {
-        let video = lumit_media::probe::probe(path).ok()?.video?;
+        let video = crate::media_index::probe(path).ok()?.video?;
         let index = crate::media_index::load_or_build_index(path).ok()?;
         let frames = index.frame_count();
         let decoder = lumit_media::decode::VideoDecoder::open(path, index).ok()?;
@@ -1510,34 +910,19 @@ pub fn job_for_comp(
     comp: Uuid,
     propagate: bool,
 ) -> RotoJob {
+    let id = doc.id;
     RotoJob {
         open: Box::new(move || {
             crate::track::CompLuma::open_at(doc, comp, 1.0)
                 .map(|f| Box::new(f) as Box<dyn RotoFrames>)
         }),
         propagate,
-        ..warm_job_for_comp(fx, comp)
+        ..warm_job_for_comp(fx, id, comp)
     }
 }
 
-fn warm_job_for_comp(fx: &EffectInstance, comp: Uuid) -> RotoJob {
-    let block = fx.roto.clone().unwrap_or_default();
-    let mut settings = RotoSettings::of(fx);
-    if settings.segments() {
-        settings.identity = lumit_ml::segment::installed_identity().unwrap_or_default();
-    }
-    RotoJob {
-        instance: fx.id,
-        key: Some(RotoKey::rendered(fx.id, comp, &block, settings)),
-        settings,
-        block,
-        open: Box::new(|| None),
-        model: Box::new(open_segment),
-        propagate: false,
-        stop_after: None,
-        range: None,
-    }
-}
+mod warm;
+use warm::warm_job_for_comp;
 
 /// Every cached run a document could be holding, as warm-pass jobs: one per
 /// enabled Roto brush on a footage layer whose media has a fingerprint or on a
@@ -1572,10 +957,10 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
                 _ if found.peek().is_none() => continue,
                 ClipSource::Footage(media) => media,
                 ClipSource::Comp(nested) => {
-                    out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));
+                    out.extend(found.map(|fx| warm_job_for_comp(fx, doc.id, nested)));
                     continue;
                 }
-                ClipSource::Solid(_) => continue,
+                ClipSource::Solid(_) | ClipSource::Adjustment => continue,
             };
             if let Some((path, fingerprint)) = source_of(media) {
                 let job = |fx| job_for(fx, path.clone(), &fingerprint, false);
@@ -1601,18 +986,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
 /// warming the second brush of a project would answer `Busy` and simply not
 /// happen. A warm pass is a file read per brush and nothing else.
 pub fn warm(jobs: Vec<RotoJob>) {
-    if jobs.is_empty() {
-        return;
-    }
-    let _ = std::thread::Builder::new()
-        .name("lumit-roto-warm".into())
-        .spawn(move || {
-            let never = AtomicBool::new(false);
-            for mut job in jobs {
-                job.propagate = false;
-                run(job, &never);
-            }
-        });
+    worker::warm(jobs);
 }
 
 pub(crate) mod filed;

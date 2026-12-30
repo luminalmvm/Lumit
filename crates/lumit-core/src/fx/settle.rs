@@ -24,6 +24,22 @@ pub fn settle(before: &[EffectInstance], after: &mut [EffectInstance]) {
     }
 }
 
+pub fn fit(
+    before: &[EffectInstance],
+    after: &mut [EffectInstance],
+    frame: &dyn Fn() -> (f64, f64),
+) {
+    for fx in after {
+        let was = before.iter().find(|held| held.id == fx.id);
+        let Some(was) = was.filter(|was| was.params != fx.params) else {
+            continue;
+        };
+        if let Some(def) = crate::fx::builtins::def(fx.effect.match_name.as_str()) {
+            def.fit_after(Some(was), fx, frame);
+        }
+    }
+}
+
 /// Put what a plugin wrote onto the document's copy of its instance.
 pub fn keep(fx: &mut EffectInstance, pressed: Pressed, at: Rational) {
     for (row, value) in pressed.rows {
@@ -39,15 +55,15 @@ pub fn keep(fx: &mut EffectInstance, pressed: Pressed, at: Rational) {
 /// there, and a row an expression drives stays the expression's.
 pub fn write_row(value: &mut EffectValue, written: Value, at: Rational) {
     fn set(property: &mut Property, v: f64, at: Rational) {
-        if let Animation::Static(held) = &mut property.animation {
+        if let Animation::Static(held) = property.animation.base_mut() {
             *held = v;
             return;
         }
-        if matches!(property.animation, Animation::Expression(_)) {
+        if matches!(property.animation.base(), Animation::Expression(_)) {
             return;
         }
         property.insert_key_preserving_shape(at);
-        if let Animation::Keyframed(keys) = &mut property.animation {
+        if let Animation::Keyframed(keys) = property.animation.base_mut() {
             let there = keys
                 .iter_mut()
                 .find(|key| (key.time.to_f64() - at.to_f64()).abs() < 1e-9);

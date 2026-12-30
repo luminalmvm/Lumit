@@ -143,30 +143,3 @@ impl<T> Registry<T> {
         self.live.remove(&handle.bits())
     }
 }
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_handle_of_the_wrong_kind_or_no_magic_names_nothing() {
-        let mut registry: Registry<u8> = Registry::new(KIND_INSTANCE);
-        let good = Handle::encode(KIND_INSTANCE, 7).unwrap();
-        assert!(registry.insert(good, 42));
-        assert_eq!(registry.get(good), Some(&42));
-
-        assert_eq!(Handle::from_bits(7).kind(), None);
-        assert_eq!(registry.get(Handle::from_bits(7)), None);
-
-        let other = Handle::encode(2, 7).unwrap();
-        assert_eq!(other.kind(), Some(2));
-        assert_eq!(registry.get(other), None);
-        assert!(!registry.insert(other, 9), "and it stores nothing either");
-        assert_eq!(registry.len(), 1);
-
-        assert_eq!(registry.remove(good), Some(42));
-        assert_eq!(registry.get(good), None);
-        assert!(registry.is_empty());
-    }
-}

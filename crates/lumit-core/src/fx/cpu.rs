@@ -1478,15 +1478,6 @@ pub struct CurveTables {
     pub mix: f32,
 }
 
-#[must_use]
-pub fn curve_identity_table() -> [f32; CURVE_TABLE] {
-    let mut t = [0.0f32; CURVE_TABLE];
-    for (i, slot) in t.iter_mut().enumerate() {
-        *slot = i as f32 / (CURVE_TABLE - 1) as f32;
-    }
-    t
-}
-
 /// Bake one channel's control points into its 257-entry table.
 ///
 /// # In plain terms
@@ -5229,8 +5220,9 @@ pub fn sharpen_simple_matted(
         return;
     }
     // Neighbour distance in pixels (T15): 1 = a 3×3 kernel, larger reads a
-    // coarser neighbourhood. Host-rounded so CPU and GPU sample the same taps.
-    let r = radius.round().max(1.0) as i64;
+    // coarser neighbourhood, and between two whole distances a part of each.
+    let radius = radius.max(1.0);
+    let (r, part) = (radius.floor() as i64, radius.fract());
     let original = rgba.to_vec();
     let (wi, hi) = (w as i64, h as i64);
     let at = |x: i64, y: i64| -> [f32; 3] {
@@ -5243,12 +5235,17 @@ pub fn sharpen_simple_matted(
             let amount = amount * matte_strength(matte, i);
             let a = original[i + 3];
             let c = at(x, y);
-            let up = at(x, y - r);
-            let down = at(x, y + r);
-            let left = at(x - r, y);
-            let right = at(x + r, y);
+            let around = |r: i64| {
+                let near = [at(x, y - r), at(x, y + r), at(x - r, y), at(x + r, y)];
+                [0, 1, 2].map(|ch| near.iter().map(|n| n[ch]).sum::<f32>())
+            };
+            let mut near = around(r);
+            if part > 0.0 {
+                let far = around(r + 1);
+                near = [0, 1, 2].map(|ch| near[ch] * (1.0 - part) + far[ch] * part);
+            }
             for ch in 0..3 {
-                let hp = 4.0 * c[ch] - up[ch] - down[ch] - left[ch] - right[ch];
+                let hp = 4.0 * c[ch] - near[ch];
                 let sharpened = (c[ch] + amount * hp).max(0.0) * a;
                 rgba[i + ch] = original[i + ch] * (1.0 - mix) + sharpened * mix;
             }
@@ -7010,11 +7007,11 @@ pub struct LinearWipeParams {
     pub normal: [f32; 2],
     /// Completion ÷ 100.
     pub completion: f32,
-    /// The feather's width in raster pixels, floored above zero so the hard
-    /// case is a step rather than a divide by zero.
+    /// The edge's width in raster pixels, one or more.
     pub band: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub region: [f32; 4],
 }
 
 /// The kept fraction of one pixel under a Linear wipe — the expression both
@@ -7038,10 +7035,15 @@ pub fn linear_wipe_keep(
     completion: f32,
     p: &LinearWipeParams,
 ) -> f32 {
-    let d = (px - w * 0.5) * p.normal[0] + (py - h * 0.5) * p.normal[1];
+    let [x, y, w, h] = if p.region[2] > 0.0 {
+        p.region
+    } else {
+        [0.0, 0.0, w, h]
+    };
+    let d = (px - (x + w * 0.5)) * p.normal[0] + (py - (y + h * 0.5)) * p.normal[1];
     let extent = 0.5 * ((w * p.normal[0]).abs() + (h * p.normal[1]).abs());
     let edge = -(extent + p.band * 0.5) + completion * (2.0 * extent + p.band);
-    ((d - edge) / p.band + 0.5).clamp(0.0, 1.0)
+    ((d.clamp(-extent, extent) - edge) / p.band + 0.5).clamp(0.0, 1.0)
 }
 
 /// Linear wipe (docs/08 §3.46) — the CPU reference and §1.6 oracle. The picture
@@ -7086,8 +7088,7 @@ pub struct RadialWipeParams {
     pub dir: f32,
     /// Completion ÷ 100.
     pub completion: f32,
-    /// The feather's width in raster pixels, measured at the arc; floored above
-    /// zero.
+    /// The edge's width in raster pixels, measured at the arc, one or more.
     pub feather: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
@@ -7156,7 +7157,7 @@ pub struct VenetianBlindsParams {
     pub period: f32,
     /// Completion ÷ 100.
     pub completion: f32,
-    /// The feather's width in raster pixels, floored above zero.
+    /// The edge's width in raster pixels, one or more.
     pub band: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
@@ -7237,7 +7238,7 @@ pub struct IrisWipeParams {
     pub period: f32,
     /// Rotation in radians, from straight up, clockwise.
     pub rotation: f32,
-    /// The feather's width in raster pixels, floored above zero.
+    /// The edge's width in raster pixels, one or more.
     pub band: f32,
     /// False when Outer radius is 0: there is no polygon, so the frame passes
     /// through untouched (§3.71's fifth note).
@@ -7338,6 +7339,7 @@ pub struct CardWipeParams {
     pub seed: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub region: [i32; 4],
 }
 
 /// The pixel range of the card `x` falls in, out of `n` across a `len`-pixel
@@ -7351,8 +7353,9 @@ pub struct CardWipeParams {
 /// of a card would fall outside the card it was assigned to.
 #[must_use]
 pub fn card_span(x: i32, len: i32, n: i32) -> (i32, i32) {
-    let i = (x * n) / len;
-    ((i * len + n - 1) / n, ((i + 1) * len + n - 1) / n)
+    let i = (x * n).div_euclid(len);
+    let lo = |i: i32| (i * len + n - 1).div_euclid(n);
+    (lo(i), lo(i + 1))
 }
 
 /// How far the card at `(i, j)` has turned, 0 (not started) to 1 (gone) —
@@ -7370,7 +7373,7 @@ pub fn card_wipe_progress(i: i32, j: i32, completion: f32, p: &CardWipeParams) -
     } else {
         (j as f32 + 0.5) / p.grid[1] as f32
     };
-    let base = p.order_bias + p.order_scale * along;
+    let base = p.order_bias + p.order_scale * along.clamp(0.0, 1.0);
     let shuffled = base + (super::noise::hash01(p.seed, 0, i, j, 0) - base) * p.randomness;
     ((completion - shuffled * p.one_minus_width) * p.inv_width).clamp(0.0, 1.0)
 }
@@ -7406,12 +7409,19 @@ pub fn card_wipe_matted(rgba: &mut [f32], w: u32, h: u32, p: &CardWipeParams, ma
     let rows = p.grid[1].clamp(1, 256);
     let d_view = CARD_VIEW_DISTANCE;
     let src = rgba.to_vec();
+    let [left, top, across, down] = if p.region[2] > 0 {
+        p.region
+    } else {
+        [0, 0, wi, hi]
+    };
     for y in 0..hi {
-        let (y0, y1) = card_span(y, hi, rows);
-        let j = (y * rows) / hi;
+        let (y0, y1) = card_span(y - top, down, rows);
+        let (y0, y1) = (y0 + top, y1 + top);
+        let j = ((y - top) * rows).div_euclid(down);
         for x in 0..wi {
-            let (x0, x1) = card_span(x, wi, cols);
-            let i = (x * cols) / wi;
+            let (x0, x1) = card_span(x - left, across, cols);
+            let (x0, x1) = (x0 + left, x1 + left);
+            let i = ((x - left) * cols).div_euclid(across);
             let o = ((y as i64 * i64::from(wi) + i64::from(x)) * 4) as usize;
             let completion = matte_toward(p.completion, 0.0, matte_strength(matte, o));
             let t = card_wipe_progress(i, j, completion, p);
@@ -8078,6 +8088,8 @@ pub struct MedianParams {
     /// Half the window's width, in whole raster pixels, `0..=`
     /// [`MEDIAN_MAX_RADIUS`]. 0 is the exact identity.
     pub radius: i32,
+    /// How far on to the next whole radius, 0 to 1.
+    pub part: f32,
     /// AE's "Operate on Alpha Channel".
     pub alpha: bool,
     /// 0..1, blended against the unprocessed input.
@@ -8090,8 +8102,10 @@ impl MedianParams {
     /// struct any other way cannot overrun the fixed-size selection array.
     #[must_use]
     pub fn clamped(self) -> Self {
+        let past = self.radius >= MEDIAN_MAX_RADIUS;
         Self {
             radius: self.radius.clamp(0, MEDIAN_MAX_RADIUS),
+            part: if past { 0.0 } else { self.part },
             ..self
         }
     }
@@ -8131,9 +8145,8 @@ pub fn median(rgba: &mut [f32], w: u32, h: u32, p: &MedianParams) {
 }
 
 /// [`median`] driven by a matte (docs/08 §2.6): each pixel's matte
-/// strength `k` pulls its **Radius toward 0** ([`matte_toward`], rounded with
-/// the batch's `floor(x + ½)` so WGSL's tie-to-even cannot part company with
-/// Rust's tie-away-from-zero) before the window is swept.
+/// strength `k` pulls its **Radius toward 0** ([`matte_toward`]) before the
+/// window is swept. Between two whole radii the answer is part of each one's.
 ///
 /// The window itself is narrower where the matte is dark — a despeckle that
 /// works hard on the sky and leaves the face alone — which is a picture no
@@ -8142,8 +8155,9 @@ pub fn median(rgba: &mut [f32], w: u32, h: u32, p: &MedianParams) {
 /// which is the same short-circuit the whole effect takes at Radius 0 (the WGSL
 /// twin matches). An empty matte is the unmatted path to the byte.
 pub fn median_matted(rgba: &mut [f32], w: u32, h: u32, p: &MedianParams, matte: &[f32]) {
-    let radius = p.radius.clamp(0, MEDIAN_MAX_RADIUS);
-    if radius == 0 {
+    let p = p.clamped();
+    let radius = p.radius as f32 + p.part;
+    if radius <= 0.0 {
         return;
     }
     let src = rgba.to_vec();
@@ -8151,39 +8165,51 @@ pub fn median_matted(rgba: &mut [f32], w: u32, h: u32, p: &MedianParams, matte: 
     for y in 0..hi {
         for x in 0..wi {
             let d = ((y * wi + x) * 4) as usize;
-            let scaled = matte_toward(radius as f32, 0.0, matte_strength(matte, d));
-            let r = ((scaled + 0.5).floor() as i32).clamp(0, MEDIAN_MAX_RADIUS);
-            if r == 0 {
-                continue;
-            }
-            let n = (2 * r + 1) * (2 * r + 1);
-            // The 1-based rank of the median among `n` samples, and therefore how
-            // many of the smallest the network has to carry.
-            let keep = ((n + 1) / 2) as usize;
-            let mut sorted = [[MEDIAN_PAD; 4]; MEDIAN_KEEP];
-            for dy in -r..=r {
-                let sy = (y + i64::from(dy)).clamp(0, hi - 1);
-                for dx in -r..=r {
-                    let sx = (x + i64::from(dx)).clamp(0, wi - 1);
-                    let s = ((sy * wi + sx) * 4) as usize;
-                    let u = unpremult(&src[s..s + 4]);
-                    let mut v = [u[0], u[1], u[2], src[s + 3]];
-                    for slot in sorted.iter_mut().take(keep) {
-                        for c in 0..4 {
-                            let lo = slot[c].min(v[c]);
-                            let hi_c = slot[c].max(v[c]);
-                            slot[c] = lo;
-                            v[c] = hi_c;
+            let scaled = matte_toward(radius, 0.0, matte_strength(matte, d));
+            let (whole, part) = super::maths::whole_and_part(scaled);
+            let mut found = [0.0f32; 4];
+            for (r, share) in [(whole as i32, 1.0 - part), (whole as i32 + 1, part)] {
+                if share <= 0.0 {
+                    continue;
+                }
+                if r == 0 {
+                    for c in 0..4 {
+                        found[c] += src[d + c] * share;
+                    }
+                    continue;
+                }
+                let n = (2 * r + 1) * (2 * r + 1);
+                // The 1-based rank of the median among `n` samples, and therefore how
+                // many of the smallest the network has to carry.
+                let keep = ((n + 1) / 2) as usize;
+                let mut sorted = [[MEDIAN_PAD; 4]; MEDIAN_KEEP];
+                for dy in -r..=r {
+                    let sy = (y + i64::from(dy)).clamp(0, hi - 1);
+                    for dx in -r..=r {
+                        let sx = (x + i64::from(dx)).clamp(0, wi - 1);
+                        let s = ((sy * wi + sx) * 4) as usize;
+                        let u = unpremult(&src[s..s + 4]);
+                        let mut v = [u[0], u[1], u[2], src[s + 3]];
+                        for slot in sorted.iter_mut().take(keep) {
+                            for c in 0..4 {
+                                let lo = slot[c].min(v[c]);
+                                let hi_c = slot[c].max(v[c]);
+                                slot[c] = lo;
+                                v[c] = hi_c;
+                            }
                         }
                     }
                 }
+                let med = sorted[keep - 1];
+                let out_a = if p.alpha { med[3] } else { src[d + 3] };
+                for c in 0..3 {
+                    found[c] += med[c] * out_a * share;
+                }
+                found[3] += out_a * share;
             }
-            let med = sorted[keep - 1];
-            let out_a = if p.alpha { med[3] } else { rgba[d + 3] };
-            for c in 0..3 {
-                rgba[d + c] = rgba[d + c] * (1.0 - p.mix) + med[c] * out_a * p.mix;
+            for c in 0..4 {
+                rgba[d + c] = src[d + c] * (1.0 - p.mix) + found[c] * p.mix;
             }
-            rgba[d + 3] = rgba[d + 3] * (1.0 - p.mix) + out_a * p.mix;
         }
     }
 }
@@ -8764,6 +8790,11 @@ fn segment_distance(px: f32, py: f32, s: &[f32; 4]) -> f32 {
     (ox * ox + oy * oy).sqrt()
 }
 
+/// How much of a pixel `d` from the middle of a line `half` wide each way it covers.
+fn line_cover(half: f32, d: f32) -> f32 {
+    ((half.max(0.5) + 0.5 - d) / half.max(1.0)).clamp(0.0, 1.0)
+}
+
 /// One pixel's bolt: the core and glow weights — the expression both paths
 /// evaluate. Taken as a **maximum** over the segments, never a sum (§3.74's
 /// fourth decision), so the joints and the forks do not bead.
@@ -8776,7 +8807,7 @@ pub fn lightning_sample(px: f32, py: f32, p: &LightningParams) -> (f32, f32) {
     for i in 0..p.count as usize {
         let d = segment_distance(px, py, &p.segments[i]);
         let fade = p.fades[i];
-        let c = ((core_r + 0.5 - d) / core_r.max(0.5)).clamp(0.0, 1.0);
+        let c = line_cover(core_r, d);
         core = core.max(fade * c);
         let g = ((glow_r - d) / glow_r.max(1e-3)).clamp(0.0, 1.0);
         glow = glow.max(fade * g * g);
@@ -8899,7 +8930,7 @@ pub fn radio_waves_sample(px: f32, py: f32, p: &RadioWavesParams) -> f32 {
         let dx = r * cos - rad * p.vertex[0];
         let dy = r * sin - rad * p.vertex[1];
         let dist = (dx * p.normal[0] + dy * p.normal[1]).abs();
-        let cov = ((p.half_width + 0.5 - dist) / p.half_width.max(0.5)).clamp(0.0, 1.0);
+        let cov = line_cover(p.half_width, dist);
         let u = age / p.lifespan;
         let fade = (u / p.fade_in)
             .clamp(0.0, 1.0)
@@ -9148,6 +9179,7 @@ pub struct PathDrawParams {
     /// Where in the wobble's evolution this frame sits — taken from layer time
     /// host-side, so the kernel never sees a clock (§2.4).
     pub wiggle_tick: f32,
+    pub origin: [f32; 2],
     pub seed: u32,
     /// The drawing's colour, scene-linear RGB.
     pub colour: [f32; 3],
@@ -9243,7 +9275,8 @@ pub fn path_draw_warp(px: f32, py: f32, p: &PathDrawParams) -> (f32, f32) {
     if p.wiggle_amp <= 0.0 {
         return (px, py);
     }
-    let (qx, qy) = (px * p.wiggle_freq, py * p.wiggle_freq);
+    let [ox, oy] = p.origin;
+    let (qx, qy) = ((px - ox) * p.wiggle_freq, (py - oy) * p.wiggle_freq);
     let wx = value3(p.seed, 0, qx, qy, p.wiggle_tick, 0);
     let wy = value3(p.seed, 1, qx, qy, p.wiggle_tick, 0);
     (px + wx * p.wiggle_amp, py + wy * p.wiggle_amp)

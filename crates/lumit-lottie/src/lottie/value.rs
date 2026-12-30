@@ -163,7 +163,9 @@ impl<'a> Clock<'a> {
     #[must_use]
     pub fn value(&self, p: &Property, lt: f64) -> f64 {
         match p.animation {
-            Animation::Expression(_) => p.value_at_with_context(lt, self.context(lt)),
+            Animation::Layered(_) | Animation::Expression(_) => {
+                p.value_at_with_context(lt, self.context(lt))
+            }
             _ => p.value_at(lt),
         }
     }
@@ -208,7 +210,7 @@ impl<'a> Clock<'a> {
                 [a, b] => a.value != b.value,
                 _ => false,
             }),
-            Animation::Expression(_) => true,
+            Animation::Layered(_) | Animation::Expression(_) => true,
         }
     }
 
@@ -296,16 +298,19 @@ impl<'a> Clock<'a> {
             shown.extend_from_slice(pad);
             return json!({"a": 0, "k": self.fmt.nums(&shown, Class::Unit)});
         }
-        if rgb
-            .iter()
-            .any(|p| matches!(p.animation, Animation::Expression(_)))
-        {
+        if rgb.iter().any(|p| {
+            matches!(
+                p.animation,
+                Animation::Layered(_) | Animation::Expression(_)
+            )
+        }) {
             self.baked.set(true);
         }
         let track = self.sampled(
             |lt| {
-                let mut v = rgb.map(|p| self.value(p, lt));
-                lumit_core::oklab::mix_keys(ch, &mut v, lt, self.doc.colour_mixing);
+                let read = |p: &Property| self.value(p, lt);
+                let mut v = rgb.map(read);
+                lumit_core::oklab::mix_keys(ch, &mut v, lt, self.doc.colour_mixing, &read);
                 self.host.display(v).to_vec()
             },
             &[fit::tolerance::CHANNEL; 3],
@@ -516,7 +521,7 @@ pub fn curve(p: &Property) -> Option<Curve> {
             last: *v,
         }),
         Animation::Keyframed(k) => Some(keys::curve(k)),
-        Animation::Expression(_) => None,
+        Animation::Layered(_) | Animation::Expression(_) => None,
     }
 }
 

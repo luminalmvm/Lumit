@@ -96,7 +96,7 @@ impl Svg<'_> {
                 &[&layer.transform.opacity],
                 &[tolerance::PERCENT],
             )
-            .map(|_, v| v.clamp(0.0, 100.0) / 100.0);
+            .bent(&self.span.grid, 1e-4, |v| v.clamp(0.0, 100.0) / 100.0);
         if !matches!(&opacity, Value::Still(v) if v.first().is_some_and(|o| *o >= 1.0)) {
             let unit = |v: &[f64]| anim::num(v.first().copied().unwrap_or(1.0), 4);
             self.attr(tag, "opacity", &opacity, &unit);
@@ -276,10 +276,11 @@ impl Svg<'_> {
         let apart = keyed(&tr.position_x)
             && keyed(&tr.position_y)
             && matches!(Svg::layer_clock(scope, layer), Clock::Shift(_))
-            && crate::keys::track(&[super::curve(&tr.position_x), super::curve(&tr.position_y)])
-                .is_err();
+            && super::curve(&tr.position_x)
+                .zip(super::curve(&tr.position_y))
+                .is_some_and(|(x, y)| crate::keys::track(&[x, y]).is_err());
         let curved = tr.motion_path == MotionPath::Curved
-            && (keyed(&tr.position_x) || keyed(&tr.position_y));
+            && (tr.position_x.animation.is_keyed() || tr.position_y.animation.is_keyed());
         if curved {
             let flat = !layer.switches.three_d;
             let start = layer.start_offset.0.to_f64();

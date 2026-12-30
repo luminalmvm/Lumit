@@ -29,6 +29,7 @@ import 'package:lumit_flutter/shell/status_line_frb.dart'
     show statusLineExportStarted;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/opens.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
 import 'package:uuid/uuid.dart' show UuidValue;
@@ -239,7 +240,12 @@ class PhoneLine extends ChangeNotifier {
   List<String> _presetNames() {
     if (!_presetsRead.isRunning ||
         _presetsRead.elapsed >= const Duration(seconds: 10)) {
-      _presets = [for (final preset in exportPresetList()) preset.name];
+      final first = exportPresetToOpenOn();
+      _presets = [
+        first,
+        for (final preset in exportPresetList())
+          if (preset.name != first) preset.name,
+      ];
       _presetsRead
         ..reset()
         ..start();
@@ -294,7 +300,8 @@ class PhoneLine extends ChangeNotifier {
     }
     if (state is BridgeExportQueueState_Done ||
         state is BridgeExportQueueState_Failed) {
-      _ended.putIfAbsent(item.id, () => now);
+      _ended.putIfAbsent(
+          item.id, () => item.facts.ended > 0 ? item.facts.ended : now);
     }
     final running = state is BridgeExportQueueState_Running ? state : null;
     return {
@@ -483,7 +490,7 @@ class PhoneLine extends ChangeNotifier {
         ?.$1;
     final preset = j['preset'];
     if (comp == null || preset is! String || preset.isEmpty) return 'not_found';
-    final stored = exportPresetGet(name: preset);
+    final stored = exportPresetGet(name: preset, comp: comp);
     if (stored == null) return 'not_found';
     final settings = comp.getSettings();
     var path = exportDefaultPath(exportDefaultsGet(),
@@ -519,6 +526,7 @@ class PhoneLine extends ChangeNotifier {
     } catch (_) {
       return 'failed';
     }
+    unawaited(rememberPreset(comp, stored));
     statusLineExportStarted.value++;
     app.postNotice(l10n.phoneQueuedExport(settings.name));
     // A preview is its own export, made and sent the way Send as a preview

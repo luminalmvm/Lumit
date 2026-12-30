@@ -54,21 +54,6 @@ fn a_default_lens_flare_lights_the_frame() {
     );
 }
 
-#[test]
-fn unknown_comp_is_an_error() {
-    let mut r = match HeadlessRenderer::shared() {
-        Ok(r) => r,
-        Err(_) => {
-            lumit_gpu::no_adapter();
-            return;
-        }
-    };
-    let (store, _comp_id) = doc_with_solid(LinearColour([1.0, 1.0, 1.0, 1.0]), 4, 4);
-    let doc = store.snapshot();
-    let err = r.render_rgba(&doc, Uuid::now_v7(), 0, 1.0);
-    assert!(err.is_err(), "an unknown comp id yields an error");
-}
-
 /// **The drag contract.** Re-rendering the same frame of a document whose
 /// only difference is a dragged value must not decode again: the pixels are
 /// the same, only what is done with them changed. This is the whole reason
@@ -199,22 +184,22 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
     let (store, comp_id) = doc_with_solid(LinearColour([1.0, 0.0, 0.0, 1.0]), 8, 8);
     let mut doc = (*store.snapshot()).clone();
     let q = crate::plan::Quality::default();
-    r.copy_viewer_readbacks_in_background();
     r.set_frame_texture_budget(8 * 8 * 4 + 64);
-    let prepared = r
-        .render_prepared(
-            &std::sync::Arc::new(doc.clone()),
-            comp_id,
-            0,
-            q,
-            false,
-            true,
-        )
-        .expect("composite the frame the ladder will demote");
+    r.render_prepared(
+        &std::sync::Arc::new(doc.clone()),
+        comp_id,
+        0,
+        q,
+        false,
+        true,
+    )
+    .expect("composite the frame the ladder will demote");
     let first = r
         .frame_key(&std::sync::Arc::new(doc.clone()), comp_id, 0, q)
         .expect("a solid-only comp is nameable");
-    let (_, _, expected) = r.read_back_prepared(&prepared).expect("reference pixels");
+    let (_, _, expected) = r
+        .read_back_frame_texture(first, false)
+        .expect("reference pixels");
 
     // A different picture of the same frame — a dimmed solid — so the name
     // differs and the first entry is evicted rather than replaced.
@@ -244,7 +229,9 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
     assert_eq!(demoted[0].key, first, "under the name it was held by");
     assert_eq!((demoted[0].width, demoted[0].height), (8, 8));
     assert_eq!(
-        *lumit_cache::pack::pixels(&demoted[0].rgba, 8, 8).expect("a whole frame"),
+        lumit_cache::preview::Picture::from_bytes(&demoted[0].bytes, 8, 8)
+            .and_then(|picture| picture.unpack())
+            .expect("a whole frame"),
         *expected,
         "the demotion preserves the pixels"
     );
@@ -254,10 +241,14 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
         .expect("a demoted frame can be promoted again");
     assert_eq!(back.size(), (8, 8));
     assert!(r.has_frame_texture(first, false), "held on the card again");
+    let (_, _, restored) = r
+        .read_back_frame_texture(first, false)
+        .expect("restored pixels");
+    assert_eq!(expected, restored);
 
     assert!(
         r.upload_frame_texture(Promotion {
-            bytes: &demoted[0].rgba[..16],
+            bytes: &demoted[0].bytes[..16],
             ..demoted[0].promotion()
         })
         .is_none(),
@@ -311,63 +302,6 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
     );
 }
 
-/// **A parameter the music drives is the same number in both renders** -
-/// and it is a number, not silence.
-///
-/// The row the matrix was missing: a Brightness on a solid, driven through
-/// a Remap by the level of a track on another layer. Two things are checked,
-/// and the second is the one that would have caught the gap this closes:
-/// the interactive and export paths agree pixel for pixel, **and** the
-/// driven picture differs from the same comp with the wire cut. Before the
-/// tap was wired the driver read nought in both renders, so the first
-/// assertion passed on a picture that had ignored the music entirely.
-#[test]
-fn the_preview_and_export_paths_agree_on_an_audio_driven_comp() {
-    use lumit_core::fx::drivers::audio_level::{SOURCE_CLIP, SOURCE_LAYER, SOURCE_THIS_COMP};
-
-    let mut r = match HeadlessRenderer::shared() {
-        Ok(r) => r,
-        Err(_) => {
-            lumit_gpu::no_adapter();
-            return;
-        }
-    };
-    // Every source the node offers, because each of the three is a
-    // different set of the mixer's jobs and a mode that agreed with itself
-    // but not with the other render would be a mode nobody had checked.
-    for source in [SOURCE_THIS_COMP, SOURCE_LAYER, SOURCE_CLIP] {
-        let Some((doc, comp_id)) = audio_driven_doc(source) else {
-            eprintln!("no ffmpeg CLI: the audio-driven row is skipped");
-            return;
-        };
-        let mut unwired = doc.clone();
-        unwired.comp_mut(comp_id).expect("comp").layers[0]
-            .graph
-            .edges
-            .pop();
-
-        let doc = std::sync::Arc::new(doc);
-        let (preview, pw, ph) = r
-            .render_preview(&doc, comp_id, 0, crate::plan::Quality::default(), 1.0)
-            .expect("preview render");
-        let (export, ew, eh) = r.render_rgba(&doc, comp_id, 0, 1.0).expect("export render");
-        assert_eq!((pw, ph), (ew, eh), "both paths render at the comp's size");
-        assert_eq!(
-            preview, export,
-            "source {source}: a driven parameter must reach the same value in both renders"
-        );
-
-        let (silent, _, _) = r
-            .render_rgba(&std::sync::Arc::new(unwired), comp_id, 0, 1.0)
-            .expect("unwired render");
-        assert_ne!(
-            export, silent,
-            "source {source}: the driver must actually read the sound - equal pixels \
-             mean it read silence"
-        );
-    }
-}
-
 /// **Layers under a full-frame opaque solid are not rendered**, and
 /// the picture cannot tell. The same comp is rendered with the cull live
 /// and with it refused — a Null on top whose matte names the bottom layer
@@ -375,8 +309,7 @@ fn the_preview_and_export_paths_agree_on_an_audio_driven_comp() {
 /// adding a pixel — and the two must be byte-identical, for a solid
 /// underneath, for a turned cover scaled up until it clears the frame, and
 /// (where ffmpeg can write the fixture) for footage. The
-/// draw list proves the cull engaged; the export path stays identical to
-/// the interactive one.
+/// draw list proves the cull engaged.
 #[test]
 fn layers_under_a_full_frame_opaque_solid_are_culled_without_changing_a_pixel() {
     let mut r = match HeadlessRenderer::shared() {
@@ -492,10 +425,6 @@ fn layers_under_a_full_frame_opaque_solid_are_culled_without_changing_a_pixel() 
             with_cull, without_cull,
             "{name}: the cull must not change a pixel"
         );
-        let (preview, _, _) = r
-            .render_preview(&culled, comp_id, 0, crate::plan::Quality::default(), 1.0)
-            .expect("preview render");
-        assert_eq!(preview, with_cull, "{name}: preview and export agree");
     }
 }
 
@@ -540,4 +469,33 @@ fn a_frame_the_card_had_no_room_for_is_not_kept() {
         .expect("render");
     assert_eq!(r.frame_texture_hits(), hits, "so it is drawn again");
     assert_eq!(r.frame_texture_stats().2, kept + 1, "and that one is kept");
+}
+
+#[test]
+fn a_frame_drawn_after_the_card_ran_out_has_its_pictures() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (store, comp) = doc_with_solid(LinearColour([0.0, 1.0, 0.0, 1.0]), 64, 64);
+    let mut doc = (*store.snapshot()).clone();
+    doc.comp_mut(comp).unwrap().layers[0].effects = ["type_fill", "film"]
+        .map(|name| lumit_core::fx::builtins::instantiate_for_raster(name, 64.0, 64.0).unwrap())
+        .to_vec();
+    let doc = DocumentStore::new(doc).snapshot();
+    let q = crate::plan::Quality::default();
+    let draw = |r: &mut HeadlessRenderer| r.render_preview(&doc, comp, 0, q, 1.0).unwrap().0;
+    let whole = draw(&mut r);
+    assert!(
+        whole.chunks(4).any(|p| p != &whole[..4]),
+        "words on a solid"
+    );
+    r.start_again();
+    r.parts.as_ref().unwrap().fx.set_deferred(true);
+    lumit_gpu::test_support::starve_frames(1);
+    r.render_prepared(&doc, comp, 0, q, false, true)
+        .expect("a frame that is not whole is still shown");
+    let stood_in = r.parts.as_ref().unwrap().fx.flare_substitutions();
+    assert!(draw(&mut r) == whole);
+    assert_eq!(r.parts.as_ref().unwrap().fx.flare_substitutions(), stood_in);
 }

@@ -21,16 +21,16 @@
 //!
 //! [Rhai]: https://rhai.rs
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
 use std::sync::{Arc, OnceLock};
 
+use crate::group::retime::Moment;
 use crate::model::Document;
 use rhai::{exported_module, Dynamic, Engine, Scope};
 use uuid::Uuid;
 
 pub(crate) mod ahead;
+mod budget;
 pub mod channel;
 mod comp;
 pub mod content;
@@ -39,8 +39,13 @@ mod layer;
 mod math;
 pub mod path;
 mod point_row;
+mod samples;
+use std::collections::HashMap;
+use std::rc::Rc;
+const MAX_CACHED_PROGRAMS: usize = 4096;
 pub mod read;
 pub mod script;
+use samples::{javascript_number, program_for, run_javascript};
 pub(crate) mod space;
 
 use script::{Language, Slot, SLOT_KEY};
@@ -91,6 +96,17 @@ impl ExpressionContext {
         }
     }
 
+    #[must_use]
+    pub fn moved(self: &Arc<Self>, by: f64) -> Arc<Self> {
+        if by == 0.0 {
+            return Arc::clone(self);
+        }
+        Arc::new(ExpressionContext {
+            comp_time: self.comp_time + by,
+            ..(**self).clone()
+        })
+    }
+
     /// The context an expression is running under, read back off the engine
     /// inside a `layer(…)` or `comp(…)` helper.
     ///
@@ -124,18 +140,42 @@ impl ExpressionContext {
 
 thread_local! {
     static ON_LAYER: RefCell<Option<(Arc<ExpressionContext>, f64)>> = const { RefCell::new(None) };
+    static ON_FRAME: Cell<Frame> = const { Cell::new(None) };
 }
 
+type Frame = Option<(Uuid, f64, Option<Moment>)>;
+
 #[must_use]
-pub struct OnLayer(Option<(Arc<ExpressionContext>, f64)>);
+pub struct OnLayer(Option<(Arc<ExpressionContext>, f64)>, Frame);
 
 impl OnLayer {
     pub fn at(context: Arc<ExpressionContext>, lt: f64) -> Self {
-        Self(ON_LAYER.replace(Some((context, lt))))
+        let frame = ON_FRAME.get();
+        if let (Some(comp), None) = (context.comp, context.layer) {
+            ON_FRAME.set(Some((comp, context.comp_time, None)));
+        }
+        Self(ON_LAYER.replace(Some((context, lt))), frame)
+    }
+
+    pub fn rebuilt(self, comp: Uuid, t: f64, at: Moment) -> Self {
+        if at.on.is_some() {
+            ON_FRAME.set(Some((comp, t, Some(at))));
+        }
+        self
     }
 
     pub fn none() -> Self {
-        Self(ON_LAYER.take())
+        Self(ON_LAYER.take(), ON_FRAME.get())
+    }
+
+    pub fn reading(context: ExpressionContext, layer: &crate::model::Layer, t: f64) -> Self {
+        let own = ExpressionContext {
+            layer: Some(layer.id),
+            comp_time: t,
+            ..context
+        };
+        let lt = crate::time::layer_time(t, layer.start_offset.0);
+        Self::at(Arc::new(own), lt)
     }
 
     pub fn of(layer: &crate::model::Layer, lt: f64) -> Option<Self> {
@@ -152,10 +192,11 @@ impl OnLayer {
 impl Drop for OnLayer {
     fn drop(&mut self) {
         ON_LAYER.set(self.0.take());
+        ON_FRAME.set(self.1);
     }
 }
 
-fn on_layer(t: f64) -> Option<Arc<ExpressionContext>> {
+pub(crate) fn on_layer(t: f64) -> Option<Arc<ExpressionContext>> {
     let (context, lt) = ON_LAYER.with_borrow(Clone::clone)?;
     if t == lt {
         return Some(context);
@@ -277,7 +318,14 @@ fn eval_rhai(
 
     // A Rhai expression shares the JavaScript budget, so what it asks of the
     // engine (`to_comp` and the like) is counted as well.
-    let _running = script::interp::Running::begin();
+    let _running = budget::Running::begin();
+    budget::external();
+    if !budget::charge(context.as_ref().map_or(0, |c| c.current_depth)) {
+        return Err(Box::new(rhai::EvalAltResult::ErrorSystem(
+            "expression".into(),
+            "the expression ran for too long".into(),
+        )));
+    }
     with_engine(|engine| {
         if let Some(context) = context {
             engine.set_default_tag(Dynamic::from(context));
@@ -317,97 +365,6 @@ fn tree_for(
 }
 
 const MAXIMUM_DEPTH: u32 = 100;
-
-type Read = Result<Rc<script::parse::Program>, Rc<str>>;
-
-thread_local! {
-    /// JavaScript programs already read, by their text. A text that does not
-    /// read is remembered with why, so it is not tried again on every frame.
-    ///
-    /// Reading a text is most of the cost of running a short one, and the same
-    /// few are run for every frame, so each is read once per thread.
-    static PROGRAMS: RefCell<HashMap<String, Read>> = RefCell::new(HashMap::new());
-}
-
-/// More texts than this in one thread's cache and it is emptied: somebody is
-/// typing, and every keystroke is a new text.
-const MAX_CACHED_PROGRAMS: usize = 4096;
-
-/// The JavaScript program for `expression`, read once per thread, or why the
-/// text does not read as JavaScript.
-fn program_for(expression: &str) -> Read {
-    if let Some(found) = PROGRAMS.with(|programs| programs.borrow().get(expression).cloned()) {
-        return found;
-    }
-    let program = script::compile(expression)
-        .map(Rc::new)
-        .map_err(|why| Rc::from(why.as_str()));
-    PROGRAMS.with(|programs| {
-        let mut programs = programs.borrow_mut();
-        if programs.len() >= MAX_CACHED_PROGRAMS {
-            programs.clear();
-        }
-        programs.insert(expression.to_owned(), program.clone());
-    });
-    program
-}
-
-fn run_javascript(
-    expression: &str,
-    context: Option<&ExpressionContext>,
-    slot: Slot,
-    vars: &[(&str, f64)],
-) -> Result<script::Answer, String> {
-    with_javascript(expression, context, |program, context| {
-        script::run(program, context, slot, vars)
-    })
-}
-
-fn with_javascript<T>(
-    expression: &str,
-    context: Option<&ExpressionContext>,
-    run: impl FnOnce(&script::Program, &ExpressionContext) -> Result<T, String>,
-) -> Result<T, String> {
-    let _alone = OnLayer::none();
-    let program = program_for(expression).map_err(|why| why.to_string())?;
-    let detached;
-    let context = match context {
-        Some(context) => context,
-        None => {
-            detached = ExpressionContext::detached();
-            &detached
-        }
-    };
-    if context.current_depth >= MAXIMUM_DEPTH {
-        return Err(
-            "expressions nest more than a hundred deep — most likely two properties refer to \
-             each other"
-                .into(),
-        );
-    }
-    run(&program, context)
-}
-
-fn javascript_number(expression: &str, context: Option<&ExpressionContext>, slot: Slot) -> f64 {
-    number_of(&run_javascript(expression, context, slot, &[]), slot)
-}
-
-/// A JavaScript expression's answer as the one number a property wants.
-///
-/// A list answers with the number this property is of it. An expression that
-/// fails leaves the property at the value it had before the expression, where
-/// that is known, which is what After Effects shows for a broken one.
-fn number_of(answer: &Result<script::Answer, String>, slot: Slot) -> f64 {
-    let number = match answer {
-        Ok(script::Answer::Number(n)) => Some(*n),
-        Ok(script::Answer::List(list)) => list.get(usize::from(slot.axis)).copied(),
-        _ => None,
-    };
-    number
-        .filter(|n| n.is_finite())
-        .or(slot.own())
-        .unwrap_or(-1.0)
-}
 
 /// The slot of the property on the context's layer that carries `expression`.
 ///
@@ -466,7 +423,7 @@ fn carrier<'c>(
     use crate::model::EffectValue;
 
     let carries = |property: &Property| {
-        matches!(&property.animation, Animation::Expression(e) if e == expression)
+        matches!(property.animation.base(), Animation::Expression(e) if e == expression)
             && property.extra.contains_key(SLOT_KEY)
     };
     let layer = context.comp.zip(context.layer).and_then(|(comp, layer)| {
@@ -537,7 +494,7 @@ pub enum Row<'a> {
 /// what it holds at nought.
 #[must_use]
 pub fn underlying_value(property: &crate::anim::Property) -> f64 {
-    match &property.animation {
+    match property.animation.base() {
         crate::anim::Animation::Expression(_) => Slot::read(&property.extra).own().unwrap_or(0.0),
         _ => property.value_at(0.0),
     }
@@ -548,8 +505,10 @@ pub fn underlying_value(property: &crate::anim::Property) -> f64 {
 /// a list the expression answers with gives this row its own number. A row
 /// shown on its own passes only its own number, and `value` is that.
 fn note_point(property: &mut crate::anim::Property, point: &[f64], axis: usize, place: &str) {
-    if !matches!(property.animation, crate::anim::Animation::Expression(_))
-        || axis == 0 && point.len() < 2
+    if !matches!(
+        property.animation.base(),
+        crate::anim::Animation::Expression(_)
+    ) || axis == 0 && point.len() < 2
     {
         return;
     }
@@ -676,7 +635,7 @@ pub fn is_runnable(expression: &str) -> bool {
 /// run as [`is_runnable`] has, because nearly every one reads its layer and
 /// there is none yet.
 pub fn is_javascript(expression: &str) -> bool {
-    program_for(expression).is_ok_and(|program| script::names_known(&program))
+    program_for(expression).is_ok_and(|program| script::names_known(&program.code))
 }
 
 /// What a JavaScript expression may spend when it is run from the interface's
@@ -691,7 +650,7 @@ pub const INTERFACE_STEPS: u32 = MAX_EXPRESSION_OPERATIONS as u32;
 /// its curve, on the thread that draws the window. A loop that never ends
 /// would otherwise freeze it for as long as a render lets the same loop run.
 pub fn within_steps<T>(steps: u32, work: impl FnOnce() -> T) -> T {
-    script::interp::sparingly(steps, work)
+    budget::sparingly(steps, work)
 }
 
 /// Run a Rhai expression for the one number a property wants. `-1` when it
@@ -823,14 +782,12 @@ pub fn evaluate_range(
     language: Language,
     expression: &str,
     context: Option<&ExpressionContext>,
-    start: f64,
-    end: f64,
-    samples: i64,
+    times: impl IntoIterator<Item = f64>,
     row: Option<Row<'_>>,
 ) -> Vec<f64> {
     // A curve is a few hundred samples. More than a screen is wide draws
     // nothing new, and the number comes from outside.
-    let samples = samples.clamp(0, 8192);
+    let samples = times.into_iter().take(8192);
     let slot = context.map_or_else(Slot::default, |c| match row {
         Some(row) => slot_of_row(c, row, None),
         None => slot_on_layer(c, expression),
@@ -843,11 +800,10 @@ pub fn evaluate_range(
             Some(row) => own_of_row(c, row),
             None => own_on_layer(c, expression),
         });
-        let delta = (end - start) / (samples as f64);
-        return (0..samples)
-            .map(|i| {
+        return samples
+            .map(|time| {
                 let mut at = context.cloned().unwrap_or_else(ExpressionContext::detached);
-                at.comp_time = start + (delta * (i as f64));
+                at.comp_time = time;
                 javascript_owned(expression, Some(&at), slot, own.clone())
             })
             .collect();
@@ -857,14 +813,13 @@ pub fn evaluate_range(
             return Vec::new();
         };
 
-        let delta = (end - start) / (samples as f64);
-        (0..samples)
-            .map(|i| {
+        samples
+            .map(|time| {
                 let mut scope = Scope::new();
                 let mut ctx = context.cloned();
 
                 if let Some(ctx) = ctx.as_mut() {
-                    ctx.comp_time = start + (delta * (i as f64));
+                    ctx.comp_time = time;
                     apply_context_to_scope(&mut scope, ctx);
                 }
 
@@ -1091,4 +1046,41 @@ fn apply_context_to_scope(scope: &mut Scope<'_>, context: &ExpressionContext) {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests;
+pub(crate) mod tests;
+
+fn with_javascript<T>(
+    expression: &str,
+    context: Option<&ExpressionContext>,
+    run: impl FnOnce(&script::Program, &ExpressionContext) -> Result<T, String>,
+) -> Result<T, String> {
+    let _alone = OnLayer::none();
+    let program = program_for(expression).map_err(|why| why.to_string())?;
+    let detached;
+    let context = match context {
+        Some(context) => context,
+        None => {
+            detached = ExpressionContext::detached();
+            &detached
+        }
+    };
+    if context.current_depth >= MAXIMUM_DEPTH {
+        return Err(
+            "expressions nest more than a hundred deep — most likely two properties refer to \
+             each other"
+                .into(),
+        );
+    }
+    run(&program.code, context)
+}
+
+fn number_of(answer: &Result<script::Answer, String>, slot: Slot) -> f64 {
+    let number = match answer {
+        Ok(script::Answer::Number(n)) => Some(*n),
+        Ok(script::Answer::List(list)) => list.get(usize::from(slot.axis)).copied(),
+        _ => None,
+    };
+    number
+        .filter(|n| n.is_finite())
+        .or(slot.own())
+        .unwrap_or(-1.0)
+}

@@ -33,16 +33,6 @@ impl PendingReadback {
 impl MappedReadback {
     pub fn copy(self) -> Result<Vec<u8>, GpuError> {
         let data = self.buffer.slice(..).get_mapped_range();
-        if self.padded == 0 {
-            let used = data.get(12..16).and_then(|b| b.try_into().ok());
-            return used
-                .and_then(|b| {
-                    lumit_cache::pack::packed_bytes(self.width, self.height, u32::from_le_bytes(b))
-                })
-                .and_then(|end| data.get(..end))
-                .map(<[u8]>::to_vec)
-                .ok_or_else(|| GpuError::Readback("short packed read-back".into()));
-        }
         let row = self.width as usize * 4;
         let height = self.height as usize;
         let padded = self.padded as usize;

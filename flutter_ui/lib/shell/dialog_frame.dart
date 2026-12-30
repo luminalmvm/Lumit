@@ -63,6 +63,7 @@ class DialogFrame extends StatelessWidget {
   /// has the size, and a frame that fixed its own would win against the
   /// corner grip (the shape settings_window_frb.dart already uses).
   final double? width;
+  final bool docked;
   final List<Widget> children;
 
   /// Whether the frame casts its drop shadow. Off for a window whose colour
@@ -76,6 +77,7 @@ class DialogFrame extends StatelessWidget {
       {super.key,
       this.width,
       required this.children,
+      this.docked = false,
       this.shadow = true,
       this.wave});
 
@@ -83,6 +85,12 @@ class DialogFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
+    if (docked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [Expanded(child: children.first), ...children.skip(1)],
+      );
+    }
     final column = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -669,6 +677,7 @@ Widget dialogGutter(
         bottom: ends,
         width: thickness,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.translucent,
           onVerticalDragUpdate: (drag) {
             if (!controller.hasClients) return;
@@ -754,6 +763,14 @@ Widget dialogDropdown<T>(
   required ValueChanged<T>? onChanged,
   double? width,
   String? Function(T)? group,
+  String? Function(T)? aside,
+  String Function(T)? words,
+  (List<T>, (T,)?) Function(List<String> terms)? find,
+  Widget? Function(T)? mark,
+  String? Function(T)? figure,
+  Object? Function(T)? section,
+  bool Function(T)? takes,
+  String Function(T)? spoken,
 
   /// Why an option cannot be chosen: disabled, never hidden.
   String? Function(T)? disabledReason,
@@ -768,6 +785,14 @@ Widget dialogDropdown<T>(
         label: label,
         onChanged: onChanged,
         group: group,
+        aside: aside,
+        words: words,
+        find: find,
+        mark: mark,
+        figure: figure,
+        section: section,
+        takes: takes,
+        spoken: spoken,
         disabledReason: disabledReason,
       ),
     );
@@ -801,6 +826,9 @@ class FittedText extends StatelessWidget {
       );
 }
 
+void takeTyping(BuildContext context) =>
+    Provider.of<LumitState?>(context, listen: false)?.sendHeldTyping();
+
 /// Enter presses a dialogue's default action wherever focus sits in it, and
 /// Escape is the modal's. The window takes focus as it opens, so the keyboard
 /// can say yes without having to find the button.
@@ -815,8 +843,7 @@ Widget dialogEnter({required VoidCallback? onEnter, required Widget child}) =>
             event.logicalKey != LogicalKeyboardKey.numpadEnter) {
           return KeyEventResult.ignored;
         }
-        Provider.of<LumitState?>(node.context!, listen: false)
-            ?.sendHeldTyping();
+        takeTyping(node.context!);
         onEnter();
         return KeyEventResult.handled;
       },
@@ -833,13 +860,14 @@ Future<T?> askLumitChoice<T>({
   String question = '',
   required List<(String, T)> answers,
   bool stacked = false,
+  double width = 360,
 }) =>
     showLumitModal<T>(
       context: context,
       builder: (close) => Builder(builder: (context) {
         final t = ThemeScope.of(context).theme;
         return DialogFrame(
-          width: 360,
+          width: width,
           children: [
             dialogTitleBar(t,
                 title: title, onClose: () => close(null), keyPrefix: 'choice'),

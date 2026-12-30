@@ -46,7 +46,13 @@ fn room_round(src: &Source<'_>, lt: f64, [w, h]: [f32; 2]) -> [u32; 2] {
     let context = src.context(tc);
     let origin = layer_rect(src.doc, src.comp, src.layer, tc, &context)
         .map_or((0.0, 0.0), |[x, y, ..]| (-x as f32, -y as f32));
-    crate::build::room::round(src.comp, src.layer, ((w, h), origin), (lt, tc), &context)
+    crate::build::room::round(
+        &src.on_own_clock(),
+        src.layer,
+        ((w, h), origin),
+        (lt, tc),
+        &context,
+    )
 }
 
 fn through_scene(src: &Source<'_>, lt: f64, ppm: f32) -> Option<((Pose, f32), [u32; 2])> {
@@ -59,9 +65,10 @@ fn through_scene(src: &Source<'_>, lt: f64, ppm: f32) -> Option<((Pose, f32), [u
         let [x0, y0, x1, y1] = layer_rect(src.doc, src.comp, l, tc, &context)?;
         Some(((x1 - x0) as f32, (y1 - y0) as f32))
     };
-    let place = crate::realise::scene::place_now(src.doc, src.comp, src.layer, src.inst, tc, &size);
+    let comp = &*src.on_own_clock();
+    let place = crate::realise::scene::place_now(src.doc, comp, src.layer, src.inst, tc, &size);
     let (w, h) = (src.comp.width, src.comp.height);
-    let pose = crate::track::camera_pose(src.doc, src.comp, tc);
+    let pose = crate::track::camera_pose(src.doc, comp, tc);
     let m = (crate::export::camera_mat(w, h, pose) * place)
         .transpose()
         .to_cols_array_2d();

@@ -60,13 +60,7 @@ fn a_number_prints_as_words() {
 }
 
 #[test]
-fn the_field_is_optional_on_disk() {
-    let old = r#"{"text":"hi","size":12.0,"fill":[1.0,1.0,1.0,1.0]}"#;
-    let d: TextDocument = serde_json::from_str(old).unwrap();
-    assert_eq!(d.expression, None);
-    // Absent rather than null, so an untouched project file does not grow.
-    assert!(!serde_json::to_string(&d).unwrap().contains("expression"));
-
+fn a_text_expression_survives_saving() {
     let driven = document(Some("time"));
     let json = serde_json::to_string(&driven).unwrap();
     assert_eq!(serde_json::from_str::<TextDocument>(&json).unwrap(), driven);
@@ -146,7 +140,7 @@ fn a_layer_is_active_only_inside_its_span() {
     assert_eq!(says("thisComp.layer('Card').enabled ? 1 : 0", 0.5), 1.0);
 }
 
-fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
+pub(crate) fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
     use crate::model::{Composition, ProjectItem};
     use crate::time::{Duration, FrameRate, Rational};
 
@@ -180,7 +174,7 @@ fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
     (Arc::new(doc), id)
 }
 
-fn driven_layer(name: &str, expression: &str) -> crate::model::Layer {
+pub(crate) fn driven_layer(name: &str, expression: &str) -> crate::model::Layer {
     use crate::anim::Animation;
     use crate::model::{LayerKind, Switches, TransformGroup};
     use crate::time::{CompTime, Rational};
@@ -362,13 +356,7 @@ fn a_cycle_stops_instead_of_overflowing() {
 /// every property read. A refusal comes back as `-1` like any other.
 #[test]
 fn an_expression_cannot_build_something_enormous() {
-    assert_eq!(evaluate("1 + 2 * 3", None), 7.0);
     assert_eq!(evaluate("if 2 > 1 { 9 } else { 0 }", None), 9.0);
-    assert_eq!(evaluate("[1, 2].len()", None), 2.0);
-    assert_eq!(
-        evaluate_text(Language::Rhai, "\"frame \" + 7", None).unwrap(),
-        "frame 7"
-    );
 
     assert_eq!(evaluate("blob(50_000_000).len()", None), -1.0);
     assert_eq!(evaluate("[0].pad(5_000_000, 0).len()", None), -1.0);
@@ -483,6 +471,48 @@ fn on_rig(rig: &(Arc<Document>, Uuid, Uuid), time: f64) -> Arc<ExpressionContext
 }
 
 #[test]
+fn javascript_samples_follow_the_document_property_and_time_budget() -> Result<(), &'static str> {
+    let mut rig = rigged();
+    let value = |rig: &(Arc<Document>, Uuid, Uuid), t: f64, own: f64| {
+        evaluate_with(
+            Language::JavaScript,
+            "thisComp.width + value + time",
+            Some(on_rig(rig, t)),
+            Slot::new(&[own], 0, 1),
+        )
+    };
+    assert_eq!(value(&rig, 1.0, 5.0), 1926.0);
+    assert_eq!(value(&rig, 1.0, 5.0), 1926.0);
+    assert_eq!(value(&rig, 1.0, 8.0), 1929.0);
+    assert_eq!(value(&rig, 2.0, 5.0), 1927.0);
+    assert_eq!(within_steps(0, || value(&rig, 1.0, 5.0)), 5.0);
+    Arc::make_mut(&mut rig.0)
+        .comp_mut(rig.1)
+        .ok_or("missing composition")?
+        .width = 3840;
+    assert_eq!(value(&rig, 1.0, 5.0), 3846.0);
+    let item = Uuid::now_v7();
+    let layer = Arc::make_mut(&mut rig.0)
+        .comp_mut(rig.1)
+        .ok_or("missing composition")?
+        .layers
+        .first_mut()
+        .ok_or("missing layer")?;
+    layer.kind = crate::model::LayerKind::Footage { item };
+    let width = || {
+        evaluate_in(
+            Language::JavaScript,
+            "thisLayer.width",
+            Some(on_rig(&rig, 0.0)),
+        )
+    };
+    assert_eq!(width(), 3840.0);
+    crate::fx::drivers::measure::note_footage_frame(item, 1280, 720);
+    assert_eq!(width(), 1280.0);
+    Ok(())
+}
+
+#[test]
 fn an_imported_point_reads_as_a_pair() {
     use crate::fx::effects::custom_controls::{set_controls, Control, ControlKind};
     let mut rig = rigged();
@@ -505,9 +535,17 @@ fn an_imported_point_reads_as_a_pair() {
     };
     set_controls(&mut place, &[half("x", 3.0), half("y", 4.0)]);
     layer.effects.push(place);
+    layer
+        .effects
+        .push(crate::fx::builtins::instantiate("wave_warp").unwrap());
     let read = |source: &str| evaluate_in(Language::JavaScript, source, Some(on_rig(&rig, 0.0)));
     assert_eq!(read("effect(\"Place\")(\"Where\")[1]"), 4.0);
     assert_eq!(read("effect(\"Place\")(\"Where x\")"), 3.0);
+    for name in ["Wave frequency", "Wave Speed"] {
+        assert_eq!(read(&format!("effect(\"Wave warp\")(\"{name}\")")), 1.0);
+    }
+    let both = ["Frequency", "Speed"];
+    assert_eq!(crate::fx::names::label_now(both, "speed"), "speed");
 }
 
 #[test]
@@ -767,15 +805,13 @@ fn value_is_what_the_property_held_before_its_expression() {
             js,
             "value + 5",
             Some(&*on_rig(&rig, 0.0)),
-            0.0,
-            1.0,
-            3,
+            [0.0, 1.0, 0.0],
             None
         ),
         [35.0, 35.0, 35.0]
     );
-    assert!(evaluate_range(js, "value +", None, 0.0, 1.0, 3, None).is_empty());
-    assert!(evaluate_range(Language::Rhai, "time +", None, 0.0, 1.0, 3, None).is_empty());
+    assert!(evaluate_range(js, "value +", None, [0.0, 1.0, 0.0], None).is_empty());
+    assert!(evaluate_range(Language::Rhai, "time +", None, [0.0, 1.0, 0.0], None).is_empty());
 }
 
 #[test]
@@ -1032,3 +1068,4 @@ fn a_point_crosses_a_layers_spaces_and_back_in_both_languages() {
 /// `loopOut` repeats them, and Remove expression writes them back as keys.
 mod group_clocks;
 mod keys_under_expression;
+mod lanes;

@@ -176,9 +176,10 @@ pub(super) fn column(m: &Mat, c: usize) -> [f64; 3] {
 /// camera's taken out, at comp time `t`, as the sheet's `Rx Ry Rz` degrees.
 /// `None` off a layer or on a 2D one, whose rotation only turns the picture
 /// on screen.
-fn layer_turn(context: &Arc<ExpressionContext>, t: f64) -> Option<[f64; 3]> {
+fn layer_turn(context: &Arc<ExpressionContext>) -> Option<[f64; 3]> {
     let doc = &context.document;
-    let comp = doc.comp(context.comp?)?;
+    let (comp, t) = context.scene()?;
+    let comp = &*crate::group::retime::stilled(&comp, t);
     let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
     if !layer.switches.three_d {
         return None;
@@ -262,7 +263,7 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         }
     };
     if follow {
-        push_turn(push, DERIVED_TURN, layer_turn(&cx.context, now));
+        push_turn(push, DERIVED_TURN, layer_turn(&cx.context));
     }
     let share = cx
         .inst
@@ -274,10 +275,10 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         .context
         .comp
         .and_then(|id| doc.comp(id))
-        .map_or(24.0, |c| c.frame_rate.fps());
+        .map_or(24.0, |c| c.drawn_rate().fps());
     let dt = share.clamp(0.0, 1.0) / fps.max(1.0);
     if let Some(EffectValue::Float(p)) = cx.inst.param("auto_tilt_speed") {
-        if matches!(p.animation, Animation::Keyframed(_)) {
+        if p.adds_up() {
             let rate = |to: f64| p.mean_rate(0.0, to, p.value_at(to)) as f32;
             push(
                 DERIVED_SWING,
@@ -320,6 +321,6 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         }
     }
     if follow {
-        push_turn(push, DERIVED_PREV_TURN, layer_turn(&then, now - dt));
+        push_turn(push, DERIVED_PREV_TURN, layer_turn(&then));
     }
 }

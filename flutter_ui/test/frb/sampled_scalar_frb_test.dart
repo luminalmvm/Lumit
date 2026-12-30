@@ -42,12 +42,12 @@ void main() {
         const BridgeSideInterp.dynamic_(BridgeDynamicSide(
             kind: BridgeDynamicKind.elastic,
             direction: BridgeEaseDirection.inOut,
-            amplitude: 1.7,
+            amplitude: 1.7, damping: 10,
             period: 0.45)),
         const BridgeSideInterp.dynamic_(BridgeDynamicSide(
             kind: BridgeDynamicKind.bounce,
             direction: BridgeEaseDirection.out,
-            amplitude: 1.4,
+            amplitude: 1.4, damping: 10,
             period: 0.6)),
       ];
       for (final out in sides) {

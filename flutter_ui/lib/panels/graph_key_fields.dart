@@ -258,35 +258,66 @@ Widget keyFieldRow(
   required int decimals,
   String? suffix,
   double labelWidth = _keyFieldsLabel,
+  double? resetTo,
+  Color? labelColour,
+  Widget? leading,
+  bool stacked = false,
+  bool keyed = true,
   bool autofocus = false,
   VoidCallback? submitted,
   ValueChanged<double>? live,
   required ValueChanged<double> set,
-}) =>
-    Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      child: Row(
-        children: [
-          SizedBox(
-            width: labelWidth,
-            child: Text(label,
-                style: t.body, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: DragValueField(
-              key: ValueKey<String>(key),
-              value: value,
-              min: min,
-              max: max,
-              decimals: decimals,
-              suffix: suffix,
-              autofocus: autofocus,
-              onSubmitted: submitted,
-              onChangeLive: live == null ? null : (v) => live(v.toDouble()),
-              onChanged: (v) => set(v.toDouble()),
-            ),
-          ),
-        ],
-      ),
+}) {
+  final caption = Text(label,
+      style: labelColour == null ? t.body : t.body.copyWith(color: labelColour),
+      maxLines: 1, overflow: TextOverflow.ellipsis);
+  Widget title = leading == null ? caption : Row(children: [
+    leading,
+    const SizedBox(width: 5),
+    Flexible(child: caption),
+  ]);
+  if (resetTo != null) {
+    title = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onDoubleTap: () {
+        if (value != resetTo) set(resetTo);
+      },
+      child: title,
     );
+  }
+  final field = DragValueField(
+    key: ValueKey<String>(key),
+    value: value,
+    min: min,
+    max: max,
+    decimals: decimals,
+    suffix: suffix,
+    resetTo: resetTo,
+    doubleTapReset: resetTo != null,
+    keyed: keyed,
+    autofocus: autofocus,
+    onSubmitted: submitted,
+    onChangeLive: live == null ? null : (v) => live(v.toDouble()),
+    onChanged: (v) => set(v.toDouble()),
+  );
+  final row = stacked
+      ? Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [title, const SizedBox(height: 4), field],
+        )
+      : Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Row(children: [
+            SizedBox(width: labelWidth, child: title),
+            const SizedBox(width: 6),
+            Expanded(child: field),
+          ]),
+        );
+  if (resetTo == null) return row;
+  final reading = resetTo.toStringAsFixed(decimals) + (suffix ?? '');
+  return LumitTooltip(
+    message: l10n.easingResetValue(label, reading),
+    child: row,
+  );
+}

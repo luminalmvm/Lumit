@@ -56,8 +56,8 @@ pub(crate) fn contour_rows<const N: usize>(
     paint: impl Fn(&mut [u8], usize, usize, &[u8]) + Sync,
 ) {
     if let Some(scan) = Scan::new(contours, size, nonzero, sub) {
-        in_bands::<N>(
-            size.0,
+        in_bands(
+            size.0 as usize * N,
             scan.rows.clone(),
             scan.work(),
             output,
@@ -71,14 +71,13 @@ pub(crate) fn contour_rows<const N: usize>(
 #[cfg(not(target_arch = "wasm32"))]
 const BAND: usize = 32;
 
-pub(crate) fn in_bands<const N: usize>(
-    w: u32,
+pub(crate) fn in_bands<T: Send>(
+    stride: usize,
     rows: Range<u32>,
     work: usize,
-    output: &mut [u8],
-    band: impl Fn(u32, &mut [u8]) + Sync,
+    output: &mut [T],
+    band: impl Fn(u32, &mut [T]) + Sync,
 ) {
-    let stride = w as usize * N;
     let output = &mut output[rows.start as usize * stride..rows.end as usize * stride];
     #[cfg(not(target_arch = "wasm32"))]
     if rows.len() >= BAND * 2 && work >= 262_144 {
@@ -173,6 +172,25 @@ impl Scan {
         scratch: &mut Scratch,
         paint: &impl Fn(&mut [u8], usize, usize, &[u8]),
     ) {
+        let stride = self.w as usize * N;
+        self.spans(
+            from,
+            from + (dst.len() / stride) as u32,
+            scratch,
+            |row, left, span| {
+                let at = (row - from as usize) * stride + left * N;
+                paint(&mut dst[at..at + span.len() * N], row, left, span);
+            },
+        );
+    }
+
+    pub(crate) fn spans(
+        &self,
+        from: u32,
+        to: u32,
+        scratch: &mut Scratch,
+        mut paint: impl FnMut(usize, usize, &[u8]),
+    ) {
         let Self {
             edges,
             rows,
@@ -182,7 +200,6 @@ impl Scan {
         } = self;
         let (w, sub) = (*w, *sub);
         let weight = 1.0 / sub as f64;
-        let stride = w as usize * N;
         let Scratch {
             active,
             xs,
@@ -193,8 +210,7 @@ impl Scan {
         active.clear();
         let mut next = 0;
         let start = rows.start.max(from);
-        let skipped = (start - from) as usize;
-        for (row, pixels) in (start..rows.end).zip(dst.chunks_exact_mut(stride).skip(skipped)) {
+        for row in start..rows.end.min(to) {
             if active.is_empty() && next == edges.len() {
                 break;
             }
@@ -249,7 +265,7 @@ impl Scan {
                 let span = &mut bytes[left..right];
                 settle(span, &mut row_cov[left..right], &mut run[left..right]);
                 run[right] = 0.0;
-                paint(&mut pixels[left * N..right * N], row as usize, left, span);
+                paint(row as usize, left, span);
             }
         }
     }

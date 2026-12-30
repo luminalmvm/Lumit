@@ -75,6 +75,7 @@ pub enum Unit {
     /// of controls a frame count is the honest spelling of (Flash's Duration
     /// and Phase, Datamosh's reach along the flow).
     Frames,
+    PerSecond,
     /// A share of the frame's width, where 1 is the whole width. Only an OFX
     /// plug-in declares it, for a normalised X. After Effects stores the same
     /// control in pixels, so the import divides by the width.
@@ -537,7 +538,7 @@ pub struct ResolvedStack {
     entries: Vec<(ParamId, Value)>,
     ids: Vec<ParamId>,
     room: [u32; 2],
-    corner: [u32; 2],
+    laid: super::laid::Laid,
 }
 
 impl ResolvedStack {
@@ -550,7 +551,7 @@ impl ResolvedStack {
         self.entries.clear();
         self.ids.clear();
         self.room = [0, 0];
-        self.corner = [0, 0];
+        self.laid = Default::default();
     }
 
     #[must_use]
@@ -563,12 +564,12 @@ impl ResolvedStack {
     }
 
     #[must_use]
-    pub fn corner(&self) -> [u32; 2] {
-        self.corner
+    pub fn laid(&self) -> super::laid::Laid {
+        self.laid
     }
 
-    pub fn set_corner(&mut self, corner: [u32; 2]) {
-        self.corner = corner;
+    pub fn set_laid(&mut self, laid: super::laid::Laid) {
+        self.laid = laid;
     }
 
     /// Start a new op. Parameters pushed after this belong to it, until the next

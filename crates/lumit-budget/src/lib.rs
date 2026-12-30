@@ -109,6 +109,13 @@ pub fn vram_budget_for(reported_bytes: u64) -> u64 {
 }
 
 #[must_use]
+pub fn preview_cache_limit(capacity: u64, free: u64, held: u64) -> u64 {
+    let reserve = capacity / 8;
+    let quantum = 64 << 20;
+    free.saturating_add(held).saturating_sub(reserve) / quantum * quantum
+}
+
+#[must_use]
 pub fn ram_budget_for(physical_bytes: u64) -> u64 {
     physical_bytes.saturating_mul(60) / 100
 }
@@ -683,6 +690,15 @@ impl Reservation {
         };
         self.ledger.meter(self.tier).give_back(giving_back);
         self.bytes = bytes;
+    }
+
+    pub fn split_off(&mut self, bytes: u64) -> Option<Self> {
+        self.bytes = self.bytes.checked_sub(bytes)?;
+        Some(Self {
+            ledger: Arc::clone(&self.ledger),
+            tier: self.tier,
+            bytes,
+        })
     }
 }
 

@@ -111,7 +111,7 @@ class _PortfolioStatsTabState extends State<PortfolioStatsTab> {
             ],
           ),
           const SizedBox(height: 18),
-          Entrance.fade(
+          Entrance(
             key: ObjectKey(s),
             spec: swap,
             child: Column(

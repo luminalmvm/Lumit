@@ -76,7 +76,7 @@ stock data is CC BY-SA 4.0.
 | **Seed** | Seed | Any whole number | A fresh random seed per instance | - |
 | **Gate weave › On** | Checkbox | On or off | Off | - |
 | **Gate weave › Amount** | Slider | 0 to 400; up to 2000 | 100 | Per cent |
-| **Speed** | Slider | 0.1 to 8; down to 0 and up to 50 | 1.5 | - |
+| **Frequency** | Slider | 0.1 to 8; down to 0 and up to 50 | 1.5 | - |
 | **Flicker › On** | Checkbox | On or off | Off | - |
 | **Flicker › Amount** | Slider | 0 to 400; up to 2000 | 100 | Per cent |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
@@ -92,7 +92,7 @@ In the Effect Controls panel:
 - **Halation** groups **On**, **Amount**, **Size**, **Backing**.
 - **Bloom** groups **On**, **Amount**, **Size**, and starts closed.
 - **Grain** groups **On**, **Amount**, **Size**, **Colour**, **Animate**, **Seed**, and starts closed.
-- **Gate weave** groups **On**, **Amount**, **Speed**, and starts closed.
+- **Gate weave** groups **On**, **Amount**, **Frequency**, and starts closed.
 - **Flicker** groups **On**, **Amount**, and starts closed.
 - **Push or pull** is editable while **Film colour** is on.
 - **Interlayer** is editable while **Film colour** is on.
@@ -114,7 +114,7 @@ In the Effect Controls panel:
 - **Animate** is editable while **Grain › On** is on, or **Dust** is not 0.
 - **Seed** is editable while **Grain › On** is on, or **Gate weave › On** is on, or **Flicker › On** is on, or **Dust** is not 0.
 - **Gate weave › Amount** is editable while **Gate weave › On** is on.
-- **Speed** is editable while **Gate weave › On** is on.
+- **Frequency** is editable while **Gate weave › On** is on.
 - **Flicker › Amount** is editable while **Flicker › On** is on.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
@@ -168,7 +168,7 @@ Each part has an **On** switch at the top of its group.
   each layer its own grain, at 0 all three the same grain.
 - **Animate**: on, the grain and the dust change every frame.
 - **Seed**: which grain, dust, weave and flicker are drawn.
-- **Gate weave**: the frame wanders a little in the gate. **Amount** is how far, **Speed**
+- **Gate weave**: the frame wanders a little in the gate. **Amount** is how far, **Frequency**
   how quickly.
 - **Flicker**: the exposure changes a little from frame to frame. **Amount** is how far.
 - **Mix**: how much of the result replaces the original.
@@ -178,7 +178,7 @@ Each part has an **On** switch at the top of its group.
 
 ## Presets
 
-The **Film** group in the [Effects & presets](/panels/effects-presets/) panel holds
+The [Presets](/panels/effects-presets/) panel includes
 **Halation**, **Cinema 500T**, **Cinema 250D**, **Night lights**, **Super 16**, **Home
 movie**, **Portrait**, **Slide**, **Film grain**, **Pushed one stop**, **Pushed two
 stops**, **Pulled one stop**, **Cross processed**, **Expired**, **Warm print** and **Cool

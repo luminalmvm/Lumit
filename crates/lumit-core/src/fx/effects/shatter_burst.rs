@@ -395,6 +395,8 @@ impl ShatterBurstParams {
 
 impl ShatterBurst {
     pub const DERIVED_TIME: ParamId = ParamId::new("derived.time");
+    pub const DERIVED_TUMBLE: ParamId = ParamId::new("derived.tumble");
+    pub const DERIVED_SPIN: ParamId = ParamId::new("derived.spin");
 
     #[must_use]
     pub fn packed(self, p: Params<'_>) -> ShatterBurstParams {
@@ -420,7 +422,7 @@ impl ShatterBurst {
             gap: (self.gap / 100.0).clamp(0.0, 0.95),
             stretch: (self.stretch / 100.0).clamp(0.0, 0.95),
             jagged: (self.jagged / 100.0).clamp(0.0, 1.0),
-            turns: self.tumble.max(0.0) * t,
+            turns: p.float(Self::DERIVED_TUMBLE, self.tumble).max(0.0) * t,
             thickness: self.thickness.max(0.0),
             colour: rgb(self.colour),
             colour_2: rgb(self.colour_2),
@@ -440,7 +442,7 @@ impl ShatterBurst {
             heat: (self.heat / 100.0).clamp(0.0, 1.0),
             variation: (self.tumble_variation / 100.0).clamp(0.0, 1.0),
             tilt_range: self.tilt_range.clamp(0.0, 180.0).to_radians(),
-            spin_turns: self.spin / 360.0 * t,
+            spin_turns: p.float(Self::DERIVED_SPIN, self.spin) / 360.0 * t,
             fade_from: (self.fade_from / 100.0).clamp(0.0, 0.999),
             seed: self.seed,
             composite: self.composite_on_original,
@@ -862,6 +864,14 @@ impl EffectDef for ShatterBurstDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(ShatterBurst::DERIVED_TIME, Value::Float(cx.lt as f32));
+        for (row, id) in [
+            ("tumble", ShatterBurst::DERIVED_TUMBLE),
+            ("spin", ShatterBurst::DERIVED_SPIN),
+        ] {
+            if let Some(rate) = (cx.inst).mean_rate(row, (0.0, cx.lt), cx.context.clone()) {
+                push(id, Value::Float(rate as f32));
+            }
+        }
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {

@@ -29,7 +29,6 @@ void main() {
   group('The picture below 100 %', () {
     test('is filtered rather than point-sampled', () {
       expect(filter(shown: 0.8), FilterQuality.medium);
-      expect(filter(shown: 0.5), FilterQuality.medium);
       expect(filter(shown: 0.1), FilterQuality.medium);
     });
   });

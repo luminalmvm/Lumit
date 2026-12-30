@@ -27,6 +27,7 @@
 use flutter_rust_bridge::frb;
 use lumit_core::model::LayerKind;
 use lumit_core::roto::{RotoBlock, RotoPrompt, RotoStroke, RotoStrokeKind, ROTO_BRUSH};
+pub mod clip;
 use uuid::Uuid;
 
 use crate::api::{effect::BridgeEffectInstance, layer::LayerReference, BridgeError};
@@ -898,37 +899,7 @@ pub(crate) fn solve_frame(
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 mod tests {
-    use super::{boundary_of, prompt_of, MAX_BOUNDARY_POINTS};
-    use crate::api::BridgeError;
-
-    /// A tap the model could not read is refused at the door rather than
-    /// stored, because a prompt nobody can ask about is a prompt that would
-    /// silently do nothing (docs/impl/addons.md §11 test 10).
-    #[test]
-    fn a_prompt_is_refused_unless_every_tap_can_be_read() {
-        let good = prompt_of(&[10.0, 20.0, 30.0, 40.0], &[1, 0], 7).expect("two taps");
-        assert_eq!(good.points, vec![(10.0, 20.0), (30.0, 40.0)]);
-        assert_eq!(good.labels, vec![1, 0]);
-        assert_eq!(good.frame, 7);
-
-        for (points, labels) in [
-            (vec![], vec![]),
-            (vec![1.0], vec![1]),
-            (vec![1.0, f32::NAN], vec![1]),
-            (vec![f32::INFINITY, 2.0], vec![1]),
-            (vec![1.0, 2.0], vec![]),
-            (vec![1.0, 2.0], vec![1, 1]),
-            (vec![1.0, 2.0], vec![2]),
-        ] {
-            assert!(
-                matches!(
-                    prompt_of(&points, &labels, 0),
-                    Err(BridgeError::InvalidParam)
-                ),
-                "{points:?} with {labels:?} was stored"
-            );
-        }
-    }
+    use super::{boundary_of, MAX_BOUNDARY_POINTS};
 
     /// A filled square in the middle of a small plane: the edge is the ring of
     /// pixels where the answer changes, and nothing inside or outside it.

@@ -41,7 +41,7 @@ const String verifyChecksum = 'checksum';
 /// asking anonymously means Lumit never holds a token.
 Future<String> fetchText(Uri url, {String? accept}) async {
   final client = HttpClient()..connectionTimeout = downloadConnectTimeout;
-  try {
+  Future<String> read() async {
     final request = await client.getUrl(url);
     request.headers.set(HttpHeaders.userAgentHeader, 'Lumit');
     if (accept != null) request.headers.set(HttpHeaders.acceptHeader, accept);
@@ -53,6 +53,10 @@ Future<String> fetchText(Uri url, {String? accept}) async {
           uri: url);
     }
     return await response.transform(utf8.decoder).join();
+  }
+
+  try {
+    return await read().timeout(_stalled);
   } finally {
     client.close(force: true);
   }
@@ -62,6 +66,12 @@ File _tagOf(File into) => File('${into.path}.etag');
 
 bool downloadStarted(File into) =>
     into.existsSync() && _tagOf(into).existsSync();
+
+Future<int> downloadedBytes(File into) async {
+  if (!await _tagOf(into).exists()) return 0;
+  final info = await into.stat();
+  return info.type == FileSystemEntityType.file ? info.size : 0;
+}
 
 void discardDownload(File into) {
   for (final file in [into, _tagOf(into)]) {
@@ -102,7 +112,7 @@ Future<void> downloadAsset(
   final client = HttpClient()..connectionTimeout = downloadConnectTimeout;
   IOSink? sink;
   try {
-    var received = downloadStarted(into) ? into.lengthSync() : 0;
+    var received = await downloadedBytes(into);
     var response = await _ask(client, url,
         range: received > 0 ? 'bytes=$received-' : null);
     if (received > 0) {

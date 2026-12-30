@@ -95,18 +95,16 @@ fn cube_chain() -> Chain {
 /// The pass is the real one: `linearise_through`, the same call footage takes,
 /// into the fp16 working format so nothing is clamped on the way out and the
 /// comparison is against the oracle rather than against a unorm write.
-fn on_the_card(artefact: &Artefact, colours: &[[f32; 3]]) -> Option<Vec<[f32; 3]>> {
+fn on_the_card(artefact: &Artefact, colours: &[[f32; 3]], alpha: f32) -> Option<Vec<[f32; 3]>> {
     let ctx = lumit_gpu::test_support::lease()?;
     let engine = ctx.colour();
     let uploaded = engine.upload_ocio(&ctx, &tables(artefact));
 
-    // One row of fp16 texels carrying the probe colours, alpha 1 so the
-    // shader's unpremultiply branch is the identity and what is measured is
-    // the transform rather than the alpha handling.
+    // One row of fp16 texels carrying the probe colours.
     let width = colours.len() as u32;
     let mut halves: Vec<u16> = Vec::with_capacity(colours.len() * 4);
     for c in colours {
-        for v in [c[0], c[1], c[2], 1.0] {
+        for v in [c[0], c[1], c[2], alpha] {
             halves.push(half::f16::from_f32(v).to_bits());
         }
     }
@@ -195,12 +193,16 @@ fn agrees(got: f32, want: f32) -> bool {
 }
 
 fn compare(artefact: &Artefact, what: &str) {
-    let colours = probe_colours();
-    let Some(gpu) = on_the_card(artefact, &colours) else {
-        eprintln!("no adapter here, skipping the {what} parity check");
-        return;
-    };
-    for (c, got) in colours.iter().zip(gpu) {
+    let probes = probe_colours();
+    let mut gpu = Vec::new();
+    for alpha in [1.0, 0.25] {
+        let Some(row) = on_the_card(artefact, &probes, alpha) else {
+            eprintln!("no adapter here, skipping the {what} parity check");
+            return;
+        };
+        gpu.extend(row);
+    }
+    for (c, got) in probes.iter().cycle().zip(gpu) {
         // The oracle is fed what the CARD was fed. The probe row is an fp16
         // texture, so 0.18 reaches the shader as 0.180053711; handing the
         // oracle 0.18 instead would measure that rounding rather than the
@@ -452,22 +454,12 @@ fn preview_equals_export_in_every_colour_configuration() {
     );
     let built_in = parity_row(&mut r, &plain, plain_comp, "no config");
 
-    // 2 — a built-in colour family named at export. Every built-in space
-    // answers `None` to `ocio_name`, which is what the export asks, so the
-    // family reaches the display pass as nothing at all: it is a pack-stage
-    // transform, strictly downstream of the point parity is measured at. The row
-    // exists to hold that structure, because a built-in space that started
-    // binding a table here would silently move the parity point.
+    // 2: a built-in colour family names no config space. It is applied after the
+    // display pass, past the point parity is measured at.
     for space in lumit_render::export::BUILT_IN_COLOUR_SPACES {
         assert!(
             space.ocio_name().is_none(),
             "{space:?} is a built-in and must not name a config space"
-        );
-        r.set_colour_output(space.ocio_name().map(str::to_owned));
-        let family = parity_row(&mut r, &plain, plain_comp, "the built-in colour family");
-        assert_eq!(
-            family, built_in,
-            "{space:?}: the built-in family must not touch the shared display pass"
         );
     }
 

@@ -1,4 +1,8 @@
 use super::*;
+use crate::fx::audio_chain::AudioProcessor;
+use crate::fx::registry::installed::{AudioPlugin, Plugins};
+use crate::fx::registry::{AudioOpenContext, Catalogue};
+use crate::fx::schema::PluginSchema;
 
 /// A definition that arrived at run time, as a plugin's does. Declared
 /// here rather than driven by a real OFX bundle because what is under test is
@@ -60,7 +64,6 @@ fn a_plugin_instance(match_name: &str) -> EffectInstance {
 /// untouched by its arrival.
 #[test]
 fn a_registered_definition_joins_the_catalogue_behind_the_builtins() {
-    let before: Vec<&str> = BUILTIN_DEFS.iter().map(|d| d.schema().match_name).collect();
     let builtin_count = BUILTINS.len();
 
     let schema = a_registered_schema("ofx:test.core.joins", &[0]);
@@ -86,7 +89,6 @@ fn a_registered_definition_joins_the_catalogue_behind_the_builtins() {
         &BUILTINS.iter().map(|s| s.match_name).collect::<Vec<_>>()[..],
         "a plugin reordered the built-in menu"
     );
-    assert_eq!(&after[..builtin_count], &before[..builtin_count]);
     assert!(after.contains(&"ofx:test.core.joins"));
     assert!(BUILTIN_DEFS.len() > builtin_count);
 
@@ -163,37 +165,16 @@ fn a_retimers_declared_frames_land_in_the_temporal_window() {
 }
 
 #[test]
-fn a_plugin_instance_resolves_between_two_builtins() {
-    let schema = a_registered_schema("ofx:test.core.stack", &[0]);
-    let def: &'static RegisteredDef = Box::leak(Box::new(RegisteredDef {
-        schema,
-        window: None,
-    }));
-    assert!(BUILTIN_DEFS.register(def));
-
-    let stack = vec![
-        instantiate("invert").expect("a built-in"),
-        a_plugin_instance("ofx:test.core.stack"),
-        instantiate("exposure").expect("a built-in"),
-    ];
+fn a_resolved_effect_carries_the_layer_time_it_was_read_at() {
     let resolved = super::resolved::resolve_stack(
-        &stack,
+        &[instantiate("invert").expect("a built-in")],
         1.5,
         1000.0,
         1.0,
         &MarkerContext::NONE,
         Arc::new(ExpressionContext::detached()),
     );
-    let names: Vec<&str> = resolved
-        .iter()
-        .map(|op| op.def.schema().match_name)
-        .collect();
-    assert_eq!(names, vec!["invert", "ofx:test.core.stack", "exposure"]);
-    let plugin_op = resolved.get(1).expect("the middle op");
-    assert!(
-        (plugin_op.lt - 1.5).abs() < 1e-9,
-        "the op carries the layer time its values were read at"
-    );
+    assert_eq!(resolved.get(0).expect("one op").lt, 1.5);
 }
 
 #[test]
@@ -209,4 +190,49 @@ fn a_vst3_effect_saved_on_another_system_is_found() {
         assert_eq!(found.schema().match_name, schema.match_name);
     }
     assert!(BUILTIN_DEFS.get("vst3:67452301").is_none());
+}
+
+struct Installed(PluginSchema);
+
+impl AudioPlugin for Installed {
+    fn schema(&self) -> &PluginSchema {
+        &self.0
+    }
+    fn audio_sidechain(&self) -> Option<(&str, u32)> {
+        None
+    }
+    fn open_audio_routed(
+        &self,
+        _state: Option<Vec<u8>>,
+        _values: &[(ParamId, f64)],
+        _rate: u32,
+        _context: AudioOpenContext,
+    ) -> Option<std::sync::Arc<dyn AudioProcessor>> {
+        None
+    }
+}
+
+#[test]
+fn an_installed_vst3_effect_saved_on_another_system_is_found() {
+    let kept = "vst3:fedcba98765432100011223344556677";
+    let plugin = Installed(PluginSchema {
+        match_name: kept.to_owned(),
+        label: "Installed".to_owned(),
+        version: 1,
+        category: FxCategory::Utility,
+        traits: a_registered_schema("ofx:traits", &[0]).traits,
+        params: Vec::new(),
+        groups: Vec::new(),
+        enabled_when: &[],
+        matte: MatteRole::None,
+    });
+    let mut plugins = Plugins::new();
+    plugins.insert(kept.to_owned(), std::sync::Arc::new(plugin));
+    let catalogue = Catalogue::new(&[]);
+    catalogue.replace_plugins(plugins);
+    for name in [kept, "vst3:98badcfe547610320011223344556677"] {
+        let found = catalogue.plugin(name).expect(name);
+        assert_eq!(found.schema().match_name, kept);
+    }
+    assert!(catalogue.plugin("vst3:98badcfe").is_none());
 }

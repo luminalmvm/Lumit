@@ -25,6 +25,7 @@ import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show transformPath;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -810,13 +811,7 @@ void main() {
         ),
       );
       p.uiState.setSelectedComp(comp);
-      await tester.pumpWidget(hostPanel(
-        state: p.state,
-        uiState: p.uiState,
-        size: const Size(900, 600),
-        child: const ViewerPanelFrb(),
-      ));
-      await settleFrb(tester, minRounds: 8);
+      p.uiState.model.refresh();
 
       /// The Viewer's own question, asked the way the stage asks it: the held
       /// model and the outline set decide together, and thirty frames go by.
@@ -860,7 +855,6 @@ void main() {
       layer.toggleMaskPathKey(id: maskId, time: comp.timeOfFrame(frame: 0));
       layer.toggleMaskPathKey(id: maskId, time: comp.timeOfFrame(frame: 60));
       p.uiState.model.refresh();
-      await settleFrb(tester, minRounds: 4);
       expect(comp.animatedMaskPathsAt(frame: 17), isNotEmpty,
           reason: 'the path did not take keys, so the rest proves nothing');
       expect(
@@ -1320,6 +1314,8 @@ void main() {
       p.uiState.setSelectedComp(comp);
       p.uiState.setSelection([layer]);
       p.uiState.tools.select(ToolMode.select);
+      p.uiState.focusPictureProperty(
+          transformPath(layer.internallayerId.toString()));
 
       await tester.pumpWidget(hostPanel(
         state: p.state,
@@ -1761,6 +1757,9 @@ void main() {
             gradientEndY: const BridgeScalar.static_(0),
             gradientStartOpacity: const BridgeScalar.static_(100),
             gradientEndOpacity: const BridgeScalar.static_(100),
+            gradientStartPosition: const BridgeScalar.static_(0),
+            gradientEndPosition: const BridgeScalar.static_(100),
+            gradientMidpoints: Float64List(0),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],
@@ -1769,6 +1768,7 @@ void main() {
             hidden: false,
             fillHidden: false,
             strokeHidden: false,
+            keepWidth: false,
             pathKeys: const [],
           ),
         ],

@@ -37,7 +37,7 @@ pub(crate) fn comp_boxes(
         return;
     };
     seen.push(comp.id);
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     for node in &graph.nodes {
         out.push((node.id(), dt));
         let read = match node {

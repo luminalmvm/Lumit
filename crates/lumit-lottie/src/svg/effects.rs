@@ -355,7 +355,7 @@ impl Svg<'_> {
     fn blur(&mut self, scope: &Scope<'_>, layer: &Layer, e: &EffectInstance) -> String {
         let sigma = self
             .param(scope, layer, e, "radius", tolerance::PIXELS)
-            .map(|_, v| v.max(0.0) * 0.5);
+            .bent(&self.span.grid, tolerance::PIXELS, |v| v.max(0.0) * 0.5);
         let pad = 3.0 * most(&sigma, &self.span.grid) + 2.0;
         let (id, mut f) = self.filter_open(scope, layer, pad);
         f.push_str("<feGaussianBlur");
@@ -371,13 +371,15 @@ impl Svg<'_> {
     fn drop_shadow(&mut self, scope: &Scope<'_>, layer: &Layer, e: &EffectInstance) -> String {
         let sigma = self
             .param(scope, layer, e, "softness", tolerance::PIXELS)
-            .map(|_, v| v.max(0.0) * 0.5);
+            .bent(&self.span.grid, tolerance::PIXELS, |v| v.max(0.0) * 0.5);
         let distance = self.param(scope, layer, e, "distance", tolerance::PIXELS);
         let direction = self.param(scope, layer, e, "direction", tolerance::DEGREES);
         let fade = mix(e).unwrap_or(1.0).clamp(0.0, 1.0);
         let opacity = self
             .param(scope, layer, e, "opacity", tolerance::PERCENT)
-            .map(|_, v| v.clamp(0.0, 100.0) / 100.0 * fade);
+            .bent(&self.span.grid, 1e-4, |v| {
+                v.clamp(0.0, 100.0) / 100.0 * fade
+            });
         // Measured from straight up and turning clockwise, on a picture whose
         // y runs down: sin and minus cos.
         let offset = if distance.is_still() && direction.is_still() {
@@ -490,10 +492,10 @@ fn mix(e: &EffectInstance) -> Option<f64> {
 
 fn still(e: &EffectInstance, id: &str) -> Option<f64> {
     match e.param(id) {
-        Some(EffectValue::Float(p)) => match p.animation {
-            lumit_core::anim::Animation::Static(v) => Some(v),
-            _ => None,
-        },
+        Some(EffectValue::Float(p)) => {
+            let moves = p.animation.is_keyed() || p.animation.has_expression();
+            (!moves).then(|| p.value_at(0.0))
+        }
         _ => None,
     }
 }

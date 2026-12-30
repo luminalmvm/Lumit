@@ -1,8 +1,10 @@
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use super::engine::{deferred, Pipeline};
 use super::FxEngine;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 pub(super) type LazySampled = OnceLock<Sampled>;
 
@@ -74,8 +76,12 @@ fn picture(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
     )
 }
 
-pub(super) fn build(ctx: &GpuContext) {
-    let fx = Sampled::new(ctx);
+#[cfg(any(
+    test,
+    target_os = "macos",
+    all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+))]
+pub(super) fn build(fx: &Sampled) {
     for kernel in [
         &fx.blur_down,
         &fx.blur_across,
@@ -154,11 +160,7 @@ impl Sampled {
             .each_ref()
             .map(|l| ctx.effect_layout("fx-sampled", &[l]));
         let kernel = |source: &'static str, name: &'static str, to_aside: bool| {
-            let (device, pipe, cache) = (
-                ctx.device.clone(),
-                pipes[usize::from(to_aside)].clone(),
-                ctx.pipeline_cache().cloned(),
-            );
+            let (device, pipe) = (ctx.device.clone(), pipes[usize::from(to_aside)].clone());
             let format = if to_aside { aside } else { working };
             Kernel {
                 aside: to_aside,
@@ -171,9 +173,9 @@ impl Sampled {
                 pipeline: deferred(move || {
                     let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                         label: Some(name),
-                        source: wgpu::ShaderSource::Wgsl(super::at_depth(format, source)),
+                        source: wgpu::ShaderSource::Wgsl(super::at_depth(format, source).into()),
                     });
-                    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                         label: Some(name),
                         layout: Some(&pipe),
                         module: &module,
@@ -182,7 +184,7 @@ impl Sampled {
                             zero_initialize_workgroup_memory: false,
                             ..Default::default()
                         },
-                        cache: cache.as_ref(),
+                        cache: None,
                     })
                 }),
             }
@@ -352,7 +354,7 @@ mod tests {
         for bits in [8, 16, 32] {
             ctx.set_working_bits(bits);
             ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
-            build(&ctx);
+            build(&Sampled::new(&ctx));
             let refused = pollster::block_on(ctx.device.pop_error_scope());
             ctx.set_working_bits(16);
             assert!(refused.is_none(), "{bits}: {}", refused.unwrap());

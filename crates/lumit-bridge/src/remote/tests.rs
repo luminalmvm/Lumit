@@ -191,7 +191,7 @@ fn rig(takes: bool) -> Rig {
         let placed = project
             .import_footage(file.to_string_lossy().into_owned())
             .unwrap();
-        comp.add_footage_layer(&placed, false, None, None).unwrap();
+        comp.add_footage_layer(&placed, None, None).unwrap();
     }
     let (sender, worker): (Slot, Slot) = (Arc::default(), Arc::default());
     let s = computer(&dir.path().join("sender"), "S", "W", true);
@@ -553,6 +553,20 @@ fn a_check_ends_when_its_computer_leaves_the_account() {
     listed(&remote, "one", "three", true);
     remote.resay();
     assert!(!remote.asking(&what), "it is still waiting for an answer");
+}
+
+#[test]
+fn a_computer_is_asked_again_once_it_has_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let remote = computer(dir.path(), "one", "two", true);
+    let comp = Uuid::now_v7();
+    let old = serde_json::json!({ "lacks": { "too_old": "9.0.0" } });
+    let known = || !remote.fits.lock().unwrap().is_empty();
+    remote.checked("two", comp, 1, Some(&old), "");
+    listed(&remote, "one", "two", true);
+    assert!(known());
+    listed(&remote, "one", "two", false);
+    assert!(!known(), "it still has the answer from before");
 }
 
 #[test]

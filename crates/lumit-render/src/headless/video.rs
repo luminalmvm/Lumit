@@ -77,6 +77,7 @@ fn builds_below_again(doc: &Document, comp: &Composition, layer: &Layer, t: f64)
         || temporal::stack_accumulation_mb(fx, on, lt).is_some()
         || temporal::stack_is_temporal(fx, on)
         || moments::stack_own_moments(seen.id, fx, on, lt, &markers).is_some()
+        || lumit_core::fx::effects::film_strip::on(seen)
 }
 
 fn read_by_others(comp: &Composition, t: f64) -> HashSet<Uuid> {
@@ -181,7 +182,7 @@ impl HeadlessRenderer {
                 && asked.get(&job.layer) == Some(&1)
                 && layers.get(&job.layer).is_some_and(|l| {
                     supported(doc, l, job.item, t)
-                        && crate::colour::footage_colour_space(doc, &l.kind).is_none()
+                        && crate::colour::item_colour_space(doc, job.item).is_none()
                 })
         };
         let mut found: HashSet<Uuid> = jobs.iter().filter(fits).map(|j| j.layer).collect();

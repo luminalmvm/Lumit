@@ -58,9 +58,12 @@ pub mod diskio;
 pub mod draw;
 mod environment;
 pub mod export;
+#[cfg(not(target_arch = "wasm32"))]
+mod export_alpha;
 pub mod export_defaults;
 pub mod export_presets;
 pub mod extrude;
+pub mod film_shape;
 pub mod frames;
 pub mod fxops;
 pub mod gpufx;
@@ -71,6 +74,7 @@ mod gpufx_crop;
 mod gpufx_denoise;
 mod gpufx_dof;
 mod gpufx_film;
+mod gpufx_film_strip;
 mod gpufx_flicker;
 mod gpufx_grade;
 mod gpufx_headroom;
@@ -98,6 +102,7 @@ pub mod graph_draw;
 mod grid_lines;
 mod haze;
 pub mod headless;
+mod held_file;
 mod library_luts;
 mod made_ahead;
 pub mod media_index;
@@ -120,6 +125,7 @@ mod projection;
 pub mod proxy;
 pub mod puppet;
 pub mod realise;
+pub mod retained;
 pub mod roto;
 pub mod sent;
 pub mod shader_cache;
@@ -132,5 +138,18 @@ pub mod standin;
 pub mod stills;
 pub mod track;
 mod trails;
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod video_timings;
 pub mod voice;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod vulkan_export;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod vulkan_sources;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub mod vulkan_video;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub mod vulkan_viewer;
 pub mod window_track;
+
+#[cfg(all(windows, feature = "desktop-vulkan"))]
+pub mod resolve_vulkan;

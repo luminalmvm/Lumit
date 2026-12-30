@@ -233,7 +233,7 @@ bool addTextPreset(
 /// every menu that offers them: the same list as the Timeline's Add animator.
 List<MenuEntry> textPresetRows(LumitState app, LumitUiState ui) {
   bool isText(BridgeLayerEntry entry) =>
-      entry.info.kind == BridgeLayerKind.text;
+      entry.info.textSource != null;
   final comp = ui.selectedComp;
   // The axes of the picked layer's font, offered to every picked text layer.
   BridgeTextStyle? style;
@@ -326,12 +326,14 @@ enum CaptionAnimationPreset {
   highlightWord,
   karaoke,
   popWordsIn,
+  reveal,
   boxWord;
 
   String get title => switch (this) {
         highlightWord => l10n.textPresetHighlightWord,
         karaoke => l10n.textPresetKaraoke,
         popWordsIn => l10n.textPresetPopWordsIn,
+        reveal => l10n.captionStyleReveal,
         boxWord => l10n.textPresetBoxWord,
       };
 }
@@ -367,6 +369,9 @@ BridgeTextAnimator captionPresetAnimator(CaptionAnimationPreset preset) {
         fillR: tint.$1,
         fillG: tint.$2,
         fillB: tint.$3),
+    CaptionAnimationPreset.reveal => animatorWith(fresh,
+        selector: follow(BridgeSelectorMode.unsaid, words, ease: 0.04),
+        opacity: const BridgeScalar.static_(0)),
     CaptionAnimationPreset.popWordsIn => animatorWith(fresh,
         selector: follow(BridgeSelectorMode.unsaid, words,
             shape: BridgeSelectorShape.bounce, ease: 0.18),
@@ -381,6 +386,24 @@ BridgeTextAnimator captionPresetAnimator(CaptionAnimationPreset preset) {
         fillG: const BridgeScalar.static_(-0.9),
         fillB: const BridgeScalar.static_(-0.9)),
   };
+}
+
+List<MenuEntry> captionPresetRows(LumitState app, LumitUiState ui) {
+  bool isText(BridgeLayerEntry entry) => entry.info.textSource != null;
+  return [
+    for (final preset in CaptionAnimationPreset.values)
+      MenuEntry(
+        preset.title,
+        onSelection(
+          app,
+          ui,
+          (entry) => addTextAnimator(entry.layer,
+              adding: [captionPresetAnimator(preset)]),
+          when: isText,
+          name: preset.title,
+        ),
+      ),
+  ];
 }
 
 /// [scalar] played backwards: the same key times, the values the other way

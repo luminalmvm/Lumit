@@ -17,7 +17,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::layers::holds;
 use super::{bad, commit, comp_json, find_comp, find_layer, layer_now, present, NoArgs, Time};
 use crate::reach::{self, Reach};
 use crate::{Host, ScriptError};
@@ -60,11 +59,10 @@ fn picture(host: &dyn Host, doc: &Document, key: &str) -> Result<Picture, Script
     let shows =
         |i: &&ProjectItem| matches!(i, ProjectItem::Footage(_) | ProjectItem::Composition(_));
     let item = doc
-        .items
-        .iter()
+        .project_items()
         .filter(shows)
         .find(|i| Some(i.id()) == id)
-        .or_else(|| doc.items.iter().filter(shows).find(|i| i.name() == key))
+        .or_else(|| doc.project_items().filter(shows).find(|i| i.name() == key))
         .ok_or_else(|| {
             ScriptError::NotFound(format!("There is no footage or comp called \"{key}\"."))
         })?;
@@ -177,10 +175,7 @@ fn value_out(control: &Control, value: &ControlValue) -> Value {
 /// The footage item of `doc` that reads `file`, with its size, when the
 /// project holds that file and the host can measure it.
 fn held_picture(host: &dyn Host, doc: &Document, file: &Path) -> Option<(Uuid, (u32, u32))> {
-    let item = doc.items.iter().find_map(|item| match item {
-        ProjectItem::Footage(f) if Path::new(&f.media.absolute_path) == file => Some(f.id),
-        _ => None,
-    })?;
+    let item = version::footage_at(doc, file)?;
     let info = host.footage_info(item)?;
     Some((item, (info.width, info.height)))
 }
@@ -384,7 +379,7 @@ pub(super) fn layer_values(host: &dyn Host, a: ValuesArgs) -> Result<Value, Scri
         let inputs = (!values::is_bare(&inst)).then_some(inst);
         let op = match (copy.at.clip, &layer.kind) {
             (Some(clip), LayerKind::Sequence { clips }) => {
-                let mut clips = clips.clone();
+                let mut clips = clips.to_vec();
                 if let Some(clip) = clips.iter_mut().find(|c| c.id == clip) {
                     clip.inputs = inputs;
                 }
@@ -476,6 +471,7 @@ fn link(
     comp: Uuid,
     template: &Template,
     data: Data,
+    just_read: bool,
 ) -> Result<(), ScriptError> {
     let store = host.store();
     let doc = store.snapshot();
@@ -483,10 +479,11 @@ fn link(
     for row in 0..data.table.rows.len() {
         let files = feed::row_values(template, &data, row).map(|read| read.files);
         for (_, cell) in files.unwrap_or_default() {
+            if !just_read && !version::stays_beside(&cell) {
+                continue;
+            }
             let file = version::cell_file(&data.file, &cell);
-            let held = doc.items.iter().any(|item| {
-                matches!(item, ProjectItem::Footage(f) if Path::new(&f.media.absolute_path) == file)
-            });
+            let held = !file.has_root() || version::footage_at(&doc, &file).is_some();
             // Asked of the reach before the file system, as any path is.
             let allowed =
                 reach.is_none_or(|r| reach::plain(&file).is_ok() && r.footage(host, &file).is_ok());
@@ -561,7 +558,7 @@ pub(super) fn data_rows(
         }
         // The footage brought in and the link are one undo step.
         store.begin_undo_group();
-        let linked = link(host, reach, id, &template, data);
+        let linked = link(host, reach, id, &template, data, a.file.is_some());
         store.end_undo_group();
         linked?;
     }
@@ -650,12 +647,7 @@ pub(super) fn data_export(
         Some(key) => {
             let id = Uuid::try_parse(key).ok();
             let found = doc
-                .items
-                .iter()
-                .filter_map(|item| match item {
-                    ProjectItem::Composition(c) => Some(c),
-                    _ => None,
-                })
+                .project_compositions()
                 .flat_map(|c| c.layers.iter().map(move |l| (c, l)))
                 .filter(|(_, l)| Some(l.id) == id || l.name == *key)
                 .find_map(|(c, l)| {
@@ -783,7 +775,7 @@ fn place(
         return Ok(json!({ "comp": comp_json(inner) }));
     };
     let outer = find_comp(&doc, key)?;
-    if outer.id == inner.id || holds(&doc, inner, outer.id, &mut Vec::new()) {
+    if doc.would_nest_itself(outer.id, inner.id) {
         return Err(bad(format!(
             "{} is inside {} already, so {} cannot go in it.",
             outer.name, inner.name, inner.name
@@ -797,16 +789,9 @@ fn place(
     layer.in_point = CompTime(at);
     layer.start_offset = CompTime(at);
     layer.out_point = CompTime(out);
-    edits::solo_on_arrival(&mut layer, outer.layers.iter());
     let layer_id = layer.id;
-    commit(
-        store,
-        vec![Op::AddLayer {
-            comp: outer.id,
-            index: 0,
-            layer: Box::new(layer),
-        }],
-    )?;
+    let ops = super::layers::placement(host, &doc, outer, vec![layer], 0)?;
+    commit(store, ops)?;
     Ok(json!({ "comp": comp_json(inner), "layer": layer_now(store, outer.id, layer_id)? }))
 }
 

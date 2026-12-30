@@ -5,7 +5,7 @@
 // to run without `LUMIT_SHOTS_OUT` set, because the default destination is the
 // site's asset folder and a shape review has no business writing there.
 //
-// The scene is sweep 1's — the same project `workspace.png` is staged from —
+// The scene is sweep 1's — the same project `compositing-workspace.png` is staged from —
 // with one thing changed: the workspace is set to Round before the app is
 // built, which is what Settings ▸ Appearance ▸ Shape does. The Sequence layer
 // the timeline shot needs is added *after* the workspace shot, so that frame
@@ -66,7 +66,6 @@ Future<void> main() async {
   for (final file in ['Music.wav', 'Gameplay.mp4', 'Title card.mp4']) {
     comp.addFootageLayer(
       footage: project.importFootage(path: '$fixtures/$file'),
-      asSequence: false,
     );
   }
   project.importFootage(path: '$fixtures/Logo.png');
@@ -158,7 +157,6 @@ Future<void> main() async {
   // double-clicking the row is how the program opens their view.
   comp.addFootageLayer(
     footage: project.importFootage(path: '$fixtures/Gameplay.mp4'),
-    asSequence: true,
   );
   final cut = comp.getLayers().first;
   cut.rename(name: 'Cut');

@@ -23,8 +23,10 @@ Viewer with the tools and the selected layer's gizmo.
 | **Rotation** | Angle, in degrees. |
 | **Orientation** | A 3D layer's turn, as in After Effects: three angles outside X, Y and Z Rotation, moving between keys by the shortest turn. |
 | **Opacity** | How opaque a layer is, as a percentage. |
+| **Colour** | A solid's colour, on this layer alone. It takes keyframes and [colour lanes](/use/keyframes/#shade-or-light-a-colour). [Layer settings](/use/layers/#layer-settings) can change every layer using the solid. |
+| **Fill** | The colour of a text layer's letters, while it is on. It takes the same keyframes and lanes. In Properties it is under **Text** instead. |
 
-**Rotation** is two boxes, whole turns and degrees: `1x +40°` is 400 degrees. Typing past
+**Rotation** is two boxes, whole turns and degrees: `1` and `40°` is 400 degrees. Typing past
 360 in the degrees box carries into the turns.
 
 A layer with the [3D switch](/use/camera/#3d-layers) on gains a z box on **Anchor point**,
@@ -86,9 +88,9 @@ keyframes, named for the axis: **Anchor point x**, **Anchor point y**. **Combine
 the same menu puts them back, with Scale linked. On one row, a keyframe is moved in time or
 deleted on every axis at once.
 
-Scale's menu also carries **Link axes** and **Unlink axes**:
-linked, one edit scales both by the same factor; unlinked, each box is edited on its own.
-Scale starts linked.
+Scale shows both X and Y. The chain between them starts on. Edit either value to scale
+both by the same factor. Click the chain to edit each axis independently, or use
+**Link axes** and **Unlink axes** in the row menu.
 
 **Animation ▸ Separate dimensions** holds a row for each of the three properties, and
 separates or combines it on every selected layer.
@@ -133,7 +135,7 @@ only for an expression.
 
 ## The gizmo
 
-Select a layer and the Viewer draws its wireframe and a transform gizmo. Drag the handles
+Select **Transform** on the layer or clip to show its gizmo in the Viewer. Drag the handles
 to move, scale, and rotate.
 
 <Shot file="transform-gizmo.webp" caption="A scaled and turned layer selected in the Viewer: its wireframe, the eight squares, the rotation bar and the anchor point." />
@@ -150,9 +152,8 @@ Hold `Shift` to keep a move to one axis, or a scale in proportion, or a rotation
 Viewer](/panels/viewer/#moving-a-layer).
 
 - **Click** a layer to select it. `Shift`-click adds it to the selection, or takes it out.
-- **Drag from empty picture** to sweep a box. Every layer wholly inside it is selected, or
-  every layer it touches with **Selection box** in **Settings ▸ Viewer** on **Layers it
-  touches**. `Shift` adds them to the selection.
+- **Drag from empty picture** to sweep a box. Layers are selected as the box touches them.
+  Hold `Shift` to add to the selection. Drag back to leave layers out or press `Esc` to cancel.
 - An unselected layer under the pointer shows its box faintly.
 
 With several layers selected each shows its own box and handles. A drag on one scales or
@@ -183,7 +184,30 @@ on the layer sets a keyframe at the playhead.
 - Drag a handle to bend the path. The keyframe stays where it is, and the handle sets the
   eases of both Position axes, speed included. With the Selection tool, `Alt` breaks a
   smooth keyframe's handles apart. A linear keyframe has no handles.
-- Right-click a keyframe's box for **Go to keyframe** and **Delete keyframe**.
+
+With the Selection tool, click a keyframe on the path to pick it. On a 3D layer three arrows
+and a ring take the place of the layer's own handles: an arrow moves that keyframe along one
+axis, and the ring turns **Rotation x** at it. Hold `Shift` to move in steps of 10 or turn in
+steps of 45°. Dragging the keyframe itself moves it across the view. The arrow keys nudge it by
+a pixel, or by 10 with `Shift`, and `Delete` removes it.
+
+Click the line between two keyframes, clear of any selected layer's box, to add one at the
+nearest frame that has none. Keep the button down to drag it at once. A Position with an
+expression can't gain keyframes this way.
+
+Right-click a keyframe for:
+
+- **Go to keyframe**.
+- **Reset rotation**, on a 3D layer, which puts **Rotation x** back to 0 there.
+- **Curved motion path**, which needs three keyframes. Clips and Transform effects don't have
+  it.
+- **Join the ends**, which adds a last keyframe on top of the first and speeds the others up to
+  make room for the way back. It needs three keyframes that aren't all in one place, and a
+  frame to spare. The two ends then move and turn together. Untick it to take the last one away.
+- **Delete keyframe**.
+
+**Join the ends** and **Delete keyframe** change **Rotation x** too, as long as each of its
+keyframes is at the time of one on the path.
 
 **Guides ▸ Motion paths** in the Viewer hides the path in that view.
 
@@ -214,7 +238,7 @@ The Viewer draws a parented layer's outline, handles and motion path through the
 chain. Drags, nudges and **Align** move its Position in the parent's space.
 
 Set the parent in the **Parent** column of the
-[Timeline](/panels/timeline/#the-outline-columns), or under **Parent ▸** on the layer's
+[Compositing timeline](/panels/timeline/#the-outline-columns), or under **Parent ▸** on the layer's
 [row menu](/use/layers/#the-row-menu). The picker lists every other layer in the
 composition, and **None**. Dragging the
 [pick whip](/panels/timeline/#the-outline-columns) beside it onto a layer's row picks that

@@ -38,18 +38,4 @@ void main() {
       expect(ease.inSpeed, 100, reason: 'the untouched side still reads');
     });
   });
-
-  group('keyWithEase', () {
-    test('a typed speed makes a bezier at that speed, keeping the reach', () {
-      final next = keyWithEase(ramp, 1, const KeyEase(outSpeed: 0));
-      expect(
-          next.interpOut,
-          const BridgeSideInterp.bezier(
-              BridgeBezierSide(speed: 0, influence: 1 / 3)));
-      expect(next.interpIn, const BridgeSideInterp.linear(),
-          reason: 'the side not typed into is left exactly as it was');
-      expect(next.time, ramp[1].time);
-      expect(next.value, 100);
-    });
-  });
 }

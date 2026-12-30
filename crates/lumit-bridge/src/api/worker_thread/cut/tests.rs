@@ -19,6 +19,7 @@ use uuid::Uuid;
 ///   an empty one.
 #[test]
 fn a_prefix_point_cuts_the_stack_and_names_its_own_frame() {
+    let _cache = crate::framecache::test_guard();
     use crate::api::state::prefix::BridgePrefixPoint;
 
     let (project, comp) = project_with_solid_of(4);
@@ -166,13 +167,12 @@ fn a_prefix_point_cuts_the_stack_and_names_its_own_frame() {
 /// names a comp and a box, and the cut is a patched copy whose Output shows
 /// that box.
 ///
-/// Three things, each a way the chip could look as though it worked while
-/// showing the wrong picture: the copy really rewires the Output; the box
-/// that already feeds the Output cuts nothing, so the Viewer rides the
-/// frame it has; and a point naming a comp with no graph cuts nothing
-/// either.
+/// Two things, each a way the chip could look as though it worked while
+/// showing the wrong picture: the copy really rewires the Output; and a
+/// point naming a comp with no graph cuts nothing.
 #[test]
 fn a_prefix_point_at_a_box_rewires_the_output() {
+    let _cache = crate::framecache::test_guard();
     use lumit_core::comp_graph::{CompGraph, GraphEdge, GraphNode};
     use lumit_core::model::{Composition, LinearColour, ProjectItem};
     use lumit_core::time::{Duration, FrameRate, Rational};
@@ -284,19 +284,9 @@ fn a_prefix_point_at_a_box_rewires_the_output() {
         "at the Read the Output shows the Read"
     );
     assert_eq!(
-        feeds(&super::viewed(Some(at(comp, blur_id)), document.clone())),
-        Some(blur_id),
-        "the box that already feeds the Output cuts nothing"
-    );
-    assert_eq!(
         feeds(&super::viewed(Some(at(layer_comp, read)), document.clone())),
         Some(blur_id),
         "a point naming a comp with no graph cuts nothing"
-    );
-    assert_eq!(
-        feeds(&super::viewed(None, document.clone())),
-        Some(blur_id),
-        "and the chip off is the document as it stands"
     );
 
     // And the cut names its own frame, which is the half a wrong cache

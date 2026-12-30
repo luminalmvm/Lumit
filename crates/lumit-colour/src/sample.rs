@@ -285,8 +285,8 @@ impl Curve {
     ///
     /// Bisection over the forward table (docs/impl/ocio.md §4.3), so the answer
     /// is the exact inverse of the forward lerp rather than an approximation.
-    /// A flat run takes its **lower** edge, matching the reference. Values off
-    /// either end clamp to that end of the domain. A channel that doubles back
+    /// A flat run takes its **lower** edge, except one at the start, which takes
+    /// its upper, matching the reference. Values off either end clamp to it. A channel that doubles back
     /// is refused at parse, not here, so this is total.
     #[must_use]
     pub fn sample_inverse(&self, rgb: [f32; 3]) -> [f32; 3] {
@@ -303,27 +303,27 @@ impl Curve {
                     -self.value(i, c)
                 }
             };
-            let target = if rising { y } else { -y };
+            let target = if rising { y } else { -y }.min(key(last));
+            let first = |reached: &dyn Fn(f32) -> bool| {
+                let (mut lo, mut hi) = (0_usize, last);
+                while lo < hi {
+                    let mid = lo + (hi - lo) / 2;
+                    if reached(key(mid)) {
+                        hi = mid;
+                    } else {
+                        lo = mid + 1;
+                    }
+                }
+                lo
+            };
             if target <= key(0) {
-                *o = self.domain[0];
-                continue;
-            }
-            if target >= key(last) {
-                *o = self.domain[1];
+                let start = first(&|k| k > key(0)).saturating_sub(1);
+                *o = self.domain[0] + step * start as f32;
                 continue;
             }
             // First index whose value reaches the target: bisection, so a flat
             // run at the target answers with its first (lower) point.
-            let (mut lo, mut hi) = (0_usize, last);
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if key(mid) < target {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
-            let i = lo;
+            let i = first(&|k| k >= target);
             let vi = key(i);
             if vi == target || i == 0 {
                 *o = self.domain[0] + step * i as f32;
@@ -397,6 +397,17 @@ mod tests {
                 + fb * (c111[k] - c110[k]);
         }
         assert!(close(cube.sample([fr, fg, fb]), want, 1e-6));
+    }
+
+    #[test]
+    fn a_curve_held_flat_at_its_ends_inverts_to_where_it_leaves_them() {
+        let up = [0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0];
+        let data = up.map(|v| [v, 1.0 - v, v]).to_vec();
+        let curve = Curve::new("held", [0.0, 1.0], data).expect("well-formed");
+        for (y, want) in [(0.0, 2.0), (0.25, 2.5), (0.5, 3.0), (1.0, 4.0), (1.1, 4.0)] {
+            let got = curve.sample_inverse([y, 1.0 - y, y]);
+            assert!(close(got, [want / 6.0; 3], 1e-5), "{y}: {got:?}");
+        }
     }
 
     #[test]

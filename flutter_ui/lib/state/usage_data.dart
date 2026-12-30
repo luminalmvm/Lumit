@@ -135,8 +135,9 @@ class UsageData {
       required double fps,
       String? error}) {
     final container = extensionOf(path);
+    final name = codec.split('.').first;
     final format =
-        RegExp(r'^[a-z0-9_]{1,16}$').hasMatch(codec) ? codec : 'other';
+        RegExp(r'^[a-z0-9_]{1,16}$').hasMatch(name) ? name : 'other';
     final res = height < 720
         ? 'sd'
         : height < 1080
@@ -281,6 +282,7 @@ class UsageData {
       'workspace': switch (w.activePreset) {
         WorkspacePreset.edit => 'edit',
         WorkspacePreset.cut => 'cut',
+        WorkspacePreset.export => 'export',
         WorkspacePreset.nodes => 'nodes',
         _ => 'custom',
       },

@@ -33,6 +33,25 @@ use crate::gpufx::AuxSlot;
 
 type Tex = wgpu::Texture;
 
+pub(crate) fn on_own_clock(
+    doc: &Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    e: &lumit_core::model::EffectInstance,
+    clone: (u32, u32),
+    inset: [f32; 2],
+) -> (Trails, f64) {
+    let worn = lumit_core::planes::dressed::around(doc, comp.id, e.id);
+    let found = || {
+        let c = worn.comp(comp.id).filter(|_| !Arc::ptr_eq(&worn, doc))?;
+        let l = c.layers.iter().find(|l| l.id == layer.id)?;
+        let own = l.effects.iter().find(|own| own.id == e.id)?;
+        let on = l.start_offset.0.to_f64() - layer.start_offset.0.to_f64();
+        Some((carriage(&worn, c, l, own, clone, inset), on))
+    };
+    found().unwrap_or_else(|| (carriage(doc, comp, layer, e, clone, inset), 0.0))
+}
+
 pub(crate) fn carriage(
     doc: &Arc<lumit_core::model::Document>,
     comp: &lumit_core::model::Composition,
@@ -125,23 +144,37 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
         || d.roto_mattes.iter().any(Option::is_some)
         || d.planes.iter().any(Option::is_some)
         || !d.points_schedules.is_empty()
+        || !d.dof_inputs.is_empty()
+        || !d.mattes.is_empty()
     {
         return None;
     }
     let mut h = blake3::Hasher::new();
-    if let Some(nested) = &d.nested {
-        h.update(&nested.key?.to_le_bytes());
-        h.update(format!("{:?} {:?}", nested.background, nested.read).as_bytes());
-        for stroke in &nested.paint {
-            let ends = [&stroke.start, &stroke.end].map(|p| p.value_at(nested.paint_time));
-            h.update(format!("{ends:?} {stroke:?}").as_bytes());
+    match (&d.resident, &d.nested) {
+        (_, Some(nested)) => {
+            h.update(&nested.key?.to_le_bytes());
+            h.update(format!("{:?} {:?}", nested.background, nested.read).as_bytes());
+            for stroke in &nested.paint {
+                let ends = [&stroke.start, &stroke.end].map(|p| p.value_at(nested.paint_time));
+                h.update(format!("{ends:?} {stroke:?}").as_bytes());
+            }
+            if let Some((cover, w, height)) = &nested.mask_cov {
+                h.update(format!("mask {w} {height}").as_bytes());
+                h.update(cover);
+            }
         }
-        if let Some((cover, w, height)) = &nested.mask_cov {
-            h.update(format!("mask {w} {height}").as_bytes());
-            h.update(cover);
+        (Some(input), _) => {
+            h.update(&input.source_key.to_le_bytes());
+            h.update(input.coverage.as_deref().unwrap_or_default());
         }
-    } else {
-        h.update(&d.rgba);
+        (None, None) => match d.rgba.name() {
+            Some(key) => {
+                h.update(&key.to_le_bytes());
+            }
+            None => {
+                h.update(&d.rgba);
+            }
+        },
     }
     h.update(format!("{:?} {:?}", d.flare_lens_files, d.mask_paths).as_bytes());
     h.update(&d.tex_w.to_le_bytes());
@@ -290,7 +323,7 @@ fn frame_at(
             &layer.graph,
             effect,
             id,
-            lt,
+            (lt, lt),
             Arc::clone(&context),
             Some(&audio),
         )
@@ -653,7 +686,7 @@ mod tests {
                 width: 4,
                 height: 4,
                 background: [0.0; 4],
-                draws: Vec::new(),
+                draws: Default::default(),
                 camera: None,
                 key: Some(1),
                 px_per_metre: 1.0,
@@ -664,6 +697,7 @@ mod tests {
                 mask_cov: mask.map(|v| (Arc::new(vec![v; 16]).into(), 4, 4)),
             };
             sprite_name(&DofInputDraw {
+                resident: None,
                 rgba: Default::default(),
                 tex_w: 4,
                 tex_h: 4,
@@ -680,6 +714,8 @@ mod tests {
                 graph_fx: Vec::new(),
                 points_schedules: Vec::new(),
                 mask_paths: Vec::new(),
+                dof_inputs: Vec::new(),
+                mattes: Vec::new(),
                 moment: false,
             })
             .unwrap()

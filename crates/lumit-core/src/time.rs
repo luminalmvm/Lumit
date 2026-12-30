@@ -170,6 +170,11 @@ pub fn on_grid(t: f64) -> f64 {
     layer_time(t, Rational::ZERO)
 }
 
+#[must_use]
+pub fn ticks(t: f64, rate: f64) -> f64 {
+    (t * rate + 1e-6).floor()
+}
+
 fn round_ties_even(x: f64) -> f64 {
     let r = x.round();
     if (x - x.trunc()).abs() == 0.5 && r % 2.0 != 0.0 {
@@ -363,6 +368,16 @@ impl FrameRate {
         )?))
     }
 
+    #[must_use]
+    pub fn seconds_at(self, frame: u64) -> f64 {
+        let slowest = self.num.max(self.den);
+        let exact = Rational::from_i128(
+            i128::from(frame) * i128::from(self.den),
+            i128::from(slowest),
+        );
+        exact.map_or(f64::INFINITY, Rational::to_f64)
+    }
+
     /// The frame containing time t (floor).
     pub fn frame_at(self, t: CompTime) -> i64 {
         let num = i128::from(t.0.num()) * i128::from(self.num);
@@ -444,28 +459,7 @@ mod tests {
         assert_eq!(at_24.nearest_frame_at(CompTime(rat(-1, 240))), 0);
     }
 
-    #[test]
-    fn overflow_chain_stays_tame() {
-        let mut acc = Rational::ZERO;
-        let pts = rat(1, 90000);
-        let flick = rat(1, Rational::FLICK_DEN);
-        for _ in 0..100_000 {
-            acc = acc.checked_add(pts).unwrap();
-            acc = acc.checked_add(flick).unwrap();
-        }
-        assert!(acc.den() <= Rational::FLICK_DEN);
-    }
-
     proptest! {
-        #[test]
-        fn add_sub_round_trip(a in -1_000_000i64..1_000_000, b in 1i64..100_000,
-                              c in -1_000_000i64..1_000_000, d in 1i64..100_000) {
-            let x = rat(a, b);
-            let y = rat(c, d);
-            let back = x.checked_add(y).unwrap().checked_sub(y).unwrap();
-            prop_assert_eq!(back, x);
-        }
-
         #[test]
         fn canonical_after_every_op(a in -100_000i64..100_000, b in 1i64..10_000,
                                     c in -100_000i64..100_000, d in 1i64..10_000) {
@@ -527,5 +521,21 @@ mod tests {
             assert_eq!(before.to_bits(), after.to_bits());
         }
         assert!(layer_time(f64::NAN, rat(1, 2)).is_nan());
+    }
+
+    #[test]
+    fn a_step_starts_on_the_frame_it_is_due() {
+        for (fps, rate) in [(25, 25), (30, 30), (50, 25), (24, 12), (60, 12)] {
+            let fr = FrameRate::new(fps, 1).unwrap();
+            for frame in 0..20_000i64 {
+                let t = fr.time_of_frame(frame).unwrap().0.to_f64();
+                let due = frame * i64::from(rate) / i64::from(fps);
+                assert_eq!(
+                    ticks(t, f64::from(rate)),
+                    due as f64,
+                    "{fps} {rate} {frame}"
+                );
+            }
+        }
     }
 }

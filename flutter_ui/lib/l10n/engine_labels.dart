@@ -413,9 +413,9 @@ Map<String, String> get _built => {
       "Energy": l10n.fxEnergy,
       "Energy line": l10n.fxEnergyLine,
       "Every mask": l10n.fxEveryMask,
-      "Evolution speed": l10n.fxEvolutionSpeed,
+      "Evolution frequency": l10n.fxEvolutionFrequency,
       "Fire": l10n.fxFire,
-      "Flicker speed": l10n.fxFlickerSpeed,
+      "Flicker frequency": l10n.fxFlickerFrequency,
       "Glow distortion": l10n.fxGlowDistortion,
       "Glow falloff": l10n.fxGlowFalloff,
       "Ice": l10n.fxIce,
@@ -438,6 +438,7 @@ Map<String, String> get _built => {
       "Ghost": l10n.fxGhost,
       "Orbs": l10n.fxOrbs,
       "Picture": l10n.fxPicture,
+      "Picture below": l10n.adjustmentPictureBelow,
       "Solid": l10n.fxSolid,
       "Mixed": l10n.fxMixed,
       "Rainbow": l10n.fxRainbow,
@@ -1279,7 +1280,7 @@ Map<String, String> get _built => {
       "Emitter depth": l10n.fxEmitterDepth,
       "Emitter drags air": l10n.fxEmitterDragsAir,
       "Emitter orbit radius": l10n.fxEmitterOrbitRadius,
-      "Emitter orbit speed": l10n.fxEmitterOrbitSpeed,
+      "Emitter orbit frequency": l10n.fxEmitterOrbitFrequency,
       "Ends move apart": l10n.fxEndsMoveApart,
       "Event age": l10n.fxEventAge,
       "Event carry": l10n.fxEventCarry,
@@ -1292,7 +1293,7 @@ Map<String, String> get _built => {
       "Fine layer strength": l10n.fxFineLayerStrength,
       "Fit air box": l10n.fxFitAirBox,
       "Flake facing": l10n.fxFlakeFacing,
-      "Flake turn speed": l10n.fxFlakeTurnSpeed,
+      "Flake turn frequency": l10n.fxFlakeTurnFrequency,
       "Flame tint amount": l10n.fxFlameTintAmount,
       "Flashes per strike": l10n.fxFlashesPerStrike,
       "Floor brightness": l10n.fxFloorBrightness,
@@ -1413,7 +1414,7 @@ Map<String, String> get _built => {
       "Trail turn": l10n.fxTrailTurn,
       "Trail zoom": l10n.fxTrailZoom,
       "Turbulence build-up": l10n.fxTurbulenceBuildUp,
-      "Turbulence change speed": l10n.fxTurbulenceChangeSpeed,
+      "Turbulence change frequency": l10n.fxTurbulenceChangeFrequency,
       "Turbulence layers": l10n.fxTurbulenceLayers,
       "Turbulence strength": l10n.fxTurbulenceStrength,
       "Turbulence swirl size": l10n.fxTurbulenceSwirlSize,
@@ -1590,7 +1591,7 @@ Map<String, String> get _built => {
       "Pattern": l10n.fxPattern,
       "Curve": l10n.fxCurve,
       "Noise scale": l10n.fxNoiseScale,
-      "Noise speed": l10n.fxNoiseSpeed,
+      "Noise frequency": l10n.fxNoiseFrequency,
       "Offset z": l10n.fxOffsetZ,
       "From": l10n.fxFrom,
       "To": l10n.fxTo,
@@ -1871,6 +1872,7 @@ Map<String, String> get _built => {
       "Drop shadow": l10n.fxDropShadow,
       "Duration": l10n.fxDuration,
       "Echo": l10n.fxEcho,
+      "Film strip": l10n.fxFilmStrip,
       "Echo operator": l10n.fxEchoOperator,
       "Echo time (seconds)": l10n.fxEchoTimeSeconds,
       "Echoes": l10n.fxEchoes,
@@ -2200,7 +2202,7 @@ Map<String, String> get _built => {
       "Ripple": l10n.fxRipple,
       "Rise": l10n.fxRise,
       "Robust Video Matting": l10n.fxRobustVideoMatting,
-      "Roll speed": l10n.fxRollSpeed,
+      "Roll frequency": l10n.fxRollFrequency,
       "Rolloff": l10n.fxRolloff,
       "Keep hue": l10n.fxKeepHue,
       "Rotation": l10n.fxRotation,
@@ -2216,6 +2218,7 @@ Map<String, String> get _built => {
       "Roundness": l10n.fxRoundness,
       "Rows/columns jitter": l10n.fxRowsColumnsJitter,
       "Same": l10n.fxSame,
+      "Even spacing": l10n.fxEvenSpacing,
       "Samples": l10n.fxSamples,
       "Saturation": l10n.fxSaturation,
       "Sawtooth": l10n.fxSawtooth,
@@ -2461,6 +2464,26 @@ Map<String, String> get _built => {
       "Angular wobble": l10n.fxAngularWobble,
       "Trunk centre": l10n.fxTrunkCentre,
       "Layers": l10n.fxLayers,
+      "Frames in view": l10n.fxFramesInView,
+      "New path": l10n.fxNewPath,
+      "Turn over": l10n.fxTurnOver,
+      "Whole path": l10n.fxWholePath,
+      "Flies along": l10n.fxFliesAlong,
+      "Run": l10n.fxRun,
+      "Frame by frame": l10n.fxFrameByFrame,
+      "Each frame": l10n.fxEachFrame,
+      "Its own moment": l10n.fxItsOwnMoment,
+      "Plays the clip": l10n.fxPlaysTheClip,
+      "Whole picture": l10n.fxWholePicture,
+      "Edge printing": l10n.fxEdgePrinting,
+      "Soundtrack": l10n.fxSoundtrack,
+      "Curl": l10n.fxCurl,
+      "Backlight": l10n.fxBacklight,
+      "70 mm": l10n.fx70Mm,
+      "Light table": l10n.fxLightTable,
+      "Projector": l10n.fxProjector,
+      "Home movie": l10n.fxHomeMovie,
+      "Step": l10n.fxStep,
       "Steps": l10n.fxSteps,
       "Scratch colour": l10n.fxScratchColour,
       "Flakes": l10n.fxFlakes,
@@ -2847,7 +2870,7 @@ Map<String, String> get _built => {
       "Warp": l10n.fxWarp,
       "Wave": l10n.fxWave,
       "Wave height": l10n.fxWaveHeight,
-      "Wave speed": l10n.fxWaveSpeed,
+      "Wave frequency": l10n.fxWaveFrequency,
       "Wave type": l10n.fxWaveType,
       "Wave warp": l10n.fxWaveWarp,
       "Wave width": l10n.fxWaveWidth,
@@ -3044,7 +3067,7 @@ Map<String, String> get _built => {
       "Waviness": l10n.fxWaviness,
       "Wear": l10n.fxWear,
       "Auto tilt": l10n.fxAutoTilt,
-      "Auto tilt speed (Hz)": l10n.fxAutoTiltSpeedHz,
+      "Auto tilt frequency (Hz)": l10n.fxAutoTiltFrequencyHz,
       "Band contrast": l10n.fxBandContrast,
       "Card rainbow": l10n.fxCardRainbow,
       "Follow layer rotation": l10n.fxFollowLayerRotation,
@@ -3465,6 +3488,8 @@ Map<String, String> get _built => {
       "Noise dissolve": l10n.fxNoiseDissolve,
       "Soft iris": l10n.fxSoftIris,
       "Play or pause": l10n.keyPlayOrPause,
+      "Fine shuttle backwards": l10n.keyShuttleFineBackwards,
+      "Fine shuttle forwards": l10n.keyShuttleFineForwards,
       "Shuttle backwards": l10n.keyShuttleBackwards,
       "Shuttle pause": l10n.keyShuttlePause,
       "Stop and keep the playhead there": l10n.keyStopAndKeepThePlayheadThere,
@@ -3492,8 +3517,9 @@ Map<String, String> get _built => {
       "Insert at the playhead": l10n.keyInsertAtThePlayhead,
       "Overwrite at the playhead": l10n.keyOverwriteAtThePlayhead,
       "Replace the picked clip": l10n.keyReplaceThePickedClip,
-      "Fit to fill the work area": l10n.keyFitToFillTheWorkArea,
+      "Fit to fill the time selection": l10n.sourceFitToFillSelectionTip,
       "Ripple delete": l10n.keyRippleDelete,
+      "Ripple participation": l10n.cutIncludeInRipple,
       "Select clips": l10n.keySelectClips,
       "Cut clips with the razor": l10n.keyCutClipsWithTheRazor,
       "Ripple trim": l10n.keyRippleTrim,
@@ -3545,8 +3571,7 @@ Map<String, String> get _built => {
       "Turn automatic crossfades on or off":
           l10n.keyTurnAutomaticCrossfadesOnOrOff,
       "Turn quantise to frames on or off": l10n.keyTurnQuantiseToFramesOnOrOff,
-      "Lift the work area": l10n.keyLiftTheWorkArea,
-      "Extract the work area": l10n.keyExtractTheWorkArea,
+      "Lift selection": l10n.keyLiftSelection,
       "Match frame": l10n.keyMatchFrame,
       "Add the default transition": l10n.keyAddTheDefaultTransition,
       "Duplicate the picked clips": l10n.keyDuplicateThePickedClips,
@@ -3572,6 +3597,7 @@ Map<String, String> get _built => {
       "Save a version with a name": l10n.backupKeySaveVersion,
       "Import footage": l10n.keyImportFootage,
       "Export the composition": l10n.keyExportTheComposition,
+      "Export again": l10n.remoteExportAgain,
       "Export as Lottie or SVG": l10n.keyExportAsLottieOrSvg,
       "Export on another computer": l10n.keyExportOnAnotherComputer,
       "New composition": l10n.keyNewComposition,
@@ -3585,6 +3611,8 @@ Map<String, String> get _built => {
       "Zoom tool": l10n.keyZoomTool,
       "Anchor point tool": l10n.keyAnchorPointTool,
       "Razor tool": l10n.keyRazorTool,
+      "Ripple paste": l10n.cutRipplePaste,
+      "Hold to scrub the playhead with the cursor": l10n.cutHoldPlayheadCursor,
       "Shape tool": l10n.keyShapeTool,
       "Pen tool": l10n.keyPenTool,
       "Rotation tool": l10n.keyRotationTool,
@@ -3640,6 +3668,7 @@ Map<String, String> get _built => {
       "Give the layer a Retime": l10n.keyGiveTheLayerARetime,
       "Hold the frame at the playhead": l10n.keyHoldTheFrameAtThePlayhead,
       "Ramp the speed from the playhead": l10n.keyRampTheSpeedFromThePlayhead,
+      "Show the speed graph": l10n.keyShowTheSpeedGraph,
       "Apply the last effect again": l10n.keyApplyTheLastEffectAgain,
       "Remove every effect from the selected layers":
           l10n.keyRemoveEveryEffectFromTheSelectedLayers,
@@ -3708,6 +3737,8 @@ Map<String, String> get _built => {
       "Full resolution": l10n.keyFullResolution,
       "Half resolution": l10n.keyHalfResolution,
       "Quarter resolution": l10n.keyQuarterResolution,
+      "Show or hide guides": l10n.keyShowGuides,
+      "Paste last attributes": l10n.pasteLastAttributes,
       "Show or hide the rulers": l10n.keyShowOrHideTheRulers,
       "Show or hide the transparency grid": l10n.keyShowOrHideTheGrid,
       "Open another Viewer": l10n.keyOpenAnotherViewer,
@@ -3766,7 +3797,7 @@ Map<String, String> get _built => {
       "Graph editor": l10n.keyGraphEditor,
       "Panels": l10n.keyPanels,
       "Effect controls": l10n.keyEffectControls,
-      "Cut timeline": l10n.keyCutTimeline,
+      "NLE timeline": l10n.keyNleTimeline,
       "Captions panel": l10n.keyCaptionsPanel,
       "Split the caption at the playhead": l10n.keySplitTheCaptionAtThePlayhead,
       "Join the selected captions": l10n.keyJoinTheSelectedCaptions,
@@ -3914,6 +3945,8 @@ Map<String, String> get _built => {
       "Paste words": l10n.histPasteWords,
       "Move words": l10n.histMoveWords,
       "Restore words": l10n.histRestoreWords,
+      "Delete pauses": l10n.histDeletePauses,
+      "Lift pauses": l10n.histLiftPauses,
       "Shorten pauses": l10n.histShortenPauses,
       "Delete filler words": l10n.histDeleteFillerWords,
       "Correct words": l10n.histCorrectWords,
@@ -4005,6 +4038,7 @@ Map<String, String> get _built => {
       "Set colour mixing": l10n.histSetColourMixing,
       "Set node graph overscan": l10n.histSetGraphRoom,
       "Edit swatches": l10n.histEditSwatches,
+      "Edit palettes": l10n.histEditPalettes,
       "Edit notes": l10n.histEditNotes,
       "Set colour management": l10n.histSetColourManagement,
       "Set footage colour space": l10n.histSetFootageColourSpace,
@@ -4017,6 +4051,7 @@ Map<String, String> get _built => {
       "Set audio streams": l10n.histSetAudioStreams,
       "Move master fader": l10n.histMoveMasterFader,
       "Edit gain": l10n.histEditGain,
+      "Change audio channel layout": l10n.audioChannelFormatHistory,
       "Set automation mode": l10n.histSetAutomationMode,
       "Solo safe switch": l10n.histSoloSafeSwitch,
       "Edit lower behind": l10n.histEditLowerBehind,
@@ -4479,26 +4514,20 @@ String? effectBadge(String key, [String? detail]) {
 
 bool hasEffectBadge(String key) => effectBadge(key) != null;
 
-/// What a model pack does, for the line under its name on the Addons page.
+/// What an addon is for, as the heading it is listed under on the Addons page.
 ///
-/// The word arrives as one of the six tasks a pack may declare in its manifest
-/// (docs/impl/addons.md §4). A task this build has no word for comes back as it
+/// The word arrives as the task a pack declares in its manifest, or `files` for
+/// a program that opens them. A task this build has no word for comes back as it
 /// arrived, which is what a catalogue written for a newer Lumit would send.
-String addonTask(String task) {
-  switch (task) {
-    case 'synthesis':
-      return l10n.addonTaskSynthesis;
-    case 'depth':
-      return l10n.addonTaskDepth;
-    case 'matte':
-      return l10n.addonTaskMatte;
-    case 'segmentation':
-      return l10n.addonTaskSegmentation;
-    case 'speech':
-      return l10n.addonTaskSpeech;
-    case 'voice':
-      return l10n.addonTaskVoice;
-    default:
-      return task;
-  }
-}
+String addonTask(String task) => switch (task) {
+      'matte' => l10n.fxRemoveBackground,
+      'depth' => l10n.addonGroupDepth,
+      'segmentation' => l10n.fxRotoBrush,
+      'synthesis' => l10n.addonGroupInterpolation,
+      'speech' => l10n.speechPreferences,
+      'alignment' => l10n.speechWordTiming,
+      'diarization' => l10n.addonGroupSpeakers,
+      'voice' => l10n.fxVoiceIsolation,
+      'files' => l10n.addonGroupImport,
+      _ => task,
+    };

@@ -44,7 +44,7 @@ impl LayerReference {
     #[frb(sync)]
     pub fn get_graph_ties(&self) -> Result<Vec<BridgeWireTie>, BridgeError> {
         Ok(self
-            .item()?
+            .graph_subject()?
             .graph
             .ties
             .iter()
@@ -55,13 +55,9 @@ impl LayerReference {
     /// Replace the ties on this layer's graph, as one undo step.
     #[frb(sync)]
     pub fn set_graph_ties(&self, ties: Vec<BridgeWireTie>) -> Result<(), BridgeError> {
-        let mut graph = self.item()?.graph;
+        let mut graph = self.graph_subject()?.graph;
         graph.ties = ties.into_iter().map(BridgeWireTie::core).collect();
-        self.commit(Op::SetLayerGraph {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            graph: Box::new(graph),
-        })
+        self.commit_graph(graph, None)
     }
 }
 

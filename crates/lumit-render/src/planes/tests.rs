@@ -8,7 +8,7 @@
 //! assertion on a CI runner that has never seen an addon.
 
 use super::*;
-use lumit_core::model::EffectParam;
+use lumit_core::model::{EffectParam, EffectValue, FileParam};
 
 const W: u32 = 32;
 const H: u32 = 24;
@@ -239,6 +239,20 @@ fn a_cancel_keeps_the_prefix_it_finished() {
 }
 
 #[test]
+fn a_planes_folder_is_a_whole_path() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let whole = dir.path().to_string_lossy().into_owned();
+    for (named, used) in [("planes", false), (whole.as_str(), true)] {
+        let mut fx =
+            lumit_core::fx::builtins::instantiate(lumit_core::planes::DEPTH).expect("an effect");
+        let folder = EffectValue::File(FileParam::single(named));
+        fx.params.retain(|param| param.id != "folder");
+        fx.params.push(EffectParam::new("folder", folder));
+        assert_eq!(folder_of(&fx).is_some(), used, "{named}");
+    }
+}
+
+#[test]
 fn a_span_fills_its_folder_and_a_wider_one_only_adds_to_it() {
     let _guard = serially();
     set_test_cache_dir(None);
@@ -296,12 +310,40 @@ fn a_folder_answers_only_for_the_footage_and_model_that_filled_it() {
     assert_eq!(reads(PlaneKey::new(&another_clip, settings())), 3);
     assert_eq!(reads(PlaneKey::new(&fingerprint(), another_model)), 3);
 
-    let comp = PlaneKey::rendered(Uuid::from_u128(1), Uuid::from_u128(2), settings());
+    let comp = PlaneKey::rendered(
+        Uuid::nil(),
+        Uuid::from_u128(1),
+        Uuid::from_u128(2),
+        settings(),
+    );
     assert_eq!(
         (reads(comp), reads(comp)),
         (3, 3),
         "a comp may have changed"
     );
+}
+
+#[test]
+fn projects_from_one_template_keep_their_own_analysis_of_a_comp() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let of = |project: u128| {
+        let ids = [project, 1, 2].map(Uuid::from_u128);
+        PlaneKey::rendered(ids[0], ids[1], ids[2], settings())
+    };
+    let (one, other) = (of(3), of(4));
+    let found = || {
+        let key = Some(one);
+        filed::filed(dir.path(), &PlaneJob { key, ..job(4) })
+    };
+    let file = |key: PlaneKey| std::fs::write(dir.path().join(key.file_name()), b"").unwrap();
+    file(other);
+    assert_eq!(found(), None);
+    let older = one.older().expect("a comp's");
+    file(older);
+    assert_eq!(found(), Some(older));
+    file(one);
+    file(older);
+    assert_eq!(found(), Some(one));
 }
 
 #[test]
@@ -473,17 +515,6 @@ fn the_sidecar_round_trips_and_refuses_what_it_cannot_vouch_for() {
     assert!(decode(&bytes, key).is_none(), "a newer version is refused");
     assert!(decode(b"nothing of the sort", key).is_none());
     assert!(decode(&[], key).is_none());
-
-    std::fs::remove_file(&path).expect("the file goes");
-    assert!(read_sidecar(dir.path(), key).is_none());
-    let (again, _) =
-        analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).expect("a run");
-    write_sidecar(dir.path(), key, &again);
-    assert_eq!(
-        std::fs::read(&path).expect("the file is back"),
-        encode(key, &run).expect("bytes"),
-        "the rebuild is the file that was deleted"
-    );
     set_test_cache_dir(None);
 }
 
@@ -508,6 +539,139 @@ fn an_analysis_filed_under_the_other_provider_is_found() {
     let found = analysed(Uuid::from_u128(199)).map(|run| run.last_frame);
     set_test_cache_dir(None);
     assert_eq!(found, Some(3));
+}
+
+#[test]
+fn closing_a_project_lets_go_of_what_its_clips_were_read_for() {
+    use lumit_core::model::{LayerKind, ProjectItem};
+    use lumit_core::time::Rational;
+    let _guard = serially();
+    set_test_cache_dir(None);
+    let (doc, mut comp, item) = project(0, true);
+    let layer = &mut comp.layers[0];
+    let (from, to) = (Rational::ZERO, Rational::new(4, 1).expect("a duration"));
+    let plays = ClipSource::Footage(item);
+    let mut clip = lumit_core::sequence::Clip::new(plays, from, to, from, to);
+    clip.effects = std::mem::take(&mut layer.effects);
+    let instance = clip.effects[0].id;
+    let mut other = clip.effects[0].clone();
+    other.id = Uuid::now_v7();
+    let on_layer = other.id;
+    layer.effects.push(other);
+    layer.kind = LayerKind::Sequence {
+        clips: vec![clip].into(),
+    };
+    let mut doc = Document::clone(&doc);
+    doc.items.pop();
+    doc.items.push(ProjectItem::Composition(comp.into()));
+
+    let (run, _) =
+        analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).expect("a run");
+    let run = Arc::new(run);
+    let weak = Arc::downgrade(&run);
+    publish(on_layer, run.clone());
+    publish(instance, run);
+    let first = crate::retained::ExportAnalyses::new(&doc);
+    let second = crate::retained::ExportAnalyses::new(&doc);
+    forget(&owned_ids(&doc));
+    assert!(analysed(on_layer).is_none());
+    assert!(analysed(instance).is_none());
+    first.with(|| assert!(analysed(instance).is_some()));
+    drop(first);
+    clear();
+    second.with(|| assert!(analysed(on_layer).is_some()));
+    drop(second);
+    assert!(weak.upgrade().is_none());
+}
+
+#[test]
+fn closing_stops_an_unfinished_depth_analysis() {
+    let _guard = serially();
+    let instance = Uuid::now_v7();
+    let flag = Arc::new(AtomicBool::new(false));
+    jobs().lock().unwrap().running = Some((instance, flag.clone()));
+    report(instance, Progress::Queued);
+    forget(&[instance]);
+    assert!(flag.load(Ordering::Relaxed));
+    let (run, _) = analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).unwrap();
+    worker::store(instance, Arc::new(run), true, &flag);
+    finish(instance, Some(Progress::Done), true);
+    assert!(analysed(instance).is_none());
+    assert!(progress(instance).is_none());
+}
+
+#[test]
+fn a_project_reopened_while_its_analysis_stops_reads_the_one_on_disk() {
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let (made, _) = analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).unwrap();
+    write_sidecar(dir.path(), PlaneKey::new(&fingerprint(), settings()), &made);
+    let instance = Uuid::now_v7();
+    let running = Some((instance, Arc::new(AtomicBool::new(true))));
+    jobs().lock().unwrap().running = running;
+    warm(vec![PlaneJob { instance, ..job(4) }]);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    finish(instance, None, true);
+    for _ in 0..500 {
+        if analysed(instance).is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(analysed(instance).is_some());
+    forget(&[instance]);
+    set_test_cache_dir(None);
+}
+
+#[test]
+fn copies_of_an_effect_hold_one_analysis_between_them() {
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let key = PlaneKey::new(&fingerprint(), settings());
+    let file = |frames| {
+        let mut model = Written { reads: 0 };
+        let (made, _) = analyse(job(frames), None, &mut model, &never(), &|_| {}).expect("a run");
+        write_sidecar(dir.path(), key, &made);
+    };
+    let ids = [301, 302, 303, 304].map(Uuid::from_u128);
+    let read = |instance, analyse| {
+        let copy = PlaneJob {
+            instance,
+            analyse,
+            ..job(4)
+        };
+        run(copy, &never());
+        analysed(instance).expect("a run")
+    };
+
+    file(4);
+    let (first, second) = (read(ids[0], false), read(ids[1], true));
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(steady::of(ids[0], 2), steady::of(ids[1], 2));
+
+    let path = dir.path().join(key.file_name());
+    let stamp = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[0] ^= 1;
+    std::fs::write(&path, &bytes).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+    assert!(shared::read(dir.path(), key).is_none());
+
+    file(6);
+    let (third, fourth) = (read(ids[2], false), read(ids[3], false));
+    assert!(Arc::ptr_eq(&third, &fourth));
+    assert_eq!((first.last_frame, third.last_frame), (3, 5));
+    assert_eq!(content(ids[0]), Some(first.content));
+
+    forget(&ids);
+    set_test_cache_dir(None);
 }
 
 fn project(

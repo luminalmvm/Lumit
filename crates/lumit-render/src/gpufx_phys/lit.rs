@@ -44,7 +44,7 @@ fn comp_lights(
         inputs: None,
     });
     let read = lumit_core::model::context_reader(&context, tc);
-    src.comp
+    src.on_own_clock()
         .lights_at(
             tc,
             &read,

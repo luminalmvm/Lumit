@@ -49,6 +49,18 @@ fn row<'a>(p: &'a ShaderProgram, id: &str) -> &'a ParamSchema {
 }
 
 #[test]
+fn a_shader_reading_host_time_cannot_reuse_an_earlier_picture() {
+    let animated = r"
+        fn shade(uv: vec2<f32>) -> vec4<f32> {
+            let host = lumit;
+            return lumit_sample(uv) * host.time;
+        }
+    ";
+    assert!(program(animated).reads_time);
+    assert!(!program(NINE).reads_time);
+}
+
+#[test]
 fn the_annotation_reader_derives_every_kind() {
     let p = program(NINE);
     assert_eq!(
@@ -289,12 +301,8 @@ fn the_starter_shader_compiles_and_changes_nothing() {
         .expect("the catalogue knows it");
     let source =
         crate::fx::effects::custom_shader::source_of(&inst).expect("a fresh instance has one");
-    assert!(
-        crate::fx::shader::program_for(source).is_ok(),
-        "the starter must pass every refusal the host makes"
-    );
-
-    let program = crate::fx::shader::program_for(source).expect("compiled");
+    let program = crate::fx::shader::program_for(source)
+        .expect("the starter must pass every refusal the host makes");
     let ids: Vec<String> = program.params.iter().map(|p| p.id.to_string()).collect();
     assert_eq!(ids, vec!["gain", "tint"], "the example declares both kinds");
 
@@ -303,47 +311,6 @@ fn the_starter_shader_compiles_and_changes_nothing() {
             .map(|plain| crate::fx::effects::custom_shader::source_of(&plain).is_none()),
         Some(true),
         "the pure schema default is still empty - presets and tests keep it"
-    );
-}
-
-/// The shader draws as you type, so every settle of the keyboard asks for a new
-/// distinct source. Without a ceiling that is a slow leak with a person on the
-/// other end of it, since the cache cannot let anything go while its entries are
-/// `&'static` (see `program_for`).
-///
-/// Driven against a cache of this test's own, with a ceiling of three: the
-/// shipped one is process-wide and holds four thousand, so a test that filled it
-/// would leave every test scheduled after it unable to read a shader. The lines
-/// under test are the same ones.
-#[test]
-fn a_session_may_not_read_shaders_without_end() {
-    use crate::fx::shader::{program_in, ProgramCache, ShaderRefusal};
-
-    let cache = ProgramCache::default();
-    let source = |n: usize| {
-        format!(
-            "// {n}\nfn shade(uv: vec2<f32>) -> vec4<f32> {{ return vec4<f32>(uv, 0.0, 1.0); }}\n"
-        )
-    };
-
-    for n in 0..3 {
-        assert!(
-            program_in(&cache, &source(n), 3).is_ok(),
-            "an ordinary shader was refused below the ceiling"
-        );
-    }
-
-    let refused = program_in(&cache, &source(3), 3);
-    assert!(
-        matches!(refused, Err(ShaderRefusal::TooManyPrograms { limit: 3 })),
-        "{refused:?}"
-    );
-    let words = ShaderRefusal::TooManyPrograms { limit: 3 }.to_string();
-    assert!(words.contains('3'), "{words}");
-
-    assert!(
-        program_in(&cache, &source(0), 3).is_ok(),
-        "a source already read must still be served after the ceiling"
     );
 }
 

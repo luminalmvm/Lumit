@@ -20,6 +20,7 @@ use crate::fx::{
     schema::ParamGroup,
 };
 use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
+use crate::planes::sources::played;
 use crate::stabilise::analysis::Filed;
 use crate::stabilise::motion::{Mat3, IDENTITY};
 use crate::stabilise::plan::{plan_for, FrameMap, Plan, PlanRows};
@@ -621,7 +622,7 @@ pub fn needed_scale(
     planned_held(&Reader {
         doc,
         comp,
-        layer,
+        layer: &played(layer, inst.id),
         inst,
     })
     .map(|p| (p.plan.framed.needed, p.plan.framed.short))
@@ -640,7 +641,7 @@ pub fn reversing<'a>(
     let (target, _) = reversed(doc, comp, layer, inst)?;
     let fx = forward(target)?;
     let ready = crate::stabilise::analysis::filed(fx.id)
-        .is_some_and(|f| Some(f.source) == source_of(target));
+        .is_some_and(|f| Some(f.source) == source_of(&played(target, fx.id)));
     Some((target, fx, ready))
 }
 
@@ -659,7 +660,7 @@ pub fn dropping(
     let p = planned(&Reader {
         doc,
         comp,
-        layer,
+        layer: &played(layer, inst.id),
         inst,
     })?;
     let mut out = dropped(inst, &p.filed.points);
@@ -692,6 +693,7 @@ impl EffectDef for StabiliseDef {
         let (Some(comp), Some(layer)) = (comp, layer) else {
             return push_map(push, &IDENTITY, 1.0, [0.0; 2], false);
         };
+        let layer = &*played(layer, cx.inst.id);
         let reader = Reader {
             doc,
             comp,

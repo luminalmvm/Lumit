@@ -5,11 +5,14 @@
 //! The maths lives in `lumit_core::haze`, the oracle this kernel is compared
 //! against.
 
+use crate::own_shader::OwnShaders as _;
+
+use super::lighting::casters::{self, ShadowCasters};
 use super::lighting::maps::map_layout;
-use super::lighting::{air_params, LightingLight, ShadowCasters};
+use super::lighting::{air_params, LightingLight};
 use super::{work_texture, FxEngine};
 use crate::mesh::shadow::ShadowMaps;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 mod boxes;
 mod embers;
@@ -136,7 +139,7 @@ struct HazeParams {
 pub(super) struct HazeFx {
     module: wgpu::ShaderModule,
     march_layout: wgpu::BindGroupLayout,
-    march: std::sync::OnceLock<wgpu::ComputePipeline>,
+    march: [std::sync::OnceLock<wgpu::ComputePipeline>; 2],
     /// The same walk into half floats whatever the project's depth, for boxes.
     wide_layout: wgpu::BindGroupLayout,
     boxes: BoxFx,
@@ -166,7 +169,8 @@ impl HazeSlot {
 
     pub(super) fn boxes_ahead(&self, ctx: &GpuContext) {
         let fx = self.get(ctx);
-        fx.boxes(ctx);
+        fx.boxes(ctx, false);
+        fx.boxes(ctx, true);
         fx.embers(ctx);
     }
 
@@ -229,6 +233,7 @@ impl HazeFx {
             uniform(6),
         ];
         entries.extend(map_layout((8, 15), wgpu::ShaderStages::COMPUTE));
+        entries.extend(casters::layout(17, wgpu::ShaderStages::COMPUTE));
         let march_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-haze-march-layout"),
             entries: &entries,
@@ -263,18 +268,21 @@ impl HazeFx {
         });
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-haze"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                concat!(
-                    include_str!("../fx_noise_core.wgsl"),
-                    include_str!("../light_core.wgsl"),
-                    include_str!("../shadow_core.wgsl"),
-                    include_str!("../environment_core.wgsl"),
-                    include_str!("../fx_lighting.wgsl"),
-                    include_str!("../fx_volumetric.wgsl"),
-                    include_str!("../fx_volumetric_boxes.wgsl")
-                ),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(
+                    working,
+                    concat!(
+                        include_str!("../fx_noise_core.wgsl"),
+                        include_str!("../light_core.wgsl"),
+                        include_str!("../shadow_core.wgsl"),
+                        include_str!("../environment_core.wgsl"),
+                        include_str!("../fx_lighting.wgsl"),
+                        include_str!("../fx_volumetric.wgsl"),
+                        include_str!("../fx_volumetric_boxes.wgsl")
+                    ),
+                )
+                .into(),
+            ),
         });
         Self {
             apply: haze_pipeline(ctx, &module, &[&apply_layout], "haze_apply"),
@@ -289,10 +297,17 @@ impl HazeFx {
         }
     }
 
-    fn march(&self, ctx: &GpuContext) -> &wgpu::ComputePipeline {
-        self.march.get_or_init(|| {
+    fn march(&self, ctx: &GpuContext, many: bool) -> &wgpu::ComputePipeline {
+        self.march[usize::from(many)].get_or_init(|| {
             let layouts = [&self.march_layout, &self.boxes.march_layout];
-            haze_pipeline(ctx, &self.module, &layouts, "haze_march")
+            let options = wgpu::PipelineCompilationOptions {
+                constants: &casters::variant(many),
+                zero_initialize_workgroup_memory: false,
+            };
+            let layout = ctx.effect_layout("haze_march", &layouts);
+            let [march] =
+                crate::compiling::kernels(ctx, &options, [("haze_march", &self.module, &layout)]);
+            march
         })
     }
 
@@ -304,17 +319,23 @@ impl HazeFx {
         self.embers.get_or_init(|| EmberFx::new(ctx))
     }
 
-    fn boxes(&self, ctx: &GpuContext) -> &BoxPipelines {
-        self.boxes.pipes(ctx, &self.module, &self.wide_layout)
+    fn boxes(&self, ctx: &GpuContext, many: bool) -> &BoxPipelines {
+        (self.boxes).pipes(ctx, &self.module, &self.wide_layout, many)
     }
 }
 
-pub(super) fn build(ctx: &GpuContext) {
-    let fx = HazeFx::new(ctx);
-    fx.boxes(ctx);
+#[cfg(any(
+    target_os = "macos",
+    all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+))]
+pub(super) fn build(ctx: &GpuContext, slot: &HazeSlot) {
+    let fx = slot.get(ctx);
+    fx.boxes(ctx, false);
+    fx.boxes(ctx, true);
     fx.embers(ctx);
     fx.lens(ctx);
-    fx.march(ctx);
+    fx.march(ctx, false);
+    fx.march(ctx, true);
 }
 
 fn haze_pipeline(
@@ -534,6 +555,7 @@ impl FxEngine {
                 },
             ];
             entries.extend(self.lighting.map_entries((8, 15), &v_maps, maps));
+            entries.extend(casters::entries(17, casters, &self.lighting.no_casters));
             if !volumes.is_empty() {
                 entries.push(view_entry(23, &v_middle));
             }
@@ -550,7 +572,8 @@ impl FxEngine {
         };
         let made: Vec<_> = walks.iter().map(walk).collect();
         let boxes = Boxes::new(ctx, &fx.boxes, textures, volumes, op.no_shadow.as_ref());
-        let pipes = (!volumes.is_empty()).then(|| fx.boxes(ctx));
+        let many = ShadowCasters::many(casters);
+        let pipes = (!volumes.is_empty()).then(|| fx.boxes(ctx, many));
         let mut enc = ctx.encoder("fx-haze-march");
         if let Some(pipes) = pipes {
             boxes.prepare(&mut enc, pipes, &made[0].2, volumes);
@@ -560,7 +583,7 @@ impl FxEngine {
                 label: Some("fx-haze-march"),
                 timestamp_writes: None,
             });
-            pass.set_pipeline(pipes.map_or_else(|| fx.march(ctx), |p| &p.march));
+            pass.set_pipeline(pipes.map_or_else(|| fx.march(ctx, many), |p| &p.march));
             pass.set_bind_group(1, &boxes.march, &[]);
             for (_, _, bind) in &made {
                 pass.set_bind_group(0, bind, &[]);

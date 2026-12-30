@@ -8,6 +8,10 @@ impl FxCache {
         self.repeats = on;
     }
 
+    pub fn drawn_again(&mut self, again: bool) {
+        self.again = again;
+    }
+
     pub(super) fn files(&self) -> bool {
         self.keep || self.repeats
     }
@@ -35,7 +39,7 @@ impl FxCache {
     }
 
     pub(super) fn wanted(&self, key: u128) -> bool {
-        self.keep || (self.repeats && self.seen.contains(&key))
+        self.keep || (self.repeats && (self.again || self.seen.contains(&key)))
     }
 
     pub(super) fn held(&mut self, key: &u128) -> Option<Tex> {

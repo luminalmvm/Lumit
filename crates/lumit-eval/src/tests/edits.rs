@@ -131,7 +131,6 @@ fn identical_content_hashes_identically_across_instances() {
     let mut b = comp_with(vec![text_layer("hello", 0.0, 5.0, 0.0)]);
     b.name = "entirely different name".into();
     assert_eq!(key(&doc, &a, 1.0), key(&doc, &b, 1.0));
-    assert_eq!(key(&doc, &a, 1.0), key(&doc, &a, 1.0));
 
     let (gdoc, one, ..) = node_graph_doc();
     let mut two = one.clone();

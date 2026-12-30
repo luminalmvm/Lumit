@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::interp::{charge, LIMIT, SPENT};
 use super::{with_own_keys, Answer, Language, OwnKeys, Slot, FOR_ITS_HALF, READ_ITSELF};
 use crate::anim::{evaluate, keys_kept_in, Property};
+use crate::expression::budget::{charge, LIMIT, SPENT};
 use crate::expression::point_row::one_point;
 use crate::expression::{ahead, number_of, run_javascript, ExpressionContext};
 
@@ -74,7 +74,7 @@ impl LastRun {
     ) -> f64 {
         let context = Arc::new(context);
         if Language::of(&property.extra) != Language::JavaScript {
-            return property.value_at_with_context(t, context);
+            return super::super::evaluate_property_at(text, Some(context), &property.extra, t);
         }
         let (context, t, _restore) = ahead::taken(Some(context), t);
         let context = context.as_deref();

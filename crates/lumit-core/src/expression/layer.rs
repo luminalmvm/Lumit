@@ -114,9 +114,9 @@ fn convert(
         let clocks = GroupClocks::new(comp);
         let at = |l: &model::Layer| clocks.comp_time_from(context.layer, l.id, t);
         let read = super::space::reader(&context, comp_id, at);
-        let space = super::space::space(&context.document, comp, layer, &at, &read);
+        let space = super::space::space(&context, comp, layer, &at, &read);
         // Each layer placed reads nine properties.
-        if !crate::expression::script::interp::charge(space.cost.saturating_mul(9)) {
+        if !super::budget::charge(space.cost.saturating_mul(9)) {
             return None;
         }
         let out = space.carry(way, point_of(point), point.len())?;

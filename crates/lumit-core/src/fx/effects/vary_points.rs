@@ -209,7 +209,7 @@ pub struct VaryPoints {
     /// How fast the noise evolves, and how many waves pass a point, per
     /// second. 0 holds them still.
     #[slider(
-        label = "Noise speed",
+        label = "Noise frequency",
         min = 0.0,
         max = 5.0,
         default = 0.0,
@@ -755,6 +755,7 @@ impl EffectDef for VaryPointsDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(VaryPoints::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
+        crate::fx::drivers::pace::push_pace(cx, "noise_speed", push);
     }
 
     /// `None` while it needs a picture and has none, which leaves the stream
@@ -764,7 +765,8 @@ impl EffectDef for VaryPointsDef {
         p: Params<'_>,
         cx: &crate::fx::registry::ModifyCx<'_>,
     ) -> Option<PointsStream> {
-        let vary = VaryPoints::read(p);
+        let mut vary = VaryPoints::read(p);
+        vary.noise_speed = crate::fx::drivers::pace::pace(p, vary.noise_speed);
         if vary.needs_picture() && cx.sampled.is_none() {
             return None;
         }
