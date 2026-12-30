@@ -645,18 +645,44 @@ struct WebDevice {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[cfg(target_arch = "wasm32")]
-static WEB_DEVICE: std::sync::OnceLock<WebDevice> = std::sync::OnceLock::new();
+static WEB_DEVICE: std::sync::Mutex<Option<WebDevice>> = std::sync::Mutex::new(None);
+
+#[cfg(target_arch = "wasm32")]
+fn web_device_held() -> std::sync::MutexGuard<'static, Option<WebDevice>> {
+    WEB_DEVICE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[must_use]
+pub fn web_device_ready() -> bool {
+    web_device_held().is_some()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn lose_web_device() {
+    let Some(web) = web_device_held().take() else {
+        return;
+    };
+    let said = "lumit-gpu: device lost in the browser";
+    note!("{said}");
+    diagnose(said);
+    web.lost.store(true, std::sync::atomic::Ordering::Relaxed);
+    CANVASES.with(|canvases| canvases.borrow_mut().clear());
+}
 
 /// Ask the browser for its graphics card. WebGPU answers with promises, and
-/// the page's one thread can't wait for those in place, so this runs once,
-/// awaited, before the first context is made. Every context then shares the
-/// one device, as a browser tab would want.
+/// the page's one thread can't wait for those in place, so this is awaited
+/// before the first context is made, and again after the browser takes the
+/// device away. Every context shares the one device.
 #[cfg(target_arch = "wasm32")]
 pub async fn prepare_web() -> Result<(), GpuError> {
-    if WEB_DEVICE.get().is_some() {
+    if web_device_ready() {
         return Ok(());
     }
     let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
@@ -674,19 +700,34 @@ pub async fn prepare_web() -> Result<(), GpuError> {
         .request_device(&descriptor(&adapter), None)
         .await
         .map_err(|e| GpuError::Device(e.to_string()))?;
-    let _ = WEB_DEVICE.set(WebDevice {
+    *web_device_held() = Some(WebDevice {
         instance,
         adapter,
         device,
         queue,
+        lost: Default::default(),
     });
     Ok(())
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn web_device() -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
-    let web = WEB_DEVICE.get().ok_or(GpuError::NoAdapter)?;
-    Ok((web.adapter.clone(), web.device.clone(), web.queue.clone()))
+pub(crate) fn web_device() -> Result<
+    (
+        wgpu::Adapter,
+        wgpu::Device,
+        wgpu::Queue,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ),
+    GpuError,
+> {
+    let held = web_device_held();
+    let web = held.as_ref().ok_or(GpuError::NoAdapter)?;
+    Ok((
+        web.adapter.clone(),
+        web.device.clone(),
+        web.queue.clone(),
+        std::sync::Arc::clone(&web.lost),
+    ))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -713,7 +754,8 @@ pub fn show_on_canvas(
     picture: &wgpu::Texture,
     view: u32,
 ) -> Result<u64, String> {
-    let web = WEB_DEVICE.get().ok_or("no graphics card")?;
+    let held = web_device_held();
+    let web = held.as_ref().ok_or("no graphics card")?;
     let (width, height) = (picture.width(), picture.height());
     let format = picture.format().remove_srgb_suffix();
     CANVASES.with(|canvases| {

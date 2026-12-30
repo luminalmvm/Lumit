@@ -255,9 +255,9 @@ impl GpuContext {
         // The browser's, asked for once before anything was drawn
         // ([`prepare_web`]), because the page can't wait for a promise in place.
         #[cfg(target_arch = "wasm32")]
-        let (adapter, (device, queue)) = {
-            let (adapter, device, queue) = device::web_device()?;
-            (adapter, (device, queue))
+        let (adapter, (device, queue), lost) = {
+            let (adapter, device, queue, lost) = device::web_device()?;
+            (adapter, (device, queue), lost)
         };
         // The one moment an adapter is in hand, which is the only place Vulkan
         // will say how big the card is (see [`video_memory_bytes`]).
@@ -376,14 +376,18 @@ impl GpuContext {
         // driver calls this on a thread and at a moment of its own choosing, so
         // all it may do is raise the flag; the render worker reads it between
         // frames and rebuilds on the road docs/13 §4 sets out.
+        #[cfg(not(target_arch = "wasm32"))]
         let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let raise = std::sync::Arc::clone(&lost);
-        device.set_device_lost_callback(move |reason, msg| {
-            let said = format!("lumit-gpu: device lost ({reason:?}): {msg}");
-            note!("{said}");
-            diagnose(&said);
-            raise.store(true, std::sync::atomic::Ordering::Relaxed);
-        });
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let raise = std::sync::Arc::clone(&lost);
+            device.set_device_lost_callback(move |reason, msg| {
+                let said = format!("lumit-gpu: device lost ({reason:?}): {msg}");
+                note!("{said}");
+                diagnose(&said);
+                raise.store(true, std::sync::atomic::Ordering::Relaxed);
+            });
+        }
 
         // Ask the adapter once, here, while it is still in hand: nothing
         // downstream holds one, and the answer never changes for a given device.
