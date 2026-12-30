@@ -10,6 +10,7 @@ use lumit_core::model::{
 use lumit_core::ops::{apply, Op};
 use lumit_render::headless::HeadlessRenderer;
 use std::sync::Arc;
+use std::time::Instant;
 use uuid::Uuid;
 
 const WIDE: u32 = 320;
@@ -123,4 +124,38 @@ fn a_dragged_cloud_starts_from_the_look_it_had() {
     let most = jumps.fold(0.0, |m: f64, j| m.max(j.abs()));
     assert!(a.iter().any(|v| *v > 150.0), "no lit cloud: {a:?}");
     assert!(mean.abs() < 1.5 && most < 12.0, "mean {mean}, most {most}");
+}
+
+#[test]
+fn a_cloud_played_frame_by_frame_bakes_its_light_in_turns() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut cloud = builtins::instantiate_for_raster("cloud", 1920.0, 1080.0).unwrap();
+    let quality = cloud.params.iter_mut().find(|p| p.id == "quality").unwrap();
+    quality.value = EffectValue::Choice(0);
+    set(&mut cloud, "coverage", 61.7);
+    let (doc, comp) = sky(cloud);
+    r.set_exact_playback_render(true);
+    let began = Instant::now();
+    let mut turns = 0;
+    let mut played = None;
+    while played.is_none() && began.elapsed().as_secs() < 10 {
+        match r.render_rgba(&doc, comp, 0, 1.0) {
+            Ok(drawn) => played = Some(drawn),
+            Err(why) => {
+                assert_eq!(why, lumit_render::cancel::CANCELLED);
+                turns += 1;
+            }
+        }
+    }
+    r.set_exact_playback_render(false);
+    r.set_deferred_flare_bakes(false);
+    assert!(turns > 0, "the whole light was baked in one go");
+    if let Some(played) = played {
+        let mut fresh = HeadlessRenderer::new().unwrap();
+        let still = fresh.render_rgba(&doc, comp, 0, 1.0).unwrap();
+        assert!(played == still, "the played frame isn't the still one");
+    }
 }

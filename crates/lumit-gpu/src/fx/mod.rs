@@ -525,6 +525,10 @@ impl FxEngine {
         self.cloud.set_deferred(deferred);
     }
 
+    pub fn set_cloud_light_in_turns(&self, in_turns: bool) {
+        self.cloud.set_in_turns(in_turns);
+    }
+
     pub fn drop_project_textures(&mut self) {
         self.haze.drop_textures();
         self.cloud.drop_grids();
@@ -537,6 +541,7 @@ impl FxEngine {
         self.lens_flare.reset();
         self.lens_blur_bakes.reset();
         self.cloud.set_deferred(false);
+        self.cloud.set_in_turns(false);
         self.custom_shader.reset();
         self.let_go_of_lens_scatter();
     }
