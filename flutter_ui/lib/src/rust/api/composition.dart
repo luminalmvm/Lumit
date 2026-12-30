@@ -85,7 +85,7 @@ import 'wire_tie.dart';
 import 'wireframes.dart';
 
 // These functions are ignored because they are not marked as `pub`: `bridge_marker`, `colour_view_pair`, `commit_spans`, `commit`, `composition`, `core_marker`, `core_markers`, `document`, `held_at_zero`, `insert_row`, `project`, `read`, `to_engine`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
 /// Every blend mode, in the order the Timeline's dropdown shows them. The index
@@ -131,6 +131,33 @@ class BridgeAnimatedMaskPath {
           mask == other.mask &&
           vertices == other.vertices &&
           artShift == other.artShift;
+}
+
+class BridgeCompClock {
+  final int frames;
+  final int startFrame;
+  final int trimmed;
+
+  const BridgeCompClock({
+    required this.frames,
+    required this.startFrame,
+    required this.trimmed,
+  });
+
+  static Future<BridgeCompClock> default_() =>
+      BridgeLib.instance.api.crateApiCompositionBridgeCompClockDefault();
+
+  @override
+  int get hashCode => frames.hashCode ^ startFrame.hashCode ^ trimmed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeCompClock &&
+          runtimeType == other.runtimeType &&
+          frames == other.frames &&
+          startFrame == other.startFrame &&
+          trimmed == other.trimmed;
 }
 
 /// What the flowchart draws round one composition: the comps that place it
@@ -196,6 +223,7 @@ class BridgeCompModel {
   /// The frame the comp's clock reads at its first frame: its Start
   /// timecode at its own rate. Every clock face adds it; nothing else does.
   final int startFrame;
+  final int trimmed;
 
   /// The comp's rate as a plain number, for panels that map seconds to
   /// pixels (the waveform lane) without a bridge call per paint.
@@ -244,6 +272,7 @@ class BridgeCompModel {
   const BridgeCompModel({
     required this.durationFrames,
     required this.startFrame,
+    required this.trimmed,
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
@@ -259,6 +288,7 @@ class BridgeCompModel {
   int get hashCode =>
       durationFrames.hashCode ^
       startFrame.hashCode ^
+      trimmed.hashCode ^
       fps.hashCode ^
       fpsNum.hashCode ^
       fpsDen.hashCode ^
@@ -276,6 +306,7 @@ class BridgeCompModel {
           runtimeType == other.runtimeType &&
           durationFrames == other.durationFrames &&
           startFrame == other.startFrame &&
+          trimmed == other.trimmed &&
           fps == other.fps &&
           fpsNum == other.fpsNum &&
           fpsDen == other.fpsDen &&
@@ -2433,6 +2464,11 @@ class CompositionReference {
   int frameAtTime({required BridgeRational time}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceFrameAtTime(
           that: this, time: time);
+
+  BridgeCompClock frameClock() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceFrameClock(
+        that: this,
+      );
 
   String freeLayerName({required String name}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceFreeLayerName(

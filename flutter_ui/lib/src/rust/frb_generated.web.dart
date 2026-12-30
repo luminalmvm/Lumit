@@ -821,6 +821,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeColourSpot dco_decode_box_autoadd_bridge_colour_spot(dynamic raw);
 
   @protected
+  BridgeCompClock dco_decode_box_autoadd_bridge_comp_clock(dynamic raw);
+
+  @protected
   BridgeCompSettings dco_decode_box_autoadd_bridge_comp_settings(dynamic raw);
 
   @protected
@@ -1671,6 +1674,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeColourSummary dco_decode_bridge_colour_summary(dynamic raw);
+
+  @protected
+  BridgeCompClock dco_decode_bridge_comp_clock(dynamic raw);
 
   @protected
   BridgeCompEdge dco_decode_bridge_comp_edge(dynamic raw);
@@ -4128,6 +4134,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeColourLink? dco_decode_opt_box_autoadd_bridge_colour_link(dynamic raw);
 
   @protected
+  BridgeCompClock? dco_decode_opt_box_autoadd_bridge_comp_clock(dynamic raw);
+
+  @protected
   BridgeCompSettings? dco_decode_opt_box_autoadd_bridge_comp_settings(
       dynamic raw);
 
@@ -5362,6 +5371,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeCompClock sse_decode_box_autoadd_bridge_comp_clock(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeCompSettings sse_decode_box_autoadd_bridge_comp_settings(
       SseDeserializer deserializer);
 
@@ -6378,6 +6391,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeColourSummary sse_decode_bridge_colour_summary(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeCompClock sse_decode_bridge_comp_clock(SseDeserializer deserializer);
 
   @protected
   BridgeCompEdge sse_decode_bridge_comp_edge(SseDeserializer deserializer);
@@ -9303,6 +9319,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeCompClock? sse_decode_opt_box_autoadd_bridge_comp_clock(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeCompSettings? sse_decode_opt_box_autoadd_bridge_comp_settings(
       SseDeserializer deserializer);
 
@@ -10605,6 +10625,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeColourSpot self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_comp_clock(
+      BridgeCompClock self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_comp_settings(
       BridgeCompSettings self, SseSerializer serializer);
 
@@ -11662,6 +11686,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_colour_summary(
       BridgeColourSummary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_comp_clock(
+      BridgeCompClock self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_comp_edge(
@@ -14789,6 +14817,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_colour_link(
       BridgeColourLink? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_comp_clock(
+      BridgeCompClock? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_comp_settings(

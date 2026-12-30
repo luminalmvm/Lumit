@@ -71,8 +71,38 @@ const List<String> exportNameTokens = [
   'version',
 ];
 
+(int, int)? cutTo((int, int) range, int frames) {
+  final (start, end) = (max(0, range.$1), min(frames, range.$2));
+  return end > start ? (start, end) : null;
+}
+
+(int, int) rangeBy((int, int) range, int by) =>
+    (range.$1 + by, range.$2 + by);
+
+ExportDraft draftBy(ExportDraft draft, int by) {
+  if (by == 0) return draft;
+  final spec = draft.spec;
+  return (
+    spec: spec.rangeStartFrame < 0 && spec.rangeEndFrame < 0
+        ? spec
+        : exportSpecOver(
+            spec: spec,
+            first: spec.rangeStartFrame + by,
+            end: spec.rangeEndFrame + by),
+    base: draft.base,
+    path: draft.path,
+    over: draft.over,
+    span: draft.span,
+    range: rangeBy(draft.range, by),
+    divisor: draft.divisor,
+    on: draft.on,
+    stays: draft.stays,
+  );
+}
+
 class ExportTiming {
-  ExportTiming._(this.frames, this.automatic, this.editFrames, this.work);
+  ExportTiming._(this.frames, this.automatic, this.editFrames, this.work,
+      this.start, this.trimmed);
 
   factory ExportTiming.of(CompositionReference comp) {
     final frames = comp.durationFrames();
@@ -87,13 +117,17 @@ class ExportTiming {
         work = (start, last.clamp(start + 1, frames));
       }
     }
-    return ExportTiming._(frames, automatic, edit, work);
+    final clock = comp.frameClock();
+    return ExportTiming._(
+        frames, automatic, edit, work, clock.startFrame, clock.trimmed);
   }
 
   final int frames;
   final bool automatic;
   final int editFrames;
   final (int, int)? work;
+  final int start;
+  final int trimmed;
 
   int get limit => editFrames > frames ? editFrames : frames;
 }
@@ -135,6 +169,7 @@ class ExportGroup {
   List<String> buses = const [];
   bool seeThrough = false;
   late ExportTiming timing;
+  int? _trimmed;
 
   void read() {
     final settings = comp.getSettings();
@@ -144,6 +179,11 @@ class ExportGroup {
     height = settings.height;
     fps = settings.fpsNum / settings.fpsDen;
     timing = ExportTiming.of(comp);
+    final by = (_trimmed ?? timing.trimmed) - timing.trimmed;
+    _trimmed = timing.trimmed;
+    for (final file in by == 0 ? const <ExportFile>[] : files) {
+      if (file.draft case final draft?) file.draft = draftBy(draft, by);
+    }
     if (was.$1 > 0 && was != (width, height, fps)) {
       for (final file in files) {
         if (file.draft case final draft?) file.draft = fittedTo(comp, draft);
@@ -187,10 +227,8 @@ class ExportGroup {
     return switch (span) {
       ExportSpan.workArea => timing.work ?? whole,
       ExportSpan.edit when timing.editFrames > 0 => (0, timing.editFrames),
-      ExportSpan.custom || ExportSpan.region when draft != null => () {
-          final start = draft.range.$1.clamp(0, limit - 1);
-          return (start, draft.range.$2.clamp(start + 1, limit));
-        }(),
+      ExportSpan.custom || ExportSpan.region when draft != null =>
+        cutTo(draft.range, limit) ?? whole,
       _ => whole,
     };
   }
@@ -266,6 +304,7 @@ class ExportList extends ChangeNotifier {
   static List<ExportFile> _filesOf(
       CompositionReference comp, BridgeExportList last) {
     final span = ExportSpan.values.asNameMap()[last.span];
+    final by = last.trimmed - comp.frameClock().trimmed;
     final ranged = last.files.firstWhere((f) => !exportIsStill(f.spec.codec),
         orElse: () => last.files.first);
     return [
@@ -273,7 +312,7 @@ class ExportList extends ChangeNotifier {
         if (presetFor(comp, file.spec.preset) case final base)
         ExportFile(
           name: file.name,
-          draft: (
+          draft: draftBy((
             spec: base == null
                 ? file.spec
                 : exportSpecFitted(spec: file.spec, was: file.spec, now: base),
@@ -285,7 +324,7 @@ class ExportList extends ChangeNotifier {
             divisor: 1,
             on: '',
             stays: false,
-          ),
+          ), by),
         ),
     ];
   }
@@ -1126,6 +1165,7 @@ class ExportList extends ChangeNotifier {
           ],
           folder: folder,
           span: of.span.name,
+          trimmed: of.timing.trimmed,
           over: of.over,
         ),
       ));

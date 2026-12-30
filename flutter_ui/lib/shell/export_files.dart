@@ -34,10 +34,12 @@ const double _headHeight = 30;
 const double exportFilesLeast = _headHeight * 2 + _rowHeight + 8;
 const double exportFilesShort = 440;
 
-String exportSpanLabel(ExportSpan span, (int, int)? work) => switch (span) {
+String exportSpanLabel(ExportSpan span, (int, int)? work, int first) =>
+    switch (span) {
       ExportSpan.workArea => work == null
           ? l10n.exportSpanWholeComp
-          : l10n.exportSpanWorkArea('${work.$1}', '${work.$2 - 1}'),
+          : l10n.exportSpanWorkArea(
+              '${first + work.$1}', '${first + work.$2 - 1}'),
       ExportSpan.wholeComp => l10n.exportSpanWholeComp,
       ExportSpan.edit => l10n.exportSpanEdit,
       ExportSpan.region => l10n.exportSpanRegion,
@@ -172,7 +174,7 @@ class _ExportFilesState extends State<ExportFiles> {
             const ValueKey('export-span'),
             [
               Flexible(
-                child: _text(exportSpanLabel(of.span, of.timing.work),
+                child: _text(exportSpanLabel(of.span, of.timing.work, of.timing.start),
                     t.body.copyWith(color: t.textSecondary)),
               ),
             ],
@@ -258,7 +260,7 @@ class _ExportFilesState extends State<ExportFiles> {
     return [
       for (final span in page.spans)
         if (span != ExportSpan.regions && span != ExportSpan.region)
-          row(exportSpanLabel(span, of.timing.work), of.span == span,
+          row(exportSpanLabel(span, of.timing.work, of.timing.start), of.span == span,
               () => page.turnTo(span),
               key: ValueKey('export-span-${span.name}')),
       if (clips != null)

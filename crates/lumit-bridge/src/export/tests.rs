@@ -661,3 +661,58 @@ fn an_export_knows_its_project_from_another_with_the_same_compositions() {
     queue_remove(id);
     project.close().unwrap();
 }
+
+#[cfg(feature = "media")]
+#[test]
+fn a_waiting_export_keeps_its_pictures_when_the_trimmed_edit_replaces_its_own() {
+    use crate::api::effect::BridgeRational;
+    use crate::api::layer::BridgeSpan;
+    use crate::api::state::LumitBridgeState;
+
+    let _queue = crate::api::tests::export_queue_test();
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let comp = project.new_composition("Shot".into(), None).unwrap();
+    comp.add_solid_layer(None).unwrap();
+    let (num, den) = {
+        let settings = comp.get_settings().unwrap();
+        (i64::from(settings.fps_num), i64::from(settings.fps_den))
+    };
+    let at = |frame: i64| BridgeRational {
+        num: frame * den,
+        den: num,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let queue = |start: i64, end: i64| {
+        let spec = BridgeExportSpec {
+            codec: "png".into(),
+            range_start_frame: start,
+            range_end_frame: end,
+            ..BridgeExportSpec::default()
+        };
+        let out = dir.path().join(format!("{start}.png"));
+        comp.queue_export(spec, out.to_string_lossy().into_owned(), false)
+            .unwrap()
+    };
+    let (inside, across) = (queue(150, 250), queue(180, 600));
+    comp.set_work_area(Some(BridgeSpan {
+        in_point: at(100),
+        out_point: at(200),
+        start_offset: at(0),
+    }))
+    .unwrap();
+    comp.trim_to_work_area().unwrap();
+    let range = |id| {
+        let rows = queue_list();
+        rows.into_iter().find(|row| row.id == id).unwrap().range
+    };
+    assert_eq!(range(inside), Some((150, 250)));
+    for id in [inside, across] {
+        assert!(comp.update_export_snapshot(id).unwrap());
+    }
+    assert_eq!(range(inside), Some((50, 100)));
+    assert_eq!(range(across), Some((80, 100)));
+    for id in [inside, across] {
+        queue_remove(id);
+    }
+    project.close().unwrap();
+}
