@@ -367,9 +367,7 @@ class FoldRow extends StatelessWidget {
     // and a locked layer that could not be looked inside would be worse than
     // one that can.
     final body_ = locked && row is! FoldGroupRow && row is! FoldWaveformRow
-        ? AbsorbPointer(
-            child: Opacity(opacity: 0.5, child: _control(context)),
-          )
+        ? readOnlyRow(_control(context))
         : picks
             ? HeldFor(
                 names: [path],

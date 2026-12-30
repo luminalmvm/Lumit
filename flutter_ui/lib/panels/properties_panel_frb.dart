@@ -312,10 +312,12 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         'audio',
       ]),
     ];
-    if (artwork == null && filter == null) {
-      return ListView(padding: const EdgeInsets.symmetric(vertical: 4), children: sections);
-    }
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sections);
+    return ReadOnlyRows(
+      locked: info.switches.locked,
+      child: artwork == null && filter == null
+          ? ListView(padding: const EdgeInsets.symmetric(vertical: 4), children: sections)
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sections),
+    );
   }
 
   Map<String, Widget> _foldCards(
@@ -434,7 +436,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
 
     Widget card(String name, String title, String path,
             List<LayerFoldRow> under, int top) =>
-        FxSection(
+        ReadOnlyRows(locked: false, child: FxSection(
           key: ValueKey<String>('$name-card-$id'),
           title: title,
           onSelect: name == 'masks' ? () => pick(path) : null,
@@ -458,7 +460,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
               ),
           ],
           rows: [for (final each in under) row(each, top)],
-        );
+        ));
 
     final out = <String, Widget>{};
     for (var i = 0; i < rows.length; i++) {
