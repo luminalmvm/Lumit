@@ -290,8 +290,18 @@ pub fn letterbox_resize<C: Channel>(
     dst_h: u32,
     how: Resample,
 ) -> Vec<C> {
+    let at = fit_contain(src_w, src_h, dst_w, dst_h);
+    resize_into(src, (src_w, src_h), (dst_w, dst_h), at, how)
+}
+
+pub fn resize_into<C: Channel>(
+    src: &[C],
+    (src_w, src_h): (u32, u32),
+    (dst_w, dst_h): (u32, u32),
+    (w, h, ox, oy): (u32, u32, u32, u32),
+    how: Resample,
+) -> Vec<C> {
     let mut out = vec![C::from_f64(0.0); (dst_w as usize) * (dst_h as usize) * 4];
-    let (w, h, ox, oy) = fit_contain(src_w, src_h, dst_w, dst_h);
     if w == 0 || h == 0 || src.len() < (src_w as usize) * (src_h as usize) * 4 {
         return out;
     }
@@ -399,9 +409,7 @@ pub fn blend_rgba(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
         .for_each(|(out, (a, b))| {
             for (out, (&a, &b)) in out.iter_mut().zip(a.iter().zip(b)) {
                 let v = f32::from(a) * (1.0 - t) + f32::from(b) * t;
-                let whole = v as i32;
-                let up = i32::from(v - whole as f32 >= 0.5);
-                *out = (whole + up).clamp(0, 255) as u8;
+                *out = nearest(v).clamp(0, 255) as u8;
             }
         });
     out
@@ -452,9 +460,7 @@ pub fn blend_u16(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
             let pairs = a.chunks_exact(2).zip(b.chunks_exact(2));
             for (out, (a, b)) in out.chunks_exact_mut(2).zip(pairs) {
                 let v = code(a) * (1.0 - t) + code(b) * t;
-                let whole = v as i32;
-                let up = i32::from(v - whole as f32 >= 0.5);
-                out.copy_from_slice(&((whole + up) as u16).to_le_bytes());
+                out.copy_from_slice(&(nearest(v) as u16).to_le_bytes());
             }
         });
     out
@@ -586,6 +592,17 @@ pub fn nearest_frame(source_time: f64, fps: f64) -> f64 {
     (source_time * fps + HALF_WAY).round()
 }
 
+#[must_use]
+pub fn measured_frame(from: usize, moved: f64, frames: usize) -> (usize, f32) {
+    if !moved.is_finite() || moved.abs() < HALF_WAY {
+        return (from, 1.0);
+    }
+    let steps = moved.abs().round().max(1.0);
+    let to = from as f64 + steps * moved.signum();
+    let to = to.clamp(0.0, frames.saturating_sub(1) as f64) as usize;
+    (to, (moved.abs() / steps) as f32)
+}
+
 /// Which source frame(s) show `source_time` seconds of footage at `fps` over
 /// `frames` frames. Nearest → `(frame, None)`. Blend → `(floor, Some((ceil,
 /// weight)))` where `weight` is how far past `floor` the moment sits (0 at the
@@ -635,6 +652,19 @@ pub fn frame_pick(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motion_is_measured_a_whole_frame_or_more_along() {
+        assert_eq!(measured_frame(5, 1.0, 100), (6, 1.0));
+        assert_eq!(measured_frame(5, 0.25, 100), (6, 0.25));
+        assert_eq!(measured_frame(5, -0.5, 100), (4, 0.5));
+        assert_eq!(measured_frame(5, 1.5, 100), (7, 0.75));
+        assert_eq!(measured_frame(5, -2.0, 100), (3, 1.0));
+        assert_eq!(measured_frame(5, 0.0, 100), (5, 1.0));
+        assert_eq!(measured_frame(99, 1.0, 100), (99, 1.0));
+        assert_eq!(measured_frame(0, -1.0, 100), (0, 1.0));
+        assert_eq!(measured_frame(0, f64::NAN, 0), (0, 1.0));
+    }
 
     #[test]
     fn a_dissolve_mixes_evenly_and_a_lone_fade_goes_to_transparent() {

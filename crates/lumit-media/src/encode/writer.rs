@@ -21,22 +21,6 @@ impl Encoder {
         Self::open_with_sound(path, video, audio, 0, metadata)
     }
 
-    /// The FFmpeg name of the video encoder actually in use (e.g.
-    /// "h264_nvenc"); the audio codec's own name on an audio-only export.
-    pub fn encoder_name(&self) -> &'static str {
-        match (&self.video, &self.audio) {
-            (Some(v), _) => v.encoder,
-            (None, Some(a)) => match a.codec {
-                AudioCodec::Aac => "aac",
-                AudioCodec::PcmS16 => "pcm_s16le",
-                AudioCodec::PcmS24 => "pcm_s24le",
-                AudioCodec::PcmF32 => "pcm_f32le",
-                AudioCodec::Opus => "libopus",
-            },
-            (None, None) => "",
-        }
-    }
-
     pub fn encoder_label(&self) -> &'static str {
         match (&self.video, &self.audio) {
             (Some(v), _) => encoder_label(v.encoder),
@@ -187,9 +171,19 @@ impl Encoder {
             track.ctx.send_frame(None)?;
             drain_packets(&mut track.ctx, output, track.stream_index, true)?;
         }
+        let failed = |e| MediaError::Ffmpeg(format!("finishing the file: {e}"));
+        if let Some(path) = &self.indexed_last {
+            let frames = self.video.as_ref().map_or(0, |v| v.next_pts.max(0) as u64);
+            let sounds = 1 + self.more_audio.len() as u64;
+            super::front::room_for_index(path, frames * (1 + 2 * sounds)).map_err(failed)?;
+        }
+        self.closed = true;
         self.output
             .write_trailer()
             .map_err(at("finishing the file"))?;
+        if let Some(path) = &self.indexed_last {
+            super::front::index_first(path).map_err(failed)?;
+        }
         Ok(())
     }
 }

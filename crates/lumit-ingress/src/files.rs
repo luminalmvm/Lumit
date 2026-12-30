@@ -12,6 +12,26 @@ use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
+#[must_use]
+pub fn network_server(path: &str) -> Option<String> {
+    let path = path.replace('/', "\\").to_lowercase();
+    let first = |rest: &str| rest.split('\\').find(|p| !p.is_empty()).map(str::to_owned);
+    let heads = [r"\??\", r"\\?\", r"\\.\"];
+    let Some(rest) = heads.iter().find_map(|head| path.strip_prefix(head)) else {
+        return first(path.strip_prefix(r"\\")?);
+    };
+    if rest.split('\\').any(|part| part == "..") {
+        return Some(rest.to_owned());
+    }
+    if rest.get(1..2) == Some(":") || rest.starts_with("volume{") {
+        return None;
+    }
+    match rest.strip_prefix(r"unc\") {
+        Some(rest) => first(rest),
+        None => Some(rest.to_owned()),
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub type Reader = std::fs::File;
 
@@ -50,7 +70,7 @@ pub fn append(path: &Path, bytes: &[u8]) -> io::Result<()> {
         const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
         options.custom_flags(FILE_FLAG_WRITE_THROUGH);
     }
-    let mut file = options.create(true).append(true).open(path)?;
+    let mut file = once_let_go(|| options.create(true).append(true).open(path))?;
     file.write_all(bytes)?;
     #[cfg(not(windows))]
     file.sync_data()?;
@@ -59,9 +79,14 @@ pub fn append(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    once_let_go(|| std::fs::rename(from, to))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn once_let_go<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut wait = std::time::Duration::from_millis(5);
     loop {
-        match std::fs::rename(from, to) {
+        match attempt() {
             Err(e) if held_open(&e) && wait.as_millis() <= 640 => std::thread::sleep(wait),
             done => return done,
         }

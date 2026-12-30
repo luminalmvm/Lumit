@@ -186,16 +186,19 @@ fn key(input: &[f32], rate: u32, pack: &[u8; 32]) -> [u8; 32] {
     hasher.update(b"lumit-voice-1");
     hasher.update(pack);
     hasher.update(&rate.to_le_bytes());
-    let mut bytes = [0u8; 1 << 16];
-    for chunk in input.chunks(bytes.len() / 4) {
-        let mut used = 0;
-        for (slot, x) in bytes.chunks_exact_mut(4).zip(chunk) {
-            slot.copy_from_slice(&x.to_le_bytes());
-            used += 4;
-        }
-        hasher.update(bytes.get(..used).unwrap_or(&[]));
-    }
+    feed(&mut hasher, input);
     *hasher.finalize().as_bytes()
+}
+
+pub(crate) fn feed(h: &mut blake3::Hasher, samples: &[f32]) {
+    let mut bytes = Vec::with_capacity(samples.len().min(1 << 14) * 4);
+    for chunk in samples.chunks(1 << 14) {
+        bytes.clear();
+        for s in chunk {
+            bytes.extend_from_slice(&s.to_le_bytes());
+        }
+        h.update(&bytes);
+    }
 }
 
 /// Open the pack and run it over both channels at the model's rate, then

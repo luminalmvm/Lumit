@@ -130,9 +130,13 @@ const PREVIEW_RUNGS: f32 = 32.0;
 pub(crate) fn preview_rung(scale: f32) -> f32 {
     ((scale * PREVIEW_RUNGS).ceil() / PREVIEW_RUNGS).clamp(1.0 / PREVIEW_RUNGS, 1.0)
 }
-pub(crate) fn with_ready<R>(
-    f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R,
+pub(crate) fn with_ready<R: Send>(
+    f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R + Send,
 ) -> Option<R> {
+    lumit_render::drawing_thread::within(|| ready(f)).flatten()
+}
+
+fn ready<R>(f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R) -> Option<R> {
     let mut renderer = Acquired::take()?;
     let guard = &mut renderer.0;
     if matches!(&*guard, Slot::Ready(renderer, _) if renderer.device_lost())
@@ -423,7 +427,7 @@ fn still(
     landed.ok_or_else(|| "the frame is not back from the card yet".into())
 }
 
-/// Frame `frame` of `comp` at its own size, seen through the config's
+/// Frame `frame` of `comp` at `scale` of its size, seen through the config's
 /// `[display, view]` the way a Viewer showing it through them sees it, or
 /// through the built-in transform for `None`. Drawn by the thumbnail's
 /// renderer, which is put back to the built-in view after.
@@ -432,6 +436,7 @@ pub(crate) fn viewed_frame(
     comp: Uuid,
     frame: u64,
     view: Option<(String, String)>,
+    scale: f32,
 ) -> Option<(Vec<u8>, u32, u32)> {
     if cfg!(target_arch = "wasm32") {
         return None;
@@ -439,7 +444,7 @@ pub(crate) fn viewed_frame(
     with_ready(|renderer| {
         renderer.sync_colour(doc);
         renderer.set_colour_view(view);
-        let made = still(renderer, doc, comp, frame, 1.0).ok();
+        let made = still(renderer, doc, comp, frame, scale).ok();
         renderer.set_colour_view(None);
         made
     })

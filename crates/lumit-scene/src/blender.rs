@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::SceneError;
+use crate::{fail, SceneError};
 
 /// What goes through Blender, by lower-case extension. FBX does too, when the
 /// native reader refuses one.
@@ -31,6 +31,12 @@ const SCRIPT: &str = include_str!("to_glb.py");
 const JSX: &str = include_str!("to_jsx.py");
 
 const START: [&str; 3] = ["-b", "--factory-startup", "--disable-autoexec"];
+
+const EXE: &str = if cfg!(windows) {
+    "blender.exe"
+} else {
+    "blender"
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blender {
@@ -204,6 +210,9 @@ pub fn stop_where(which: &dyn Fn(&Path) -> bool) {
 }
 
 pub fn wait_for_stopped() {
+    if RUNNING.load(Ordering::Relaxed) == 0 {
+        return;
+    }
     let deadline = Instant::now() + Duration::from_secs(2);
     while RUNNING.load(Ordering::Relaxed) > 0 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
@@ -281,10 +290,7 @@ pub fn to_glb(source: &Path, cache_dir: &Path, cancel: &AtomicBool) -> Result<Pa
             path: source.to_path_buf(),
         });
     }
-    let meta = std::fs::metadata(source).map_err(|e| SceneError::Read {
-        path: source.to_path_buf(),
-        reason: e.to_string(),
-    })?;
+    let meta = std::fs::metadata(source).map_err(|e| fail(source, e.to_string()))?;
     let mut hash = place(source);
     let place = hash.finish();
     let Some(blender) = find() else {
@@ -327,10 +333,7 @@ pub fn to_glb(source: &Path, cache_dir: &Path, cancel: &AtomicBool) -> Result<Pa
         match state {
             Ok(Some(State::Converting)) => waited = true,
             Ok(Some(_)) => {
-                return Err(SceneError::Read {
-                    path: source.to_path_buf(),
-                    reason: "its conversion didn't finish".into(),
-                })
+                return Err(fail(source, "its conversion didn't finish"));
             }
             _ => break,
         }
@@ -341,10 +344,7 @@ pub fn to_glb(source: &Path, cache_dir: &Path, cancel: &AtomicBool) -> Result<Pa
     let done = if take_room(&stopped) {
         let done =
             convert(source, &ext, &blender.exe, cache_dir, place, &stopped).and_then(|part| {
-                std::fs::rename(&part, &glb).map_err(|e| SceneError::Read {
-                    path: source.to_path_buf(),
-                    reason: e.to_string(),
-                })?;
+                std::fs::rename(&part, &glb).map_err(|e| fail(source, e.to_string()))?;
                 forget_older(cache_dir, place, &glb);
                 Ok(glb)
             });
@@ -356,10 +356,7 @@ pub fn to_glb(source: &Path, cache_dir: &Path, cancel: &AtomicBool) -> Result<Pa
     // Stopped by hand counts as a read that failed, so it's kept as one and
     // nothing starts Blender again on the next frame.
     if state(source) == Some(State::Stopped) && done.is_err() {
-        return Err(SceneError::Read {
-            path: source.to_path_buf(),
-            reason: "stopped".into(),
-        });
+        return Err(fail(source, "stopped"));
     }
     let done = match (done, converted_before(cache_dir, place, &meta)) {
         (Err(e), Some(glb)) if !matches!(e, SceneError::Cancelled) => Ok(glb),
@@ -386,14 +383,10 @@ fn convert(
     place: u64,
     stopped: &dyn Fn() -> bool,
 ) -> Result<PathBuf, SceneError> {
-    let failed = |reason: String| SceneError::Read {
-        path: source.to_path_buf(),
-        reason,
-    };
     let run_name = format!("{place:016x}.part-{}", unique());
     let part = cache_dir.join(format!("{run_name}.glb"));
     let log = cache_dir.join(format!("{run_name}.log"));
-    std::fs::create_dir_all(cache_dir).map_err(|e| failed(e.to_string()))?;
+    std::fs::create_dir_all(cache_dir).map_err(|e| fail(source, e.to_string()))?;
 
     let mut command = Command::new(exe);
     command.args(START);
@@ -407,7 +400,7 @@ fn convert(
     let status = run(&mut command, &log, stopped, None);
     let text = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
     let _ = std::fs::remove_file(&log);
-    match status.map_err(|e| failed(e.to_string()))? {
+    match status.map_err(|e| fail(source, e.to_string()))? {
         Some(done) if done.success() && is_glb(&part) => Ok(part),
         stopped => {
             let _ = std::fs::remove_file(&part);
@@ -416,7 +409,7 @@ fn convert(
                 Some(done) if done.code() == Some(3) => SceneError::Unsupported {
                     path: source.to_path_buf(),
                 },
-                Some(_) => failed(tail(&text)),
+                Some(_) => fail(source, tail(&text)),
             })
         }
     }
@@ -453,16 +446,12 @@ pub fn to_jsx(source: &Path, cancel: &AtomicBool) -> Result<String, SceneError> 
     let printed = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
     let _ = std::fs::remove_file(&out);
     let _ = std::fs::remove_file(&log);
-    let failed = |reason: String| SceneError::Read {
-        path: source.to_path_buf(),
-        reason,
-    };
-    match status.map_err(|e| failed(e.to_string()))? {
+    match status.map_err(|e| fail(source, e.to_string()))? {
         None => Err(SceneError::Cancelled),
         Some(done) if done.success() => text
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .map_err(|e| failed(e.to_string())),
-        Some(_) => Err(failed(tail(&printed))),
+            .map_err(|e| fail(source, e.to_string())),
+        Some(_) => Err(fail(source, tail(&printed))),
     }
 }
 
@@ -601,20 +590,15 @@ fn no_console(command: &mut Command) {
 /// The program itself when `path` is its folder, a Mac app or the Steam
 /// launcher beside it.
 fn program_in(path: PathBuf) -> PathBuf {
-    let exe = if cfg!(windows) {
-        "blender.exe"
-    } else {
-        "blender"
-    };
     if path.extension().is_some_and(|ext| ext == "app") {
         path.join("Contents/MacOS/Blender")
     } else if path.is_dir() {
-        path.join(exe)
+        path.join(EXE)
     } else if path
         .file_name()
         .is_some_and(|name| name == "blender-launcher.exe")
     {
-        path.with_file_name(exe)
+        path.with_file_name(EXE)
     } else {
         path
     }
@@ -622,15 +606,10 @@ fn program_in(path: PathBuf) -> PathBuf {
 
 /// Where Blender may be on this machine, most likely first.
 fn candidates() -> Vec<PathBuf> {
-    let exe = if cfg!(windows) {
-        "blender.exe"
-    } else {
-        "blender"
-    };
     let on_path: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|path| {
             std::env::split_paths(&path)
-                .map(|dir| dir.join(exe))
+                .map(|dir| dir.join(EXE))
                 .collect()
         })
         .unwrap_or_default();

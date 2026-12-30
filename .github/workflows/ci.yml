@@ -254,7 +254,7 @@ jobs:
     needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['windows']
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       LUMIT_REQUIRE_GPU: 1
     steps:
@@ -436,6 +436,13 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1920x1080x24" \
             flutter test integration_test/extension_page_test.dart -d linux
+      - name: Floating windows open beside the main one, and close
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui
+        run: |
+          flutter build linux --debug -t integration_test/floating_windows.dart
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            timeout 90 build/linux/x64/debug/bundle/lumit_flutter
       # Only a release build compiles the Dart ahead of time and strips the icon
       # fonts. The engine inside it is the debug one built above.
       - name: The release app builds
@@ -558,7 +565,7 @@ jobs:
           }
       # Compiles the Swift runner and links the bridge. This Mac's own architecture
       # only: Homebrew's FFmpeg has no other.
-      - name: Build the app and put an extension's page on a real window
+      - name: Build the app, with an extension's page and floating windows on a real one
         working-directory: flutter_ui
         env:
           FLUTTER_XCODE_ARCHS: arm64
@@ -566,6 +573,8 @@ jobs:
         run: |
           export LUMIT_PREBUILT_BRIDGE="$GITHUB_WORKSPACE/target/debug/liblumit_bridge.a"
           flutter test integration_test/extension_page_test.dart -d macos
+          flutter build macos --debug -t integration_test/floating_windows.dart
+          perl -e 'alarm 90; exec @ARGV' build/macos/Build/Products/Debug/Lumit.app/Contents/MacOS/Lumit
       - uses: ./.github/actions/proven
         with:
           job: macos

@@ -149,7 +149,7 @@ pub(super) fn run_now(
             lumit_gpu::no_adapter();
             None
         }
-        other => Some(other),
+        other => Some(other.map(|_| ())),
     }
 }
 
@@ -511,6 +511,7 @@ fn the_audio_options_reach_the_written_file() {
 }
 
 mod alpha;
+mod alpha_import;
 mod crop;
 
 #[test]
@@ -646,7 +647,9 @@ fn the_colour_space_reaches_the_containers_colr_box() {
 mod default_tags;
 mod device_loss;
 mod lone_files;
+mod max_size;
 mod overrides;
+mod own_settings;
 mod rate;
 mod still_effects;
 mod unopened;

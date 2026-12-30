@@ -114,10 +114,7 @@ impl Svg<'_> {
                 anim::write_steps(out, "display", &times, &values, &self.span);
             }
             let lt0 = clock.at(0, self.span.start);
-            let spine = document
-                .path
-                .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, lt0))
-                .filter(|p| !p.is_empty());
+            let spine = letters::spine(document, layer, lt0);
             let block = lumit_text::TextBlock::of(document, text);
             let glyphs = lumit_text::shape_items(
                 &block,
@@ -319,10 +316,7 @@ impl Svg<'_> {
             let lt = clock.at(i, *t);
             let said = words.get(i).or_else(|| words.first());
             let text = said.map_or("", |s| s.text.as_str());
-            let spine = document
-                .path
-                .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, lt))
-                .filter(|p| !p.is_empty());
+            let spine = letters::spine(document, layer, lt);
             let block = lumit_text::TextBlock::of(document, text);
             let glyphs = lumit_text::shape_items(
                 &block,

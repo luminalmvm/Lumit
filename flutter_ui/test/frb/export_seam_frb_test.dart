@@ -34,15 +34,20 @@ void main() {
     final session = freshProject();
     final comp = session.state.project!.newComposition(name: 'Compare');
     comp.addSolidLayer();
-    final spec = plainSpec(start: 41, end: 44);
-    for (final playback in [false, true]) {
-      final shown = <int>[];
+    for (final (rate, playback, expected) in [
+      (0.0, false, [(43, 1)]),
+      (0.0, true, [(41, 1), (42, 1), (43, 1)]),
+      (comp.fps() / 2, true, [(41, 2), (43, 1)]),
+      (comp.fps() * 2, true, [(41, 1), (42, 1), (43, 1)]),
+    ]) {
+      final spec = plainSpec(start: 41, end: 44, fps: rate);
+      final shown = <(int, int)>[];
       await for (final sample in comp.encodedPreview(spec: spec, playback: playback)) {
-        shown.add(spec.rangeStartFrame + sample.offset);
+        shown.add((spec.rangeStartFrame + sample.offset, sample.duration));
         expect(sample.rgba.length, sample.width * sample.height * 4);
         expect(sample.rgba[3], 255);
       }
-      expect(shown, playback ? [41, 42, 43] : [43]);
+      expect(shown, expected);
     }
   });
 

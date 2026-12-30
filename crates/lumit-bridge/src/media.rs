@@ -47,20 +47,6 @@ impl MediaCache {
     pub fn clear(&mut self) {
         *self = Self::default();
     }
-
-    #[cfg(feature = "media")]
-    fn thumb_get(&self, key: ThumbKey) -> Option<Thumb> {
-        self.thumbs.get(&key).cloned()
-    }
-
-    #[cfg(feature = "media")]
-    fn thumb_put(&mut self, key: ThumbKey, w: u32, h: u32, rgba: Vec<u8>) {
-        self.thumbs.insert(key, (w, h, rgba));
-        let bytes: usize = self.thumbs.values().map(|(_, _, rgba)| rgba.len()).sum();
-        if bytes > THUMB_BUDGET_BYTES {
-            self.thumbs.retain(|(_, _, frame, _, _, _), _| *frame == 0);
-        }
-    }
 }
 /// Decode one footage frame to tightly-packed RGBA8 (`media` feature only).
 /// `None` on any failure (missing file, unreadable, frame index empty). Rebuilds
@@ -128,7 +114,8 @@ pub(crate) fn thumb_cached(
     max_edge: u32,
     frame: i64,
 ) -> Option<Thumb> {
-    cache.thumb_get(thumb_key(id, src, max_edge, frame))
+    let key = thumb_key(id, src, max_edge, frame);
+    cache.thumbs.get(&key).cloned()
 }
 
 /// Decode and downscale one frame, touching no cache and holding no lock.
@@ -165,6 +152,11 @@ pub(crate) fn thumb_decode(
 }
 
 #[cfg(feature = "media")]
+pub(crate) fn picture(src: &lumit_media::sequence::MediaSource, max_edge: u32) -> Option<Vec<u8>> {
+    small_frame(src, 0, max_edge).map(srgb8)
+}
+
+#[cfg(feature = "media")]
 pub(crate) fn srgb8(decoded: lumit_media::decode::DecodedFrame) -> Vec<u8> {
     match decoded.format {
         lumit_media::decode::PixelFormat::Srgb8 => decoded.rgba,
@@ -189,8 +181,13 @@ pub(crate) fn thumb_store(
     frame: i64,
     thumb: &Thumb,
 ) {
-    let (w, h, rgba) = thumb;
-    cache.thumb_put(thumb_key(id, src, max_edge, frame), *w, *h, rgba.clone());
+    let key = thumb_key(id, src, max_edge, frame);
+    let thumbs = &mut cache.thumbs;
+    thumbs.insert(key, thumb.clone());
+    let bytes: usize = thumbs.values().map(|(_, _, rgba)| rgba.len()).sum();
+    if bytes > THUMB_BUDGET_BYTES {
+        thumbs.retain(|(_, _, frame, _, _, _), _| *frame == 0);
+    }
 }
 
 #[cfg(feature = "media")]

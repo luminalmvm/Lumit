@@ -1,4 +1,5 @@
 use super::*;
+use crate::pipeline_cache::DevicePipelines as _;
 
 pub(super) const SCRATCH_KEPT: usize = 4;
 
@@ -27,12 +28,13 @@ impl Compositor {
             color: OVER,
             alpha: OVER,
         };
+        let plus = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        };
         let blend_add = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
+            color: plus,
             alpha: OVER,
         };
         let blend_multiply = wgpu::BlendState {
@@ -54,11 +56,6 @@ impl Compositor {
                 operation: wgpu::BlendOperation::Add,
             },
             alpha: OVER,
-        };
-        let plus = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
         };
         let blend_plus = wgpu::BlendState {
             color: plus,

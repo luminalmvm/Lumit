@@ -41,6 +41,70 @@ pub struct BridgeLayerPlacement {
 }
 
 impl CompositionReference {
+    pub fn drop_sizes(
+        &self,
+        items: Vec<ItemReference>,
+        paths: Vec<String>,
+    ) -> Result<Vec<(f64, f64)>, BridgeError> {
+        use lumit_core::model::ProjectItem;
+        let project = self.project()?;
+        let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+        let doc = state.store.snapshot();
+        let file = state.path.clone();
+        drop(state);
+        let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
+        let frame = (comp.width as f32, comp.height as f32);
+        let mut sizes = Vec::new();
+        let filmed = (comp.layers.iter()).any(|l| matches!(l.kind, LayerKind::Camera { .. }));
+        let mut footage = |item: &lumit_core::model::FootageItem, dropped: bool| {
+            if lumit_scene::is_model(item.media.on_disk()) {
+                let layer = crate::api::model::dropped_layer(comp, item);
+                if let (LayerKind::Model { settings, .. }, false) = (&layer.kind, filmed) {
+                    sizes.extend(
+                        lumit_render::model::size_in_comp(item, settings, frame)
+                            .map(|(w, h)| (f64::from(w), f64::from(h))),
+                    );
+                }
+                return;
+            }
+            let source =
+                crate::editorial_placement::sources::Source::footage(file.as_deref(), item);
+            if source.picture() && (source.known() || !dropped) {
+                let (_, w, h) = source.span_and_size(comp);
+                sizes.push((w, h));
+            }
+        };
+        let mut others = Vec::new();
+        for item in items {
+            match item {
+                ItemReference::Footage(f) => {
+                    if let Some(ProjectItem::Footage(item)) = doc.item(f.id()) {
+                        footage(item, false);
+                    }
+                }
+                ItemReference::Composition(c) => {
+                    others.extend(doc.comp(c.id).map(|c| (c.width.into(), c.height.into())));
+                }
+                ItemReference::Solid(s) => {
+                    others.extend(doc.solid(s.id).map(|s| (s.width.into(), s.height.into())));
+                }
+                _ => {}
+            }
+        }
+        let mut listing = crate::listing::Listing::default();
+        let mut runs = std::collections::HashSet::new();
+        for path in paths {
+            let Ok(item) = ProjectReference::footage_listed(&path, &mut listing) else {
+                continue;
+            };
+            if item.sequence.is_none() || runs.insert(item.media.absolute_path.clone()) {
+                footage(&item, true);
+            }
+        }
+        sizes.extend(others);
+        Ok(sizes)
+    }
+
     #[frb(sync)]
     pub fn add_precomp_layer(
         &self,

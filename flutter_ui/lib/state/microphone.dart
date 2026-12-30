@@ -103,7 +103,7 @@ class MicrophoneRecording extends ChangeNotifier {
             ui.seekAfterEdit(placed.endFrame);
           }
           if (placed.interrupted) {
-            app.postNotice(l10n.cutMicInterrupted);
+            app.postNotice(l10n.cutMicInterrupted, sticky: true);
           }
           if (placed.differentLayer) app.postNotice(l10n.cutMicDifferentLayer);
         } catch (_) {

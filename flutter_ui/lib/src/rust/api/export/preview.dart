@@ -37,12 +37,14 @@ class BridgeExportMonitor {
 
 class BridgeSampleFrame {
   final int offset;
+  final int duration;
   final int width;
   final int height;
   final Uint8List rgba;
 
   const BridgeSampleFrame({
     required this.offset,
+    required this.duration,
     required this.width,
     required this.height,
     required this.rgba,
@@ -50,7 +52,11 @@ class BridgeSampleFrame {
 
   @override
   int get hashCode =>
-      offset.hashCode ^ width.hashCode ^ height.hashCode ^ rgba.hashCode;
+      offset.hashCode ^
+      duration.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      rgba.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -58,6 +64,7 @@ class BridgeSampleFrame {
       other is BridgeSampleFrame &&
           runtimeType == other.runtimeType &&
           offset == other.offset &&
+          duration == other.duration &&
           width == other.width &&
           height == other.height &&
           rgba == other.rgba;

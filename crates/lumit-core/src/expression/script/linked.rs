@@ -232,4 +232,81 @@ mod tests {
         });
         assert_eq!(place(&stack, 7, 0.0), [7.0, 890.0]);
     }
+
+    fn faded(layers: usize, text: impl Fn(usize) -> Option<String>) -> (Arc<Document>, Uuid) {
+        doc_with(layers, |i, layer| {
+            if let Some(text) = text(i) {
+                let opacity = &mut layer.transform.opacity;
+                opacity.set_animation(Animation::Expression(text.as_str().into()));
+                opacity.set_expression_language(Language::JavaScript);
+            }
+        })
+    }
+
+    fn opacity((doc, comp): &(Arc<Document>, Uuid), layer: usize) -> f64 {
+        let layer = &doc.comp(*comp).unwrap().layers[layer];
+        let context = ExpressionContext {
+            document: doc.clone(),
+            comp: Some(*comp),
+            layer: Some(layer.id),
+            comp_time: 1.0,
+            ..ExpressionContext::detached()
+        };
+        let opacity = &layer.transform.opacity;
+        opacity.value_at_with_context(1.0, Arc::new(context))
+    }
+
+    fn on_a_stack<T: Send + 'static>(bytes: usize, work: fn() -> T) -> T {
+        let thread = std::thread::Builder::new().stack_size(bytes);
+        thread.spawn(work).unwrap().join().unwrap()
+    }
+
+    #[test]
+    fn reading_each_other_stops_before_the_stack_runs_out() {
+        const CHILD: &str = "LUMIT_EXPRESSIONS_NESTED";
+        if std::env::var_os(CHILD).is_some() {
+            return on_a_stack(2 << 20, || {
+                let pair = faded(2, |i| {
+                    let other = 2 - i;
+                    let read = format!("thisComp.layer({other}).transform.opacity + 1");
+                    let wide =
+                        |inner: String, _: i32| format!("Math.min(9999, Math.max(0, {inner}))");
+                    Some((0..10).fold(read, wide))
+                });
+                assert!(opacity(&pair, 0).is_finite());
+
+                let signs = "- ".repeat(80);
+                let own = format!("function f(n) {{ return n > 0 ? {signs}f(n - 1) : 1 }} f(60)");
+                let program = super::super::compile(&own).unwrap();
+                let context = ExpressionContext::detached();
+                let answer = super::super::run(&program, &context, Slot::default(), &[]);
+                assert_eq!(answer, Err(crate::expression::budget::TOO_DEEP.to_owned()));
+            });
+        }
+        let name = "expression::script::linked::tests::\
+                    reading_each_other_stops_before_the_stack_runs_out";
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env(CHILD, "1")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{status}");
+    }
+
+    #[test]
+    fn a_long_chain_answers_in_full_until_its_room_runs_out() {
+        fn read(room: usize) -> f64 {
+            let chain = faded(100, |i| {
+                (i > 0).then(|| "thisComp.layer(index - 1).transform.opacity - 0.5".to_owned())
+            });
+            crate::expression::give_stack_room(room);
+            opacity(&chain, 99)
+        }
+        let whole = on_a_stack(32 << 20, || read(16 << 20));
+        let cut = on_a_stack(32 << 20, || read(16 << 10));
+        assert_eq!(whole, 50.5);
+        assert!(cut.is_finite() && cut != whole, "{cut}");
+    }
 }

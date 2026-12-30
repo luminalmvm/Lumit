@@ -292,7 +292,7 @@ fn write_user_flare(
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or(name);
     let kept = own.filter(|own| same_file(own, &path));
-    std::fs::write(kept.unwrap_or(&path), design.to_json())
+    lumit_ingress::files::write_whole(kept.unwrap_or(&path), design.to_json().as_bytes())
         .and_then(|()| match (kept, own) {
             (Some(kept), _) => std::fs::rename(kept, &path),
             (None, Some(own)) => std::fs::remove_file(own),
@@ -369,7 +369,8 @@ pub fn import_flare(path: String) -> Result<String, BridgeError> {
 /// [`BridgeError::WriteFailed`] when the file cannot be written.
 pub fn export_flare(json: String, path: String) -> Result<(), BridgeError> {
     let design = Design::parse(&json).ok_or(BridgeError::ReadFailed)?;
-    std::fs::write(path, design.to_json()).map_err(|_| BridgeError::WriteFailed)
+    lumit_ingress::files::write_whole(std::path::Path::new(&path), design.to_json().as_bytes())
+        .map_err(|_| BridgeError::WriteFailed)
 }
 
 impl CompositionReference {

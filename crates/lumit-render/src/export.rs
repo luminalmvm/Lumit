@@ -11,9 +11,13 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub mod captions;
+pub mod cause;
 mod colour;
+pub mod container;
 mod deliver;
 mod earlier;
+#[cfg(not(target_arch = "wasm32"))]
+mod fit;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod forecast;
 pub mod format;
@@ -78,31 +82,6 @@ pub struct ItemInfo {
     /// black while the Viewer showed bars would hide the mistake in the
     /// delivered file, which is precisely what the slate prevents.
     pub missing: Option<(u32, u32)>,
-}
-
-/// Delivery presets (docs/06-RENDER-PIPELINE.md §7.5): frame, codec, and
-/// bitrates as data, not code. Custom keeps the comp's own size and the
-/// dialogue's choices; it is also the default (Settings → Export),
-/// matching the implicit behaviour every "Export…" action had before that
-/// setting existed.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub enum ExportPreset {
-    #[default]
-    Custom,
-    Youtube1080p60,
-    Youtube1440p60,
-    Youtube4k60,
-    Vertical1080p60,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct PresetParams {
-    pub size: (u32, u32),
-    pub codec: lumit_media::encode::VideoCodec,
-    /// VBR average target, bits/second.
-    pub target_bps: i64,
-    /// VBR peak, bits/second.
-    pub peak_bps: i64,
 }
 
 pub const PRESET_AUDIO_BPS: i64 = 320_000;
@@ -253,6 +232,10 @@ pub enum Bitrate {
     Manual {
         target_bps: i64,
         peak_bps: Option<i64>,
+    },
+    MaxSize {
+        bytes: u64,
+        aim: u64,
     },
 }
 
@@ -493,7 +476,7 @@ pub fn done_sound_path() -> Option<PathBuf> {
 /// included: the audio device's stream handle cannot cross threads, so it is
 /// born and dies on the one that keeps it alive for the sound's length.
 pub fn play_done_sound() {
-    std::thread::spawn(|| {
+    let _ = std::thread::Builder::new().spawn(|| {
         let Ok(engine) = lumit_audio::AudioEngine::new() else {
             return;
         };
@@ -742,6 +725,7 @@ pub struct ExportSpec {
     /// Pixels taken off each edge on the way out, already resolved from the
     /// region of interest where that was asked for ([`crop_for`]).
     pub crop: Crop,
+    pub fill: bool,
     pub metadata: lumit_media::encode::Metadata,
     pub render: RenderOptions,
     pub when_done: WhenDone,
@@ -793,6 +777,23 @@ pub fn start(
     out_path: PathBuf,
     spec: ExportSpec,
 ) -> ExportHandle {
+    start_from(None, doc, comp_id, audio, out_path, spec)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub type Carried = (resume::Left, resume::FreeSpace);
+#[cfg(target_arch = "wasm32")]
+pub type Carried = std::convert::Infallible;
+
+#[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+pub fn start_from(
+    left: Option<Carried>,
+    doc: Arc<Document>,
+    comp_id: Uuid,
+    audio: Vec<AudioJob>,
+    out_path: PathBuf,
+    spec: ExportSpec,
+) -> ExportHandle {
     let (tx, events) = channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
@@ -802,7 +803,8 @@ pub fn start(
     let edits = control.clone();
     held::set(false);
     let analyses = crate::retained::ExportAnalyses::current(&doc);
-    std::thread::spawn(move || {
+    let unstarted = tx.clone();
+    let started = crate::drawing_thread::start("lumit-export", move || {
         let _held = analyses.read_back(&doc).hold();
         crate::model::stop_reads_with(Arc::clone(&flag));
         let stopped = Arc::clone(&flag);
@@ -813,7 +815,9 @@ pub fn start(
         #[cfg(not(target_arch = "wasm32"))]
         if spec.format.resumable() {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                resume::run(doc, comp_id, audio, &out_path, &spec, &tx, &flag, &edits)
+                resume::run(
+                    doc, comp_id, audio, &out_path, &spec, &tx, &flag, &edits, left,
+                )
             }))
             .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
             let _ = tx.send(match result {
@@ -847,6 +851,7 @@ pub fn start(
                         #[cfg(not(target_arch = "wasm32"))]
                         None,
                     )
+                    .map(|_| ())
                 })
         }))
         .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
@@ -878,6 +883,9 @@ pub fn start(
             }
         };
     });
+    if started.is_err() {
+        let _ = unstarted.send(ExportEvent::Failed("The export could not start.".into()));
+    }
     ExportHandle {
         events,
         cancel,

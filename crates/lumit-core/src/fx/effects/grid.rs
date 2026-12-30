@@ -20,7 +20,7 @@
 //! emits no points. Its drawing is in [`super::grid_lines`].
 
 use super::grid_lines::GridLines;
-use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode};
+use crate::fx::points::{self, DrawStyle, PointsStream, Projection};
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, registry::RowState, registry::Signature, schema::EffectSchema,
@@ -925,12 +925,7 @@ impl Grid {
 
     #[must_use]
     pub fn draw_style(self) -> DrawStyle {
-        DrawStyle {
-            mode: RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        DrawStyle::disc(self.feather, self.mix)
     }
 }
 

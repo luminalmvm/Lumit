@@ -105,19 +105,11 @@ impl Svg<'_> {
         }
         let (x0, y0, x1, y1) = (x0 - hi[0], y0 - hi[1], x1 - lo[0], y1 - lo[1]);
         let region = (x0 - pad, y0 - pad, x1 - x0 + 2.0 * pad, y1 - y0 + 2.0 * pad);
-        let rect = |s: &Svg<'_>, fill: &str| {
-            format!(
-                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{fill}\"/>",
-                s.px(region.0),
-                s.px(region.1),
-                s.px(region.2),
-                s.px(region.3)
-            )
-        };
+        let bounds = self.box_attrs(region);
         let mut acc = if matches!(first.mode, MaskMode::Add | MaskMode::Lighten) {
             String::new()
         } else {
-            rect(self, "#fff")
+            format!("<rect {bounds} fill=\"#fff\"/>")
         };
         for m in active {
             // Lumit shows the layer whole where a keyed opacity reaches 0,
@@ -166,11 +158,7 @@ impl Svg<'_> {
                     let id = self.id("m");
                     let _ = write!(
                         self.defs,
-                        "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\">{white}</mask>",
-                        self.px(region.0),
-                        self.px(region.1),
-                        self.px(region.2),
-                        self.px(region.3)
+                        "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" {bounds}>{white}</mask>"
                     );
                     acc = format!("<g mask=\"url(#{id})\">{acc}</g>");
                 }
@@ -180,14 +168,20 @@ impl Svg<'_> {
         let id = self.id("m");
         let _ = write!(
             self.defs,
-            "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\">{acc}</mask>",
-            self.px(region.0),
-            self.px(region.1),
-            self.px(region.2),
-            self.px(region.3)
+            "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" {bounds}>{acc}</mask>"
         );
         let _ = write!(out, "<g mask=\"url(#{id})\">");
         open + 1 + self.factor(out, "translate", &back, &px, &pair)
+    }
+
+    pub(super) fn box_attrs(&self, (x, y, w, h): (f64, f64, f64, f64)) -> String {
+        format!(
+            "x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
+            self.px(x),
+            self.px(y),
+            self.px(w),
+            self.px(h)
+        )
     }
 
     /// One mask's shape painted `fill`, at its opacity, inverted, feathered
@@ -280,11 +274,8 @@ impl Svg<'_> {
         }
         let id = self.id("f");
         let mut f = format!(
-            "<filter id=\"{id}\" filterUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\">",
-            self.px(region.0),
-            self.px(region.1),
-            self.px(region.2),
-            self.px(region.3)
+            "<filter id=\"{id}\" filterUnits=\"userSpaceOnUse\" {}>",
+            self.box_attrs(region)
         );
         if !none(&m.expansion) {
             let way = if m.inverted { -1.0 } else { 1.0 };
@@ -393,10 +384,7 @@ impl Svg<'_> {
                     } = crate::letters::said(document, context.clone());
                     let block = lumit_text::TextBlock::of(document, &text);
                     let laid = lumit_text::layout(&block, !document.animators.is_empty());
-                    let spine = document
-                        .path
-                        .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, lt))
-                        .filter(|p| !p.is_empty());
+                    let spine = crate::letters::spine(document, layer, lt);
                     let along = document.path_offset.value_at(lt) as f32;
                     let glyphs = lumit_text::shape_items(&block, spine.as_ref(), along);
                     let art = lumit_core::shape::contents_bounds(&glyphs, lt);

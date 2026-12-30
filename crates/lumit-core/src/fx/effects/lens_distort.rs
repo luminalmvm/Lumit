@@ -10,7 +10,7 @@
 
 use crate::fx::{
     cpu, optics::warp, params::Params, registry::EffectDef, registry::EffectMetadata,
-    schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
+    schema::EffectSchema, schema::EnabledWhen, schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
 
@@ -282,16 +282,8 @@ pub const LENS_DISTORT_GROUPS: &[ParamGroup] = &[
 ];
 
 pub const LENS_DISTORT_ENABLED_WHEN: &[EnabledWhen] = &[
-    EnabledWhen {
-        param: "k1_vertical",
-        on: "independent_vertical",
-        cond: EnabledCond::BoolIs(true),
-    },
-    EnabledWhen {
-        param: "fill_trim",
-        on: "fill_frame",
-        cond: EnabledCond::BoolIs(true),
-    },
+    EnabledWhen::switched("k1_vertical", "independent_vertical"),
+    EnabledWhen::switched("fill_trim", "fill_frame"),
 ];
 
 impl LensDistort {
@@ -337,13 +329,7 @@ impl LensDistort {
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         };
         if self.fill_frame {
-            let far = warp::breathing_at_far(
-                self.reference_m,
-                self.focal_mm,
-                self.breathing,
-                aspect,
-                self.stabilise,
-            );
+            let far = breathe(warp::FAR_FOCUS_M);
             let steady = warp::WarpParams {
                 breathe: [p.breathe[0].min(far[0]), p.breathe[1].min(far[1])],
                 ..p
@@ -359,8 +345,7 @@ impl LensDistort {
         if l.model != 1 {
             return None;
         }
-        let [x, y, fw, fh] =
-            crate::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        let [x, y, fw, fh] = super::vignette::frame_in(p, w, h);
         let centre = [l.centre_x, l.centre_y];
         let framed = Self {
             centre_x: l.centre_x - x,

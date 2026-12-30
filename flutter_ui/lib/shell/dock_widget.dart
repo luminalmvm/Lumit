@@ -74,6 +74,7 @@ double panelMinWidth(Panel panel) => switch (panel) {
       Panel.grade => 200,
       // One still across, its name under it.
       Panel.gallery => 160,
+      Panel.palettes => 180,
       // The header's scope switch and the add button; the canvas zooms.
       Panel.gradeNodes => 160,
       // The count and the filter; the strip scrolls.
@@ -495,7 +496,6 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
       }
       final displays = await NativeWindows.displays();
       final main = await NativeWindows.frame();
-      var cascade = 0;
       for (final w in widget.root.windows.toList()) {
         if (!mounted) return;
         if (_hosts.containsKey(w.id) || !widget.root.windows.contains(w)) {
@@ -508,7 +508,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
                 displays: displays,
                 main: main,
                 size: _sizeHints.remove(w.id),
-                cascade: cascade++),
+                cascade: _hosts.length),
             main?.scale ?? 1.0);
       }
     } finally {
@@ -2894,7 +2894,14 @@ List<List<Panel>> panelGroups(DockNode root) {
       Panel.effectsAndPresets,
       Panel.presets,
     ],
-    [Panel.scopes, Panel.grade, Panel.gradeNodes, Panel.shots, Panel.gallery],
+    [
+      Panel.scopes,
+      Panel.grade,
+      Panel.gradeNodes,
+      Panel.shots,
+      Panel.gallery,
+      Panel.palettes,
+    ],
     [Panel.graph, Panel.node],
     [Panel.mixer, Panel.audio, Panel.audioTimeline],
     [Panel.cutTimeline, Panel.transcript],

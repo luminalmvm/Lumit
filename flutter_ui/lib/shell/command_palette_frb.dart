@@ -378,7 +378,7 @@ class _PaletteState extends State<_Palette> {
           if (command.pro != null)
             const Padding(
               padding: EdgeInsetsDirectional.only(start: 16, end: 8),
-              child: Opacity(opacity: 0.6, child: ProBadge()),
+              child: ProBadge(open: true),
             ),
           if (command.ticked) ...[
             MenuTick(true, colour: t.textMuted),

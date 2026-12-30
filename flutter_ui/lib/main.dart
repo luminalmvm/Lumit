@@ -29,10 +29,13 @@ import 'package:lumit_flutter/state/bridge_trace.dart';
 import 'package:lumit_flutter/state/faults.dart';
 import 'package:lumit_flutter/state/files.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/files_web.dart';
+import 'package:lumit_flutter/state/preset_export.dart'
+    show readExportSettings;
 import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/updates.dart' show versionFromBootLine;
 import 'package:lumit_flutter/theme/theme.dart' show AnimationLevel;
 import 'package:lumit_flutter/state/usage_data.dart' show UsageData;
+import 'package:lumit_flutter/state/workspace.dart' show onUnread;
 import 'package:lumit_flutter/widgets/wave.dart';
 
 // main.dart is the entry point and nothing else; the shell's parts live beside
@@ -146,6 +149,7 @@ Future<void> _start(List<String> args) async {
   // missing because the scan had not reached it yet.
   final scan = _scanPlugins();
   unawaited(showSplash());
+  unawaited(readExportSettings());
   if (!kIsWeb && probeProjectPath.isEmpty) unawaited(exportQueueRestore());
   await Future.wait([
     scan,
@@ -208,11 +212,13 @@ Future<void> _start(List<String> args) async {
   if (await scan) unawaited(ui.extensions.finishPlugins());
   // Somebody who double-clicked a `.lum` has already answered the welcome
   // screen's question, so it is not put to them.
-  runApp(LumitAppNew(state, ui,
-      welcome: fromArgs == null &&
-          state.launchResolve == null &&
-          state.launchInvite == null &&
-          state.launchFiles.isEmpty));
+  final plain = fromArgs == null &&
+      state.launchResolve == null &&
+      state.launchInvite == null &&
+      state.launchFiles.isEmpty;
+  runApp(LumitAppNew(state, ui, welcome: plain));
+  if (plain) unawaited(state.offerNeverSaved());
+  onUnread = (said) => state.postNotice(said, error: true);
   // The probe drives the measured gestures and writes its table, only when
   // asked for by the define — an ordinary build compiles all of it out of reach.
   if (probeProjectPath.isNotEmpty) startPerfProbe(state, ui, probeBridge);

@@ -120,6 +120,11 @@ class CompModel extends ChangeNotifier {
     return _model?.startFrame.toInt() ?? 0;
   }
 
+  int get trimmed {
+    _freshen();
+    return _model?.trimmed.toInt() ?? 0;
+  }
+
   /// Whether the comp's master motion-blur shutter is on — what the
   /// Timeline's master button draws. Writes go through
   /// `CompositionReference.setMotionBlurEnabled`.
@@ -240,6 +245,11 @@ class CompModel extends ChangeNotifier {
     _freshen(explicit: true);
     _told = _revision;
     notifyListeners();
+  }
+
+  void reread() {
+    _revision = null;
+    refresh();
   }
 
   /// Re-read **only if the document is actually somewhere this model has not

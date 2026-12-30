@@ -146,17 +146,7 @@ pub struct FrameRgb<'a> {
 
 impl<'a> FrameRgb<'a> {
     pub fn new(rgb: &'a [f32], width: u32, height: u32) -> Result<Self, RotoError> {
-        let want = pixel_count(width, height)?
-            .checked_mul(3)
-            .ok_or(RotoError::BadSize { width, height })?;
-        if rgb.len() != want {
-            return Err(RotoError::PlaneSize {
-                width,
-                height,
-                want,
-                got: rgb.len(),
-            });
-        }
+        check_plane(rgb.len(), 3, width, height)?;
         Ok(Self { rgb, width, height })
     }
 

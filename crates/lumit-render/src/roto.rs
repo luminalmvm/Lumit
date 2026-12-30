@@ -84,7 +84,7 @@ pub struct RotoKey {
     /// name says what that comp looked like when it was read, so a press of
     /// Propagate reads it again rather than believing the files from last
     /// time.
-    rendered: Option<[u8; 16]>,
+    rendered: Option<([u8; 16], Uuid)>,
 }
 
 impl RotoKey {
@@ -115,13 +115,13 @@ impl RotoKey {
         let older = Self::named(&h, block, settings).media;
         h.update(doc.as_bytes());
         RotoKey {
-            rendered: Some(older),
+            rendered: Some((older, comp)),
             ..Self::named(&h, block, settings)
         }
     }
 
     fn older(self) -> Option<Self> {
-        self.rendered.map(|media| RotoKey { media, ..self })
+        self.rendered.map(|(media, _)| RotoKey { media, ..self })
     }
 
     fn named(media_hash: &blake3::Hasher, block: &RotoBlock, settings: RotoSettings) -> Self {
@@ -433,6 +433,7 @@ impl RotoRun {
 
 mod records;
 use records::*;
+pub(crate) use records::{lz4_advertised_size, raster_is_sane};
 
 /// The inverse: crop a full-raster gray8 plane to its non-empty box and
 /// compress it.
@@ -528,12 +529,12 @@ const MAX_RASTER_SIDE: u32 = 65_536;
 /// Both are needed, not either. A side limit alone still permits 65536 × 65536,
 /// which is four gigabytes of gray8 — a number that fits a `usize` and then
 /// aborts the process inside `Vec`'s own capacity check, where there is nothing
-/// to catch. A gigapixel is 32768 on a side, past any comp anybody composites.
-const MAX_RASTER_PIXELS: u64 = 1 << 30;
+/// to catch. This is 16384 on a side, past any comp anybody composites.
+const MAX_RASTER_PIXELS: u64 = 1 << 28;
 
 /// The most frames one run may hold. A feature at 24fps is around 150,000
 /// frames end to end; a single Roto brush run is a shot, not a feature.
-const MAX_FRAME_RECORDS: usize = 1_000_000;
+pub(crate) const MAX_FRAME_RECORDS: usize = 1_000_000;
 
 /// How many sidecars [`lendable`] will open in one directory, and how much they
 /// may weigh together. A cache folder is not supposed to hold thousands of runs
@@ -783,9 +784,7 @@ pub fn request(job: RotoJob) -> Requested {
         held.running = Some((instance, Arc::clone(&cancel)));
         held.progress.insert(instance, Progress::Queued);
     }
-    let spawned = std::thread::Builder::new()
-        .name("lumit-roto".into())
-        .spawn(move || run(job, &cancel));
+    let spawned = crate::drawing_thread::start("lumit-roto", move || run(job, &cancel));
     if spawned.is_err() {
         // The slot was claimed above and nothing would ever release it.
         finish(instance, None, true);

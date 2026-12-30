@@ -23,6 +23,7 @@ pub fn cancel_encoded_preview() {
 #[frb(non_opaque)]
 pub struct BridgeSampleFrame {
     pub offset: u32,
+    pub duration: u32,
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
@@ -104,7 +105,8 @@ impl CompositionReference {
             let decode = || -> Option<()> {
                 let frames = frames?;
                 let total = frames.len();
-                let start = spec.range?.0 as u64;
+                let (start, end) = spec.range?;
+                let (start, end) = (start as u64, end as u64);
                 if cancel.load(Ordering::Acquire) {
                     return None;
                 }
@@ -117,7 +119,7 @@ impl CompositionReference {
                 let mut last = None;
                 let first = if playback { 0 } else { total.saturating_sub(1) };
                 let mut bytes = 0usize;
-                for (n, at) in frames.into_iter().enumerate().skip(first) {
+                for (n, at) in frames.iter().copied().enumerate().skip(first) {
                     if cancel.load(Ordering::Acquire) {
                         return None;
                     }
@@ -131,8 +133,14 @@ impl CompositionReference {
                     if cancel.load(Ordering::Acquire) {
                         return None;
                     }
+                    let until = frames[n + 1..]
+                        .iter()
+                        .copied()
+                        .find(|&next| next > at)
+                        .unwrap_or(end);
                     sink.add(BridgeSampleFrame {
                         offset: u32::try_from(at.checked_sub(start)?).ok()?,
+                        duration: u32::try_from(until.checked_sub(at)?).ok()?,
                         width,
                         height,
                         rgba,

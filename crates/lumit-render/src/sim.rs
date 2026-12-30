@@ -140,7 +140,7 @@ pub(crate) fn kept_in<T>(
     })
 }
 
-fn state_name(walk: &[u8; 32], frame: i64) -> u128 {
+pub(crate) fn state_name(walk: &[u8; 32], frame: i64) -> u128 {
     let mut h = blake3::Hasher::new();
     h.update(walk);
     h.update(&frame.to_le_bytes());

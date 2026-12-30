@@ -26,6 +26,7 @@ import 'layer_source.dart';
 import 'multicam/make.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
+import 'palettes.dart';
 import 'project_item.dart';
 import 'script.dart';
 import 'share.dart';
@@ -197,17 +198,23 @@ class BridgePackResult {
   /// How many it was asked to carry and does not, because their file could
   /// not be found or read. They stay as they were, referenced by path.
   final int leftOut;
+  final String? kept;
 
   const BridgePackResult({
     required this.path,
     required this.cancelled,
     required this.packed,
     required this.leftOut,
+    this.kept,
   });
 
   @override
   int get hashCode =>
-      path.hashCode ^ cancelled.hashCode ^ packed.hashCode ^ leftOut.hashCode;
+      path.hashCode ^
+      cancelled.hashCode ^
+      packed.hashCode ^
+      leftOut.hashCode ^
+      kept.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -217,7 +224,8 @@ class BridgePackResult {
           path == other.path &&
           cancelled == other.cancelled &&
           packed == other.packed &&
-          leftOut == other.leftOut;
+          leftOut == other.leftOut &&
+          kept == other.kept;
 }
 
 /// How much of the project's footage its `.lum` carries, for the File menu's
@@ -260,6 +268,7 @@ class BridgeSwatch {
   final double b;
   final double a;
   final String name;
+  final UuidValue? id;
 
   const BridgeSwatch({
     required this.r,
@@ -267,11 +276,17 @@ class BridgeSwatch {
     required this.b,
     required this.a,
     required this.name,
+    this.id,
   });
 
   @override
   int get hashCode =>
-      r.hashCode ^ g.hashCode ^ b.hashCode ^ a.hashCode ^ name.hashCode;
+      r.hashCode ^
+      g.hashCode ^
+      b.hashCode ^
+      a.hashCode ^
+      name.hashCode ^
+      id.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -282,7 +297,8 @@ class BridgeSwatch {
           g == other.g &&
           b == other.b &&
           a == other.a &&
-          name == other.name;
+          name == other.name &&
+          id == other.id;
 }
 
 /// How an unpack ended.
@@ -986,10 +1002,19 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferencePlaceTemplate(
           that: this, path: path, folder: folder);
 
+  bool pointLinksAt({required UuidValue palette}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferencePointLinksAt(
+          that: this, palette: palette);
+
   Future<BridgeLibraryPreview> previewLibraryAsset(
           {required String path, required bool package}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferencePreviewLibraryAsset(
           that: this, path: path, package: package);
+
+  List<BridgePalette> projectPalettes() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceProjectPalettes(
+        that: this,
+      );
 
   /// The project's colour shelf, in the order the colours were kept.
   ///
@@ -1035,6 +1060,11 @@ class ProjectReference {
           {required String projectPath, RustStreamSink<double>? onProgress}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceRestoreJournal(
           that: this, projectPath: projectPath, onProgress: onProgress);
+
+  Future<BridgeRecovery> restoreNeverSaved(
+          {required bool autosave, RustStreamSink<double>? onProgress}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceRestoreNeverSaved(
+          that: this, autosave: autosave, onProgress: onProgress);
 
   int revision() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceRevision(
@@ -1182,6 +1212,10 @@ class ProjectReference {
   /// and saved in the `.lum`. The same text again is no edit.
   void setNotes({required String notes}) => BridgeLib.instance.api
       .crateApiProjectProjectReferenceSetNotes(that: this, notes: notes);
+
+  void setProjectPalettes({required List<BridgePalette> palettes}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceSetProjectPalettes(
+          that: this, palettes: palettes);
 
   /// Replace the colour shelf whole — which is how a colour is kept and how
   /// one is forgotten (`Op::SetProjectSwatches`).

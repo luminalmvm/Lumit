@@ -133,6 +133,11 @@ impl State {
                 _ => self.voiced.push((from, to)),
             }
         }
+        let at = self.chunks;
+        self.chunks += 1;
+        if let Some(stretch) = self.tracker.push(at, chance) {
+            self.close(stretch, false);
+        }
     }
 
     fn waiting(&self) -> usize {
@@ -304,11 +309,6 @@ impl Run<'_> {
     fn listened(&mut self, chance: f32) -> Result<(), MlError> {
         let state = &mut self.state;
         state.heard(chance);
-        let at = state.chunks;
-        state.chunks += 1;
-        if let Some(stretch) = state.tracker.push(at, chance) {
-            state.close(stretch, false);
-        }
         // When the speech going on would not fit beside what is waiting, what
         // is waiting is written first. Speech going on for longer than a
         // window holds on its own is cut where it was least like speech.
@@ -376,13 +376,7 @@ impl Run<'_> {
             let tail = self.state.audio.get(from..).unwrap_or(&[]);
             last[..tail.len().min(CHUNK)].copy_from_slice(&tail[..tail.len().min(CHUNK)]);
             let chance = self.speech.ear.hear(&last)?;
-            let state = &mut self.state;
-            state.heard(chance);
-            let at = state.chunks;
-            state.chunks += 1;
-            if let Some(stretch) = state.tracker.push(at, chance) {
-                state.close(stretch, false);
-            }
+            self.state.heard(chance);
         }
         let end = self.state.chunks;
         if let Some(stretch) = self.state.tracker.cut(end, false) {

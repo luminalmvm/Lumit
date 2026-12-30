@@ -70,13 +70,24 @@ fn comp(doc: &Document) -> &Composition {
 
 /// `doc` as Lumit 0.12.0 wrote it, at `path`.
 fn written_before(doc: &Document, path: &Path) {
+    written_by("0.12.0", doc, path);
+}
+
+fn written_by(version: &str, doc: &Document, path: &Path) {
+    written_as("0.5.0", version, doc, path);
+}
+
+fn written_as(schema: &str, version: &str, doc: &Document, path: &Path) {
     let mut zip = ZipWriter::new(File::create(path).unwrap());
     let opts = SimpleFileOptions::default();
     zip.start_file("manifest.json", opts).unwrap();
-    zip.write_all(
-        br#"{"format":"lumit-project","schema_version":"0.5.0","written_by":"lumit 0.12.0","min_reader":"0.1.0"}"#,
-    )
-    .unwrap();
+    let manifest = serde_json::json!({
+        "format": "lumit-project",
+        "schema_version": schema,
+        "written_by": format!("lumit {version}"),
+        "min_reader": "0.1.0",
+    });
+    zip.write_all(manifest.to_string().as_bytes()).unwrap();
     zip.start_file("project.json", opts).unwrap();
     zip.write_all(serde_json::to_string(doc).unwrap().as_bytes())
         .unwrap();
@@ -188,6 +199,21 @@ fn the_first_save_over_an_older_file_keeps_it_beside() {
 }
 
 #[test]
+fn the_first_save_over_a_newer_lumits_file_keeps_it_beside() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edit.lum");
+    let mut doc = holding(text_layer(None));
+    written_as(SCHEMA_VERSION, "99.1.0", &doc, &path);
+    let newer = fs::read(&path).unwrap();
+    doc.items.clear();
+    save(&doc, &path).unwrap();
+    save(&Document::new(), &path).unwrap();
+    let kept = dir.path().join("edit (Lumit 99.1.0).lum");
+    assert_eq!(fs::read(&kept).unwrap(), newer);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[test]
 fn a_file_only_newer_versions_read_right_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edit.lum");
@@ -225,4 +251,76 @@ fn letters_of_an_older_file_go_on_turning_about_their_own_middles() {
     assert_eq!(marks(&path), 0);
     written_before(&doc, &path);
     assert_eq!(marks(&path), 1);
+}
+
+#[test]
+fn copies_in_a_file_from_before_they_took_their_layers_place_stay_put() {
+    use lumit_core::fx::builtins::{instantiate, stamps_unplaced};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edit.lum");
+    let mut layer = text_layer(None);
+    layer.effects = vec![instantiate("clone_to_points").unwrap()];
+    let doc = holding(layer);
+    let unplaced = || {
+        let doc = open(&path).unwrap().0;
+        let kept = stamps_unplaced(&comp(&doc).layers[0].effects[0], "clone_layer");
+        (kept, doc)
+    };
+    for version in ["0.11.0", "0.12.2-nightly.20261228.150"] {
+        written_by(version, &doc, &path);
+        assert!(!unplaced().0, "{version}");
+    }
+    for version in ["0.6.0", "0.10.3-nightly.20261106.92"] {
+        written_by(version, &doc, &path);
+        let (kept, doc) = unplaced();
+        assert!(kept, "{version}");
+        save(&doc, &path).unwrap();
+        assert!(unplaced().0, "{version}, saved again");
+    }
+}
+
+#[test]
+fn recovering_effect_edits_from_before_copies_were_placed_keeps_them_unplaced() {
+    use lumit_core::fx::builtins::{instantiate, stamps_unplaced};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edit.lum");
+    let mut layer = text_layer(None);
+    layer.effects = vec![instantiate("clone_to_points").unwrap()];
+    let doc = holding(layer);
+    let main = comp(&doc);
+    let mut effects = main.layers[0].effects.clone();
+    effects.push(instantiate("blur").unwrap());
+    let edit = Op::SetLayerEffects {
+        comp: main.id,
+        layer: main.layers[0].id,
+        effects,
+    };
+    for (version, kept) in [("0.10.2", true), ("0.12.0", false)] {
+        written_by(version, &doc, &path);
+        let (doc, _, applied) = recover(&path, |_| Ok(vec![edit.clone()]), |_, _| true).unwrap();
+        let effects = &comp(&doc).layers[0].effects;
+        assert_eq!((applied, effects.len()), (1, 2));
+        assert_eq!(
+            stamps_unplaced(&effects[0], "clone_layer"),
+            kept,
+            "{version}"
+        );
+    }
+}
+
+#[test]
+fn a_camera_saved_before_0_4_keeps_its_view() {
+    let kind = serde_json::json!({ "Camera": { "zoom": { "animation": { "Static": 800.0 } } } });
+    let mut camera = text_layer(None);
+    camera.kind = serde_json::from_value(kind).unwrap();
+    camera.transform.position_z = lumit_core::anim::Property::fixed(-100.0);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edit.lum");
+    written_as("0.2.0", "0.3.3", &holding(camera), &path);
+    let (doc, _) = open(&path).unwrap();
+    let z = &comp(&doc).layers[0].transform.position_z;
+    assert_eq!(z.value_at(0.0), -900.0);
+    save(&doc, &path).unwrap();
+    let (again, _) = open(&path).unwrap();
+    assert_eq!(comp(&again).layers[0].transform.position_z, *z);
 }

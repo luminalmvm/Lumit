@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use lumit_core::model::{Composition, Document, EffectInstance, LayerKind};
@@ -8,6 +8,7 @@ pub(super) struct MediaRequirements<'a> {
     document: &'a Document,
     pictures: bool,
     needs_decode: RefCell<HashMap<Uuid, bool>>,
+    within: Cell<usize>,
 }
 
 impl<'a> MediaRequirements<'a> {
@@ -16,6 +17,7 @@ impl<'a> MediaRequirements<'a> {
             document,
             pictures,
             needs_decode: RefCell::new(HashMap::new()),
+            within: Cell::new(0),
         }
     }
 
@@ -30,6 +32,11 @@ impl<'a> MediaRequirements<'a> {
         if let Some(&answer) = self.needs_decode.borrow().get(&comp.id) {
             return answer;
         }
+        let within = self.within.get();
+        if within >= lumit_core::nesting::MOST_NESTED {
+            return true;
+        }
+        self.within.set(within + 1);
         self.needs_decode.borrow_mut().insert(comp.id, true);
         let needs_decode = comp.graph.is_some()
             || comp
@@ -49,6 +56,7 @@ impl<'a> MediaRequirements<'a> {
                         _ => false,
                     }
             });
+        self.within.set(within);
         self.needs_decode.borrow_mut().insert(comp.id, needs_decode);
         needs_decode
     }

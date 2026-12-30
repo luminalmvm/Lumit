@@ -38,6 +38,13 @@ pub(crate) fn bridge_kind(layer: &Layer) -> BridgeLayerKind {
     }
 }
 
+#[frb(ignore)]
+pub(crate) fn has_material(layer: &Layer) -> bool {
+    let scene = SceneLayer::of(layer);
+    layer.switches.three_d
+        && (layer.can_adjust() || matches!(scene, Some(SceneLayer::Particles | SceneLayer::Cloud)))
+}
+
 impl CompositionReference {
     #[frb(sync)]
     pub fn add_scene_layer(

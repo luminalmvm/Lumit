@@ -6,6 +6,8 @@
 // pinned by `export_metrics_test` / `comp_settings_metrics_test`. A value that
 // disagrees with the drawing is a defect (§12A.6).
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
@@ -445,12 +447,31 @@ Widget dialogFold(
   /// Null while the fold is held open, so the twirl does not pretend.
   required VoidCallback? onToggle,
   required List<Widget> rows,
-  required double readingAt,
+  double? readingAt,
   String reading = '',
   bool dimmed = false,
   Key? key,
-}) =>
-    Column(
+}) {
+  final heading = Text(
+    title,
+    overflow: TextOverflow.ellipsis,
+    style: t.body.copyWith(
+        color: dimmed
+            ? t.textDisabled
+            : open
+                ? t.textPrimary
+                : null),
+  );
+  final value = Padding(
+    padding: const EdgeInsetsDirectional.only(end: dialogPadding),
+    child: Text(
+      reading,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: dialogMono(t),
+    ),
+  );
+  return Column(
       key: key,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -480,32 +501,15 @@ Widget dialogFold(
                       ),
                     ),
                   ),
-                  SizedBox(
-                    width: readingAt,
-                    child: Text(
-                      title,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.body.copyWith(
-                          color: dimmed
-                              ? t.textDisabled
-                              : open
-                                  ? t.textPrimary
-                                  : null),
-                    ),
-                  ),
-                  if (!open)
+                  if (readingAt == null)
                     Expanded(
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                            end: dialogPadding),
-                        child: Text(
-                          reading,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: dialogMono(t),
-                        ),
-                      ),
-                    ),
+                        child: Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 8),
+                            child: heading))
+                  else
+                    SizedBox(width: readingAt, child: heading),
+                  if (!open)
+                    if (readingAt == null) value else Expanded(child: value),
                 ],
               ),
             ),
@@ -528,6 +532,7 @@ Widget dialogFold(
         ),
       ],
     );
+}
 
 /// One row: its name on the left in a fixed column, its control beside it.
 ///
@@ -763,6 +768,14 @@ Widget dialogDropdown<T>(
   required ValueChanged<T>? onChanged,
   double? width,
   String? Function(T)? group,
+  String? Function(T)? aside,
+  String Function(T)? words,
+  (List<T>, (T,)?) Function(List<String> terms)? find,
+  Widget? Function(T)? mark,
+  String? Function(T)? figure,
+  Object? Function(T)? section,
+  bool Function(T)? takes,
+  String Function(T)? spoken,
 
   /// Why an option cannot be chosen: disabled, never hidden.
   String? Function(T)? disabledReason,
@@ -777,6 +790,14 @@ Widget dialogDropdown<T>(
         label: label,
         onChanged: onChanged,
         group: group,
+        aside: aside,
+        words: words,
+        find: find,
+        mark: mark,
+        figure: figure,
+        section: section,
+        takes: takes,
+        spoken: spoken,
         disabledReason: disabledReason,
       ),
     );
@@ -805,8 +826,7 @@ void takeTyping(BuildContext context) =>
 /// Escape is the modal's. The window takes focus as it opens, so the keyboard
 /// can say yes without having to find the button.
 Widget dialogEnter({required VoidCallback? onEnter, required Widget child}) =>
-    Focus(
-      autofocus: true,
+    _LastFocus(
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent || onEnter == null) {
           return KeyEventResult.ignored;
@@ -821,6 +841,41 @@ Widget dialogEnter({required VoidCallback? onEnter, required Widget child}) =>
       },
       child: child,
     );
+
+class _LastFocus extends StatefulWidget {
+  const _LastFocus({required this.onKeyEvent, required this.child});
+
+  final FocusOnKeyEventCallback onKeyEvent;
+  final Widget child;
+
+  @override
+  State<_LastFocus> createState() => _LastFocusState();
+}
+
+class _LastFocusState extends State<_LastFocus> {
+  final _node = FocusNode(debugLabel: 'dialog');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => scheduleMicrotask(_focusUnlessAFieldHas));
+  }
+
+  void _focusUnlessAFieldHas() {
+    if (mounted) FocusScope.of(context).autofocus(_node);
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+      focusNode: _node, onKeyEvent: widget.onKeyEvent, child: widget.child);
+}
 
 /// A short question with a button per answer, beside Cancel: the shape the
 /// unsaved-changes window has. The last answer is the default, focused on

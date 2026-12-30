@@ -586,7 +586,7 @@ fn a_masks_confident_interiors_seed_and_its_soft_edge_does_not() {
         }
     }
     let mut seeds = Seeds::new(w, h).unwrap();
-    mask_seeds(&mask, w, h, &mut seeds).unwrap();
+    mask_seeds(&mask, &mut seeds).unwrap();
 
     assert_eq!(seeds.at((15 * w + 12) as usize), Seed::Foreground);
     assert_eq!(seeds.at((15 * w + 10) as usize), Seed::None);
@@ -601,17 +601,12 @@ fn a_masks_confident_interiors_seed_and_its_soft_edge_does_not() {
 
     let mut wild = vec![f32::NAN; n];
     wild[0] = 1.0;
-    mask_seeds(&wild, w, h, &mut seeds).unwrap();
+    mask_seeds(&wild, &mut seeds).unwrap();
     assert_eq!(seeds.counts(), (0, 0), "an eroded lone seed is no seed");
 
     assert!(matches!(
-        mask_seeds(&mask[..n - 1], w, h, &mut seeds),
+        mask_seeds(&mask[..n - 1], &mut seeds),
         Err(RotoError::PlaneSize { .. })
-    ));
-    let mut other = Seeds::new(w, h / 2).unwrap();
-    assert!(matches!(
-        mask_seeds(&mask, w, h, &mut other),
-        Err(RotoError::SizeMismatch { .. })
     ));
 }
 

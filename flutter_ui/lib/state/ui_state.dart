@@ -9,6 +9,7 @@
 import 'dart:async';
 import '../panels/media_placement.dart' show libraryPath, importLibraryFiles;
 import '../src/rust/api/export.dart' show exportQueueFlush, BridgeExportSpec;
+import 'export_plan.dart' show cutTo;
 import 'dart:convert';
 import 'dart:io' show exit;
 import 'dart:math' show max;
@@ -25,6 +26,7 @@ import '../src/rust/api/layer/property_edit.dart';
 import 'property_changes.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart'
     show ApplyEasing, EasingCurve;
+import 'package:lumit_flutter/panels/effect_commands.dart' show isAudioPlugin;
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
     show effectLabelOf;
 import 'package:lumit_flutter/panels/fx_section.dart' show FxSelection;
@@ -129,6 +131,7 @@ import 'package:lumit_flutter/state/comp_time.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/export_session.dart';
 import 'package:lumit_flutter/state/dropper.dart';
+import 'package:lumit_flutter/state/film_draw.dart';
 import 'package:lumit_flutter/state/viewer_views.dart';
 import 'package:lumit_flutter/state/key_layout.dart';
 import 'package:lumit_flutter/state/keymap.dart';
@@ -651,7 +654,7 @@ class LumitUiState extends ChangeNotifier {
     // asking for a rebuild in the middle of a build.
     scheduleMicrotask(() {
       if (_addonsDone) return;
-      model.refresh();
+      model.reread();
       solveLanded.value++;
       requestFrame();
       // The sound too: a mix already loaded was made without the model, and
@@ -1521,6 +1524,9 @@ class LumitUiState extends ChangeNotifier {
       playheadFrame.value = from;
     }
     if (settle) _settleBeside();
+    if (model.heldLayers.any((l) => l.info.effects.any(isAudioPlugin))) {
+      model.reread();
+    }
   }
 
   /// The views still showing the run's pictures are asked for again.
@@ -3504,6 +3510,8 @@ class LumitUiState extends ChangeNotifier {
 
   bool dropperPicking = false;
 
+  final filmDraw = ValueNotifier<FilmDraw?>(null);
+
   int? dropperRevision;
 
   /// Arm the dropper. Replaces whatever was armed: two pending picks would
@@ -3660,6 +3668,7 @@ class LumitUiState extends ChangeNotifier {
     // And the same for the comp the model itself is bound to: it can be undone
     // out of existence while it is the one being looked at.
     model.addListener(_frontLiveCompIfFrontedOneHasGone);
+    model.addListener(_carryTimeSelection);
     // A project being adopted — opened, or made new — is where the saved
     // session is put back. The engine state is the only thing that knows a
     // document has been swapped underneath us. The document loaded *now* is
@@ -3726,7 +3735,7 @@ class LumitUiState extends ChangeNotifier {
         _proAsked = now;
         unawaited(account.refreshAccount());
       },
-      onExitRequested: () async {
+      onExitRequested: () => answerQuit(() async {
         rememberSession();
         if (_app.busyCancel.value != null) {
           unawaited(showWindow());
@@ -3745,8 +3754,9 @@ class LumitUiState extends ChangeNotifier {
         await _app.stopExporting?.call();
         await _leave();
         return AppExitResponse.exit;
-      },
+      }),
     );
+    unawaited(listenForQuit());
     // The keymap: restored from the workspace if the user has changed one,
     // otherwise the engine's shipped defaults. Held here because
     // every keypress goes through it and the settings page edits it, so it
@@ -3755,7 +3765,7 @@ class LumitUiState extends ChangeNotifier {
       ..playing = () => playing.value || sourcePlaying.value;
     extensions = ExtensionService(this.workspace);
     extensions.onPluginsFound = () {
-      model.refresh();
+      model.reread();
       notifyListeners();
       requestFrame();
       _soundAgain();
@@ -4821,7 +4831,17 @@ class LumitUiState extends ChangeNotifier {
 
   bool get canOpenInSource => hasSourceView || currentViewerPane != null;
 
+  void _keepPaneOnScreen() {
+    const timelines = {Panel.timeline, Panel.cutTimeline, Panel.audioTimeline};
+    final pane = activePane.value, open = panesIn(split);
+    if (pane == null || open.contains(pane)) return;
+    activePane.value = timelines.contains(pane.panel)
+        ? open.where((p) => timelines.contains(p.panel)).firstOrNull
+        : null;
+  }
+
   void _onPresetApplied() {
+    _keepPaneOnScreen();
     _noteCompWorkspace();
     model.refreshIfMoved();
     if (workspace.activePreset == WorkspacePreset.nodes && clipGraph.value == null) {
@@ -5586,6 +5606,20 @@ class LumitUiState extends ChangeNotifier {
       workspace.activePreset == WorkspacePreset.audio ||
       activePanel == Panel.cutTimeline ||
       activePanel == Panel.audioTimeline;
+
+  (UuidValue?, int) _trimmed = (null, 0);
+
+  void _carryTimeSelection() {
+    final was = _trimmed;
+    final now = _trimmed = (selectedComp?.internalid, model.trimmed);
+    final held = cutTimeSelection.value;
+    if (was.$1 != now.$1 || was.$2 == now.$2 || held?.comp != now.$1) return;
+    final by = was.$2 - now.$2;
+    final kept = cutTo((held!.start + by, held.end + by), model.durationFrames);
+    cutTimeSelection.value = kept == null
+        ? null
+        : (comp: held.comp, start: kept.$1, end: kept.$2);
+  }
 
   ({UuidValue comp, int start, int end})? get activeCutTimeSelection {
     final selection = cutTimeSelection.value;
@@ -6662,6 +6696,18 @@ class LumitUiState extends ChangeNotifier {
     return comp != null && _holdsModels(comp);
   }
 
+  BridgeBlenderState? modelWaitingIn(int viewId) {
+    if (models.states.isEmpty) return null;
+    final view = _surfaceOf(viewId);
+    final comp = view == null ? null : compFor(view);
+    try {
+      for (final id in comp?.drawnModels() ?? const <UuidValue>[]) {
+        if (models.states['$id'] case final state?) return state;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   bool _holdsModels(CompositionReference comp) {
     final id = comp.internalid.toString();
     final revision = model.heldRevision;
@@ -7029,7 +7075,12 @@ class LumitUiState extends ChangeNotifier {
     // Restoring moves the fronted comp and the selection, and each of those
     // moves would be written back — over the very session being read.
     if (_restoring || _app.awaitingRecovery) return;
-    final path = _app.project?.path();
+    final String? path;
+    try {
+      path = _app.project?.path();
+    } catch (_) {
+      return;
+    }
     if (path == null) return;
     workspace.rememberSession(path, session());
   }

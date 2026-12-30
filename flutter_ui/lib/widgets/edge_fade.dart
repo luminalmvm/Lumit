@@ -10,10 +10,13 @@ class EdgeFade extends StatefulWidget {
 
   final double reach;
 
+  final bool before;
+
   const EdgeFade({
     super.key,
     this.axis = Axis.horizontal,
     this.reach = 24,
+    this.before = true,
     required this.child,
   });
 
@@ -26,13 +29,15 @@ class _EdgeFadeState extends State<EdgeFade> {
   bool _after = false;
 
   bool _read(Notification said) {
+    final nested = said is ViewportNotificationMixin && said.depth > 0;
+    if (nested) return false;
     final metrics = switch (said) {
       ScrollMetricsNotification(:final metrics) => metrics,
       ScrollUpdateNotification(:final metrics) => metrics,
       _ => null,
     };
     if (metrics == null || metrics.axis != widget.axis) return false;
-    final before = metrics.extentBefore > 0.5;
+    final before = widget.before && metrics.extentBefore > 0.5;
     final after = metrics.extentAfter > 0.5;
     if (before != _before || after != _after) {
       setState(() {

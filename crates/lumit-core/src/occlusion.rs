@@ -78,6 +78,7 @@ pub fn occluder_index(doc: &Document, comp: &Composition, t: f64) -> Option<usiz
     };
     let candidate = comp.layers.iter().enumerate().find(|(_, l)| {
         drawn(l)
+            && !l.switches.guide
             // A solid acting as an adjustment has set its own colour
             // aside — it shows what is under it, so it hides nothing.
             && !l.is_adjustment()

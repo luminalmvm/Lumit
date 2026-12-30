@@ -24,13 +24,7 @@ pub fn u24(x: u32) -> f64 {
 #[must_use]
 pub fn h(s: u32, i: i64, a: u32) -> f64 {
     let u = lb((((i >> 32) as u32) ^ (i as u32)).wrapping_add(GOLDEN)) ^ s;
-    let v = (u ^ (u >> 16)).wrapping_mul(0x7FEB_352D);
-    let v = (v ^ (v >> 15)).wrapping_mul(0x846C_A68B);
-    let w = a.wrapping_add(GOLDEN);
-    let w = (w ^ (w >> 16)).wrapping_mul(0x7FEB_352D);
-    let w = (w ^ (w >> 15)).wrapping_mul(0x846C_A68B);
-    let x = w ^ v;
-    let x = x ^ (x >> 16);
+    let x = lb(u) ^ lb(a.wrapping_add(GOLDEN));
     let x = (x ^ (x >> 16)).wrapping_mul(0x7FEB_352D);
     let x = (x ^ (x >> 15)).wrapping_mul(0x9C2D_0D6F);
     let x = (x ^ (x >> 15)).wrapping_mul(0x846C_A68B);
@@ -162,18 +156,11 @@ pub fn rotate(st: &mut u64, angle: f64, d: V3) -> V3 {
     let pp = norm([g[0] - k * d[0], g[1] - k * d[1], g[2] - k * d[2]]);
     let th = (next(st) * 0.6 + 0.4) * angle;
     let (s, c) = th.sin_cos();
-    let v = [
+    norm([
         c * d[0] + s * pp[0],
         c * d[1] + s * pp[1],
         c * d[2] + s * pp[2],
-    ];
-    let l = len(v);
-    if l <= 1e-12 {
-        [0.0, 0.0, 1.0]
-    } else {
-        let r = 1.0 / l;
-        [r * v[0], r * v[1], r * v[2]]
-    }
+    ])
 }
 
 #[must_use]

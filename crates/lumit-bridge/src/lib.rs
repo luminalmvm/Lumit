@@ -80,6 +80,7 @@ mod note;
 mod enabled_rules;
 mod project_cache;
 
+mod arrivals;
 #[cfg(feature = "media")]
 mod audio;
 #[cfg(not(target_arch = "wasm32"))]
@@ -123,6 +124,7 @@ mod media;
 mod motion_path;
 mod name_ahead;
 mod names;
+mod never_saved;
 mod otio;
 mod outlines;
 mod packing;

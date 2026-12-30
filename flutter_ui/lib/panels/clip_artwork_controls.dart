@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:provider/provider.dart';
 
 import '../src/rust/api/layer/clip_transform.dart';
@@ -131,11 +130,10 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
           if (content.masks.isNotEmpty || content.paint.isNotEmpty || content.puppet != null)
             LayerPropertySections(entry: widget.row, comp: widget.comp, toolsFor: widget.clip,
                 onChanged: changed, effectFilter: widget.effectFilter),
-          if (widget.clip.solid case final definition?)
+          if (widget.clip.solid != null)
             SolidSourceSection(
-              solid: SolidReference(internalproject: widget.comp.internalproject,
-                  internalid: widget.clip.source),
-              definition: definition,
+              layer: widget.row.layer,
+              clip: widget.clip,
               scope: 'c:${widget.clip.id}/source', onChanged: changed,
               open: _solidOpen, onToggle: () => setState(() => _solidOpen = !_solidOpen)),
         ]),

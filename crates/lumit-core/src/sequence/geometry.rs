@@ -1,6 +1,6 @@
 use super::{
     effect_stack::{is_intrinsic, PLACEMENT},
-    Clip, ClipData,
+    Clip, ClipData, ClipSource,
 };
 use crate::anim::SideInterp;
 use crate::mask::{BezierPath, Mask, PathKeyframe};
@@ -54,6 +54,14 @@ impl PicturePlacement {
             canvas,
             sizing,
         }
+    }
+    pub fn arriving(from: ClipSource, size: Size, canvas: Size) -> Option<Box<Self>> {
+        let sizing = match from {
+            ClipSource::Footage(_) => Sizing::Fit,
+            _ if size == canvas => return None,
+            _ => Sizing::Original,
+        };
+        Some(Box::new(Self::new(size, canvas, sizing)))
     }
     pub fn factors(&self) -> Size {
         self.sizing.factors(self.source, self.canvas)
@@ -402,10 +410,11 @@ pub(crate) fn resize_source(
     source: super::ClipSource,
     old: Size,
     next: Size,
-) {
+) -> Vec<crate::ops::Op> {
     use crate::model::{LayerKind, ProjectItem};
+    let mut restore = Vec::new();
     if old == next {
-        return;
+        return restore;
     }
     for item in &mut doc.items {
         let ProjectItem::Composition(host) = item else {
@@ -419,16 +428,37 @@ pub(crate) fn resize_source(
             continue;
         }
         let canvas = (f64::from(host.width), f64::from(host.height));
+        let comp = host.id;
         for layer in std::sync::Arc::make_mut(host)
             .layers
             .iter_mut()
             .filter(|l| uses(l))
         {
-            if let LayerKind::Sequence { clips } = &mut layer.kind {
+            let LayerKind::Sequence { clips } = &mut layer.kind else {
+                continue;
+            };
+            let before = clips.to_vec();
+            let resize = |clips: &mut [super::Clip], from, to| {
                 for clip in clips.iter_mut().filter(|clip| clip.source == source) {
-                    clip.resize_shown(old, next, canvas);
+                    clip.resize_shown(from, to, canvas);
                 }
+            };
+            resize(clips, old, next);
+            let mut back = clips.to_vec();
+            resize(&mut back, next, old);
+            if back != before {
+                let clips = crate::ops::Op::SetSequenceClips {
+                    comp,
+                    layer: layer.id,
+                    clips: before,
+                };
+                restore.extend(crate::edits::comp_settings::through_lock(
+                    comp,
+                    layer,
+                    vec![clips],
+                ));
             }
         }
     }
+    restore
 }

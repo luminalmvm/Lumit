@@ -654,8 +654,41 @@ class MainFlutterWindow: NSWindow {
     statusItem = item
   }
 
+  /// When Lumit last became the active application, on the clock clicks carry.
+  private var activeSince: TimeInterval = 0
+
+  /// A click on this window with a floating one in front should land, as it
+  /// does the other way round. The plugin that catches dropped files lays a
+  /// view of its own over Flutter's, and only Flutter's says it takes one.
+  ///
+  /// A click that brings Lumit forward from another application still only
+  /// does that. Lumit can be active by the time macOS asks about it, so the
+  /// click has to be newer than that.
+  private func takeFirstClicks(on view: NSView) {
+    NotificationCenter.default.addObserver(
+      forName: NSApplication.didBecomeActiveNotification, object: nil, queue: nil
+    ) { [weak self] _ in
+      self?.activeSince = ProcessInfo.processInfo.systemUptime
+    }
+    let answer: @convention(block) (NSView, NSEvent?) -> Bool = { [weak self] _, click in
+      guard let self = self, let click = click else { return false }
+      return NSApp.isActive && click.timestamp > self.activeSince
+    }
+    for cover in view.subviews where !cover.registeredDraggedTypes.isEmpty {
+      class_addMethod(
+        type(of: cover), #selector(NSView.acceptsFirstMouse(for:)),
+        imp_implementationWithBlock(answer), "B@:@")
+    }
+  }
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
+    // The engine opens further windows only if told to before it has a view,
+    // and this makes the engine and its first view together. Without the flag,
+    // opening a floating window ends Lumit.
+    if class_getInstanceVariable(FlutterEngine.self, "_multiViewEnabled") != nil {
+      flutterViewController.engine.setValue(true, forKey: "multiViewEnabled")
+    }
     let windowFrame = self.frame
     // Lumit's top line is the title bar, with the system's buttons kept in it.
     styleMask.insert(.fullSizeContentView)
@@ -669,6 +702,7 @@ class MainFlutterWindow: NSWindow {
     self.contentMinSize = NSSize(width: 840, height: 560)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    takeFirstClicks(on: flutterViewController.view)
     viewerTextureBridge = ViewerTextureBridge(controller: flutterViewController)
     // A double-clicked project or a clicked invite link reaches Dart through
     // the application delegate, which needs this engine to say so on.
@@ -719,6 +753,8 @@ class MainFlutterWindow: NSWindow {
         self?.reveal()
       case "close":
         self?.performClose(nil)
+      case "quitQuestion":
+        (NSApp.delegate as? AppDelegate)?.quitQuestion(up: call.arguments as? Bool ?? false)
       case "notify":
         self?.notify(call.arguments as? [String: Any] ?? [:])
       case "backdrop":

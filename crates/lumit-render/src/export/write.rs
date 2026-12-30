@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
+use lumit_core::fx::points::stepped;
 use lumit_core::model::{Composition, Document};
 use lumit_gpu::device::Fault;
 use lumit_gpu::yuv_pack::YuvWeights;
@@ -20,6 +21,8 @@ pub(super) struct Out {
     pub(super) path: PathBuf,
     pub(super) subtitles: captions::Embedded,
     pub(super) sink: Sink,
+    pub(super) limit: Option<u64>,
+    cut: Option<usize>,
     pack: frame::Pack,
 }
 
@@ -37,8 +40,36 @@ impl Out {
             path,
             subtitles,
             sink,
+            limit: None,
+            cut: None,
             pack,
         }
+    }
+
+    fn share(&self, total: usize) -> f64 {
+        let Some(limit) = self.limit else {
+            return 0.0;
+        };
+        let size = std::fs::metadata(&self.path).map_or(0, |m| m.len());
+        let share = size as f64 / limit.max(1) as f64;
+        self.cut
+            .map_or(share, |n| share * total as f64 / n.max(1) as f64)
+    }
+}
+
+struct Room<'a> {
+    path: &'a std::path::Path,
+    limit: Option<u64>,
+    cut: &'a mut Option<usize>,
+}
+
+impl Room<'_> {
+    fn full(&mut self, written: usize) -> bool {
+        if self.cut.is_none() && written.is_multiple_of(16) {
+            let over = |limit| std::fs::metadata(self.path).is_ok_and(|m| m.len() > limit);
+            *self.cut = self.limit.is_some_and(over).then_some(written);
+        }
+        self.cut.is_some()
     }
 }
 
@@ -83,6 +114,20 @@ pub(super) fn renderer(
     Ok(renderer)
 }
 
+struct WaitsForPlugins(bool);
+
+impl WaitsForPlugins {
+    fn start() -> Self {
+        Self(stepped::wait_for_plugins(true))
+    }
+}
+
+impl Drop for WaitsForPlugins {
+    fn drop(&mut self) {
+        stepped::wait_for_plugins(self.0);
+    }
+}
+
 /// Render every frame of `span` once and write it to every file in `outs`,
 /// with the sound and captions that go beside it. The files share the first
 /// one's depth, rate and quality.
@@ -99,13 +144,14 @@ pub(super) fn frames(
     cancel: &AtomicBool,
     monitor: bool,
     #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut super::resume::Pass<'_>>,
-) -> Result<(), String> {
+) -> Result<Vec<f64>, String> {
     let _session = monitor.then(|| super::preview::Session::start(comp_id));
+    let _waits = monitor.then(WaitsForPlugins::start);
     for out in outs.iter_mut() {
         out.pack.drawn_by(renderer);
     }
     let Some(first) = outs.first() else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let (out_fps, total) = (span.out_fps, span.total);
     renderer.keep_time(span.clock);
@@ -159,12 +205,25 @@ pub(super) fn frames(
         .iter_mut()
         .map(|out| {
             let sound = frame::carries_sound(&out.spec);
-            (&out.pack, (&mut out.sink, &mut out.subtitles, sound))
+            let room = Room {
+                path: &out.path,
+                limit: out.limit,
+                cut: &mut out.cut,
+            };
+            (&out.pack, (&mut out.sink, &mut out.subtitles, sound, room))
         })
         .unzip();
 
     #[cfg(not(target_arch = "wasm32"))]
     let reused = std::sync::Mutex::new(None);
+    let mut looks: Vec<(bool, BitDepth)> = Vec::new();
+    for pack in &packs {
+        if !looks.contains(&pack.look()) {
+            looks.push(pack.look());
+        }
+    }
+    looks.sort_by_key(|(_, depth)| *depth == BitDepth::Eight);
+    let eight = looks.iter().all(|(_, depth)| *depth == BitDepth::Eight);
     // The files are written on a thread of their own, so one frame is encoded
     // while the next is rendered. Only one finished frame waits between the
     // two, so this holds a frame or two more than a loop that took turns.
@@ -196,9 +255,12 @@ pub(super) fn frames(
                         _ => {}
                     }
                     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
-                    for (n, ((sink, subtitles, _), rgba)) in
+                    for (n, ((sink, subtitles, _, room), rgba)) in
                         writers.iter_mut().zip(packed).enumerate()
                     {
+                        if room.full(frame_n) {
+                            continue;
+                        }
                         match rgba {
                             #[cfg(not(target_arch = "wasm32"))]
                             Picture::Reuse => {
@@ -235,6 +297,9 @@ pub(super) fn frames(
                         }
                         subtitles.feed(sink, (frame_n + 1) as f64 / out_fps)?;
                     }
+                    if writers.iter().all(|(_, _, _, room)| room.cut.is_some()) {
+                        break;
+                    }
                     if let Some(mix) = &mut audio_mix {
                         let through = if frame_n + 1 == total {
                             usize::MAX
@@ -242,8 +307,9 @@ pub(super) fn frames(
                             audio_samples_through(frame_n + 1, out_fps, rate)
                         };
                         mix.through(through, cancel, |block, _| {
-                            for (sink, _, sound) in &mut writers {
-                                if let (true, Sink::Video { encoder, .. }) = (*sound, &mut **sink) {
+                            for (sink, _, sound, room) in &mut writers {
+                                let sounds = *sound && room.cut.is_none();
+                                if let (true, Sink::Video { encoder, .. }) = (sounds, &mut **sink) {
                                     encoder.write_audio(block).map_err(|e| e.to_string())?;
                                 }
                             }
@@ -267,7 +333,8 @@ pub(super) fn frames(
         // export reads the composite back at sixteen bits and stays there, so
         // the extra width is the pipeline's own rather than a stretched byte.
         let draw = |renderer: &mut crate::headless::HeadlessRenderer,
-                    src: usize|
+                    src: usize,
+                    depth: BitDepth|
          -> Result<Rendered, String> {
             Ok(match depth {
                 // Only started here: the bytes are collected by `finish`
@@ -313,14 +380,14 @@ pub(super) fn frames(
                 }
                 BitDepth::Sixteen => renderer
                     .start_preview_wide(doc, comp_id, src as u64, quality, Present::Rgba16)
-                    .map(|(pending, _, _)| Rendered::Wide(pending))?,
+                    .map(|(pending, _, _)| Rendered::Wide(pending, depth))?,
                 // The float depths read the composite back as it stands: no
                 // display transform, no curve, no clamp (docs/06 §7.4a). The
                 // channel and alpha choices still apply, as they are about what
                 // the file carries, not about how bright it is.
                 BitDepth::Half | BitDepth::Float => renderer
                     .start_preview_wide(doc, comp_id, src as u64, quality, Present::LinearF32)
-                    .map(|(pending, _, _)| Rendered::Wide(pending))?,
+                    .map(|(pending, _, _)| Rendered::Wide(pending, depth))?,
             })
         };
         let collect = |renderer: &mut crate::headless::HeadlessRenderer,
@@ -344,7 +411,7 @@ pub(super) fn frames(
                         });
                         return Ok(vec![Picture::Vulkan(image, preview)]);
                     }
-                    Rendered::Wide(pending) => {
+                    Rendered::Wide(pending, depth) => {
                         let transfer = Transfer::start();
                         let (reason, bytes, packed) = if depth == BitDepth::Sixteen {
                             let px = renderer.finish_preview16(pending)?;
@@ -377,41 +444,53 @@ pub(super) fn frames(
             }
             Ok(pack_all(packs, pixels, |p, px| p.frame(px)))
         };
-        let (clear, solid): (Vec<_>, Vec<_>) = packs
-            .iter()
-            .copied()
-            .partition(|p: &&frame::Pack| p.carries_alpha());
         let render = |renderer: &mut crate::headless::HeadlessRenderer,
                       src: usize|
-         -> Result<Rendered, String> {
-            if clear.is_empty() || solid.is_empty() {
-                return draw(renderer, src);
+         -> Result<Vec<Rendered>, String> {
+            if looks.len() < 2 {
+                return draw(renderer, src, depth).map(|drawn| vec![drawn]);
             }
-            let mut looks = Vec::with_capacity(2);
-            for (transparent, packs) in [(false, &solid), (true, &clear)] {
-                renderer.set_transparent_background(transparent);
-                let drawn = draw(renderer, src)?;
-                looks.push(collect(renderer, drawn, src, packs)?.into_iter());
+            let mut drawn = Vec::with_capacity(looks.len());
+            for (n, (clear, depth)) in looks.iter().enumerate() {
+                renderer.set_transparent_background(*clear);
+                renderer.drawn_again(n + 1 < looks.len());
+                drawn.push(draw(renderer, src, *depth)?);
             }
-            let mut look = |p: &&frame::Pack| looks[usize::from(p.carries_alpha())].next();
-            Ok(Rendered::Bytes(
-                packs.iter().filter_map(&mut look).collect(),
-            ))
+            Ok(drawn)
         };
         let finish = |renderer: &mut crate::headless::HeadlessRenderer,
-                      frame: Rendered,
-                      src: usize| { collect(renderer, frame, src, &packs) };
+                      drawn: Vec<Rendered>,
+                      src: usize|
+         -> Result<Vec<Picture>, String> {
+            let mut packed: Vec<_> = packs.iter().map(|_| None).collect();
+            let whole = drawn.len() < looks.len();
+            for (look, drawn) in looks.iter().zip(drawn) {
+                let (at, mine): (Vec<_>, Vec<_>) = packs
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    .filter(|(_, pack)| whole || pack.look() == *look)
+                    .unzip();
+                for (at, picture) in at.into_iter().zip(collect(renderer, drawn, src, &mine)?) {
+                    packed[at] = Some(picture);
+                }
+            }
+            Ok(packed.into_iter().flatten().collect())
+        };
         // A frame the card could not draw comes back black or half drawn, so
         // each is watched, and one it had no room for is drawn again once the
         // card has finished with everything before it, on a new device if it
         // was lost. One that still can't be drawn fails the export: a file is
         // never written with a frame missing from it.
         let broken = std::cell::Cell::new(false);
+        let drawing = std::cell::Cell::new(skip);
         let guarded = |renderer: &mut crate::headless::HeadlessRenderer,
                        src: usize|
-         -> Result<Result<Rendered, String>, String> {
+         -> Result<Result<Vec<Rendered>, String>, String> {
+            drawing.set(src);
             renderer.watch_faults();
             let over_before = renderer.frames_over_budget();
+            let starved_before = renderer.frames_starved();
             let _ = crate::gpufx::ofx::take_missed();
             let drawn =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| render(renderer, src)));
@@ -421,7 +500,9 @@ pub(super) fn frames(
             let over = (renderer.frames_over_budget() != over_before)
                 .then(|| renderer.over_budget())
                 .flatten();
-            let fault = renderer.faults();
+            let starved = renderer.frames_starved() != starved_before;
+            let fault = (renderer.faults())
+                .or_else(|| starved.then(|| Fault::Starved("Not enough memory left".into())));
             let frame = match drawn {
                 Err(panic) if fault.is_none() => std::panic::resume_unwind(panic),
                 drawn => drawn.unwrap_or_else(|_| Err("it stopped partway".into())),
@@ -443,6 +524,16 @@ pub(super) fn frames(
             }
         };
         let reopened = std::cell::Cell::new(false);
+        let off = lumit_core::fx::lfx::turned_off();
+        let whole = |done: Result<Vec<Picture>, String>, src: usize| {
+            if lumit_core::fx::lfx::turned_off() == off {
+                return done;
+            }
+            Err(format!(
+                "frame {} could not be drawn: an effect was switched off after losing the graphics device",
+                span.shown(src)
+            ))
+        };
         let redo = |renderer: &mut crate::headless::HeadlessRenderer,
                     src: usize,
                     mut why: String|
@@ -467,7 +558,7 @@ pub(super) fn frames(
                         Ok(_) | Err(_) if renderer.device_lost() => {
                             "the graphics device was lost".into()
                         }
-                        done => return done,
+                        done => return whole(done, src),
                     },
                 };
             }
@@ -478,13 +569,13 @@ pub(super) fn frames(
         };
         // A frame read back from a device lost meanwhile is drawn again.
         let deliver = |renderer: &mut crate::headless::HeadlessRenderer,
-                       (src, frame): (usize, Rendered)|
+                       (src, frame): (usize, Vec<Rendered>)|
          -> Result<Vec<Picture>, String> {
             match finish(renderer, frame, src) {
                 Ok(_) | Err(_) if renderer.device_lost() => {
                     redo(renderer, src, "the graphics device was lost".into())
                 }
-                done => done,
+                done => whole(done, src),
             }
         };
         let src_of = |n: usize| span.drawn(n);
@@ -504,7 +595,7 @@ pub(super) fn frames(
         let mut asked = std::collections::VecDeque::new();
         let mut asked_to = skip;
         let mut rendered = Ok(());
-        let mut waiting: Option<(usize, Rendered)> = None;
+        let mut waiting: Option<(usize, Vec<Rendered>)> = None;
         // Once a frame has faulted, the card is let finish each frame before
         // the next is drawn. Slower, and the same pictures.
         let mut careful = false;
@@ -550,7 +641,7 @@ pub(super) fn frames(
                         .into_iter()
                         .filter(|w| !lumit_media::reads_own(&w.source))
                         .map(|w| crate::headless::PrefetchWant {
-                            planes: w.planes.filter(|_| depth == BitDepth::Eight),
+                            planes: w.planes.filter(|_| eight),
                             ..w
                         })
                         .collect();
@@ -635,7 +726,7 @@ pub(super) fn frames(
                         }
                     }
                     match redo(&mut *renderer, src, why) {
-                        Ok(packed) => Rendered::Bytes(packed),
+                        Ok(packed) => vec![Rendered::Bytes(packed)],
                         Err(e) => {
                             rendered = Err(e);
                             break;
@@ -653,13 +744,10 @@ pub(super) fn frames(
             // A frame waits a turn, so its read-back runs while the next one
             // renders. One drawn again goes at once, after the one still
             // waiting.
-            let ready: Vec<(usize, Rendered)> = match frame {
-                #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-                Rendered::Monitored(..) => waiting.replace((src, frame)).into_iter().collect(),
-                Rendered::Coming(..) | Rendered::Wide(_) => {
-                    waiting.replace((src, frame)).into_iter().collect()
-                }
-                Rendered::Bytes(_) => waiting.take().into_iter().chain([(src, frame)]).collect(),
+            let ready: Vec<_> = if matches!(frame[..], [Rendered::Bytes(_)]) {
+                waiting.take().into_iter().chain([(src, frame)]).collect()
+            } else {
+                waiting.replace((src, frame)).into_iter().collect()
             };
             for before in ready {
                 let packed = match deliver(&mut *renderer, before) {
@@ -680,7 +768,7 @@ pub(super) fn frames(
                 match redo(&mut *renderer, wsrc, "the graphics device was lost".into()) {
                     Ok(packed) => {
                         reopened.set(false);
-                        waiting = Some((wsrc, Rendered::Bytes(packed)));
+                        waiting = Some((wsrc, vec![Rendered::Bytes(packed)]));
                     }
                     Err(e) => {
                         rendered = Err(e);
@@ -704,13 +792,17 @@ pub(super) fn frames(
         let written = writer
             .join()
             .unwrap_or_else(|_| Err("the export's writer stopped".into()));
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Err(_), Some(p)) = (&rendered, pass.as_mut()) {
+            p.lost = Some(drawing.get());
+        }
         Ok::<_, String>((rendered, written))
     })?;
     rendered?;
     // A run that stops here leaves the tidying to the caller, which removes
     // what every file began.
     if cancel.load(Ordering::Relaxed) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let count = written?;
     #[cfg(not(target_arch = "wasm32"))]
@@ -726,7 +818,7 @@ pub(super) fn frames(
         }
         out.sink.finish()?;
     }
-    Ok(())
+    Ok(outs.iter().map(|out| out.share(total)).collect())
 }
 
 /// How many more times a frame the card could not draw is tried before the
@@ -772,7 +864,7 @@ enum Rendered {
     ),
     Bytes(Vec<Picture>),
     Coming(lumit_gpu::PendingReadback, &'static str, bool),
-    Wide(lumit_gpu::PendingWide),
+    Wide(lumit_gpu::PendingWide, BitDepth),
 }
 
 /// Where the rendered frames go: the mp4 muxer, a GIF, or the numbered stills. One
@@ -867,6 +959,13 @@ impl Sink {
                 .map(|n| lumit_media::encode::sequence_frame_path(chosen_path, n))
                 .collect(),
             _ => vec![chosen_path.to_path_buf()],
+        }
+    }
+
+    pub(super) fn leave(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Sink::Video { encoder, .. } = self {
+            encoder.leave();
         }
     }
 

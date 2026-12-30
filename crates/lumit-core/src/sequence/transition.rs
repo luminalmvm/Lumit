@@ -8,6 +8,7 @@
 
 use super::{with, Clip, Shown};
 use crate::anim::{Animation, Keyframe, Property, SideInterp, EASY_EASE};
+use crate::fx::effects::move_transition::look;
 use crate::fx::params::Unit;
 use crate::fx::presets::PresetValue::{Choice, Colour, Float};
 use crate::fx::presets::{EffectPreset, PresetValue};
@@ -67,14 +68,6 @@ pub struct Kind {
     /// Its looks, in menu order, each written for a 1080p picture. The first
     /// is what a fresh one takes. May be empty.
     pub looks: &'static [EffectPreset],
-}
-
-const fn look(name: &'static str, values: &'static [(&'static str, PresetValue)]) -> EffectPreset {
-    EffectPreset {
-        name,
-        values,
-        scope: None,
-    }
 }
 
 const fn wipe(name: &'static str, sweep: Sweep, looks: &'static [EffectPreset]) -> Kind {
@@ -417,10 +410,7 @@ pub fn incoming_over(effect: &EffectInstance) -> bool {
 /// a whole picture, where one laid over the other would leave a dark seam.
 #[must_use]
 pub fn side_by_side(effect: &EffectInstance, lt: f64) -> bool {
-    let float = |id: &str| match effect.param(id) {
-        Some(EffectValue::Float(v)) => v.value_at(lt),
-        _ => f64::NAN,
-    };
+    let float = |id: &str| effect.float_at(id, lt).unwrap_or(f64::NAN);
     if effect.effect.match_name == "slices" {
         return true;
     }
@@ -451,17 +441,7 @@ pub fn swept(
 ) -> EffectInstance {
     let u = u.clamp(0.0, 1.0);
     let mut out = effect.clone();
-    let float = |id: &str, or: f64| {
-        effect
-            .params
-            .iter()
-            .find(|p| p.id == id)
-            .and_then(|p| match &p.value {
-                EffectValue::Float(v) => Some(v.value_at(lt)),
-                _ => None,
-            })
-            .unwrap_or(or)
-    };
+    let float = |id: &str, or: f64| effect.float_at(id, lt).unwrap_or(or);
     match sweep_of(&effect.effect.match_name) {
         Sweep::Out => put(&mut out, "completion", u * 100.0),
         Sweep::Both => {
@@ -552,10 +532,6 @@ pub fn keyed(
     let is_dense = dense.is_some();
     let moments = dense.unwrap_or_else(|| vec![(start, 0.0), (mid, 0.5), (end, 1.0)]);
     let samples: Vec<EffectInstance> = moments.iter().map(|(_, u)| at(*u)).collect();
-    let float = |e: &EffectInstance, id: &str| match e.param(id) {
-        Some(EffectValue::Float(v)) => Some(v.value_at(lt)),
-        _ => None,
-    };
     let key = |time, value, interp| Keyframe {
         time,
         value,
@@ -566,7 +542,8 @@ pub fn keyed(
         // The peak's sine leaves a trace of a value at either end.
         let values: Option<Vec<f64>> = samples
             .iter()
-            .map(|s| float(s, &p.id).map(|v| if v.abs() < 1e-9 { 0.0 } else { v }))
+            .map(|s| s.float_at(&p.id, lt))
+            .map(|v| v.map(|v| if v.abs() < 1e-9 { 0.0 } else { v }))
             .collect();
         let Some(values) = values else {
             if let Some(v) = samples.first().and_then(|s| s.param(&p.id)) {

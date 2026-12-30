@@ -11,7 +11,7 @@
 
 use crate::fx::effects::contour_points::pieces;
 use crate::fx::effects::vary_points::POINTS_OUT;
-use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode};
+use crate::fx::points::{DrawStyle, PointsStream, Projection};
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, registry::Signature, schema::EffectSchema, schema::EnabledCond,
@@ -171,43 +171,14 @@ impl IntersectionPoints {
     /// A point on each crossing of `path`, in the path's units.
     #[must_use]
     pub fn stream(self, path: &MaskPolyline, projection: Projection) -> PointsStream {
-        let mut out = PointsStream {
-            projection,
-            ..PointsStream::default()
-        };
-        // Premultiplied, as every colour in the working space is.
-        let a = self.colour[3];
-        let colour = [
-            self.colour[0] * a,
-            self.colour[1] * a,
-            self.colour[2] * a,
-            a,
-        ];
-        for (i, ([x, y], way)) in crossings(path)
-            .into_iter()
-            .take(points::CAP_HARD as usize)
-            .enumerate()
-        {
-            out.position.push([x, y, 0.0]);
-            out.speed.push([0.0; 3]);
-            out.age.push(0.0);
-            out.life.push(1.0);
-            out.size.push(self.size.max(0.0));
-            out.rotation.push(way);
-            out.colour.push(colour);
-            out.id.push(i as u64);
-        }
-        out
+        let size = self.size.max(0.0);
+        let stills = crossings(path).into_iter().map(|(p, way)| (p, size, way));
+        PointsStream::still(stills, self.colour, projection)
     }
 
     #[must_use]
     pub fn draw_style(self) -> DrawStyle {
-        DrawStyle {
-            mode: RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        DrawStyle::disc(self.feather, self.mix)
     }
 }
 

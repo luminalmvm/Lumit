@@ -58,6 +58,12 @@ class _TileQueue {
   }
 }
 
+@visibleForTesting
+void forgetUnfinishedAssetPictures() {
+  _TileQueue.running = 0;
+  _TileQueue.tasks.clear();
+}
+
 Future<ui.Image?> _pixels(BridgeRenderedFrame? f) async {
   if (f == null || f.width == 0 || f.height == 0) return null;
   final result = Completer<ui.Image>();
@@ -168,9 +174,11 @@ class _AssetTile extends StatefulWidget {
       this.onPosition,
       this.missing = false,
       this.version = 0,
+      this.twirl,
       this.onFacts});
   final _View view;
   final Widget title;
+  final Widget? twirl;
   final String icon, detail;
   final Color? tint;
   final ProjectCells? cells;
@@ -844,11 +852,12 @@ class _AssetTileState extends State<_AssetTile>
         select: (box) => (
           detail: widget.detail.isNotEmpty && box.maxWidth >= 220,
           size: box.maxWidth >= 380,
-          duration: box.maxWidth >= 180,
+          duration: box.maxWidth >= (widget.twirl == null ? 180 : 260),
         ),
         builder: (context, show) => Padding(
             padding: const EdgeInsets.symmetric(horizontal: projectRowPadding),
             child: Row(children: [
+              if (widget.twirl case final twirl?) twirl,
               _icon(t),
               const SizedBox(width: projectRowGap),
               Expanded(child: widget.title),
@@ -1016,6 +1025,7 @@ class _FilmPainter extends CustomPainter {
 class _FolderTile extends StatefulWidget {
   final _View view;
   final Widget title;
+  final Widget? twirl;
   final int? count;
   final Color? tint;
   final bool connected;
@@ -1032,6 +1042,7 @@ class _FolderTile extends StatefulWidget {
       required this.pictures,
       required this.stamp,
       this.connected = false,
+      this.twirl,
       this.count,
       this.tint,
       this.selected = false,
@@ -1093,6 +1104,7 @@ class _FolderTileState extends State<_FolderTile> {
   }
 
   Widget _name(LumitTheme t) => Row(children: [
+        if (widget.twirl case final twirl?) twirl,
         if (widget.view != _View.pictures || images.isNotEmpty) ...[
           glyph.LumitIcon(LumitIcons.folder,
               size: projectRowIconSize, colour: widget.tint ?? t.textMuted),

@@ -9,6 +9,7 @@ import 'package:lumit_flutter/src/rust/api/audio.dart'
     show audioMeters;
 import 'package:lumit_flutter/src/rust/api/effect.dart' show pluginMessages;
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/files.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/plugin_questions.dart';
 import 'package:lumit_flutter/src/rust/api/remote.dart';
@@ -23,6 +24,7 @@ import '../state/settings.dart' show ScriptEvent;
 import '../widgets/controls.dart';
 import '../widgets/notice_stack.dart';
 import 'export_queue_frb.dart' show exportTimeLeft;
+import 'export_queue_rows.dart' show exportHaltedWhy;
 import 'portfolio_window.dart' show showPortfolio;
 import 'question_window.dart';
 import 'share_dialog_frb.dart';
@@ -180,6 +182,11 @@ class _ActivityHostState extends State<ActivityHost> {
     if (widget.poll == null && _ui.workspace.activePreset == WorkspacePreset.export &&
         (_ui.exportSession.delivery.active != null || _ui.exportSession.delivery.finished.isNotEmpty) &&
         (_export is BridgeExportState_Running || _export is BridgeExportState_Done)) {
+      for (final said in [..._app.noticeStack.value]) {
+        if (said.slot == slot && (said.error || _export is BridgeExportState_Done)) {
+          _app.dismissNotice(said);
+        }
+      }
       return;
     }
     switch (_export) {
@@ -201,9 +208,22 @@ class _ActivityHostState extends State<ActivityHost> {
       case BridgeExportState_Failed(:final error):
         error == 'cancelled'
             ? _app.postNotice(l10n.exportCancelled, slot: slot)
-            : _app.postNotice(l10n.exportFailed(error),
+            : _app.postNotice(l10n.exportFailed(_whyHalted(error)),
                 slot: slot, error: true);
       case BridgeExportState_Idle():
+    }
+  }
+
+  String _whyHalted(String error) {
+    final state = BridgeExportQueueState.failed(error: error);
+    try {
+      final halted = [
+        for (final item in exportQueueList())
+          if (item.stopped != null && item.state == state) item,
+      ]..sort((a, b) => a.facts.ended.compareTo(b.facts.ended));
+      return halted.isEmpty ? error : exportHaltedWhy(halted.last);
+    } catch (_) {
+      return error;
     }
   }
 
@@ -257,7 +277,9 @@ class _ActivityHostState extends State<ActivityHost> {
           codec: item.codec,
           height: item.height,
           fps: item.fps,
-          error: failed is BridgeExportQueueState_Failed ? failed.error : null);
+          failure: failed is BridgeExportQueueState_Failed
+              ? exportFailureCause(error: failed.error)
+              : null);
       if (script &&
           item.state is BridgeExportQueueState_Done &&
           !item.byScript &&
