@@ -205,6 +205,17 @@ Offset overlayLocal(BuildContext context, Offset windowPoint) {
       : windowPoint;
 }
 
+BuildContext lastingContext(BuildContext context) {
+  final overlay = Overlay.of(context);
+  final above = <BuildContext>[context];
+  context.visitAncestorElements((element) {
+    if (element == overlay.context) return false;
+    above.add(element);
+    return true;
+  });
+  return above.reversed.firstWhere((c) => Overlay.maybeOf(c) == overlay);
+}
+
 Offset lineAnchor(RenderBox box) {
   final at = box.localToGlobal(Offset.zero);
   return at.dy < 200 ? at + Offset(0, box.size.height + 4) : at;

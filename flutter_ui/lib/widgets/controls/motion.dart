@@ -304,6 +304,7 @@ class HoverGlow {
   AnimationController? _swell;
   bool _over = false;
   bool _held = false;
+  bool _gone = false;
 
   HoverGlow(this._vsync, this._onChange);
 
@@ -315,7 +316,7 @@ class HoverGlow {
   /// Note where the pointer is. Only what is given changes. A null [motion]
   /// is a tree with no theme scope, where nothing is drawn lit anyway.
   void mark(Motion? motion, {bool? over, bool? held, bool snaps = false}) {
-    if (motion == null) return;
+    if (motion == null || _gone) return;
     final was = _over || _held;
     final wasHeld = _held;
     _over = over ?? _over;
@@ -340,7 +341,11 @@ class HoverGlow {
   /// again, so a thing that swelled under the pointer gives under the finger.
   void press(Motion? motion, {required bool down}) {
     final swell = _swell;
-    if (motion == null || swell == null || motion.swell.isStill || !_over) {
+    if (motion == null ||
+        swell == null ||
+        motion.swell.isStill ||
+        !_over ||
+        _gone) {
       return;
     }
     if (down) {
@@ -380,6 +385,7 @@ class HoverGlow {
   }
 
   void dispose() {
+    _gone = true;
     _light?.dispose();
     _swell?.dispose();
   }

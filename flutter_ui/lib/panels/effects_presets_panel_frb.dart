@@ -102,6 +102,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
 
   LumitUiState? _keysUi;
   bool Function()? _priorDelete;
+  late final KeyEventCallback _tileKeys = _onTileKey;
+  late final bool Function() _tileDelete = _deleteClaim;
 
   final List<List<LibraryPreset>> _tileGrids = [];
   final Map<int, int> _gridColumns = {};

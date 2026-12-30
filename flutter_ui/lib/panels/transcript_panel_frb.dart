@@ -2272,6 +2272,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _onPointerMove(PointerMoveEvent e) {
+    if (!mounted) return;
     _lastMove = e;
     if (_dragging || _selecting) _edgeScrollFor(e.localPosition.dy);
     if (_pressAt case final pressed?) {
@@ -2356,6 +2357,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _onPointerUp(PointerUpEvent e) {
+    if (!mounted) return;
     _stopEdgeScroll();
     if (_pressAt != null) {
       final drop = _drop;
@@ -2730,6 +2732,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           onPointerMove: _onPointerMove,
           onPointerUp: _onPointerUp,
           onPointerCancel: (_) {
+            if (!mounted) return;
             _tapToken = null;
             _stopEdgeScroll();
             _selecting = false;
