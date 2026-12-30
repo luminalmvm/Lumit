@@ -198,12 +198,10 @@ class ViewerTextureController {
       _available = false;
       return null;
     } catch (err) {
-      // The runner has a handler and it refused: a bad descriptor, a driver
-      // that will not import it, a size it cannot make. There is nowhere to go
-      // and no point announcing frames into a texture that does not
-      // exist, so the path latches off — but it says so on the way, because a
-      // Viewer that goes blank without a word is what issue #104 cost a week.
-      _available = false;
+      // The runner has a handler and it refused this one: a bad descriptor, a
+      // size it cannot make, or a texture the engine let go before the call got
+      // here. The next frame may name one it can open, so it is written down
+      // once and the next frame asks again.
       if (!_reported) {
         _reported = true;
         recordFault('the Viewer texture could not be registered: $err',
