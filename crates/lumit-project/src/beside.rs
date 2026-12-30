@@ -175,7 +175,8 @@ mod tests {
             let copies = autosaves(&path);
             assert_eq!(copies.len(), 2);
             assert_eq!(name_of(&copies[0].1), "copy");
-            assert_eq!(pack::autosave_owner(&copies[0].1), Some(path.clone()));
+            let owner = pack::autosave_owner(&copies[0].1).unwrap();
+            assert_eq!(name_of(&owner), letter);
             keep(&path, &unused(&path, Some(" (Lumit 0.12.1)"))).unwrap();
             keep(&path, &unused(&path, None)).unwrap();
         }
