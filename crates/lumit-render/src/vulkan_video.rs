@@ -181,6 +181,62 @@ mod tests {
     }
 
     #[test]
+    fn h264_stays_right_past_the_wrap_of_its_frame_numbers(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Ok(ctx) = GpuContext::headless() else {
+            lumit_gpu::no_adapter();
+            return Ok(());
+        };
+        let Ok(device) = media_device(&ctx) else {
+            return Ok(());
+        };
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("wraps.mp4");
+        let Some(ffmpeg) = lumit_media::index::tests_support::ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI");
+            return Ok(());
+        };
+        let source = "testsrc2=s=256x144:r=30";
+        let made = std::process::Command::new(ffmpeg)
+            .args(["-v", "error", "-f", "lavfi", "-i", source])
+            .args(["-frames:v", "40", "-c:v", "libx264", "-bf", "0"])
+            .args(["-x264-params", "keyint=250:scenecut=0:ref=3:weightp=0"])
+            .args(["-pix_fmt", "yuv420p"])
+            .arg(&path)
+            .status()?;
+        assert!(made.success());
+        let index = lumit_media::index::load_or_build_index(&path, None)?;
+        let open = |card| lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), card);
+        let (mut reference, mut reader) = (open(false)?, open(true)?);
+        let mut resident = VulkanVideoDecoder::open(&path, index.clone(), &device.reference()).ok();
+        let mut converter = VulkanColour::default();
+        let colour = lumit_gpu::ColourEngine::new(&ctx);
+        for n in 0..index.frame_count() {
+            let expected = reference.frame_rgba(n, None)?.narrowed();
+            let near = |actual: &[u8]| {
+                actual.len() == expected.rgba.len()
+                    && (actual.iter().zip(&expected.rgba)).all(|(a, b)| a.abs_diff(*b) <= 1)
+            };
+            assert!(
+                near(&reader.frame_rgba(n, None)?.narrowed().rgba),
+                "frame {n} read back"
+            );
+            let Some(frame) = resident.as_mut().and_then(|video| video.frame(n).ok()) else {
+                resident = None;
+                continue;
+            };
+            let texture = sampled_texture(&ctx, converter.rgba(frame)?)?;
+            let linear = colour.linearise_video(&ctx, &texture, None);
+            let shown = colour.display(&ctx, &linear, lumit_gpu::DisplayParams::NEUTRAL);
+            assert!(
+                near(&colour.readback8(&ctx, &shown)?),
+                "frame {n} on the card"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     #[ignore = "requires a Vulkan Video adapter and LUMIT_VULKAN_TEST_MEDIA"]
     fn decode_on_compositor_device() -> Result<(), Box<dyn std::error::Error>> {
         let ctx = GpuContext::headless()?;
