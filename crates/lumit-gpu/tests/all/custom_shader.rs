@@ -304,6 +304,43 @@ fn a_light_sweep_thinner_than_a_pixel_fades_with_its_width() {
 }
 
 #[test]
+fn a_new_water_drop_leaves_the_earlier_rings_spreading() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (96u32, 4u32);
+    let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
+    let at = |fell: &str| {
+        let source = with(
+            include_str!("../../../lumit-extensions/builtin/siceliot/water-drop.wgsl"),
+            &[
+                ("@default(960, 540)", "@default(0, 2)"),
+                ("@default(60) @unit(px)", "@default(12) @unit(px)"),
+                ("@default(400) Speed", "@default(24) Speed"),
+                (
+                    "@default(0) @unit(s) Start",
+                    &format!("@default({fell}) @unit(s) Start"),
+                ),
+                ("@default(0) @unit(s) Repeat", "@default(1) @unit(s) Repeat"),
+                ("lumit.time", "0.0"),
+            ],
+        );
+        at_defaults(&ctx, (&source, &["shade"]), &img, w, h)
+    };
+    let (before, after) = (at("-9.9999"), at("-10.0001"));
+    let apart = before.iter().zip(&after).map(|(a, b)| (a - b).abs());
+    let apart = apart.fold(0.0, f32::max);
+    assert!(apart < 0.02, "the picture jumped by {apart}");
+    let far = after.chunks(4).take(w as usize).skip(70).map(|px| px[0]);
+    let (low, high) = far.fold((1.0f32, 0.0f32), |(l, h), v| (l.min(v), h.max(v)));
+    assert!(
+        high - low > 0.1,
+        "the oldest rings are gone: {low} to {high}"
+    );
+}
+
+#[test]
 fn lighting_with_no_length_casts_no_shadow() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
         lumit_gpu::no_adapter();
