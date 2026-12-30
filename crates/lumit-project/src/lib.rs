@@ -126,9 +126,9 @@ static MIGRATIONS: &[Migration] = &[
 /// When zoom and both out-of-plane rotations are static the shift is one
 /// constant per axis, subtracted from every key's value with the tangents
 /// untouched, which is exact. When any of them is animated the three position
-/// channels are resampled at the union of all their key times, and between
-/// them wherever a straight line would miss, with linear keys. A
-/// `correction_base`, when present, gets the same shift.
+/// channels are keyed again at the union of all their key times, and between
+/// them wherever a curve from key to key would miss. A `correction_base`, when
+/// present, gets the same shift.
 fn camera_position_to_the_eye(value: &mut serde_json::Value) {
     each_layer(value, |layer| {
         if layer.pointer("/kind/Camera").is_some() {
@@ -160,49 +160,80 @@ fn write_property(
     }
 }
 
-fn straight_steps(
+fn keys_along(
     times: &[lumit_core::time::Rational],
     at: &impl Fn(f64) -> [f64; 3],
-) -> Vec<(lumit_core::time::Rational, lumit_core::anim::SideInterp)> {
-    use lumit_core::{anim::SideInterp, time::Rational};
+) -> [Vec<lumit_core::anim::Keyframe>; 3] {
+    use lumit_core::anim::{evaluate, Keyframe, SideInterp};
+    use lumit_core::time::Rational;
+    let mut rows: [Vec<Keyframe>; 3] = Default::default();
     let (Some(first), Some(last)) = (times.first(), times.last()) else {
-        return Vec::new();
+        return rows;
     };
+    let key = |time: Rational, value: f64, interp_in: SideInterp| Keyframe {
+        time,
+        value,
+        interp_in,
+        interp_out: SideInterp::Linear,
+    };
+    for (row, value) in rows.iter_mut().zip(at(first.to_f64())) {
+        row.push(key(*first, value, SideInterp::Linear));
+    }
     let finest = ((last.to_f64() - first.to_f64()) / 200_000.0).max(0.001);
-    let mut ahead: Vec<Rational> = times.iter().rev().copied().collect();
-    let mut steps = Vec::new();
-    while let Some(from) = ahead.pop() {
-        let Some(to) = ahead.last().copied() else {
-            steps.push((from, SideInterp::Linear));
-            break;
-        };
-        let (a, span) = (from.to_f64(), to.to_f64() - from.to_f64());
-        let (start, end) = (at(a), at(to.to_f64()));
-        let within = [0.2137, 0.4871, 0.7919].map(|u| (u, at(a + span * u)));
-        let misses = |towards: [f64; 3]| {
-            within.iter().any(|(u, is)| {
-                (0..3).any(|i| {
-                    let line = start[i] + (towards[i] - start[i]) * u;
-                    (is[i] - line).abs() > (is[i].abs() * 1e-6).max(0.01)
+    let mut from = *first;
+    let mut ahead: Vec<Rational> = times.iter().skip(1).rev().copied().collect();
+    while let Some(to) = ahead.pop() {
+        let (a, b) = (from.to_f64(), to.to_f64());
+        let step = (b - a) * 1e-5;
+        let (start, leaving, arriving, end) = (at(a), at(a + step), at(b - step), at(b));
+        let within = [0.2137, 0.4871, 0.7919].map(|u| a + (b - a) * u);
+        let within = within.map(|t| (t, at(t)));
+        let fits: [_; 3] = std::array::from_fn(|i| {
+            let ease = |speed: f64| SideInterp::Bezier {
+                speed,
+                influence: 1.0 / 3.0,
+            };
+            let curve = (
+                ease((leaving[i] - start[i]) / step),
+                ease((end[i] - arriving[i]) / step),
+            );
+            let straight = (SideInterp::Linear, SideInterp::Linear);
+            let held = (SideInterp::Hold, SideInterp::Linear);
+            [straight, held, curve].into_iter().find(|(out, into)| {
+                let mut span = [
+                    key(from, start[i], SideInterp::Linear),
+                    key(to, end[i], *into),
+                ];
+                span[0].interp_out = *out;
+                !within.iter().any(|(t, is)| {
+                    let off = evaluate(&span, *t).unwrap_or(is[i]) - is[i];
+                    off.abs() > (is[i].abs() * 1e-6).max(0.05)
                 })
             })
-        };
-        let middle = Rational::from_f64_on_grid(a + span / 2.0, Rational::FLICK_DEN);
-        match middle {
-            _ if !misses(end) => steps.push((from, SideInterp::Linear)),
-            _ if !misses(start) => steps.push((from, SideInterp::Hold)),
-            Ok(middle) if span > finest && from < middle && middle < to => {
+        });
+        let middle = Rational::from_f64_on_grid(a + (b - a) / 2.0, Rational::FLICK_DEN);
+        if let Ok(middle) = middle {
+            let room = b - a > finest && from < middle && middle < to;
+            if room && fits.iter().any(Option::is_none) {
+                ahead.push(to);
                 ahead.push(middle);
-                ahead.push(from);
+                continue;
             }
-            _ => steps.push((from, SideInterp::Linear)),
         }
+        for (i, row) in rows.iter_mut().enumerate() {
+            let (out, into) = fits[i].unwrap_or((SideInterp::Linear, SideInterp::Linear));
+            if let Some(before) = row.last_mut() {
+                before.interp_out = out;
+            }
+            row.push(key(to, end[i], into));
+        }
+        from = to;
     }
-    steps
+    rows
 }
 
 fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
-    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    use lumit_core::anim::{Animation, Keyframe, Property};
 
     let zoom = read_property(layer, "/kind/Camera/zoom").unwrap_or_else(|| Property::fixed(0.0));
     let read = |name: &str| read_property(layer, &format!("/transform/{name}"));
@@ -278,21 +309,10 @@ fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
                 pz.value_at(lt) - s.2,
             ]
         };
-        let path = straight_steps(&times, &eye);
-        let sample = |axis: usize| Property {
-            animation: Animation::Keyframed(
-                path.iter()
-                    .map(|(time, interp_out)| Keyframe {
-                        time: *time,
-                        value: eye(time.to_f64())[axis],
-                        interp_in: SideInterp::Linear,
-                        interp_out: *interp_out,
-                    })
-                    .collect(),
-            ),
+        keys_along(&times, &eye).map(|keys| Property {
+            animation: Animation::Keyframed(keys),
             extra: serde_json::Map::new(),
-        };
-        [sample(0), sample(1), sample(2)]
+        })
     };
     write_property(layer, "/transform/position_x", &shifted[0]);
     write_property(layer, "/transform/position_y", &shifted[1]);
@@ -2421,6 +2441,7 @@ mod tests {
             [2.0, 4.0],
             "no keys it can do without"
         );
+        assert!(after.len() < 9, "still few enough to edit: {}", after.len());
         for t in [0.0, 0.3, 1.0, 1.7, 2.0, 3.0, 4.0] {
             let turned = (t * 45.0_f64).min(90.0).to_radians();
             let x = t * 100.0 - 500.0 * turned.sin();
