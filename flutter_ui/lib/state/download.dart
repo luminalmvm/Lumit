@@ -28,7 +28,7 @@ typedef AssetDownloader = Future<void> Function(
 });
 
 const Duration downloadConnectTimeout = Duration(seconds: 10);
-const Duration _stalled = Duration(seconds: 30);
+const Duration downloadStalled = Duration(seconds: 30);
 
 const String verifyIncomplete = 'incomplete';
 
@@ -56,7 +56,7 @@ Future<String> fetchText(Uri url, {String? accept}) async {
   }
 
   try {
-    return await read().timeout(_stalled);
+    return await read().timeout(downloadStalled);
   } finally {
     client.close(force: true);
   }
@@ -83,7 +83,7 @@ void discardDownload(File into) {
 }
 
 Future<HttpClientResponse> _ask(HttpClient client, Uri url,
-    {String? range, Duration stalled = _stalled}) {
+    {String? range, Duration stalled = downloadStalled}) {
   Future<HttpClientResponse> answer() async {
     final request = await client.getUrl(url);
     request.headers.set(HttpHeaders.userAgentHeader, 'Lumit');
@@ -97,7 +97,7 @@ Future<HttpClientResponse> _ask(HttpClient client, Uri url,
 }
 
 Stream<List<int>> _body(HttpClientResponse response, Uri url,
-        [Duration stalled = _stalled]) =>
+        [Duration stalled = downloadStalled]) =>
     response.timeout(stalled, onTimeout: (sink) {
       sink.addError(HttpException(l10n.updateIncomplete, uri: url));
       sink.close();
@@ -116,7 +116,7 @@ Future<void> downloadAsset(
   required void Function(int received, int total) onProgress,
   required bool Function() cancelled,
   Duration pause = const Duration(seconds: 2),
-  Duration stalled = _stalled,
+  Duration stalled = downloadStalled,
 }) async {
   var arrived = false;
   var fruitless = 0;
