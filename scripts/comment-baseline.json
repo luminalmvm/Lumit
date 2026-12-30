@@ -2101,7 +2101,7 @@
   "flutter_ui/lib/panels/viewer_stabilise.dart": 46,
   "flutter_ui/lib/panels/viewer_stage.dart": 486,
   "flutter_ui/lib/panels/viewer_strips.dart": 115,
-  "flutter_ui/lib/panels/viewer_texture_controller.dart": 105,
+  "flutter_ui/lib/panels/viewer_texture_controller.dart": 104,
   "flutter_ui/lib/panels/viewer_tool_cursor.dart": 141,
   "flutter_ui/lib/panels/viewer_track.dart": 77,
   "flutter_ui/lib/panels/viewer_type.dart": 246,
