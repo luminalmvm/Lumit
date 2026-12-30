@@ -107,9 +107,8 @@ Stream<List<int>> _body(HttpClientResponse response, Uri url,
 /// reaches its CDN; the file is written as it arrives rather than held in
 /// memory, because these are hundreds of megabytes.
 ///
-/// One that is cut off carries on from there, at once or the next time, if the
-/// server's tag for the file, kept beside it, is still the same. It gives up
-/// after three tries in a row that bring nothing.
+/// One that is cut off carries on from there while the server's tag for it, kept
+/// beside it, is the same, until three tries in a row bring nothing.
 Future<void> downloadAsset(
   Uri url,
   File into, {

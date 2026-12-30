@@ -1162,9 +1162,6 @@ Future<Object?> _fetchReleaseJson(Uri url) async {
 /// as the bytes arrive rather than from a `Content-Length` header, because the
 /// header is the server's claim and the bytes are the fact — and because this
 /// runs before anything about the release has been believed.
-///
-/// [stalled] is how long it waits with nothing arriving, not how long the
-/// whole file may take.
 Future<List<int>> _fetchSmallFile(
     Uri url, int maxBytes, Duration stalled) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
