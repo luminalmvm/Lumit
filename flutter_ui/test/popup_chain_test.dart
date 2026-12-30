@@ -60,6 +60,49 @@ void main() {
 
   tearDown(closeLumitPopups);
 
+  testWidgets('a popup whose panel has gone shuts instead of being built again',
+      (tester) async {
+    final panel = ValueNotifier<bool>(true);
+    addTearDown(panel.dispose);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: Overlay(initialEntries: [
+          OverlayEntry(
+            builder: (_) => ValueListenableBuilder<bool>(
+              valueListenable: panel,
+              builder: (_, on, __) => on
+                  ? const SizedBox(key: ValueKey('panel'))
+                  : const SizedBox(),
+            ),
+          ),
+        ]),
+      ),
+    ));
+    final from = tester.element(find.byKey(const ValueKey('panel')));
+    showLumitPopup<void>(
+      context: from,
+      position: Offset.zero,
+      builder: (close) =>
+          SizedBox(width: ThemeScope.of(from).theme.tokens.rSm, height: 10),
+    );
+    await tester.pump();
+    expect(lumitPopupOpen, isTrue);
+
+    panel.value = false;
+    await tester.pump();
+    expect(from.mounted, isFalse);
+    tester.view.physicalSize = const Size(900, 700);
+    await tester.pump();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(lumitPopupOpen, isFalse);
+  });
+
   testWidgets('opening a second popup takes the first one down',
       (tester) async {
     await tester.pumpWidget(host());

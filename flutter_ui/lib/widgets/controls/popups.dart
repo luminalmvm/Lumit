@@ -310,12 +310,17 @@ Future<T?> showLumitPopup<T>({
     _popupEscapeRelease = EscapeLadder.register(EscapeRung.popup, _popupEscape);
   }
 
+  Widget leave() {
+    SchedulerBinding.instance.addPostFrameCallback((_) => close(null));
+    return const SizedBox.shrink();
+  }
+
   entry = OverlayEntry(
     // LayoutBuilder, not MediaQuery: what matters is the room the overlay
     // actually has, and the two disagree wherever a MediaQuery has been
     // overridden.
     builder: (_) => LayoutBuilder(
-      builder: (context, constraints) => Stack(
+      builder: (_, constraints) => !context.mounted ? leave() : Stack(
         children: [
           Positioned.fill(
             // Translucent lets hover through to the menu bar and to the menu
