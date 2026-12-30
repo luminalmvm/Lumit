@@ -44,13 +44,13 @@ typedef PickedEffect = ({
   bool style,
 });
 
+bool isAudioPlugin(BridgeEffectInstanceInfo effect) =>
+    effect.name.startsWith('vst3:') || effect.name.startsWith('clap:');
+
 /// One effect, on whichever list holds it, and everything its menu can do.
 ///
 /// Holds no handles. Each command reads the list as it stands when it runs, as
 /// frb consumes a handle passed by value and a neighbour can have gone since.
-bool isAudioPlugin(BridgeEffectInstanceInfo effect) =>
-    effect.name.startsWith('vst3:') || effect.name.startsWith('clap:');
-
 class EffectCommands {
   const EffectCommands({
     required this.info,
