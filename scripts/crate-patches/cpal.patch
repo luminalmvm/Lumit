@@ -1,0 +1,38 @@
+--- a/src/host/coreaudio/macos/mod.rs
++++ b/src/host/coreaudio/macos/mod.rs
+@@ -453,7 +453,7 @@
+ where
+     E: FnMut(StreamError) + Send + 'static,
+ {
+-    let stream_copy = stream.clone();
++    let stream_copy = Arc::downgrade(&stream.inner);
+     let mut stream_inner = stream.inner.lock().unwrap();
+     stream_inner._disconnect_listener = Some(AudioObjectPropertyListener::new(
+         stream_inner.device_id,
+@@ -463,7 +463,11 @@
+             mElement: kAudioObjectPropertyElementMaster,
+         },
+         move || {
+-            let _ = stream_copy.pause();
++            // Held here, as the last use of the stream may end in this callback.
++            let error_callback = error_callback.clone();
++            if let Some(inner) = stream_copy.upgrade() {
++                let _ = Stream { inner }.pause();
++            }
+             (error_callback.lock().unwrap())(StreamError::DeviceNotAvailable);
+         },
+     )?);
+@@ -611,11 +615,8 @@
+             device_id: self.audio_device_id,
+         });
+ 
+-        // If we didn't request the default device, stop the stream if the
+-        // device disconnects.
+-        if !self.is_default {
+-            add_disconnect_listener(&stream, error_callback_disconnect)?;
+-        }
++        // Going on from another microphone leaves a gap in the recording.
++        add_disconnect_listener(&stream, error_callback_disconnect)?;
+ 
+         stream.inner.lock().unwrap().audio_unit.start()?;
+ 
