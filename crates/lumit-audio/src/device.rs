@@ -104,7 +104,7 @@ impl AudioEngine {
             .thread()
             .clone();
 
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Ok(playing) = device.name() {
             follow::watch(shared.clone(), playing, wanted.map(str::to_owned));
         }
