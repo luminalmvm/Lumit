@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/grade_actions.dart';
 import 'package:lumit_flutter/panels/grade_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_grade_windows.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
@@ -65,6 +66,26 @@ void main() {
     project.undo();
     expect(clipEffects(), isEmpty,
         reason: 'the drag and the node it added are one undo step');
+  });
+
+  testWidgets('picking a shot on a track picks its clip, not the whole track',
+      (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    final seq = comp.addSequenceLayer();
+    final footage = project.importFootage(path: 'C:/clips/shot.mov');
+    seq.addClip(footage: footage, atFrame: 0, overlap: false);
+    seq.addClip(footage: footage, atFrame: 100, overlap: false);
+    p.uiState.setSelectedComp(comp);
+
+    final shot = comp.shots().last;
+    expect(shot.clip, isNotNull);
+    pickShots(p.uiState, shot);
+    await tester.pump();
+
+    expect(p.uiState.selectedLayer.value?.internallayerId, seq.internallayerId);
+    expect(p.uiState.gradeShot.value?.clip, shot.clip);
   });
 
   testWidgets('deselecting mid-drag closes the step the drag had open',
