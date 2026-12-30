@@ -106,6 +106,6 @@ fn an_endless_branch_still_ends() {
     let tm = timing(&s, sb, 0.8, 0.8);
     let mut out = Vec::new();
     let (a, b) = ([0.0, 0.0, 0.0], [0.3, 1.0, 0.1]);
-    channel(&s, sb, &tm, 0.8, a, b, &strike::fresh, &mut out);
+    channel(&s, sb, &tm, 0.8, a, b, &fresh, &mut out);
     assert!(!out.is_empty() && out.len() <= super::MAX_SEGMENTS);
 }
