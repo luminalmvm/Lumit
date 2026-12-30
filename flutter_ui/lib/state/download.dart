@@ -101,9 +101,38 @@ Stream<List<int>> _body(HttpClientResponse response, Uri url) =>
 /// reaches its CDN; the file is written as it arrives rather than held in
 /// memory, because these are hundreds of megabytes.
 ///
-/// One that is cut off carries on from there the next time, if the server's tag
-/// for the file, kept beside it, is still the same.
+/// One that is cut off carries on from there, at once or the next time, if the
+/// server's tag for the file, kept beside it, is still the same. It gives up
+/// after three tries in a row that bring nothing.
 Future<void> downloadAsset(
+  Uri url,
+  File into, {
+  required void Function(int received, int total) onProgress,
+  required bool Function() cancelled,
+  Duration pause = const Duration(seconds: 2),
+}) async {
+  var arrived = false;
+  var fruitless = 0;
+  for (var tries = 1;; tries++) {
+    final had = await downloadedBytes(into);
+    try {
+      return await _download(url, into,
+          onProgress: onProgress, cancelled: cancelled);
+    } on IOException catch (e) {
+      if (e is FileSystemException || cancelled()) rethrow;
+      if (await downloadedBytes(into) > had) {
+        arrived = true;
+        fruitless = 0;
+      } else {
+        fruitless++;
+      }
+      if (!arrived || fruitless == 3 || tries == 50) rethrow;
+    }
+    await Future<void>.delayed(pause);
+  }
+}
+
+Future<void> _download(
   Uri url,
   File into, {
   required void Function(int received, int total) onProgress,

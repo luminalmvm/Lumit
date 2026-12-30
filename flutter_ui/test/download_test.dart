@@ -11,6 +11,8 @@ void main() {
   var tag = '"one"';
   var ranges = true;
   int? hangUpAfter;
+  var cuts = 1;
+  var down = false;
   final asked = <String?>[];
   final ports = <int>{};
 
@@ -21,6 +23,8 @@ void main() {
     tag = '"one"';
     ranges = true;
     hangUpAfter = null;
+    cuts = 1;
+    down = false;
     asked.clear();
     ports.clear();
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -29,6 +33,11 @@ void main() {
       final range = request.headers.value('range');
       asked.add(range);
       ports.add(request.connectionInfo!.remotePort);
+      if (down) {
+        response.statusCode = 503;
+        await response.close();
+        return;
+      }
       response.headers.set('etag', tag);
       var from = 0, to = body.length;
       if (range != null && ranges) {
@@ -48,12 +57,12 @@ void main() {
       }
       response.contentLength = to - from;
       final stop = hangUpAfter;
-      hangUpAfter = null;
-      if (stop == null) {
+      if (stop == null || cuts == 0) {
         response.add(body.sublist(from, to));
         await response.close();
         return;
       }
+      cuts--;
       final socket = await response.detachSocket();
       socket.add(body.sublist(from, from + stop));
       await socket.close();
@@ -70,17 +79,41 @@ void main() {
     final said = <(int, int)>[];
     await downloadAsset(url(), into,
         onProgress: (received, total) => said.add((received, total)),
-        cancelled: () => false);
+        cancelled: () => false,
+        pause: Duration.zero);
     return said;
   }
 
   Future<int> cutOff() async {
     hangUpAfter = 80000;
-    await expectLater(fetch(), throwsA(isA<IOException>()));
+    await expectLater(
+        downloadAsset(url(), into,
+            onProgress: (_, __) => down = true,
+            cancelled: () => false,
+            pause: Duration.zero),
+        throwsA(isA<IOException>()));
+    expect(asked, hasLength(greaterThan(3)));
     expect(downloadStarted(into), isTrue);
+    down = false;
     asked.clear();
     return into.lengthSync();
   }
+
+  test('one that is cut off again and again still arrives', () async {
+    hangUpAfter = 30000;
+    cuts = 5;
+    final said = await fetch();
+    expect(asked, hasLength(6));
+    expect(asked.skip(1), everyElement(startsWith('bytes=')));
+    expect(said.last, (body.length, body.length));
+    expect(into.readAsBytesSync(), body);
+  });
+
+  test('one that never starts fails at once', () async {
+    down = true;
+    await expectLater(fetch(), throwsA(isA<HttpException>()));
+    expect(asked, hasLength(1));
+  });
 
   test('one that is cut off carries on from there', () async {
     final had = await cutOff();
