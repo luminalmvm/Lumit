@@ -168,6 +168,14 @@ void main() {
       });
 
   group('Files of an export', () {
+    check('a closed Export panel no longer hears the keyboard', (tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(tester.takeException(), isNull);
+    });
+
     check('files are added, named and taken away', (tester) async {
       expect(names(), ['Titles.mp4']);
 
