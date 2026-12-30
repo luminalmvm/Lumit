@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart'
@@ -227,6 +228,7 @@ Future<T?> showLumitPopup<T>({
   Rect? keepOpenOn,
   bool passes = false,
   bool hangsFromEnd = false,
+  bool keepsTop = false,
 }) {
   final opener = context.findRenderObject();
   final from = (opener: opener, position: position);
@@ -240,6 +242,7 @@ Future<T?> showLumitPopup<T>({
   final rtl = (direction == TextDirection.rtl) != hangsFromEnd;
   final completer = Completer<T?>();
   final flipped = ValueNotifier<bool>(false);
+  final held = keepsTop ? <Size, (bool, double)>{} : null;
   final ghost = GlobalKey();
   late OverlayEntry entry;
   late _PopupHandle handle;
@@ -335,7 +338,7 @@ Future<T?> showLumitPopup<T>({
           Positioned.fill(
             child: CustomSingleChildLayout(
               delegate: _PopupLayout(anchor,
-                  above: above, flipped: flipped, rtl: rtl),
+                  above: above, flipped: flipped, rtl: rtl, held: held),
               child: EdgeFade(
                 axis: Axis.vertical,
                 child: SingleChildScrollView(
@@ -554,8 +557,10 @@ class _PopupLayout extends SingleChildLayoutDelegate {
 
   /// Whether [anchor] is the popup's top right corner rather than its left.
   final bool rtl;
+
+  final Map<Size, (bool, double)>? held;
   const _PopupLayout(this.anchor,
-      {this.above, this.flipped, this.rtl = false});
+      {this.above, this.flipped, this.rtl = false, this.held});
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
@@ -567,19 +572,24 @@ class _PopupLayout extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final over = above;
+    final was = held?[size];
     final up = over != null &&
-        anchor.dy + childSize.height > size.height &&
-        over > size.height - anchor.dy;
+        (was?.$1 ??
+            anchor.dy + childSize.height > size.height &&
+                over > size.height - anchor.dy);
     final flip = flipped;
     if (flip != null && flip.value != up) {
       // After the frame, as a rebuild cannot be asked for during layout.
       SchedulerBinding.instance.addPostFrameCallback((_) => flip.value = up);
     }
-    final top = up ? over - childSize.height : anchor.dy;
+    var top = (up ? over - childSize.height : anchor.dy)
+        .clamp(0.0, (size.height - childSize.height).clamp(0.0, 1e6));
+    if (was != null) top = min(top, was.$2);
+    held?[size] = (up, top);
     final left = rtl ? anchor.dx - childSize.width : anchor.dx;
     return Offset(
       left.clamp(0.0, (size.width - childSize.width).clamp(0.0, 1e6)),
-      top.clamp(0.0, (size.height - childSize.height).clamp(0.0, 1e6)),
+      top,
     );
   }
 
@@ -670,7 +680,11 @@ class _HoverTipState extends State<_HoverTip> {
   static Offset? _lastAt;
   static const Duration _warm = Duration(milliseconds: 300);
 
+  _HoverTipState? get _around =>
+      context.findAncestorStateOfType<_HoverTipState>();
+
   void _show(PointerEnterEvent e) {
+    _around?._hide();
     _pending?.cancel();
     _pressed = false;
     final gone = _lastGone;
@@ -678,8 +692,11 @@ class _HoverTipState extends State<_HoverTip> {
       _present(still: true);
       return;
     }
-    _pending = Timer(const Duration(milliseconds: 500), _present);
+    _showSoon();
   }
+
+  void _showSoon() =>
+      _pending = Timer(const Duration(milliseconds: 500), _present);
 
   void _present({bool still = false}) {
     if (!mounted || _entry != null || _pressed) return;
@@ -819,7 +836,10 @@ class _HoverTipState extends State<_HoverTip> {
   @override
   Widget build(BuildContext context) => MouseRegion(
         onEnter: _show,
-        onExit: (_) => _leave(),
+        onExit: (_) {
+          _leave();
+          _around?._showSoon();
+        },
         child: Listener(
           onPointerDown: (_) {
             _pressed = true;

@@ -502,6 +502,42 @@ pub fn unescape(uri: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| uri.to_string())
 }
 
+const DEEPEST_XML: u32 = 256;
+
+pub fn check_xml_depth(text: &str) -> Result<()> {
+    let mut depth = 0u32;
+    let mut left = text;
+    while let Some(at) = left.find('<') {
+        left = &left[at..];
+        let hidden = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")];
+        let within = |(start, end)| Some((left.strip_prefix(start)?, end));
+        if let Some((inside, end)) = hidden.into_iter().find_map(within) {
+            left = inside.split_once(end).map_or("", |(_, rest)| rest);
+            continue;
+        }
+        let mut quote = None;
+        let end = left.bytes().position(|b| {
+            match quote {
+                Some(open) if open == b => quote = None,
+                None if b == b'"' || b == b'\'' => quote = Some(b),
+                _ => {}
+            }
+            b == b'>' && quote.is_none()
+        });
+        let (tag, rest) = left.split_at(end.unwrap_or(left.len()));
+        if tag.starts_with("</") {
+            depth = depth.saturating_sub(1);
+        } else if !tag.ends_with('/') {
+            depth += 1;
+            if depth > DEEPEST_XML {
+                return Err(IngressError::Depth { limit: DEEPEST_XML });
+            }
+        }
+        left = rest;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {

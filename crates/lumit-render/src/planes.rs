@@ -58,6 +58,7 @@ use crate::sidecar;
 mod models;
 use models::{depth_family, matte_arch, open_model};
 mod records;
+pub(crate) use records::decode_any;
 use records::{content_of, decode, encode, expand, plane_out, read_sidecar, record_of};
 mod keys;
 mod worker;
@@ -153,17 +154,17 @@ pub struct PlaneKey {
     /// The frames are a comp's, rendered, and not a file's. Nothing in the
     /// name says what that comp looked like when it was read, so pressing
     /// Analyse reads it again rather than believing the file from last time.
-    rendered: Option<[u8; 16]>,
+    rendered: Option<([u8; 16], Uuid)>,
 }
 
 /// Bump when a record's meaning changes. Old files then hash to a different
 /// name and are simply never asked for. Two, because a record now keeps the box
 /// its bytes cover rather than always the whole plane.
-pub(crate) const FORMAT_VERSION: u16 = 2;
+const FORMAT_VERSION: u16 = 2;
 
 /// `LUMPLN\0` - read before anything is deserialised, so a file that is not one
 /// of ours is refused rather than fed to a decoder.
-pub(crate) const MAGIC: &[u8; 7] = b"LUMPLN\0";
+const MAGIC: &[u8; 7] = b"LUMPLN\0";
 
 pub struct PlaneJob {
     /// The **effect instance** the answer is filed under, and what

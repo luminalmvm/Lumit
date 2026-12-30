@@ -248,7 +248,11 @@ fn an_export_draws_a_frame_a_plugin_missed_again() {
     let (plugin, doc, comp) = project("ofx:test.missed.export");
     plugin.fails.store(1, Ordering::SeqCst);
     assert_eq!(exported(&doc, comp), Ok(0));
-    plugin.fails.store(9, Ordering::SeqCst);
+    plugin.fails.store(u32::MAX, Ordering::SeqCst);
     let why = exported(&doc, comp).unwrap_err();
     assert!(why.contains("Blackens: the plugin stopped"), "{why}");
+    assert!(
+        why.starts_with("Blackens on White could not draw frame 0"),
+        "{why}"
+    );
 }

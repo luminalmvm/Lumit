@@ -1,3 +1,4 @@
+use super::carry::{Before, Tries};
 use super::{slot, BridgeExportSpec, Item, ItemState, Run, Source, Uuid};
 use lumit_core::{model::Document, ops::Op};
 use lumit_render::export::resume::folder::clear_left;
@@ -41,6 +42,8 @@ struct Job {
     group: Option<u32>,
     #[serde(default)]
     facts: super::facts::Facts,
+    #[serde(default)]
+    tries: Tries,
 }
 
 impl Job {
@@ -85,6 +88,7 @@ impl Queue {
                 version: item.version.clone(),
                 group: item.group,
                 facts: item.facts.clone(),
+                tries: item.tries.clone(),
             };
             jobs.push((doc, job));
         }
@@ -97,8 +101,9 @@ impl Queue {
         Self { groups, jobs }
     }
 
-    fn install(self, run: &mut Run) -> BTreeSet<PathBuf> {
+    fn install(self, run: &mut Run) -> (Vec<Before>, BTreeSet<PathBuf>) {
         let mut stopped = BTreeSet::new();
+        let mut before = Vec::new();
         let mut groups = BTreeMap::new();
         for (old, name, enabled) in self.groups {
             groups.insert(old, run.next_id);
@@ -110,7 +115,20 @@ impl Queue {
             if interrupted {
                 stopped.extend(Path::new(&job.path).parent().map(Path::to_path_buf));
             }
+            let folders = &job.tries.folders;
+            stopped.extend(folders.iter().filter_map(|f| Some(f.parent()?.to_owned())));
             let ended = matches!(job.state, ItemState::Done { .. } | ItemState::Failed(_));
+            if let (Some(doc), false) = (&doc, folders.is_empty()) {
+                before.push(Before {
+                    id: run.next_id,
+                    doc: doc.clone(),
+                    version: job.version.clone(),
+                    comp: job.comp,
+                    spec: job.spec.clone(),
+                    path: job.path.clone(),
+                    folders: folders.clone(),
+                });
+            }
             run.queue.push(Item {
                 id: run.next_id,
                 relinks: Vec::new(),
@@ -137,10 +155,13 @@ impl Queue {
                 started: None,
                 version: job.version,
                 group: job.group.and_then(|id| groups.get(&id).copied()),
+                left: None,
+                tries: job.tries,
+                fault: None,
             });
             run.next_id += 1;
         }
-        stopped
+        (before, stopped)
     }
 }
 
@@ -300,7 +321,7 @@ pub(crate) fn restore() -> bool {
         held: Vec::new(),
     };
     let queue = store.load();
-    let stopped = queue.install(&mut slot().lock().unwrap_or_else(|e| e.into_inner()));
+    let (before, stopped) = queue.install(&mut slot().lock().unwrap_or_else(|e| e.into_inner()));
     let (tx, rx) = mpsc::sync_channel::<Request>(1);
     let worker = std::thread::Builder::new()
         .name("export-history".into())
@@ -315,9 +336,17 @@ pub(crate) fn restore() -> bool {
             }
         });
     let saving = worker.is_ok() && WRITER.set(tx).is_ok();
-    for folder in stopped {
-        clear_left(&folder);
-    }
+    let look = move || {
+        for item in before {
+            item.find();
+        }
+        for folder in stopped {
+            clear_left(&folder, true);
+        }
+    };
+    let _ = std::thread::Builder::new()
+        .name("export-left".into())
+        .spawn(look);
     saving
 }
 

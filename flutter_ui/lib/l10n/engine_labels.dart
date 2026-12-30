@@ -2465,6 +2465,10 @@ Map<String, String> get _built => {
       "Trunk centre": l10n.fxTrunkCentre,
       "Layers": l10n.fxLayers,
       "Frames in view": l10n.fxFramesInView,
+      "New path": l10n.fxNewPath,
+      "Turn over": l10n.fxTurnOver,
+      "Whole path": l10n.fxWholePath,
+      "Flies along": l10n.fxFliesAlong,
       "Run": l10n.fxRun,
       "Frame by frame": l10n.fxFrameByFrame,
       "Each frame": l10n.fxEachFrame,
@@ -3513,7 +3517,7 @@ Map<String, String> get _built => {
       "Insert at the playhead": l10n.keyInsertAtThePlayhead,
       "Overwrite at the playhead": l10n.keyOverwriteAtThePlayhead,
       "Replace the picked clip": l10n.keyReplaceThePickedClip,
-      "Fit to fill the work area": l10n.keyFitToFillTheWorkArea,
+      "Fit to fill the time selection": l10n.sourceFitToFillSelectionTip,
       "Ripple delete": l10n.keyRippleDelete,
       "Ripple participation": l10n.cutIncludeInRipple,
       "Select clips": l10n.keySelectClips,
@@ -4034,6 +4038,7 @@ Map<String, String> get _built => {
       "Set colour mixing": l10n.histSetColourMixing,
       "Set node graph overscan": l10n.histSetGraphRoom,
       "Edit swatches": l10n.histEditSwatches,
+      "Edit palettes": l10n.histEditPalettes,
       "Edit notes": l10n.histEditNotes,
       "Set colour management": l10n.histSetColourManagement,
       "Set footage colour space": l10n.histSetFootageColourSpace,
@@ -4509,32 +4514,20 @@ String? effectBadge(String key, [String? detail]) {
 
 bool hasEffectBadge(String key) => effectBadge(key) != null;
 
-/// What a model pack does, for the line under its name on the Addons page.
+/// What an addon is for, as the heading it is listed under on the Addons page.
 ///
-/// The word arrives as one of the six tasks a pack may declare in its manifest
-/// (docs/impl/addons.md §4). A task this build has no word for comes back as it
+/// The word arrives as the task a pack declares in its manifest, or `files` for
+/// a program that opens them. A task this build has no word for comes back as it
 /// arrived, which is what a catalogue written for a newer Lumit would send.
-String addonTask(String task) {
-  switch (task) {
-    case 'synthesis':
-      return l10n.addonTaskSynthesis;
-    case 'depth':
-      return l10n.addonTaskDepth;
-    case 'matte':
-      return l10n.addonTaskMatte;
-    case 'segmentation':
-      return l10n.addonTaskSegmentation;
-    case 'speech':
-      return l10n.addonTaskSpeech;
-    case 'alignment':
-      return l10n.speechWordTiming;
-    case 'diarization':
-      return l10n.transcriptStageSpeakers;
-    case 'voice':
-      return l10n.addonTaskVoice;
-    case 'files':
-      return l10n.addonTaskFiles;
-    default:
-      return task;
-  }
-}
+String addonTask(String task) => switch (task) {
+      'matte' => l10n.fxRemoveBackground,
+      'depth' => l10n.addonGroupDepth,
+      'segmentation' => l10n.fxRotoBrush,
+      'synthesis' => l10n.addonGroupInterpolation,
+      'speech' => l10n.speechPreferences,
+      'alignment' => l10n.speechWordTiming,
+      'diarization' => l10n.addonGroupSpeakers,
+      'voice' => l10n.fxVoiceIsolation,
+      'files' => l10n.addonGroupImport,
+      _ => task,
+    };

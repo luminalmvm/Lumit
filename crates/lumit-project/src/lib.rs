@@ -298,7 +298,9 @@ fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
 /// so it can never be read twice.
 fn take_retime_store(owner: &mut serde_json::Value) -> Option<lumit_core::retime::Retime> {
     let old = owner.get_mut("retime").map(serde_json::Value::take)?;
-    serde_json::from_value(old).ok() // unreadable: opens un-retimed, not wrong
+    let store: lumit_core::retime::Retime = serde_json::from_value(old).ok()?;
+    store.validate().ok()?; // unreadable: opens un-retimed, not wrong
+    Some(store)
 }
 
 /// Write `store` onto `dest` as the Retime **property**, with its
@@ -559,21 +561,25 @@ pub fn recover(
     let mut doc = read_document(&mut zip, &manifest)?;
     let ops = journal(doc.id)?;
     let mut replay = |doc: &mut Document, mut done: usize| {
+        let unplaced = lumit_core::fx::builtins::unplaced_copies(doc);
         while let Some(op) = ops.get(done) {
             if !carry_on(done, ops.len()) || lumit_core::ops::apply(doc, op).is_err() {
                 break;
             }
             done += 1;
         }
+        if !unplaced.is_empty() {
+            lumit_core::fx::builtins::keep_unplaced_copies(doc, |id| unplaced.contains(&id));
+        }
         done
     };
     let older = semver_triple(&manifest.schema_version) < semver_triple(SCHEMA_VERSION);
     let before = older.then(|| doc.clone());
-    bring_up_to_date(&mut doc, &manifest.schema_version);
+    bring_up_to_date(&mut doc, &manifest);
     let mut applied = replay(&mut doc, 0);
     if let Some(mut before) = before.filter(|_| applied < ops.len()) {
         let earlier = replay(&mut before, 0);
-        bring_up_to_date(&mut before, &manifest.schema_version);
+        bring_up_to_date(&mut before, &manifest);
         let further = replay(&mut before, earlier);
         if further > applied {
             applied = further;
@@ -615,12 +621,17 @@ fn read_project<R: Read + Seek>(
     manifest: &Manifest,
 ) -> Result<Document, ProjectError> {
     let mut doc = read_document(zip, manifest)?;
-    bring_up_to_date(&mut doc, &manifest.schema_version);
+    bring_up_to_date(&mut doc, manifest);
     Ok(doc)
 }
 
-fn bring_up_to_date(doc: &mut Document, schema_version: &str) {
-    keep_older_looks(doc, schema_version);
+fn bring_up_to_date(doc: &mut Document, manifest: &Manifest) {
+    keep_older_looks(doc, &manifest.schema_version);
+    let wrote = manifest.written_by.strip_prefix("lumit ");
+    let wrote = wrote.and_then(|v| semver_triple(v.split('-').next()?));
+    if wrote.is_some_and(|v| v < (0, 11, 0)) {
+        lumit_core::fx::builtins::keep_unplaced_copies(doc, |_| true);
+    }
     lumit_core::captions::titles::upgrade(doc);
 }
 
@@ -954,6 +965,10 @@ pub fn planes_cache_dir() -> Option<PathBuf> {
 pub fn addons_dir() -> Option<PathBuf> {
     let dirs = dirs::project_dirs()?;
     Some(dirs.data_local_dir().join("addons"))
+}
+
+pub fn textures_dir() -> Option<PathBuf> {
+    Some(dirs::project_dirs()?.data_local_dir().join("textures"))
 }
 
 pub fn recordings_dir() -> Option<PathBuf> {
@@ -1727,6 +1742,7 @@ mod tests {
 
     mod journal_file;
     mod older_files;
+    mod palettes;
     mod refused;
 
     fn footage(name: &str) -> FootageItem {
@@ -2413,6 +2429,30 @@ mod tests {
             (property.value_at(4.0) - 2.0).abs() < 1e-9,
             "and it still shows the source moment it used to"
         );
+    }
+
+    #[test]
+    fn an_old_segment_store_that_does_not_add_up_opens_un_retimed() {
+        use lumit_core::retime::Retime;
+        use lumit_core::time::Rational;
+
+        let half = Rational::new(1, 2).unwrap();
+        let mut store = Retime::constant_speed(Rational::ONE, Rational::ZERO, half);
+        store.segments.clear();
+        let store = serde_json::to_value(&store).unwrap();
+        let doc = serde_json::json!({ "comps": [{ "layers": [
+            { "kind": { "Footage": { "retime": store.clone() } } },
+            { "kind": { "Sequence": { "clips": [{ "retime": store }] } } },
+        ] }] });
+        let doc = run_migrations(MIGRATIONS, doc, (0, 1, 0));
+        for at in [
+            "0/kind/Footage/retime",
+            "0/retime",
+            "1/kind/Sequence/clips/0/retime",
+        ] {
+            let left = doc.pointer(&format!("/comps/0/layers/{at}"));
+            assert!(left.is_none_or(serde_json::Value::is_null), "{at}");
+        }
     }
 
     #[test]

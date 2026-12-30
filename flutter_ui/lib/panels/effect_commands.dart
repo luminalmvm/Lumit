@@ -16,6 +16,8 @@ import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgeNodeRef;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/src/rust/api/template.dart' show BridgeRowKind;
+import 'package:lumit_flutter/src/rust/api/model_texture.dart'
+    show BridgeTextureNames;
 import 'package:lumit_flutter/src/rust/api/model.dart'
     show listMaterialPresets, materialPreset;
 import 'package:provider/provider.dart';
@@ -320,6 +322,39 @@ class EffectCommands {
     onStackChanged();
   }
 
+  Future<void> editTexture(BuildContext context) async {
+    final app = Provider.of<LumitState>(context, listen: false);
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final material =
+        instances().where((e) => e.id() == info.id).firstOrNull;
+    if (material == null) return;
+    if (material.getValue(id: 'base_colour_layer')
+        case BridgeEffectValue_Layer(:final field0?)) {
+      final kind = ui.model.byId(field0)?.info.kind;
+      if (kind != null && kind != BridgeLayerKind.precomp) {
+        app.postNotice(l10n.editTextureNotComp);
+        return;
+      }
+    }
+    final name = info.customName ?? effectLabelOf(info.name);
+    final model = (ui.model.byId(layer.internallayerId)?.info.name ?? name)
+        .replaceFirst(RegExp(r'\.[A-Za-z0-9]{1,5}$'), '');
+    try {
+      final made = await layer.editTexture(
+          material: material,
+          names: BridgeTextureNames(
+            folder: l10n.editTextureFolder(model),
+            comp: l10n.editTextureName(name),
+            picture: l10n.editTexturePicture(name),
+            lines: l10n.editTextureLines(name),
+          ));
+      onStackChanged();
+      ui.setSelectedComp(made);
+    } catch (_) {
+      app.postNotice(l10n.editTextureFailed, error: true);
+    }
+  }
+
   bool _copy(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     try {
@@ -528,6 +563,11 @@ class EffectCommands {
                   row('rename', l10n.rename, start,
                       action: 'effect.rename',
                       enabled: !locked),
+                if (material &&
+                    ui.model.byId(layer.internallayerId)?.info.kind ==
+                        BridgeLayerKind.model)
+                  row('edit-texture', l10n.editTexture,
+                      () => editTexture(context), enabled: !locked),
                 if (!material)
                   row('reset', l10n.reset, () => reset(context),
                       enabled: !resting && !locked),

@@ -51,7 +51,7 @@ use capture::{Capture, Manifest, Report};
 use map::map_preset;
 use report::{ImportReport, ItemPath, Outcome, Reason};
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -104,6 +104,50 @@ pub enum ImportError {
         "this bundle was written by a newer Lumit (bundle schema {version}) — please update Lumit"
     )]
     TooNew { version: String },
+    #[error("{name} in this bundle holds more than Lumit reads")]
+    TooLarge { name: String, limit: u64 },
+}
+
+const MOST_IN_A_BUNDLE_FILE: u64 = 1 << 30;
+const MOST_IN_A_MANIFEST: u64 = 1 << 20;
+const MOST_ONCE_READ: u64 = 4 << 30;
+
+fn read_json<T: serde::de::DeserializeOwned>(
+    bytes: &[u8],
+    name: &str,
+    limit: u64,
+) -> Result<T, ImportError> {
+    const EASE: &[u8; 8] = b"_ease\":[";
+    let mut last = 0u64;
+    let cost = |byte: &u8| {
+        let before = last;
+        last = (last << 8) | u64::from(*byte);
+        let first = before & 0xff == u64::from(b'[') && before != u64::from_be_bytes(*EASE);
+        match byte {
+            b'{' if first => 2_000,
+            b'{' => 500,
+            b'[' => 128,
+            b':' => 64,
+            b',' => 32,
+            _ => 0,
+        }
+    };
+    let told = bytes.iter().filter(|b| !b.is_ascii_whitespace());
+    if told.map(cost).sum::<u64>() > limit {
+        let name = name.to_string();
+        return Err(ImportError::TooLarge { name, limit });
+    }
+    Ok(serde_json::from_slice(bytes)?)
+}
+
+fn read_whole(from: impl Read, name: &str, limit: u64) -> Result<Vec<u8>, ImportError> {
+    let mut bytes = Vec::new();
+    from.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        let name = name.to_string();
+        return Err(ImportError::TooLarge { name, limit });
+    }
+    Ok(bytes)
 }
 
 /// Whether the file at `path` is an After Effects animation preset, by its
@@ -228,10 +272,10 @@ fn is_rifx(path: &Path) -> bool {
 pub fn open_bundle(path: &Path) -> Result<Bundle, ImportError> {
     let mut source = Source::open(path)?;
 
-    let Some(bytes) = source.read("manifest.json")? else {
+    let Some(bytes) = source.read("manifest.json", MOST_IN_A_MANIFEST)? else {
         return Err(ImportError::NotABundle);
     };
-    let manifest: Manifest = serde_json::from_slice(&bytes)?;
+    let manifest: Manifest = read_json(&bytes, "manifest.json", MOST_ONCE_READ)?;
     if manifest.format.as_deref() != Some(FORMAT) {
         return Err(ImportError::NotABundle);
     }
@@ -246,16 +290,17 @@ pub fn open_bundle(path: &Path) -> Result<Bundle, ImportError> {
         }
     }
 
-    let Some(bytes) = source.read("capture.json")? else {
+    let Some(bytes) = source.read("capture.json", MOST_IN_A_BUNDLE_FILE)? else {
         return Err(ImportError::NotABundle);
     };
-    let capture: Capture = serde_json::from_slice(&bytes)?;
+    let capture: Capture = read_json(&bytes, "capture.json", MOST_ONCE_READ)?;
+    drop(bytes);
 
     let report = source
-        .read("report.json")
+        .read("report.json", MOST_IN_A_BUNDLE_FILE)
         .ok()
         .flatten()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|bytes| read_json(&bytes, "report.json", MOST_ONCE_READ).ok())
         .unwrap_or_default();
 
     Ok(Bundle {
@@ -288,10 +333,10 @@ impl Source {
         }
     }
 
-    fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, ImportError> {
+    fn read(&mut self, name: &str, limit: u64) -> Result<Option<Vec<u8>>, ImportError> {
         match self {
-            Source::Dir(dir) => match fs::read(dir.join(name)) {
-                Ok(bytes) => Ok(Some(bytes)),
+            Source::Dir(dir) => match File::open(dir.join(name)) {
+                Ok(file) => read_whole(file, name, limit).map(Some),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
                 Err(e) => Err(e.into()),
             },
@@ -306,10 +351,7 @@ impl Source {
                 let Some(index) = found else {
                     return Ok(None);
                 };
-                let mut entry = zip.by_index(index)?;
-                let mut bytes = Vec::new();
-                entry.read_to_end(&mut bytes)?;
-                Ok(Some(bytes))
+                read_whole(zip.by_index(index)?, name, limit).map(Some)
             }
         }
     }
@@ -322,6 +364,7 @@ mod tests {
     use super::report::ReportRow;
     use super::*;
 
+    use std::fs;
     use std::io::Write;
 
     /// The hand-written bundle in `tests/fixtures/`, which doubles as readable
@@ -352,6 +395,36 @@ mod tests {
             writer.write_all(&fs::read(entry.path()).unwrap()).unwrap();
         }
         writer.finish().unwrap();
+    }
+
+    #[test]
+    fn a_bundle_file_over_the_limit_is_refused_and_one_at_it_is_read() {
+        assert_eq!(read_whole(&[7; 8][..], "capture.json", 8).unwrap(), [7; 8]);
+        let over = read_whole(&[7; 9][..], "capture.json", 8);
+        assert!(matches!(over, Err(ImportError::TooLarge { limit: 8, .. })));
+
+        let many = format!("[{}{{}}]", "{},".repeat(9));
+        let read = |limit| read_json::<Vec<capture::Item>>(many.as_bytes(), "capture.json", limit);
+        assert_eq!(read(9_000).unwrap().len(), 10);
+        for (json, limit) in [
+            (many.clone(), 5_000),
+            (format!("{}{}", "[".repeat(50), "]".repeat(50)), 5_000),
+            (
+                format!("[{}{{}}{}]", r#"{"group":["#.repeat(9), "]}".repeat(9)),
+                15_000,
+            ),
+        ] {
+            let over = read_json::<Vec<capture::Item>>(json.as_bytes(), "capture.json", limit);
+            assert!(matches!(over, Err(ImportError::TooLarge { .. })), "{json}");
+        }
+
+        let ease = |name: &str| format!(r#"[{{"{name}": [ {{}} ]}}]"#);
+        let held = |json: String, limit| {
+            read_json::<serde_json::Value>(json.as_bytes(), "capture.json", limit).is_ok()
+        };
+        assert!(held(ease("in_ease"), 2_820));
+        assert!(!held(ease("in_ease"), 2_819));
+        assert!(!held(ease("items"), 2_820));
     }
 
     /// **A newer major schema is refused, and the message says to update

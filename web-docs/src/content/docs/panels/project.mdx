@@ -27,10 +27,15 @@ outside a timeline.
 
 `Ctrl+0` shows or hides the Project panel. **Project** holds this project's items.
 **Library** holds material you can use in any project. Switch between them beside
-search. Each opens where you left it. Choose **All media** under **Filters** to
-see everything, or choose a folder under **Folders**. Returning to a folder
-restores its selection, scroll position, search, preview
-size and sort order while you work.
+search. In a narrow panel the two names become icons. Each opens where you left it.
+Choose **All media** under **Filters** to see everything, or choose a folder under
+**Folders**. Returning to a folder restores its selection, scroll position, search,
+preview size and sort order while you work.
+
+The panel opens as a list, one row an item. In the **NLE** workspace it opens as small
+pictures with **Folders** beside them. Each workspace keeps the view, preview size, sort
+order, columns and **Folders** you choose there.
+[**Reset workspace**](/use/workspaces/#the-shipped-workspaces) puts them back.
 
 Drag **Preview size** on the bottom bar to resize pictures in Project and Library.
 Pictures wrap onto the next row as they grow. Drag left to switch to a list,
@@ -39,9 +44,10 @@ switches to a strip of frames or a waveform for each clip. The longest clip on
 show fills the row and the others use the same time scale. A still appears once,
 at the start of its row, in its original proportions.
 
-**Folders** shows or hides the tree. Drag its edge to change its width. In a narrow
-panel the same button opens the tree over the items. Drag items onto a folder to
-file them. The arrows beside folders expand and collapse their contents.
+**Folders**, to the left of **Project** and **Library**, shows or hides the tree. Drag its
+edge to change its width. In a narrow panel the same button opens the tree over the items.
+Drag items onto a folder to file them. The arrows beside folders expand and collapse
+their contents, in the tree and in a list without it.
 
 - **Favourites** shows the items you gave a star. The star is on the item's picture, or on
   its menu.
@@ -141,8 +147,8 @@ A missing file reads a dash in Size, fps, Duration and Date.
 Columns leave as the panel narrows: Date first, then Path, Duration, Items, fps and Size.
 Below 180 pixels wide the tree scrolls sideways. Dragging the seam after **Name** or
 **Size** widens that column. Right-click a heading to hide a column, to **Sort by** a
-column or by **Project order**, or to **Reset columns**. Column widths and hidden columns
-last until the panel is closed.
+column or by **Project order**, or to **Reset columns**. Each workspace keeps its own column
+widths and hidden columns.
 
 <Shot file="project-column-menu.webp" caption="The right-click menu on a column heading."/>
 
@@ -248,9 +254,9 @@ With several footage items selected, each of them lands in the new composition a
 ## Into a composition
 
 Drag footage from **Project**, **Library** or a file manager onto the Compositing,
-NLE or Audio timeline. Move the pointer to preview the placement. Files from Library
-use their own In and Out marks. A file from the desktop uses its full length.
-Neither changes marks already set in Project.
+NLE or Audio timeline, or onto the [Viewer](/panels/viewer/). Move the pointer to preview
+the placement. Files from Library use their own In and Out marks. A file from the desktop
+uses its full length. Neither changes marks already set in Project.
 
 Lumit adds missing footage to Project when you drop it. Cancelling leaves the
 project untouched. Undo removes the placement and the footage added with it.

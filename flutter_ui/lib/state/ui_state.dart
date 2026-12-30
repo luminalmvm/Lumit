@@ -129,6 +129,7 @@ import 'package:lumit_flutter/state/comp_time.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/export_session.dart';
 import 'package:lumit_flutter/state/dropper.dart';
+import 'package:lumit_flutter/state/film_draw.dart';
 import 'package:lumit_flutter/state/viewer_views.dart';
 import 'package:lumit_flutter/state/key_layout.dart';
 import 'package:lumit_flutter/state/keymap.dart';
@@ -3495,6 +3496,8 @@ class LumitUiState extends ChangeNotifier {
 
   bool dropperPicking = false;
 
+  final filmDraw = ValueNotifier<FilmDraw?>(null);
+
   int? dropperRevision;
 
   /// Arm the dropper. Replaces whatever was armed: two pending picks would
@@ -4809,7 +4812,17 @@ class LumitUiState extends ChangeNotifier {
 
   bool get canOpenInSource => hasSourceView || currentViewerPane != null;
 
+  void _keepPaneOnScreen() {
+    const timelines = {Panel.timeline, Panel.cutTimeline, Panel.audioTimeline};
+    final pane = activePane.value, open = panesIn(split);
+    if (pane == null || open.contains(pane)) return;
+    activePane.value = timelines.contains(pane.panel)
+        ? open.where((p) => timelines.contains(p.panel)).firstOrNull
+        : null;
+  }
+
   void _onPresetApplied() {
+    _keepPaneOnScreen();
     _noteCompWorkspace();
     model.refreshIfMoved();
     if (workspace.activePreset == WorkspacePreset.nodes && clipGraph.value == null) {
@@ -6644,6 +6657,18 @@ class LumitUiState extends ChangeNotifier {
     final view = _surfaceOf(viewId);
     final comp = view == null ? null : compFor(view);
     return comp != null && _holdsModels(comp);
+  }
+
+  BridgeBlenderState? modelWaitingIn(int viewId) {
+    if (models.states.isEmpty) return null;
+    final view = _surfaceOf(viewId);
+    final comp = view == null ? null : compFor(view);
+    try {
+      for (final id in comp?.drawnModels() ?? const <UuidValue>[]) {
+        if (models.states['$id'] case final state?) return state;
+      }
+    } catch (_) {}
+    return null;
   }
 
   bool _holdsModels(CompositionReference comp) {

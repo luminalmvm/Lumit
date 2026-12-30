@@ -148,7 +148,8 @@ pub(in crate::api) fn driven_value(
         .iter()
         .chain(&owner.graph.nodes)
         .filter(|e| e.id == *effect)
-        .any(|e| e.seed_at(param, comp_time).is_some());
+        .flat_map(|e| &e.params)
+        .any(|p| p.id == *param && matches!(p.value, EffectValue::Seed(_)));
     let lt = lumit_core::time::layer_time(comp_time, owner.start_offset.0);
     let carried = lumit_render::audio_tap::with_cached_audio(|| {
         lumit_core::fx::drivers::driven_param(

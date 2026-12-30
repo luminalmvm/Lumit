@@ -54,4 +54,27 @@ void main() {
     timings.setMeasuring(false);
     expect(asked, [true, false]);
   });
+
+  test('an effect on a group costs what it cost each of its layers', () {
+    final timings = RenderTimings(askEngine: (_) {});
+    timings.report(BridgeFrameProfile(
+      frame: 0,
+      totalMs: 9,
+      planMs: 0,
+      decodeMs: 0,
+      buildMs: 0,
+      compositeMs: 9,
+      presentMs: 0,
+      layers: [
+        for (final (layer, ms) in [('a', 2.0), ('b', 3.0), ('c', 4.0)])
+          BridgeLayerTiming(
+            layer: layer,
+            ms: ms,
+            effects: [BridgeEffectTiming(effect: 'fx-glow', ms: ms)],
+          ),
+      ],
+      view: 0,
+    ));
+    expect(timings.effectMs('fx-glow'), closeTo(9, 1e-9));
+  });
 }

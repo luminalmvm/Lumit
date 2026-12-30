@@ -222,8 +222,8 @@ every picture track in a short panel. **Minimise all tracks** puts every track a
 height, and again puts them back. **Clip colour** on a clip's menu gives the picked clips a
 colour of their own, and **Track colour** hands it back.
 
-A picture clip shows a strip of its frames. A retimed clip's frames follow its speed. A sound
-clip draws its waveform, the left channel over the right where the sound is stereo.
+A picture clip shows a strip of its colours, frame by frame. A retimed clip's strip follows its
+speed. A sound clip draws its waveform, the left channel over the right where the sound is stereo.
 At the smallest track heights the strip or waveform fills the clip. Increase the
 height to see the name above it.
 
@@ -271,8 +271,8 @@ Changing Sizing keeps your keyframes. Resetting Transform keeps the sizing choic
 Anchor point is measured in the source picture and Position in the composition.
 A Transform you add as an effect works on the picture before placement.
 
-Open a solid clip's **Source** section to set its colour and size. This edits the
-project solid, so every clip and layer using that solid updates together.
+Open a solid clip's **Source** section to set its **Colour** and **Solid size**. They
+change that clip alone. If anything else uses the solid, the clip gets a solid of its own.
 Open **Transform** to animate that clip's Anchor point, Position, Scale, Rotation
 and Opacity with the same rows as a Solid layer. These values belong to the clip.
 Double-click a title or a rectangle to open its source for detailed path
@@ -647,7 +647,7 @@ the Audio timeline and Audio layers in the Timeline follow it.
   little to either side to trim just that clip. The opposing arrows mark the roll.
 - Click the cut and press **Delete** to rejoin consecutive pieces of the same
   source. **Join** on the clip menu does the same. Both sides must have matching
-  settings and effects, with no fade or retime at the cut. If they cannot be
+  settings and effects, with no fade or change of speed at the cut. If they cannot be
   joined, both clips stay put. Press **Esc** to clear the cut selection.
 - Click the empty space between two clips to select that gap. Press **Delete** or
   **Ripple delete** to close it. Click the same gap again or press **Esc** to clear the selection. Dragging still box-selects clips.
@@ -663,7 +663,8 @@ the Audio timeline and Audio layers in the Timeline follow it.
 - `Ctrl`+`C` copies the selected clips, `Ctrl`+`X` cuts them, and `Ctrl`+`V` pastes at the
   playhead. For a linked pair, select either the video or audio destination.
   The other part returns to its original track. The playhead moves to the end of
-  what was pasted.
+  what was pasted. Pasting in another project brings the footage and compositions the clips
+  play, and uses the project's own item where it already has the file.
 - `Ctrl`+`D`, or **Duplicate** on a clip's menu, places a copy of the selected clips straight
   after them, or at the end of their tracks where something is in the way.
 

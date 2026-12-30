@@ -2,73 +2,6 @@ use super::*;
 use lumit_core::model::LayerKind;
 use lumit_core::retime::Interpolation;
 
-impl ExportPreset {
-    pub const ALL: [ExportPreset; 5] = [
-        ExportPreset::Custom,
-        ExportPreset::Youtube1080p60,
-        ExportPreset::Youtube1440p60,
-        ExportPreset::Youtube4k60,
-        ExportPreset::Vertical1080p60,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            ExportPreset::Custom => "Custom (comp size)",
-            ExportPreset::Youtube1080p60 => "YouTube 1080p60",
-            ExportPreset::Youtube1440p60 => "YouTube 1440p60",
-            ExportPreset::Youtube4k60 => "YouTube 4K60",
-            ExportPreset::Vertical1080p60 => "Vertical 1080×1920p60",
-        }
-    }
-
-    /// The parameters this preset stamps; None for Custom (the dialogue's
-    /// own fields apply).
-    pub fn params(self) -> Option<PresetParams> {
-        use lumit_media::encode::VideoCodec;
-        match self {
-            ExportPreset::Custom => None,
-            ExportPreset::Youtube1080p60 => Some(PresetParams {
-                size: (1920, 1080),
-                codec: VideoCodec::H264,
-                target_bps: 16_000_000,
-                peak_bps: 24_000_000,
-            }),
-            // HEVC (H.264 fallback), VBR 25 target / 35 peak — YouTube's
-            // 1440p60 band (docs/06 §7.5).
-            ExportPreset::Youtube1440p60 => Some(PresetParams {
-                size: (2560, 1440),
-                codec: VideoCodec::Hevc,
-                target_bps: 25_000_000,
-                peak_bps: 35_000_000,
-            }),
-            // HEVC (the ladder falls back to x265 when no hardware offers
-            // it), VBR 45 target / 60 peak — YouTube's 2160p60 band.
-            ExportPreset::Youtube4k60 => Some(PresetParams {
-                size: (3840, 2160),
-                codec: VideoCodec::Hevc,
-                target_bps: 45_000_000,
-                peak_bps: 60_000_000,
-            }),
-            ExportPreset::Vertical1080p60 => Some(PresetParams {
-                size: (1080, 1920),
-                codec: VideoCodec::H264,
-                target_bps: 16_000_000,
-                peak_bps: 24_000_000,
-            }),
-        }
-    }
-
-    pub fn default_file_name(self) -> &'static str {
-        match self {
-            ExportPreset::Custom => "export.mp4",
-            ExportPreset::Youtube1080p60 => "youtube-1080p60.mp4",
-            ExportPreset::Youtube1440p60 => "youtube-1440p60.mp4",
-            ExportPreset::Youtube4k60 => "youtube-4k60.mp4",
-            ExportPreset::Vertical1080p60 => "vertical-1080x1920.mp4",
-        }
-    }
-}
-
 impl Crop {
     pub const NONE: Crop = Crop {
         top: 0,
@@ -102,6 +35,23 @@ impl Crop {
         let x = self.left.min(w.saturating_sub(out_w));
         let y = self.top.min(h.saturating_sub(out_h));
         (x, y, out_w, out_h)
+    }
+
+    pub fn filling(self, (w, h): (u32, u32), (to_w, to_h): (u32, u32)) -> Crop {
+        let (x, y, kept_w, kept_h) = self.window(w, h);
+        let shaped = |of: u32, by: u32, over: u32| {
+            (f64::from(of) * f64::from(by) / f64::from(over.max(1))).round() as u32
+        };
+        let wide = shaped(kept_h, to_w, to_h).clamp(1, kept_w);
+        let high = shaped(kept_w, to_h, to_w).clamp(1, kept_h);
+        let left = x + (kept_w - wide) / 2;
+        let top = y + (kept_h - high) / 2;
+        Crop {
+            top,
+            left,
+            bottom: h.saturating_sub(top + high),
+            right: w.saturating_sub(left + wide),
+        }
     }
 
     /// Copy the kept window out of a tightly-packed frame of `bytes_per_px`.
@@ -262,6 +212,7 @@ impl Default for ExportSpec {
             colour_space: ColourSpace::default(),
             resample: lumit_core::pixels::Resample::default(),
             crop: Crop::NONE,
+            fill: false,
             metadata: lumit_media::encode::Metadata::new(),
             render: RenderOptions::default(),
             when_done: WhenDone::default(),
@@ -312,7 +263,9 @@ impl ExportSpec {
             // build-availability line it would refuse on.
             let mut without = self.clone();
             without.colour_space = ColourSpace::default();
-            return without.check();
+            without.also.clear();
+            without.check()?;
+            return outputs::check(self);
         }
         self.check()
     }
@@ -398,15 +351,10 @@ impl ExportSpec {
         if !self.format.caps().bit_rate {
             return None;
         }
-        let codec = match self.format {
-            ExportFormat::Video(c) => c,
-            // Audio-only: the AAC bitrate is its own field; there is no video
-            // rate to work out.
-            _ => return None,
-        };
+        let codec = self.format.video_codec()?;
         Some(match self.bitrate {
             Bitrate::EncoderDefault => return None,
-            Bitrate::Auto => {
+            Bitrate::Auto | Bitrate::MaxSize { .. } => {
                 let (w, h) = self.target.unwrap_or(size);
                 let (t, p) = auto_bitrate(w, h, fps, codec);
                 (t, Some(p))
@@ -420,4 +368,43 @@ impl ExportSpec {
             ),
         })
     }
+    pub fn fitted(&self, size: (u32, u32), fps: f64, frames: usize) -> Result<Self, String> {
+        let Bitrate::MaxSize { bytes, aim } = self.bitrate else {
+            return Ok(self.clone());
+        };
+        let seconds = frames.max(1) as f64 / fps.max(1.0);
+        let packets = fps + f64::from(self.audio_rate) / AAC_FRAME;
+        let room = aim as f64 * 8.0 * FOR_THE_PICTURE / seconds - packets * PACKET_BITS;
+        let mut spec = self.clone();
+        spec.rate_control = RateControl::Vbr;
+        let sound = super::format::sound_rate(self);
+        let sound = if spec.format.caps().audio_depths.len() == 1 && sound > 0.0 {
+            let rate = sound.min((room / 2.0).max(LEAST_SOUND));
+            spec.audio_bit_rate = rate as i64;
+            rate
+        } else {
+            sound
+        };
+        if room - sound < LEAST_PICTURE {
+            return Err(too_small(bytes));
+        }
+        let most = spec.resolved_bitrate(size, fps).map(|(auto, _)| auto * 4);
+        let rate = (room - sound) as i64;
+        spec.bitrate = Bitrate::Manual {
+            target_bps: most.map_or(rate, |most| rate.min(most)),
+            peak_bps: None,
+        };
+        Ok(spec)
+    }
+}
+
+const AAC_FRAME: f64 = 1024.0;
+const PACKET_BITS: f64 = 128.0;
+const FOR_THE_PICTURE: f64 = 0.97;
+const LEAST_PICTURE: f64 = 50_000.0;
+const LEAST_SOUND: f64 = 32_000.0;
+
+pub(super) fn too_small(bytes: u64) -> String {
+    let size = format!("{:.1}", bytes as f64 / 1e6);
+    format!("Could not fit in {} MB", size.trim_end_matches(".0"))
 }

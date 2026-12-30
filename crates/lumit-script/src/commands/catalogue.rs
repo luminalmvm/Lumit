@@ -341,7 +341,7 @@ pub(super) const ALL: &[Command] = &[
     },
     Command {
         name: "clip.add",
-        summary: "Place footage, a solid or a comp on a Sequence layer. Two clips can overlap",
+        summary: "Place footage, a solid or a comp on a Sequence layer, centred, with footage fitted to the comp. Two clips can overlap",
         schema: concat!(
             clip_row!(),
             r#","item":{"type":"string","description":"The source item's id or name"},"source_in":"#,

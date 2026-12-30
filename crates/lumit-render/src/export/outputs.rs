@@ -11,24 +11,57 @@ pub struct AlsoWrite {
     pub format: ExportFormat,
     /// Added to the chosen file's name, before its extension.
     pub suffix: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<ExportSpec>,
 }
 
-/// The settings `also` is written with: the chosen file's, in its own
-/// format. Its bitrate is worked out for its own codec, and a sound depth, an
-/// alpha channel or embedded captions it cannot carry are left out rather than
-/// refused.
+pub fn from_one_render(lead: &ExportSpec, other: &ExportSpec) -> bool {
+    let also = AlsoWrite {
+        format: other.format,
+        suffix: String::new(),
+        own: Some(other.clone()),
+    };
+    lead.format.resumable()
+        && other.format.resumable()
+        && lead.captions == other.captions
+        && spec_for(lead, &also) == *other
+}
+
+/// The settings `also` is written with: its own, or the chosen file's with a
+/// bitrate worked out for its own codec. What the frames and the sound share
+/// is always the chosen file's, and a depth, a sound depth, an alpha channel
+/// or embedded captions it cannot carry are left out rather than refused.
 pub fn spec_for(primary: &ExportSpec, also: &AlsoWrite) -> ExportSpec {
     let caps = also.format.caps();
-    let mut spec = primary.clone();
+    let mut spec = match &also.own {
+        Some(own) => {
+            let config = |spec: &ExportSpec| spec.colour_space.ocio_name().is_some();
+            let one = config(primary) || config(own);
+            let colour = if one { primary } else { own }.colour_space.clone();
+            ExportSpec {
+                range: primary.range,
+                fps: primary.fps,
+                render: primary.render,
+                captions: primary.captions,
+                audio_rate: primary.audio_rate,
+                audio_layout: primary.audio_layout,
+                loudness: primary.loudness,
+                colour_space: colour,
+                ..own.clone()
+            }
+        }
+        None => ExportSpec {
+            bitrate: Bitrate::Auto,
+            ..primary.clone()
+        },
+    };
     spec.format = also.format;
     spec.also = Vec::new();
     spec.stems = false;
-    spec.bitrate = Bitrate::Auto;
-    if !caps.audio_depths.contains(&spec.audio_depth) {
-        if let Some(depth) = caps.audio_depths.first() {
-            spec.audio_depth = *depth;
-        }
+    if !caps.depths.contains(&spec.depth) {
+        spec.depth = caps.depths.first().copied().unwrap_or(spec.depth);
     }
+    spec.audio_depth = spec.format.sound_depth(spec.audio_depth);
     if !caps.alpha {
         spec.channels = Channels::Rgb;
     }
@@ -59,8 +92,7 @@ pub(super) fn part_of_a_name(text: &str) -> String {
 }
 
 /// Refuse files that cannot be written beside the chosen one. They share one
-/// render, so each has to take the chosen file's frames, depth and colour as
-/// they are.
+/// render, so each has to take the chosen file's frames as they are.
 pub(super) fn check(spec: &ExportSpec) -> Result<(), String> {
     if spec.also.is_empty() {
         return Ok(());
@@ -95,7 +127,7 @@ pub(super) fn check(spec: &ExportSpec) -> Result<(), String> {
         // A config's own space is the chosen file's, checked against the
         // config by `check_with_colour`, so it is set aside here as there.
         let mut extra = spec_for(spec, also);
-        if extra.colour_space.ocio_name().is_some() {
+        if extra.colour_space.ocio_name().is_some() && !extra.depth.is_float() {
             extra.colour_space = ColourSpace::default();
         }
         extra.check()?;
@@ -121,6 +153,7 @@ mod tests {
         both.also = vec![AlsoWrite {
             format: ExportFormat::Video(VideoCodec::ProRes422),
             suffix: "a/b".into(),
+            own: None,
         }];
         let never = std::sync::atomic::AtomicBool::new(false);
         let mut earlier = super::super::earlier::Earlier::default();
@@ -139,6 +172,7 @@ mod tests {
         both.also = vec![AlsoWrite {
             format: PNG,
             suffix: String::new(),
+            own: None,
         }];
         let Some(result) = run_now(&doc, comp, &path, &both) else {
             return;
@@ -185,10 +219,12 @@ mod tests {
             AlsoWrite {
                 format: PNG,
                 suffix: String::new(),
+                own: None,
             },
             AlsoWrite {
                 format: ExportFormat::Video(VideoCodec::H264),
                 suffix: "_b".into(),
+                own: None,
             },
         ];
         let handle = start(doc, comp, Vec::new(), path.clone(), sp);

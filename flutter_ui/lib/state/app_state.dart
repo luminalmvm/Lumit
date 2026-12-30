@@ -23,6 +23,7 @@ import 'package:lumit_flutter/src/rust/api/share.dart'
     hide joinSharedProject, shareDefaultPort, shareLinkIn, shareRelayPort;
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/state/file_dialogs.dart';
+import 'package:lumit_flutter/state/palettes.dart' show SamePalette;
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/share.dart';
 import 'package:lumit_flutter/state/transcription.dart';
@@ -107,7 +108,12 @@ class LumitState extends ChangeNotifier {
   final _history = ValueNotifier(0);
   ValueListenable<int> get historyMoved => _history;
 
-  void undo() => _moveHistory((project) => project.undo());
+  bool Function()? undoFirst;
+
+  void undo() {
+    if (undoFirst?.call() ?? false) return;
+    _moveHistory((project) => project.undo());
+  }
 
   void redo() => _moveHistory((project) => project.redo());
 
@@ -341,6 +347,8 @@ class LumitState extends ChangeNotifier {
   /// would stop it. True when Lumit may go: nothing is exporting, or the user
   /// chose to stop it. Null until there is a window to ask in.
   Future<bool> Function()? askQuitExporting;
+
+  Future<SamePalette?> Function(String name)? askSamePalette;
 
   Future<void> Function()? stopExporting;
 

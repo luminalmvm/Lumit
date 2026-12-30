@@ -12,12 +12,14 @@ import '../src/rust/api/export/session.dart';
 import '../src/rust/api/shell.dart' show revealInFolder;
 import '../state/dock.dart';
 import '../state/export_delivery.dart';
+import '../state/export_plan.dart' show exportHalted;
 import '../state/export_session.dart';
 import '../state/external_links.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'export_queue_frb.dart' show clockTime, fileSize;
+import 'export_queue_rows.dart' show exportHaltedWhy;
 
 class PausedExportButton extends StatelessWidget {
   const PausedExportButton({super.key, required this.folded});
@@ -280,17 +282,20 @@ class ExportControls extends StatelessWidget {
     final last = failed == 0
         ? done.last
         : items.firstWhere((i) => i.state is BridgeExportQueueState_Failed);
+    final halted = exportHalted(last);
     final states = done.map((i) => i.state as BridgeExportQueueState_Done);
     final bytes = states.fold(0, (sum, item) => sum + item.bytes);
     final time = states.fold(0, (sum, item) => sum + item.seconds);
     final summary = [
       if (items.length > 1) l10n.exportQueueRunDone(done.length, items.length),
-      if (failed > 0) l10n.exportQueueRunFailed(failed),
+      if (failed > (halted ? 1 : 0)) l10n.exportQueueRunFailed(failed),
       if (time > 0) clockTime(time),
       if (bytes > 0) fileSize(bytes),
     ].join(' \u00b7 ');
     final detail = failed == 0
         ? last.path
+        : halted
+        ? exportHaltedWhy(last)
         : (last.state as BridgeExportQueueState_Failed).error;
     return _layout(
         Column(
@@ -299,7 +304,9 @@ class ExportControls extends StatelessWidget {
             children: [
               Text(
                   [
-                    failed == 0 ? l10n.exportComplete : l10n.exportQueueFailed,
+                    failed == 0
+                        ? l10n.exportComplete
+                        : halted ? l10n.exportStopped : l10n.exportQueueFailed,
                     if (summary.isNotEmpty) summary
                   ].join('   '),
                   style: t.body.copyWith(

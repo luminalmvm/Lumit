@@ -2307,6 +2307,7 @@ class LumitTheme {
   Color get modalBackdrop => const Color(0x59000000);
 
   static const opaqueWhite = Color(0xFFFFFFFF);
+  static const opaqueBlack = Color(0xFF000000);
   static const stripSheen = [
     Color(0x00FFFFFF), Color(0x1AFFFFFF), Color(0x00FFFFFF)
   ];
@@ -2324,7 +2325,7 @@ class LumitTheme {
   /// that control is reached for nine times in ten, so they are one click
   /// rather than a trip round the wheel.
   List<Color> get backgroundPresets =>
-      const [Color(0xFF000000), opaqueWhite];
+      const [opaqueBlack, opaqueWhite];
 
   /// The six accents the Settings drawing offers as one click each: spruce in
   /// front, clay right behind it (one click back for anyone who preferred it),

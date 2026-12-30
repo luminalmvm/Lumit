@@ -40,6 +40,13 @@ and 1.7 for **Vertical**, or higher if the holes need it.
 | **Stock** | Dropdown | Print · Slide · Negative | Print | - |
 | **Direction** | Dropdown | Vertical · Horizontal | Vertical | - |
 | **Frames in view** | Slider | 0.25 to 4; up to 12 | 1.9 | - |
+| **Follow** | Dropdown | Off · Motion path | Off | - |
+| **New path** | Button | - | - | - |
+| **Width** | Slider | 20 to 2000; down to 1 and up to 20000 | 300 | Pixels at composition size |
+| **Film** | Dropdown | Whole path · Flies along | Whole path | - |
+| **Length** | Slider | 0.5 to 32; up to 200 | 9 | Frames |
+| **Twist** | Slider | -6 to 6 | 0 | - |
+| **Turn over** | Checkbox | On or off | Off | - |
 | **Position** | Slider | -2 to 2; down to -9999 and up to 9999 | 0 | Frames |
 | **Speed** | Slider | -5 to 5; down to -48 and up to 48 | 0.8 | A second |
 | **Movement** | Dropdown | Smooth · Frame by frame | Smooth | - |
@@ -59,10 +66,15 @@ and 1.7 for **Vertical**, or higher if the holes need it.
 
 In the Effect Controls panel:
 
+- **Path** groups **Follow**, **New path**, **Width**, **Film**, **Length**, **Twist**, **Turn over**.
 - **Run** groups **Position**, **Speed**, **Movement**.
 - **Frames** groups **Each frame**, **Step**, **Fit**.
 - **Edges** groups **Edge printing**, **Text**, **Soundtrack**.
 - **Look** groups **Curl**, **Backlight**, **Wear**, **Weave**.
+- **Film** is editable while **Follow** is set to Motion path.
+- **Twist** is editable while **Follow** is set to Motion path.
+- **Turn over** is editable while **Follow** is set to Motion path.
+- **Length** is editable while **Follow** is set to Motion path and **Film** is set to Flies along.
 - **Text** is editable while **Edge printing** is on.
 - **Soundtrack** is editable while **Direction** is anything but Horizontal and **Format** is anything but Super 8.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
@@ -116,6 +128,46 @@ composition, the blur follows the composition's shutter.
 
 Footage straight under Film strip is quickest. With another effect above it, or on text and
 shapes, the layer is drawn once for each frame in view.
+
+## Film on a path
+
+Set **Follow** to **Motion path** and the film lies along the path of its own layer's
+**Position** keyframes, in 3D. The layer becomes a 3D layer that casts shadows, and the film
+takes the composition's camera, lights and shadows. Light and shadow pass through its holes.
+
+**New path** lays the film along a ready-made path: **Wave**, **Fly-through**, **Coil**,
+**Loop** or **Loop the loop**. It writes the layer's **Position** and **Rotation x** keyframes,
+replacing any that were there, and sets **Direction** to **Horizontal**.
+
+**Draw** starts a path of your own. Click in the Viewer to add points, each at the depth of the
+middle of the composition. Click the first point to join the ends. Click the last point, press
+`Enter` or press **Done** to finish. `Ctrl+Z` or `Backspace` removes the last point, and `Esc`
+puts everything back.
+
+The path stays visible in the Viewer while a film that follows it is selected. Drag its
+keyframes to bend the film.
+
+- **Follow**: with **Off**, the film is flat and fills the layer. With **Motion path**, it
+  follows the keyframes. Under two **Position** keyframes the film stays flat.
+- **Width** sets how wide the film is, in pixels. It takes the place of **Frames in view**. The
+  layer's **Scale** multiplies it.
+- **Film**: **Whole path** fills the path from end to end, and the film runs along it at
+  **Speed**. **Flies along** sends a short length down the path in time with the keyframes.
+- **Length** sets how many frames of film fly along.
+- **Twist** turns the film about its path this many times from one end to the other. On a ring it
+  goes to the nearest whole turn.
+- **Turn over** puts the film's back where its face was.
+- **Rotation x** on the layer rolls the film where it's keyed. The layer's **Orientation** and
+  other rotations don't change film on a path.
+
+Past 32 frames of film the pictures repeat. A layer whose **Position** ends where it starts joins
+the film into a ring.
+
+An effect after Film strip, such as **Glow** or **Drop shadow**, shows only inside the film's
+edges.
+
+**Follow** isn't offered on adjustment layers, clips or groups. A layer used as a matte or read
+through a **Layer** row shows its film flat.
 
 ## Presets
 

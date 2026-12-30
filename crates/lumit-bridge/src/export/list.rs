@@ -1,10 +1,12 @@
 use super::caps::format_caps;
 use super::driving::finished::to_be_written;
+use super::export_format;
 use super::names::{filled, writable};
 use super::taken::{free_beside, Writes};
 use super::with_format_extension;
 use crate::api::export::files::{BridgeExportFile, BridgeExportList, BridgeExportName};
 use crate::api::export::{BridgeCaptionsOut, BridgeExportSpec};
+use lumit_render::export::format::AudioDepth;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use uuid::Uuid;
@@ -73,8 +75,9 @@ pub(crate) fn rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
         let depth = caps.audio_depths.contains(&spec.audio_depth);
         BridgeExportSpec {
             codec,
-            bitrate_mbps: 0,
-            peak_mbps: 0,
+            bitrate_mbps: 0.0,
+            peak_mbps: 0.0,
+            max_bytes: 0,
             bitrate_auto: true,
             constant_bitrate: false,
             alpha_channel: spec.alpha_channel && caps.alpha,
@@ -92,10 +95,18 @@ pub(crate) fn rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
     let mut rows: Vec<_> = spec
         .also
         .iter()
-        .map(|also| (also.suffix.clone(), own(also.codec.clone())))
+        .map(|also| {
+            let codec = also.codec.clone();
+            let spec = match also.spec.clone() {
+                Some(spec) => BridgeExportSpec { codec, ..spec },
+                None => own(codec),
+            };
+            (also.suffix.clone(), spec)
+        })
         .collect();
     if spec.stems {
-        let pcm = spec.codec == "wav" || spec.codec.starts_with("prores");
+        let pcm =
+            export_format(&spec.codec).is_ok_and(|f| f.audio_codec(AudioDepth::default()).is_pcm());
         let codec = if pcm { "wav_stems" } else { "m4a_stems" };
         rows.push((String::new(), own(codec.to_owned())));
     }
@@ -141,26 +152,40 @@ pub(crate) fn shared(from: &BridgeExportSpec, onto: BridgeExportSpec) -> BridgeE
         ..onto
     }
 }
+
+pub(crate) fn fitted(
+    spec: BridgeExportSpec,
+    was: &BridgeExportSpec,
+    now: &BridgeExportSpec,
+) -> BridgeExportSpec {
+    let size = |of: &BridgeExportSpec| (of.width, of.height);
+    let (width, height) = match size(&spec) == size(was) {
+        true => size(now),
+        false => size(&spec),
+    };
+    BridgeExportSpec {
+        width,
+        height,
+        fps: if spec.fps == was.fps {
+            now.fps
+        } else {
+            spec.fps
+        },
+        ..spec
+    }
+}
+
 #[cfg(feature = "media")]
 pub(crate) fn from_one_render(
     lead: &BridgeExportSpec,
     other: &BridgeExportSpec,
     (width, height): (u32, u32),
 ) -> bool {
-    use lumit_render::export::outputs::{spec_for, AlsoWrite};
     let read = |spec| super::to_export_spec(spec, width, height);
     let (Ok(lead), Ok(other)) = (read(lead), read(other)) else {
         return false;
     };
-    let also = AlsoWrite {
-        format: other.format,
-        suffix: String::new(),
-    };
-    lead.format.resumable()
-        && other.format.resumable()
-        && lead.captions == other.captions
-        && !lead.stems
-        && spec_for(&lead, &also) == other
+    !lead.stems && lumit_render::export::outputs::from_one_render(&lead, &other)
 }
 
 #[cfg(not(feature = "media"))]
@@ -369,11 +394,28 @@ mod tests {
     }
 
     #[test]
+    fn a_file_keeps_what_was_changed_when_its_preset_is_fitted_again() {
+        let sized = |width, height, fps| BridgeExportSpec {
+            width,
+            height,
+            fps,
+            ..BridgeExportSpec::default()
+        };
+        let read = |spec: BridgeExportSpec| (spec.width, spec.height, spec.fps);
+        let (was, now) = (sized(3840, 2160, 60.0), sized(2160, 3840, 0.0));
+        let fit = |spec| read(fitted(spec, &was, &now));
+        assert_eq!(fit(was.clone()), (2160, 3840, 0.0));
+        assert_eq!(fit(sized(1280, 720, 60.0)), (1280, 720, 0.0));
+        assert_eq!(fit(sized(3840, 2160, 24.0)), (2160, 3840, 24.0));
+    }
+
+    #[test]
     #[cfg(feature = "media")]
     fn files_written_beside_another_become_rows_of_their_own() {
         let also = |codec: &str, suffix: &str| BridgeExportAlso {
             codec: codec.into(),
             suffix: suffix.into(),
+            spec: None,
         };
         let found = rows(BridgeExportSpec {
             codec: "prores_4444".into(),
@@ -443,19 +485,52 @@ mod tests {
         assert!(captions_beside(of("hevc")).is_none());
         assert!(!alike(&of("h264"), &of("gif")));
         assert!(!alike(&of("h264"), &of("wav")));
-        let own = BridgeExportSpec {
-            bitrate_auto: false,
-            bitrate_mbps: 8,
-            ..of("hevc")
-        };
-        assert!(!alike(&of("h264"), &own));
-        assert!(alike(&own, &of("h264")));
         let small = BridgeExportSpec {
-            width: 320,
-            height: 180,
+            bitrate_auto: false,
+            bitrate_mbps: 8.0,
+            width: 180,
+            height: 320,
+            fill: true,
             ..of("hevc")
         };
-        assert!(!alike(&of("h264"), &small));
+        let clear = BridgeExportSpec {
+            alpha_channel: true,
+            depth: 16,
+            include_audio: false,
+            ..of("prores_4444")
+        };
+        assert!(alike(&of("h264"), &small) && alike(&small, &clear));
+        for apart in [
+            BridgeExportSpec {
+                fps: 12.0,
+                ..of("hevc")
+            },
+            BridgeExportSpec {
+                effects: false,
+                ..of("hevc")
+            },
+            BridgeExportSpec {
+                audio_channels: 1,
+                ..of("hevc")
+            },
+        ] {
+            assert!(!alike(&of("h264"), &apart));
+        }
+        let both = BridgeExportSpec {
+            also: vec![BridgeExportAlso {
+                codec: "hevc".into(),
+                suffix: "_small".into(),
+                spec: Some(small.clone()),
+            }],
+            ..of("h264")
+        };
+        let read = crate::export::to_export_spec(&both, 640, 360).unwrap();
+        assert!(read.check().is_ok());
+        assert_eq!(read.also[0].own.as_ref().unwrap().target, Some((180, 320)));
+        let back = crate::export::from_export_spec(&read).unwrap();
+        let own = back.also[0].spec.as_ref().unwrap();
+        assert_eq!((own.width, own.height), (small.width, small.height));
+        assert_eq!((own.fill, own.bitrate_mbps), (true, 8.0));
     }
 
     #[test]

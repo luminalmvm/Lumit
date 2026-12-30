@@ -17,6 +17,7 @@ use crate::abi::AnyModule;
 use crate::def::{AudioEffectDef, AudioHost, InstanceSetup, LocalHost};
 use crate::describe::{describe, describe_module};
 use crate::discover::{clap_search_paths, search_paths};
+use crate::module::{text, text_in, LONGEST_TEXT};
 use crate::process::{ParamEvent, INTERLEAVED_LEN};
 use crate::schema::schema_of;
 use crate::transport::Transport;
@@ -168,6 +169,21 @@ fn reset_log() {
     if let Some(path) = loaded_binary() {
         reset_log_of(&path);
     }
+}
+
+#[test]
+fn a_name_that_fills_its_field_is_read_as_far_as_the_field_goes() {
+    let letter = b'a' as c_char;
+    assert_eq!(text_in(&[letter; 256]), "a".repeat(256));
+    assert_eq!(text_in(&[letter, letter, 0, letter]), "aa");
+
+    let mut long = vec![letter; LONGEST_TEXT + 10];
+    long.push(0);
+    // SAFETY: `long` ends in a nul and outlives the call.
+    let read = unsafe { text(long.as_ptr()) };
+    assert_eq!(read.len(), LONGEST_TEXT);
+    // SAFETY: as above.
+    assert_eq!(unsafe { text(long[LONGEST_TEXT..].as_ptr()) }.len(), 10);
 }
 
 #[test]

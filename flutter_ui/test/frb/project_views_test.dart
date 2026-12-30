@@ -81,10 +81,16 @@ void main() {
   Future<void> show(
       WidgetTester tester, ({LumitState state, LumitUiState uiState}) p,
       {Size size = const Size(640, 760),
+      WorkspacePreset workspace = WorkspacePreset.cut,
       TextDirection reads = TextDirection.ltr}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    if (workspace == WorkspacePreset.cut) {
+      p.uiState.workspace.assetBrowser
+          .putIfAbsent('project', () => {'size': 60});
+    }
+    p.uiState.workspace.applyWorkspacePreset(workspace);
     await tester.pumpWidget(hostPanel(
         child: Directionality(
             textDirection: reads, child: ProjectPanelFrb(key: UniqueKey())),
@@ -135,6 +141,65 @@ void main() {
     expect(_key('library-search'), findsOneWidget);
     await press(tester, 'asset-tab-project');
     expect(find.text('Scene'), findsOneWidget);
+  });
+
+  testWidgets('each workspace keeps its own view and shares the place',
+      (tester) async {
+    final p = project();
+    final workspace = p.uiState.workspace;
+    Future<void> open(WorkspacePreset preset) async {
+      workspace.applyWorkspacePreset(preset);
+      await settleFrb(tester, minRounds: 4);
+    }
+
+    final list = _key('project-column-header');
+    final size = _key('project-sort-size');
+    await show(tester, (state: p.state, uiState: p.uiState),
+        workspace: WorkspacePreset.edit);
+    expect(list, findsOneWidget);
+    expect(find.text('Day'), findsOneWidget);
+    expect(_key('asset-place-${p.inner.internalid}'), findsNothing);
+    void three() =>
+        expect(find.text(l10n.projectItemCount(3)), findsOneWidget);
+    three();
+    await press(tester, 'project-twirl-${p.day.internalid}');
+    expect(find.text('Inner'), findsNothing);
+    three();
+    await press(tester, 'project-twirl-${p.day.internalid}');
+    await press(tester, 'project-row-${p.clip.internalid}');
+    await tester.drag(_key('asset-size'), const Offset(60, 0));
+    await settleFrb(tester);
+    expect(list, findsNothing);
+    three();
+
+    await open(WorkspacePreset.audio);
+    expect(list, findsOneWidget);
+    expect(p.uiState.selectedProjectItem.value, isA<ItemReference_Footage>());
+    await tester.tapAt(tester.getCenter(size), buttons: kSecondaryMouseButton);
+    await settleFrb(tester);
+    await tester.tap(find.text(l10n.projectColumnSize).last);
+    await settleFrb(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settleFrb(tester);
+    expect(size, findsNothing);
+    await press(tester, 'asset-tree');
+    expect(_key('asset-place-${p.inner.internalid}'), findsOneWidget);
+
+    await open(WorkspacePreset.colour);
+    expect(size, findsOneWidget);
+    expect(_key('asset-place-${p.inner.internalid}'), findsNothing);
+    await open(WorkspacePreset.edit);
+    expect(list, findsNothing);
+    await open(WorkspacePreset.audio);
+    expect((list.evaluate().length, size.evaluate().length), (1, 0));
+    expect(_key('asset-place-${p.inner.internalid}'), findsOneWidget);
+    await press(tester, 'asset-place-${p.inner.internalid}');
+    await open(WorkspacePreset.colour);
+    expect(find.text('take.wav'), findsOneWidget);
+    expect(find.text('loose.wav'), findsNothing);
+    workspace.resetWorkspaceLayout(WorkspacePreset.edit);
+    await settleFrb(tester, minRounds: 4);
+    expect(list, findsOneWidget);
   });
 
   testWidgets('each folder remembers its preview size and selection',
@@ -486,6 +551,73 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await settleFrb(tester);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a folder in the Library list opens where it stands',
+      (tester) async {
+    final p = freshProject();
+    final home = Directory.systemTemp.createTempSync('lumit-lib');
+    Workspace.libraryHome = home.path;
+    addTearDown(() => Workspace.libraryHome = null);
+    await tester.runAsync(() async {
+      final lib = MediaLibrary.current;
+      await lib.ready;
+      await lib.add([
+        LibraryAsset('loops', 'Loops', AssetKind.folder),
+        LibraryAsset('night', 'Night', AssetKind.folder, parent: 'loops'),
+        LibraryAsset('rain', 'Rain', AssetKind.media,
+            path: _sound('rain.wav'), parent: 'night'),
+        LibraryAsset('hum', 'Hum', AssetKind.media, path: _sound('hum.wav')),
+      ]);
+    });
+    p.uiState.activePane.value = Panel.project.pane();
+    await show(tester, (state: p.state, uiState: p.uiState),
+        workspace: WorkspacePreset.edit);
+    await press(tester, 'asset-tab-library');
+    Offset at(String name) => tester.getTopLeft(find.text(name));
+    expect(at('Loops').dx, lessThan(at('Night').dx));
+    expect(at('Night').dy, lessThan(at('Rain').dy));
+    expect(at('Rain').dy, lessThan(at('Hum').dy));
+    await press(tester, 'library-twirl-loops');
+    expect(find.text('Night'), findsNothing);
+    expect(find.text('Rain'), findsNothing);
+    expect(find.text('Hum'), findsOneWidget);
+    await press(tester, 'library-twirl-loops');
+    expect(find.text('Rain'), findsOneWidget);
+    expect(find.text(l10n.projectItemCount(2)), findsOneWidget);
+    await tester.tap(find.text('Loops'));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await settleFrb(tester);
+    expect(find.text('Night'), findsNothing);
+    expect(find.text(l10n.projectItemCount(2)), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settleFrb(tester);
+    Future<void> slip(String name, Offset by) async {
+      final hand = await tester.startGesture(tester.getCenter(find.text(name)),
+          kind: PointerDeviceKind.mouse);
+      await hand.moveBy(by / 2);
+      await hand.moveBy(by / 2);
+      await tester.pump();
+      await tester.runAsync(hand.up);
+      await settleFrb(tester);
+    }
+
+    final lib = MediaLibrary.current;
+    String parent(String id) => lib.entries[id]!.parent;
+    var written = false;
+    lib.addListener(() => written = true);
+    await slip('Rain', const Offset(4, 3));
+    await slip('Night', const Offset(4, 3));
+    await slip('Hum', at('Rain') - at('Hum'));
+    await settleFrb(tester, until: () => written);
+    expect((parent('rain'), parent('night'), parent('hum')),
+        ('night', 'loops', 'night'));
+    await tester.drag(_key('asset-size'), const Offset(60, 0));
+    await settleFrb(tester);
+    expect(find.text('Loops'), findsOneWidget);
+    expect(find.text('Rain'), findsNothing);
+    expect(find.text(l10n.projectItemCount(2)), findsOneWidget);
   });
 
   testWidgets('Library sorts, and a marked part goes with the clip',

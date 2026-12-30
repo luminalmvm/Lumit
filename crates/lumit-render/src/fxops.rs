@@ -289,6 +289,7 @@ pub struct FxCache {
     slice: lumit_cache::ByteLru<u128, CachedTex>,
     seen: std::collections::VecDeque<u128>,
     repeats: bool,
+    again: bool,
     /// Nested frames the decode planner was told are held for the frame being
     /// rendered ([`Self::pin_nested`]). A plan that skipped a nested
     /// comp's decodes on the strength of a lookup must find the texture still
@@ -336,6 +337,7 @@ impl FxCache {
             slice: lumit_cache::ByteLru::new(budget_bytes / 4),
             seen: std::collections::VecDeque::new(),
             repeats: false,
+            again: false,
             pins: std::collections::HashMap::new(),
             carried: std::collections::HashMap::new(),
             ahead: std::collections::HashMap::new(),

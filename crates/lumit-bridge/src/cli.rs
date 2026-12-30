@@ -75,7 +75,7 @@ export     Export comps of a project, by default as an H.264 mp4 with sound.
                the work area, or the whole comp when there is none.
   --captions   What happens to caption layers: burn draws them into the picture,
                srt or vtt writes them in a file beside it, and embed carries
-               them inside an mp4 or mov. Without it, the preset's choice.
+               them inside an mp4, mov or mkv. Without it, the preset's choice.
   --out        The file to write. With several comps, the folder they go in.
                Without it, beside the project, named as Lumit's Export window
                names them, never over a file.
@@ -555,8 +555,8 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
     let stop = interrupt::stop_flag();
     // The preset first, so a misspelt name is heard before the project opens.
     let mut settings = match (&how.preset, &how.spec) {
-        (Some(name), _) => crate::export::preset_get(name).ok_or_else(|| {
-            let names: Vec<String> = crate::export::preset_list()
+        (Some(name), _) => crate::export::preset_get(name, None).ok_or_else(|| {
+            let names: Vec<String> = crate::export::preset_list(None, "", &|| false)
                 .into_iter()
                 .map(|p| p.name)
                 .collect();
@@ -570,6 +570,9 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
             .ok_or("This build of Lumit cannot export.")?,
     };
     settings.captions = how.captions.unwrap_or(settings.captions);
+    if let Some(out) = how.out.as_ref().filter(|out| !out.is_dir()) {
+        crate::export::pairs::settle(&mut settings, out);
+    }
     if let Some(data) = &how.data {
         return rows::export(project, &how, data, &settings);
     }
@@ -668,8 +671,7 @@ fn export_name(dir: &Path, settings: &BridgeExportSpec, name: &str) -> PathBuf {
     } else {
         template
     };
-    let file = crate::api::export::export_preset(settings.preset.clone(), name.into(), template)
-        .default_name;
+    let file = crate::export::names::export_default_file_name(&settings.preset, name, &template);
     let stem = file.strip_suffix(".mp4").unwrap_or(&file);
     let path = dir.join(stem).to_string_lossy().into_owned();
     let path = crate::export::with_format_extension(&path, &settings.codec);
@@ -696,6 +698,13 @@ fn export_one(
     let doc = host.store().snapshot();
     let found = doc.comp(comp).ok_or("The comp has gone.")?;
     let mut settings = settings.clone();
+    if let Some(preset) = crate::export::preset_get(&settings.preset, Some(found)) {
+        settings = BridgeExportSpec {
+            captions: settings.captions,
+            codec: settings.codec,
+            ..preset
+        };
+    }
     if let Some((first, last)) = range {
         let frames = found.frame_rate.frame_at(CompTime(found.duration.0));
         if first >= u64::try_from(frames).unwrap_or(0) {

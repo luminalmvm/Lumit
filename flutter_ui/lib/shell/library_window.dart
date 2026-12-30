@@ -800,6 +800,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
             },
             child: Stack(
               children: [
+                const Positioned.fill(child: AbsorbPointer()),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1373,7 +1374,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
                     Text(l10n.librarySyncWithPro,
                         style: t.mono.copyWith(fontSize: 10, color: t.textMuted)),
                     const SizedBox(width: 6),
-                    const ProBadge(),
+                    const ProBadge(open: true),
                   ],
                 ),
               )
