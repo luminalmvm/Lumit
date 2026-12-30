@@ -526,6 +526,8 @@ class UpdateService extends ChangeNotifier {
   /// are not about signing pass an empty list.
   final List<String> _signingKeys;
 
+  final Duration _stalled;
+
   UpdateService({
     required this.currentVersion,
     bool? Function()? nightly,
@@ -541,7 +543,9 @@ class UpdateService extends ChangeNotifier {
     int Function()? now,
     Directory Function()? downloadFolder,
     List<String> signingKeys = updateSigningKeys,
+    Duration stalled = downloadStalled,
   })  : _signingKeys = signingKeys,
+        _stalled = stalled,
         _nightlyChoice = nightly ?? _noChoice,
         platform = platform ?? Platform.operatingSystem,
         macArch = macArch ?? currentMacArch(),
@@ -846,7 +850,7 @@ class UpdateService extends ChangeNotifier {
     if (!_checkable(release)) return false;
     try {
       final wanted = decodeBlockmap(
-          utf8.decode(await _fetchSmallFile(map, blockmapMaxBytes)));
+          utf8.decode(await _fetchSmallFile(map, blockmapMaxBytes, _stalled)));
       if (wanted == null) return false;
       final plan = patchPlan(wanted, await piecesInBackground(base.path));
       final total = bytesToFetch(plan);
@@ -958,9 +962,11 @@ class UpdateService extends ChangeNotifier {
     final String signature;
     try {
       manifestBytes =
-          await _fetchSmallFile(manifestUrl, releaseManifestMaxBytes);
+          await _fetchSmallFile(
+              manifestUrl, releaseManifestMaxBytes, _stalled);
       signature = utf8.decode(
-          await _fetchSmallFile(signatureUrl, releaseManifestMaxBytes));
+          await _fetchSmallFile(
+              signatureUrl, releaseManifestMaxBytes, _stalled));
     } catch (_) {
       // A manifest that will not come down is not a release to install. The
       // network is the ordinary cause and the answer is the same either way:
@@ -1156,19 +1162,21 @@ Future<Object?> _fetchReleaseJson(Uri url) async {
 /// as the bytes arrive rather than from a `Content-Length` header, because the
 /// header is the server's claim and the bytes are the fact — and because this
 /// runs before anything about the release has been believed.
-Future<List<int>> _fetchSmallFile(Uri url, int maxBytes) async {
+Future<List<int>> _fetchSmallFile(
+    Uri url, int maxBytes, Duration stalled) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   try {
-    final request = await client.getUrl(url);
-    request.headers.set(HttpHeaders.userAgentHeader, 'Lumit');
-    final response = await request.close();
+    final response = await client.getUrl(url).then((request) {
+      request.headers.set(HttpHeaders.userAgentHeader, 'Lumit');
+      return request.close();
+    }).timeout(stalled);
     if (response.statusCode != 200) {
-      await response.drain<void>();
+      await response.listen(null).cancel();
       throw HttpException(l10n.updateDownloadAnswered('${response.statusCode}'),
           uri: url);
     }
     final bytes = <int>[];
-    await for (final chunk in response) {
+    await for (final chunk in response.timeout(stalled)) {
       bytes.addAll(chunk);
       if (bytes.length > maxBytes) {
         await response.drain<void>();

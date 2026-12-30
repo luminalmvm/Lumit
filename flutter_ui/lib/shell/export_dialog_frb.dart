@@ -599,6 +599,11 @@ class _ExportDialogState extends State<ExportSettingsBody>
   int _workEnd = 1;
   bool _hasWorkArea = false;
   int _compStart = 0;
+  int? _trimmed;
+  (int, int)? _inside;
+  int _since = 0;
+
+  (int, int) _live((int, int) range) => rangeBy(range, -_since);
 
   @override
   void initState() {
@@ -709,6 +714,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
     _openFile();
     widget.host?.cutTimeSelection.addListener(_followRegion);
     widget.host?.model.addListener(_scheduleRefresh);
+    if (widget.queued != null) session?.rows.addListener(_followQueued);
   }
 
   Timer? _refreshTimer;
@@ -726,9 +732,23 @@ class _ExportDialogState extends State<ExportSettingsBody>
       _compHeight = settings.height;
       _compFps = settings.fpsNum / settings.fpsDen;
       if (!_ownRate) _fps = _compFps;
-      _compFrames = widget.comp.durationFrames();
-      _compStart =
-          widget.comp.frameAtTime(time: widget.comp.getStartTimecode());
+      final now = widget.comp.frameClock();
+      final held = widget.queued == null ? now : _clockQueued ?? now;
+      if (_trimmed != null) {
+        _inside = insideBy(
+            _inside, (_rangeStart, _rangeEnd), _compFrames, held.frames);
+      }
+      _compFrames = held.frames;
+      _compStart = held.startFrame;
+      _since = now.trimmed - held.trimmed;
+      final by = (_trimmed ?? held.trimmed) - held.trimmed;
+      _trimmed = held.trimmed;
+      if (by != 0) {
+        _rangeStart += by;
+        _rangeEnd += by;
+        _at += by;
+        if (_inside case final inside?) _inside = rangeBy(inside, by);
+      }
       _hasCaptions = widget.comp.hasCaptions();
       _hasWorkArea = false;
       final (automatic, frames) = widget.comp.durationInfo();
@@ -748,6 +768,20 @@ class _ExportDialogState extends State<ExportSettingsBody>
       }
   }
 
+  BridgeCompClock? get _clockQueued => exportQueueList()
+      .where((item) => item.id == widget.queued)
+      .firstOrNull
+      ?.facts
+      .clock;
+
+  void _followQueued() {
+    final clock = _clockQueued;
+    if (clock != null &&
+        (clock.trimmed, clock.frames) != (_trimmed, _compFrames)) {
+      _refreshSource();
+    }
+  }
+
   void _scheduleRefresh() {
     _refreshTimer?.cancel();
     _refreshTimer = Timer(const Duration(milliseconds: 100), _refreshSource);
@@ -756,7 +790,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   void _refreshSource() {
     final ui = widget.host;
     if (ui == null || ui.selectedComp != widget.comp) return;
-    final held = _range;
+    final (held, since, frames) = (_range, _trimmed, _compFrames);
     final shape = (_compWidth, _compHeight, _compFps);
     _readTiming();
     if (shape != (_compWidth, _compHeight, _compFps)) {
@@ -764,12 +798,13 @@ class _ExportDialogState extends State<ExportSettingsBody>
       _refit();
     }
     if (widget.queued != null) {
-      if (_range != held) _takeRange(held.$1, held.$2);
-    } else {
-      if (_limit > 0) {
-        _rangeStart = _rangeStart.clamp(0, _limit - 1);
-        _rangeEnd = _rangeEnd.clamp(_rangeStart + 1, _limit);
+      if (_range != held && since == _trimmed) {
+        final (start, end) = _compFrames < frames && held.$2 <= frames
+            ? cutTo(held, _compFrames) ?? (_compFrames - 1, _compFrames)
+            : held;
+        _takeRange(start, end);
       }
+    } else {
       _at = _at.clamp(0, max(0, _limit - 1));
       if (_span == _Span.workArea && !_hasWorkArea ||
           _span == _Span.edit && _editFrames <= 0 ||
@@ -777,6 +812,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
         _span = _Span.wholeComp;
       }
       _readRegion(ui, select: false);
+      if (since != _trimmed) _showRange();
     }
     _readModels();
     _looked = null;
@@ -801,7 +837,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
         widget.queued != null) {
       return;
     }
-    if (!_writingRange) _change(() => _readRegion(ui, select: true));
+    if (_writingRange) return;
+    if (widget.comp.frameClock().trimmed != _trimmed) return _refreshSource();
+    _change(() => _readRegion(ui, select: true));
   }
 
   bool _writingRange = false;
@@ -824,6 +862,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   void _setRange(int start, int end) => _edit(() => _takeRange(start, end));
 
+  void _setLiveRange(int start, int end) =>
+      _setRange(start + _since, end + _since);
+
   void _takeRange(int start, int end) {
     _span = start == 0 && end == _compFrames ? _Span.wholeComp : _Span.custom;
     _rangeStart = start;
@@ -836,8 +877,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   void _mark(int start, int end) {
     final ui = widget.host;
-    if (ui == null || end <= start || start >= _limit || end <= 0) return;
-    final (from, to) = (start.clamp(0, _limit), end.clamp(0, _limit));
+    final range = cutTo((start + _since, end + _since), _limit);
+    if (ui == null || range == null) return;
+    final (from, to) = range;
     if (widget.queued != null) {
       _setRange(from, to);
     } else {
@@ -982,8 +1024,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
       final span = held.span;
       if (span == _Span.custom || span == _Span.region) {
         _span = _Span.custom;
-        _rangeStart = held.range.$1.clamp(0, _limit - 1);
-        _rangeEnd = held.range.$2.clamp(_rangeStart + 1, _limit);
+        _rangeStart = held.range.$1;
+        _rangeEnd = held.range.$2;
+        final file = widget.file;
+        if (file != null) _inside = widget.list?.groupOf(file).inside;
       } else if (span == _Span.wholeComp ||
           span == _Span.regions && _regions.isNotEmpty ||
           span == _Span.workArea && _hasWorkArea ||
@@ -999,12 +1043,12 @@ class _ExportDialogState extends State<ExportSettingsBody>
   int? get row => widget.queued;
 
   @override
-  (int, int) get range => _range;
+  (int, int) get range => _live(_range);
 
   @override
   void take(int start, int end) {
     _unsaidRange = null;
-    _change(() => _takeRange(start, end));
+    _change(() => _takeRange(start + _since, end + _since));
   }
 
   @override
@@ -1043,6 +1087,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
     }
     widget.host?.cutTimeSelection.removeListener(_followRegion);
     widget.host?.model.removeListener(_scheduleRefresh);
+    host?.exportSession.rows.removeListener(_followQueued);
     _waitTimer?.cancel();
     _computersTimer?.cancel();
     _scroll.dispose();
@@ -1062,7 +1107,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
         path: _path,
         over: _over,
         span: _span,
-        range: _spanRange,
+        range: _span == _Span.custom ? (_rangeStart, _rangeEnd) : _spanRange,
         divisor: _resize ? 1 : _divisor,
         on: _on,
         stays: _stays,
@@ -1088,7 +1133,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
         _Span.wholeComp || _Span.regions => (0, _compFrames),
         _Span.edit => (0, _editFrames),
         _Span.region => _region!,
-        _Span.custom => (_rangeStart, _rangeEnd),
+        _Span.custom => cutTo((_rangeStart, _rangeEnd),
+                _inside == (_rangeStart, _rangeEnd) ? _compFrames : _limit) ??
+            (0, _compFrames),
       };
 
   /// The size the file will be, in pixels: the comp's own (less whatever the
@@ -1441,7 +1488,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
           _check.isNotEmpty) {
         return null;
       }
-      final (first, last) = _range;
+      final (first, last) = range;
       if (at < first || at >= last) return null;
       final (width, height) = _outputSize;
       final capacity = (96 * 1024 * 1024 ~/ (width * height * 4).clamp(1, 1 << 32)).clamp(1, 16);
@@ -1457,7 +1504,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
           height: height,
           fps: _rate,
           frames: _writtenFrames);
-    }, range: _spanRange, mark: _setRange);
+    }, range: _live(_spanRange), mark: _setLiveRange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && identical(_preview, source)) {
         ui.exportSource.value = source;
@@ -1834,11 +1881,11 @@ class _ExportDialogState extends State<ExportSettingsBody>
             height: dialogControlHeight,
             child: DragValueField(
               key: const ValueKey('export-frame'),
-              value: _at,
-              min: 0,
-              max: max(0, _limit - 1),
+              value: _at + _compStart,
+              min: _compStart,
+              max: _compStart + max(0, _limit - 1),
               fill: t.surface0,
-              onChanged: (v) => _edit(() => _at = v.toInt()),
+              onChanged: (v) => _edit(() => _at = v.toInt() - _compStart),
             ),
           ),
           const SizedBox(width: 6),
@@ -1846,7 +1893,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
               t,
               'export-frame-playhead',
               l10n.exportUsePlayhead,
-              () => _edit(() => _at = widget.host!.playheadFrame.value
+              () => _edit(() => _at = (widget.host!.playheadFrame.value + _since)
                   .clamp(0, max(0, _limit - 1)))),
         ]),
       );
@@ -2133,7 +2180,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
         _showRange();
       });
 
-  String _spanLabel(_Span span) => exportSpanLabel(span, (_workStart, _workEnd));
+  String _spanLabel(_Span span) =>
+      exportSpanLabel(span, (_workStart, _workEnd), _compStart);
 
   Widget _timeGroup(LumitTheme t) {
     final (start, end) = _range;
@@ -2232,13 +2280,13 @@ class _ExportDialogState extends State<ExportSettingsBody>
                 height: dialogControlHeight,
                 child: DragValueField(
                   key: const ValueKey('export-range-start'),
-                  value: _rangeStart,
-                  min: 0,
-                  max: _limit - 1,
+                  value: _compStart + start,
+                  min: _compStart,
+                  max: _compStart + _limit - 1,
                   fill: t.surface0,
                   onChanged: (v) => _edit(() {
-                    _rangeStart = v.toInt();
-                    if (_rangeEnd <= _rangeStart) _rangeEnd = _rangeStart + 1;
+                    _rangeStart = v.toInt() - _compStart;
+                    _rangeEnd = max(end, _rangeStart + 1);
                     _showRange();
                   }),
                 ),
@@ -2252,13 +2300,13 @@ class _ExportDialogState extends State<ExportSettingsBody>
                 height: dialogControlHeight,
                 child: DragValueField(
                   key: const ValueKey('export-range-end'),
-                  value: _rangeEnd - 1,
-                  min: 0,
-                  max: _limit - 1,
+                  value: _compStart + end - 1,
+                  min: _compStart,
+                  max: _compStart + _limit - 1,
                   fill: t.surface0,
                   onChanged: (v) => _edit(() {
-                    _rangeEnd = (v.toInt() + 1).clamp(1, _limit);
-                    if (_rangeStart >= _rangeEnd) _rangeStart = _rangeEnd - 1;
+                    _rangeEnd = v.toInt() + 1 - _compStart;
+                    _rangeStart = min(start, _rangeEnd - 1);
                     _showRange();
                   }),
                 ),
