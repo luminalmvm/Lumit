@@ -107,7 +107,7 @@ pub(super) fn feed_layer(
                     ClipSource::Footage(_) => {
                         feed(h, (clip.held_source_time(now), clip.held_source_time(then)))
                     }
-                    ClipSource::Solid(_) => {}
+                    ClipSource::Solid(_) | ClipSource::Adjustment => {}
                 }
             }
         }
