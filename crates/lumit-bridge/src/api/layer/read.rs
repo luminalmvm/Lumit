@@ -281,7 +281,7 @@ pub(crate) fn info<'a>(
             }),
             _ => None,
         },
-        material: (layer.switches.three_d && layer.can_adjust())
+        material: crate::api::scene_layers::has_material(layer)
             .then(|| BridgeMaterialSettings::of(layer.transform.material.settings())),
         waveform_streams: (!layer.audio_streams.places().is_empty())
             .then(|| layer.audio_streams.places().to_vec()),

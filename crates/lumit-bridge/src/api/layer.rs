@@ -2218,7 +2218,7 @@ impl BridgeTransform {
                 after_effects_order: tr.after_effects_order,
             });
         }
-        if layer.switches.three_d && layer.can_adjust() {
+        if crate::api::scene_layers::has_material(layer) {
             let m = &layer.transform.material;
             let read = |p: &lumit_core::anim::Property| BridgeScalar::read_at(p, offset);
             out.material = Some(BridgeMaterialChannels {
