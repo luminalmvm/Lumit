@@ -1,0 +1,226 @@
+---
+import SectionHead from "../SectionHead.astro";
+
+// A curve to pull about, and eight layers that move by it. The two halves share
+// their height, so a layer stands exactly as high as the point on the curve.
+const presets = [
+  { name: "Ease", c: [0.42, 0, 0.58, 1] },
+  { name: "Snap", c: [0.85, 0, 0.1, 1] },
+  { name: "Overshoot", c: [0.3, 1.45, 0.5, 1] },
+  { name: "Wind up", c: [0.5, -0.42, 0.25, 1.3] },
+  { name: "Linear", c: [0.25, 0.25, 0.75, 0.75] },
+];
+const first = presets[1].c;
+const mini = ([a, b, c, d]: number[]) => `M0 20C${a * 20} ${20 - b * 20} ${c * 20} ${20 - d * 20} 20 0`;
+// Where the graph stands before the script has it: from one half below nought
+// to one half above one.
+const [x1, y1, x2, y2] = [first[0] * 100, (1.5 - first[1]) * 100, first[2] * 100, (1.5 - first[3]) * 100];
+const labels = ["azure", "teal", "mint", "amber", "coral", "magenta", "violet", "indigo"];
+---
+
+<section class="curve" id="motion" data-curve={first.join(" ")} aria-labelledby="motion-h">
+  <div class="wrap">
+    <SectionHead title="Editing should not be a chore." id="motion-h">
+      <Fragment slot="lede">Drag a handle. Every layer follows.</Fragment>
+    </SectionHead>
+  </div>
+
+  <div class="board" data-reveal>
+    <div class="graph" data-graph>
+      <svg viewBox="0 0 100 200" preserveAspectRatio="none" aria-hidden="true">
+        <path class="arm" data-arm="0" d={`M0 150L${x1} ${y1}`} vector-effect="non-scaling-stroke"></path>
+        <path class="arm" data-arm="1" d={`M100 50L${x2} ${y2}`} vector-effect="non-scaling-stroke"></path>
+        <path class="line" data-line d={`M0 150C${x1} ${y1} ${x2} ${y2} 100 50`} vector-effect="non-scaling-stroke"></path>
+      </svg>
+      <i class="key" style="left:0;top:75%"></i>
+      <i class="key" style="left:100%;top:25%"></i>
+      <i class="dot" data-dot style="left:0;top:75%"></i>
+      <button class="handle" data-handle="0" style={`left:${x1}%;top:${y1 / 2}%`} aria-label="First handle"></button>
+      <button class="handle" data-handle="1" style={`left:${x2}%;top:${y2 / 2}%`} aria-label="Second handle"></button>
+    </div>
+    <canvas data-stage data-labels={labels.join(" ")} aria-hidden="true"></canvas>
+  </div>
+
+  <div class="wrap foot">
+    <div class="presets" role="group" aria-label="Curves">
+      {
+        presets.map((p, i) => (
+          <button data-preset={p.c.join(" ")} aria-pressed={i === 1 ? "true" : "false"}>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d={mini(p.c)} /></svg>
+            {p.name}
+          </button>
+        ))
+      }
+    </div>
+    <output class="nums" data-nums aria-live="off"></output>
+  </div>
+</section>
+
+<style>
+  .curve {
+    padding-block: clamp(80px, 9vw, 150px) 0;
+  }
+  .board {
+    --h: clamp(320px, min(34vw, 50svh), 620px);
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+    height: var(--h);
+    margin-top: clamp(24px, 4vw, 64px);
+    padding-left: var(--gutter);
+    /* Nought and one, right across. The two halves run from one half below
+       to one half above. */
+    background:
+      linear-gradient(var(--color-line), var(--color-line)) 0 25% / 100% 1px no-repeat,
+      linear-gradient(var(--color-line), var(--color-line)) 0 75% / 100% 1px no-repeat;
+  }
+  .graph {
+    position: relative;
+    cursor: crosshair;
+  }
+  /* The grid fades out above and below, and the curve does not. */
+  .graph::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      repeating-linear-gradient(to right, rgb(255 255 255 / 0.045) 0 1px, transparent 1px 12.5%),
+      repeating-linear-gradient(to bottom, rgb(255 255 255 / 0.045) 0 1px, transparent 1px 12.5%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+  }
+  .graph svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    fill: none;
+  }
+  .line {
+    stroke: var(--color-fg);
+    stroke-width: 2.5;
+  }
+  .arm {
+    stroke: var(--color-fg-4);
+    stroke-width: 1;
+  }
+  .graph .key {
+    position: absolute;
+    width: 13px;
+    height: 13px;
+    margin: -6.5px;
+  }
+  .dot {
+    position: absolute;
+    width: 9px;
+    height: 9px;
+    margin: -4.5px;
+    border-radius: 50%;
+    background: var(--label-azure);
+    box-shadow: 0 0 18px 4px color-mix(in srgb, var(--label-azure) 60%, transparent);
+    pointer-events: none;
+  }
+  .handle {
+    position: absolute;
+    width: 44px;
+    height: 44px;
+    margin: -22px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    cursor: grab;
+    touch-action: none;
+  }
+  .handle::before {
+    content: "";
+    position: absolute;
+    inset: 14px;
+    border: 2px solid var(--color-fg);
+    border-radius: 50%;
+    background: var(--color-ink);
+    transition: scale 0.25s var(--ease-out), background 0.2s;
+  }
+  .handle:hover::before,
+  .handle:focus-visible::before,
+  .handle.held::before {
+    scale: 1.3;
+    background: var(--color-fg);
+  }
+  .handle.held {
+    cursor: grabbing;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+  }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 32px;
+    margin-top: 20px;
+  }
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    margin-left: -14px;
+  }
+  .presets button {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 44px;
+    padding: 0 14px;
+    border: 0;
+    background: none;
+    color: var(--color-fg-3);
+    font-size: 16px;
+    cursor: pointer;
+    transition: color 0.2s;
+  }
+  .presets button:hover {
+    color: var(--color-fg-2);
+  }
+  .presets [aria-pressed="true"] {
+    color: var(--color-fg);
+  }
+  .presets svg {
+    overflow: visible;
+  }
+  .presets [aria-pressed="true"] svg {
+    color: var(--color-key);
+  }
+  .nums {
+    color: var(--color-fg-3);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    white-space: pre;
+  }
+  @media (max-width: 760px) {
+    .board {
+      --h: auto;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 260px 340px;
+      padding: 0 var(--gutter);
+      background: none;
+    }
+    .graph {
+      order: 2;
+    }
+    .presets button {
+      padding: 0 10px;
+      font-size: 15px;
+    }
+    .presets {
+      margin-left: -10px;
+    }
+  }
+</style>
+
+<script>
+  import "../../scripts/home/curve";
+</script>

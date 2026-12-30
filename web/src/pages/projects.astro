@@ -1,189 +1,42 @@
 ---
-import { statSync } from "node:fs";
-import { resolve } from "node:path";
 import { Image } from "astro:assets";
 import Base from "../layouts/Base.astro";
 import SectionHead from "../components/SectionHead.astro";
+import { projects } from "../scripts/projects";
+import solsticeIn from "../assets/shots/ws-compositing.png";
+import solsticeInClip from "../assets/clips/ws-compositing.mp4";
+import lumaKeyIn from "../assets/shots/workspace.png";
+import lumaKeyInClip from "../assets/clips/workspace.mp4";
+import pulseIn from "../assets/shots/graph-workspace.png";
+import pulseInClip from "../assets/clips/graph-workspace.mp4";
+import irisIn from "../assets/shots/nodes-workspace.png";
+import irisInClip from "../assets/clips/nodes-workspace.mp4";
+import booleansIn from "../assets/shots/hero.png";
+import booleansInClip from "../assets/clips/hero.mp4";
 
-// The projects the home page's pictures were taken from, to be had as files.
-// Each one has its project in public/projects, and in src/assets/projects a
-// clip of it playing and one frame of it, which is what stands there until
-// the clip has loaded. The clips are played by scripts/clips.ts.
-import solsticeShot from "../assets/projects/solstice.png";
-import solsticeClip from "../assets/projects/solstice.mp4";
-import irisShot from "../assets/projects/iris.png";
-import irisClip from "../assets/projects/iris.mp4";
-import lumaKeyShot from "../assets/projects/luma-key.png";
-import lumaKeyClip from "../assets/projects/luma-key.mp4";
-import stackShot from "../assets/projects/stack.png";
-import stackClip from "../assets/projects/stack.mp4";
-import pulseShot from "../assets/projects/pulse.png";
-import pulseClip from "../assets/projects/pulse.mp4";
-import morphShot from "../assets/projects/morph.png";
-import morphClip from "../assets/projects/morph.mp4";
-import floodShot from "../assets/projects/flood-the-grid.png";
-import floodClip from "../assets/projects/flood-the-grid.mp4";
-import decodeShot from "../assets/projects/decode.png";
-import decodeClip from "../assets/projects/decode.mp4";
-import booleansShot from "../assets/projects/booleans.png";
-import booleansClip from "../assets/projects/booleans.mp4";
-import stellaShot from "../assets/projects/stella.png";
-import stellaClip from "../assets/projects/stella.mp4";
-
-// A file's size is read off the file, from web/, which is where both
-// `astro dev` and `astro build` are run.
-const file = (slug: string) => {
-  const kb = statSync(resolve(process.cwd(), "public/projects", `${slug}.lum`)).size / 1024;
-  return { href: `/projects/${slug}.lum`, size: `${Math.round(kb)} KB` };
+// The order they hang in. `wide` takes a whole row, and otherwise two share
+// one at the same height, the narrow one cut to a part that stands the crop.
+const wall = [
+  ["stella", "wide"],
+  ["flood-the-grid", "broad"],
+  ["booleans", "narrow"],
+  ["decode", "wide"],
+  ["stack", "broad"],
+  ["iris", "narrow"],
+  ["solstice", "broad"],
+  ["pulse", "narrow"],
+  ["luma-key", "broad"],
+  ["morph", "narrow"],
+] as const;
+// The same project open in Lumit, for the ones there is a recording of.
+const inside: Record<string, { shot: ImageMetadata; clip: string }> = {
+  solstice: { shot: solsticeIn, clip: solsticeInClip },
+  "luma-key": { shot: lumaKeyIn, clip: lumaKeyInClip },
+  pulse: { shot: pulseIn, clip: pulseInClip },
+  iris: { shot: irisIn, clip: irisInClip },
+  booleans: { shot: booleansIn, clip: booleansInClip },
 };
-
-// The fonts are all free ones. A project opened without its fonts is set in
-// Inter, so each card says which to install and where they are.
-const font = (name: string) => ({
-  name,
-  href: `https://fonts.google.com/specimen/${name.replaceAll(" ", "+")}`,
-});
-
-const projects = [
-  {
-    slug: "solstice",
-    shot: solsticeShot,
-    clip: solsticeClip,
-    name: "Solstice",
-    tag: "Light and glow",
-    p: "Three cameras, 3D layers, and particles.",
-    alt: "Cream and amber rays bursting from a bright point over a deep blue night sky",
-    layers: 34,
-    fonts: [font("Cinzel"), font("Lora")],
-    c: "amber",
-  },
-  {
-    slug: "iris",
-    shot: irisShot,
-    clip: irisClip,
-    name: "Iris",
-    tag: "Effects and a shader",
-    p: "A kaleidoscope from a custom shader and a repeater.",
-    alt: "A spiral of small bright eyes turning round a pink light on a dark violet ground",
-    layers: 30,
-    fonts: [font("Abril Fatface"), font("Raleway"), font("Playfair Display")],
-    c: "magenta",
-  },
-  {
-    slug: "luma-key",
-    shot: lumaKeyShot,
-    clip: lumaKeyClip,
-    name: "Luma Key",
-    tag: "Isometric",
-    p: "An island built with the points effects.",
-    alt: "An isometric film studio lot on a floating island, with its name lying on the ground beside it",
-    layers: 55,
-    fonts: [font("Oswald"), font("Lora")],
-    c: "indigo",
-  },
-  {
-    slug: "stack",
-    shot: stackShot,
-    clip: stackClip,
-    name: "Stack",
-    tag: "Type and blend modes",
-    p: "Blend modes, track mattes, and depth of field.",
-    alt: "The words Stack, Blend, Matte and Depth in black on overlapping indigo, mint, amber and coral bands",
-    layers: 40,
-    fonts: [font("Montserrat"), font("IBM Plex Mono")],
-    c: "mint",
-  },
-  {
-    slug: "pulse",
-    shot: pulseShot,
-    clip: pulseClip,
-    name: "Pulse",
-    tag: "Interface motion",
-    p: "One camera move, glow, and expressions.",
-    alt: "A music player card seen at an angle in the dark, with a level meter and a volume dial reading 82",
-    layers: 85,
-    fonts: [font("Montserrat"), font("IBM Plex Mono")],
-    c: "azure",
-  },
-  {
-    slug: "morph",
-    shot: morphShot,
-    clip: morphClip,
-    name: "Morph",
-    tag: "Shape morph",
-    p: "One shape morphed through seven pictures.",
-    alt: "A white soundwave of rounded bars on an indigo ground",
-    layers: 53,
-    fonts: [font("Nunito")],
-    c: "coral",
-  },
-  {
-    slug: "flood-the-grid",
-    shot: floodShot,
-    clip: floodClip,
-    name: "Flood the Grid",
-    tag: "Type fill",
-    p: "Rows of words with one shape after another cut through them, the words inside set large in coral.",
-    alt: "Rows of the words Flood the Grid in black on cream, framed by small captions, with the words set in coral inside a black diamond tilted across the middle",
-    seconds: 14,
-    layers: 27,
-    fonts: [font("Bebas Neue"), font("IBM Plex Mono")],
-    credit: [
-      { name: "andrea68", href: "https://www.youtube.com/channel/UCwXmbsHBQeg9gMWYX3pAO3Q" },
-      { pre: ", after ", name: "Submesh Boolean by Tim Klinke", href: "https://scenery.io/scenes/submesh-boolean-sXzoRIUKUVW/" },
-    ],
-    c: "violet",
-  },
-  {
-    slug: "decode",
-    shot: decodeShot,
-    clip: decodeClip,
-    name: "Decode",
-    tag: "Drivers and points",
-    p: "A word in characters that scramble and settle as rings pass.",
-    alt: "The word Decode spelt in small white characters on a deep blue ground, some turned and coloured where a ring is passing",
-    layers: 8,
-    fonts: [font("Bebas Neue"), font("IBM Plex Mono")],
-    credit: [{ name: "andrea68", href: "https://www.youtube.com/channel/UCwXmbsHBQeg9gMWYX3pAO3Q" }],
-    c: "teal",
-  },
-  {
-    slug: "booleans",
-    shot: booleansShot,
-    clip: booleansClip,
-    name: "Booleans",
-    tag: "Boolean cuts",
-    p: "Bars cloned along a path cut a square, and Clone deformer rounds every corner.",
-    alt: "Black rounded shapes cut apart by thin orange gaps into a hexagon and triangles, on an orange ground",
-    layers: 5,
-    fonts: [],
-    credit: [
-      { name: "andrea68", href: "https://www.youtube.com/channel/UCwXmbsHBQeg9gMWYX3pAO3Q" },
-      { pre: ", after ", name: "BooleanExplore by Fafamotion", href: "https://scenery.io/scenes/booleanexplore-6IelD2qFWLV/" },
-    ],
-    c: "coral",
-  },
-  {
-    slug: "stella",
-    shot: stellaShot,
-    clip: stellaClip,
-    name: "Stella",
-    tag: "Time loop and displacement",
-    p: "A star trailing colour through looped shockwaves, with Mesh warp, Particulate and a dither over it.",
-    alt: "A white star at the foot of a fan of cyan, pink and yellow light, over dark blue bands under a fine dot screen",
-    seconds: 8,
-    layers: 43,
-    fonts: [],
-    credit: [
-      { name: "andrea68", href: "https://www.youtube.com/channel/UCwXmbsHBQeg9gMWYX3pAO3Q" },
-      { pre: ", after ", name: "SeterMD" },
-    ],
-    c: "azure",
-  },
-]
-  .map((project) => ({ ...project, file: file(project.slug) }))
-  // Stella leads: it is the one the site opens on.
-  .sort((a, b) => Number(b.slug === "stella") - Number(a.slug === "stella"));
+const sizes = { wide: "100vw", broad: "(min-width: 900px) 60vw, 100vw", narrow: "(min-width: 900px) 60vw, 160vw" };
 ---
 
 <Base
@@ -193,72 +46,45 @@ const projects = [
   <script is:inline data-astro-rerun>
     document.documentElement.classList.add("anim");
   </script>
-  <section class="pt-14 pb-24 sm:pt-20 sm:pb-32">
-    <div class="wrap flex flex-col gap-12">
-      <SectionHead page kicker="Projects" title="Made in Lumit.">
-        <Fragment slot="lede">
-          Ten projects to download and take apart. Open one in Lumit and every layer, keyframe and effect is there to read.
-        </Fragment>
+  <section class="pt-14 pb-24 sm:pt-20 sm:pb-40">
+    <div class="wrap">
+      <SectionHead page title="Made in Lumit.">
+        <Fragment slot="lede">Ten projects to download and take apart.</Fragment>
       </SectionHead>
 
-      <div class="grid gap-5 lg:grid-cols-2 min-[100rem]:grid-cols-3">
+      <div class="wall">
         {
-          projects.map((project, n) => (
-            <article id={project.slug} class:list={["project", n === 0 && "lead lg:col-span-2 min-[100rem]:col-span-3"]} style={`--c:var(--label-${project.c})`} data-spot data-reveal>
-              <div class="picture">
-                <Image
-                  class="block w-full"
-                  src={project.shot}
-                  alt={project.alt}
-                  widths={[640, 960, 1280]}
-                  sizes={n === 0 ? "(min-width: 1600px) 64vw, (min-width: 1360px) 760px, (min-width: 1024px) 60vw, 100vw" : "(min-width: 1600px) 31vw, (min-width: 1360px) 590px, (min-width: 1024px) 46vw, 100vw"}
-                  loading={n < 3 ? "eager" : "lazy"}
-                  quality={88}
-                />
-                <video class="clip" data-clip src={project.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
-              </div>
-              <div class="body">
-                <p class="tag"><i class="dot" />{project.tag}</p>
-                <h2 class="mt-3 text-[26px] leading-[1.1] tracking-[-0.03em]">{project.name}</h2>
-                <p class="mt-3 max-w-[520px] text-[15px] leading-[1.45] text-fg-3">{project.p}</p>
-
-                <dl class="facts">
-                  <div>
-                    <dt>Length</dt>
-                    <dd>{project.seconds ?? 10} seconds, {project.layers} layers</dd>
-                  </div>
-                  {project.credit && (
-                    <div>
-                      <dt>By</dt>
-                      <dd>
-                        {/* Kept on one line, or a space lands before each comma. A name with nowhere to point is plain text. */}
-                        {project.credit.map((c) => <Fragment>{c.pre}{c.href ? <a href={c.href}>{c.name}</a> : c.name}</Fragment>)}
-                      </dd>
-                    </div>
+          wall.map(([slug, size], n) => {
+            const p = projects.find((q) => q.slug === slug)!;
+            const open = inside[slug];
+            return (
+              <article id={slug} class:list={["piece", size]} data-reveal>
+                <div class="picture">
+                  <Image src={p.shot} alt={p.alt} widths={[640, 960, 1440, 1920]} sizes={sizes[size]} loading={n < 2 ? "eager" : "lazy"} quality={86} />
+                  <video class="clip" data-clip data-from={p.from || undefined} src={p.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
+                  {open && (
+                    <>
+                      <div class="inside" hidden>
+                        <Image src={open.shot} alt={`${p.name}, open in Lumit`} widths={[960, 1440, 1920, 2560]} sizes={sizes[size]} loading="lazy" quality={86} />
+                        <video class="clip" data-clip src={open.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
+                      </div>
+                      <button class="look" data-look aria-pressed="false">Inside Lumit</button>
+                    </>
                   )}
-                  {project.fonts.length > 0 && (
-                    <div>
-                      <dt>Fonts</dt>
-                      <dd>
-                        {/* Kept on one line, or a space lands before each comma. */}
-                        {project.fonts.map((f, i) => <Fragment>{i > 0 && ", "}<a href={f.href}>{f.name}</a></Fragment>)}
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-
-                <div class="get">
-                  <a class="btn optical-start" href={project.file.href} download>
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                      <path d="M8 2v9M4 7l4 4 4-4M2 13h12" />
-                    </svg>
-                    Download
-                    <span class="size">{project.file.size}</span>
-                  </a>
                 </div>
-              </div>
-            </article>
-          ))
+                <div class="about">
+                  <h2>{p.name}</h2>
+                  <a class="get" href={p.file.href} download>
+                    Download <span>{p.file.size}</span>
+                  </a>
+                  <p>{p.p}</p>
+                  {/* Kept on one line, or a space lands before each comma. A name with nowhere to point is plain text. */}
+                  {p.credit && <p class="small">By {p.credit.map((c) => <Fragment>{c.pre}{c.href ? <a href={c.href}>{c.name}</a> : c.name}</Fragment>)}</p>}
+                  {p.fonts.length > 0 && <p class="small">{p.fonts.length > 1 ? "Fonts" : "Font"}: {p.fonts.map((f, i) => <Fragment>{i > 0 && ", "}<a href={f.href}>{f.name}</a></Fragment>)}</p>}
+                </div>
+              </article>
+            );
+          })
         }
       </div>
     </div>
@@ -266,135 +92,151 @@ const projects = [
 </Base>
 
 <style>
-  .project {
+  .wall {
+    display: grid;
+    gap: clamp(48px, 5vw, 96px) clamp(16px, 1.7vw, 32px);
+    margin-top: clamp(36px, 4vw, 72px);
+  }
+  .piece {
     display: flex;
     flex-direction: column;
-    scroll-margin-top: 90px;
-    border: 1px solid var(--color-line);
-    border-radius: var(--radius-card);
-    background: var(--color-ink-2);
-    box-shadow: var(--lift);
-    overflow: hidden;
-    transition: translate 0.35s var(--ease-out);
+    min-width: 0;
+    scroll-margin-top: 84px;
   }
-  @media (hover: hover) and (pointer: fine) {
-    .project:hover {
-      translate: 0 -4px;
-    }
-  }
-  /* The first project is shown large, the film beside its words. */
-  @media (min-width: 1024px) {
-    .lead {
-      display: grid;
-      grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-    }
-    .lead .picture {
-      border-right: 1px solid var(--color-line);
-      border-bottom: 0;
-    }
-    .lead .body {
-      justify-content: center;
-      padding: 44px;
-    }
-    .lead h2 {
-      font-size: 44px;
-    }
-  }
-  /* Three across on a wide screen, and the lead's film as wide as two of
-     them, so its words line up over the third. */
-  @media (min-width: 1600px) {
-    .lead {
-      grid-template-columns: calc((200% - 19px) / 3) minmax(0, 1fr);
-    }
-    .lead .body {
-      padding: 48px 52px;
-    }
-    .lead h2 {
-      font-size: 52px;
-    }
-    .lead .body > p:not(.tag) {
-      font-size: 17px;
-    }
-  }
-  /* The picture, and the clip that lies over it once it is playing. */
   .picture {
     position: relative;
-    border-bottom: 1px solid var(--color-line);
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--radius-card);
+    background: var(--color-ink-2);
+  }
+  .picture :global(img) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  @media (min-width: 900px) {
+    .wall {
+      grid-template-columns: repeat(24, minmax(0, 1fr));
+    }
+    .wide {
+      grid-column: 1 / -1;
+    }
+    .broad {
+      grid-column: span 15;
+    }
+    .narrow {
+      grid-column: span 9;
+    }
+    /* As tall as the one beside it. */
+    .narrow .picture {
+      flex: 1;
+      aspect-ratio: auto;
+    }
+    /* The words take the same room, so the pictures of a row are one height. */
+    .about {
+      min-height: 8em;
+    }
+  }
+  .inside {
+    position: absolute;
+    inset: 0;
     background: var(--color-ink);
   }
-  .body {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    padding: 28px;
+  .look {
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+    z-index: 1;
+    height: 40px;
+    padding: 0 18px;
+    border: 1px solid rgb(255 255 255 / 0.18);
+    border-radius: 999px;
+    background: rgb(11 12 14 / 0.62);
+    backdrop-filter: blur(16px);
+    color: #fff;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.2s;
   }
-  .dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--c);
+  .look:hover {
+    background: rgb(11 12 14 / 0.85);
   }
-
-  /* What a project is, in a few short rows. */
-  .facts {
+  .look[aria-pressed="true"] {
+    background: #fff;
+    color: var(--color-ink);
+  }
+  .about {
     display: grid;
-    gap: 8px;
-    margin: 22px 0 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    align-content: start;
+    gap: 6px 24px;
     padding-top: 18px;
-    border-top: 1px solid var(--color-line);
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.4;
   }
-  .facts div {
-    display: grid;
-    grid-template-columns: 64px minmax(0, 1fr);
-    gap: 12px;
+  h2 {
+    font-size: clamp(22px, 1.9vw, 32px);
+    line-height: 1.1;
   }
-  .facts dt {
-    color: var(--color-fg-4);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    font-size: 10px;
-    line-height: 1.7;
+  .about p {
+    grid-column: 1 / -1;
+    max-width: 60ch;
+    color: var(--color-fg-3);
+    font-size: 15px;
+    line-height: 1.45;
+    text-wrap: pretty;
   }
-  .facts dd {
-    margin: 0;
+  .about .small {
+    font-size: 13.5px;
+  }
+  .about p a {
     color: var(--color-fg-2);
-  }
-  .facts a {
-    color: inherit;
     text-decoration: underline;
     text-decoration-color: var(--color-line-2);
     text-underline-offset: 3px;
-    transition:
-      color 0.15s,
-      text-decoration-color 0.15s;
   }
-  /* Only where there is a real pointer: a tap would leave it lit. */
-  @media (hover: hover) and (pointer: fine) {
-    .facts a:hover {
-      color: var(--color-fg);
-      text-decoration-color: var(--color-accent);
-    }
-  }
-
-  /* The download sits at the foot of its card, whatever the card's height. */
   .get {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px 16px;
-    margin-top: auto;
-    padding-top: 24px;
+    position: relative;
+    color: var(--color-fg);
+    font-size: 15px;
+    text-decoration: none;
+    white-space: nowrap;
   }
-  .size {
-    color: var(--color-fg-4);
+  .get::after {
+    content: "";
+    position: absolute;
+    inset: -12px -8px;
+  }
+  .get span {
+    margin-left: 6px;
+    color: var(--color-fg-3);
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 12px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .get:hover,
+    .about p a:hover {
+      color: #fff;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
   }
 </style>
 
 <script>
   import "../scripts/clips";
+  import { eachPage } from "../scripts/page";
+
+  // The button on a picture shows the project it came from, open in Lumit.
+  eachPage(() => {
+    for (const button of document.querySelectorAll<HTMLButtonElement>("[data-look]")) {
+      button.addEventListener("click", () => {
+        const on = button.getAttribute("aria-pressed") !== "true";
+        button.setAttribute("aria-pressed", String(on));
+        (button.previousElementSibling as HTMLElement).hidden = !on;
+      });
+    }
+  });
 </script>

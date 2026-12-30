@@ -1,13 +1,13 @@
 ---
 import Wordmark from "../Wordmark.astro";
 import Film from "../Film.astro";
-// The page opens on a film made in Lumit: Stella, by andrea68, filling the
-// window (Film.astro). The wordmark plays over it and the download is the
+import { featured, projects } from "../../scripts/projects";
+// The page opens on a film made in Lumit, filling the window (Film.astro).
+// Which one is `featured` in scripts/projects.ts. The wordmark plays over it and the download is the
 // first thing under it.
 
-// Whose work the background is, named in the chip at the bottom left. Kept in
-// one place so another piece, by another person, can take its turn.
-const background = { name: "Stella", by: "andrea68", href: "/projects#stella" };
+// Whose work it is, named in the chip at the bottom left.
+const piece = projects.find((p) => p.slug === featured)!;
 ---
 
 <div class="relative -mt-16">
@@ -21,7 +21,7 @@ const background = { name: "Stella", by: "andrea68", href: "/projects#stella" };
       </h1>
 
       <p class="line relative">Compositing,<br />built around your workflow</p>
-      <p class="sub relative">Built by editors, for editors.</p>
+      <p class="sub relative">Motion graphics, effects and editing. Free and open source.</p>
 
       <div class="optical-start relative mt-9 flex flex-wrap items-center gap-3">
         <a class="btn btn-solid" href="/download" data-dl>
@@ -61,15 +61,15 @@ const background = { name: "Stella", by: "andrea68", href: "/projects#stella" };
 
     <!-- Bottom left, where the film's credit sits. -->
     <div class="wrap credit-row">
-      <a class="credit optical-start" href={background.href}>
+      <a class="credit optical-start" href={`/projects#${piece.slug}`}>
         <i class="key" aria-hidden="true"></i>
-        <span>Backdrop is <b>{background.name}</b> by {background.by}</span>
+        <span>Backdrop is <b>{piece.name}</b>{piece.credit && ` by ${piece.credit[0].name}`}</span>
         <span class="get">Explore project</span>
       </a>
     </div>
 
     <!-- Bottom centre: the way on. -->
-    <a class="scroll" href="#features" aria-label="Scroll for more">
+    <a class="scroll" href="#inside" aria-label="Scroll for more">
       <span>Scroll</span>
       <svg width="14" height="22" viewBox="0 0 14 22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M2 3l5 5 5-5M2 12l5 5 5-5"></path>

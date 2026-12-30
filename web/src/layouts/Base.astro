@@ -52,17 +52,19 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       // A browser drawing without the graphics card turns down a WebGL
       // context that would be slow. Then html.software keeps the page to what
       // the processor draws well: the clip in place of the live film, and a
-      // tint in place of a blur. It is carried to each page as it comes in.
+      // tint in place of a blur. A browser that says nothing is caught by the
+      // live film running late (scripts/film.ts). It is carried to each page as
+      // it comes in.
       (function () {
+        document.addEventListener("astro:before-swap", function (e) {
+          if (document.documentElement.classList.contains("software")) e.newDocument.documentElement.classList.add("software");
+        });
         var gl = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true });
         if (gl) {
           gl.getExtension("WEBGL_lose_context")?.loseContext();
           return;
         }
         document.documentElement.classList.add("software");
-        document.addEventListener("astro:before-swap", function (e) {
-          e.newDocument.documentElement.classList.add("software");
-        });
       })();
     </script>
     {

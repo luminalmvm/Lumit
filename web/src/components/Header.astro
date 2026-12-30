@@ -1,27 +1,19 @@
 ---
-import KeyframePlus from "./icons/keyframe-plus.svg";
-import Heart from "./icons/heart.svg";
-import Tag from "./icons/tag.svg";
-import Stack from "./icons/stack.svg";
-import Book from "./icons/book.svg";
-import GitHub from "./icons/github.svg";
-import Discord from "./icons/discord.svg";
-
-// The bar: the wordmark at the left, the two ways to get Lumit at the right,
-// and seven destinations spread evenly between them, each an icon and a label.
-//
-// The bar gives up words before it gives up places. `label` is the width from
-// which a link shows its label, and below it the icon stands alone. A phone
-// keeps Lumit Pro and Documentation, and the rest wait in the footer.
+// The bar: the wordmark, the places in words, and the two ways to get Lumit.
+// A window too narrow for the row keeps the wordmark, Download and a menu with
+// everything in it.
 const links = [
-  { href: "/pro", label: "Lumit Pro", Icon: KeyframePlus, cls: "pro" },
-  { href: "/sponsor", label: "Sponsor", Icon: Heart, cls: "label-980 from-480" },
-  { href: "/releases", label: "Releases", Icon: Tag, cls: "label-1100 from-560" },
-  { href: "/projects", label: "Projects", Icon: Stack, cls: "label-1100 from-700" },
-  { href: "https://docs.lumitlab.com", label: "Documentation", Icon: Book, cls: "label-980" },
-  { href: "https://github.com/luminalmvm/Lumit", label: "Source Code", Icon: GitHub, cls: "label-1280 from-480" },
-  { href: "https://discord.gg/dc3p3XC7mM", label: "Discord", Icon: Discord, cls: "label-1280 from-480" },
+  { href: "/projects", label: "Projects" },
+  { href: "/pro", label: "Pro" },
+  { href: "/releases", label: "Releases" },
+  { href: "https://docs.lumitlab.com", label: "Docs" },
+  { href: "/sponsor", label: "Sponsor" },
+  { href: "https://github.com/luminalmvm/Lumit", label: "GitHub" },
+  { href: "https://discord.gg/dc3p3XC7mM", label: "Discord" },
 ];
+const web = { href: "https://web.lumitlab.com", label: "Try in browser" };
+const here = Astro.url.pathname + "/";
+const current = (href: string) => (here.startsWith(href + "/") ? "page" : undefined);
 ---
 
 {/* Clipped sideways, or the playhead's marker hangs off the right edge at the
@@ -39,27 +31,19 @@ const links = [
     <a href="/" class="-ml-[13px] flex h-11 items-center no-underline">
       <img src="/lumit-wordmark.svg" alt="Lumit" height="18" class="block h-[18px] w-auto" />
     </a>
-    <nav class="bar-nav">
-      {
-        links.map((l) => (
-          <a href={l.href} class:list={["item", l.cls]}>
-            <l.Icon aria-hidden="true" />
-            <span>{l.label}</span>
-          </a>
-        ))
-      }
+    <nav class="bar-nav" aria-label="Main">
+      {links.map((l) => <a href={l.href} class="item" aria-current={current(l.href)}>{l.label}</a>)}
     </nav>
-    <div class="flex items-center gap-5 sm:gap-7">
-      {/* Lumit itself runs there, but it is a big editor for a phone. */}
-      <a
-        href="https://web.lumitlab.com"
-        class="hidden py-3 text-fg no-underline transition-colors hover:text-accent-2 sm:inline"
-      >
-        Try in browser
-      </a>
-      <a href="/download" class="dl-pill optical-end">Download</a>
+    <div class="ml-auto flex items-center">
+      <a href={web.href} class="item wide">{web.label}</a>
+      <a href="/download" class="dl-pill optical-end ml-3">Download</a>
+      <button class="menu-button" popovertarget="menu" aria-label="Menu"><i></i></button>
     </div>
   </div>
+  {/* The browser opens and closes it, with Escape and a press outside too. */}
+  <nav class="menu" id="menu" popover aria-label="Menu">
+    {[...links, web].map((l) => <a href={l.href} aria-current={current(l.href)}>{l.label}</a>)}
+  </nav>
   {/* The page is a timeline too: a playhead along the top edge that follows
       the scroll. CSS alone, and absent where the browser cannot do it. Last
       in the bar, so it is drawn over the blurred ground and not through it. */}
@@ -67,189 +51,124 @@ const links = [
 </header>
 
 <style>
-  /* The seven sit evenly in what is left between the ends. The two empty ends
-     of the row are what give it more room at each side than between links. */
   .bar-nav {
     display: flex;
-    flex: 1;
     align-items: center;
-    justify-content: space-between;
-    min-width: 0;
-    max-width: 1400px;
-    margin-inline: auto;
-  }
-  .bar-nav::before,
-  .bar-nav::after {
-    content: "";
-    width: clamp(4px, 4vw - 24px, 72px);
+    margin-left: clamp(8px, 2.6vw, 44px);
   }
   .item {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
     height: 44px;
-    padding-inline: 8px;
-    color: var(--color-fg);
+    padding-inline: 12px;
+    color: var(--color-fg-2);
     text-decoration: none;
     white-space: nowrap;
+    transition: color 0.2s;
   }
-  .item > :global(*) {
-    flex: none;
-    opacity: 0.86;
-    transition: opacity 0.2s, transform 0.25s var(--ease-out);
+  .item:hover,
+  .item[aria-current] {
+    color: var(--color-fg);
   }
-  /* Only a pointer that can hover. A finger would leave it lit after a tap. */
-  @media (hover: hover) {
-    .item:hover > :global(*) {
-      opacity: 1;
-    }
+  .menu-button {
+    display: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: 0 -11px 0 8px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-fg);
+    cursor: pointer;
+  }
+  /* Two lines, and a cross while the menu is open. */
+  .menu-button i {
+    position: relative;
+    width: 20px;
+    height: 9px;
+  }
+  .menu-button i::before,
+  .menu-button i::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: 100%;
+    height: 1.5px;
+    background: currentColor;
+    transition: translate 0.2s, rotate 0.2s;
+  }
+  .menu-button i::before {
+    top: 0;
+  }
+  .menu-button i::after {
+    bottom: 0;
+  }
+  header:has(.menu:popover-open) .menu-button i::before {
+    translate: 0 3.75px;
+    rotate: 45deg;
+  }
+  header:has(.menu:popover-open) .menu-button i::after {
+    translate: 0 -3.75px;
+    rotate: -45deg;
+  }
+  .menu {
+    position: fixed;
+    inset: 64px 0 auto;
+    width: auto;
+    max-height: calc(100dvh - 64px);
+    margin: 0;
+    padding: 8px var(--gutter) 28px;
+    border: 0;
+    border-bottom: 1px solid var(--color-line);
+    background: var(--color-ink);
+    overflow-y: auto;
+  }
+  .menu:not(:popover-open) {
+    display: none;
+  }
+  header:has(.menu:popover-open) {
+    background: var(--color-ink);
+  }
+  .menu::backdrop {
+    top: 64px;
+    background: rgb(11 12 14 / 0.7);
+  }
+  .menu a {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    color: var(--color-fg-2);
+    font-size: 24px;
+    letter-spacing: -0.02em;
+    text-decoration: none;
+  }
+  .menu a:hover,
+  .menu a[aria-current] {
+    color: var(--color-fg);
   }
   @media (prefers-reduced-motion: no-preference) {
-    @media (hover: hover) {
-      .item:hover > :global(svg) {
-        transform: translateY(-1px);
+    .menu {
+      transition: opacity 0.18s, translate 0.18s;
+    }
+    @starting-style {
+      .menu:popover-open {
+        opacity: 0;
+        translate: 0 -8px;
       }
     }
-
-    /* Each icon plays once when its link is hovered, focused or pressed, then
-       rests as drawn. The parts are named in the icon files. Every one ends
-       where it began, so a hover that sticks after a tap leaves nothing on. */
-    .item > :global(svg) {
-      overflow: visible;
-    }
-    .item :global(svg *) {
-      transform-box: fill-box;
-      transform-origin: center;
-    }
-    .item:is(:hover, :focus-visible, :active) :global(.i-turn) {
-      animation: i-turn 0.6s var(--ease-in-out);
-    }
-    .item:is(:hover, :focus-visible, :active) :global(.i-pop) {
-      animation: i-pop 0.6s var(--ease-out);
-    }
-    .item:is(:hover, :focus-visible, :active) :global(.i-beat) {
-      animation: i-beat 0.7s ease-in-out;
-    }
-    /* The tag hangs from its eyelet. */
-    .item :global(.i-swing) {
-      transform-box: view-box;
-      transform-origin: 5.75px 5.75px;
-    }
-    .item:is(:hover, :focus-visible, :active) :global(.i-swing) {
-      animation: i-swing 0.7s ease-in-out;
-    }
-    .item:is(:hover, :focus-visible, :active) :global(.i-dot) {
-      animation: i-dot 0.5s var(--ease-out);
-    }
-    /* A page turns over the spine, from the right side to the left. */
-    .item :global(.i-leaf) {
-      transform-origin: left;
-    }
-    .item:is(:hover, :focus-visible, :active) :global(.i-leaf) {
-      animation: i-leaf 0.6s var(--ease-in-out);
-    }
-    .item:is(:hover, :focus-visible, :active) :global(.i-tilt) {
-      animation: i-tilt 0.65s ease-in-out;
-    }
-    .item:is(:hover, :focus-visible, :active) :global(.i-nod) {
-      animation: i-nod 0.6s ease-in-out;
-    }
-    /* The frames behind lift off the stack, the far one further and later. */
-    .item:is(:hover, :focus-visible, :active) :global(.i-rise) {
-      animation: i-rise 0.6s var(--ease-in-out);
-    }
-    .item:is(:hover, :focus-visible, :active) :global(.i-rise-far) {
-      animation: i-rise-far 0.6s var(--ease-in-out);
-    }
-    /* The lids are the eyes filled in, so showing them is a blink. */
-    .item:is(:hover, :focus-visible, :active) :global(.i-lid) {
-      animation: i-lid 0.6s ease-in-out;
-    }
   }
-  /* The diamond and the plus look the same after a quarter turn. */
-  @keyframes i-turn {
-    to { transform: rotate(90deg); }
-  }
-  @keyframes i-pop {
-    40% { transform: rotate(60deg) scale(1.35); }
-    to { transform: rotate(90deg); }
-  }
-  @keyframes i-beat {
-    20% { transform: scale(1.16); }
-    40% { transform: scale(1); }
-    60% { transform: scale(1.1); }
-    85% { transform: scale(1); }
-  }
-  @keyframes i-swing {
-    25% { transform: rotate(14deg); }
-    55% { transform: rotate(-8deg); }
-    80% { transform: rotate(3deg); }
-  }
-  @keyframes i-dot {
-    40% { transform: scale(1.5); }
-  }
-  @keyframes i-leaf {
-    from { opacity: 0.7; transform: scaleX(1); }
-    to { opacity: 0.7; transform: scaleX(-1); }
-  }
-  @keyframes i-tilt {
-    25% { transform: rotate(-14deg); }
-    55% { transform: rotate(8deg); }
-    80% { transform: rotate(-3deg); }
-  }
-  @keyframes i-nod {
-    40% { transform: rotate(-9deg); }
-  }
-  @keyframes i-lid {
-    25%, 45% { opacity: 1; }
-    65% { opacity: 0; }
-  }
-  @keyframes i-rise {
-    40% { transform: translateY(-0.75px); }
-  }
-  @keyframes i-rise-far {
-    50% { transform: translateY(-1.75px); }
-  }
-  /* A label that has no room leaves the page but stays the link's name. */
-  @media (max-width: 1279.98px) {
-    .label-1280 span {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-  }
-  @media (max-width: 1099.98px) {
-    .label-1100 span {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-  }
-  @media (max-width: 979.98px) {
-    .label-980 span {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-  }
-  @media (max-width: 699.98px) {
-    .from-700 {
+  @media (max-width: 899.98px) {
+    .bar-nav,
+    .wide {
       display: none;
     }
-  }
-  @media (max-width: 559.98px) {
-    .from-560 {
-      display: none;
+    .menu-button {
+      display: grid;
     }
   }
-  @media (max-width: 479.98px) {
-    .from-480 {
+  @media (min-width: 900px) {
+    .menu {
       display: none;
     }
   }

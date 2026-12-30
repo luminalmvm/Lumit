@@ -1,0 +1,44 @@
+---
+import { Image } from "astro:assets";
+import SectionHead from "../SectionHead.astro";
+import sharedShot from "../../assets/shots/story-shared.png";
+import sharedClip from "../../assets/clips/story-shared.mp4";
+---
+
+<section class="together wrap" aria-labelledby="together-h">
+  <div class="words">
+    <SectionHead title="Edit together." id="together-h">
+      <Fragment slot="lede">Everyone in one project, at the same time.</Fragment>
+    </SectionHead>
+  </div>
+  <div class="shared" data-reveal>
+    <Image src={sharedShot} alt="Two people's pointers in one project, one on the title and one on the light above it" widths={[720, 1080, 1424]} sizes="(max-width: 1023px) 100vw, 66vw" loading="lazy" quality={88} />
+    <video class="clip" data-clip src={sharedClip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video>
+  </div>
+</section>
+
+<style>
+  .together {
+    display: grid;
+    gap: 40px;
+    align-items: end;
+    padding-block: clamp(80px, 9vw, 150px);
+  }
+  .shared {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    box-shadow: var(--ring), 0 50px 120px -40px rgb(0 0 0 / 0.9);
+  }
+  .shared :global(img) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  @media (min-width: 1024px) {
+    .together {
+      grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+      gap: 56px;
+    }
+  }
+</style>

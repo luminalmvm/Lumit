@@ -7,84 +7,69 @@ import Field from "../../components/Field.astro";
 import { Image } from "astro:assets";
 import shareShot from "../../assets/shots/pro-share.png";
 import syncShot from "../../assets/shots/pro-sync.png";
-import previewShot from "../../assets/shots/pro-preview.png";
-import phoneShot from "../../assets/shots/pro-preview-phone.png";
 import historyShot from "../../assets/shots/pro-history.png";
+import previewShot from "../../assets/shots/pro-preview.png";
 // Each picture's clip is the same box, recorded from Lumit and from a preview's
 // own page, and the picture is the clip's first frame.
 import shareClip from "../../assets/clips/pro-share.mp4";
 import syncClip from "../../assets/clips/pro-sync.mp4";
-import previewClip from "../../assets/clips/pro-preview.mp4";
-import phoneClip from "../../assets/clips/pro-preview-phone.mp4";
 import historyClip from "../../assets/clips/pro-history.mp4";
+import previewClip from "../../assets/clips/pro-preview.mp4";
 import phoneAppShot from "../../assets/shots/story-iphone.jpg";
 import { MONTHLY, YEARLY, SAVING } from "../../scripts/pro";
 
 // What Pro is, what it costs, and how to get it. It can be bought here, with
 // the account Lumit uses, or from inside Lumit.
 
-// All five are on show at once, each picture with its words under it.
-const features = [
+// Four windows, cut in close enough to read. `at` is the frame's shape, how wide
+// the picture is against it, and where in the picture it sits.
+const windows = [
   {
     h: "Multi-edit anywhere",
-    key: "share",
-    p: "Share a project in one click. Guests join from anywhere, with no setup.",
+    p: "Share a project in one click. Guests don't need Pro.",
     shot: shareShot,
     clip: shareClip,
+    at: "--ar:1.25;--z:101%;--x:50%;--y:46.5%",
     alt: "Lumit's Multi-edit window, with the project kept online and two people joining it.",
   },
   {
     h: "Settings on every device",
-    key: "sync",
-    brk: true,
     p: "Shortcuts, themes, workspaces, and presets follow you.",
     shot: syncShot,
     clip: syncClip,
+    at: "--ar:1.25;--z:135%;--x:91%;--y:68%",
     alt: "The Account page of Lumit's settings: a Pro account, and a switch for each group of settings kept in sync.",
   },
   {
-    h: "Preview with feedback",
-    key: "preview",
-    brk: true,
-    p: "Share previews, and people can leave feedback with timestamps.",
-    shot: previewShot,
-    clip: previewClip,
-    alt: "A preview's page in a browser: the video, a drawing on its picture, and comments beside it with their times.",
-    phone: {
-      shot: phoneShot,
-      clip: phoneClip,
-      alt: "The same preview on a phone, with the comments under the video.",
-    },
-  },
-  {
     h: "Never lose an edit",
-    key: "history",
-    p: "Save every change made, online. Revert to any point you want.",
+    p: "Every save is backed up. Go back to any of them.",
     shot: historyShot,
     clip: historyClip,
+    at: "--ar:1.412;--z:100%;--x:0%;--y:0%",
     alt: "Lumit's Project history window: every save of a project down the left, and the picture of the one chosen.",
   },
   {
-    h: "Exports on your phone",
-    key: "phone-app",
-    p: "Start and follow exports from Lumit for iPhone and Android.",
-    shot: phoneAppShot,
-    alt: "Lumit for iPhone: the Exports tab following an export on Studio PC, and a preview with its comments.",
+    h: "Preview with feedback",
+    p: "Send a link. Every comment has its own time in the video.",
+    shot: previewShot,
+    clip: previewClip,
+    at: "--ar:1.412;--z:100%;--x:0%;--y:0%",
+    alt: "A preview's page in a browser: the video, a drawing on its picture, and comments beside it with their times.",
   },
 ];
 
 // The whole editor is on the left and it stays there.
 const compare = [
-  { what: "Every effect, export format, and resolution", free: true, pro: true },
-  { what: "Multi-edit on your own network or your own server", free: true, pro: true },
-  { what: "Profiles on one machine, each with its own settings", free: true, pro: true },
-  { what: "Multi-edit in one click, from anywhere, with no setup", free: false, pro: true },
-  { what: "Multi-edit projects kept online while you're away", free: false, pro: true },
-  { what: "Save and send previews, and receive comments with timestamps within Lumit", free: false, pro: true },
-  { what: "Start and follow exports from Lumit for iPhone and Android", free: false, pro: true },
-  { what: "Export on another of your computers", free: false, pro: true },
-  { what: "Backup every save and revert at any time", free: false, pro: true },
-  { what: "Settings and library synced across your devices", free: false, pro: true },
+  { what: "Every effect, format, and resolution", free: true, pro: true },
+  { what: "Multi-edit on your own network or server", free: true, pro: true },
+  { what: "Profiles on one computer", free: true, pro: true },
+  { what: "Multi-edit from anywhere", free: false, pro: true },
+  { what: "Shared projects online while you're away", free: false, pro: true },
+  { what: "Previews with comments", free: false, pro: true },
+  { what: "Exports from your phone", free: false, pro: true },
+  { what: "Exports on your other computers", free: false, pro: true },
+  { what: "A backup of every save", free: false, pro: true },
+  { what: "Settings and library on every device", free: false, pro: true },
 ];
 
 const questions = [
@@ -94,14 +79,14 @@ const questions = [
   },
   {
     q: "Can Lumit see a project I share?",
-    a: "No. A shared project is encrypted before it leaves your computer, so the only people who see it are those you share it with.",
+    a: "No. It is encrypted before it leaves your computer.",
   },
   {
     q: "Does everyone sharing a project need Pro?",
-    a: "No, only the host does. Guests accessing the shared project don't need Pro.",
+    a: "No. Only the person sharing it does.",
   },
   {
-    q: "What data do you keep about me?",
+    q: "What do you store about me?",
     a: "Your email, name, the settings you sync, and what you back up or send for review. Never your bank details.",
   },
   {
@@ -110,7 +95,7 @@ const questions = [
   },
   {
     q: "What happens if I cancel?",
-    a: "Pro will continue until the next renewal period.",
+    a: "You keep Pro until the period you paid for ends.",
   },
   {
     q: "Can I get a refund?",
@@ -141,17 +126,17 @@ const questions = [
           Work together from anywhere.
         </h1>
         <p class="lede -mt-2" data-reveal style="--i:3">
-          Pro gives you the versatility you need to work from anywhere, with anyone.
+          Online backups, shared previews, and exports from your phone.
         </p>
 
         <div class="plans" data-reveal style="--i:4">
-          <div class="plan card">
+          <div class="plan">
             <p class="tag">Monthly</p>
             <p class="price"><span>${MONTHLY}</span><small>a month</small></p>
             <button type="button" class="btn btn-ghost w-full" data-buy data-plan="monthly">Get Pro monthly</button>
             <p class="fine">Renews each month until you cancel.</p>
           </div>
-          <div class="plan plan-pick card lit-edge" data-light="edge" data-face="#141a1a">
+          <div class="plan plan-pick lit-edge" data-light="edge" data-face="#141a1a">
             <p class="tag"><span>Yearly</span><span class="save-tag">Save {SAVING}%</span></p>
             <p class="price"><span>${YEARLY}</span><small>a year</small></p>
             <button type="button" class="btn btn-pro w-full" data-light="fill" data-buy data-plan="yearly">Get Pro yearly</button>
@@ -159,7 +144,7 @@ const questions = [
           </div>
         </div>
         <p class="fine plans-note" data-reveal style="--i:5">
-          Cancel any time from Manage subscription in Lumit. You keep Pro until the period you paid for ends. Refunds within 14 days.
+          Cancel any time from Manage subscription in Lumit. Refunds within 14 days.
         </p>
       </div>
 
@@ -169,38 +154,34 @@ const questions = [
     </div>
   </section>
 
-  <!-- ---------- the features: every picture on show, its words under it ---------- -->
-  <section id="adds" class="pb-20 sm:pb-28">
-    <div class="wrap flex flex-col gap-12">
-      <SectionHead kicker="What you get" title="Pro features." no="01 / 03" />
-      <div class="feats">
-        {
-          features.map((f) => (
-            <>
-              <figure
-                class:list={["feat", f.key, f.phone && "pair"]}
-                style={`--ar:${(f.shot.width / f.shot.height + (f.phone ? f.phone.shot.width / f.phone.shot.height : 0)).toFixed(3)}`}
-                data-reveal
-              >
-                <div class="frame">
-                  <Image src={f.shot} alt={f.alt} widths={[480, 800, 1200, 1560]} sizes="(min-width: 1400px) 40vw, (min-width: 640px) 60vw, 92vw" loading="lazy" quality={90} />
-                  {f.clip && <video class="clip" data-clip src={f.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />}
-                </div>
-                {f.phone && (
-                  <div class="frame phone">
-                    <Image src={f.phone.shot} alt={f.phone.alt} widths={[390, 780]} sizes="(min-width: 640px) 16vw, 36vw" loading="lazy" quality={90} />
-                    <video class="clip" data-clip src={f.phone.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
-                  </div>
-                )}
-                <figcaption>
-                  <h3>{f.h}</h3>
-                  <p>{f.p}</p>
-                </figcaption>
-              </figure>
-              {f.brk && <i class="brk" aria-hidden="true" />}
-            </>
-          ))
-        }
+  <!-- ---------- the features: four windows, and the phone app ---------- -->
+  <section id="adds" class="wrap">
+    <SectionHead title="Pro features." />
+    <div class="windows">
+    {
+      windows.map((f) => (
+        <figure data-reveal>
+          <div class="frame" style={f.at}>
+            <div class="in" style={`aspect-ratio:${f.shot.width}/${f.shot.height}`}>
+              <Image src={f.shot} alt={f.alt} widths={[738, 1326]} sizes="(max-width: 899px) 130vw, 66vw" loading="lazy" quality={90} />
+              <video class="clip" data-clip src={f.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
+            </div>
+          </div>
+          <figcaption>
+            <h3>{f.h}</h3>
+            <p>{f.p}</p>
+          </figcaption>
+        </figure>
+      ))
+    }
+    </div>
+  </section>
+  <section class="phones">
+    <Image src={phoneAppShot} alt="Lumit for iPhone: the Exports tab following an export on Studio PC, and a preview with its comments." widths={[712, 1424]} sizes="(max-width: 899px) 150vw, 72vw" loading="lazy" quality={90} />
+    <div class="wrap">
+      <div data-reveal>
+        <h2 class="sec-title">Exports on your phone.</h2>
+        <p class="lede">Start and follow exports from Lumit for iPhone and Android.</p>
       </div>
     </div>
   </section>
@@ -209,8 +190,8 @@ const questions = [
   <div class="wrap duo pb-24 sm:pb-32">
   <section class="pb-20 sm:pb-28">
     <div class="flex flex-col gap-12">
-      <SectionHead kicker="Free and Pro" title="The editor stays free." no="02 / 03" />
-      <div class="card overflow-x-auto p-0" data-reveal>
+      <SectionHead title="The editor stays free." />
+      <div class="overflow-x-auto" data-reveal>
         <table class="compare">
           <thead>
             <tr><th></th><th>Free</th><th><span class="sweep">Pro</span></th></tr>
@@ -234,7 +215,7 @@ const questions = [
   <!-- ---------- questions ---------- -->
   <section>
     <div class="flex flex-col gap-12">
-      <SectionHead kicker="Questions" title="FAQ." no="03 / 03" />
+      <SectionHead title="FAQ." />
       <div class="faq">
         {
           questions.map((item) => (
@@ -311,114 +292,112 @@ const questions = [
     line-height: 1.45;
   }
 
-  /* The pictures. Each takes a share of its row equal to its own shape, so
-     every picture in a row comes out the same height whatever the window. */
-  .feats {
-    --gap: clamp(20px, 2.2vw, 48px);
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: var(--gap);
+  /* Side by side, the two in a row the same height. */
+  .windows {
+    display: grid;
+    gap: clamp(48px, 5vw, 96px) clamp(20px, 2.2vw, 48px);
+    margin-top: clamp(32px, 4vw, 64px);
+    padding-bottom: clamp(60px, 8vw, 140px);
   }
-  .feat {
-    flex: 1 1 100%;
+  .windows figure {
     min-width: 0;
-    margin: 0 0 48px;
-  }
-  .feat:last-of-type {
-    margin-bottom: 0;
-  }
-  /* Ends a row. */
-  .brk {
-    display: none;
-    flex-basis: 100%;
-    height: 0;
+    margin: 0;
   }
   .frame {
     position: relative;
+    aspect-ratio: var(--ar);
     overflow: hidden;
     border-radius: var(--radius-card);
-    outline: 1px solid var(--color-line-2);
-    outline-offset: -1px;
+    box-shadow: var(--ring);
   }
-  .frame :global(img) {
+  .in {
+    position: absolute;
+    top: var(--y);
+    left: var(--x);
+    width: var(--z);
+    transform: translate(calc(var(--x) * -1), calc(var(--y) * -1));
+  }
+  .in > * {
     display: block;
     width: 100%;
-    height: auto;
+    height: 100%;
   }
-  .feat figcaption {
-    margin-top: 20px;
+  .windows figcaption {
+    margin-top: 24px;
   }
-  .feat h3 {
-    font-size: 22px;
-    line-height: 1.15;
-    letter-spacing: -0.02em;
+  .windows h3 {
+    font-size: clamp(24px, 2.2vw, 40px);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
   }
-  .feat figcaption p {
+  .windows p {
     max-width: 38ch;
-    margin: 8px 0 0;
+    margin: 10px 0 0;
     color: var(--color-fg-3);
-    font-size: 15px;
+    font-size: clamp(16px, 1.25vw, 20px);
     line-height: 1.45;
     text-wrap: pretty;
   }
-  /* The preview and the same preview on a phone. On a phone's width the
-     phone stands beside the words. */
-  .pair {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    grid-template-areas: "main main" "phone words";
-    gap: 16px;
-  }
-  .pair .frame { grid-area: main; }
-  .pair .phone { grid-area: phone; }
-  .pair figcaption {
-    grid-area: words;
-    margin-top: 4px;
-  }
-  @media (min-width: 640px) {
-    .feat {
-      margin-bottom: 56px;
+  @media (min-width: 900px) {
+    .windows {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .brk {
+  }
+
+  /* The phone app. Its picture has its own light, which goes out into the page
+     on every side. */
+  .phones {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    min-height: calc(min(74vw, 1500px) * 0.607);
+    margin-bottom: clamp(80px, 9vw, 160px);
+    overflow: hidden;
+  }
+  .phones > :global(img) {
+    position: absolute;
+    z-index: -1;
+    top: 50%;
+    right: max(-4vw, calc((100vw - 2100px) / 2));
+    width: min(74vw, 1500px);
+    height: auto;
+    transform: translateY(-50%);
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 24%, #000 78%, transparent), linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent);
+    mask-image: linear-gradient(to right, transparent, #000 24%, #000 78%, transparent), linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+  .phones .wrap > div {
+    display: grid;
+    gap: 18px;
+  }
+  .phones h2 {
+    max-width: 5em;
+  }
+  .phones .lede {
+    max-width: 17em;
+  }
+  @media (max-width: 899px) {
+    .phones {
       display: block;
     }
-    .share,
-    .sync,
-    .pair {
-      flex: var(--ar) 1 0px;
+    .phones h2,
+    .phones .lede {
+      max-width: none;
     }
-    .pair {
-      flex-basis: 16px;
-      grid-template-columns: minmax(0, 1.576fr) minmax(0, 0.462fr);
-      grid-template-areas: "main phone" "words words";
-      row-gap: 0;
+    .phones > :global(img) {
+      position: static;
+      width: 150vw;
+      max-width: none;
+      margin: 8px 0 0 -25vw;
+      transform: none;
     }
-    .pair figcaption {
-      margin-top: 20px;
+    .phones {
+      display: flex;
+      flex-direction: column-reverse;
+      align-items: stretch;
     }
-  }
-  /* Three rows: two, the pair, two. */
-  @media (min-width: 1024px) {
-    .feat {
-      flex: var(--ar) 1 0px;
-    }
-    .history,
-    .phone-app {
-      margin-bottom: 0;
-    }
-  }
-  /* Two rows, which come out the same height: three windows of Lumit above,
-     and what reaches a browser and a phone below. */
-  @media (min-width: 1400px) {
-    .share { order: 1; }
-    .sync { order: 2; }
-    .history { order: 3; margin-bottom: 56px; }
-    .brk { order: 4; }
-    .preview { order: 5; margin-bottom: 0; }
-    .phone-app { order: 6; }
-    .sync + .brk { display: none; }
-    .feat h3 { font-size: 24px; }
-    .feat figcaption p { font-size: 16px; }
   }
 
   /* The two plans, side by side under the opening's words. */
@@ -440,6 +419,9 @@ const questions = [
     flex-direction: column;
     gap: 16px;
     padding: 20px;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    background: var(--color-ink-2);
   }
   .plan .tag {
     display: flex;
@@ -465,6 +447,10 @@ const questions = [
   /* The plan most people should take, with the light round it. */
   .plan-pick {
     --face: #141a1a;
+    border-color: transparent;
+    background:
+      linear-gradient(var(--face), var(--face)) padding-box,
+      linear-gradient(115deg in oklab, var(--key-jade), #35505a 45%, var(--key-sky)) border-box;
   }
   /* The words under a button are its terms, so they are bright enough to read. */
   .plans .fine,

@@ -35,6 +35,40 @@ document.addEventListener("astro:after-swap", () => {
   }
 });
 
+// Called with the time of every frame a drawing makes, and true once it has
+// kept under 20 a second for three seconds. A browser that puts the page
+// together without the graphics card is that slow at any size. A drawing that
+// has been stopped for a while is timed afresh.
+export function pacer() {
+  let since = 0, last = 0, frames = 0;
+  return (now: number) => {
+    if (now - last > 1000) (since = now), (frames = 0);
+    last = now;
+    frames++;
+    if (now - since < 3000) return false;
+    const slow = frames < 60;
+    since = now;
+    frames = 0;
+    return slow;
+  };
+}
+
+// The rest of the visit is then what the processor draws well (Base.astro).
+export const goLight = () => document.documentElement.classList.add("software");
+export const isLight = () => document.documentElement.classList.contains("software");
+
+// Whatever page a visit starts on, its first ten seconds are timed.
+addEventListener("load", () => {
+  const late = pacer();
+  const end = performance.now() + 10000;
+  const step = (now: number) => {
+    if (isLight() || now > end) return;
+    if (late(now)) goLight();
+    else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}, { once: true });
+
 // Stops an observer when the page it watches goes.
 export function until<T extends { disconnect(): void }>(signal: AbortSignal, o: T): T {
   signal.addEventListener("abort", () => o.disconnect(), { once: true });

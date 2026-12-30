@@ -1,0 +1,278 @@
+---
+import { Image } from "astro:assets";
+import shot from "../../assets/shots/fx-glow.png";
+import { opticalType } from "../../scripts/optical";
+
+// Twelve of the built-in effects on one clip, each filmed in Lumit. They are all
+// the same 4.2 seconds, on the same plain picture at both ends, with the
+// effect's control turned up, held and turned down again. So one can take over
+// from another at any moment, and moving across the picture turns the control by
+// moving through the clip (scripts/home/effects.ts). The picture under them is
+// the first clip's own frame where the control is all the way up.
+// Each has a small copy for phones, and for drawing without the graphics card.
+const clips = import.meta.glob<{ default: string }>("../../assets/effects/*.mp4", { eager: true });
+const clip = (name: string, size = "") => clips[`../../assets/effects/${name.toLowerCase().replaceAll(" ", "-")}${size}.mp4`].default;
+
+// As the manual names them: the effect, the control turned, where from and to,
+// its unit, and how many places it is shown to.
+const effects = [
+  { name: "Glow", control: "Radius", to: 190, unit: " px" },
+  { name: "Holographic foil", control: "Tilt x", from: -60, to: -20, unit: "°" },
+  { name: "Particulate", control: "Overall amount", to: 100, unit: "%" },
+  { name: "Turbulent displace", control: "Amount", to: 170, unit: " px" },
+  { name: "Depth of field pro", control: "Blur size", to: 5, places: 2 },
+  { name: "Smoke and fire", control: "Fire brightness", to: 200, unit: "%" },
+  { name: "Kaleidoscope", control: "Scale", from: 100, to: 45, unit: "%" },
+  { name: "Shatter burst", control: "Disperse", to: 7, unit: "%", places: 1 },
+  { name: "Lens flare", control: "Intensity", to: 3, places: 2 },
+  { name: "Pixel sort", control: "Maximum span length", to: 700, unit: " px" },
+  { name: "Light rays", control: "Ray length", to: 3, places: 2 },
+  { name: "Echo", control: "Decay", to: 0.88, places: 2 },
+].map((e) => ({ from: 0, unit: "", places: 0, ...e, src: clip(e.name), small: clip(e.name, "-small") }));
+const title = "Over 200 effects.";
+const piece = { name: "Booleans", by: "andrea68", href: "/projects#booleans" };
+---
+
+<section class="fx" id="effects" data-fx aria-labelledby="fx-h">
+  <div class="pic" data-pic>
+    <Image src={shot} alt="Booleans, a black square cut into pieces by orange lines, with the lines glowing" widths={[960, 1600]} sizes="(max-width: 760px) 160vw, 86vw" loading="lazy" quality={82} />
+    <video muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video>
+    <video muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video>
+  </div>
+  <div class="wrap front">
+    <h2 id="fx-h" class:list={["sec-title", opticalType(title)]} data-reveal>{title}</h2>
+    <ul class="names" aria-label="Effects" data-reveal>
+      {
+        effects.map((e, i) => (
+          <li>
+            <button data-effect={JSON.stringify(e)} aria-pressed={i === 0 ? "true" : "false"}>
+              {e.name}
+            </button>
+          </li>
+        ))
+      }
+    </ul>
+    <div class="foot">
+      <a class="go" href="https://docs.lumitlab.com/effects/">Browse them all</a>
+      <a class="by" href={piece.href}><b>{piece.name}</b> by {piece.by}</a>
+      <label class="turn" data-turn>
+        <span data-control-name>{effects[0].control}</span>
+        <input type="range" min="0" max="1" step="0.02" value="1" data-range />
+        <output data-value></output>
+      </label>
+    </div>
+  </div>
+</section>
+
+<style>
+  .fx {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    --left: 20%; /* where the picture starts */
+    min-height: max(680px, min(100svh, 66vw));
+    display: flex;
+  }
+  .pic {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    touch-action: pan-y;
+  }
+  .pic :global(img),
+  .pic video {
+    position: absolute;
+    inset: 0 0 0 var(--left);
+    width: calc(100% - var(--left));
+    height: 100%;
+    object-fit: cover;
+  }
+  /* The one coming in fades over the one it takes over from. */
+  .pic video {
+    visibility: hidden;
+  }
+  .pic video:is(.on, .off) {
+    visibility: visible;
+  }
+  .live .pic :global(img) {
+    visibility: hidden;
+  }
+  .pic video.on {
+    z-index: 1;
+    animation: fx-in 0.24s linear;
+  }
+  @keyframes fx-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .pic::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    /* Its edges go into the page: the four sides, then a ground for the words. */
+    background:
+      linear-gradient(to bottom, var(--color-ink), transparent 16%, transparent 84%, var(--color-ink)),
+      linear-gradient(to right, var(--color-ink) var(--left), transparent calc(var(--left) + 12%)),
+      linear-gradient(to top, rgb(11 12 14 / 0.92), rgb(11 12 14 / 0.6) 14%, transparent 24%),
+      linear-gradient(to right, var(--color-ink), rgb(11 12 14 / 0.72) 22%, transparent calc(var(--left) + 23%));
+    pointer-events: none;
+  }
+  .front {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+    padding-block: clamp(64px, 9svh, 110px) clamp(36px, 5svh, 64px);
+    pointer-events: none;
+  }
+  .front :is(a, button, label) {
+    pointer-events: auto;
+  }
+  .names {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .names button {
+    padding: 0.1em 0;
+    border: 0;
+    background: none;
+    color: rgb(255 255 255 / 0.55);
+    font-size: clamp(24px, min(2.7vw, 4svh), 46px);
+    line-height: 1.12;
+    letter-spacing: -0.03em;
+    text-align: left;
+    cursor: pointer;
+    transition: color 0.25s;
+  }
+  .names button:hover {
+    color: rgb(255 255 255 / 0.82);
+  }
+  .names [aria-pressed="true"],
+  .names [aria-pressed="true"]:hover {
+    color: #fff;
+  }
+  .foot .by {
+    color: rgb(255 255 255 / 0.75);
+  }
+  .foot .by b {
+    color: #fff;
+  }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 32px;
+  }
+  /* The credit stays in the middle, however long the control's name is. */
+  .foot > :first-child,
+  .foot > .turn {
+    flex: 1 1 0;
+  }
+  /* The effect's control: a keyframe on a line. */
+  .turn {
+    display: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 16px;
+    white-space: nowrap;
+    color: var(--color-fg-2);
+    font-size: 15px;
+  }
+  .live .turn {
+    display: flex;
+  }
+  .turn output {
+    min-width: 7ch;
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    text-align: right;
+  }
+  .turn input {
+    appearance: none;
+    width: clamp(120px, 20vw, 320px);
+    height: 44px;
+    background: linear-gradient(rgb(255 255 255 / 0.35), rgb(255 255 255 / 0.35)) 0 50% / 100% 1px no-repeat;
+    cursor: ew-resize;
+  }
+  .turn input::-webkit-slider-thumb {
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    background: var(--color-key);
+    transform: rotate(45deg);
+  }
+  .turn input::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border: 0;
+    border-radius: 0;
+    background: var(--color-key);
+    transform: rotate(45deg);
+  }
+  /* The names take more of the width here, so the picture makes room. */
+  @media (max-width: 1280px) {
+    .fx {
+      --left: 30%;
+    }
+  }
+  @media (max-width: 760px) {
+    .fx {
+      min-height: 0;
+    }
+    /* The whole square, above the names. */
+    .pic :global(img),
+    .pic video {
+      inset: 9% auto auto 50%;
+      width: auto;
+      max-width: none;
+      height: 62%;
+      aspect-ratio: 16 / 9;
+      transform: translateX(-50%);
+    }
+    .pic::after {
+      background:
+        linear-gradient(to bottom, var(--color-ink) 9%, transparent 16.5%, transparent 62%, var(--color-ink) 71%),
+        linear-gradient(to bottom, rgb(11 12 14 / 0.75), transparent 30%, transparent 40%, rgb(11 12 14 / 0.88) 66%);
+    }
+    .front {
+      min-height: 760px;
+      justify-content: flex-start;
+      padding-block: 64px 40px;
+    }
+    /* A row to be pushed along, so the picture keeps the screen. */
+    .names {
+      margin-top: auto;
+      flex-direction: row;
+      gap: 22px;
+      width: 100vw;
+      margin-inline: calc(var(--gutter) * -1);
+      padding-inline: var(--gutter);
+      overflow-x: auto;
+      scrollbar-width: none;
+      white-space: nowrap;
+      pointer-events: auto;
+    }
+    .names button {
+      min-height: 44px;
+    }
+    .foot > .turn {
+      flex-basis: 100%;
+    }
+    .turn input {
+      flex: 1;
+      width: 0;
+    }
+  }
+</style>
+
+<script>
+  import "../../scripts/home/effects";
+</script>

@@ -14,7 +14,7 @@
 // The style in global.css is the same thing standing still, and is what shows
 // until this has drawn, without WebGL, and in a browser that draws without the
 // graphics card. One WebGL context draws them all, and only what is on screen.
-import { eachPage, until } from "./page";
+import { eachPage, isLight, until } from "./page";
 
 type Point = [number, number];
 type Kind = "edge" | "fill" | "band";
@@ -101,7 +101,7 @@ let press: Press | null | undefined;
 function open(): Press | null {
   if (press !== undefined) return press;
   press = null;
-  if (document.documentElement.classList.contains("software")) return null;
+  if (isLight()) return null;
   const pad = document.createElement("canvas");
   const gl = pad.getContext("webgl", { premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: true });
   if (!gl) return null;

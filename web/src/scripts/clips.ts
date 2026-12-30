@@ -1,8 +1,7 @@
 // A clip plays while it is on screen and stops when it is not, so a page of
 // them costs what the ones in view cost. Nothing is fetched until a clip
 // first comes into view. A visitor who has asked for less motion or to save
-// data gets the pictures. A workspace behind the front one in Meet the interface keeps
-// still, and its clip starts when it is brought forward.
+// data gets the pictures.
 import { eachPage, until } from "./page";
 
 const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
@@ -15,8 +14,7 @@ eachPage((signal) => {
       (entries) => {
         for (const entry of entries) {
           const clip = entry.target as HTMLVideoElement;
-          const behind = clip.closest("[data-layer]:not([aria-current])");
-          if (entry.isIntersecting && !behind) clip.play().catch(() => {});
+          if (entry.isIntersecting) clip.play().catch(() => {});
           else clip.pause();
         }
       },
@@ -25,6 +23,8 @@ eachPage((signal) => {
   );
   for (const clip of clips) {
     clip.addEventListener("playing", () => clip.classList.add("playing"), { once: true });
+    // One that opens on an empty frame says where to begin the first time.
+    if (clip.dataset.from) clip.addEventListener("loadedmetadata", () => (clip.currentTime = Number(clip.dataset.from)), { once: true });
     seen.observe(clip);
   }
 });
