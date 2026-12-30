@@ -125,6 +125,90 @@ fn a_broken_shader_refuses_calmly_with_the_users_own_line_number() {
     }
 }
 
+fn answering(answer: &str) -> &'static shader::ShaderProgram {
+    program(&format!(
+        "fn shade(uv: vec2<f32>) -> vec4<f32> {{\n    {answer}\n}}\n"
+    ))
+}
+
+#[test]
+fn a_shader_that_nests_too_deeply_is_refused_with_its_line_number() {
+    let many = 20_000;
+    let ladder = "else if (uv.x > 0.5) { return vec4<f32>(1.0); }\n".repeat(many);
+    for (name, answer) in [
+        (
+            "brackets",
+            format!(
+                "return vec4<f32>({}1.0{});",
+                "(".repeat(many),
+                ")".repeat(many)
+            ),
+        ),
+        (
+            "indexes",
+            format!(
+                "return vec4<f32>({}0{});",
+                "uv[".repeat(many),
+                "]".repeat(many)
+            ),
+        ),
+        (
+            "signs",
+            format!("return vec4<f32>({}1.0);", "- ".repeat(many)),
+        ),
+        (
+            "a sum",
+            format!("return vec4<f32>(uv.x{});", " + uv.x".repeat(many)),
+        ),
+        (
+            "a sum in steps",
+            format!(
+                "return vec4<f32>({}uv.x{});",
+                "(".repeat(150),
+                format!("{})", " * uv.x".repeat(20)).repeat(150)
+            ),
+        ),
+        ("members", format!("return uv{};", ".xy".repeat(many))),
+        (
+            "branches",
+            format!("if (uv.x > 0.9) {{ return vec4<f32>(0.0); }}\n{ladder}return vec4<f32>(0.5);"),
+        ),
+    ] {
+        let custom = answering(&answer);
+        let raw = validate(&custom.assembled).expect_err(name);
+        let shown = custom.remap_error(&raw);
+        assert!(
+            shown.starts_with("error: the shader nests too deeply\n") && shown.contains("wgsl:"),
+            "{name}: {}",
+            shown.chars().take(200).collect::<String>()
+        );
+        assert!(
+            name == "branches" || shown.contains("wgsl:2:"),
+            "{name} names the line it is on"
+        );
+    }
+}
+
+#[test]
+fn a_long_shader_that_does_not_nest_deeply_is_accepted() {
+    let table = "vec2<f32>(0.25 * 2.0, -1.0), ".repeat(2_000);
+    let steps = "c = c * 0.5 + vec4<f32>(uv.x, -uv.y, (1.0 - uv.x) * 0.5, 1.0);\n".repeat(300);
+    let blur = " + lumit_sample(uv + vec2<f32>(1.0, -1.0) * 0.01).rgba * 0.01".repeat(25);
+    let checks =
+        "if (uv.x > 0.5) { c.x += 1.0; } else if (uv.y > 0.5) { c.y += 1.0; }\n".repeat(300);
+    let source = format!(
+        "const TABLE = array<vec2<f32>, 2000>({table});\n\
+         /* ((((( /* else if */ ((((( */\n\
+         fn shade(uv: vec2<f32>) -> vec4<f32> {{\n\
+         \x20   var c = vec4<f32>(TABLE[3], 0.0, 1.0){blur};\n\
+         {steps}{checks}\x20   return c; // {}\n\
+         }}\n",
+        "(".repeat(500)
+    );
+    let custom = program(&source);
+    assert_eq!(validate(&custom.assembled), Ok(()));
+}
+
 #[test]
 fn a_golden_shader_renders_deterministically() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {

@@ -10,7 +10,7 @@ use crate::api::{
     footage::FootageReference,
     project::ProjectReference,
     solid::SolidReference,
-    state::{LumitBridgeState, PROJECTS},
+    state::LumitBridgeState,
     BridgeError,
 };
 
@@ -321,12 +321,7 @@ impl ItemReference {
     }
 
     fn project(&self) -> Result<Arc<RwLock<LumitBridgeState>>, BridgeError> {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        let project = projects
-            .get(&self.project_id())
-            .ok_or(BridgeError::InvalidProject)?;
-
-        Ok(project.clone())
+        crate::api::state::lookup::project(self.project_id())
     }
 
     fn item(&self) -> Result<ProjectItem, BridgeError> {

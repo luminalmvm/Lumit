@@ -54,6 +54,9 @@ use crate::ipc::broker::{launch::Probe, Broker, BrokerConfig, BrokerError, DESCR
 use crate::schema::schema_of;
 
 mod cache;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod forwarding;
 pub mod late;
 
 use late::Late;
@@ -262,13 +265,26 @@ impl PluginHost for Gated {
         source: Frame16,
         neighbours: &[(i32, Frame16)],
     ) -> Rendering {
+        self.render_inputs(inst, time, params, source, neighbours, None)
+    }
+
+    fn render_inputs(
+        &self,
+        inst: Uuid,
+        time: f64,
+        params: &ParamSnapshot,
+        source: Frame16,
+        neighbours: &[(i32, Frame16)],
+        target: Option<Frame16>,
+    ) -> Rendering {
         if is_disabled(&self.identifier) {
             return Rendering {
                 frame: source,
                 error: Some(DISABLED_REASON.to_owned()),
             };
         }
-        self.inner.render(inst, time, params, source, neighbours)
+        self.inner
+            .render_inputs(inst, time, params, source, neighbours, target)
     }
 
     fn frames_needed(&self, inst: Uuid, time: f64, params: &ParamSnapshot) -> Option<Vec<i32>> {
@@ -742,6 +758,18 @@ impl PluginHost for Absent {
             frame: source,
             error: Some("the plugin's bundle could not be opened".to_owned()),
         }
+    }
+
+    fn render_inputs(
+        &self,
+        inst: Uuid,
+        time: f64,
+        params: &ParamSnapshot,
+        source: Frame16,
+        neighbours: &[(i32, Frame16)],
+        _: Option<Frame16>,
+    ) -> Rendering {
+        self.render(inst, time, params, source, neighbours)
     }
 
     fn frames_needed(&self, _: Uuid, _: f64, _: &ParamSnapshot) -> Option<Vec<i32>> {

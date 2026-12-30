@@ -135,7 +135,11 @@ pub(super) fn collect(
         };
         match layer.kind {
             LayerKind::Precomp { comp: id } => {
-                let Some(nested) = ctx.doc.comp(id).filter(|c| !visit.path.contains(&c.id)) else {
+                let Some(nested) = ctx
+                    .doc
+                    .comp(id)
+                    .filter(|c| !lumit_core::nesting::stops(&visit.path, &c.id))
+                else {
                     continue;
                 };
                 let frame = 1.0 / nested.frame_rate.fps().max(1.0);

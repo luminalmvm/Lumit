@@ -26,6 +26,7 @@ use paths::{path_entries, path_shapes, shape_label};
 use pictures::{picture_layer, pictures, Picture};
 
 mod clips;
+mod links;
 mod paint;
 mod paths;
 mod pictures;
@@ -103,6 +104,7 @@ fn build(
         None => first,
     };
     take_reuses(&doc, &mut budget)?;
+    links::refuse_long_chains(&doc)?;
     let tree = usvg::Tree::from_xmltree(&doc, &options).map_err(|_| LottieError::NotSvg)?;
     let labels = Labels::of(&doc);
 
@@ -128,6 +130,7 @@ fn build(
         comp: ItemPath::item(&stem),
         length: settings.duration.0,
         layers: 0,
+        groups: 0,
         pictures: 0,
         layers_per: layers,
         apart: None,
@@ -240,11 +243,14 @@ fn refuse_deep(doc: &roxmltree::Document<'_>) -> Result<(), IngressError> {
 
 type Ids<'a, 'i> = HashMap<&'a str, roxmltree::Node<'a, 'i>>;
 
-fn take_reuses(doc: &roxmltree::Document<'_>, budget: &mut Budget) -> Result<(), LottieError> {
-    let ids: Ids<'_, '_> = doc
-        .descendants()
+fn last_of_each<'a, 'i: 'a>(nodes: impl Iterator<Item = roxmltree::Node<'a, 'i>>) -> Ids<'a, 'i> {
+    nodes
         .filter_map(|n| Some((n.attribute("id")?, n)))
-        .collect();
+        .collect()
+}
+
+fn take_reuses(doc: &roxmltree::Document<'_>, budget: &mut Budget) -> Result<(), LottieError> {
+    let ids = last_of_each(doc.descendants().rev());
     let mut weights = HashMap::new();
     for node in doc.descendants().filter(|n| n.tag_name().name() == "use") {
         if let Some(target) = used(node, &ids) {
@@ -292,7 +298,8 @@ fn used<'a, 'i>(
     node: roxmltree::Node<'a, 'i>,
     ids: &Ids<'a, 'i>,
 ) -> Option<roxmltree::Node<'a, 'i>> {
-    let href = node.attributes().find(|a| a.name() == "href")?.value();
+    let hrefs = node.attributes().filter(|a| a.name() == "href");
+    let href = hrefs.min_by_key(|a| a.namespace().is_some())?.value();
     ids.get(href.trim().strip_prefix('#')?).copied()
 }
 
@@ -399,6 +406,7 @@ struct Sx<'a> {
     comp: ItemPath,
     length: Rational,
     layers: u32,
+    groups: usize,
     pictures: u32,
     layers_per: SvgLayers,
     apart: Option<Vec<(String, Vec<ShapeEntry>)>>,
@@ -567,6 +575,8 @@ fn shape_layer(cx: &Sx, name: String, contents: Vec<ShapeEntry>, mut masks: Vec<
     layer
 }
 
+const MOST_GROUPS: usize = 40;
+
 fn walk(
     cx: &mut Sx,
     place: &ItemPath,
@@ -600,12 +610,18 @@ fn walk(
                     }
                 };
                 let mut inner = Vec::new();
+                cx.groups += 1;
                 walk(cx, place, sub, fade * opacity, &clips, &mut inner, pictures)?;
+                cx.groups -= 1;
                 if inner.is_empty() {
                     continue;
                 }
                 if opacity < 1.0 && inner.len() > 1 {
                     cx.approximated(place, "Group opacity");
+                }
+                if cx.groups >= MOST_GROUPS {
+                    out.append(&mut inner);
+                    continue;
                 }
                 let name = cx.name(id_of(sub), format!("Group {}", n + 1));
                 out.push(ShapeEntry::Group(ShapeGroup::new(name, inner)));

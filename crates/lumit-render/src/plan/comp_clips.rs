@@ -36,8 +36,8 @@ pub(super) fn plan(
         _ => (ctx, ctx.doc),
     };
     // A multicam clip decodes its angle and no other.
-    let Some(nested) =
-        lumit_core::multicam::nested_for(doc, clip).filter(|_| !visited.contains(&nested_id))
+    let Some(nested) = lumit_core::multicam::nested_for(doc, clip)
+        .filter(|_| !lumit_core::nesting::stops(visited, &nested_id))
     else {
         return;
     };

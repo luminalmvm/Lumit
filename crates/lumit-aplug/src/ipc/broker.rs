@@ -69,7 +69,7 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 /// starting, not about a plugin thinking.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub(crate) const OPEN_PATIENCE: Duration = Duration::from_secs(30);
+pub const OPEN_PATIENCE: Duration = Duration::from_secs(30);
 
 /// How long a describe may take: the scan's own patience, or a quirks-table
 /// control deadline set longer than it.
@@ -247,6 +247,7 @@ pub enum BrokerError {
 enum Fault {
     Timeout,
     Gone,
+    Busy,
     Refused(String),
 }
 
@@ -255,6 +256,7 @@ impl Fault {
         match self {
             Self::Timeout => "the plugin missed its deadline".to_owned(),
             Self::Gone => "the plugin stopped".to_owned(),
+            Self::Busy => "the plugin is busy in its own window".to_owned(),
             Self::Refused(why) => why.clone(),
         }
     }
@@ -738,6 +740,7 @@ impl Broker {
             match fault {
                 Fault::Timeout => BrokerError::Unexpected("nothing, before the deadline"),
                 Fault::Gone => BrokerError::NoHandshake,
+                Fault::Busy => BrokerError::Refused(fault.sentence()),
                 Fault::Refused(why) => BrokerError::Refused(why.clone()),
             }
         }
@@ -784,6 +787,7 @@ impl Broker {
                 self.strike(false);
                 Err(Fault::Refused(format!("{action}: {message}")))
             }
+            Ok(BrokerMessage::Busy) => Err(Fault::Busy),
             Ok(reply) => {
                 self.strikes = 0;
                 Ok(reply)

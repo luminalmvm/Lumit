@@ -81,20 +81,28 @@ fn cache() -> &'static Mutex<PeakCache> {
 }
 
 #[cfg(feature = "media")]
-fn peak_build_lock(sound: &SoundSource, stereo: bool) -> Option<Arc<Mutex<()>>> {
-    type Builds = Vec<(SoundSource, bool, Weak<Mutex<()>>)>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Picture {
+    Mixed,
+    Sides,
+    Spectrum,
+}
+
+#[cfg(feature = "media")]
+fn peak_build_lock(sound: &SoundSource, picture: Picture) -> Option<Arc<Mutex<()>>> {
+    type Builds = Vec<(SoundSource, Picture, Weak<Mutex<()>>)>;
     static BUILDS: OnceLock<Mutex<Builds>> = OnceLock::new();
     let mut builds = BUILDS.get_or_init(Mutex::default).lock().ok()?;
     builds.retain(|(_, _, lock)| lock.strong_count() > 0);
     if let Some(lock) = builds
         .iter()
-        .find(|(source, sides, _)| source == sound && *sides == stereo)
+        .find(|(source, kind, _)| source == sound && *kind == picture)
         .and_then(|(_, _, lock)| lock.upgrade())
     {
         return Some(lock);
     }
     let lock = Arc::new(Mutex::new(()));
-    builds.push((sound.clone(), stereo, Arc::downgrade(&lock)));
+    builds.push((sound.clone(), picture, Arc::downgrade(&lock)));
     Some(lock)
 }
 
@@ -121,7 +129,7 @@ pub(crate) fn pyramid_for(sound: &SoundSource) -> Option<Arc<PeakPyramid>> {
     if let Some(pyramid) = cached_pyramid(sound) {
         return Some(pyramid);
     }
-    let build = peak_build_lock(sound, false)?;
+    let build = peak_build_lock(sound, Picture::Mixed)?;
     let _build = build.lock().ok()?;
     if let Some(pyramid) = cached_pyramid(sound) {
         return Some(pyramid);
@@ -164,7 +172,7 @@ pub(crate) fn channel_pyramids_for(sound: &SoundSource) -> Option<Arc<[PeakPyram
     if let Some(pyramids) = cached() {
         return pyramids;
     }
-    let build = peak_build_lock(sound, true)?;
+    let build = peak_build_lock(sound, Picture::Sides)?;
     let _build = build.lock().ok()?;
     if let Some(pyramids) = cached() {
         return pyramids;
@@ -237,6 +245,9 @@ impl PeakCache {
 const MAX_SPECTRA_BYTES: usize = 32 * 1024 * 1024;
 
 #[cfg(feature = "media")]
+const DECODE_FRAMES: usize = 1 << 16;
+
+#[cfg(feature = "media")]
 struct SpectraEntry {
     sound: SoundSource,
     grid: Arc<lumit_audio::spectra::Spectrogram>,
@@ -256,6 +267,16 @@ fn spectra_cache() -> &'static Mutex<SpectraCache> {
     CACHE.get_or_init(|| Mutex::new(SpectraCache::default()))
 }
 
+#[cfg(feature = "media")]
+fn cached_spectrogram(sound: &SoundSource) -> Option<Arc<lumit_audio::spectra::Spectrogram>> {
+    let mut held = spectra_cache().lock().ok()?;
+    held.tick = held.tick.wrapping_add(1);
+    let tick = held.tick;
+    let entry = held.entries.iter_mut().find(|e| e.sound == *sound)?;
+    entry.used = tick;
+    Some(Arc::clone(&entry.grid))
+}
+
 /// This sound's spectrogram, decoding and building it on the first ask —
 /// the same look-up/decode/store discipline as [`pyramid_for`], with the
 /// same rule about the lock: never held across the decode (docs/14 §3).
@@ -263,21 +284,27 @@ fn spectra_cache() -> &'static Mutex<SpectraCache> {
 pub(crate) fn spectrogram_for(
     sound: &SoundSource,
 ) -> Option<Arc<lumit_audio::spectra::Spectrogram>> {
-    if let Ok(mut held) = spectra_cache().lock() {
-        held.tick = held.tick.wrapping_add(1);
-        let tick = held.tick;
-        if let Some(entry) = held.entries.iter_mut().find(|e| e.sound == *sound) {
-            entry.used = tick;
-            return Some(Arc::clone(&entry.grid));
-        }
+    if let Some(grid) = cached_spectrogram(sound) {
+        return Some(grid);
+    }
+    let build = peak_build_lock(sound, Picture::Spectrum)?;
+    let _build = build.lock().ok()?;
+    if let Some(grid) = cached_spectrogram(sound) {
+        return Some(grid);
     }
 
-    let buffer = lumit_media::audio::decode_sound(sound, PEAK_RATE).ok()?;
-    let grid = Arc::new(lumit_audio::spectra::Spectrogram::build(
-        &buffer.samples,
-        PEAK_RATE,
-    ));
-    drop(buffer);
+    let mut reader = lumit_media::audio::SoundReader::open(sound, PEAK_RATE).ok()?;
+    let mut builder = lumit_audio::spectra::SpectrogramBuilder::new(PEAK_RATE);
+    let mut at = 0u64;
+    loop {
+        let (chunk, _) = reader.read(at, DECODE_FRAMES, true).ok()?;
+        if chunk.is_empty() {
+            break;
+        }
+        at += (chunk.len() / 2) as u64;
+        builder.push(&chunk);
+    }
+    let grid = Arc::new(builder.finish());
     if grid.is_empty() {
         return None;
     }
@@ -347,5 +374,48 @@ mod tests {
         assert!(pyramid_for(&gone).is_none());
         let held = cache().lock().unwrap();
         assert!(held.entries.is_empty());
+    }
+
+    fn write_noise(path: &std::path::Path, seconds: u32) {
+        let frames = seconds * PEAK_RATE;
+        let bytes = frames * 2;
+        let mut wav: Vec<u8> = Vec::new();
+        wav.extend(b"RIFF");
+        wav.extend((36 + bytes).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend([1u16, 1].into_iter().flat_map(u16::to_le_bytes));
+        wav.extend(
+            [PEAK_RATE, PEAK_RATE * 2]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+        wav.extend([2u16, 16].into_iter().flat_map(u16::to_le_bytes));
+        wav.extend(b"data");
+        wav.extend(bytes.to_le_bytes());
+        wav.extend((0..frames).flat_map(|i| (i.wrapping_mul(7_919) as i16 / 4).to_le_bytes()));
+        std::fs::write(path, wav).unwrap();
+    }
+
+    #[test]
+    fn lanes_asking_for_one_spectrogram_at_once_share_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = (0..4).any(|n| {
+            let path = dir.path().join(format!("{n}.wav"));
+            write_noise(&path, 5);
+            let sound = SoundSource::file(&path);
+            let start = std::sync::Barrier::new(4);
+            let grids: Vec<_> = std::thread::scope(|scope| {
+                let ask = || {
+                    start.wait();
+                    spectrogram_for(&sound).unwrap()
+                };
+                let lanes: Vec<_> = (0..4).map(|_| scope.spawn(ask)).collect();
+                lanes.into_iter().map(|lane| lane.join().unwrap()).collect()
+            });
+            assert!((grids[0].duration_seconds() - 5.0).abs() < 1e-3);
+            grids.iter().all(|grid| Arc::ptr_eq(grid, &grids[0]))
+        });
+        assert!(shared, "each lane read the file for itself");
     }
 }

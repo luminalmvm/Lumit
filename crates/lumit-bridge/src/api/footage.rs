@@ -6,7 +6,7 @@ use uuid::Uuid;
 use flutter_rust_bridge::frb;
 
 use crate::api::{
-    state::{LumitBridgeState, PROJECTS},
+    state::LumitBridgeState,
     BridgeError,
 };
 
@@ -774,13 +774,7 @@ pub(crate) fn attach_proxy(
     item: Uuid,
     path: &std::path::Path,
 ) -> Result<(), BridgeError> {
-    let proj = {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        projects
-            .get(&project)
-            .ok_or(BridgeError::InvalidProject)?
-            .clone()
-    };
+    let proj = crate::api::state::lookup::project(project)?;
 
     let media = {
         let p = proj.read().map_err(|_| BridgeError::ReadFailed)?;

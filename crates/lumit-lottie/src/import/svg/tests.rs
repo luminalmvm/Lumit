@@ -2,13 +2,16 @@
 
 use std::path::Path;
 
-use lumit_core::mask::MaskMode;
-use lumit_core::model::{LayerKind, ProjectItem};
+use lumit_core::mask::{BezierPath, MaskMode};
+use lumit_core::model::{Document, LayerKind, ProjectItem};
+use lumit_core::ops::Op;
+use lumit_core::read_json::read_with_blank_numbers_as_zero;
 use lumit_core::shape::modifier::ShapeEntry;
 use lumit_core::shape::ShapeItem;
 
 use super::import;
 use crate::import::Imported;
+use crate::LottieError;
 
 fn read(svg: &str) -> Imported {
     import(svg.as_bytes(), Path::new("art.svg")).expect("an SVG")
@@ -322,4 +325,118 @@ fn a_drawing_with_too_many_levels_is_refused() {
         assert!(deep(inside, 20), "{inside}");
         assert!(!deep(inside, 100), "{inside}");
     }
+}
+
+#[test]
+fn the_deepest_drawing_read_is_whole_and_can_be_saved_and_opened() {
+    let deep = |levels: usize| {
+        read(&format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"5\" height=\"5\"/>\
+             {}<path d=\"M0 0h9v9h-9zM2 2v3h3v-3zM20 0h9v9z\"/>{}</svg>",
+            "<g>".repeat(levels),
+            "</g>".repeat(levels)
+        ))
+    };
+    let drawn = |imported: &Imported| -> Vec<(BezierPath, u32)> {
+        let layers = &comp(imported).layers;
+        layers
+            .iter()
+            .flat_map(|layer| items(contents(layer)))
+            .map(|item| (item.path.clone(), item.combine))
+            .collect()
+    };
+    let deepest = deep(63);
+    assert_eq!(drawn(&deepest), drawn(&deep(1)));
+    assert_eq!(drawn(&deepest).len(), 4);
+
+    let mut doc = Document::new();
+    doc.items.clone_from(&deepest.items);
+    let saved = serde_json::to_string(&doc).unwrap();
+    let opened: Document = read_with_blank_numbers_as_zero(&saved).expect("the project opens");
+    assert_eq!(opened.items.len(), doc.items.len());
+
+    let added = deepest.items.into_iter().enumerate();
+    let step = Op::Batch {
+        ops: added
+            .map(|(index, item)| Op::AddItem {
+                index,
+                item: Box::new(item),
+            })
+            .collect(),
+    };
+    let line = serde_json::to_string(&step).unwrap();
+    let read: Result<Op, _> = read_with_blank_numbers_as_zero(&line);
+    assert!(read.is_ok(), "{:?}", read.err());
+}
+
+#[test]
+fn a_long_chain_of_clip_paths_masks_or_patterns_is_refused() {
+    let square = "width=\"9\" height=\"9\"";
+    let own = |n: usize, next: &str| {
+        format!("<clipPath id=\"a{n}\" clip-path=\"{next}\"><rect {square}/></clipPath>")
+    };
+    let class = |n: usize, next: &str| {
+        format!(
+            "<style>/* {n} */ circle, clipPath.c{n} {{ clip-rule: evenodd; clip-path: {next} }}\
+             </style><clipPath id=\"a{n}\" class=\"b c{n}\"><path d=\"M0 0h9v9z\"/></clipPath>"
+        )
+    };
+    let mask =
+        |n: usize, next: &str| format!("<mask id=\"a{n}\"><rect {square} mask=\"{next}\"/></mask>");
+    let pattern = |n: usize, next: &str| {
+        format!("<pattern id=\"a{n}\" {square}><rect {square} style=\"fill: {next}\"/></pattern>")
+    };
+    let inherited = |n: usize, next: &str| {
+        format!("<g fill=\"{next}\"><pattern id=\"a{n}\" {square}><rect {square}/></pattern></g>")
+    };
+    let reused = |n: usize, next: &str| {
+        format!(
+            "<g id=\"b{n}\"><rect {square} clip-path=\"{next}\"/></g>\
+             <clipPath id=\"a{n}\"><use href=\"#b{n}\"/></clipPath>"
+        )
+    };
+    let kinds: [(&str, &str, &dyn Fn(usize, &str) -> String); 6] = [
+        ("its own clip path", "clip-path", &own),
+        ("a clip path by class", "clip-path", &class),
+        ("a mask", "mask", &mask),
+        ("a pattern", "fill", &pattern),
+        ("a pattern from above", "fill", &inherited),
+        ("a reused shape", "clip-path", &reused),
+    ];
+    for (what, name, one) in kinds {
+        let chain = |links: usize, last: &str| {
+            let defs: String = (0..links)
+                .map(|n| {
+                    if n + 1 < links {
+                        one(n, &format!("url(#a{})", n + 1))
+                    } else {
+                        one(n, last)
+                    }
+                })
+                .collect();
+            let svg = format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs>{defs}</defs>\
+                 <rect {square} {name}=\"url(#a0)\"/></svg>"
+            );
+            import(svg.as_bytes(), Path::new("art.svg"))
+        };
+        assert!(chain(15, "none").is_ok(), "{what}");
+        assert!(chain(2, "url(#a0)").is_ok(), "{what} in a loop");
+        assert!(
+            matches!(chain(100, "none"), Err(LottieError::TooLarge(_))),
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn reuses_are_counted_from_the_first_shape_with_the_name() {
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs><path id=\"a\" d=\"M0 0{}\"/>\
+         <path id=\"a\" d=\"M0 0h9v9z\"/></defs>{}</svg>",
+        "h1".repeat(50_000),
+        "<use href=\"#a\"/>".repeat(700)
+    );
+    let got = import(svg.as_bytes(), Path::new("art.svg"));
+    assert!(matches!(got, Err(LottieError::TooLarge(_))));
 }

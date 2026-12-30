@@ -18,6 +18,7 @@ use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, La
 thread_local! {
     /// This thread's stop check, put here by the renderer, which holds the token.
     static STOP: Cell<Option<fn() -> bool>> = const { Cell::new(None) };
+    static WAITS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Makes `check` this thread's stop check, and hands back the one before.
@@ -28,6 +29,14 @@ pub fn stop_when(check: Option<fn() -> bool>) -> Option<fn() -> bool> {
 /// Whether the frame this thread is drawing is no longer wanted, as OFX asks too.
 pub fn stopping() -> bool {
     STOP.with(|stop| stop.get().is_some_and(|check| check()))
+}
+
+pub fn wait_for_plugins(waits: bool) -> bool {
+    WAITS.with(|now| now.replace(waits))
+}
+
+pub fn waits_for_plugins() -> bool {
+    WAITS.with(Cell::get)
 }
 
 pub struct Inputs {

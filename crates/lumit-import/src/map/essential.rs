@@ -616,6 +616,7 @@ fn control(
             let mut tries = Vec::new();
             for other in nudged(&source).into_iter().take(if point { 2 } else { 1 }) {
                 let changed = with_leaf(props, &controller.path, &other)?;
+                *conv.report = ImportReport::default();
                 let now = super::shapes::contents(&mut conv, &here, &changed);
                 let now = shape_items(&now);
                 if was.len() != now.len() || was.len() != ours.len() {

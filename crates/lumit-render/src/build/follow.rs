@@ -171,6 +171,9 @@ impl Spliced {
             let mut moments = now.shutter.iter();
             let (_, p) = moments.find(|(m, _)| m.to_bits() == off.to_bits())?;
             let p = p.as_deref()?;
+            if !super::decoded::same_layout(p, now) {
+                return None;
+            }
             Some((*o, Arc::clone(p.source.host()?), p.width, p.height))
         };
         if self.echoes.is_empty() {

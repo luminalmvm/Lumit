@@ -3,6 +3,7 @@ use super::*;
 mod ahead_planes;
 mod coming;
 mod make_room;
+mod sizes;
 
 fn pixels(bytes: usize) -> CompLayerPixels {
     CompLayerPixels {

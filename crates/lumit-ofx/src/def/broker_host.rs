@@ -20,7 +20,7 @@ impl PluginHost for BrokerHost {
         planes: &lumit_core::fx::registry::working::Shared,
     ) -> Result<Option<usize>, String> {
         let Some(mut broker) = self.broker.lock() else {
-            return Err(BUSY.to_owned());
+            return Err(turned_away());
         };
         let instance = self
             .instance_of(&mut broker, id, params)
@@ -44,7 +44,7 @@ impl PluginHost for BrokerHost {
         let Some(mut broker) = self.broker.lock() else {
             return Rendering {
                 frame: source,
-                error: Some(BUSY.to_owned()),
+                error: Some(turned_away()),
             };
         };
         let Some(id) = self.instance_of(&mut broker, instance, params) else {
@@ -121,7 +121,7 @@ impl PluginHost for BrokerHost {
         made_with: &ParamSnapshot,
         handed: &ParamSnapshot,
     ) -> Result<Settled, String> {
-        let mut broker = self.broker.lock().ok_or_else(|| BUSY.to_owned())?;
+        let mut broker = self.broker.lock().ok_or_else(turned_away)?;
         let id = self
             .instance_of(&mut broker, instance, made_with)
             .ok_or_else(|| "the plugin would not make an instance".to_owned())?;

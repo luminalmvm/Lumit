@@ -232,7 +232,10 @@ fn launch(
     let delivery = lumit_render::export::apply_render_overrides(doc, &spec.render_options());
     let doc = delivery.as_ref().unwrap_or(doc);
     let composition = doc.comp(comp).ok_or("export: unknown composition")?;
-    let audio = lumit_render::headless::AudioJobsBuilder::new().audio_jobs(doc, composition);
+    let audio = lumit_render::drawing_thread::within(|| {
+        lumit_render::headless::AudioJobsBuilder::new().audio_jobs(doc, composition)
+    })
+    .unwrap_or_default();
     #[cfg(target_arch = "wasm32")]
     let handle = super::web::start(doc.clone(), comp, &audio, out_path, spec, &codec)?;
     #[cfg(not(target_arch = "wasm32"))]

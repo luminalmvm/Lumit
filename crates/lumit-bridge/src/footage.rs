@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use lumit_core::model::{FootageItem, ProjectItem};
 use lumit_core::{model::Document, store::DocumentStore};
@@ -285,6 +285,7 @@ fn has_fields(_: &Path) -> bool {
 
 enum Job {
     News(News),
+    Late,
     Changed,
     Note { from: u32, body: Value },
 }
@@ -329,6 +330,7 @@ pub(crate) struct Carrier {
     /// which only a test has.
     root: Option<PathBuf>,
     jobs: SyncSender<Job>,
+    late: Mutex<Vec<News>>,
     stop: AtomicBool,
     /// Transfers in flight: how much has crossed, of how much, and which
     /// way. An entry goes when its file is whole or refused.
@@ -455,16 +457,17 @@ impl Footage for Carrier {
     }
 
     fn told(&self, news: News) {
-        // Progress that cannot be queued is dropped: more is coming. The
-        // rest waits its turn, which is never long.
-        match news {
-            News::Moving { .. } => {
-                let _ = self.jobs.try_send(Job::News(news));
-            }
+        // Progress that cannot be queued is dropped: more is coming.
+        let job = match news {
+            News::Moving { .. } => Job::News(news),
             news => {
-                let _ = self.jobs.send(Job::News(news));
+                let mut late = self.late.lock().unwrap_or_else(PoisonError::into_inner);
+                late.retain(|told| *told != news);
+                late.push(news);
+                Job::Late
             }
-        }
+        };
+        let _ = self.jobs.try_send(job);
     }
 }
 
@@ -497,6 +500,7 @@ impl Carrier {
             store,
             root,
             jobs,
+            late: Mutex::new(Vec::new()),
             stop: AtomicBool::new(false),
             moving: Mutex::new(HashMap::new()),
             refused: Mutex::new(HashSet::new()),
@@ -567,9 +571,13 @@ impl Carrier {
                 Err(RecvTimeoutError::Disconnected) => break,
             };
             let mut placed = false;
-            for job in first.into_iter().chain(queue.try_iter()).take(QUEUED) {
+            let late =
+                std::mem::take(&mut *self.late.lock().unwrap_or_else(PoisonError::into_inner));
+            let queued = first.into_iter().chain(queue.try_iter().take(QUEUED));
+            for job in queued.chain(late.into_iter().map(Job::News)) {
                 match job {
                     Job::News(news) => placed |= self.news(news, tell),
+                    Job::Late => {}
                     Job::Changed => changed = true,
                     Job::Note { from, body } => self.heard(from, &body, tell),
                 }

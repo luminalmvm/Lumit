@@ -62,12 +62,52 @@ unsafe extern "system" {
         callback: unsafe extern "system" fn(*mut c_void, u32, usize, u32),
     ) -> usize;
     fn KillTimer(window: *mut c_void, id: usize) -> i32;
+    fn PeekMessageW(
+        message: *mut c_void,
+        window: *mut c_void,
+        first: u32,
+        last: u32,
+        take: u32,
+    ) -> i32;
+    fn DispatchMessageW(message: *const c_void) -> isize;
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    static kCFRunLoopDefaultMode: *const c_void;
+    fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, one_source: u8) -> i32;
 }
 
 #[cfg(windows)]
 unsafe extern "system" fn slow_callback(window: *mut c_void, _: u32, id: usize, _: u32) {
     unsafe { KillTimer(window, id) };
     stall();
+}
+
+#[cfg(windows)]
+fn turn_own_window() {
+    let mut message = [0_u64; 8];
+    let message = message.as_mut_ptr().cast::<c_void>();
+    unsafe {
+        while PeekMessageW(message, std::ptr::null_mut(), 0, 0, 1) != 0 {
+            DispatchMessageW(message);
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_millis(4));
+}
+
+#[cfg(target_os = "macos")]
+fn turn_own_window() {
+    unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.004, 0) };
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn stay_in_own_window(open: &std::path::Path) {
+    let _ = std::fs::write(open, b"open");
+    while open.exists() {
+        turn_own_window();
+    }
 }
 
 pub(super) fn stall() {
@@ -105,6 +145,11 @@ impl IPlugViewTrait for View {
     unsafe fn attached(&self, parent: *mut c_void, _: FIDString) -> tresult {
         if parent.is_null() {
             return kInvalidArgument;
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(open) = std::env::var_os("LUMIT_APLUG_TEST_OWN_WINDOW") {
+            stay_in_own_window(open.as_ref());
+            return kResultOk;
         }
         let slow = std::env::var_os("LUMIT_APLUG_TEST_STALL").is_some();
         if slow {

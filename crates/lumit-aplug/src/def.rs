@@ -745,6 +745,8 @@ impl AudioPlugin for crate::catalogue::Installed {
     }
 }
 
+const LONGEST_DELAY_SECONDS: u32 = 10;
+
 fn sorted(mut routes: Vec<ValueRoute>) -> Arc<[ValueRoute]> {
     routes.sort_unstable_by_key(|route| route.id);
     routes.into()
@@ -846,7 +848,8 @@ impl AudioProcessor for HostedAudio {
     }
 
     fn latency(&self) -> u32 {
-        self.host.latency()
+        let longest = self.rate.saturating_mul(LONGEST_DELAY_SECONDS);
+        self.host.latency().min(longest)
     }
 
     fn may_ring_on(&self) -> bool {

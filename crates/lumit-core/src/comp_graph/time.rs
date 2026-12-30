@@ -408,7 +408,7 @@ fn boxes_within<'a>(
             return of(graph, inst);
         }
         let Some(inner) = node_graph::comp_of(inst)
-            .filter(|id| inst.enabled && !seen.contains(id))
+            .filter(|id| inst.enabled && !crate::nesting::stops(seen, id))
             .and_then(|id| doc.comp(id))
         else {
             return false;

@@ -297,6 +297,12 @@ fn eval_rhai(
     vars: &[(&str, f64)],
     statements: bool,
 ) -> Result<Dynamic, Box<rhai::EvalAltResult>> {
+    let too_deep = || {
+        Box::new(rhai::EvalAltResult::ErrorSystem(
+            "expression".into(),
+            budget::TOO_DEEP.into(),
+        ))
+    };
     let _alone = OnLayer::none();
     let mut scope = Scope::new();
     for (name, value) in vars {
@@ -305,12 +311,7 @@ fn eval_rhai(
 
     if let Some(context) = context.as_ref() {
         if context.current_depth >= MAXIMUM_DEPTH {
-            return Err(Box::new(rhai::EvalAltResult::ErrorSystem(
-                "expression".into(),
-                "expressions nest more than a hundred deep — most likely two \
-                 properties refer to each other"
-                    .into(),
-            )));
+            return Err(too_deep());
         }
 
         apply_context_to_scope(&mut scope, context);
@@ -320,6 +321,9 @@ fn eval_rhai(
     // engine (`to_comp` and the like) is counted as well.
     let _running = budget::Running::begin();
     budget::external();
+    if budget::too_deep() {
+        return Err(too_deep());
+    }
     if !budget::charge(context.as_ref().map_or(0, |c| c.current_depth)) {
         return Err(Box::new(rhai::EvalAltResult::ErrorSystem(
             "expression".into(),
@@ -651,6 +655,10 @@ pub const INTERFACE_STEPS: u32 = MAX_EXPRESSION_OPERATIONS as u32;
 /// would otherwise freeze it for as long as a render lets the same loop run.
 pub fn within_steps<T>(steps: u32, work: impl FnOnce() -> T) -> T {
     budget::sparingly(steps, work)
+}
+
+pub fn give_stack_room(bytes: usize) {
+    budget::give_room(bytes);
 }
 
 /// Run a Rhai expression for the one number a property wants. `-1` when it
@@ -1064,11 +1072,7 @@ fn with_javascript<T>(
         }
     };
     if context.current_depth >= MAXIMUM_DEPTH {
-        return Err(
-            "expressions nest more than a hundred deep — most likely two properties refer to \
-             each other"
-                .into(),
-        );
+        return Err(budget::TOO_DEEP.into());
     }
     run(&program.code, context)
 }

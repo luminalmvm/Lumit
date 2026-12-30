@@ -75,6 +75,7 @@ target_include_directories(desktop_drop_plugin PRIVATE
 # them until main.cpp has added lib\ to the search path.
 target_link_libraries(${BINARY_NAME} PRIVATE delayimp)
 target_link_options(${BINARY_NAME} PRIVATE "/DELAYLOAD:flutter_windows.dll")
+target_link_options(${BINARY_NAME} PRIVATE "/STACK:8388608")
 foreach(plugin ${FLUTTER_PLUGIN_LIST})
   target_link_options(${BINARY_NAME} PRIVATE
     "/DELAYLOAD:$<TARGET_FILE_NAME:${plugin}_plugin>")
