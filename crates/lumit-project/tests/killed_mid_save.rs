@@ -44,8 +44,8 @@ fn save_until_killed() {
 }
 
 fn last(said: &str, what: &str) -> u64 {
-    let numbers = said.lines().filter_map(|line| line.strip_prefix(what));
-    numbers.last().map_or(0, |n| n.trim().parse().unwrap())
+    let mut numbers = said.lines().filter_map(|line| line.strip_prefix(what));
+    numbers.next_back().map_or(0, |n| n.trim().parse().unwrap())
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn a_save_or_an_autosave_that_is_killed_loses_nothing_already_saved() {
             assert_ne!(said.read_line(&mut heard).unwrap(), 0, "{heard}");
         }
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-        let wait = u64::from(now.unwrap().subsec_nanos() / 1_000) % 60_000;
+        let wait = u64::from(now.unwrap().subsec_micros()) % 60_000;
         std::thread::sleep(Duration::from_micros(wait));
         child.kill().unwrap();
         child.wait().unwrap();

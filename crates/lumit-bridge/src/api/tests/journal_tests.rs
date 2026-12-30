@@ -197,7 +197,7 @@ fn a_never_saved_project_comes_back_after_a_crash() {
         assert_eq!(done.found, done.replayed);
         assert!(project.is_dirty().expect("dirty"));
         assert_eq!(project.path().expect("path"), None);
-        assert_eq!(footage_paths(&project), [clip.clone()]);
+        assert_eq!(footage_paths(&project), std::slice::from_ref(&clip));
         let back = names(&project);
         project.new_composition("After".into(), None).expect("comp");
         let edits = journal(&project).read().expect("read").len();
