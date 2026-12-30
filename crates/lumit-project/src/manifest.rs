@@ -6,7 +6,7 @@ use lumit_core::model::{Composition, LayerKind};
 use lumit_core::sequence::effect_stack::is_transform_crop;
 use lumit_core::sequence::geometry::PicturePlacement;
 use lumit_core::sequence::{Clip, ClipSource};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use zip::ZipArchive;
 
 impl Manifest {
@@ -36,6 +36,14 @@ impl Manifest {
         manifest
     }
 
+    fn number(&self) -> &str {
+        self.written_by.trim_start_matches("lumit").trim()
+    }
+
+    fn release(&self) -> Option<(u64, u64, u64)> {
+        semver_triple(self.number().split(['-', '+']).next()?)
+    }
+
     pub(super) fn keep_earlier(&self, json: Option<&str>, path: &Path) -> Result<(), ProjectError> {
         let file = match lumit_ingress::files::open(path) {
             Ok(file) => file,
@@ -49,7 +57,9 @@ impl Manifest {
             return Ok(());
         };
         let version = semver_triple(&held.schema_version);
-        if version >= semver_triple(SCHEMA_VERSION) {
+        let ours = semver_triple(SCHEMA_VERSION);
+        let newer = version > ours || held.release() > self.release();
+        if version >= ours && !newer {
             return Ok(());
         }
         if let Some(json) = json.filter(|_| version >= semver_triple(&self.min_reader)) {
@@ -59,17 +69,14 @@ impl Manifest {
             }
         }
         drop(zip);
-        let beside = beside(path, &held.written_by);
-        #[cfg(not(target_arch = "wasm32"))]
-        if std::fs::hard_link(path, &beside).is_err() {
-            let mut output = std::fs::File::create_new(&beside)?;
-            let mut input = std::fs::File::open(path)?;
-            std::io::copy(&mut input, &mut output)?;
-            output.sync_all()?;
-        }
-        #[cfg(target_arch = "wasm32")]
-        lumit_ingress::files::write(&beside, &lumit_ingress::files::read(path)?)?;
-        Ok(())
+        let version: String = held
+            .number()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+            .take(60)
+            .collect();
+        let mark = format!(" (Lumit {version})");
+        crate::beside::keep(path, &crate::beside::unused(path, Some(&mark)))
     }
 }
 
@@ -84,32 +91,6 @@ fn unchanged(mut entry: impl std::io::Read, mut left: &[u8]) -> Result<bool, Pro
             return Ok(false);
         };
         left = rest;
-    }
-}
-
-fn beside(path: &Path, written_by: &str) -> PathBuf {
-    let part = |s: Option<&std::ffi::OsStr>| s.map(|s| s.to_string_lossy().into_owned());
-    let stem = part(path.file_stem()).unwrap_or_default();
-    let extension = part(path.extension()).unwrap_or_else(|| "lum".into());
-    let version: String = written_by
-        .trim_start_matches("lumit")
-        .trim()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
-        .collect();
-    let mut n = 1;
-    loop {
-        let again = if n == 1 {
-            String::new()
-        } else {
-            format!(" {n}")
-        };
-        let name = format!("{stem} (Lumit {version}){again}.{extension}");
-        let place = path.with_file_name(name);
-        if !lumit_ingress::files::exists(&place) {
-            return place;
-        }
-        n += 1;
     }
 }
 

@@ -82,8 +82,12 @@ void installUnsavedQuestion(BuildContext context) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   };
-  app.offerRecovery = (path) => showRecoveryDialogFrb(
-      context: context, state: app, projectPath: path, crashed: true);
+  app.offerRecovery = (path, {neverSaved = false}) => showRecoveryDialogFrb(
+      context: context,
+      state: app,
+      projectPath: path,
+      crashed: true,
+      neverSaved: neverSaved);
 }
 
 /// Ask, and answer whether the project may go.

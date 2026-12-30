@@ -258,17 +258,12 @@ pub(crate) fn save_packed_with(
     more: MoreEntries<'_>,
     progress: Progress<'_>,
 ) -> Result<Packed, ProjectError> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let stem = path.file_name().map(|n| n.to_string_lossy().into_owned());
     // A number of its own as well as the process's, so two saves started
     // close together never write through the same file.
     static SAVES: AtomicU32 = AtomicU32::new(0);
-    let tmp = dir.join(format!(
-        ".{}.tmp-{}-{}",
-        stem.unwrap_or_else(|| "project.lum".into()),
-        std::process::id(),
-        SAVES.fetch_add(1, Ordering::Relaxed)
-    ));
+    let count = SAVES.fetch_add(1, Ordering::Relaxed);
+    let own = format!("{}-{count}", std::process::id());
+    let tmp = crate::beside::temp(path, own);
 
     let result = (|| -> Result<Packed, ProjectError> {
         let previous = previous.map(archives).unwrap_or_default();
@@ -354,7 +349,9 @@ pub(crate) fn save_packed_with(
         let mut written = doc.clone();
         written.packed.clone_from(&packed);
         zip.start_file("project.json", text)?;
-        zip.write_all(serde_json::to_string(&written)?.as_bytes())?;
+        let json = serde_json::to_string(&written)?;
+        crate::opens_again(&json)?;
+        zip.write_all(json.as_bytes())?;
         let mut file = zip.finish()?;
         // An entry given up part-way leaves its bytes past the end of the
         // archive when what followed was shorter. They are cut off here.
@@ -987,7 +984,9 @@ pub fn autosave_owner(path: &Path) -> Option<PathBuf> {
     if slot.is_empty() || !slot.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    Some(dir.parent()?.join(format!("{project}.lum")))
+    let beside = dir.parent()?;
+    let owner = beside.join(format!("{project}.lum"));
+    Some(crate::beside::uncut(beside, project).unwrap_or(owner))
 }
 
 #[cfg(test)]
