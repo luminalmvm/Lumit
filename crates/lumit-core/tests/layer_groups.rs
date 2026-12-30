@@ -465,3 +465,61 @@ fn a_project_with_no_groups_saves_no_groups_key() {
     let (doc, _, _) = doc_with_four();
     assert!(!serde_json::to_string(&doc).unwrap().contains("groups"));
 }
+
+#[test]
+fn deleting_a_group_or_its_files_lets_go_of_the_layers_that_followed() {
+    use lumit_core::group::order::GroupOrder;
+    use lumit_core::mixer::Duck;
+    use lumit_core::model::{MatteChannel, MatteRef};
+    use lumit_core::routes::AudioSidechain;
+    let (mut doc, comp, ids) = doc_with_four();
+    let solid = Uuid::now_v7();
+    doc.items
+        .push(ProjectItem::Solid(lumit_core::model::SolidDef {
+            id: solid,
+            name: "Solid".into(),
+            colour: LinearColour::BLACK,
+            width: 64,
+            height: 64,
+            extra: serde_json::Map::new(),
+        }));
+    {
+        let c = doc.comp_mut(comp).unwrap();
+        c.layers[1].kind = LayerKind::Solid { def: solid };
+        c.layers[0].parent = Some(ids[1]);
+        c.layers[0].switches.locked = true;
+        c.layers[3].parent = Some(ids[1]);
+        c.layers[3].matte = Some(MatteRef {
+            layer: ids[1],
+            channel: MatteChannel::Alpha,
+            inverted: false,
+            source: Default::default(),
+        });
+        c.layers[3].duck = Some(Duck::behind(ids[1]));
+        c.layers[3].audio_routes.sidechains = vec![AudioSidechain {
+            effect: Uuid::now_v7(),
+            source: ids[1],
+        }];
+    }
+    let group = group_of_ids("Pair", &ids[1..3]);
+    let id = group.id;
+    let store = DocumentStore::new(doc);
+    let index = 0;
+    store
+        .commit(Op::GroupLayers { comp, index, group })
+        .unwrap();
+
+    let before = store.snapshot();
+    let group = GroupOrder::delete_group(before.comp(comp).unwrap(), id).unwrap();
+    let item = lumit_core::ops::delete_item_ops(&before, solid).unwrap();
+    for op in [group, Op::Batch { ops: item }] {
+        let after = store.commit(op).unwrap();
+        let layers = &after.comp(comp).unwrap().layers;
+        assert!(layers.iter().all(|l| l.id != ids[1]));
+        assert!(layers[0].parent.is_none() && layers[0].switches.locked);
+        let last = layers.last().unwrap();
+        assert!(last.parent.is_none() && last.matte.is_none() && last.duck.is_none());
+        assert!(last.audio_routes.is_master());
+        assert_eq!(*store.undo().unwrap().unwrap(), *before);
+    }
+}

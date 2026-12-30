@@ -2692,6 +2692,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _move(PointerMoveEvent event) {
+    if (!mounted) return;
     if (_gainHeld != null) {
       _gainMove(_pointOnLanes(event.position) ?? event.localPosition, event.delta.dy);
       return;
@@ -2732,6 +2733,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _up(PointerUpEvent event, LumitUiState ui) {
+    if (!mounted) return;
     if (_gainHeld != null) {
       _gainUp();
       return;
@@ -2831,6 +2833,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _cancel() {
+    if (!mounted) return;
     _gainHeld = null;
     _gainLive.value = null;
     _escape.end();

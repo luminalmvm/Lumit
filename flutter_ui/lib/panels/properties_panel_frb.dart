@@ -13,6 +13,7 @@ import '../state/effect_target.dart' show StackGraphReference;
 import '../state/layer_bounds.dart' show meshKindOf;
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
+import '../widgets/outlived.dart';
 import '../widgets/share_marks.dart';
 import 'artwork_target.dart';
 import 'clip_artwork_binding.dart';
@@ -166,7 +167,8 @@ class LayerPropertySections extends StatefulWidget {
   State<LayerPropertySections> createState() => _LayerPropertySectionsState();
 }
 
-class _LayerPropertySectionsState extends State<LayerPropertySections> {
+class _LayerPropertySectionsState extends State<LayerPropertySections>
+    with Outlived {
   late final LumitUiState _ui =
       Provider.of<LumitUiState>(context, listen: false);
   late final Set<String> _shut = _ui.folds.effectsShut;
@@ -312,10 +314,12 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         'audio',
       ]),
     ];
-    if (artwork == null && filter == null) {
-      return ListView(padding: const EdgeInsets.symmetric(vertical: 4), children: sections);
-    }
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sections);
+    return ReadOnlyRows(
+      locked: info.switches.locked,
+      child: artwork == null && filter == null
+          ? ListView(padding: const EdgeInsets.symmetric(vertical: 4), children: sections)
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sections),
+    );
   }
 
   Map<String, Widget> _foldCards(
@@ -434,7 +438,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
 
     Widget card(String name, String title, String path,
             List<LayerFoldRow> under, int top) =>
-        FxSection(
+        ReadOnlyRows(locked: false, child: FxSection(
           key: ValueKey<String>('$name-card-$id'),
           title: title,
           onSelect: name == 'masks' ? () => pick(path) : null,
@@ -458,7 +462,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
               ),
           ],
           rows: [for (final each in under) row(each, top)],
-        );
+        ));
 
     final out = <String, Widget>{};
     for (var i = 0; i < rows.length; i++) {

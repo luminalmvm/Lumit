@@ -202,15 +202,17 @@ enum SettingsPage {
 /// scrolled to the row called [row] when it has a reason to send them to one
 /// setting (the command palette).
 Future<void> showSettingsWindowFrb(BuildContext context,
-        {SettingsPage initialPage = SettingsPage.general, String? row}) =>
-    showLumitModal<void>(
-      context: context,
-      id: 'settings',
-      initialSize: settingsWindowSize,
-      minSize: settingsMinSize,
-      builder: (close) => _SettingsWindow(
-          onClose: () => close(null), initialPage: initialPage, row: row),
-    );
+    {SettingsPage initialPage = SettingsPage.general, String? row}) {
+  _SettingsWindowState._up?.widget.onClose();
+  return showLumitModal<void>(
+    context: context,
+    id: 'settings',
+    initialSize: settingsWindowSize,
+    minSize: settingsMinSize,
+    builder: (close) => _SettingsWindow(
+        onClose: () => close(null), initialPage: initialPage, row: row),
+  );
+}
 
 /// The name of every row on [page], for the command palette.
 ///
@@ -286,9 +288,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   int get _largestShipped => _largestChoices
       .lastWhere((side) => side <= 8192, orElse: () => _largestChoices.first);
 
+  static _SettingsWindowState? _up;
+
   @override
   void initState() {
     super.initState();
+    _up = this;
     _pluginsOnCard = pluginsOnGraphicsCard();
     _largest = largestPicture();
     _largestChoices = largestPictureChoices();
@@ -298,7 +303,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       final surfaces =
           Provider.of<LumitUiState>(context, listen: false).surfaces;
       _surfaces = surfaces;
-      surfaces.watchPorts();
       surfaces.tangent.addListener(_surfacesMoved);
       surfaces.ports.addListener(_surfacesMoved);
       surfaces.learning.addListener(_surfacesMoved);
@@ -310,6 +314,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     // cannot happen while the first frame is being built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _surfaces?.watchPorts();
       _showPage(widget.initialPage);
       _toWantedRow();
     });
@@ -4120,6 +4125,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   @override
   void dispose() {
+    if (_up == this) _up = null;
     _pluginScan?.cancel();
     // A window shut with the pointer still on a swatch gets no exit, so the
     // previewed accent is put back here, once the tree has settled.

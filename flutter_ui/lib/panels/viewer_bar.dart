@@ -413,6 +413,10 @@ class _ExposureState extends State<_Exposure> {
   bool _pressed = false;
   bool _typing = false;
 
+  void _release() {
+    if (mounted) setState(() => _pressed = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -443,8 +447,8 @@ class _ExposureState extends State<_Exposure> {
             message: l10n.tipViewerExposure,
             child: Listener(
               onPointerDown: (_) => setState(() => _pressed = true),
-              onPointerUp: (_) => setState(() => _pressed = false),
-              onPointerCancel: (_) => setState(() => _pressed = false),
+              onPointerUp: (_) => _release(),
+              onPointerCancel: (_) => _release(),
               child: Focus(
                 canRequestFocus: false,
                 skipTraversal: true,
