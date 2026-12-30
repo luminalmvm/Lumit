@@ -22,7 +22,9 @@ computer.
 ## Save and open
 
 - **File ▸ Save**, `Ctrl+S` by default, saves the project. A project that has never been
-  saved asks where.
+  saved asks where. If another computer has saved the file since you opened it, that
+  version is kept beside yours, as `name 2.lum`, and a notice names it. A project from
+  another version of Lumit can be kept the same way, as `name (Lumit 0.12.1).lum`.
 - **File ▸ Save as…**, `Ctrl+Shift+S`, saves to a new path. If already saved, it creates a
   new copy at the location.
 - **File ▸ Revert to saved…** throws away every change since the last save, after asking.
@@ -483,9 +485,10 @@ is written.
 
 The interval and how many copies are kept are both under Settings, on the Autosave page:
 every 5 minutes and 5 copies by default. Turning the interval to zero switches the timer
-off. A project that has not changed since its last save or autosave writes nothing, and a
-project that has never been saved has no autosaves. A notice says when a copy cannot be
-written, as in a folder you may only read.
+off. A project that has not changed since its last save or autosave writes nothing. The
+copies of a project that has never been saved are kept with Lumit's own files, and go once
+it is saved or closed. A notice says when a copy cannot be written, as in a folder you may
+only read.
 
 ## Crash recovery
 
@@ -510,7 +513,9 @@ counts as **Don't restore changes**.
 **Restore latest autosave** opens the autosave itself. Saving it asks where to, starting
 from the project's own folder and name. If it cannot be opened, the dialogue asks again.
 
-A project that has never been saved is not recovered after a crash.
+After a crash in a project that has never been saved, Lumit asks the next time it opens. The
+restored project still has no file, so save it to keep it. The browser build does not
+recover a project that has never been saved.
 
 ## Project settings
 

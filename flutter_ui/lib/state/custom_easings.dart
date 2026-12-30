@@ -179,7 +179,7 @@ class CustomEasings {
     return tried;
   }
 
-  static void exportTo(String path) => File(path).writeAsStringSync(_encode());
+  static void exportTo(String path) => writeWhole(File(path), _encode());
 
   /// The shapes in the file at [path] kept after the ones already here, a
   /// clashing name numbered. Returns how many came in, none for a file that

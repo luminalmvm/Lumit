@@ -667,7 +667,7 @@ class ProfilesState extends ChangeNotifier {
         if (key is! String || value is! String || !_safeName(key)) continue;
         wanted.add(key);
         final file = File('${dir.path}${Platform.pathSeparator}$key');
-        if (_text(file) != value) file.writeAsStringSync(value);
+        if (_text(file) != value) writeWhole(file, value);
       }
       for (final entry in dir.listSync()) {
         if (entry is File && !wanted.contains(entry.uri.pathSegments.last)) {

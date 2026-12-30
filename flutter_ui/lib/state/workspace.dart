@@ -629,10 +629,23 @@ void writeWhole(File file, String text) {
 
 void setAside(File file) {
   try {
-    if (file.existsSync()) file.copySync('${file.path}.bad');
+    if (!file.existsSync()) return;
+    file.copySync('${file.path}.bad');
   } on FileSystemException {
     return;
   }
+  final name = file.uri.pathSegments.last;
+  _onSetAside == null ? _setAside.add(name) : _onSetAside!(name);
+}
+
+final List<String> _setAside = [];
+void Function(String name)? _onSetAside;
+
+set onSetAside(void Function(String name) tell) {
+  _onSetAside = tell;
+  _setAside
+    ..forEach(tell)
+    ..clear();
 }
 
 /// How many sets of displays an arrangement is remembered for. A machine meets

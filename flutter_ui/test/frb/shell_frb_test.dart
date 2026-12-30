@@ -35,6 +35,7 @@ import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/finished.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
+import 'package:lumit_flutter/src/rust/api/addons.dart' show addonsDir;
 import 'package:lumit_flutter/src/rust/api/shell.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
@@ -480,6 +481,57 @@ void main() {
       expect(await choice, RecoveryChoice.journal);
       expect(p.uiState.selectedComp?.internalid, recovered.internalid);
       expect(p.uiState.playheadFrame.value, 23);
+    });
+
+    testWidgets('a project that was never saved comes back after a crash',
+        (tester) async {
+      final p = freshProject();
+      final lost = p.state.project!;
+      final scene = lost.newComposition(name: 'Scene');
+      expect(lost.endedBadly(), isTrue);
+      final data = Directory(addonsDir()!).parent;
+      final start = (Platform.isWindows ? data.parent : data)
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('unsaved.lum'))
+          .reduce((a, b) => a.lastModifiedSync().isAfter(b.lastModifiedSync()) ? a : b);
+      final folder = start.parent;
+      final held = {
+        for (final f in folder.listSync().whereType<File>())
+          if (!f.path.endsWith('.lock')) f.path: f.readAsBytesSync()
+      };
+      lost.close();
+      expect(start.existsSync(), isFalse);
+      folder.createSync(recursive: true);
+      held.forEach((path, bytes) => File(path).writeAsBytesSync(bytes));
+
+      final after = freshProject();
+      final left = await tester.runAsync(neverSavedLeft);
+      expect(left, isNotNull);
+      final opener = GlobalKey();
+      await tester.pumpWidget(hostPanel(
+        child: SizedBox(key: opener),
+        state: after.state,
+        uiState: after.uiState,
+        size: const Size(700, 600),
+      ));
+      final choice = showRecoveryDialogFrb(
+        context: opener.currentContext!,
+        state: after.state,
+        projectPath: left!,
+        crashed: true,
+        neverSaved: true,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('recover-autosave')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('recover-journal')));
+      List<Object> comps() =>
+          [for (final comp in after.state.comps()) comp.$1.internalid];
+      await settleFrb(tester, until: () => comps().isNotEmpty);
+      expect(await choice, RecoveryChoice.journal);
+      expect(comps(), [scene.internalid]);
+      expect(after.state.project!.path(), isNull);
+      expect(after.state.holdsUnsaved, isTrue);
     });
 
     /// Each button is its own answer, and the close mark is none of

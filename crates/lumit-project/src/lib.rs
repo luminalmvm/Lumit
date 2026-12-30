@@ -1,3 +1,4 @@
+pub mod beside;
 pub mod bring;
 mod by_name;
 mod dirs;
@@ -6,6 +7,7 @@ pub mod journal_queue;
 pub mod library_home;
 mod manifest;
 pub mod moved;
+mod never_saved;
 mod on_disk;
 mod open_claim;
 pub mod pack;
@@ -53,6 +55,8 @@ pub enum ProjectError {
     /// a sentence rather than the machine's memory.
     #[error("this project file holds {size} bytes where Lumit reads at most {limit}")]
     EntryTooLarge { size: u64, limit: u64 },
+    #[error("this project has more groups inside groups than Lumit can open again")]
+    TooDeep,
     /// A composition whose declared size no picture has. Refused rather than
     /// clamped: a project opened quietly at a size other than the one it states
     /// would export at that size too, and a wrong picture delivered quietly is
@@ -415,16 +419,11 @@ pub fn behind_link(path: PathBuf) -> PathBuf {
 }
 
 pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let stem = path.file_name().map(|n| n.to_string_lossy().into_owned());
-    let tmp = dir.join(format!(
-        ".{}.tmp-{}",
-        stem.unwrap_or_else(|| "project.lum".into()),
-        lumit_ingress::files::process_id()
-    ));
+    let tmp = beside::temp(path, lumit_ingress::files::process_id());
 
     let result = (|| -> Result<(), ProjectError> {
         let json = serde_json::to_string(doc)?;
+        opens_again(&json)?;
         let manifest = Manifest::for_document(doc, &json);
         let file = lumit_ingress::files::create(&tmp)?;
         let mut zip = ZipWriter::new(file);
@@ -489,6 +488,33 @@ const MANIFEST_MAX_BYTES: u64 = 1 << 20;
 /// megabytes of JSON. Half a gigabyte is an order past the largest project the
 /// budgets describe, and is a number rather than no number.
 const PROJECT_JSON_MAX_BYTES: u64 = 512 << 20;
+
+const DEEPEST_JSON: usize = 127;
+
+pub(crate) fn opens_again(json: &str) -> Result<(), ProjectError> {
+    let size = json.len() as u64;
+    if size > PROJECT_JSON_MAX_BYTES {
+        return Err(ProjectError::EntryTooLarge {
+            size,
+            limit: PROJECT_JSON_MAX_BYTES,
+        });
+    }
+    let (mut depth, mut quoted, mut escaped) = (0_usize, false, false);
+    for byte in json.bytes() {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if quoted => escaped = true,
+            b'"' => quoted = !quoted,
+            b'{' | b'[' if !quoted => depth += 1,
+            b'}' | b']' if !quoted => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if depth > DEEPEST_JSON {
+            return Err(ProjectError::TooDeep);
+        }
+    }
+    Ok(())
+}
 
 /// One archive entry as text, refusing one that decompresses past `limit`.
 ///
@@ -725,16 +751,10 @@ pub fn forward_migrate(doc: &mut Document) -> Result<(), ProjectError> {
 
 /// Rotating autosaves beside the project: `<stem>.autosave-1.lum` is newest.
 pub fn autosave(doc: &Document, project_path: &Path, keep: usize) -> Result<PathBuf, ProjectError> {
-    let dir = project_path
-        .parent()
-        .unwrap_or(Path::new("."))
-        .join("autosaves");
-    lumit_ingress::files::create_dir_all(&dir)?;
-    let stem = project_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "project".into());
-    let slot = |k: usize| dir.join(format!("{stem}.autosave-{k}.lum"));
+    let slot = |k: usize| beside::autosave_slot(project_path, k);
+    if let Some(dir) = slot(0).parent() {
+        lumit_ingress::files::create_dir_all(dir)?;
+    }
 
     let next = slot(0);
     save(doc, &next)?;
@@ -1570,6 +1590,7 @@ fn unique_name(base: &str, used: &mut std::collections::HashSet<String>) -> Stri
 pub struct JournalFile {
     path: PathBuf,
     restore: std::sync::Arc<str>,
+    start: Option<std::sync::Arc<never_saved::Start>>,
 }
 
 impl JournalFile {
@@ -1591,6 +1612,7 @@ impl JournalFile {
     /// the file the save has replaced.
     pub fn hand_to(&self, other: &JournalFile) {
         let _ = other.clear();
+        self.forget_start();
         if self.size() > 0 {
             if let Some(parent) = other.path.parent() {
                 let _ = lumit_ingress::files::create_dir_all(parent);
@@ -1604,6 +1626,7 @@ impl JournalFile {
         Self {
             path,
             restore: Default::default(),
+            start: None,
         }
     }
 
@@ -1624,11 +1647,17 @@ impl JournalFile {
             let _ = lumit_ingress::files::remove_file(&self.path);
             let _ = lumit_ingress::files::remove_file(&closed);
         }
-        if !self.restore.is_empty() && lumit_ingress::files::len(&self.path).unwrap_or(0) == 0 {
-            lumit_ingress::files::append(&self.path, self.restore.as_bytes())?;
+        self.write_start()?;
+        let before = lumit_ingress::files::len(&self.path).unwrap_or(0);
+        let restore = if before == 0 { &*self.restore } else { "" };
+        let bytes = [restore.as_bytes(), lines].concat();
+        let written = lumit_ingress::files::append(&self.path, &bytes);
+        #[cfg(not(target_arch = "wasm32"))]
+        if written.is_err() {
+            let torn = OpenOptions::new().write(true).open(&self.path);
+            let _ = torn.and_then(|file| file.set_len(before));
         }
-        lumit_ingress::files::append(&self.path, lines)?;
-        Ok(())
+        Ok(written?)
     }
 
     /// Read every replayable op. A torn final line (crash mid-append) is
@@ -1714,7 +1743,8 @@ impl JournalFile {
     }
 
     pub fn clear(&self) -> Result<(), ProjectError> {
-        journal_queue::flush();
+        journal_queue::settle(&self.path);
+        self.forget_start();
         let _ = lumit_ingress::files::remove_file(&self.closed_marker());
         match lumit_ingress::files::remove_file(&self.path) {
             Ok(()) => {}

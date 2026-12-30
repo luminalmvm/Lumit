@@ -101,11 +101,13 @@ import '../state/dock.dart';
 import '../state/external_links.dart';
 import '../state/file_dialogs.dart';
 import '../state/keymap.dart';
+import '../state/media_library.dart' show assetName;
 import '../state/usage_data.dart' show UsageData;
 import '../state/scene_layers.dart' show sceneLayerActions;
 import '../state/settings.dart' show ScriptEvent, ToolBarPosition, effectiveUiScale;
 import '../state/viewer_view.dart';
-import '../state/workspace.dart' show UserWorkspace, Workspace, autosavePath;
+import '../state/workspace.dart'
+    show UserWorkspace, Workspace, autosavePath, writeWhole;
 import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -238,7 +240,7 @@ List<MenuEntry> userWorkspaceRows(
         Workspace.userWorkspaceFile(active).uri.pathSegments.last);
     if (path == null) return;
     try {
-      await File(path).writeAsString(saved.encode());
+      writeWhole(File(path), saved.encode());
       app.postNotice(l10n.workspaceExported(active), done: true);
     } catch (_) {
       app.postNotice(l10n.workspaceFileUnwritable, error: true);
@@ -3648,8 +3650,11 @@ Future<void> saveProjectFrb(
   try {
     final packs = project.packState();
     final String written;
+    final String? kept;
     if (!pack && !packs.autoPack && packs.packed == 0) {
-      written = await project.save(path: target);
+      final saved = await project.savePacked(path: target, packAll: false);
+      written = saved.path;
+      kept = saved.kept;
       app.postNotice(l10n.savedTo(written));
     } else {
       final saved = await app.withBusyCard(
@@ -3665,6 +3670,7 @@ Future<void> saveProjectFrb(
         return;
       }
       written = saved.path;
+      kept = saved.kept;
       if (saved.leftOut > 0) {
         app.postNotice(l10n.packedProjectLeftOut(saved.leftOut), error: true);
       } else if (pack) {
@@ -3672,6 +3678,9 @@ Future<void> saveProjectFrb(
       } else {
         app.postNotice(l10n.savedTo(written));
       }
+    }
+    if (kept != null) {
+      app.postNotice(l10n.savedOverChanged(assetName(kept)));
     }
     await handOver(written);
     ui.workspace.rememberProject(written);

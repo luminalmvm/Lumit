@@ -79,6 +79,7 @@ pub struct BridgePackResult {
     /// How many it was asked to carry and does not, because their file could
     /// not be found or read. They stay as they were, referenced by path.
     pub left_out: u32,
+    pub kept: Option<String>,
 }
 
 /// How an unpack ended.
@@ -967,7 +968,12 @@ impl ProjectReference {
             cancelled: false,
             packed: 0,
             left_out: 0,
+            kept: None,
         };
+        if previous.as_ref() == Some(&target) {
+            let kept = crate::claim::keep_other(&target).map_err(|_| BridgeError::WriteFailed)?;
+            result.kept = kept.map(|path| path.to_string_lossy().into_owned());
+        }
         // A project that packs nothing is written exactly as it always was.
         let packed = if !all && doc.packed.is_empty() {
             lumit_project::save(&doc, &target).map_err(|_| BridgeError::WriteFailed)?;
@@ -1017,6 +1023,7 @@ impl ProjectReference {
             Some(packed.packed)
         };
 
+        crate::claim::remember(&target);
         result.path = target.to_string_lossy().into_owned();
         // The file as it was just written: under a new name it is a new file,
         // and one saved with the switch off is no longer vouched for.

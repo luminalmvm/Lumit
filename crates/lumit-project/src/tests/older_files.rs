@@ -74,12 +74,16 @@ fn written_before(doc: &Document, path: &Path) {
 }
 
 fn written_by(version: &str, doc: &Document, path: &Path) {
+    written_as("0.5.0", version, doc, path);
+}
+
+fn written_as(schema: &str, version: &str, doc: &Document, path: &Path) {
     let mut zip = ZipWriter::new(File::create(path).unwrap());
     let opts = SimpleFileOptions::default();
     zip.start_file("manifest.json", opts).unwrap();
     let manifest = serde_json::json!({
         "format": "lumit-project",
-        "schema_version": "0.5.0",
+        "schema_version": schema,
         "written_by": format!("lumit {version}"),
         "min_reader": "0.1.0",
     });
@@ -192,6 +196,21 @@ fn the_first_save_over_an_older_file_keeps_it_beside() {
     assert_eq!(fs::read(second).unwrap(), prior);
     assert_eq!(fs::read(kept).unwrap(), old);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
+}
+
+#[test]
+fn the_first_save_over_a_newer_lumits_file_keeps_it_beside() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edit.lum");
+    let mut doc = holding(text_layer(None));
+    written_as(SCHEMA_VERSION, "99.1.0", &doc, &path);
+    let newer = fs::read(&path).unwrap();
+    doc.items.clear();
+    save(&doc, &path).unwrap();
+    save(&Document::new(), &path).unwrap();
+    let kept = dir.path().join("edit (Lumit 99.1.0).lum");
+    assert_eq!(fs::read(&kept).unwrap(), newer);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 }
 
 #[test]

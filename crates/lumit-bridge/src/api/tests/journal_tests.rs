@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::shell::{list_autosaves, never_saved_left};
 
 /// A project that was never saved leaves nothing behind when it closes. The
 /// cache used to keep a journal folder for every project ever made.
@@ -144,6 +145,132 @@ fn recovery_finds_the_footage_and_keeps_later_edits() {
     let beside = autosave.parent().expect("its folder");
     crate::footage::find_all(&mut doc, Some(autosave), beside);
     assert_eq!(paths(&doc), [saved, later]);
+}
+
+#[test]
+fn a_never_saved_project_comes_back_after_a_crash() {
+    let journals = tempfile::tempdir().expect("temp dir");
+    let _live = crate::api::state::journals_in(journals.path());
+    let dir = tempfile::tempdir().expect("temp dir");
+    let clip = dir.path().join("clip.mp4");
+    std::fs::write(&clip, "clip").expect("clip");
+    let clip = clip.canonicalize().expect("clip");
+    let first = LumitBridgeState::new_project(None).expect("a new project");
+    first
+        .import_footage(clip.to_string_lossy().into_owned())
+        .expect("imported");
+    crate::autosave::sweep_one(first.id, 5).expect("a copy is kept");
+    first.new_composition("Later".into(), None).expect("comp");
+    let names = |project: &crate::api::project::ProjectReference| -> Vec<String> {
+        let state = project.state().expect("state");
+        let doc = state.read().expect("read").store.snapshot();
+        doc.items
+            .iter()
+            .map(|item| item.name().to_owned())
+            .collect()
+    };
+    let journal = |project: &crate::api::project::ProjectReference| {
+        let state = project.state().expect("state");
+        let journal = state.read().expect("read").journal.clone();
+        let journal = journal.lock().expect("journal").clone();
+        journal.expect("journalled")
+    };
+    let whole = names(&first);
+    assert!(journal(&first).size() > 0);
+    assert_eq!(never_saved_left(), None, "it is still open");
+    let crash = |autosave: bool| {
+        let left = tempfile::tempdir().expect("temp dir");
+        let from = journal(&first).start_file().expect("a start");
+        let from = from.parent().expect("a folder");
+        let id = from.parent().expect("a folder").file_name().expect("an id");
+        let to = left.path().join(id).join("journal");
+        std::fs::create_dir_all(to.join("autosaves")).expect("folders");
+        for entry in walkdir(from) {
+            let name = entry.strip_prefix(from).expect("inside");
+            std::fs::copy(&entry, to.join(name)).expect("copied");
+        }
+        let _journals = crate::api::state::journals_in(left.path());
+        let start = never_saved_left().expect("offered");
+        assert_eq!(list_autosaves(start).len(), 1);
+        let project = LumitBridgeState::new_project(None).expect("a new project");
+        let done = project.restore_never_saved(autosave, None).expect("back");
+        assert_eq!(done.found, done.replayed);
+        assert!(project.is_dirty().expect("dirty"));
+        assert_eq!(project.path().expect("path"), None);
+        assert_eq!(footage_paths(&project), [clip.clone()]);
+        let back = names(&project);
+        project.new_composition("After".into(), None).expect("comp");
+        let edits = journal(&project).read().expect("read").len();
+        assert_eq!(edits, if autosave { 1 } else { 3 }, "a second crash");
+        project.close().expect("closed");
+        assert_eq!(never_saved_left(), None, "closed on purpose");
+        assert_eq!(std::fs::read_dir(left.path()).expect("listed").count(), 0);
+        back
+    };
+    assert_eq!(crash(false), whole);
+    assert_eq!(crash(true), whole[..1]);
+
+    let _journals = crate::api::state::journals_in(journals.path());
+    let file = dir.path().join("edit.lum");
+    first
+        .save(file.to_string_lossy().into_owned())
+        .expect("saved");
+    assert_eq!(
+        std::fs::read_dir(journals.path()).expect("listed").count(),
+        0
+    );
+}
+
+#[test]
+fn a_project_another_computer_saved_is_kept_beside_this_ones_save() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir
+        .path()
+        .canonicalize()
+        .expect("a folder")
+        .join("edit.lum");
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let save = || {
+        let done = project.save_packed(String::new(), false, None);
+        done.expect("saved").kept
+    };
+    let held = |file: &std::path::Path| {
+        let doc = lumit_project::open(file).expect("whole").0;
+        let names = doc.items.iter().map(|item| item.name().to_owned());
+        names.collect::<Vec<_>>()
+    };
+    project.new_composition("Ours".into(), None).expect("comp");
+    project
+        .save(file.to_string_lossy().into_owned())
+        .expect("saved");
+    assert_eq!(save(), None);
+    let ours = held(&file);
+    lumit_project::save(&lumit_core::model::Document::new(), &file).expect("their save");
+    let kept = save().expect("kept");
+    assert_eq!(
+        kept,
+        dir.path()
+            .canonicalize()
+            .expect("a folder")
+            .join("edit 2.lum")
+            .to_string_lossy()
+    );
+    assert!(held(std::path::Path::new(&kept)).is_empty());
+    assert_eq!(held(&file), ours);
+    assert_eq!(save(), None);
+}
+
+fn walkdir(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).expect("listed").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(walkdir(&path));
+        } else if path.extension().is_none_or(|kind| kind != "lock") {
+            found.push(path);
+        }
+    }
+    found
 }
 
 fn walk(dir: &std::path::Path) -> Option<std::path::PathBuf> {

@@ -12558,6 +12558,15 @@
       }
     }
   },
+  "savedOverChanged": "The file had changed. That version is kept as {name}",
+  "@savedOverChanged": {
+    "description": "Bottom-strip notice after a save, when the project file on disk had been changed by another computer or program since it was opened. Lumit saved this project and kept the other version beside it. {name} is that version's file name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "savedTo": "Saved to {path}",
   "@savedTo": {
     "description": "Bottom-strip notice after a successful save. {path} is a file path.",
@@ -21931,6 +21940,18 @@
   "workspaceFileNotAWorkspace": "That file is not a Lumit workspace.",
   "@workspaceFileNotAWorkspace": {
     "description": "Status-line notice when the file chosen for Import workspace is not a workspace at all."
+  },
+  "fileSetAside": "{name} could not be read. It is kept as {kept}",
+  "@fileSetAside": {
+    "description": "Bottom-strip notice when one of Lumit's own files, such as its settings, was damaged, so Lumit starts that part afresh and keeps a copy of the damaged file beside it. {name} is the file's name and {kept} the copy's.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "kept": {
+        "type": "String"
+      }
+    }
   },
   "workspaceFileUnwritable": "That file could not be written.",
   "@workspaceFileUnwritable": {

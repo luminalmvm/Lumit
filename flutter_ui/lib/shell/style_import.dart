@@ -129,7 +129,7 @@ Future<void> importStyle(BuildContext context, LumitState app,
           : '${same.folder}$sep${same.name}.$styleFileExtension';
       try {
         Directory(folder).createSync(recursive: true);
-        await File(to).writeAsString(text);
+        writeWhole(File(to), text);
       } on FileSystemException {
         return app.postNotice(l10n.styleFailed(file), error: true);
       }

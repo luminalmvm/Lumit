@@ -2317,7 +2317,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       final base = workspace.customThemeName == null
           ? workspace.colorScheme
           : workspace.activeCustomTheme?.base;
-      await File(path).writeAsString(
+      writeWhole(File(path),
           encodeThemeFile(CustomTheme.from(name, workspace.solidTheme, base: base)));
       if (mounted) setState(() => _themeMessage = l10n.themeExported(name));
     } catch (e) {
@@ -4096,7 +4096,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final path = await pickKeymapSaveLocation();
     if (path == null) return;
     try {
-      await File(path).writeAsString(km.toJson());
+      writeWhole(File(path), km.toJson());
       if (mounted) setState(() => _keymapMessage = l10n.keymapExported);
     } catch (e) {
       if (mounted) {

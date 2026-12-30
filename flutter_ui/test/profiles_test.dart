@@ -98,6 +98,9 @@ void main() {
       expect(jsonDecode(at(name).readAsStringSync()), isNotNull);
       expect(at('$name.bad').readAsStringSync(), startsWith(name));
     }
+    final told = <String>[];
+    onSetAside = told.add;
+    expect(told, containsAll(kept));
   });
 
   test('a profile comes back as it was left, and the machine stays put',
