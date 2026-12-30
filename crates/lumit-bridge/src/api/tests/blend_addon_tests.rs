@@ -54,8 +54,12 @@ fn a_blend_needs_its_addon_until_it_is_installed_and_again_once_it_is_removed() 
     let item = project
         .import_footage(blend.to_string_lossy().into_owned())
         .expect("imported");
+    let id = item.id;
     comp.place_items(vec![ItemReference::Footage(item)], Default::default())
         .expect("placed");
+    assert_eq!(comp.drawn_models().expect("the scene's"), [id]);
+    let other = add_comp(&project, "Titles");
+    assert!(other.drawn_models().expect("none").is_empty());
     let out = root.path().join("out.mp4").to_string_lossy().into_owned();
     let refused = || {
         let started = comp.start_export(BridgeExportSpec::default(), out.clone());

@@ -2125,6 +2125,11 @@ class CompositionReference {
         that: this,
       );
 
+  List<UuidValue> drawnModels() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceDrawnModels(
+        that: this,
+      );
+
   Future<List<(double, double)>> dropSizes(
           {required List<ItemReference> items, required List<String> paths}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceDropSizes(
