@@ -13,6 +13,7 @@ import '../state/effect_target.dart' show StackGraphReference;
 import '../state/layer_bounds.dart' show meshKindOf;
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
+import '../widgets/outlived.dart';
 import '../widgets/share_marks.dart';
 import 'artwork_target.dart';
 import 'clip_artwork_binding.dart';
@@ -166,7 +167,8 @@ class LayerPropertySections extends StatefulWidget {
   State<LayerPropertySections> createState() => _LayerPropertySectionsState();
 }
 
-class _LayerPropertySectionsState extends State<LayerPropertySections> {
+class _LayerPropertySectionsState extends State<LayerPropertySections>
+    with Outlived {
   late final LumitUiState _ui =
       Provider.of<LumitUiState>(context, listen: false);
   late final Set<String> _shut = _ui.folds.effectsShut;

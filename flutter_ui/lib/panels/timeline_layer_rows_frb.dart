@@ -25,6 +25,7 @@ import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
+import '../widgets/outlived.dart';
 import '../widgets/twirl_sweep.dart';
 import 'audio_routes_frb.dart' show muteSendRow, writeSend;
 import 'placeholder.dart';
@@ -1750,7 +1751,7 @@ class _TimelineParamRow extends StatefulWidget {
   State<_TimelineParamRow> createState() => _TimelineParamRowState();
 }
 
-class _TimelineParamRowState extends State<_TimelineParamRow> {
+class _TimelineParamRowState extends State<_TimelineParamRow> with Outlived {
   final EffectStackEditor _editor = EffectStackEditor();
 
   @override

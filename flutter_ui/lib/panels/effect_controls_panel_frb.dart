@@ -69,6 +69,7 @@ import '../state/file_dialogs.dart';
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import '../widgets/curve_editor.dart';
+import '../widgets/outlived.dart';
 import 'cut_kinds.dart';
 import 'clip_curve_clock.dart';
 import 'clip_artwork_controls.dart';
@@ -149,7 +150,8 @@ class EffectControlsPanelFrb extends StatefulWidget {
   State<EffectControlsPanelFrb> createState() => _EffectControlsPanelFrbState();
 }
 
-class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
+class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb>
+    with Outlived {
   /// The drag in progress, and the writes that end it. Shared with the
   /// Timeline's fold-out, which shows the same rows.
   final EffectStackEditor _effects = EffectStackEditor();

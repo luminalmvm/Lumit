@@ -298,7 +298,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       final surfaces =
           Provider.of<LumitUiState>(context, listen: false).surfaces;
       _surfaces = surfaces;
-      surfaces.watchPorts();
       surfaces.tangent.addListener(_surfacesMoved);
       surfaces.ports.addListener(_surfacesMoved);
       surfaces.learning.addListener(_surfacesMoved);
@@ -310,6 +309,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     // cannot happen while the first frame is being built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _surfaces?.watchPorts();
       _showPage(widget.initialPage);
       _toWantedRow();
     });

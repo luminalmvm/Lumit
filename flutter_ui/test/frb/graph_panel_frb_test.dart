@@ -28,6 +28,7 @@ import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/dropper.dart' show DropperSample;
 import 'package:lumit_flutter/state/effect_target.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
 import 'package:lumit_flutter/src/rust/api/comp_graph.dart' show BridgeInputKind;
@@ -48,17 +49,17 @@ void main() {
       LumitUiState uiState,
       LayerReference layer,
       CompositionReference comp,
-    }) withBlur({bool open = true}) {
+    }) withBlur({bool open = true, String effect = 'blur'}) {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       comp.addSolidLayer();
       final layer = comp.getLayers().single;
-      layer.addEffect(name: 'blur');
+      layer.addEffect(name: effect);
       // Twirled open from outside, so a test can reach a parameter socket
       // nobody has wired yet.
       if (open) {
         final graph = layer.getGraph();
-        final blur = graph.nodes.firstWhere((n) => n.matchName == 'blur').node;
+        final blur = graph.nodes.firstWhere((n) => n.matchName == effect).node;
         layer.setGraph(
           drivers: layer.getGraphDrivers(),
           wiring: BridgeGraphWiring(
@@ -290,6 +291,31 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.pump(const Duration(seconds: 1));
       }
+    });
+
+    testWidgets('a colour can be picked once the panel has gone',
+        (tester) async {
+      final p = withBlur(effect: 'fill');
+      await mount(tester, p);
+      final pick = find.byWidgetPredicate((w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('dropper-fx-'));
+      await tester.tap(pick.first);
+      await tester.pump(const Duration(milliseconds: 500));
+      final arm = p.uiState.dropper.value!;
+      await tester.pumpWidget(const SizedBox());
+      const sample = DropperSample(
+          r: 0.6, g: 0.5, b: 0.4, depth: 0, x: 0, y: 0, region: 1);
+      List<BridgeEffectValue?> held() => [
+            for (final v in p.layer.getEffects().single.getInfo().values)
+              v.value,
+          ];
+      final before = held();
+      arm
+        ..onPreview!(sample)
+        ..onPick(sample);
+      expect(tester.takeException(), isNull);
+      expect(held(), isNot(before));
     });
 
     testWidgets('dragging a driver output onto a parameter wires it, once',

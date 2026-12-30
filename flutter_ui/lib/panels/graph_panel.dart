@@ -73,6 +73,7 @@ import '../state/timeline_columns.dart' show ValueColumn;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/marquee.dart';
+import '../widgets/outlived.dart';
 import 'comp_graph_panel.dart' show CompBoxRows, CompGraphPanel, compBoxRows;
 import 'effect_commands.dart' show EffectCommands;
 import 'effect_param_row_frb.dart'
@@ -1053,7 +1054,10 @@ class GraphPanelFrb extends StatefulWidget {
 }
 
 class _GraphPanelFrbState extends State<GraphPanelFrb>
-    with GraphGroups<GraphPanelFrb>, GraphTies<GraphPanelFrb> {
+    with
+        GraphGroups<GraphPanelFrb>,
+        GraphTies<GraphPanelFrb>,
+        Outlived<GraphPanelFrb> {
   LumitUiState? _ui;
   LayerReference? _layer;
 
