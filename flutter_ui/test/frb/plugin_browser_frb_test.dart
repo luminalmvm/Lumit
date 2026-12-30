@@ -177,5 +177,21 @@ void main() {
       expect(find.byKey(plugin), findsOneWidget);
     });
 
+    testWidgets('a plugin switched off says so with nothing edited',
+        (tester) async {
+      final p = withRack();
+      await tester.pumpWidget(hostPanel(
+        child: const EffectControlsPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.pump();
+      final name = p.layer.getEffects()[1].getInfo().name;
+      setPluginEnabled(effect: name, enabled: false);
+      addTearDown(() => setPluginEnabled(effect: name, enabled: true));
+      p.uiState.model.reread();
+      await tester.pump();
+      expect(find.text('This plugin is switched off'), findsOneWidget);
+    });
   }, skip: !engineAvailable);
 }

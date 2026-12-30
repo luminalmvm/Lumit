@@ -16,6 +16,9 @@ pub trait AudioPlugin: Any + Send + Sync {
         rate: u32,
         context: AudioOpenContext,
     ) -> Option<Arc<dyn AudioProcessor>>;
+    fn switched_off(&self) -> bool {
+        false
+    }
 }
 
 pub type Plugins = BTreeMap<String, Arc<dyn AudioPlugin>>;

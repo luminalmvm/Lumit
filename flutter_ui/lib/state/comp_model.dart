@@ -247,6 +247,11 @@ class CompModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void reread() {
+    _revision = null;
+    refresh();
+  }
+
   /// Re-read **only if the document is actually somewhere this model has not
   /// been**, and say nothing when it is not.
   ///

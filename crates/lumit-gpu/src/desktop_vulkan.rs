@@ -16,6 +16,8 @@ unsafe impl vk::TaggedStructure for Vp9Features {
 unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for Vp9Features {}
 unsafe impl vk::ExtendsDeviceCreateInfo for Vp9Features {}
 
+const NVIDIA: u32 = 0x10de;
+
 #[derive(Clone)]
 pub struct VideoQueues {
     local_heap: Option<LocalHeap>,
@@ -135,8 +137,11 @@ pub(crate) fn open(
                 ),
             ];
             let mut operations = vk::VideoCodecOperationFlagsKHR::empty();
+            let misorders_references = |codec| {
+                props.vendor_id == NVIDIA && codec == vk::VideoCodecOperationFlagsKHR::DECODE_H264
+            };
             for (name, codec) in codecs {
-                if has_video && supports(name) {
+                if has_video && supports(name) && !misorders_references(codec) {
                     if !extensions.contains(&name) {
                         extensions.push(name);
                     }
