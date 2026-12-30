@@ -115,7 +115,7 @@ impl ActionId {
             "cut.insert" => "Insert at the playhead",
             "cut.overwrite" => "Overwrite at the playhead",
             "cut.replace" => "Replace the picked clip",
-            "cut.fit.fill" => "Fit to fill the work area",
+            "cut.fit.fill" => "Fit to fill the time selection",
             "cut.delete.ripple" => "Ripple delete",
             "cut.tool.select" => "Select clips",
             "cut.playhead.cursor" => "Hold to scrub the playhead with the cursor",
