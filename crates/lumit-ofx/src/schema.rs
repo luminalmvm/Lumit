@@ -275,14 +275,8 @@ pub fn secret_names(plugin: &PluginDescriptor) -> BTreeSet<String> {
 #[must_use]
 pub fn owner_names(plugin: &PluginDescriptor) -> BTreeMap<String, String> {
     let mut owners = BTreeMap::new();
-    for page in plugin
-        .params
-        .iter()
-        .filter(|param| param.param_type == param_types::PAGE)
-    {
-        for child in strings(&page.props, keys::PARAM_PAGE_CHILD) {
-            owners.entry(child).or_insert_with(|| page.name.clone());
-        }
+    for (child, page) in page_owners(&plugin.params) {
+        owners.entry(child).or_insert(page.name);
     }
     for param in &plugin.params {
         let parent = string_at(&param.props, keys::PARAM_PARENT, 0).unwrap_or_default();
@@ -655,7 +649,7 @@ fn string_at(props: &PropertySet, key: &str, index: usize) -> Option<String> {
         .map(|text| text.to_string_lossy().into_owned())
 }
 
-fn strings(props: &PropertySet, key: &str) -> Vec<String> {
+pub(crate) fn strings(props: &PropertySet, key: &str) -> Vec<String> {
     match props.get(key) {
         Ok(PropValue::String(values)) => values
             .iter()

@@ -9,8 +9,8 @@
 //! | 290.. | per table, 10 widths of 96 centres: linear sRGB |
 
 use super::spectra::{
-    equal_terms, fluorescent_terms, led_terms, planck_factor, Term, Tint, FLUORESCENT,
-    LED_SPECTRUM, SPECTRA,
+    fluorescent_terms, led_terms, lobe_terms, planck_factor, Term, Tint, FLUORESCENT, LED_SPECTRUM,
+    SPECTRA,
 };
 
 const MAP: usize = 288;
@@ -105,7 +105,7 @@ pub(super) fn put(used: &[usize], tint: Tint, put: &mut dyn FnMut(usize, [f64; 4
         let terms: Vec<Term> = match s {
             LED_SPECTRUM => led_terms().collect(),
             FLUORESCENT => fluorescent_terms(tint).collect(),
-            _ => equal_terms().collect(),
+            _ => lobe_terms(1.0).collect(),
         };
         let planck = planck_factor(s);
         for j in 0..WIDTHS {

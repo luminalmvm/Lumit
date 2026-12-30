@@ -60,28 +60,48 @@ pub(super) fn fullscreen_pipeline(
 ) -> DeferredRenderPipeline {
     let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
     std::sync::LazyLock::new(Box::new(move || {
-        device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some(vertex),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(entry),
-                targets: &[Some(target.into())],
-                compilation_options: Default::default(),
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview: None,
-            cache: None,
-        })
+        single_target_pipeline(
+            &device,
+            &layout,
+            &shader,
+            target.into(),
+            label,
+            vertex,
+            entry,
+        )
     }))
+}
+
+pub(super) fn single_target_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    target: wgpu::ColorTargetState,
+    label: &str,
+    vertex: &str,
+    entry: &str,
+) -> wgpu::RenderPipeline {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vertex),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(entry),
+            targets: &[Some(target)],
+            compilation_options: Default::default(),
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    })
 }
 
 fn view_uniform(ctx: &GpuContext, label: &str, view: DisplayParams) -> wgpu::Buffer {

@@ -12,7 +12,7 @@
 //! and so does a Correction with nothing above it.
 
 use super::{cpu, packed::Packed, Correction, DERIVED_MATTE_VIEW, DERIVED_PX_SCALE};
-use crate::fx::params::{ParamId, Params, ResolvedFx, ResolvedStack};
+use crate::fx::params::{Params, ResolvedFx, ResolvedStack};
 use crate::fx::registry::EffectMetadata;
 use crate::fx::schema::{EffectSchema, MIX_ID};
 
@@ -24,15 +24,13 @@ pub enum Combine {
     Layer,
 }
 
-const COMBINE: ParamId = ParamId::new("combine");
-
 /// How `op` meets the node above it. Serial for anything but a Correction.
 #[must_use]
 pub fn combine_of(op: &ResolvedFx<'_>) -> Combine {
     if op.def.schema().match_name != <Correction as EffectMetadata>::SCHEMA.match_name {
         return Combine::Serial;
     }
-    match op.params.choice(COMBINE, 0) {
+    match op.params.choice(Correction::COMBINE, 0) {
         1 => Combine::Parallel,
         2 => Combine::Layer,
         _ => Combine::Serial,
@@ -102,7 +100,7 @@ pub fn layer(acc: &mut [f32], graded: &[f32], key: Option<&[f32]>, mode: u32, mi
 /// row joins a run, as the run draws its view ([`Run::end`]).
 #[must_use]
 pub fn matte_view_of(p: Params<'_>) -> u32 {
-    if p.choice(COMBINE, 0) == 0 {
+    if p.choice(Correction::COMBINE, 0) == 0 {
         p.float(DERIVED_MATTE_VIEW, 0.0) as u32
     } else {
         0

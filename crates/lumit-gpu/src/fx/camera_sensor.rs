@@ -1,4 +1,3 @@
-use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
@@ -65,10 +64,7 @@ pub(super) fn build(ctx: &GpuContext) -> [wgpu::ComputePipeline; 2] {
         include_str!("../fx_noise_core.wgsl"),
         include_str!("../fx_camera_sensor.wgsl")
     );
-    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
-        label: Some("fx-camera-sensor"),
-        source: wgpu::ShaderSource::Wgsl(super::at_depth(ctx.working(), &source).into()),
-    });
+    let module = ctx.effect_shader("fx-camera-sensor", &source);
     ["camera_sensor", "debayer"].map(|entry| {
         device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("fx-camera-sensor"),

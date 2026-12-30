@@ -213,12 +213,7 @@ impl Session {
         let mut fed: Vec<(Cow<'_, str>, ort::session::SessionInputValue<'_>)> =
             Vec::with_capacity(inputs.len());
         for (name, shape, data) in inputs {
-            if shape.iter().product::<usize>() != data.len() {
-                return Err(MlError::ShapeMismatch);
-            }
-            let tensor = ort::value::Tensor::from_array((*shape, data.to_vec()))
-                .map_err(|_| MlError::ShapeMismatch)?;
-            fed.push((Cow::Borrowed(*name), tensor.into()));
+            fed.push((Cow::Borrowed(*name), tensor(shape, data)?.into()));
         }
 
         let outputs = self.inner.run(fed).map_err(failed)?;

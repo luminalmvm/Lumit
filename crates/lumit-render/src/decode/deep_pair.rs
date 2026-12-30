@@ -61,22 +61,3 @@ pub(super) fn synthesise(
     let painted = paint(&depth::f32_codes_of(&a.rgba), &depth::f32_codes_of(&b.rgba));
     depth::srgb16_of_codes(&painted)
 }
-
-pub(super) fn grays(
-    a: &FramePixels,
-    b: &FramePixels,
-    (w, h): (usize, usize),
-    set: &lumit_flow::FlowSettings,
-) -> (lumit_flow::Gray, lumit_flow::Gray, bool) {
-    match a.format {
-        PixelFormat::Srgb16 => lumit_flow::flow_grays(
-            &depth::srgb8_of(&a.rgba),
-            &depth::srgb8_of(&b.rgba),
-            w,
-            h,
-            set,
-        ),
-        PixelFormat::LinearF32 => lumit_flow::flow_grays_f32(&a.rgba, &b.rgba, w, h, set),
-        PixelFormat::Srgb8 => lumit_flow::flow_grays(&a.rgba, &b.rgba, w, h, set),
-    }
-}

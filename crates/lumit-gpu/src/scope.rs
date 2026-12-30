@@ -42,6 +42,7 @@
 //! nothing while costing a second registered texture and its VRAM. See
 //! `docs/archive/flutter-port/06-REMAINING-WORK.md` for the recorded reasoning.
 
+use crate::fx::lens_blur::{bind_layout, Slot};
 use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::{GpuContext, GpuError};
@@ -213,28 +214,19 @@ impl ScopeEngine {
         // Bin + peak share one layout: src texture (0), counts (1), peak (2),
         // uniform (3). The peak pass ignores `src`, but sharing the layout keeps
         // a single bind group for both passes.
-        let bin_layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("scope-bin-layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Texture {
-                            // textureLoad only (no sampler), so unfilterable is
-                            // the tightest honest declaration.
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    storage_entry(1, false),
-                    storage_entry(2, false),
-                    uniform_entry(3),
-                ],
-            });
+        let bin_layout = bind_layout(
+            &ctx.device,
+            "scope-bin-layout",
+            &[
+                // textureLoad only (no sampler), so unfilterable is
+                // the tightest honest declaration.
+                (0, Slot::Tex),
+                (1, Slot::StorageRw),
+                (2, Slot::StorageRw),
+                (3, Slot::Uniform),
+            ],
+            wgpu::ShaderStages::COMPUTE,
+        );
         let bin_pl = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -243,26 +235,17 @@ impl ScopeEngine {
                 push_constant_ranges: &[],
             });
 
-        let colourise_layout =
-            ctx.device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("scope-colourise-layout"),
-                    entries: &[
-                        storage_entry(4, true),
-                        storage_entry(5, true),
-                        uniform_entry(6),
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 7,
-                            visibility: wgpu::ShaderStages::COMPUTE,
-                            ty: wgpu::BindingType::StorageTexture {
-                                access: wgpu::StorageTextureAccess::WriteOnly,
-                                format: TRACE_FORMAT,
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                            },
-                            count: None,
-                        },
-                    ],
-                });
+        let colourise_layout = bind_layout(
+            &ctx.device,
+            "scope-colourise-layout",
+            &[
+                (4, Slot::Spans),
+                (5, Slot::Spans),
+                (6, Slot::Uniform),
+                (7, Slot::Store(TRACE_FORMAT)),
+            ],
+            wgpu::ShaderStages::COMPUTE,
+        );
         let colourise_pl = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -573,32 +556,6 @@ impl ScopeEngine {
 /// written are exactly the byte values read — the trace holds display-space
 /// bytes the frontend blits as-is, the same as the CPU path's raw buffer.
 const TRACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-
-fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
-}
-
-fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
-}
 
 /// Read the `GRID × GRID` trace textures back as tight RGBA8, one after
 /// another in a single buffer and a single map. The row is exactly

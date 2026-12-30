@@ -203,7 +203,9 @@ pub(super) struct Term {
 }
 
 /// The observer's fourteen half-lobes in linear sRGB, for a flat spectrum.
-fn lobe_terms(k: f64) -> impl Iterator<Item = Term> {
+/// At 1 they are the whole of the daylight and tungsten lists too, which
+/// carry their curve as the slow factor.
+pub(super) fn lobe_terms(k: f64) -> impl Iterator<Item = Term> {
     let t = tables();
     LOBES.into_iter().flat_map(move |(axis, a, b, g, d)| {
         let h = a * t.inv_i[axis] * k;
@@ -220,12 +222,6 @@ fn lobe_terms(k: f64) -> impl Iterator<Item = Term> {
             side,
         })
     })
-}
-
-/// The flat, daylight and tungsten list: the half-lobes alone. Daylight and
-/// tungsten carry their curve as the slow factor.
-pub(super) fn equal_terms() -> impl Iterator<Item = Term> {
-    lobe_terms(1.0)
 }
 
 /// The LED: each half-lobe times each of its two Gaussians, again a Gaussian

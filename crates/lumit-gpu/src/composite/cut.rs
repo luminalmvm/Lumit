@@ -7,6 +7,7 @@ use crate::fx::cloud::Gas;
 use crate::mesh::ModelPicture;
 use crate::GpuContext;
 use glam::Mat4;
+use wgpu::BindingResource::{Buffer, Sampler, TextureView};
 
 const SOLID: f32 = 0.99;
 
@@ -183,38 +184,19 @@ impl Compositor {
                 },
             );
             let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-            let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("composite-depth-layer"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&view(layer.texture)),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: buffer.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(&view(&self.white)),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: wgpu::BindingResource::TextureView(&view(&self.black)),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 5,
-                        resource: wgpu::BindingResource::TextureView(&view(
-                            layer.layer_mask.unwrap_or(&self.white),
-                        )),
-                    },
+            let mask = layer.layer_mask.unwrap_or(&self.white);
+            let group = ctx.bind_group(
+                "composite-depth-layer",
+                &self.layout,
+                [
+                    (0, TextureView(&view(layer.texture))),
+                    (1, Sampler(&self.sampler)),
+                    (2, buffer.as_entire_binding()),
+                    (3, TextureView(&view(&self.white))),
+                    (4, TextureView(&view(&self.black))),
+                    (5, TextureView(&view(mask))),
                 ],
-            });
+            );
             (false, group)
         };
         // Each run's 3D layers, after a clear of where they cover when the run
@@ -565,60 +547,29 @@ impl Compositor {
                     layer.blend.uses_snapshot(),
                 );
                 *pictures.entry(key).or_insert_with(|| {
-                    groups.push(
-                        ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("composite-layer"),
-                            layout: &self.layout,
-                            entries: &[
-                                wgpu::BindGroupEntry {
-                                    binding: 0,
-                                    resource: wgpu::BindingResource::TextureView(
-                                        &ctx.image_view(layer.texture),
-                                    ),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 1,
-                                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 2,
-                                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                        buffer: &uniforms.buffer,
-                                        offset: uniforms.offset,
-                                        size: wgpu::BufferSize::new(size),
-                                    }),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 3,
-                                    resource: wgpu::BindingResource::TextureView(
-                                        &ctx.image_view(
-                                            layer
-                                                .matte
-                                                .as_ref()
-                                                .map(|m| m.texture)
-                                                .unwrap_or(&self.white),
-                                        ),
-                                    ),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 5,
-                                    resource: wgpu::BindingResource::TextureView(
-                                        &ctx.image_view(layer.layer_mask.unwrap_or(&self.white)),
-                                    ),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 4,
-                                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(
-                                        if layer.blend.uses_snapshot() {
-                                            snapshot.as_ref().unwrap_or(&self.black)
-                                        } else {
-                                            &self.black
-                                        },
-                                    )),
-                                },
-                            ],
-                        }),
-                    );
+                    let first = wgpu::BufferBinding {
+                        buffer: &uniforms.buffer,
+                        offset: uniforms.offset,
+                        size: wgpu::BufferSize::new(size),
+                    };
+                    let matte = layer.matte.as_ref().map_or(&self.white, |m| m.texture);
+                    let mask = layer.layer_mask.unwrap_or(&self.white);
+                    let under = snapshot
+                        .as_ref()
+                        .filter(|_| layer.blend.uses_snapshot())
+                        .unwrap_or(&self.black);
+                    groups.push(ctx.bind_group(
+                        "composite-layer",
+                        &self.layout,
+                        [
+                            (0, TextureView(&ctx.image_view(layer.texture))),
+                            (1, Sampler(&self.sampler)),
+                            (2, Buffer(first)),
+                            (3, TextureView(&ctx.image_view(matte))),
+                            (5, TextureView(&ctx.image_view(mask))),
+                            (4, TextureView(&ctx.image_view(under))),
+                        ],
+                    ));
                     groups.len() - 1
                 })
             })

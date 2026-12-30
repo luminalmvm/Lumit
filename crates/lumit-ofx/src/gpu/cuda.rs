@@ -109,11 +109,11 @@ impl Driver {
     }
 }
 
-fn check(what: &str, code: CuResult) -> Result<(), String> {
+pub(super) fn check(what: &str, code: i32) -> Result<(), String> {
     if code == 0 {
         Ok(())
     } else {
-        Err(format!("CUDA {what} failed ({code})"))
+        Err(format!("{what} failed ({code})"))
     }
 }
 
@@ -199,7 +199,7 @@ impl Cuda {
     /// Bind the context to this thread, which is the thread the plugin renders on.
     pub(crate) fn make_current(&self) -> Result<(), String> {
         // SAFETY: a context this value retained and still holds.
-        check("context", unsafe {
+        check("CUDA context", unsafe {
             (self.driver.ctx_set_current)(self.context)
         })
     }
@@ -212,7 +212,7 @@ impl Cuda {
     pub(crate) fn alloc(&self, bytes: usize) -> Result<usize, String> {
         let mut at: CuDevicePtr = 0;
         // SAFETY: a valid out-parameter, on the current context.
-        check("allocation", unsafe {
+        check("CUDA allocation", unsafe {
             (self.driver.mem_alloc)(&raw mut at, bytes.max(1))
         })?;
         usize::try_from(at).map_err(|_| "CUDA gave an address out of range".to_owned())
@@ -220,14 +220,14 @@ impl Cuda {
 
     pub(crate) fn upload(&self, at: usize, bytes: &[u8]) -> Result<(), String> {
         // SAFETY: `at` is a buffer this value allocated at least this long.
-        check("upload", unsafe {
+        check("CUDA upload", unsafe {
             (self.driver.memcpy_htod)(at as CuDevicePtr, bytes.as_ptr().cast(), bytes.len())
         })
     }
 
     pub(crate) fn download(&self, at: usize, into: &mut [u8]) -> Result<(), String> {
         // SAFETY: as above, into a host block exactly this long.
-        check("download", unsafe {
+        check("CUDA download", unsafe {
             (self.driver.memcpy_dtoh)(into.as_mut_ptr().cast(), at as CuDevicePtr, into.len())
         })
     }
@@ -241,7 +241,7 @@ impl Cuda {
     pub(crate) fn finish(&self) -> Result<(), String> {
         self.make_current()?;
         // SAFETY: the driver's own entry point, on the current context.
-        check("render", unsafe { (self.driver.ctx_synchronize)() })
+        check("CUDA render", unsafe { (self.driver.ctx_synchronize)() })
     }
 }
 

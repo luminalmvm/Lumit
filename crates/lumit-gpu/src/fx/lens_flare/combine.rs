@@ -12,6 +12,7 @@ use super::trace::{
 };
 use crate::fx::{work_texture, work_texture_as, FxEngine};
 use crate::GpuContext;
+use wgpu::BindingResource::TextureView;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -202,34 +203,17 @@ impl FxEngine {
                         }),
                         usage: wgpu::BufferUsages::UNIFORM,
                     });
-                let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("fx-lens-flare-detect-bind"),
-                    layout: &lf.detect_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(
-                                &matte.create_view(&Default::default()),
-                            ),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: tiles_buf.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: lights_buf.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: dp.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 4,
-                            resource: sums_buf.as_entire_binding(),
-                        },
+                let bind = ctx.bind_group(
+                    "fx-lens-flare-detect-bind",
+                    &lf.detect_layout,
+                    [
+                        (0, TextureView(&matte.create_view(&Default::default()))),
+                        (1, tiles_buf.as_entire_binding()),
+                        (2, lights_buf.as_entire_binding()),
+                        (3, dp.as_entire_binding()),
+                        (4, sums_buf.as_entire_binding()),
                     ],
-                });
+                );
                 for (pipeline, x, y) in [
                     (&lf.detect_tiles, tiles_x, tiles_y),
                     (&lf.detect_count, tiles_x.div_ceil(8), tiles_y.div_ceil(8)),
@@ -259,26 +243,15 @@ impl FxEngine {
                         contents: bytemuck::cast_slice(&words),
                         usage: wgpu::BufferUsages::UNIFORM,
                     });
-                let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("fx-lens-flare-depth-bind"),
-                    layout: bgl,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(
-                                &tex.create_view(&Default::default()),
-                            ),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: lights_buf.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: dp.as_entire_binding(),
-                        },
+                let bind = ctx.bind_group(
+                    "fx-lens-flare-depth-bind",
+                    bgl,
+                    [
+                        (0, TextureView(&tex.create_view(&Default::default()))),
+                        (1, lights_buf.as_entire_binding()),
+                        (2, dp.as_entire_binding()),
                     ],
-                });
+                );
                 let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("fx-lens-flare-depth-pass"),
                     timestamp_writes: None,
@@ -630,36 +603,18 @@ impl FxEngine {
                                 }),
                                 usage: wgpu::BufferUsages::UNIFORM,
                             });
-                    let deposit_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("fx-lens-flare-deposit-bind"),
-                        layout: &lf.deposit_layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: scratch.rays.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: scratch.accum.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: deposit_dims.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 5,
-                                resource: scratch.windows.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 6,
-                                resource: lights_buf.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 7,
-                                resource: scratch.found.as_entire_binding(),
-                            },
+                    let deposit_bind = ctx.bind_group(
+                        "fx-lens-flare-deposit-bind",
+                        &lf.deposit_layout,
+                        [
+                            (0, scratch.rays.as_entire_binding()),
+                            (1, scratch.accum.as_entire_binding()),
+                            (2, deposit_dims.as_entire_binding()),
+                            (5, scratch.windows.as_entire_binding()),
+                            (6, lights_buf.as_entire_binding()),
+                            (7, scratch.found.as_entire_binding()),
                         ],
-                    });
+                    );
                     // Each stage in its own pass: a patch reads the landings
                     // its neighbours traced, and the pass boundary is what
                     // makes those visible.
@@ -715,28 +670,16 @@ impl FxEngine {
                             }),
                             usage: wgpu::BufferUsages::UNIFORM,
                         });
-                let resolve_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("fx-lens-flare-resolve-bind"),
-                    layout: &lf.resolve_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: resolve_dims.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: wgpu::BindingResource::TextureView(&flare_view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 4,
-                            resource: scratch.accum.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 6,
-                            resource: lights_buf.as_entire_binding(),
-                        },
+                let resolve_bind = ctx.bind_group(
+                    "fx-lens-flare-resolve-bind",
+                    &lf.resolve_layout,
+                    [
+                        (2, resolve_dims.as_entire_binding()),
+                        (3, TextureView(&flare_view)),
+                        (4, scratch.accum.as_entire_binding()),
+                        (6, lights_buf.as_entire_binding()),
                     ],
-                });
+                );
                 {
                     let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                         label: Some("fx-lens-flare-resolve-pass"),
@@ -782,28 +725,15 @@ impl FxEngine {
                                 }),
                                 usage: wgpu::BufferUsages::UNIFORM,
                             });
-                        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("fx-lens-flare-blur-bind"),
-                            layout: &lf.blur_layout,
-                            entries: &[
-                                wgpu::BindGroupEntry {
-                                    binding: 0,
-                                    resource: wgpu::BindingResource::TextureView(
-                                        &src_t.create_view(&Default::default()),
-                                    ),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 1,
-                                    resource: wgpu::BindingResource::TextureView(
-                                        &dst_t.create_view(&Default::default()),
-                                    ),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 2,
-                                    resource: bp.as_entire_binding(),
-                                },
+                        let bind = ctx.bind_group(
+                            "fx-lens-flare-blur-bind",
+                            &lf.blur_layout,
+                            [
+                                (0, TextureView(&src_t.create_view(&Default::default()))),
+                                (1, TextureView(&dst_t.create_view(&Default::default()))),
+                                (2, bp.as_entire_binding()),
                             ],
-                        });
+                        );
                         let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                             label: Some("fx-lens-flare-blur-pass"),
                             timestamp_writes: None,
@@ -926,48 +856,19 @@ impl FxEngine {
                 glow = to;
             }
         }
-        let combine_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-lens-flare-combine-bind"),
-            layout: &lf.combine_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &src.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &flare_tex.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &sb_tex.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(
-                        &out.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: cp_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: lights_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(&glow),
-                },
+        let combine_bind = ctx.bind_group(
+            "fx-lens-flare-combine-bind",
+            &lf.combine_layout,
+            [
+                (0, TextureView(&src.create_view(&Default::default()))),
+                (1, TextureView(&flare_tex.create_view(&Default::default()))),
+                (2, TextureView(&sb_tex.create_view(&Default::default()))),
+                (3, TextureView(&out.create_view(&Default::default()))),
+                (4, cp_buf.as_entire_binding()),
+                (5, lights_buf.as_entire_binding()),
+                (6, TextureView(&glow)),
             ],
-        });
+        );
         {
             let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("fx-lens-flare-combine-pass"),

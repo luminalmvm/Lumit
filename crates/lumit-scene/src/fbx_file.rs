@@ -255,16 +255,9 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
 
     for stack in &root.anim_stacks {
         r.check()?;
-        let limit = memory_limit(r);
         let opts = BakeOpts {
-            temp_allocator: AllocatorOpts {
-                memory_limit: limit,
-                ..AllocatorOpts::default()
-            },
-            result_allocator: AllocatorOpts {
-                memory_limit: limit,
-                ..AllocatorOpts::default()
-            },
+            temp_allocator: allocator(r),
+            result_allocator: allocator(r),
             trim_start_time: true,
             ..BakeOpts::default()
         };
@@ -366,8 +359,11 @@ fn is_obj(r: &Reader) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("obj"))
 }
 
-fn memory_limit(r: &Reader) -> usize {
-    usize::try_from(r.budget.bytes_remaining()).unwrap_or(usize::MAX)
+fn allocator(r: &Reader) -> AllocatorOpts {
+    AllocatorOpts {
+        memory_limit: usize::try_from(r.budget.bytes_remaining()).unwrap_or(usize::MAX),
+        ..AllocatorOpts::default()
+    }
 }
 
 /// The file loaded by ufbx into glTF's space, Y up and in metres, held to the
@@ -408,16 +404,9 @@ fn load(r: &mut Reader, light: bool) -> Result<ufbx::SceneRoot, SceneError> {
             ProgressResult::Continue
         }
     };
-    let limit = memory_limit(r);
     let opts = LoadOpts {
-        temp_allocator: AllocatorOpts {
-            memory_limit: limit,
-            ..AllocatorOpts::default()
-        },
-        result_allocator: AllocatorOpts {
-            memory_limit: limit,
-            ..AllocatorOpts::default()
-        },
+        temp_allocator: allocator(r),
+        result_allocator: allocator(r),
         ignore_geometry: light,
         ignore_animation: light,
         target_axes: CoordinateAxes::right_handed_y_up(),

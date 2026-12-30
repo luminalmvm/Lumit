@@ -402,7 +402,10 @@ pub const MOVE_LOOKS: &[EffectPreset] = &[
     ),
 ];
 
-const fn look(name: &'static str, values: &'static [(&'static str, PresetValue)]) -> EffectPreset {
+pub(crate) const fn look(
+    name: &'static str,
+    values: &'static [(&'static str, PresetValue)],
+) -> EffectPreset {
     EffectPreset {
         name,
         values,

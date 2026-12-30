@@ -460,9 +460,20 @@ fn demodulate(
 /// points a second. The audio filters' own low pass stops at 1 Hz, and the
 /// bands here are a fraction of that.
 fn butterworth(hz: f64, rate: f64) -> Coeffs {
+    low_pass(hz, rate, std::f64::consts::FRAC_1_SQRT_2)
+}
+
+/// A critically damped second-order low pass at `hz` (Q one half), for a
+/// table at `rate` points a second. Its two poles are equal and real, so
+/// every tap of its kernel is positive, forwards or back.
+fn critical(hz: f64, rate: f64) -> Coeffs {
+    low_pass(hz, rate, 1.0)
+}
+
+fn low_pass(hz: f64, rate: f64, damping: f64) -> Coeffs {
     let w0 = std::f64::consts::TAU * hz.clamp(1e-3, rate * 0.45) / rate.max(1e-9);
     let (sin, cos) = w0.sin_cos();
-    let alpha = sin * std::f64::consts::FRAC_1_SQRT_2;
+    let alpha = sin * damping;
     let a0 = 1.0 + alpha;
     let b1 = (1.0 - cos) / a0;
     Coeffs {
@@ -471,23 +482,6 @@ fn butterworth(hz: f64, rate: f64) -> Coeffs {
         b2: b1 * 0.5,
         a1: -2.0 * cos / a0,
         a2: (1.0 - alpha) / a0,
-    }
-}
-
-/// A critically damped second-order low pass at `hz` (Q one half), for a
-/// table at `rate` points a second. Its two poles are equal and real, so
-/// every tap of its kernel is positive, forwards or back.
-fn critical(hz: f64, rate: f64) -> Coeffs {
-    let w0 = std::f64::consts::TAU * hz.clamp(1e-3, rate * 0.45) / rate.max(1e-9);
-    let (sin, cos) = w0.sin_cos();
-    let a0 = 1.0 + sin;
-    let b1 = (1.0 - cos) / a0;
-    Coeffs {
-        b0: b1 * 0.5,
-        b1,
-        b2: b1 * 0.5,
-        a1: -2.0 * cos / a0,
-        a2: (1.0 - sin) / a0,
     }
 }
 

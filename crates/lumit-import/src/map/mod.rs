@@ -695,6 +695,12 @@ fn empty_comp(id: Uuid, name: &str, ae_id: i64) -> Composition {
     }
 }
 
+fn unknown_renderer(comp: &Comp) -> Option<&str> {
+    comp.renderer
+        .as_deref()
+        .filter(|r| !matches!(*r, "ADBE Advanced 3d" | "ADBE Standard 3d"))
+}
+
 fn composition(
     report: &mut ImportReport,
     ae: &Comp,
@@ -745,11 +751,7 @@ fn composition(
             Reason::CompStartIgnored { start },
         );
     }
-    if let Some(renderer) = ae
-        .renderer
-        .as_deref()
-        .filter(|r| !matches!(*r, "ADBE Advanced 3d" | "ADBE Standard 3d"))
-    {
+    if let Some(renderer) = unknown_renderer(ae) {
         report.row(
             path.clone(),
             Outcome::Adjusted,
@@ -785,10 +787,7 @@ fn composition(
             f64::from(ae.width.unwrap_or(1920).max(1)),
             f64::from(ae.height.unwrap_or(1080).max(1)),
         ),
-        solids: ae
-            .renderer
-            .as_deref()
-            .is_some_and(|r| !matches!(r, "ADBE Advanced 3d" | "ADBE Standard 3d")),
+        solids: unknown_renderer(ae).is_some(),
         span: (Rational::ZERO, Rational::ZERO),
         layer_ids: ids.clone(),
         masks: Vec::new(),

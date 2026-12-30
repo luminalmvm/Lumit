@@ -3,7 +3,7 @@ use crate::fx::cpu;
 pub const INVERSE_STEPS: usize = 10;
 const COVER_STEPS: usize = 24;
 const COVER_PROBES: usize = 8;
-const FAR_FOCUS_M: f32 = 1e9;
+pub const FAR_FOCUS_M: f32 = 1e9;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Coefficients {
@@ -74,23 +74,6 @@ pub fn breathing(
     } else {
         s
     }
-}
-
-pub fn breathing_at_far(
-    reference_m: f32,
-    focal_mm: f32,
-    amount: f32,
-    aspect: f32,
-    stabilise: bool,
-) -> [f32; 2] {
-    breathing(
-        FAR_FOCUS_M,
-        reference_m,
-        focal_mm,
-        amount,
-        aspect,
-        stabilise,
-    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

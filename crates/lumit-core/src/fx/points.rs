@@ -354,6 +354,17 @@ pub struct DrawStyle {
     pub mix: f32,
 }
 
+impl DrawStyle {
+    pub(crate) fn disc(feather: f32, mix: f32) -> Self {
+        Self {
+            mode: RenderMode::Disc,
+            feather: (feather / 100.0).clamp(0.0, 1.0),
+            streak_seconds: 0.0,
+            mix: (mix / 100.0).clamp(0.0, 1.0),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Drive {
     #[default]

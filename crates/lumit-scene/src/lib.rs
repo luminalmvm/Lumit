@@ -431,6 +431,13 @@ pub enum SceneError {
     Cancelled,
 }
 
+fn fail(path: &FilePath, reason: impl Into<String>) -> SceneError {
+    SceneError::Read {
+        path: path.to_path_buf(),
+        reason: reason.into(),
+    }
+}
+
 /// The extensions [`read`] opens itself, lower case. The rest of
 /// [`is_model`]'s go through Blender.
 pub const EXTENSIONS: [&str; 13] = [

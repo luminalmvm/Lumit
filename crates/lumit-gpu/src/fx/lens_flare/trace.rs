@@ -559,48 +559,21 @@ impl FxEngine {
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-lens-flare-dbg-bind"),
-            layout: &lf.trace_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: baked.surfaces.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: combos_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: rays_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: found_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: windows_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: lights_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: reflectance.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: bands_buf.as_entire_binding(),
-                },
+        let bind = ctx.bind_group(
+            "fx-lens-flare-dbg-bind",
+            &lf.trace_layout,
+            [
+                (0, baked.surfaces.as_entire_binding()),
+                (1, combos_buf.as_entire_binding()),
+                (2, rays_buf.as_entire_binding()),
+                (3, found_buf.as_entire_binding()),
+                (4, windows_buf.as_entire_binding()),
+                (5, params.as_entire_binding()),
+                (6, lights_buf.as_entire_binding()),
+                (7, reflectance.as_entire_binding()),
+                (8, bands_buf.as_entire_binding()),
             ],
-        });
+        );
         let read_buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("fx-lens-flare-dbg-read"),
             size: rays_size,

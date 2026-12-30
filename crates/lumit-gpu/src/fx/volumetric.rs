@@ -10,6 +10,7 @@ use crate::own_shader::OwnShaders as _;
 use super::lighting::casters::{self, ShadowCasters};
 use super::lighting::maps::map_layout;
 use super::lighting::{air_params, LightingLight};
+use super::phys_draw::entry;
 use super::{work_texture, FxEngine};
 use crate::mesh::shadow::ShadowMaps;
 use crate::GpuContext;
@@ -18,7 +19,7 @@ mod boxes;
 mod embers;
 pub mod lens;
 
-use boxes::{BoxFx, BoxPipelines, Boxes, Spare};
+use boxes::{buffer, texture, BoxFx, BoxPipelines, Boxes, Spare};
 use embers::EmberFx;
 use lens::{wide_texture, HazeLens, LensFx};
 
@@ -186,51 +187,28 @@ impl HazeSlot {
 impl HazeFx {
     fn new(ctx: &GpuContext) -> Self {
         let (device, working) = (&ctx.device, ctx.working());
-        let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty,
-            count: None,
-        };
-        let tex = |binding: u32, filterable: bool, dim: wgpu::TextureViewDimension| {
+        let store = |binding, format| {
             entry(
                 binding,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable },
-                    view_dimension: dim,
-                    multisampled: false,
+                wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::WriteOnly,
+                    format,
+                    view_dimension: wgpu::TextureViewDimension::D2,
                 },
             )
         };
-        let uniform = |binding: u32| {
-            entry(
-                binding,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            )
-        };
-        let store = entry(
-            2,
-            wgpu::BindingType::StorageTexture {
-                access: wgpu::StorageTextureAccess::WriteOnly,
-                format: working,
-                view_dimension: wgpu::TextureViewDimension::D2,
-            },
-        );
+        use wgpu::BufferBindingType::Uniform;
         use wgpu::TextureViewDimension as D;
         let mut entries = vec![
-            tex(1, false, D::D2),
-            store,
-            uniform(3),
-            tex(4, true, D::D2Array),
+            texture(1, false, D::D2),
+            store(2, working),
+            buffer(3, Uniform),
+            texture(4, true, D::D2Array),
             entry(
                 5,
                 wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             ),
-            uniform(6),
+            buffer(6, Uniform),
         ];
         entries.extend(map_layout((8, 15), wgpu::ShaderStages::COMPUTE));
         entries.extend(casters::layout(17, wgpu::ShaderStages::COMPUTE));
@@ -238,18 +216,8 @@ impl HazeFx {
             label: Some("fx-haze-march-layout"),
             entries: &entries,
         });
-        let wide = |binding| {
-            entry(
-                binding,
-                wgpu::BindingType::StorageTexture {
-                    access: wgpu::StorageTextureAccess::WriteOnly,
-                    format: wgpu::TextureFormat::Rgba16Float,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                },
-            )
-        };
-        entries[1] = wide(20);
-        entries.push(wide(23));
+        entries[1] = store(20, wgpu::TextureFormat::Rgba16Float);
+        entries.push(store(23, wgpu::TextureFormat::Rgba16Float));
         let wide_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-haze-wide-layout"),
             entries: &entries,
@@ -257,13 +225,13 @@ impl HazeFx {
         let apply_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-haze-apply-layout"),
             entries: &[
-                tex(0, false, D::D2),
-                tex(1, false, D::D2),
-                store,
-                uniform(6),
-                tex(7, false, D::D2),
-                tex(22, false, D::D2),
-                tex(24, false, D::D2),
+                texture(0, false, D::D2),
+                texture(1, false, D::D2),
+                store(2, working),
+                buffer(6, Uniform),
+                texture(7, false, D::D2),
+                texture(22, false, D::D2),
+                texture(24, false, D::D2),
             ],
         });
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {

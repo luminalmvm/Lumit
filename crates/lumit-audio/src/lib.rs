@@ -20,6 +20,7 @@
 //! stream opens.
 
 use arc_swap::ArcSwapOption;
+use block::SCRATCH_FRAMES;
 use cpal::traits::{DeviceTrait, HostTrait};
 use cpal::Device;
 use lumit_media::audio::AudioBuffer;
@@ -189,10 +190,6 @@ impl Shared {
         (playhead - step + passed.min(step) - late).max(0.0)
     }
 }
-
-/// How many frames the callback mixes at a time: more than a sound card asks
-/// for in one go, so a callback is one walk of the plan.
-const SCRATCH_FRAMES: usize = block::SCRATCH_FRAMES;
 
 const GRAVES: usize = 16;
 

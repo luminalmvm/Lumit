@@ -710,12 +710,8 @@ impl Drop for Ledger {
             }
             process::unwant(meter.tier, meter.id());
         }
-        if self.exports.load(Ordering::Acquire) {
-            process::export(false);
-        }
-        for _ in 0..self.drawing.load(Ordering::Acquire) {
-            process::draw(false);
-        }
+        self.end_export();
+        self.stop_drawing();
     }
 }
 
