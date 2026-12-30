@@ -288,6 +288,7 @@ void main() {
         if (moves) await press.moveBy(const Offset(40, 0));
         await press.up();
         expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 1));
       }
     });
 
