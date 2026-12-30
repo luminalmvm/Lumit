@@ -71,6 +71,7 @@ pub(super) struct Vm<'a> {
     depth: u32,
     within: u32,
     since: u64,
+    held: u64,
     budget: Budget,
     carry_on: &'a mut dyn FnMut(f64) -> bool,
 }
@@ -114,6 +115,7 @@ impl<'a> Vm<'a> {
             depth: 0,
             within: 0,
             since: 0,
+            held: 0,
             budget: Budget::new(LIMITS),
             carry_on,
         };
@@ -168,6 +170,18 @@ impl<'a> Vm<'a> {
     pub fn take(&mut self, bytes: usize) -> Step {
         self.budget.take_bytes(bytes as u64)?;
         Ok(())
+    }
+
+    pub fn holding(&mut self, bytes: usize, run: impl FnOnce(&mut Self) -> Step) -> Step {
+        let (before, limit) = (self.held, LIMITS.bytes);
+        let needed = before.saturating_add(bytes as u64);
+        if needed > limit {
+            return Err(IngressError::Bytes { needed, limit }.into());
+        }
+        self.held = needed;
+        let done = run(self);
+        self.held = before;
+        done
     }
 
     pub fn take_item(&mut self) -> Step {
