@@ -99,9 +99,7 @@ fn keep(doc: &Document, id: Uuid, bytes: &[u8]) -> Option<Kept> {
         .find(|job| job.instance == id);
     if let Some(job) = plane {
         let (dir, key) = (planes::cache_dir()?, job.key?);
-        let body = sidecar::unframe(bytes, planes::MAGIC, planes::FORMAT_VERSION);
-        let record = body.and_then(|body| bincode::deserialize::<planes::Record>(body).ok());
-        let run = record.and_then(planes::record_to_run)?;
+        let run = planes::record_to_run(planes::decode_any(bytes)?)?;
         planes::write_sidecar(&dir, key, &run);
         return Some(Kept::Plane(job));
     }

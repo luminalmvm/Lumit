@@ -519,6 +519,72 @@ fn the_sidecar_round_trips_and_refuses_what_it_cannot_vouch_for() {
 }
 
 #[test]
+fn a_file_whose_sizes_do_not_hold_together_is_refused() {
+    let _guard = serially();
+    let key = PlaneKey::new(&fingerprint(), settings());
+    let (run, _) =
+        analyse(job(2), None, &mut Written { reads: 0 }, &never(), &|_| {}).expect("a run");
+    let whole = encode(key, &run).expect("bytes");
+    assert!(decode_any(&whole).is_some());
+    let breaks: [fn(&mut Record); 8] = [
+        |r| r.frames[0].width = u32::MAX,
+        |r| r.frames[0].bbox = [1, 0, PW, PH],
+        |r| {
+            let side = 4096;
+            r.frames[0].width = side;
+            r.frames[0].height = side;
+            r.frames[0].bbox = [0, 0, side, side];
+            r.frames[0].lz4[..4].copy_from_slice(&(side * side * 2).to_le_bytes());
+        },
+        |r| {
+            let side = 32_768;
+            r.frames[0] = FrameRecord {
+                kind: PlaneKind::Matte,
+                width: side,
+                height: side,
+                bbox: [0; 4],
+                lz4: Vec::new(),
+                ..r.frames[0].clone()
+            };
+        },
+        |r| r.frames[0].lz4[..4].copy_from_slice(&u32::MAX.to_le_bytes()),
+        |r| r.frames[0].lz4.clear(),
+        |r| r.frames.swap(0, 1),
+        |r| r.fps = f64::NAN,
+    ];
+    for (at, spoil) in breaks.iter().enumerate() {
+        let mut record = decode_any(&whole).expect("a record");
+        spoil(&mut record);
+        let body = bincode::serialize(&record).expect("bytes");
+        let bytes = sidecar::frame(MAGIC, FORMAT_VERSION, &body);
+        assert!(decode_any(&bytes).is_none(), "change {at}");
+    }
+
+    let mut data = vec![0; (PW * PH) as usize];
+    let empty = PlaneOut {
+        kind: PlaneKind::Matte,
+        width: PW,
+        height: PH,
+        data: data.clone(),
+    };
+    data[PW as usize + 1] = 200;
+    let boxed = PlaneOut {
+        data,
+        ..empty.clone()
+    };
+    let mattes = run_from_planes(0.0, 2, "test", &[(0, empty), (1, boxed)]).expect("a run");
+    let bytes = encode(key, &mattes).expect("bytes");
+    assert_eq!(decode_any(&bytes).map(|r| r.frames.len()), Some(2));
+    for bbox in [[PW, 1, 1, 1], [1, PH, 1, 1], [u32::MAX, 1, 1, 1], [0; 4]] {
+        let mut record = decode_any(&bytes).expect("a record");
+        record.frames[1].bbox = bbox;
+        let body = bincode::serialize(&record).expect("bytes");
+        let spoiled = sidecar::frame(MAGIC, FORMAT_VERSION, &body);
+        assert!(decode_any(&spoiled).is_none(), "{bbox:?}");
+    }
+}
+
+#[test]
 fn an_analysis_filed_under_the_other_provider_is_found() {
     let _guard = serially();
     let Some(other) = settings().on_the_other_provider() else {

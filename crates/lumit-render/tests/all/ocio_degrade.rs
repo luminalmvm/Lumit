@@ -15,7 +15,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use lumit_core::model::{ColourManagement, Document, FootageItem, MediaRef, ProjectItem};
-use lumit_render::colour::{ColourState, Edge};
+use lumit_render::colour::{ColourState, Edge, Item};
 use uuid::Uuid;
 
 const GOOD: &str = r#"
@@ -140,6 +140,49 @@ fn a_config_that_vanished_degrades_calmly_and_says_so() {
     assert!(loaded
         .artefact(&Edge::Input("srgb_texture".into()))
         .is_none());
+}
+
+#[test]
+fn a_config_over_the_file_limit_is_named_as_too_large() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.ocio");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(lumit_colour::config::CONFIG_FILE_BYTES + 1)
+        .unwrap();
+    let doc = doc_naming(&path);
+    let mut state = ColourState::default();
+    state.sync(&doc);
+    let loaded = state.loaded().unwrap().clone();
+    let why = loaded.problem.clone().expect("it says why");
+    assert!(why.contains("larger than Lumit reads"), "{why}");
+    std::io::Write::write_all(&mut &file, b"x").unwrap();
+    state.sync(&doc);
+    assert!(std::sync::Arc::ptr_eq(&loaded, state.loaded().unwrap()));
+}
+
+#[test]
+fn a_space_of_too_many_steps_is_listed_with_its_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.ocio");
+    let step =
+        "!<RangeTransform> {min_in_value: 0, max_in_value: 1, min_out_value: 0, max_out_value: 1}";
+    for (steps, listed) in [(200, false), (300, true)] {
+        let steps = vec![step; steps].join(", ");
+        let busy = format!(
+            "  - !<ColorSpace> {{name: busy, to_reference: !<GroupTransform> {{children: [{steps}]}}}}\n"
+        );
+        std::fs::write(&path, format!("{GOOD}{busy}")).unwrap();
+        let mut state = ColourState::default();
+        state.sync(&doc_naming(&path));
+        let loaded = state.loaded().unwrap();
+        assert!(loaded.usable(), "{:?}", loaded.problem);
+        let busy = loaded.problems().get(&Item::Input("busy".into()));
+        assert_eq!(busy.is_some(), listed, "{busy:?}");
+        assert_eq!(
+            loaded.artefact(&Edge::Input("busy".into())).is_none(),
+            listed
+        );
+    }
 }
 
 #[test]

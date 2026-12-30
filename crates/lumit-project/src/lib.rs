@@ -298,7 +298,9 @@ fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
 /// so it can never be read twice.
 fn take_retime_store(owner: &mut serde_json::Value) -> Option<lumit_core::retime::Retime> {
     let old = owner.get_mut("retime").map(serde_json::Value::take)?;
-    serde_json::from_value(old).ok() // unreadable: opens un-retimed, not wrong
+    let store: lumit_core::retime::Retime = serde_json::from_value(old).ok()?;
+    store.validate().ok()?; // unreadable: opens un-retimed, not wrong
+    Some(store)
 }
 
 /// Write `store` onto `dest` as the Retime **property**, with its
@@ -2427,6 +2429,30 @@ mod tests {
             (property.value_at(4.0) - 2.0).abs() < 1e-9,
             "and it still shows the source moment it used to"
         );
+    }
+
+    #[test]
+    fn an_old_segment_store_that_does_not_add_up_opens_un_retimed() {
+        use lumit_core::retime::Retime;
+        use lumit_core::time::Rational;
+
+        let half = Rational::new(1, 2).unwrap();
+        let mut store = Retime::constant_speed(Rational::ONE, Rational::ZERO, half);
+        store.segments.clear();
+        let store = serde_json::to_value(&store).unwrap();
+        let doc = serde_json::json!({ "comps": [{ "layers": [
+            { "kind": { "Footage": { "retime": store.clone() } } },
+            { "kind": { "Sequence": { "clips": [{ "retime": store }] } } },
+        ] }] });
+        let doc = run_migrations(MIGRATIONS, doc, (0, 1, 0));
+        for at in [
+            "0/kind/Footage/retime",
+            "0/retime",
+            "1/kind/Sequence/clips/0/retime",
+        ] {
+            let left = doc.pointer(&format!("/comps/0/layers/{at}"));
+            assert!(left.is_none_or(serde_json::Value::is_null), "{at}");
+        }
     }
 
     #[test]

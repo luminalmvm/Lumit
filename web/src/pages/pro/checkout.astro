@@ -19,7 +19,7 @@ const SANDBOX = import.meta.env.PUBLIC_PADDLE_ENV === "sandbox";
       <div id="pay-ready" hidden>
         <h1 class="sec-title optical-type mt-7">Complete your purchase.</h1>
         <div class="optical-start mt-9 flex flex-wrap gap-3">
-          <a class="btn btn-pro" href="" id="pay-again">Open checkout</a>
+          <a class="btn btn-pro" href="" id="pay-again" data-light="fill">Open checkout</a>
         </div>
         <p class="mt-4 text-[14px] text-fg-3">
           ${MONTHLY} a month or ${YEARLY} a year. Renews until you cancel from Manage subscription in Lumit.
@@ -29,7 +29,7 @@ const SANDBOX = import.meta.env.PUBLIC_PADDLE_ENV === "sandbox";
       <div id="pay-empty">
         <h1 class="sec-title optical-type mt-7">Get Pro in Lumit.</h1>
         <div class="optical-start mt-9 flex flex-wrap gap-3">
-          <a class="btn btn-pro" href="/pro">What is in Pro</a>
+          <a class="btn btn-lit" href="/pro" data-light="edge" data-face="#1a1d20">What is in Pro</a>
           <a class="btn btn-ghost" href="/download">Download Lumit</a>
         </div>
       </div>
@@ -65,4 +65,8 @@ const SANDBOX = import.meta.env.PUBLIC_PADDLE_ENV === "sandbox";
     };
     document.head.append(paddle);
   })();
+</script>
+
+<script>
+  import "../../scripts/light";
 </script>

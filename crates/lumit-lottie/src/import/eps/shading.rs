@@ -74,10 +74,12 @@ fn simplest(all: &[(f64, [f64; 3])], most: usize) -> Vec<(f64, [f64; 3])> {
     }
 }
 
+const LONGEST_LIST: u32 = 65_535;
+
 impl Vm<'_> {
     fn floats(&mut self, dict: u32, name: &str) -> Option<Vec<f64>> {
         match self.get(dict, name)?.kind {
-            Kind::Array(s) => self.list(s).ok(),
+            Kind::Array(s) if s.len <= LONGEST_LIST => self.list(s).ok(),
             _ => None,
         }
     }
@@ -205,7 +207,10 @@ impl Vm<'_> {
             Kind::Array(s) if !function.exec => {
                 self.step(u64::from(s.len) / 8)?;
                 let mut out = Vec::new();
-                for f in self.arena.items(s).to_vec() {
+                for i in 0..s.len as usize {
+                    let Some(f) = self.arena.items(s).get(i).copied() else {
+                        break;
+                    };
                     out.extend(self.evaluate(f, input, 1, depth + 1)?.first());
                 }
                 Ok(out)

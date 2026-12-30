@@ -738,23 +738,15 @@ impl Retime {
             },
             RetimeSegment::Rate(_) => SideInterp::Linear,
         };
-        let last = self.boundaries.len().saturating_sub(1);
+        let before = |i: usize| i.checked_sub(1).and_then(|i| self.segments.get(i));
         self.boundaries
             .iter()
             .enumerate()
             .map(|(i, b)| Keyframe {
                 time: b.t,
                 value: b.s.to_f64(),
-                interp_in: if i == 0 {
-                    SideInterp::Linear
-                } else {
-                    in_side(&self.segments[i - 1])
-                },
-                interp_out: if i == last {
-                    SideInterp::Linear
-                } else {
-                    out_side(&self.segments[i])
-                },
+                interp_in: before(i).map_or(SideInterp::Linear, in_side),
+                interp_out: self.segments.get(i).map_or(SideInterp::Linear, out_side),
             })
             .collect()
     }
