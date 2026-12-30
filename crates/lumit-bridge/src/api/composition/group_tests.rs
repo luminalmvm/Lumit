@@ -419,12 +419,7 @@ fn a_group_switch_passes_over_the_locked_layers_in_it() {
 
     comp.set_group_switch(group, BridgeGroupSwitch::Visible, false)
         .expect("the others turn off");
-    let switches = |i: usize| {
-        comp.get_model().expect("model").layers[i]
-            .info
-            .switches
-            .clone()
-    };
+    let switches = |i: usize| comp.get_model().expect("model").layers[i].info.switches;
     assert!(!switches(0).visible && switches(1).visible && !switches(2).visible);
     project.undo().expect("undo");
     assert!(switches(0).visible && switches(2).visible);
