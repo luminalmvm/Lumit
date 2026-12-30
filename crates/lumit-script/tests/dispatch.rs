@@ -1291,3 +1291,21 @@ fn retime_written_on_a_row_of_clips_is_refused_and_not_ignored() {
     assert_eq!(*before, *host.store().snapshot());
     write(Value::Null).unwrap();
 }
+
+#[test]
+fn deleting_a_layer_lets_go_of_the_layers_that_followed_it() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    call(&host, "comp.new", json!({ "name": "Main" }));
+    for name in ["Rig", "Child"] {
+        let layer = json!({ "comp": "Main", "kind": "null", "name": name });
+        call(&host, "layer.add", layer);
+    }
+    let parent = json!({ "comp": "Main", "layer": "Child", "parent": "Rig" });
+    call(&host, "layer.set", parent);
+    let before = host.store().snapshot();
+    let rig = json!({ "comp": "Main", "layer": "Rig" });
+    call(&host, "layer.delete", rig);
+    let child = json!({ "comp": "Main", "layer": "Child" });
+    assert_eq!(call(&host, "layer.get", child)["parent"], Value::Null);
+    assert_eq!(*host.store().undo().unwrap().unwrap(), *before);
+}

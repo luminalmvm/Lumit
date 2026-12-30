@@ -22,6 +22,7 @@ pub struct EffectEngines {
     thirty_two: OnceLock<Arc<FxEngine>>,
     deferred: AtomicBool,
     exact_until_whole: AtomicBool,
+    light_in_turns: AtomicBool,
     earlier_bakes: u64,
     earlier_substitutions: u64,
 }
@@ -98,6 +99,7 @@ impl EffectEngines {
             Arc::new(fx)
         });
         fx.set_deferred_flare_bakes(self.deferring());
+        fx.set_cloud_light_in_turns(self.light_in_turns.load(Ordering::Acquire));
         fx
     }
 
@@ -106,6 +108,7 @@ impl EffectEngines {
             ctx.working_in(WORKING_FORMAT, || {
                 let fx = FxEngine::new(ctx);
                 fx.set_deferred_flare_bakes(self.deferring());
+                fx.set_cloud_light_in_turns(self.light_in_turns.load(Ordering::Acquire));
                 Arc::new(fx)
             })
         })
@@ -115,6 +118,13 @@ impl EffectEngines {
         self.deferred.store(deferred, Ordering::Release);
         for fx in self.initialised() {
             fx.set_deferred_flare_bakes(self.deferring());
+        }
+    }
+
+    pub fn set_light_in_turns(&self, in_turns: bool) {
+        self.light_in_turns.store(in_turns, Ordering::Release);
+        for fx in self.initialised() {
+            fx.set_cloud_light_in_turns(in_turns);
         }
     }
 

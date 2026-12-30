@@ -542,7 +542,12 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                             );
                         }
                     }
-                    Err(_) if lumit_render::cancel::requested() => playback.retry_frame(position),
+                    Err(err)
+                        if lumit_render::cancel::requested()
+                            || err == lumit_render::cancel::CANCELLED =>
+                    {
+                        playback.retry_frame(position);
+                    }
                     Err(_)
                         if state.renderer.frames_yielded() != yields
                             && state.renderer.frames_over_budget() == before.0
