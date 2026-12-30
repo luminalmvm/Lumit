@@ -1122,6 +1122,7 @@ fn comp_walk(
                 mask_cov: None,
             }))
         };
+    let on_a_model = std::cell::Cell::new(false);
     let nested_comp_draw =
         |src: &lumit_core::model::Layer, mode| -> Option<Box<crate::draw::NestedInputDraw>> {
             let lumit_core::model::LayerKind::Precomp { comp: nested_id } = &src.kind else {
@@ -1143,6 +1144,11 @@ fn comp_walk(
             );
             let doc = placed.as_ref().unwrap_or(doc);
             let nested = doc.comp(*nested_id).unwrap_or(nested);
+            let unguided = on_a_model
+                .get()
+                .then(|| nested::without_guides(nested))
+                .flatten();
+            let nested = unguided.as_ref().unwrap_or(nested);
             // The Retime map (§5.6): a matte source and a background plate read
             // the moment their layer shows, exactly as the picture road does.
             let slt =
@@ -2393,6 +2399,7 @@ fn comp_walk(
 
     match probe {
         Some(Probe::Picture { effect, row, found }) => {
+            on_a_model.set(effect.effect.match_name == lumit_core::model_material::MATCH_NAME);
             *found = layer_slot(effect, row);
             return Vec::new();
         }
@@ -3769,8 +3776,10 @@ fn comp_walk(
                     moments::picture_at(doc, comp, times, frame_pixels, visited, by, (e, row))
                 };
                 let pictures: crate::model::Pictures<'_> = (&layer_slot, &held);
-                let Some(draw) = crate::model::draw(doc, comp, layer, t_comp, &context, pictures)
-                else {
+                on_a_model.set(true);
+                let draw = crate::model::draw(doc, comp, layer, t_comp, &context, pictures);
+                on_a_model.set(false);
+                let Some(draw) = draw else {
                     continue;
                 };
                 (DrawSource::Model(Box::new(draw)), (1.0, 1.0))

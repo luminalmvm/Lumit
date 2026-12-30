@@ -33279,6 +33279,58 @@
   "@fxBaseColourLayer": {
     "description": "Effect controls and the Timeline: a row on a Model layer's material. Which layer's picture stands in for the base colour."
   },
+  "editTexture": "Edit texture",
+  "@editTexture": {
+    "description": "A 3D model material's menu in Effect controls and the Timeline: opens the material's picture as a composition, made the first time."
+  },
+  "editTextureShort": "Edit",
+  "@editTextureShort": {
+    "description": "Small button beside a 3D model material's Base colour layer in Effect controls. Opens the material's picture as a composition; its tooltip reads Edit texture."
+  },
+  "editTextureName": "{material} texture",
+  "@editTextureName": {
+    "description": "Name of the composition Edit texture makes for a 3D model's material.",
+    "placeholders": {
+      "material": {
+        "type": "String"
+      }
+    }
+  },
+  "editTextureFolder": "{model} textures",
+  "@editTextureFolder": {
+    "description": "Name of the Project panel folder that holds what Edit texture makes for one 3D model.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "editTexturePicture": "{material} picture",
+  "@editTexturePicture": {
+    "description": "Name of the footage item holding the model file's own picture for a material, made by Edit texture. Also the name of the file on disk.",
+    "placeholders": {
+      "material": {
+        "type": "String"
+      }
+    }
+  },
+  "editTextureLines": "{material} lines",
+  "@editTextureLines": {
+    "description": "Name of the guide layer in the composition Edit texture makes, showing where the model's faces sit on the picture. Also the name of the file on disk.",
+    "placeholders": {
+      "material": {
+        "type": "String"
+      }
+    }
+  },
+  "editTextureNotComp": "The Base colour layer isn't a composition.",
+  "@editTextureNotComp": {
+    "description": "Status-line notice when Edit texture is pressed on a 3D model's material whose Base colour layer is a clip or another layer with no composition to open."
+  },
+  "editTextureFailed": "Couldn't make a texture for this material.",
+  "@editTextureFailed": {
+    "description": "Status-line notice when Edit texture can't write the picture or the model has nowhere to show one."
+  },
   "menuProjectFromCamera": "Project from camera",
   "@menuProjectFromCamera": {
     "description": "Layer menu and command palette: sets every material of the selected Model layers to read a picture from a camera, rather than on the model's own uvs."

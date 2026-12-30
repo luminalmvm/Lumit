@@ -53,6 +53,7 @@ mod path_key_clipboard_tests;
 #[cfg(feature = "media")]
 mod placed_video_tests;
 mod template_tests;
+mod texture_tests;
 mod transcript_tests;
 
 /// A project holding a folder that lists one footage item, plus a second

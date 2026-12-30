@@ -3476,6 +3476,14 @@ class _EffectSection extends StatelessWidget {
 
   String get _compositingPath => 'fx-compositing-${info.id}';
 
+  bool _onModelLayer(BuildContext context) =>
+      Provider.of<LumitUiState>(context, listen: false)
+          .model
+          .byId(layer.internallayerId)
+          ?.info
+          .kind ==
+      BridgeLayerKind.model;
+
   void _resetMaterialRow(String param) {
     for (final instance in _instances()) {
       if (instance.id() != info.id) continue;
@@ -3739,7 +3747,10 @@ class _EffectSection extends StatelessWidget {
                 input.value.label, input.value.from),
         if (drawsRows)
           ...(systemList == null
-              ? _paramRows(named, base, id, values)
+              ? _paramRows(named, base, id, values,
+                  onEditTexture: material && _onModelLayer(context)
+                      ? () => _commands.editTexture(context)
+                      : null)
               : _systemRows(named, base, id, values)),
       ],
     );
@@ -3874,7 +3885,8 @@ class _EffectSection extends StatelessWidget {
   /// - two adjacent Float params `foo_x`, `foo_y` fold into one point row
   ///   (with the position dropper for the declared %-of-frame pairs).
   List<Widget> _paramRows(ShareRows? named, String base, UuidValue id,
-      Map<String, BridgeEffectValue> values, {Set<String> hide = const {}}) {
+      Map<String, BridgeEffectValue> values,
+      {Set<String> hide = const {}, VoidCallback? onEditTexture}) {
     Widget marked(String param, String? other, Widget row) => named == null
         ? row
         : named.row('$base/$param', row,
@@ -4025,6 +4037,8 @@ class _EffectSection extends StatelessWidget {
         onAction: onAction,
         driven: driven['$id/${param.id}'],
         onReset: material ? () => _resetMaterialRow(param.id) : null,
+        onEditTexture:
+            param.id == 'base_colour_layer' ? onEditTexture : null,
         rowPath: base.isEmpty ? _rowPathBase(id) == null ? null : '${_rowPathBase(id)}/${param.id}' : '$base/${param.id}',
       ));
     }
