@@ -183,6 +183,24 @@ mod tests {
     #[test]
     fn h264_stays_right_past_the_wrap_of_its_frame_numbers(
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let x264 = "keyint=250:scenecut=0:ref=3:weightp=0";
+        let encode = "-frames:v 40 -c:v libx264 -bf 0 -pix_fmt yuv420p -x264-params";
+        agrees_with_the_processor("wraps.mp4", encode.split(' ').chain([x264]))
+    }
+
+    #[test]
+    fn prores_plays_where_the_card_refuses_its_shaders() -> Result<(), Box<dyn std::error::Error>> {
+        for format in ["2 -pix_fmt yuv422p10le", "4 -pix_fmt yuva444p10le"] {
+            let encode = format!("-frames:v 8 -c:v prores_ks -profile:v {format}");
+            agrees_with_the_processor("shaders.mov", encode.split(' '))?;
+        }
+        Ok(())
+    }
+
+    fn agrees_with_the_processor<'a>(
+        name: &str,
+        encode: impl Iterator<Item = &'a str>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let Ok(ctx) = GpuContext::headless() else {
             lumit_gpu::no_adapter();
             return Ok(());
@@ -191,17 +209,15 @@ mod tests {
             return Ok(());
         };
         let dir = tempfile::tempdir()?;
-        let path = dir.path().join("wraps.mp4");
+        let path = dir.path().join(name);
         let Some(ffmpeg) = lumit_media::index::tests_support::ffmpeg_bin() else {
             eprintln!("skipping: no ffmpeg CLI");
             return Ok(());
         };
-        let source = "testsrc2=s=256x144:r=30";
+        let source = "testsrc2=s=256x144:r=30:alpha=128";
         let made = std::process::Command::new(ffmpeg)
             .args(["-v", "error", "-f", "lavfi", "-i", source])
-            .args(["-frames:v", "40", "-c:v", "libx264", "-bf", "0"])
-            .args(["-x264-params", "keyint=250:scenecut=0:ref=3:weightp=0"])
-            .args(["-pix_fmt", "yuv420p"])
+            .args(encode)
             .arg(&path)
             .status()?;
         assert!(made.success());
@@ -253,17 +269,7 @@ mod tests {
         let small = reader.frame_rgba(frame, Some(96))?;
         assert!(reader.is_hardware(), "CPU readers should decode on Vulkan");
         let cpu_small = reference.frame_rgba(frame, Some(96))?;
-        let codec = lumit_media::probe::probe(&path)?
-            .video
-            .ok_or("empty video")?
-            .codec;
-        let tolerance = u8::from(codec == "prores");
-        assert_eq!(small.rgba.len(), cpu_small.rgba.len());
-        assert!(small
-            .rgba
-            .iter()
-            .zip(cpu_small.rgba)
-            .all(|(a, b)| a.abs_diff(b) <= tolerance));
+        assert!(small.rgba == cpu_small.rgba);
         let mut decoder = VulkanVideoDecoder::open(&path, index, &device.reference())?;
         let mut converter = VulkanColour::default();
         let rgba = converter.rgba(decoder.frame(frame)?)?;
