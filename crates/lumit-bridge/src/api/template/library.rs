@@ -414,8 +414,8 @@ fn pictures(doc: &Arc<Document>, comp: Uuid, template: &Template) -> Pictures {
 
 /// Now, in UTC, as `template.json` writes it.
 fn now_utc() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let secs = web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let (days, rest) = (secs / 86_400, secs % 86_400);
     // Days since 1970 to a date (Howard Hinnant's civil-from-days).
