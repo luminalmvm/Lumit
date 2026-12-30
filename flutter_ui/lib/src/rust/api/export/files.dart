@@ -78,6 +78,7 @@ class BridgeExportList {
   final String span;
   final bool over;
   final int trimmed;
+  final int frames;
 
   const BridgeExportList({
     required this.files,
@@ -85,6 +86,7 @@ class BridgeExportList {
     required this.span,
     required this.over,
     required this.trimmed,
+    required this.frames,
   });
 
   @override
@@ -93,7 +95,8 @@ class BridgeExportList {
       folder.hashCode ^
       span.hashCode ^
       over.hashCode ^
-      trimmed.hashCode;
+      trimmed.hashCode ^
+      frames.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -104,7 +107,8 @@ class BridgeExportList {
           folder == other.folder &&
           span == other.span &&
           over == other.over &&
-          trimmed == other.trimmed;
+          trimmed == other.trimmed &&
+          frames == other.frames;
 }
 
 class BridgeExportName {

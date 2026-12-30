@@ -50655,14 +50655,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeExportList dco_decode_bridge_export_list(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return BridgeExportList(
       files: dco_decode_list_bridge_export_file(arr[0]),
       folder: dco_decode_String(arr[1]),
       span: dco_decode_String(arr[2]),
       over: dco_decode_bool(arr[3]),
       trimmed: dco_decode_CastedPrimitive_i_64(arr[4]),
+      frames: dco_decode_CastedPrimitive_i_64(arr[5]),
     );
   }
 
@@ -65678,12 +65679,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_span = sse_decode_String(deserializer);
     var var_over = sse_decode_bool(deserializer);
     var var_trimmed = sse_decode_CastedPrimitive_i_64(deserializer);
+    var var_frames = sse_decode_CastedPrimitive_i_64(deserializer);
     return BridgeExportList(
         files: var_files,
         folder: var_folder,
         span: var_span,
         over: var_over,
-        trimmed: var_trimmed);
+        trimmed: var_trimmed,
+        frames: var_frames);
   }
 
   @protected
@@ -82944,6 +82947,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_String(self.span, serializer);
     sse_encode_bool(self.over, serializer);
     sse_encode_CastedPrimitive_i_64(self.trimmed, serializer);
+    sse_encode_CastedPrimitive_i_64(self.frames, serializer);
   }
 
   @protected

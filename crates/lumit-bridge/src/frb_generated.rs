@@ -53658,12 +53658,14 @@ impl SseDecode for crate::api::export::files::BridgeExportList {
         let mut var_span = <String>::sse_decode(deserializer);
         let mut var_over = <bool>::sse_decode(deserializer);
         let mut var_trimmed = <i64>::sse_decode(deserializer);
+        let mut var_frames = <i64>::sse_decode(deserializer);
         return crate::api::export::files::BridgeExportList {
             files: var_files,
             folder: var_folder,
             span: var_span,
             over: var_over,
             trimmed: var_trimmed,
+            frames: var_frames,
         };
     }
 }
@@ -75975,6 +75977,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::export::files::BridgeExportLi
             self.span.into_into_dart().into_dart(),
             self.over.into_into_dart().into_dart(),
             self.trimmed.into_into_dart().into_dart(),
+            self.frames.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -91147,6 +91150,7 @@ impl SseEncode for crate::api::export::files::BridgeExportList {
         <String>::sse_encode(self.span, serializer);
         <bool>::sse_encode(self.over, serializer);
         <i64>::sse_encode(self.trimmed, serializer);
+        <i64>::sse_encode(self.frames, serializer);
     }
 }
 
