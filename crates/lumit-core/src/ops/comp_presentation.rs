@@ -145,24 +145,19 @@ pub(super) fn settings(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             };
             let kept = super::work_area_within(c.work_area, *duration);
             let work_area = std::mem::replace(&mut c.work_area, kept);
-            crate::sequence::geometry::resize_source(
+            let mut restore = crate::sequence::geometry::resize_source(
                 doc,
                 crate::sequence::ClipSource::Comp(*comp),
                 old_size,
                 (f64::from(*width), f64::from(*height)),
             );
-            if kept == work_area {
-                return Ok(inverse);
+            if kept != work_area {
+                restore.push(Op::SetWorkArea {
+                    comp: *comp,
+                    work_area,
+                });
             }
-            Ok(Op::Batch {
-                ops: vec![
-                    inverse,
-                    Op::SetWorkArea {
-                        comp: *comp,
-                        work_area,
-                    },
-                ],
-            })
+            Ok(super::followed_by(inverse, restore))
         }
         Op::SetAutomaticDuration { comp, fixed } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
