@@ -328,7 +328,7 @@ fn a_new_water_drop_leaves_the_earlier_rings_spreading() {
         );
         at_defaults(&ctx, (&source, &["shade"]), &img, w, h)
     };
-    let (before, after) = (at("-9.999"), at("-10.001"));
+    let (before, after) = (at("-9.9999"), at("-10.0001"));
     let apart = before.iter().zip(&after).map(|(a, b)| (a - b).abs());
     let apart = apart.fold(0.0, f32::max);
     assert!(apart < 0.02, "the picture jumped by {apart}");
