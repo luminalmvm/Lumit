@@ -190,7 +190,8 @@ mod tests {
 
     #[test]
     fn prores_plays_where_the_card_refuses_its_shaders() -> Result<(), Box<dyn std::error::Error>> {
-        for format in ["2 -pix_fmt yuv422p10le", "4 -pix_fmt yuva444p10le"] {
+        let clear = "4 -vf format=rgba,colorchannelmixer=ar=0.5:aa=0 -pix_fmt yuva444p10le";
+        for format in ["2 -pix_fmt yuv422p10le", clear] {
             let encode = format!("-frames:v 8 -c:v prores_ks -profile:v {format}");
             agrees_with_the_processor("shaders.mov", encode.split(' '))?;
         }
@@ -199,7 +200,7 @@ mod tests {
 
     fn agrees_with_the_processor<'a>(
         name: &str,
-        encode: impl Iterator<Item = &'a str>,
+        encode: impl Iterator<Item = &'a str> + Clone,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let Ok(ctx) = GpuContext::headless() else {
             lumit_gpu::no_adapter();
@@ -214,7 +215,8 @@ mod tests {
             eprintln!("skipping: no ffmpeg CLI");
             return Ok(());
         };
-        let source = "testsrc2=s=256x144:r=30:alpha=128";
+        let source = "testsrc2=s=256x144:r=30";
+        let clear = encode.clone().any(|word| word == "yuva444p10le");
         let made = std::process::Command::new(ffmpeg)
             .args(["-v", "error", "-f", "lavfi", "-i", source])
             .args(encode)
@@ -229,6 +231,8 @@ mod tests {
         let colour = lumit_gpu::ColourEngine::new(&ctx);
         for n in 0..index.frame_count() {
             let expected = reference.frame_rgba(n, None)?.narrowed();
+            let solid = expected.rgba.chunks_exact(4).all(|p| p[3] == 255);
+            assert_eq!(solid, !clear, "frame {n} transparency");
             let near = |actual: &[u8]| {
                 actual.len() == expected.rgba.len()
                     && (actual.iter().zip(&expected.rgba)).all(|(a, b)| a.abs_diff(*b) <= 1)

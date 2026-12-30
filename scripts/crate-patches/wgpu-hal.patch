@@ -812,12 +812,17 @@ index fdf1f3e..9b55d86 100644
              raw: image.raw,
              drop_guard: None,
              external_memory: Some(memory),
-@@ -1004,10 +1008,26 @@ impl super::Device {
+@@ -1004,10 +1008,31 @@ impl super::Device {
          self.shared.physical_device
      }
  
-+    pub fn share_queue_with_embedder(&self) -> &super::ExternalQueueLock {
++    pub fn share_queue_with_embedder(&self) -> &std::sync::Arc<super::ExternalQueueLock> {
 +        self.shared.external_queue_lock.get_or_init(Default::default)
++    }
++
++    /// Submit under `lock`, which another device on the same queue holds.
++    pub fn share_queue_lock(&self, lock: std::sync::Arc<super::ExternalQueueLock>) {
++        let _ = self.shared.external_queue_lock.set(lock);
 +    }
 +
      pub fn raw_queue(&self) -> vk::Queue {
@@ -839,7 +844,7 @@ index fdf1f3e..9b55d86 100644
      pub fn enabled_device_extensions(&self) -> &[&'static CStr] {
          &self.shared.enabled_extensions
      }
-@@ -1169,17 +1189,63 @@ impl crate::Device for super::Device {
+@@ -1169,17 +1194,63 @@ impl crate::Device for super::Device {
          desc: &crate::TextureDescriptor,
      ) -> Result<super::Texture, crate::DeviceError> {
          let image = self.create_image_without_memory(desc, None)?;
@@ -913,7 +918,7 @@ index fdf1f3e..9b55d86 100644
          };
  
          self.counters.texture_memory.add(block.size() as isize);
-@@ -1198,6 +1264,7 @@ impl crate::Device for super::Device {
+@@ -1198,6 +1269,7 @@ impl crate::Device for super::Device {
          self.counters.textures.add(1);
  
          Ok(super::Texture {
@@ -921,7 +926,7 @@ index fdf1f3e..9b55d86 100644
              raw: image.raw,
              drop_guard: None,
              external_memory: None,
-@@ -1378,12 +1445,15 @@ impl crate::Device for super::Device {
+@@ -1378,12 +1450,15 @@ impl crate::Device for super::Device {
          self.counters.command_encoders.add(1);
  
          Ok(super::CommandEncoder {
@@ -937,7 +942,7 @@ index fdf1f3e..9b55d86 100644
              discarded: Vec::new(),
              rpass_debug_marker_active: false,
              end_of_pass_timer_query: None,
-@@ -2071,10 +2141,8 @@ impl crate::Device for super::Device {
+@@ -2071,10 +2146,8 @@ impl crate::Device for super::Device {
                  .render_pass(raw_pass)
          }];
  
@@ -950,7 +955,7 @@ index fdf1f3e..9b55d86 100644
  
          let mut raw_vec = {
              profiling::scope!("vkCreateGraphicsPipelines");
-@@ -2133,10 +2201,8 @@ impl crate::Device for super::Device {
+@@ -2133,10 +2206,8 @@ impl crate::Device for super::Device {
                  .stage(compiled.create_info)
          }];
  
@@ -963,7 +968,7 @@ index fdf1f3e..9b55d86 100644
  
          let mut raw_vec = {
              profiling::scope!("vkCreateComputePipelines");
-@@ -2179,6 +2245,10 @@ impl crate::Device for super::Device {
+@@ -2179,6 +2250,10 @@ impl crate::Device for super::Device {
          profiling::scope!("vkCreatePipelineCache");
          let raw = unsafe { self.shared.raw.create_pipeline_cache(&info, None) }
              .map_err(super::map_host_device_oom_err)?;
@@ -974,7 +979,7 @@ index fdf1f3e..9b55d86 100644
  
          Ok(super::PipelineCache { raw })
      }
-@@ -2186,6 +2256,10 @@ impl crate::Device for super::Device {
+@@ -2186,6 +2261,10 @@ impl crate::Device for super::Device {
          Some(self.shared.pipeline_cache_validation_key)
      }
      unsafe fn destroy_pipeline_cache(&self, cache: super::PipelineCache) {
@@ -1040,7 +1045,7 @@ index 1f75bba..2ea9417 100644
      family_index: u32,
      queue_index: u32,
      raw_queue: vk::Queue,
-+    external_queue_lock: std::sync::OnceLock<ExternalQueueLock>,
++    external_queue_lock: std::sync::OnceLock<Arc<ExternalQueueLock>>,
      drop_guard: Option<crate::DropGuard>,
      instance: Arc<InstanceShared>,
      physical_device: vk::PhysicalDevice,

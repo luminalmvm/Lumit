@@ -441,7 +441,7 @@ pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'sta
     }
 }
 
-fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
+pub(crate) fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
     const SMALL_CARD_BUDGET: u64 = 4 << 30;
     const SMALL_BLOCK: u64 = 8 << 20;
     const SHARED_BLOCK: u64 = 64 << 20;
@@ -486,6 +486,7 @@ pub(crate) fn widest_texture(adapter: &wgpu::Adapter) -> wgpu::Limits {
 }
 
 pub(crate) const NO_ROOM: &str = "Not enough memory";
+const GONE: &str = "Device with '' label is invalid";
 
 /// What went wrong on the card while it was watched ([`crate::GpuContext::faults`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -529,6 +530,10 @@ impl crate::GpuContext {
         let (full, refused): (Option<wgpu::Error>, Option<wgpu::Error>) = (None, None);
         #[cfg(target_os = "macos")]
         self.notice_refused_work();
+        let gone = |e: &wgpu::Error| crate::error_chain(e).contains(GONE);
+        if full.as_ref().is_some_and(gone) || refused.as_ref().is_some_and(gone) {
+            self.lost.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         if self.device_lost() {
             return Some(Fault::Starved("the graphics device was lost".into()));
         }

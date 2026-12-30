@@ -179,4 +179,4 @@ naga = { path = ".lumit-deps/naga-24.0.0-65de17e1f792" }
 rsmpeg = { path = ".lumit-deps/rsmpeg-0.18.0+ffmpeg.8.0-80e33fe0d13c" }
 # Each thread hears of its own errors, as the Viewer and an export share a device.
 wgpu = { path = ".lumit-deps/wgpu-24.0.5-d07f87a0e02a" }
-wgpu-hal = { path = ".lumit-deps/wgpu-hal-24.0.4-c358f56f1403" }
+wgpu-hal = { path = ".lumit-deps/wgpu-hal-24.0.4-75783bf8b1ff" }

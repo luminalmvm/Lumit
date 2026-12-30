@@ -165,6 +165,13 @@ pub(super) fn rebuild_renderer(state: &mut WorkerState, stream: &mut WorkerRespo
     // A renderer replaced is not a renderer reset: the way the user was
     // looking at the picture is session state, not something the device owned.
     apply_viewer_look(&mut renderer, &state.applied_look.1);
+    #[cfg(all(windows, feature = "desktop-vulkan"))]
+    if !renderer.window_draws_it() {
+        let said = "The window's graphics device is gone; reopening Lumit";
+        note!("{said}");
+        crate::faults::record(said);
+        crate::claim::reopen_after_card_loss();
+    }
     lumit_budget::Ledger::stop_drawing(std::mem::replace(&mut state.renderer, renderer).ledger());
     // A card that faulted can be away for a while as its driver resets it,
     // and a rebuild in that window lands on the CPU rasteriser, which draws a
