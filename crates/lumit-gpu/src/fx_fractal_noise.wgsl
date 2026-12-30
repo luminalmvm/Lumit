@@ -283,7 +283,7 @@ fn fs_shaped(t: NcTiles, o: u32, q: vec2<f32>, lane: u32, slope: bool) -> vec3<f
                 fs_corner[lane] = nt_corner(t, o, vec2<i32>(start + step));
             }
             if (cells) {
-                let cell = vec2<i32>(start_cells + step);
+                let cell = vec2<i32>(start_cells) + vec2<i32>(step);
                 let h = nc_fold(nc_fold(nc_splitmix32(t.seed ^ o ^ 0x5bd1e995u), cell.x), cell.y);
                 fs_name[lane] = h;
                 fs_point[lane] = nc_point(h, 0.0, 0.0, nc_phase(t.z, t.cycle));
