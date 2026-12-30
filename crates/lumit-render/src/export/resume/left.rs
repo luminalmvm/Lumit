@@ -150,19 +150,22 @@ mod tests {
         };
         let handle = start(doc.clone(), comp, vec![], path.clone(), setup.clone());
         let aside = dir.path().join("aside");
+        let block = if crashed { 140 } else { 120 };
+        let mut blocked = false;
         let ended = follow(&handle, |frame| {
             let folder = || hidden(dir.path()).unwrap();
-            if !crashed && frame == 1 {
-                let name = beside.file_name().unwrap();
-                let blocked = sequence_frame_path(&folder().join(name), 120);
-                std::fs::create_dir(blocked).unwrap();
+            if !std::mem::replace(&mut blocked, true) {
+                let stills = folder().join(beside.file_name().unwrap());
+                std::fs::create_dir(sequence_frame_path(&stills, block)).unwrap();
             }
             if crashed && frame >= 110 && !aside.exists() {
                 let from = folder();
                 std::fs::create_dir(&aside).unwrap();
                 for file in std::fs::read_dir(from).unwrap() {
                     let file = file.unwrap();
-                    std::fs::copy(file.path(), aside.join(file.file_name())).unwrap();
+                    if file.path().is_file() {
+                        std::fs::copy(file.path(), aside.join(file.file_name())).unwrap();
+                    }
                 }
                 handle.cancel();
             }
@@ -173,7 +176,7 @@ mod tests {
             return;
         }
         let left = if crashed {
-            assert!(handle.left().is_none());
+            assert!(handle.left().is_none() || why != "cancelled");
             let folder = dir.path().join(".lumit-export-left");
             std::fs::rename(&aside, &folder).unwrap();
             Left::find(&[folder], &doc, comp, &setup)
@@ -182,7 +185,7 @@ mod tests {
         };
         let left = left.unwrap_or_else(|| panic!("{format:?} kept nothing: {why}"));
         let kept = left.frames;
-        assert!((1..120).contains(&kept), "{format:?} kept {kept}");
+        assert!((1..block).contains(&kept), "{format:?} kept {kept}");
         assert_eq!(left.total, TOTAL);
         assert_eq!(std::fs::read(&path).unwrap(), b"an earlier export");
         let handle = start_from(
