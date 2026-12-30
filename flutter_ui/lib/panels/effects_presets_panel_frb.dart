@@ -237,7 +237,10 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
       if(!mounted||id!=_readId)return;
       setState((){
         _library=library;
-        _groups=library.index.groups.where((g)=>g!='Film'||library.disk.any((p)=>!p.builtIn&&p.group==g)).toList();
+        _groups=library.index.groups.where((g){
+          final held=library.disk.where((p)=>p.group==g);
+          return held.isEmpty||held.any((p)=>!p.builtIn);
+        }).toList();
         _readTemplates(library.index.templates);
       });
     }catch(_){
