@@ -3517,7 +3517,7 @@ Map<String, String> get _built => {
       "Insert at the playhead": l10n.keyInsertAtThePlayhead,
       "Overwrite at the playhead": l10n.keyOverwriteAtThePlayhead,
       "Replace the picked clip": l10n.keyReplaceThePickedClip,
-      "Fit to fill the work area": l10n.keyFitToFillTheWorkArea,
+      "Fit to fill the time selection": l10n.sourceFitToFillSelectionTip,
       "Ripple delete": l10n.keyRippleDelete,
       "Ripple participation": l10n.cutIncludeInRipple,
       "Select clips": l10n.keySelectClips,

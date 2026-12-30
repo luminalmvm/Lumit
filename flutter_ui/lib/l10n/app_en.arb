@@ -9495,10 +9495,6 @@
   "@keyReplaceThePickedClip": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: put the source, from its In mark, over the clip picked in the NLE timeline, keeping that clip's place and length."
   },
-  "keyFitToFillTheWorkArea": "Fit to fill the work area",
-  "@keyFitToFillTheWorkArea": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: put the marked span of the source over the NLE timeline's In to Out, sped up or slowed down to fill it."
-  },
   "keyRippleDelete": "Ripple delete",
   "@keyRippleDelete": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: delete the selected clips and close the gap they leave."
@@ -40480,7 +40476,7 @@
   },
   "sourceFitToFillSelectionTip": "Fit to fill the time selection",
   "@sourceFitToFillSelectionTip": {
-    "description": "Source viewer tooltip for fitting the marked source to the time selection in the NLE timeline by changing its speed."
+    "description": "Source viewer tooltip, and the shortcut's name in Settings, for fitting the marked source to the time selection in the NLE timeline by changing its speed."
   },
   "cutLockedTrack": "{name} is locked.",
   "@cutLockedTrack": {

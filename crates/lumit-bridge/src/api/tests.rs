@@ -35,6 +35,7 @@ use uuid::Uuid;
 mod analyse_tests;
 mod animator_tests;
 mod beat_tests;
+#[cfg(feature = "media")]
 mod blend_addon_tests;
 mod caption_tests;
 mod effect_duplicate_tests;

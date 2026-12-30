@@ -765,7 +765,6 @@ pub fn after_effects_preset() -> Keymap {
 /// - The wheel zooms time with no key held, and Ctrl with it scrolls the
 ///   tracks.
 /// - **G** groups the picked clips and **U** takes them out of their group.
-///   Slide keeps no key, as Vegas slides with Ctrl+Alt held.
 /// - **M** adds a marker, anywhere.
 /// - **Enter** stops playback in place. Stopped, it is each panel's own again.
 /// - **Mod+Q**, **Mod+Shift+Q** and **Mod+Alt+Shift+Q** are not bound on a

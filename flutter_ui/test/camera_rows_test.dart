@@ -1,5 +1,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/light_rows_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/transform_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -199,4 +200,15 @@ void main() {
     });
 
   }, skip: !engineAvailable);
+
+  test('a cloud layer has its two shadow choices, and smoke has none', () {
+    List<LayerSetting> of(BridgeLayerKind kind) =>
+        layerSettings(kind: kind, threeD: true);
+    expect(of(BridgeLayerKind.cloud), [
+      LayerSetting.orient,
+      LayerSetting.castsShadows,
+      LayerSetting.acceptsShadows,
+    ]);
+    expect(of(BridgeLayerKind.smoke), [LayerSetting.orient]);
+  });
 }

@@ -260,7 +260,7 @@ fn a_late_block_leaves_the_running_instance_intact() {
         ..Default::default()
     };
     let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
-    let (outputs, failures) = a_batch(&host, 3, 0.75);
+    let (outputs, failures) = a_batch_within(&host, 3, 0.75, Duration::from_millis(700));
     assert!(failures[0]
         .as_deref()
         .is_some_and(|error| error.contains("deadline")));
