@@ -6867,7 +6867,9 @@ mod tests {
             );
         }
         assert!(
-            crate::gpufx::ofx::errored_ops().is_empty(),
+            stack
+                .iter()
+                .all(|e| crate::gpufx::ofx::error_of(e.id).is_none()),
             "a render that worked left a badge behind"
         );
     }
@@ -6931,17 +6933,13 @@ mod tests {
         .expect("readback");
         assert_eq!(gpu, expected, "a failed plugin changed the picture");
 
-        let badged = crate::gpufx::ofx::errored_ops();
+        let badged = crate::gpufx::ofx::error_of(inst.id);
         assert!(
-            badged
-                .iter()
-                .any(|(id, why)| *id == inst.id && why.contains("disabled")),
+            badged.as_ref().is_some_and(|why| why.contains("disabled")),
             "the failure was not filed under the row it happened on: {badged:?}"
         );
-        crate::gpufx::ofx::clear_errored(inst.id);
-        assert!(!crate::gpufx::ofx::errored_ops()
-            .iter()
-            .any(|(id, _)| *id == inst.id));
+        crate::gpufx::ofx::note(inst.id, None);
+        assert!(crate::gpufx::ofx::error_of(inst.id).is_none());
     }
 
     /// **The k-th LUT op binds the k-th cube** (docs/08 §3.11).

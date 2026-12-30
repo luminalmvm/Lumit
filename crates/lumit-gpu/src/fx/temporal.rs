@@ -358,42 +358,10 @@ impl FxEngine {
     ///
     /// `matte` must already be prepared (Channel picked, Invert applied): this
     /// effect draws no pass of its own, so it has no dispatch seam to do that
-    /// at, and the caller does it once. `samples` must not be empty — a caller
-    /// with nothing to average has nothing to call this for.
-    pub fn accumulate_with_shutter(
-        &self,
-        ctx: &GpuContext,
-        samples: &[wgpu::Texture],
-        matte: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        anchor: f32,
-    ) -> wgpu::Texture {
-        let n = samples.len().max(1) as f32;
-        let mut acc: Option<wgpu::Texture> = None;
-        for (k, frame) in samples.iter().enumerate() {
-            acc = Some(self.accumulate_shutter_step(
-                ctx,
-                acc.as_ref(),
-                frame,
-                matte,
-                w,
-                h,
-                anchor,
-                n,
-                k,
-            ));
-        }
-        // `samples` is documented as non-empty, so the loop ran; an empty one
-        // gets a blank rather than a panic.
-        acc.unwrap_or_else(|| work_texture(ctx, w, h, "fx-accum-shutter"))
-    }
-
-    /// One sample of [`Self::accumulate_with_shutter`], so the caller can feed
-    /// them in as it renders them rather than holding all N.
+    /// at, and the caller does it once.
     ///
-    /// The work was already one sample at a time — this only moves the loop out
-    /// to whoever is making the samples, which is the difference between
+    /// This is one sample of that average, so the caller can feed them in as it
+    /// renders them rather than holding all N, which is the difference between
     /// holding one finished composite and holding thirty-two of them. A
     /// thirty-two-sample shutter at 4K is two gigabytes of samples waiting for a
     /// pass that reads each one exactly once.

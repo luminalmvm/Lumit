@@ -264,10 +264,7 @@ impl Frame {
             colour: (0..n)
                 .map(|i| [at(10, i), at(11, i), at(12, i), at(13, i)])
                 .collect(),
-            id: match &self.ids {
-                Ids::Run(first) => (0..n as u64).map(|i| first.saturating_add(i)).collect(),
-                Ids::Each(ids) => ids.clone(),
-            },
+            id: self.id_list(),
             projection,
             stretch: if carried(STRETCH) {
                 (0..n)

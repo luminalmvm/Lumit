@@ -307,9 +307,7 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: (f64, f64)) -> Value
     let curved = tr.motion_path == MotionPath::Curved && (Clock::moves(px) || Clock::moves(py));
     let position = if curved {
         let axis = |p: &Property, d: usize| {
-            if matches!(p.animation, Animation::Expression(_)) {
-                c.baked.set(true);
-            }
+            c.note_baked(p);
             let track = c.sampled(
                 |lt| {
                     let at = motion_path::position(tr, lt, !l.is_3d(), &|p| c.value(p, lt));
@@ -363,12 +361,7 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: (f64, f64)) -> Value
 /// heading, which is kept turning the short way from frame to frame so a
 /// player never spins round between two of them.
 fn turned(c: &Clock, f: impl Fn(f64) -> (f64, f64)) -> Value {
-    if matches!(
-        c.layer.transform.rotation.animation,
-        Animation::Expression(_)
-    ) {
-        c.baked.set(true);
-    }
+    c.note_baked(&c.layer.transform.rotation);
     let mut last: Option<f64> = None;
     let samples: Vec<(f64, Vec<f64>)> = c
         .times()
@@ -398,17 +391,11 @@ fn turned(c: &Clock, f: impl Fn(f64) -> (f64, f64)) -> Value {
 fn retimed(c: &Clock, retime: &Property, inner: &Composition) -> Value {
     let last = (inner.duration.0.to_f64() - 1.0 / inner.frame_rate.fps().max(1.0)).max(0.0);
     let held = |lt: f64| c.value(retime, lt).clamp(0.0, last);
-    let past = c
-        .times()
-        .into_iter()
-        .take_while(|_| !c.host.cancelled())
-        .any(|lt| c.value(retime, lt) != held(lt));
+    let past = c.any_time(|lt| c.value(retime, lt) != held(lt));
     if !past {
         return c.prop(&[retime], Class::Unit, tolerance::SECONDS);
     }
-    if matches!(retime.animation, Animation::Expression(_)) {
-        c.baked.set(true);
-    }
+    c.note_baked(retime);
     let track = c.sampled(|lt| vec![held(lt)], &[tolerance::SECONDS]);
     c.write(&track, Class::Unit, false, &[])
 }
@@ -473,11 +460,7 @@ fn masks(
     let still = |p: &Property, v: f64| matches!(p.animation, Animation::Static(x) if x == v);
     // A mask is in the layer's pixels, whose corner moves with a Shape
     // layer's art.
-    let art_moves = c
-        .times()
-        .into_iter()
-        .take_while(|_| !c.host.cancelled())
-        .any(|lt| art_shift(l, lt) != (0.0, 0.0));
+    let art_moves = c.any_time(|lt| art_shift(l, lt) != (0.0, 0.0));
     l.masks
         .iter()
         .map(|mask| {

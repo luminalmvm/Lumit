@@ -121,6 +121,20 @@ pub(super) fn points_input_in(
             return found;
         }
     }
+    let drive = |stream: &mut lumit_core::fx::points::PointsStream| {
+        if let Some(rows) = driven_rows(consumer) {
+            lumit_core::fx::drivers::per_copy::drive_rows(
+                graph,
+                consumer.id,
+                stream,
+                rows,
+                t,
+                context,
+                Some(audio),
+                projection,
+            );
+        }
+    };
     if let Some(layer) = layer.filter(|_| consumer.effect.match_name == "clone_to_points") {
         use lumit_core::fx::effects::clone_to_points::CloneToPoints;
         let made = context
@@ -130,18 +144,7 @@ pub(super) fn points_input_in(
                 CloneToPoints::distributed(consumer, comp, layer, t, context, projection)
             });
         if let Some(mut stream) = made {
-            if let Some(rows) = driven_rows(consumer) {
-                lumit_core::fx::drivers::per_copy::drive_rows(
-                    graph,
-                    consumer.id,
-                    &mut stream,
-                    rows,
-                    t,
-                    context,
-                    Some(audio),
-                    projection,
-                );
-            }
+            drive(&mut stream);
             found.streams.push(stream);
             found.from.push(None);
             return found;
@@ -232,18 +235,7 @@ pub(super) fn points_input_in(
             break;
         };
         // Drivers wired into these rows give each stamp its own value.
-        if let Some(rows) = driven_rows(consumer) {
-            lumit_core::fx::drivers::per_copy::drive_rows(
-                graph,
-                consumer.id,
-                &mut stream,
-                rows,
-                t,
-                context,
-                Some(audio),
-                projection,
-            );
-        }
+        drive(&mut stream);
         found.streams.push(stream);
 
         // The history, if this consumer asks for one. `Samples` counts the

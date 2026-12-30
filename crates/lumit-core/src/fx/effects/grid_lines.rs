@@ -3,6 +3,7 @@
 //! GPU kernel (`fx_gridlines.wgsl`) is handed, so the two read one setup.
 
 use super::grid::Grid;
+use crate::fx::maths::smoothstep;
 
 /// How far the camera sits from the untipped grid, px@comp: half a 1920 wide
 /// frame, which is where S_Grid's sits. At Z dist and Tele lens width 1 the
@@ -53,12 +54,6 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 /// How much of a pixel at `x` the band `-half..half` covers, both in pixels.
 fn span(x: f32, half: f32) -> f32 {
     ((x + 0.5).min(half) - (x - 0.5).max(-half)).clamp(0.0, 1.0)
-}
-
-/// WGSL's `smoothstep`, written out so both sides agree.
-fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
-    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 impl GridLines {
@@ -171,7 +166,7 @@ impl GridLines {
             let s = step.min(axis.cell);
             share *= span((along - axis.origin - run) / s, (run + axis.half) / s);
         }
-        let cover = share + (near - share) * smooth(1.0, 3.0, axis.cell / step);
+        let cover = share + (near - share) * smoothstep(1.0, 3.0, axis.cell / step);
         if axis.reach >= 0.0 && step_across > 0.0 {
             cover * span(across / step_across, axis.reach / step_across)
         } else {

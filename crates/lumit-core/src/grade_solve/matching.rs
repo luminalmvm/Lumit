@@ -9,6 +9,7 @@
 use super::SolveError;
 use super::{colours, gamma_row, percentile, pre_gain, wheel_input, wheels, RowValue, Rows};
 use crate::fx::effects::correction::{maths, Correction};
+use crate::pixels::srgb_decode;
 
 const PERCENTILES: [f32; 3] = [0.01, 0.5, 0.99];
 
@@ -68,18 +69,15 @@ pub fn shot_match(
 /// A display-referred sRGB picture (eight bits, four a pixel, straight
 /// alpha) as scene-linear premultiplied floats, the sRGB curve undone.
 pub fn linear_from_srgb8(rgba: &[u8]) -> Vec<f32> {
-    let lin = |b: u8| {
-        let v = f32::from(b) / 255.0;
-        if v <= 0.040_45 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
     let mut out = Vec::with_capacity(rgba.len());
     for p in rgba.chunks_exact(4) {
         let a = f32::from(p[3]) / 255.0;
-        out.extend_from_slice(&[lin(p[0]) * a, lin(p[1]) * a, lin(p[2]) * a, a]);
+        out.extend_from_slice(&[
+            srgb_decode(p[0]) * a,
+            srgb_decode(p[1]) * a,
+            srgb_decode(p[2]) * a,
+            a,
+        ]);
     }
     out
 }

@@ -466,12 +466,7 @@ pub(crate) fn heard_items(
     layer: &LayerReference,
 ) -> Result<Vec<crate::api::footage::FootageReference>, BridgeError> {
     let doc = layer.document()?;
-    let comp = doc.comp(layer.comp_id).ok_or(BridgeError::InvalidComp)?;
-    let found = comp
-        .layers
-        .iter()
-        .find(|l| l.id == layer.layer_id)
-        .ok_or(BridgeError::InvalidLayer)?;
+    let (_, found) = comp_and_layer(&doc, layer)?;
     let mut spans = Vec::new();
     spans_of(&doc, found, 0, &mut spans);
     let mut items: Vec<Uuid> = Vec::new();

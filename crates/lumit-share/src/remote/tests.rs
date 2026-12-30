@@ -9,6 +9,10 @@ struct Shelf {
     arrived: Mutex<Vec<Wanted>>,
 }
 
+fn linked(link: &Link) -> bool {
+    link.end.current.lock().is_some()
+}
+
 fn id(wanted: &Wanted) -> Option<Uuid> {
     match wanted {
         Wanted::Export { job } => Some(*job),
@@ -128,8 +132,8 @@ fn a_file_reaches_the_worker_directly() {
     });
     let path = worker_shelf.room(&wanted).unwrap();
     assert!(std::fs::read(path).unwrap() == bytes);
-    assert_eq!(worker.holders(item), [(1, held.bytes)]);
-    assert!(worker.linked() && sender.linked());
+    assert_eq!(worker.end.hub.holders(item), [(1, held.bytes)]);
+    assert!(linked(&worker) && linked(&sender));
     assert_eq!(
         worker_said.lock()[..],
         [LinkEvent::Linked { relayed: false }]
@@ -314,7 +318,7 @@ fn the_wrong_key_never_links_and_tries_are_spaced() {
         thread::sleep(Duration::from_millis(10));
     }
     assert!((2..=3).contains(&tries), "{tries} tries in two seconds");
-    assert!(!sender.linked() && !worker.linked() && !trying.linked());
+    assert!(!linked(&sender) && !linked(&worker) && !linked(&trying));
     assert!(sender_said.lock().is_empty() && worker_said.lock().is_empty());
 
     drop((sender, worker, trying));

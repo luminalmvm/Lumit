@@ -6,6 +6,8 @@
 //! wrappers: a `.cc` is one block, a `.ccc` a collection, a `.cdl` a decision
 //! list. A missing node reads as the identity, as the list says.
 
+use lumit_core::captions::ttml::escape as escaped;
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CdlValues {
     pub id: Option<String>,
@@ -95,13 +97,6 @@ pub(crate) fn ids(text: &str) -> Option<Vec<String>> {
             .map(|n| n.attribute("id").unwrap_or("").to_owned())
             .collect(),
     )
-}
-
-fn escaped(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 pub(crate) fn write(v: &CdlValues, decision_list: bool) -> String {

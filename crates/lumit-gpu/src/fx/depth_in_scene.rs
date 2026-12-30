@@ -1,5 +1,4 @@
 use super::{work_texture, FxEngine};
-use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
@@ -36,10 +35,10 @@ pub(super) struct Pipeline {
 
 impl Pipeline {
     pub(super) fn new(ctx: &GpuContext) -> Self {
-        let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
-            label: Some("fx-depth-in-scene"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../fx_depth_in_scene.wgsl").into()),
-        });
+        let module = ctx.effect_shader(
+            "fx-depth-in-scene",
+            include_str!("../fx_depth_in_scene.wgsl"),
+        );
         let picture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -69,13 +68,7 @@ impl Pipeline {
                     picture(2),
                 ],
             });
-        let pipeline_layout = ctx
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-depth-in-scene"),
-                bind_group_layouts: &[&layout],
-                push_constant_ranges: &[],
-            });
+        let pipeline_layout = ctx.effect_layout("fx-depth-in-scene", &[&layout]);
         let target = |format| {
             Some(wgpu::ColorTargetState {
                 format,

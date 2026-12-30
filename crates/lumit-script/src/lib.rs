@@ -468,15 +468,19 @@ impl From<lumit_core::ops::OpError> for ScriptError {
     /// The op's reason as a sentence: "the layer is locked" reads as
     /// "The layer is locked."
     fn from(e: lumit_core::ops::OpError) -> Self {
-        let reason = e.to_string();
-        let mut letters = reason.chars();
-        let first = letters.next().map(|c| c.to_uppercase().collect::<String>());
-        ScriptError::Failed(format!(
-            "{}{}.",
-            first.unwrap_or_default(),
-            letters.as_str()
-        ))
+        sentence(e)
     }
+}
+
+fn sentence(e: impl std::fmt::Display) -> ScriptError {
+    let reason = e.to_string();
+    let mut letters = reason.chars();
+    let first = letters.next().map(|c| c.to_uppercase().collect::<String>());
+    ScriptError::Failed(format!(
+        "{}{}.",
+        first.unwrap_or_default(),
+        letters.as_str()
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

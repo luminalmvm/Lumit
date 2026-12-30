@@ -34,7 +34,7 @@ use crate::ffi::{actions, param_types, prop_keys as keys, prop_values as values}
 use crate::handles::Handle;
 use crate::host::state;
 use crate::props::{PropValue, PropertySet};
-use crate::schema::schema_of;
+use crate::schema::{schema_of, strings};
 use crate::status::Status;
 use lumit_core::fx::schema::EffectSchema;
 
@@ -373,9 +373,7 @@ fn describe_context(
     // itself, plus the context: a plugin that reads its own grouping back
     // inside `describeInContext` must find it there.
     let mut context_props = base_props.clone();
-    if let Ok(value) = PropValue::string(context.ofx_name()) {
-        context_props.seed(keys::CONTEXT, value);
-    }
+    context_props.seed_string(keys::CONTEXT, context.ofx_name());
     let handle = new_descriptor(context_props)?;
     let described = describe_in_context(plugin, handle, context);
     let gathered = gather(handle);
@@ -430,9 +428,7 @@ fn describe_in_context(
     // action**: it is destroyed the moment the plugin returns, so a plugin that
     // kept the handle finds a dead one rather than a live property set.
     let mut in_args = PropertySet::new();
-    if let Ok(value) = PropValue::string(context.ofx_name()) {
-        in_args.seed(keys::CONTEXT, value);
-    }
+    in_args.seed_string(keys::CONTEXT, context.ofx_name());
     let in_args = state().props.insert(in_args)?;
 
     let status = plugin.action(
@@ -487,49 +483,26 @@ fn label_of(props: &PropertySet, identifier: &str) -> String {
     identifier.to_owned()
 }
 
-fn strings(props: &PropertySet, key: &str) -> Vec<String> {
-    match props.get(key) {
-        Ok(PropValue::String(values)) => values
-            .iter()
-            .map(|value| value.to_string_lossy().into_owned())
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
 /// The properties a fresh effect descriptor starts with.
 ///
 /// Seeded rather than left empty because a plugin reads before it writes: the
 /// Support library asks a descriptor for its own name and context, and a host
 /// that answers "no such property" there has plugins that describe nothing.
 pub(crate) fn base_property_set(plugin: &PluginRef) -> PropertySet {
-    /// A NUL in one of these would be a NUL in the plugin's own identifier;
-    /// the property is then simply absent, which reads as "it never said".
-    fn seed_string(set: &mut PropertySet, key: &str, value: &str) {
-        if let Ok(value) = PropValue::string(value) {
-            set.seed(key, value);
-        }
-    }
-
     let mut set = PropertySet::new();
-    seed_string(&mut set, keys::TYPE, values::TYPE_IMAGE_EFFECT);
-    seed_string(&mut set, keys::NAME, &plugin.identifier);
-    seed_string(
-        &mut set,
-        keys::FILE_PATH,
-        &plugin.installed_at.to_string_lossy(),
-    );
-    seed_string(&mut set, keys::PLUGIN_DESCRIPTION, "");
-    seed_string(&mut set, keys::LABEL, "");
-    seed_string(&mut set, keys::SHORT_LABEL, "");
-    seed_string(&mut set, keys::LONG_LABEL, "");
-    seed_string(&mut set, keys::GROUPING, "");
+    set.seed_string(keys::TYPE, values::TYPE_IMAGE_EFFECT);
+    set.seed_string(keys::NAME, &plugin.identifier);
+    set.seed_string(keys::FILE_PATH, &plugin.installed_at.to_string_lossy());
+    set.seed_string(keys::PLUGIN_DESCRIPTION, "");
+    set.seed_string(keys::LABEL, "");
+    set.seed_string(keys::SHORT_LABEL, "");
+    set.seed_string(keys::LONG_LABEL, "");
+    set.seed_string(keys::GROUPING, "");
     // The spec's own default, and not the generous one: a plugin that never
     // says gets instance-safe, which is what the OFX header says it means, and
     // a string this host does not recognise is read as fully unsafe
     // (docs/13 §6: an undeclared effect is the pessimistic case).
-    seed_string(
-        &mut set,
+    set.seed_string(
         keys::PLUGIN_RENDER_THREAD_SAFETY,
         values::RENDER_THREAD_SAFETY_INSTANCE_SAFE,
     );

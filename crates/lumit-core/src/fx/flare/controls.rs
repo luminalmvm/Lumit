@@ -121,6 +121,14 @@ const fn common(size: f32, size_max: f32, brightness: f32) -> [Control; 3] {
     ]
 }
 
+const fn share(key: &'static str, label: &'static str, default: f32) -> Control {
+    c(key, label, SHAPE, Slider, Unit::None, UNIT, default)
+}
+
+const fn toggle(key: &'static str, label: &'static str, group: &'static str) -> Control {
+    c(key, label, group, Toggle, Unit::None, UNIT, 0.0)
+}
+
 const SEED: Control = c(
     "seed",
     "Seed",
@@ -160,33 +168,9 @@ const TAIL: [Control; 7] = [
         0.5,
     ),
     c("ignore_size", "Size", IGNORE, Toggle, Unit::None, UNIT, 0.0),
-    c(
-        "ignore_brightness",
-        "Brightness",
-        IGNORE,
-        Toggle,
-        Unit::None,
-        UNIT,
-        0.0,
-    ),
-    c(
-        "ignore_rotation",
-        "Rotation",
-        IGNORE,
-        Toggle,
-        Unit::None,
-        UNIT,
-        0.0,
-    ),
-    c(
-        "ignore_edge_fade",
-        "Edge fade",
-        IGNORE,
-        Toggle,
-        Unit::None,
-        UNIT,
-        0.0,
-    ),
+    toggle("ignore_brightness", "Brightness", IGNORE),
+    toggle("ignore_rotation", "Rotation", IGNORE),
+    toggle("ignore_edge_fade", "Edge fade", IGNORE),
 ];
 
 const GHOST_SHAPE: [Control; 11] = [
@@ -199,15 +183,7 @@ const GHOST_SHAPE: [Control; 11] = [
         (0.0, 12.0, 0.0, 32.0),
         6.0,
     ),
-    c(
-        "roundness",
-        "Roundness",
-        SHAPE,
-        Slider,
-        Unit::None,
-        UNIT,
-        0.2,
-    ),
+    share("roundness", "Roundness", 0.2),
     c("notches", "Notches", SHAPE, Slider, Unit::None, UNIT, 0.0),
     c("fill", "Fill", SHAPE, Slider, Unit::None, UNIT, 0.2),
     c("edge", "Edge", SHAPE, Slider, Unit::None, UNIT, 0.4),
@@ -231,15 +207,7 @@ const GHOST_SHAPE: [Control; 11] = [
         (0.1, 4.0, 0.01, 100.0),
         1.0,
     ),
-    c(
-        "face",
-        "Faces the light",
-        SHAPE,
-        Toggle,
-        Unit::None,
-        UNIT,
-        0.0,
-    ),
+    toggle("face", "Faces the light", SHAPE),
     c(
         "texture",
         "Texture",
@@ -262,15 +230,7 @@ const GLOW: &[Control] = &[
         (0.0, 4.0, 0.0, 100.0),
         1.0,
     ),
-    c(
-        "core_size",
-        "Core size",
-        SHAPE,
-        Slider,
-        Unit::None,
-        UNIT,
-        0.1,
-    ),
+    share("core_size", "Core size", 0.1),
     c(
         "stretch",
         "Stretch",
@@ -293,15 +253,7 @@ const RAYS: &[Control] = &[
         (1.0, 400.0, 1.0, 2000.0),
         60.0,
     ),
-    c(
-        "length_var",
-        "Length variation",
-        SHAPE,
-        Slider,
-        Unit::None,
-        UNIT,
-        0.6,
-    ),
+    share("length_var", "Length variation", 0.6),
     c(
         "thickness",
         "Thickness",
@@ -407,25 +359,9 @@ const STREAK: &[Control] = &[
         0.0,
     ),
     c("taper", "Taper", SHAPE, Slider, Unit::None, UNIT, 0.5),
-    c(
-        "end_width",
-        "End width",
-        SHAPE,
-        Slider,
-        Unit::None,
-        UNIT,
-        1.0,
-    ),
+    share("end_width", "End width", 1.0),
     c("fringe", "Fringe", SHAPE, Slider, Unit::None, UNIT, 0.0),
-    c(
-        "face",
-        "Points to the centre",
-        SHAPE,
-        Toggle,
-        Unit::None,
-        UNIT,
-        0.0,
-    ),
+    toggle("face", "Points to the centre", SHAPE),
 ];
 
 const RING: &[Control] = &[
@@ -448,15 +384,7 @@ const RING: &[Control] = &[
         (0.0, 360.0, 0.0, 360.0),
         360.0,
     ),
-    c(
-        "arc_feather",
-        "Arc feather",
-        SHAPE,
-        Slider,
-        Unit::None,
-        UNIT,
-        0.5,
-    ),
+    share("arc_feather", "Arc feather", 0.5),
     c("fringe", "Fringe", SHAPE, Slider, Unit::None, UNIT, 0.0),
 ];
 
@@ -515,24 +443,8 @@ const GHOSTS: &[Control] = &[
         (0.0, 200.0, 0.0, BIG),
         0.0,
     ),
-    c(
-        "size_var",
-        "Size variation",
-        SHAPE,
-        Slider,
-        Unit::None,
-        UNIT,
-        0.6,
-    ),
-    c(
-        "bright_var",
-        "Brightness variation",
-        SHAPE,
-        Slider,
-        Unit::None,
-        UNIT,
-        0.6,
-    ),
+    share("size_var", "Size variation", 0.6),
+    share("bright_var", "Brightness variation", 0.6),
     SEED,
 ];
 
@@ -546,15 +458,7 @@ const ORBS: &[Control] = &[
         (1.0, 300.0, 1.0, 2000.0),
         40.0,
     ),
-    c(
-        "size_var",
-        "Size variation",
-        SHAPE,
-        Slider,
-        Unit::None,
-        UNIT,
-        0.6,
-    ),
+    share("size_var", "Size variation", 0.6),
     c(
         "reach",
         "Reach",
@@ -621,15 +525,7 @@ const PICTURE: &[Control] = &[
         (0.1, 4.0, 0.01, 100.0),
         1.0,
     ),
-    c(
-        "face",
-        "Faces the light",
-        SHAPE,
-        Toggle,
-        Unit::None,
-        UNIT,
-        0.0,
-    ),
+    toggle("face", "Faces the light", SHAPE),
 ];
 
 /// Each kind's default size, the top of its Size slider and its default
