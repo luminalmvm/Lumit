@@ -297,16 +297,15 @@ mod tests {
 
     #[test]
     fn a_long_chain_answers_in_full_until_its_room_runs_out() {
-        let read = || {
+        fn read(room: usize) -> f64 {
             let chain = faded(100, |i| {
                 (i > 0).then(|| "thisComp.layer(index - 1).transform.opacity - 0.5".to_owned())
             });
-            crate::expression::give_stack_room(16 << 20);
-            let whole = opacity(&chain, 99);
-            crate::expression::give_stack_room(16 << 10);
-            (whole, opacity(&chain, 99))
-        };
-        let (whole, cut) = on_a_stack(32 << 20, read);
+            crate::expression::give_stack_room(room);
+            opacity(&chain, 99)
+        }
+        let whole = on_a_stack(32 << 20, || read(16 << 20));
+        let cut = on_a_stack(32 << 20, || read(16 << 10));
         assert_eq!(whole, 50.5);
         assert!(cut.is_finite() && cut != whole, "{cut}");
     }
