@@ -11,10 +11,14 @@
 // key.
 
 import 'dart:convert';
+import 'dart:io';
 
-import 'package:cryptography/cryptography.dart';
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:cryptography/cryptography.dart' hide Hash;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/state/install_site.dart';
 import 'package:lumit_flutter/state/release_signature.dart';
+import 'package:lumit_flutter/state/updates.dart';
 
 final String aDigest = 'a' * 64;
 
@@ -155,5 +159,104 @@ void main() {
     for (final key in updateSigningKeys) {
       expect(base64.decode(key), hasLength(32), reason: key);
     }
+  });
+
+  group('fetching what the check needs', () {
+    const setup = 'lumit-0.2.0-windows-x64-setup.exe';
+    final body = utf8.encode('an installer');
+    late Directory scratch;
+    late HttpServer server;
+    late UpdateService service;
+    late Map<String, List<int>> files;
+    var quiet = '';
+    var slow = false;
+    var launched = 0;
+    final asked = <String>[];
+
+    setUp(() async {
+      scratch = Directory.systemTemp.createTempSync('lumit-signed');
+      quiet = '';
+      slow = false;
+      launched = 0;
+      asked.clear();
+      final manifest = manifestFor(
+          version: '0.2.0',
+          name: setup,
+          size: body.length,
+          sha256: '${sha256.convert(body)}');
+      files = {
+        releaseManifestName: manifest,
+        releaseManifestSignatureName: utf8.encode(await sign(manifest)),
+      };
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        final name = request.uri.pathSegments.last;
+        asked.add(name);
+        final bytes = files[name]!;
+        final response = request.response..contentLength = bytes.length;
+        response.bufferOutput = false;
+        final parts = slow ? 8 : 2;
+        final size = (bytes.length / parts).ceil();
+        for (var at = 0; at < bytes.length; at += size) {
+          response.add(bytes.skip(at).take(size).toList());
+          await response.flush();
+          if (name == quiet) return;
+          if (slow) await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        await response.close();
+      });
+      Map<String, dynamic> asset(String name) => {
+            'name': name,
+            'size': name == setup ? body.length : 0,
+            'browser_download_url': 'http://localhost:${server.port}/$name',
+          };
+      service = UpdateService(
+        currentVersion: () => '0.1.0',
+        platform: 'windows',
+        site: InstallSite(
+            kind: InstallKind.unknown,
+            root: scratch,
+            launcher: File('${scratch.path}/lumit')),
+        fetch: (_) async => {
+          'tag_name': 'v0.2.0',
+          'draft': false,
+          'prerelease': false,
+          'assets': [asset(setup), for (final name in files.keys) asset(name)],
+        },
+        download: (url, into, {required onProgress, required cancelled}) async =>
+            into.writeAsBytesSync(body),
+        launch: (_, __) async => launched++,
+        quit: () => launched++,
+        downloadFolder: () => scratch,
+        signingKeys: [publicKeyBase64],
+        stalled: const Duration(milliseconds: 500),
+      );
+      await service.check();
+    });
+    tearDown(() async {
+      await server.close(force: true);
+      scratch.deleteSync(recursive: true);
+    });
+
+    for (final name in [releaseManifestName, releaseManifestSignatureName]) {
+      test('an update is refused when $name stops arriving', () async {
+        quiet = name;
+        await service.downloadUpdate().timeout(const Duration(seconds: 10));
+        expect(asked.last, name);
+        expect(service.stage, UpdateStage.failed);
+        expect(service.failure, 'This update is not signed');
+        expect(service.downloadedInstaller, isNull);
+        expect(scratch.listSync(), isEmpty);
+        await service.install();
+        expect(launched, 0);
+      });
+    }
+
+    test('one that arrives slowly is still read whole', () async {
+      slow = true;
+      await service.downloadUpdate();
+      expect(service.failure, isNull);
+      expect(service.stage, UpdateStage.ready);
+    });
   });
 }
