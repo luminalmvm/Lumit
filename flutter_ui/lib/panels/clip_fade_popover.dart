@@ -219,7 +219,7 @@ class _ClipFadePopoverState extends State<_ClipFadePopover> {
 
   void _drag(Offset local) {
     final held = _dragging;
-    if (held == null) return;
+    if (held == null || !mounted) return;
     final point = _curveSpace(held.outgoing, local + _grip);
     final shape = customFadeShape(fadeCurveOf((held.outgoing ? _out : _in)!)
         .withHandle(

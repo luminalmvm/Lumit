@@ -503,6 +503,7 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
       });
 
   bool canvasDragEnds() {
+    if (!mounted) return true;
     _canvasDrag.end();
     final dropped = canvasDropped;
     canvasDropped = false;
@@ -510,6 +511,7 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
   }
 
   void canvasDragCancelled() {
+    if (!mounted) return;
     _canvasDrag.revert();
     canvasDropped = false;
   }

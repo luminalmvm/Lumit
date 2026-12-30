@@ -275,6 +275,22 @@ void main() {
       }
     });
 
+    testWidgets('the panel can go away while a box is held', (tester) async {
+      for (final moves in [false, true]) {
+        final p = withBlur();
+        await mount(tester, p);
+        final box = find.byKey(
+            ValueKey<String>('graph-node-header-${effectKey(p.layer)}'));
+        final press = await tester.startGesture(tester.getCenter(box));
+        await tester.pump();
+        if (moves) await press.moveBy(const Offset(40, 0));
+        await tester.pumpWidget(const SizedBox());
+        if (moves) await press.moveBy(const Offset(40, 0));
+        await press.up();
+        expect(tester.takeException(), isNull);
+      }
+    });
+
     testWidgets('dragging a driver output onto a parameter wires it, once',
         (tester) async {
       final p = withBlur();

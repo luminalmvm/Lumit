@@ -869,7 +869,7 @@ mixin _GradeModel on State<GradePanelFrb> {
   }
 
   void _beforeUp() {
-    if (!_before) return;
+    if (!_before || !mounted) return;
     setState(() => _before = false);
     _beforeTick.cancel();
   }

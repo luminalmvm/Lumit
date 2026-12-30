@@ -3546,7 +3546,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   }
 
   void _move(PointerMoveEvent event, GraphLayout layout) {
-    if (canvasDropped) return;
+    if (!mounted || canvasDropped) return;
     final at = _toCanvas(event.localPosition);
     final past = _wentPast(event.localPosition);
     if (_edgeDrag case final edge?) {
