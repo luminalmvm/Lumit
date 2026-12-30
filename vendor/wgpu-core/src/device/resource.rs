@@ -399,14 +399,7 @@ impl Device {
                     .last_successful_submission_index
                     .load(Ordering::Acquire);
 
-                if submission_index > last_successful_submission_index {
-                    return Err(WaitIdleError::WrongSubmissionIndex(
-                        submission_index,
-                        last_successful_submission_index,
-                    ));
-                }
-
-                submission_index
+                submission_index.min(last_successful_submission_index)
             }
             wgt::Maintain::Wait => self
                 .last_successful_submission_index
