@@ -431,7 +431,7 @@ impl FlowEngine {
         scale: f32,
     ) -> Option<wgpu::Texture> {
         let made = self.gpu.as_mut()?.fields(ctx, [a, b], set, (scale, false));
-        self.kept(made).map(|(on, _)| on)
+        self.or_starved(ctx, made).map(|(on, _)| on)
     }
 
     pub fn fields_both_ways(
@@ -441,7 +441,7 @@ impl FlowEngine {
         set: &FlowSettings,
     ) -> Option<(wgpu::Texture, wgpu::Texture)> {
         let made = self.gpu.as_mut()?.fields(ctx, between, set, (1.0, true));
-        let (on, back) = self.kept(made)?;
+        let (on, back) = self.or_starved(ctx, made)?;
         Some((on, back?))
     }
 
@@ -453,18 +453,7 @@ impl FlowEngine {
         set: &FlowSettings,
     ) -> Option<(wgpu::Texture, wgpu::Texture)> {
         let made = self.gpu.as_mut()?.settled_textures(ctx, a, b, set);
-        self.kept(made)
-    }
-
-    fn kept<T>(&mut self, made: Result<T, FlowError>) -> Option<T> {
-        match made {
-            Ok(made) => Some(made),
-            Err(FlowError::NoRoom | FlowError::DimensionMismatch) => None,
-            Err(_) => {
-                self.gpu = None;
-                None
-            }
-        }
+        self.or_starved(ctx, made)
     }
 }
 

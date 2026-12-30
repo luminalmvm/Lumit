@@ -207,7 +207,8 @@ impl Bed {
             let near = self.width * 1e-3;
             rows.extend(inside.filter(|r| r.along > from + near && r.along < to - near));
             turn += length;
-            if !ribbon.closed || turn >= to {
+            let more = ribbon.closed && turn < to;
+            if !more {
                 break;
             }
         }

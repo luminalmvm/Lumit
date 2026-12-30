@@ -4,7 +4,7 @@ use crate::gpu::GpuApi;
 use crate::ipc::pipe;
 use crate::ipc::proto::{BrokerMessage, HostMessage, PROTOCOL_VERSION};
 use crate::ipc::shm::Ring;
-use crate::ipc::spawn::{fresh_identifier, read_loop, ring_path, Incoming, Link};
+use crate::ipc::spawn::{fresh_identifier, read_loop, ring_path, Incoming, Link, Outgoing};
 use lumit_tether::{start, work::Work};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
@@ -223,15 +223,16 @@ impl Broker {
         let (tx, rx) = mpsc::sync_channel(super::MAX_NOTES);
         std::thread::spawn(move || read_loop(listener, &tx));
 
-        let sender = match start::first_word(&mut child, &rx, start::PATIENCE) {
-            Some(Incoming::Connected(sender)) => sender,
-            _ => {
-                self.end_probe_job(child.id());
-                drop(job);
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(BrokerError::NoHandshake);
-            }
+        let connected = match start::first_word(&mut child, &rx, start::PATIENCE) {
+            Some(Incoming::Connected(sender)) => Outgoing::over(sender).ok(),
+            _ => None,
+        };
+        let Some(sender) = connected else {
+            self.end_probe_job(child.id());
+            drop(job);
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(BrokerError::NoHandshake);
         };
         self.link = Some(Link {
             child,

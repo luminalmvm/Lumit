@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -17,6 +18,7 @@ import '../state/comp_time.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
 import '../state/layer_bounds.dart' show shapeContentsRect;
+import '../state/layer_edits.dart' show reportEditFailure;
 import '../widgets/alt_click.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
@@ -514,6 +516,7 @@ class ShapeModifierRow extends StatelessWidget {
           shapeExpandSubmenu(
               close, 'tl-shape-expand-${modifier.id}', l10n.shapeExpandCopies,
               (intoLayers) => expandShapeCopies(
+                  Provider.of<LumitState>(context, listen: false),
                   ui, layer, onChanged, modifier.id, intoLayers, artwork: artwork)),
         ...shapeMoveRows(close, layer, modifier.id, _write),
       ],
@@ -523,7 +526,7 @@ class ShapeModifierRow extends StatelessWidget {
 
 /// Make a repeater's copies real: [repeater]'s, or every repeater's when
 /// null. Keyed numbers are read at the playhead. One op, one undo step.
-void expandShapeCopies(LumitUiState ui, LayerReference layer,
+void expandShapeCopies(LumitState app, LumitUiState ui, LayerReference layer,
     VoidCallback onChanged, UuidValue? repeater, bool intoLayers,
     {ClipArtworkBinding? artwork}) {
   final comp = artwork?.source ?? ui.selectedComp;
@@ -542,6 +545,8 @@ void expandShapeCopies(LumitUiState ui, LayerReference layer,
       artwork.editShapeEntry(repeater, expand);
     }
     onChanged();
+  } on BridgeError catch (error) {
+    reportEditFailure(app, error);
   } catch (_) {
   }
 }

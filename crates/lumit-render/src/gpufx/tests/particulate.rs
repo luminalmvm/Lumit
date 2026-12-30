@@ -230,6 +230,11 @@ fn the_particulate_draw_matches_the_cpu_reference_in_every_mode() {
         let twice =
             lumit_gpu::fx::common::readback_linear_f32(&ctx, &again, w, h).expect("readback");
         assert_eq!(gpu, twice, "mode {mode} is not bit-stable");
+        lumit_gpu::test_support::cut_draws_at(Some(400.0));
+        let cut = fx.particulate(&ctx, &tex, w, h, (mode == 1).then_some(&sprite_tex), &op);
+        lumit_gpu::test_support::cut_draws_at(None);
+        let cut = lumit_gpu::fx::common::readback_linear_f32(&ctx, &cut, w, h).expect("readback");
+        assert_eq!(gpu, cut, "mode {mode} changes when it is drawn in pieces");
     }
 }
 
@@ -284,5 +289,10 @@ fn the_particulate_blend_modes_match_the_cpu_reference() {
         let twice =
             lumit_gpu::fx::common::readback_linear_f32(&ctx, &again, w, h).expect("readback");
         assert_eq!(gpu, twice, "blend {blend} is not bit-stable");
+        lumit_gpu::test_support::cut_draws_at(Some(400.0));
+        let cut = fx.particulate(&ctx, &tex, w, h, None, &op);
+        lumit_gpu::test_support::cut_draws_at(None);
+        let cut = lumit_gpu::fx::common::readback_linear_f32(&ctx, &cut, w, h).expect("readback");
+        assert_eq!(gpu, cut, "blend {blend} changes when it is drawn in pieces");
     }
 }

@@ -984,7 +984,9 @@ impl GpuEffect for CustomShader {
         // No source, a refused one, or a walk that somehow drew before it
         // resolved: the identity passthrough, which is exactly what a fresh
         // instance renders. Never a fault (14-ENGINEERING-RULES §4).
-        let Some(program) = cs::hash_in(p).and_then(lumit_core::fx::shader::program_by_hash) else {
+        let program = cs::hash_in(p).and_then(lumit_core::fx::shader::program_by_hash);
+        let off = |hash| ctx.device_lost() || lumit_core::fx::shader::switched_off(hash);
+        let Some(program) = program.filter(|p| !off(p.source_hash)) else {
             return tex.clone();
         };
         let (instance, lt) = aux.op();
@@ -1018,6 +1020,7 @@ impl GpuEffect for CustomShader {
             matte.is_some(),
             layer_input.is_some(),
         );
+        ctx.note_in_flight(program.source_hash);
         fx.custom_shader(
             ctx,
             &pipeline,
@@ -1294,7 +1297,7 @@ impl GpuEffect for Exposure {
             h,
             aux.matte(),
             &lumit_gpu::fx::colour::ExposureOp {
-                stops: e.stops,
+                stops: e.held_stops(),
                 factor,
                 mix,
             },

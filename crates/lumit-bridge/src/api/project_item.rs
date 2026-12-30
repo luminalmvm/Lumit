@@ -5,13 +5,8 @@ use lumit_core::model::ProjectItem;
 use uuid::Uuid;
 
 use crate::api::{
-    composition::CompositionReference,
-    folder::FolderReference,
-    footage::FootageReference,
-    project::ProjectReference,
-    solid::SolidReference,
-    state::{LumitBridgeState, PROJECTS},
-    BridgeError,
+    composition::CompositionReference, folder::FolderReference, footage::FootageReference,
+    project::ProjectReference, solid::SolidReference, state::LumitBridgeState, BridgeError,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -321,12 +316,7 @@ impl ItemReference {
     }
 
     fn project(&self) -> Result<Arc<RwLock<LumitBridgeState>>, BridgeError> {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        let project = projects
-            .get(&self.project_id())
-            .ok_or(BridgeError::InvalidProject)?;
-
-        Ok(project.clone())
+        crate::api::state::lookup::project(self.project_id())
     }
 
     fn item(&self) -> Result<ProjectItem, BridgeError> {

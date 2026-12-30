@@ -613,6 +613,9 @@ impl LayerReference {
         let _on = lumit_core::expression::OnLayer::at(context.clone(), t);
         let mut settled = before.clone();
         lumit_core::shape::settle_path_expressions(&mut settled, t, &context);
+        if !expand::fits(&settled, repeater, t) {
+            return Err(BridgeError::InvalidItem);
+        }
         let was = modifier::items(before);
         let now = modifier::items(&settled);
         let unmoved = |entries: &mut Vec<ShapeEntry>| {
@@ -742,5 +745,53 @@ impl LayerReference {
             return crate::outlines::vector_source(self, &layer).is_some();
         }
         false
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use lumit_core::model::LinearColour;
+
+    #[test]
+    fn more_copies_than_are_drawn_are_refused_and_change_nothing() {
+        let project = crate::api::state::LumitBridgeState::new_project(None).unwrap();
+        let comp = project.new_composition("Scene".into(), None).unwrap();
+        let square = lumit_core::mask::Mask::rectangle(0.0, 0.0, 4.0, 4.0).path;
+        let art = lumit_core::shape::ShapeItem::filled("Square", square, LinearColour::BLACK);
+        let art = read_entries(&[ShapeEntry::Item(art)], Rational::ZERO);
+        let items = art.iter().filter_map(|entry| match &entry.kind {
+            BridgeShapeEntryKind::Item(item) => Some(item.clone()),
+            _ => None,
+        });
+        let layer = comp.add_shape_layer("Art".into(), items.collect()).unwrap();
+        let repeaters = [1, 2].map(|n| {
+            let numbers = serde_json::json!({ "copies": 40, "position_x": 5.0 });
+            ShapeEntry::Modifier(ShapeModifier {
+                id: Uuid::from_u128(n),
+                name: "Repeater".into(),
+                hidden: false,
+                own: false,
+                kind: ModifierKind::Repeat(serde_json::from_value(numbers).unwrap()),
+            })
+        });
+        let mut contents = art;
+        contents.extend(read_entries(&repeaters, Rational::ZERO));
+        layer.set_shape_contents(contents, None).unwrap();
+
+        let held = || {
+            let contents = layer.get_shape_contents().unwrap().len();
+            (contents, comp.get_layers().unwrap().len())
+        };
+        let at = crate::api::effect::BridgeRational { num: 0, den: 1 };
+        for into_layers in [false, true] {
+            assert!(layer.expand_shape_copies(None, at, into_layers).is_err());
+            assert_eq!(held(), (3, 1));
+        }
+        let first = Some(Uuid::from_u128(1));
+        layer.expand_shape_copies(first, at, false).unwrap();
+        assert_eq!(held(), (41, 1));
+        project.close().unwrap();
     }
 }

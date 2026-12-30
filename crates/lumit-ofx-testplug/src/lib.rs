@@ -286,10 +286,10 @@ unsafe fn dispatch(
 
     match action {
         actions::LOAD => on_load(),
-        actions::UNLOAD => Status::Ok.code(),
+        actions::UNLOAD | actions::DESTROY_INSTANCE => Status::Ok.code(),
         actions::DESCRIBE => describe(variant, handle.cast_mut()),
         actions::DESCRIBE_IN_CONTEXT => describe_in_context(variant, handle.cast_mut()),
-        actions::CREATE_INSTANCE | actions::DESTROY_INSTANCE => Status::Ok.code(),
+        actions::CREATE_INSTANCE => hang::make(),
         actions::BEGIN_SEQUENCE_RENDER | actions::END_SEQUENCE_RENDER => Status::Ok.code(),
         actions::GET_REGION_OF_DEFINITION => region_of_definition(handle.cast_mut()),
         actions::IS_IDENTITY => is_identity(variant, out_args),

@@ -10,32 +10,32 @@
 //! finished is shown even if a newer one is waiting.
 
 use lumit_eval::epoch::EpochToken;
-use std::cell::{Cell, RefCell};
+use lumit_gpu::stop;
+use std::cell::RefCell;
 
 pub const CANCELLED: &str = "cancelled";
 
 thread_local! {
     static TOKEN: RefCell<Option<Stop>> = const { RefCell::new(None) };
-    static SHORT: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn cut_short() {
-    SHORT.with(|s| s.set(true));
+    stop::cut_short(true);
 }
 
 pub(crate) fn is_short() -> bool {
-    SHORT.with(Cell::get)
+    stop::is_short()
 }
 
 #[must_use]
 pub fn drawn_short() -> bool {
-    SHORT.with(|s| s.replace(false))
+    stop::cut_short(false)
 }
 
 /// Keeps `token` as this thread's render token until dropped, then puts back
 /// whatever was there before. Particulate's walk cannot see the token, so it
 /// is handed [`requested`] to ask with.
-pub struct Scope(Option<Stop>, Option<fn() -> bool>, Option<fn() -> bool>);
+pub struct Scope(Option<Stop>, [Option<fn() -> bool>; 3]);
 
 pub type Stop = Box<dyn Fn() -> bool>;
 
@@ -49,7 +49,11 @@ impl Scope {
     pub fn when(stop: Stop) -> Self {
         let walk = lumit_core::fx::points::stepped::stop_when(Some(requested));
         let psd = lumit_media::psd::room::stop_when(Some(requested));
-        Self(TOKEN.with(|slot| slot.replace(Some(stop))), walk, psd)
+        let draw = stop::stop_when(Some(requested));
+        Self(
+            TOKEN.with(|slot| slot.replace(Some(stop))),
+            [walk, psd, draw],
+        )
     }
 }
 
@@ -57,8 +61,9 @@ impl Drop for Scope {
     fn drop(&mut self) {
         let previous = self.0.take();
         TOKEN.with(|slot| *slot.borrow_mut() = previous);
-        lumit_core::fx::points::stepped::stop_when(self.1);
-        lumit_media::psd::room::stop_when(self.2);
+        lumit_core::fx::points::stepped::stop_when(self.1[0]);
+        lumit_media::psd::room::stop_when(self.1[1]);
+        stop::stop_when(self.1[2]);
     }
 }
 

@@ -257,6 +257,120 @@ impl CustomShaderPipelines {
     }
 }
 
+const MOST_BRACKETS: usize = 200;
+const MOST_OPERATORS: usize = 800;
+const MOST_BRANCHES: usize = 500;
+
+#[derive(Debug, thiserror::Error)]
+#[error("the shader nests too deeply")]
+struct NestsTooDeeply;
+
+#[derive(Default)]
+struct Operators {
+    here: usize,
+    most: usize,
+}
+
+fn unread(rest: &str) -> usize {
+    if rest.starts_with("//") {
+        return rest
+            .find(|c: char| matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
+            .unwrap_or(rest.len());
+    }
+    if rest.starts_with("/*") {
+        let (mut open, mut before) = (1, 0);
+        for (at, &byte) in rest.as_bytes().iter().enumerate().skip(2) {
+            match (before, byte) {
+                (b'*', b'/') if open == 1 => return at + 1,
+                (b'*', b'/') => (open, before) = (open - 1, 0),
+                (b'/', b'*') => (open, before) = (open + 1, 0),
+                _ => before = byte,
+            }
+        }
+        return rest.len();
+    }
+    rest.find(|c: char| !c.is_whitespace() && !matches!(c, '\u{200e}' | '\u{200f}'))
+        .unwrap_or(rest.len())
+}
+
+fn nests_too_deeply_at(text: &str) -> Option<usize> {
+    let mut brackets: Vec<Operators> = Vec::new();
+    let mut blocks: Vec<usize> = Vec::new();
+    let (mut operators, mut operators_around) = (Operators::default(), 0);
+    let (mut branches, mut branches_around) = (0, 0);
+    let (mut after_else, mut after_block) = (false, false);
+    let mut at = 0;
+    loop {
+        let rest = text.get(at..)?;
+        let mut letters = rest.chars();
+        let (first, second) = (letters.next()?, letters.next());
+        let gap = unread(rest);
+        if gap > 0 {
+            at += gap;
+            continue;
+        }
+        let word = rest
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .next()
+            .unwrap_or_default();
+        if std::mem::take(&mut after_block) && word != "else" {
+            branches = 0;
+        }
+        if std::mem::take(&mut after_else) && word == "if" {
+            branches += 1;
+        }
+        after_else = word == "else";
+        let mut length = word.len().max(first.len_utf8());
+        match first {
+            '(' | '[' => {
+                operators_around += operators.here;
+                brackets.push(std::mem::take(&mut operators));
+            }
+            ')' | ']' => {
+                if let Some(outer) = brackets.pop() {
+                    let inside = operators.most.max(operators.here);
+                    operators = outer;
+                    operators_around -= operators.here;
+                    operators.here = operators.here.max(inside) + usize::from(first == ']');
+                }
+            }
+            ',' | ';' => {
+                operators.most = operators.most.max(operators.here);
+                operators.here = 0;
+            }
+            '{' | '}' => {
+                brackets.clear();
+                (operators, operators_around) = (Operators::default(), 0);
+                if first == '{' {
+                    branches_around += branches;
+                    blocks.push(std::mem::take(&mut branches));
+                } else {
+                    branches = blocks.pop().unwrap_or_default();
+                    branches_around -= branches;
+                    after_block = true;
+                }
+            }
+            '.' => {
+                let digit = second.is_some_and(|c| c.is_ascii_digit());
+                operators.here += usize::from(!digit);
+            }
+            '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '<' | '>' | '=' | '!' | '~' => {
+                operators.here += 1;
+                let twice = matches!(first, '&' | '|') && second == Some(first);
+                length += usize::from(twice || second == Some('='));
+            }
+            _ => {}
+        }
+        if brackets.len() > MOST_BRACKETS
+            || operators_around + operators.here > MOST_OPERATORS
+            || branches_around + branches > MOST_BRANCHES
+        {
+            return Some(at);
+        }
+        at += length;
+    }
+}
+
 /// Parse and validate an assembled module the way wgpu will, without a graphics
 /// card (the same road the shipped kernels take, on the same settings).
 ///
@@ -270,6 +384,14 @@ impl CustomShaderPipelines {
 /// the user's own text
 /// (`lumit_core::fx::shader::ShaderProgram::remap_error`).
 pub fn validate(assembled: &str) -> Result<(), String> {
+    if let Some(at) = nests_too_deeply_at(assembled) {
+        let span = naga::Span::new(at as u32, at as u32 + 1);
+        return Err(naga::WithSpan::new(NestsTooDeeply)
+            .with_span(span, "limit reached here")
+            .emit_to_string(assembled)
+            .trim_end()
+            .to_owned());
+    }
     let module = naga::front::wgsl::parse_str(assembled)
         .map_err(|e| e.emit_to_string(assembled))
         .map_err(|m| m.trim_end().to_owned())?;

@@ -473,6 +473,12 @@ impl DocumentStore {
         Self::fold_group(&mut journal);
     }
 
+    pub fn close_undo_groups(&self) {
+        let mut journal = self.journal.lock();
+        journal.depth = 0;
+        Self::fold_group(&mut journal);
+    }
+
     fn fold_group(journal: &mut Journal) {
         journal.group_redo = None;
         let named = journal.group_name.take();

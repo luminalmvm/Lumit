@@ -734,7 +734,16 @@ impl Broker {
             return Ok(());
         }
         crate::gpu::note_adapter(&mut self.config.env);
-        self.respawn()
+        let woke = self.respawn();
+        let silent = matches!(
+            woke,
+            Err(BrokerError::NoHandshake | BrokerError::Unexpected(_))
+        );
+        if silent && !self.disabled {
+            self.strike(false);
+            self.lost = true;
+        }
+        woke
     }
 
     pub(crate) fn restart(&mut self) -> Result<(), BrokerError> {

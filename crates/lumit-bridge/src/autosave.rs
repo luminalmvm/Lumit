@@ -175,10 +175,7 @@ pub(crate) fn sweep(keep: u32) {
 }
 
 pub(crate) fn sweep_one(id: Uuid, keep: u32) -> Option<PathBuf> {
-    let state = {
-        let projects = crate::api::state::PROJECTS.read().ok()?;
-        projects.get(&id).cloned()?
-    };
+    let state = crate::api::state::lookup::project(id).ok()?;
     let marked = lock(&LAST).get(&id).copied();
 
     // Under the guard: the decision, the path, and an `Arc` clone of the

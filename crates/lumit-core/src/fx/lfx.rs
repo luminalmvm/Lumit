@@ -287,10 +287,24 @@ pub fn render_state(match_name: &str) -> (u64, bool) {
     }
 }
 
+static TURNED_OFF: AtomicU32 = AtomicU32::new(0);
+
+#[must_use]
+pub fn turned_off() -> u32 {
+    TURNED_OFF.load(Ordering::Relaxed)
+}
+
+pub(crate) fn note_turned_off(off: bool) {
+    TURNED_OFF.fetch_add(u32::from(off), Ordering::Relaxed);
+}
+
 /// Count a lost graphics device against the shader under `key_hash`. `true`
 /// when this strike switched it off.
 pub fn strike(key_hash: u64) -> bool {
-    built(key_hash).is_some_and(|b| b.strikes.fetch_add(1, Ordering::Relaxed) + 1 == STRIKES_OFF)
+    let off = built(key_hash)
+        .is_some_and(|b| b.strikes.fetch_add(1, Ordering::Relaxed) + 1 == STRIKES_OFF);
+    note_turned_off(off);
+    off
 }
 
 /// The manifest facts, checked. Answers the category. Also what
