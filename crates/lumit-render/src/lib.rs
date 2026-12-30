@@ -56,6 +56,7 @@ pub mod colour;
 pub mod decode;
 pub mod diskio;
 pub mod draw;
+pub mod drawing_thread;
 mod environment;
 pub mod export;
 #[cfg(not(target_arch = "wasm32"))]

@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
+use lumit_core::fx::points::stepped;
 use lumit_core::model::{Composition, Document};
 use lumit_gpu::device::Fault;
 use lumit_gpu::yuv_pack::YuvWeights;
@@ -113,6 +114,20 @@ pub(super) fn renderer(
     Ok(renderer)
 }
 
+struct WaitsForPlugins(bool);
+
+impl WaitsForPlugins {
+    fn start() -> Self {
+        Self(stepped::wait_for_plugins(true))
+    }
+}
+
+impl Drop for WaitsForPlugins {
+    fn drop(&mut self) {
+        stepped::wait_for_plugins(self.0);
+    }
+}
+
 /// Render every frame of `span` once and write it to every file in `outs`,
 /// with the sound and captions that go beside it. The files share the first
 /// one's depth, rate and quality.
@@ -131,6 +146,7 @@ pub(super) fn frames(
     #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut super::resume::Pass<'_>>,
 ) -> Result<Vec<f64>, String> {
     let _session = monitor.then(|| super::preview::Session::start(comp_id));
+    let _waits = monitor.then(WaitsForPlugins::start);
     for out in outs.iter_mut() {
         out.pack.drawn_by(renderer);
     }

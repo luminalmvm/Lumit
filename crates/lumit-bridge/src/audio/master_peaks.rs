@@ -91,6 +91,7 @@ pub(crate) fn peaks(
     if !state.running {
         std::thread::Builder::new()
             .name("lumit-mix-peaks".into())
+            .stack_size(32 << 20)
             .spawn(run)?;
         state.running = true;
     }

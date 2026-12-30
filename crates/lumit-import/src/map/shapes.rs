@@ -34,6 +34,7 @@ use super::props::{child, display_name, from_node, group, match_name_of, startin
 use super::shape_paths::{ellipse, rect, star, Bake, Op};
 use super::{linear_colour, Conv};
 
+mod frames;
 mod rectangle;
 
 pub(super) fn contents(
@@ -43,6 +44,15 @@ pub(super) fn contents(
 ) -> Vec<ShapeEntry> {
     let root = group(props, "ADBE Root Vectors Group");
     let mut items = walk(conv, path, root, &[], &[]).items;
+    if std::mem::take(&mut conv.report.shape_keys_apart) {
+        conv.report.row(
+            path.clone(),
+            Outcome::Adjusted,
+            Reason::ShapeOperatorApproximated {
+                name: "Keyframes".into(),
+            },
+        );
+    }
     items.reverse();
     entries(items)
 }
@@ -693,7 +703,7 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn, chain: &[Xf]) -> O
         let start = point_of(props, "ADBE Vector Grad Start Pt").unwrap_or([0.0, 0.0]);
         let end = point_of(props, "ADBE Vector Grad End Pt").unwrap_or([100.0, 0.0]);
         let span = widen(None, chain);
-        let moved = |at: &dyn Fn(f64) -> f64| sampled(conv, span, at);
+        let mut moved = |at: &dyn Fn(f64) -> f64| sampled(conv, span, at);
         item.gradient_start_x = moved(&|t| place(chain, start, t).0);
         item.gradient_start_y = moved(&|t| place(chain, start, t).1);
         item.gradient_end_x = moved(&|t| place(chain, end, t).0);
@@ -758,7 +768,7 @@ fn repeat(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Repeater 
     }
 }
 
-fn geometry(conv: &Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
+fn geometry(conv: &mut Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
     let at = |t: f64| shape_at(drawn, t);
     let Some((first, last)) = moving(drawn) else {
         return (at(0.0), Vec::new());
@@ -766,7 +776,9 @@ fn geometry(conv: &Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
     if let Some(keys) = own_keys(drawn) {
         return (at(first.to_f64()), keys);
     }
-    let keys = frames(conv, first, last)
+    let still = at(first.to_f64());
+    let points = still.vertices.len().max(at(last.to_f64()).vertices.len()) + 1;
+    let keys = frames::frames(conv, (first, last), points)
         .into_iter()
         .map(|time| PathKeyframe {
             time,
@@ -775,7 +787,7 @@ fn geometry(conv: &Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
             interp_out: SideInterp::Linear,
         })
         .collect();
-    (at(first.to_f64()), keys)
+    (still, keys)
 }
 
 fn own_keys(drawn: &Drawn) -> Option<Vec<PathKeyframe>> {
@@ -802,31 +814,15 @@ fn own_keys(drawn: &Drawn) -> Option<Vec<PathKeyframe>> {
     )
 }
 
-fn frames(conv: &Conv<'_>, first: Rational, last: Rational) -> Vec<Rational> {
-    let step = conv
-        .tb
-        .rate()
-        .frame_duration()
-        .map_or(Rational::ONE, |d| d.0);
-    let mut out = vec![first];
-    let mut t = first;
-    while t < last {
-        let Ok(next) = t.checked_add(step) else { break };
-        t = next.min(last);
-        out.push(t);
-    }
-    out
-}
-
 fn sampled(
-    conv: &Conv<'_>,
+    conv: &mut Conv<'_>,
     span: Option<(Rational, Rational)>,
     at: &dyn Fn(f64) -> f64,
 ) -> LumProperty {
-    let Some((first, last)) = span else {
+    let Some(span) = span else {
         return LumProperty::fixed(at(0.0));
     };
-    let keys = frames(conv, first, last)
+    let keys = frames::frames(conv, span, 1)
         .into_iter()
         .map(|time| Keyframe {
             time,
@@ -841,7 +837,7 @@ fn sampled(
     }
 }
 
-fn scaled(conv: &Conv<'_>, p: LumProperty, chain: &[Xf]) -> LumProperty {
+fn scaled(conv: &mut Conv<'_>, p: LumProperty, chain: &[Xf]) -> LumProperty {
     let moves = chain
         .iter()
         .flat_map(|g| &g.scale)

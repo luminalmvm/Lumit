@@ -641,11 +641,7 @@ pub(crate) fn source_of(
 pub(crate) fn comp_source(
     (project, item): Source,
 ) -> Option<(std::sync::Arc<lumit_core::model::Document>, Uuid)> {
-    let project = crate::api::state::PROJECTS
-        .read()
-        .ok()?
-        .get(&project)?
-        .clone();
+    let project = crate::api::state::lookup::project(project).ok()?;
     let doc = project.read().ok()?.store.snapshot();
     doc.comp(item).is_some().then_some((doc, item))
 }
@@ -661,12 +657,7 @@ pub(crate) fn comp_source(
 pub(crate) fn media_rate(
     (project, media): Source,
 ) -> Result<(f64, usize, (u32, u32)), BridgeError> {
-    let project = crate::api::state::PROJECTS
-        .read()
-        .map_err(|_| BridgeError::ReadFailed)?
-        .get(&project)
-        .ok_or(BridgeError::InvalidProject)?
-        .clone();
+    let project = crate::api::state::lookup::project(project)?;
     let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
     let doc = state.store.snapshot();
     // A comp's own rate, length and size, for a Precomp layer.

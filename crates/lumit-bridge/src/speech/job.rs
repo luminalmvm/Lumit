@@ -334,10 +334,7 @@ fn plan(
     // What can be read off the document, under the project's lock: each
     // file's path, how it is read, its stored fingerprint and its stream.
     let found: Vec<Option<Found>> = {
-        let Ok(projects) = PROJECTS.read() else {
-            return items.iter().map(|_| None).collect();
-        };
-        let Some(state) = projects.get(&project) else {
+        let Ok(state) = crate::api::state::lookup::project(project) else {
             return items.iter().map(|_| None).collect();
         };
         let Ok(state) = state.read() else {

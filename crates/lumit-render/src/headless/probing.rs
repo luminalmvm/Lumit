@@ -182,7 +182,7 @@ fn shown_footage<'a>(
             LayerKind::Footage { item } if !out.iter().any(|(i, _)| i == item) => {
                 out.push((*item, l))
             }
-            LayerKind::Precomp { comp: id } if !path.contains(id) => {
+            LayerKind::Precomp { comp: id } if !lumit_core::nesting::stops(path, id) => {
                 if let Some(nested) = doc.comp(*id) {
                     let lt = lumit_core::time::layer_time(t, l.start_offset.0);
                     let st = lumit_core::model::nested_source_time(l, nested, lt);

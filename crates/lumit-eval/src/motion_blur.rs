@@ -124,7 +124,8 @@ fn inside(
     let LayerKind::Precomp { comp: id } = layer.kind else {
         return;
     };
-    let Some(comp) = doc.comp(id).filter(|_| !visited.contains(&id)) else {
+    let nested = doc.comp(id);
+    let Some(comp) = nested.filter(|_| !lumit_core::nesting::stops(visited, &id)) else {
         return;
     };
     visited.push(id);
