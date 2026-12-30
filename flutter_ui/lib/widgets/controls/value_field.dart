@@ -508,6 +508,14 @@ class _DragValueFieldState extends State<DragValueField>
       _openList();
       return KeyEventResult.handled;
     }
+    if (widget.choices == null &&
+        _editing &&
+        event is! KeyUpEvent &&
+        (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+            event.logicalKey == LogicalKeyboardKey.arrowUp)) {
+      _stepBy(event.logicalKey == LogicalKeyboardKey.arrowUp ? 1 : -1);
+      return KeyEventResult.handled;
+    }
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         _editing) {
@@ -529,6 +537,23 @@ class _DragValueFieldState extends State<DragValueField>
       }
     }
     return KeyEventResult.ignored;
+  }
+
+  void _stepBy(int way) {
+    final from = _typed ? _read(_controller.text) : widget.value;
+    if (from == null) return _refuse();
+    final step = HardwareKeyboard.instance.isShiftPressed
+        ? 10.0
+        : ctrlHeld()
+            ? 0.1
+            : 1.0;
+    final next = (from + way * step).clamp(widget.min, widget.max);
+    _typed = false;
+    _edit(false, () => widget.onChanged(next));
+    final text = _plain(next);
+    _controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection(baseOffset: 0, extentOffset: text.length));
   }
 
   FocusNode? _neighbour(bool back) {
