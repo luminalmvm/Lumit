@@ -33,6 +33,19 @@ pub struct VideoQueues {
 
 const AMD: u32 = 0x1002;
 
+fn misorders_h264(vendor: u32, device: u32, driver: u32) -> bool {
+    if vendor != NVIDIA || !matches!(device >> 8, 0x2b | 0x2c | 0x2d | 0x2f) {
+        return false;
+    }
+    let version = (driver >> 22, (driver >> 14) & 0xff, (driver >> 6) & 0xff);
+    let fixed = if cfg!(windows) {
+        (621, 61, 0)
+    } else {
+        (621, 73, 4)
+    };
+    version < fixed
+}
+
 fn vulkan_encoding(windows: bool, vendor: u32) -> bool {
     !(windows && vendor == AMD)
 }
@@ -137,11 +150,12 @@ pub(crate) fn open(
                 ),
             ];
             let mut operations = vk::VideoCodecOperationFlagsKHR::empty();
-            let misorders_references = |codec| {
-                props.vendor_id == NVIDIA && codec == vk::VideoCodecOperationFlagsKHR::DECODE_H264
-            };
+            let skip_h264 = misorders_h264(props.vendor_id, props.device_id, props.driver_version);
             for (name, codec) in codecs {
-                if has_video && supports(name) && !misorders_references(codec) {
+                if skip_h264 && codec == vk::VideoCodecOperationFlagsKHR::DECODE_H264 {
+                    continue;
+                }
+                if has_video && supports(name) {
                     if !extensions.contains(&name) {
                         extensions.push(name);
                     }
@@ -460,6 +474,25 @@ impl crate::GpuContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_affected_blackwell_drivers_misorder_h264_references() {
+        let version = |major: u32, minor: u32, patch: u32| major << 22 | minor << 14 | patch << 6;
+        let old = version(620, 70, 6);
+        for id in [0x2b85, 0x2c02, 0x2d05, 0x2f04] {
+            assert!(misorders_h264(NVIDIA, id, old));
+            let (affected, fixed) = if cfg!(windows) {
+                (version(621, 60, 0), version(621, 61, 0))
+            } else {
+                (version(621, 73, 3), version(621, 73, 4))
+            };
+            assert!(misorders_h264(NVIDIA, id, affected));
+            assert!(!misorders_h264(NVIDIA, id, fixed));
+            assert!(!misorders_h264(AMD, id, old));
+        }
+        assert!(!misorders_h264(NVIDIA, 0x2704, old));
+        assert!(!misorders_h264(NVIDIA, 0x2208, old));
+    }
 
     #[test]
     fn amd_on_windows_never_encodes_through_vulkan() {
