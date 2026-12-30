@@ -73,7 +73,7 @@ struct Item {
     /// between two frames.
     paused: bool,
     armed: bool,
-    started: Option<std::time::Instant>,
+    started: Option<web_time::Instant>,
     /// Edits made to `doc` when the item starts, and not before: one row's
     /// version of a graphics template. So many rows queued together share
     /// one snapshot, and are not each a project in memory. Empty for every
@@ -763,7 +763,7 @@ fn pump(run: &mut Run) {
         match launched {
             Ok(()) => {
                 run.queue[index].state = ItemState::Running;
-                run.queue[index].started = Some(std::time::Instant::now());
+                run.queue[index].started = Some(web_time::Instant::now());
                 run.current = Some(id);
             }
             Err(error) => run.queue[index].state = ItemState::Failed(error),

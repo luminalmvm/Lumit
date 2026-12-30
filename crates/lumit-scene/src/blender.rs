@@ -210,6 +210,9 @@ pub fn stop_where(which: &dyn Fn(&Path) -> bool) {
 }
 
 pub fn wait_for_stopped() {
+    if RUNNING.load(Ordering::Relaxed) == 0 {
+        return;
+    }
     let deadline = Instant::now() + Duration::from_secs(2);
     while RUNNING.load(Ordering::Relaxed) > 0 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));

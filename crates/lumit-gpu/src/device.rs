@@ -745,6 +745,20 @@ thread_local! {
     static SHOWN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(target_arch = "wasm32")]
+fn has_texture(canvas: &web_sys::OffscreenCanvas) -> bool {
+    use wasm_bindgen::JsCast;
+    let texture = || {
+        let context = canvas.get_context("webgpu").ok()??;
+        let ask = js_sys::Reflect::get(&context, &"getCurrentTexture".into()).ok()?;
+        ask.dyn_into::<js_sys::Function>()
+            .ok()?
+            .call0(&context)
+            .ok()
+    };
+    texture().is_some()
+}
+
 /// Put `picture` on view `view`'s canvas and leave it for the page as an
 /// `ImageBitmap` at `globalThis.lumitViewer[view]`, where the front end takes
 /// it. The picture stays on the card the whole way. Answers a number that
@@ -804,6 +818,12 @@ pub fn show_on_canvas(
             shown.config.height = height;
             shown.config.format = format;
             shown.surface.configure(&ctx.device, &shown.config);
+        }
+        if !has_texture(&shown.canvas) {
+            shown.surface.configure(&ctx.device, &shown.config);
+            if !has_texture(&shown.canvas) {
+                return Err("the canvas has no texture".into());
+            }
         }
         let target = shown
             .surface

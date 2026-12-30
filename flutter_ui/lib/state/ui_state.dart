@@ -3725,7 +3725,7 @@ class LumitUiState extends ChangeNotifier {
         _proAsked = now;
         unawaited(account.refreshAccount());
       },
-      onExitRequested: () async {
+      onExitRequested: () => answerQuit(() async {
         rememberSession();
         if (_app.busyCancel.value != null) {
           unawaited(showWindow());
@@ -3744,8 +3744,9 @@ class LumitUiState extends ChangeNotifier {
         await _app.stopExporting?.call();
         await _leave();
         return AppExitResponse.exit;
-      },
+      }),
     );
+    unawaited(listenForQuit());
     // The keymap: restored from the workspace if the user has changed one,
     // otherwise the engine's shipped defaults. Held here because
     // every keypress goes through it and the settings page edits it, so it
