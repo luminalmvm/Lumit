@@ -12,8 +12,8 @@ use super::{
     FxEngine,
 };
 
-const PILE_SHARED: f64 = (1u64 << 26) as f64;
-const PILE_DISCRETE: f64 = (1u64 << 29) as f64;
+const PILE_SHARED: f64 = (1u64 << 28) as f64;
+const PILE_DISCRETE: f64 = (1u64 << 31) as f64;
 
 struct Ready {
     empty: wgpu::BindGroup,
