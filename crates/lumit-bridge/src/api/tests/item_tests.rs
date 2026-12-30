@@ -794,3 +794,23 @@ fn packed_alpha_survives_transfer_and_fresh_import() {
         unpack(&doc, &[], "from-cache");
     }
 }
+
+#[test]
+fn a_cloud_and_a_particles_layer_read_back_the_shadows_they_were_given() {
+    use crate::api::layer::{BridgeLayerKind, BridgeMaterialSettings, BridgeShadowMode};
+    let (_project, layer) = project_with_layer();
+    let comp = CompositionReference::new(layer.project_id, layer.comp_id);
+    let given = BridgeMaterialSettings {
+        casts_shadows: BridgeShadowMode::On,
+        accepts_shadows: BridgeShadowMode::Only,
+        holdout: false,
+    };
+    for kind in [BridgeLayerKind::Cloud, BridgeLayerKind::Particles] {
+        let made = comp.add_scene_layer(kind, None).expect("a scene layer");
+        made.set_material_settings(given).expect("set");
+        assert_eq!(made.get_info().expect("read").material, Some(given));
+        assert!(made.get_transform().expect("read").material.is_some());
+    }
+    let null = comp.add_null_layer(None).expect("a null");
+    assert_eq!(null.get_info().expect("read").material, None);
+}
