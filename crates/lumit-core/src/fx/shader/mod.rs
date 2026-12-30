@@ -528,7 +528,9 @@ static STRUCK: RwLock<BTreeMap<u64, u32>> = RwLock::new(BTreeMap::new());
 
 pub fn strike(source_hash: u64) {
     if let Ok(mut struck) = STRUCK.write() {
-        *struck.entry(source_hash).or_default() += 1;
+        let strikes = struck.entry(source_hash).or_default();
+        *strikes += 1;
+        crate::fx::lfx::note_turned_off(*strikes == crate::fx::lfx::STRIKES_OFF);
     }
 }
 

@@ -580,7 +580,8 @@ impl FxEngine {
             .features()
             .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
         {
-            (super::points_draw::pile(ctx) / each.max(1.0)).clamp(1.0, f64::from(most)) as u32
+            let fewest = f64::from(most.div_ceil(MOST_PILES));
+            (super::points_draw::pile(ctx) / each.max(1.0)).clamp(fewest, f64::from(most)) as u32
         } else {
             most
         };
@@ -747,6 +748,8 @@ impl FxEngine {
         })
     }
 }
+
+const MOST_PILES: u32 = 1024;
 
 pub(super) struct ParticulatePass {
     bind: wgpu::BindGroup,

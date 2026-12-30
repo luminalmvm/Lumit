@@ -133,7 +133,7 @@ impl AddGrain {
     #[must_use]
     pub fn packed(self, tick: i32) -> cpu::grain::AddGrainParams {
         let amount = self.intensity.max(0.0) / 100.0 * 0.1;
-        let most = |v: f32| v.min(1e6);
+        let most = |v: f32| v.min(1e7);
         cpu::grain::AddGrainParams {
             amplitude: [
                 most(amount * self.red.max(0.0) / 100.0),

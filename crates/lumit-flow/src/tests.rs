@@ -714,12 +714,24 @@ fn a_card_with_no_room_is_asked_again() {
         source: "wrong".into(),
         description: "wrong".into(),
     };
-    let before = ctx.starved();
-    assert!(gpu::refused(&ctx, [None, None]).is_ok());
-    let answer = gpu::refused(&ctx, [Some(wrong()), None]);
+    assert!(gpu::refused([None, None]).is_ok());
+    let answer = gpu::refused([Some(wrong()), None]);
     assert!(matches!(answer, Err(gpu::FlowError::Pipeline(_))));
-    assert_eq!(ctx.starved(), before);
-    let answer = gpu::refused(&ctx, [Some(wrong()), Some(full())]);
-    assert!(matches!(answer, Err(gpu::FlowError::NoRoom)));
+    let answer = gpu::refused([Some(wrong()), Some(full())]);
+    assert!(matches!(answer, Err(gpu::FlowError::Refused)));
+
+    let mut engine = FlowEngine::with_context(&ctx);
+    assert_eq!(engine.backend(), "dis-gpu");
+    let before = ctx.starved();
+    assert!(engine
+        .or_starved::<()>(&ctx, Err(gpu::FlowError::Refused))
+        .is_none());
     assert!(ctx.starved() > before);
+    let lost = engine.or_missed::<()>(Err(gpu::FlowError::Refused));
+    assert_eq!(lost, Err(between::Missed::NoCard));
+    assert_eq!(
+        engine.backend(),
+        "dis-gpu",
+        "one refusal gave the card up for good"
+    );
 }

@@ -13,8 +13,8 @@ impl Past {
     fn of(now: Option<&PointsStream>, samples: usize, trails: usize) -> Self {
         let mut grown = now.map(|now| now.id.clone()).unwrap_or_default();
         let taken = grown.len();
+        grown.drain(..taken.saturating_sub(trails));
         grown.sort_unstable();
-        grown.drain(..grown.len().saturating_sub(trails));
         Self {
             each: MOST_PAST_POINTS / samples.max(1),
             room: MOST_PAST_POINTS.saturating_sub(taken),
@@ -508,6 +508,12 @@ mod tests {
             held += then.len();
         }
         assert!(held <= MOST_PAST_POINTS);
+
+        let mut turned = stream(0..70_000);
+        turned.id.reverse();
+        let mut past = Past::of(Some(&turned), 256, 1000);
+        let then = past.fitted(stream(0..70_000)).unwrap();
+        assert_eq!(then.id, (0..1000).collect::<Vec<_>>());
 
         let mut past = Past::of(Some(&stream(0..60_000)), 256, 60_000);
         past.room = 100_000;

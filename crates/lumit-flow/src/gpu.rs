@@ -28,13 +28,26 @@ pub enum FlowError {
     DimensionMismatch,
     #[error("no room for the flow solver while an export runs")]
     NoRoom,
+    #[error("the graphics card had no memory left for the flow solver")]
+    Refused,
 }
 
-pub(crate) fn refused(ctx: &GpuContext, faults: [Option<wgpu::Error>; 2]) -> Result<(), FlowError> {
+pub(crate) fn watched<T>(ctx: &GpuContext, make: impl FnOnce() -> T) -> Result<T, FlowError> {
+    for scope in [
+        wgpu::ErrorFilter::OutOfMemory,
+        wgpu::ErrorFilter::Validation,
+    ] {
+        ctx.device.push_error_scope(scope);
+    }
+    let made = make();
+    refused([(); 2].map(|()| pollster::block_on(ctx.device.pop_error_scope())))?;
+    Ok(made)
+}
+
+pub(crate) fn refused(faults: [Option<wgpu::Error>; 2]) -> Result<(), FlowError> {
     let faults = || faults.iter().flatten();
     if faults().any(|e| matches!(e, wgpu::Error::OutOfMemory { .. })) {
-        ctx.starve();
-        return Err(FlowError::NoRoom);
+        return Err(FlowError::Refused);
     }
     faults()
         .next()
@@ -617,12 +630,14 @@ impl GpuFlow {
             .ctx
             .reserve_waiting(size, self.stop, self.may_yield)
             .map_err(|_| FlowError::NoRoom)?;
-        let staging = self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("dis-staging"),
-            size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let staging = watched(&self.ctx, || {
+            self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("dis-staging"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            })
+        })?;
         plan.staging = Some((staging, held));
         Ok(())
     }
@@ -940,7 +955,7 @@ impl GpuFlow {
             dir_binds,
         };
         let faults = [(); 2].map(|()| pollster::block_on(self.ctx.device.pop_error_scope()));
-        refused(&self.ctx, faults)?;
+        refused(faults)?;
         Ok(plan)
     }
 }

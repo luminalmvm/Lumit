@@ -453,7 +453,8 @@ pub fn hard_range(kind: &ParamKind) -> (Option<f64>, Option<f64>) {
     }
 }
 
-const MOST: f64 = 1e9;
+const MOST: f64 = 1e10;
+const MOST_ALONG_A_WIRE: f64 = f32::MAX as f64;
 const MOST_LIGHT: f64 = 65_504.0;
 
 fn finite(v: f64, most: f64) -> f64 {
@@ -603,8 +604,12 @@ pub(super) fn resolve_into_arena(
         };
         // A number the instance does not carry reads its declared default: a
         // project saved before the parameter existed simply renders.
+        let (most, most_light) = match node {
+            NodeRef::Effect(_) => (MOST, MOST_LIGHT),
+            _ => (MOST_ALONG_A_WIRE, MOST_ALONG_A_WIRE),
+        };
         let spatial = |v: f64| -> f32 {
-            let v = finite(v, MOST) as f32;
+            let v = finite(v, most) as f32;
             match p.unit {
                 Unit::PctDiag => v / 100.0 * diag_px,
                 Unit::Px => v * px_scale,
@@ -635,7 +640,7 @@ pub(super) fn resolve_into_arena(
             ParamKind::Int { default, .. } => Value::Int(
                 driven_num
                     .or_else(own)
-                    .map_or(default as i32, |v| finite(v, MOST).round() as i32),
+                    .map_or(default as i32, |v| finite(v, most).round() as i32),
             ),
             ParamKind::Bool { default } => Value::Bool(
                 from_lens
@@ -664,12 +669,12 @@ pub(super) fn resolve_into_arena(
                 // one falls through to the stored keyframes rather than
                 // painting a number.
                 Some(Value::Colour(c)) => {
-                    Value::Colour(c.map(|c| finite(f64::from(c), MOST_LIGHT) as f32))
+                    Value::Colour(c.map(|c| finite(f64::from(c), most_light) as f32))
                 }
                 _ => Value::Colour(
                     e.colour_in(p.id, lt, &context)
                         .unwrap_or(default)
-                        .map(|c| finite(c, MOST_LIGHT) as f32),
+                        .map(|c| finite(c, most_light) as f32),
                 ),
             },
             ParamKind::Seed => Value::Int(
@@ -763,7 +768,9 @@ pub(super) fn resolve_into_arena(
         },
         &mut |id, value| {
             let value = match value {
-                Value::Float(v) => Value::Float(finite(f64::from(v), MOST) as f32),
+                Value::Float(v) if matches!(node, NodeRef::Effect(_)) => {
+                    Value::Float(finite(f64::from(v), MOST) as f32)
+                }
                 other => other,
             };
             bags.push(id, value);

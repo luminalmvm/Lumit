@@ -1297,7 +1297,7 @@ impl GpuEffect for Exposure {
             h,
             aux.matte(),
             &lumit_gpu::fx::colour::ExposureOp {
-                stops: e.stops,
+                stops: e.held_stops(),
                 factor,
                 mix,
             },

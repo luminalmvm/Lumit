@@ -144,6 +144,8 @@ pub(crate) fn sent(size: (u32, u32), shared: bool, marches: u64) -> Vec<[u32; 4]
 
 pub(crate) fn bands((w, h): (u32, u32), shared: bool) -> Vec<[u32; 2]> {
     let most: u64 = if shared { 1 << 22 } else { 1 << 25 };
+    #[cfg(any(test, feature = "test-fixtures"))]
+    let most = crate::test_support::cut().map_or(most, |cut| cut as u64);
     let (across, down) = (u64::from(w.div_ceil(8)) * 64, h.div_ceil(8));
     let rows = (most / across.max(1)).clamp(1, u64::from(down.max(1))) as u32;
     (0..down)

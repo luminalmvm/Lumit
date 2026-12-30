@@ -179,3 +179,37 @@ each_part! {
     every_effect_at_its_limits_three: 2;
     every_effect_at_its_limits_four: 3;
 }
+
+#[test]
+fn a_tall_picture_drawn_in_bands_is_the_same() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    for name in ["hologram", "holographic_foil"] {
+        let (doc, comp) = scene(name, Set::Fresh, COMP);
+        let mut draw = |cut| {
+            r.clear_frame_textures();
+            lumit_gpu::test_support::cut_draws_at(cut);
+            let drawn = r.render_preview_linear(&doc, comp, 2, Default::default());
+            lumit_gpu::test_support::cut_draws_at(None);
+            drawn.unwrap().0
+        };
+        let whole = draw(None);
+        assert_eq!(
+            whole,
+            draw(Some(1.0)),
+            "{name} changes when it is drawn in bands"
+        );
+    }
+}
+
+#[test]
+fn exposure_stays_a_number_under_a_matte() {
+    for stops in [64.0, 127.0, 128.0, 1000.0f32] {
+        let e = lumit_core::fx::effects::exposure::Exposure { stops, mix: 100.0 };
+        let (factor, _) = e.packed();
+        assert!(factor.is_finite() && e.held_stops().exp2().is_finite());
+        assert_eq!(factor, stops.min(127.0).exp2());
+    }
+}

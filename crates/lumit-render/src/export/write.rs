@@ -508,6 +508,16 @@ pub(super) fn frames(
             }
         };
         let reopened = std::cell::Cell::new(false);
+        let off = lumit_core::fx::lfx::turned_off();
+        let whole = |done: Result<Vec<Picture>, String>, src: usize| {
+            if lumit_core::fx::lfx::turned_off() == off {
+                return done;
+            }
+            Err(format!(
+                "frame {} could not be drawn: an effect was switched off after losing the graphics device",
+                span.shown(src)
+            ))
+        };
         let redo = |renderer: &mut crate::headless::HeadlessRenderer,
                     src: usize,
                     mut why: String|
@@ -532,7 +542,7 @@ pub(super) fn frames(
                         Ok(_) | Err(_) if renderer.device_lost() => {
                             "the graphics device was lost".into()
                         }
-                        done => return done,
+                        done => return whole(done, src),
                     },
                 };
             }
@@ -549,7 +559,7 @@ pub(super) fn frames(
                 Ok(_) | Err(_) if renderer.device_lost() => {
                     redo(renderer, src, "the graphics device was lost".into())
                 }
-                done => done,
+                done => whole(done, src),
             }
         };
         let src_of = |n: usize| span.drawn(n);
