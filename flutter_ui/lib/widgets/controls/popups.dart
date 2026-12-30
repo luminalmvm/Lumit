@@ -310,6 +310,13 @@ Future<T?> showLumitPopup<T>({
     _popupEscapeRelease = EscapeLadder.register(EscapeRung.popup, _popupEscape);
   }
 
+  Widget? built;
+  Widget content() {
+    final last = built;
+    if (last != null && !context.mounted) return last;
+    return built = builder(close);
+  }
+
   entry = OverlayEntry(
     // LayoutBuilder, not MediaQuery: what matters is the room the overlay
     // actually has, and the two disagree wherever a MediaQuery has been
@@ -349,7 +356,7 @@ Future<T?> showLumitPopup<T>({
                       child: ValueListenableBuilder<bool>(
                         valueListenable: flipped,
                         child: RepaintBoundary(
-                            key: ghost, child: builder(close)),
+                            key: ghost, child: content()),
                         builder: (_, up, child) => _PopupEntrance(
                           flyout: depth > 0,
                           still: takesOver,
