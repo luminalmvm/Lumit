@@ -29,6 +29,8 @@ class _EdgeFadeState extends State<EdgeFade> {
   bool _after = false;
 
   bool _read(Notification said) {
+    final nested = said is ViewportNotificationMixin && said.depth > 0;
+    if (nested) return false;
     final metrics = switch (said) {
       ScrollMetricsNotification(:final metrics) => metrics,
       ScrollUpdateNotification(:final metrics) => metrics,
