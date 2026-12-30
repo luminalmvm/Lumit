@@ -262,8 +262,9 @@ Right-click the empty ground under the tracks for **Paste**, **Insert audio trac
 
 ### A track's menu
 
-Right-click a track's header for the commands below. They act on every selected track when
-the track is one of them. A sound track's header in the [NLE timeline](/use/cutting/#tracks)
+Right-click a track's header for the commands below. Those that set switches, levels, effects
+and routing act on every selected track when the track is one of them. The rest act on the
+track clicked, and **Rename** needs one track. A sound track's header in the [NLE timeline](/use/cutting/#tracks)
 has the same menu. A strip in the [Mixer](#mixer-menus) and the Audio panel's
 [selected layer](#selected-layer) have most of it.
 
@@ -273,13 +274,15 @@ has the same menu. A strip in the [Mixer](#mixer-menus) and the Audio panel's
 | --- | --- |
 | **Rename** | Turns the name into a field. |
 | **Format ▸** | **Mono** or **Stereo**. See [Channel format](/use/mixing/#channel-format). |
-| **Mute**, **Solo**, **Solo safe**, **Bypass effects**, **Lock** | The track's switches. See [Solo and mute](/use/mixing/#solo-and-mute). |
+| **Mute**, **Solo**, **Solo safe**, **Bypass effects** | The track's switches. See [Solo and mute](/use/mixing/#solo-and-mute). |
 | **Include in ripple** | On to begin with. Off, a ripple edit on another track leaves this one where it is. |
+| **Lock** | Locks the track. |
 | **Reset volume**, **Reset pan** | Back to 0 dB, and to the centre. On a keyed value, at the playhead. Greyed when there is nothing to reset. |
 | **Reset gain** | [Gain](/use/mixing/#gain-and-volume) back to 0 dB. Shown when it is off 0 dB. |
 | **Normalise** | Sets the gain of every clip on the track so its loudest sample lands at **Normalise to** in [Settings](/use/settings/#audio). |
+| **Normalise together** | With several tracks selected, one change for all of them. |
 | **Normalise loudness ▸** | Sets the gain of every clip on the track so its measured loudness lands at −14, −16 or −23 LUFS. Shown on a track that holds clips. |
-| **Normalise together**, **Normalise loudness together ▸** | With several tracks selected, one change for all of them. |
+| **Normalise loudness together ▸** | The same, by measured loudness. |
 | **Detect beats** | Places [beat markers](/use/audio/#beat-markers) from this track's sound alone. |
 | **Record microphone** | [Records a take](/use/cutting/#record-from-a-microphone) onto the track from the playhead. Reads **Stop recording** while it records. |
 | **Volume envelope**, **Pan envelope** | Shows or hides the [envelope](/use/cutting/#envelopes) across the track. `Shift`+`V` and `Shift`+`P` do the same. |
@@ -289,10 +292,10 @@ has the same menu. A strip in the [Mixer](#mixer-menus) and the Audio panel's
 | **Reset height** | Shown on a track whose edge has been dragged. |
 | **Sends** | Shows the curve of each send under the track. Shown on a track with a send. |
 | **Spectral** | Draws the track's clips as a spectrogram. |
-| **Output ▸**, **Send to ▸**, **Mute send ▸** | Where the sound goes. See [Routing](/use/mixing/#routing). |
+| **Output ▸**, **Send to ▸**, **Mute send ▸** | Where the sound goes. **Send to ▸** is there with another bus, and **Mute send ▸** on a track with a send. See [Routing](/use/mixing/#routing). |
 | **Automation ▸** | The track's [automation mode](/use/mixing/#automation). |
 | **Lower behind ▸** | The layer or bus this track is lowered behind. See [Lower behind](/use/mixing/#lower-behind). |
-| **Detach audio** | Moves the sound of a layer with a picture to an Audio layer of its own. |
+| **Detach audio** | In the Mixer and the Audio panel, on a layer with a picture. Moves its sound to an Audio layer of its own. |
 | **Add audio effect ▸** | Adds to the track's stack. |
 | **Duplicate**, **Label colour ▸**, **Delete** | As on any layer. |
 

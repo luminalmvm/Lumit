@@ -26,19 +26,19 @@ the bottom of the frame.
 seconds by the first frame.
 
 **5. Shape it.** In **Burning**, set **Soot** to 30 for thicker smoke. In **Motion**, set
-**Wind x** to 120 and **Gusts** to 100, and the flames lean and sway. **Embers** is how many
+**Wind x** to 300 and **Gusts** to 100, and the flames lean and sway. **Embers** is how many
 sparks fly off each second.
 
 <Shot file="fire-bonfire.webp" caption="The Bonfire preset leaning in the wind, with the Burning and Motion rows in Effect controls." eager/>
 
 **6. Lay a floor.** Choose **Layer ▸ New ▸ Solid…**, pick a mid grey and press **Create**.
 Choose **Layer ▸ 3D layer**. Set **Rotation x** to 90, **Scale** to 400 and **Position** to
-960, 940, 0. It is black until a light reaches it.
+960, 940, 0.
 
 **7. Light the floor.** Flames light their own smoke and no other layer. Choose **Layer ▸ New ▸
 Light…**. Set **Light type** to **Point**, **Colour** to orange, **Intensity** to 150,
 **Falloff** to **Smooth**, **Radius** to 300 and **Falloff distance** to 1500, and press
-**Apply**. Set the light's **Position** to 960, 700, 0.
+**Apply**. Set the light's **Position** to 960, 700, -250, in front of the fire.
 
 **8. Make the light flicker.** Under **Light options** on the light, right-click
 **Intensity** and choose **Add expression**. Type `wiggle(8, 40)` and click away. The light

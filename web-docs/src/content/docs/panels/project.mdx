@@ -84,8 +84,8 @@ it open. A link icon beside the folder name marks the connection. Subfolders use
 ordinary folder icon. Connecting a folder does not import everything in it into a project.
 **Show Library folder** opens the folder the copies are kept in.
 
-The line under a selected item reads **Library copy**, **Referenced file** or **Connected
-folder**. The arrows button sorts by **Name**, **Type**, **Recently added** or **Recently used**.
+With **Information** on, the details of a selected file at the foot of the panel read
+**Library copy** or **Referenced file**, and those of a connected folder **Connected folder**. The arrows button sorts by **Name**, **Type**, **Recently added** or **Recently used**.
 
 Drag items from Project onto **Library**, or use **Add to Library** on the item menu.
 You can also drop files and folders from your computer. Create folders inside Library
@@ -133,8 +133,8 @@ for an instance already on the timeline.
 
 ### An item's menu
 
-Right-click an item in Library. A command acts on every selected item, except where the table
-says one.
+Right-click an item in Library. A command acts on every selected item, except where the table says one. An item inside a
+connected folder has no rows after **Add to Library**.
 
 <Shot file="project-library-menu.webp" caption="The menu on a file in Library."/>
 
@@ -142,11 +142,11 @@ says one.
 | --- | --- | --- |
 | **Open**, **Preview** | One folder, or one item | Goes into the folder, or plays the item in the source view. |
 | **Pin folder**, **Unpin folder** | One folder | Shows it at the top of **Folders**, or returns it to its usual place. |
-| **Show in folder** | Anything with a file or folder on disk | Opens the folder it is in. |
+| **Show in folder** | Anything with a file or folder on disk | Opens the folder the clicked item is in. |
 | **Replace footage…** | One file, with a footage item selected in Project | Points that footage item at this file, after asking. |
 | **Clear In and Out** | Files with a marked part | Removes the mark. |
-| **Add to project**, **Insert at playhead** | Files, compositions and node graphs | Brings the item into Project, or places it in the open composition as well. |
-| **Add to Library** | Files in a connected folder | Gives them an entry in Library of their own. |
+| **Add to project**, **Insert at playhead** | Files, compositions and node graphs | Brings the item into Project, or places it in the open composition as well. Several files go together. Of several compositions or node graphs, only the one clicked. |
+| **Add to Library** | Files and folders in a connected folder | Gives them an entry in Library of their own. |
 | **Add to favourites**, **Remove from favourites** | Everything | Lists the item under **Favourites**, or takes it off. |
 | **Rename…**, **Tags…** | One item | Changes its name, or the words search finds it by. |
 | **Locate file…** | One item Library holds no copy of | Points the entry at a file or folder that has moved. |

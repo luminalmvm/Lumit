@@ -656,8 +656,8 @@ the Audio timeline and Audio layers in the Timeline follow it.
   joined, both clips stay put. Press **Esc** to clear the cut selection.
 - Click the empty space between two clips to select that gap. Press **Delete** or
   **Ripple delete** to close it. Click the same gap again or press **Esc** to clear the selection. Dragging still box-selects clips.
-- Right-click a gap for **Paste**, **Ripple paste**, **Close gap**, **Insert footage…**, **Insert title**, **Insert rectangle**, **Insert solid**,
-  **Select layer**, **Select all** and **Add marker here**.
+- Right-click a gap for **Paste**, **Ripple paste**, **Close gap**, **Insert footage…**, **Insert title**,
+  **Insert rectangle**, **Insert adjustment clip**, **Insert solid**, **Select layer**, **Select all** and **Add marker here**.
 - Right-click the ground under the last track for **Paste**, **Ripple paste**, the insert
   rows, **Insert video track**, **Insert audio track**, **Select all** and the same marker
   command.
@@ -731,8 +731,7 @@ that overlap crossfade.
   **Add dissolve** for that edit point.
 - A fade already in place is offered as **Remove fade in** or **Remove fade out**, and a
   sound clip's crossfade as **Remove dissolve**. A picture clip with a transition at the end
-  nearer the pointer has **Remove transition**, and **Save transition…** where the
-  transition has a look.
+  nearer the pointer has **Remove transition**, and **Save transition…** unless it is a plain dissolve.
 - With **Select**, point at a clip or select it to show its fade handles. At a cut,
   drag the dot just inside either clip to fade that side without moving the cut.
   Drag the centre of the cut below the dots to roll it. An overlap keeps its transition.
@@ -911,7 +910,7 @@ common, a notice reads *No compatible attributes to paste*.
 | Control | What it does |
 | --- | --- |
 | **Modified only** | Hides the properties at their defaults. |
-| **All**, **None** | Tick and clear the rows shown. To begin with, every property changed from its default is ticked but **Retime**. |
+| **All**, **None** | Tick and clear the rows shown. To begin with, every property changed from its default is ticked but **Retime**. After a paste it opens with the last choices. |
 | An effect's heading | Pastes the whole effect. The rows under it paste one control each. A plugin with settings of its own, or an effect without controls, has the single row **Entire effect**. |
 | **Effects** | With an effect ticked. **Append** adds the ticked effects. **Update matching** changes the effect the destination already has, or adds it. **Replace stack** removes the destination's applied effects first. |
 | **Destination instance** | Under an open effect, with **Update matching** chosen and a destination that has the effect more than once. **Instance 1**, **Instance 2** and so on pick which one changes. |
