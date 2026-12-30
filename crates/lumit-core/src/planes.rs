@@ -44,6 +44,13 @@ pub const REMOVE_BACKGROUND: &str = "remove_background";
 /// the row existed reads exactly as it did.
 pub const FRAMES_OPTIONS: &[&str] = &["All frames", "Layer in to out", "Work area"];
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AnalysisSpan {
+    All,
+    Empty,
+    Bounded(f64, f64),
+}
+
 /// The source times, first and last, in seconds, an analysis on `layer` is
 /// limited to by the effect's Frames row, or `None` for all of its source.
 ///
@@ -63,7 +70,34 @@ pub fn source_span(
     layer: Option<&Layer>,
     comp: &Composition,
 ) -> Option<(f64, f64)> {
-    let (first, last) = on_screen(fx, layer, comp)?;
+    match analysis_span(fx, layer, comp) {
+        AnalysisSpan::Bounded(a, b) => Some((a, b)),
+        AnalysisSpan::All | AnalysisSpan::Empty => None,
+    }
+}
+
+#[must_use]
+pub fn analysis_span(
+    fx: &EffectInstance,
+    layer: Option<&Layer>,
+    comp: &Composition,
+) -> AnalysisSpan {
+    let Some((first, last)) = on_screen(fx, layer, comp) else {
+        return AnalysisSpan::All;
+    };
+    match mapped_span(fx, layer, comp, first, last) {
+        Some((a, b)) => AnalysisSpan::Bounded(a, b),
+        None => AnalysisSpan::Empty,
+    }
+}
+
+fn mapped_span(
+    fx: &EffectInstance,
+    layer: Option<&Layer>,
+    comp: &Composition,
+    first: i64,
+    last: i64,
+) -> Option<(f64, f64)> {
     let at = |frame: i64| Some(comp.frame_rate.time_of_frame(frame).ok()?.0.to_f64());
     let (a, b) = (at(first)?, at(last)?);
     let (a, b) = match layer {
@@ -88,9 +122,8 @@ fn on_screen(fx: &EffectInstance, layer: Option<&Layer>, comp: &Composition) -> 
     };
     // The first frame starting at or after `from`, and the last one starting
     // before `to`, which is when a layer is on screen.
-    let fps = comp.frame_rate.fps();
-    let first = (from.0.to_f64() * fps - 1e-9).ceil() as i64;
-    let last = ((to.0.to_f64() * fps - 1e-9).ceil() as i64 - 1).max(first);
+    let first = comp.frame_rate.frame_from(from);
+    let last = comp.frame_rate.frame_from(to).saturating_sub(1).max(first);
     Some((first, last))
 }
 
@@ -326,5 +359,25 @@ mod tests {
         assert_eq!(source_span(&fx, None, &comp), None, "no work area set");
         comp.work_area = Some((secs(3), secs(4)));
         assert_eq!(source_span(&fx, None, &comp), Some((3.0, 3.96)));
+
+        let mut clip = crate::sequence::Clip::new(
+            crate::sequence::ClipSource::Footage(uuid::Uuid::now_v7()),
+            secs(10).0,
+            secs(12).0,
+            secs(3).0,
+            secs(2).0,
+        );
+        clip.effects.push(fx.clone());
+        layer.kind = crate::model::LayerKind::Sequence {
+            clips: vec![clip].into(),
+        };
+        let span = |comp: &Composition| analysis_span(&fx, Some(&layer), comp);
+        assert_eq!(span(&comp), AnalysisSpan::Empty);
+        comp.work_area = Some((secs(6), secs(7)));
+        assert_eq!(span(&comp), AnalysisSpan::Empty);
+        comp.work_area = Some((secs(3), secs(5)));
+        assert_eq!(span(&comp), AnalysisSpan::Bounded(10.0, 10.96));
+        comp.work_area = None;
+        assert_eq!(span(&comp), AnalysisSpan::All);
     }
 }
