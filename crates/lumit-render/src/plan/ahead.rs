@@ -1,7 +1,7 @@
 use lumit_core::fx::temporal::{stack_is_temporal, stack_temporal_window, FlowWant};
 use lumit_core::model::Layer;
 use lumit_core::pixels::{frame_pick, measured_frame};
-use lumit_core::sequence::{active_clip, Clip, ClipSource};
+use lumit_core::sequence::{active_clip, list::Clips, Clip, ClipSource};
 
 use super::PlanContext;
 use crate::decode::{CompJob, ShutterSample};
@@ -60,7 +60,7 @@ pub(super) fn on_clip(
 
 pub(super) fn clip_neighbour(
     ctx: &PlanContext<'_>,
-    clips: &[Clip],
+    clips: &Clips,
     (lt, then): (f64, f64),
     job: &mut CompJob,
     (o, shown): (i32, usize),
@@ -78,7 +78,7 @@ pub(super) fn clip_neighbour(
 
 pub(super) fn clip_moment(
     ctx: &PlanContext<'_>,
-    clips: &[Clip],
+    clips: &Clips,
     (lt, then): (f64, f64),
     job: &mut CompJob,
 ) {

@@ -40,7 +40,7 @@ fn on_a_sequence(layer: &Layer) -> Layer {
     let (none, span) = (Rational::ZERO, Rational::new(10, 1).unwrap());
     let mut out = layer.clone();
     out.kind = LayerKind::Sequence {
-        clips: vec![Clip::new(ClipSource::Footage(item), none, span, none, span)],
+        clips: vec![Clip::new(ClipSource::Footage(item), none, span, none, span)].into(),
     };
     out
 }
@@ -207,7 +207,7 @@ fn the_frame_before_a_cut_is_measured_a_frame_back() {
     if let LayerKind::Sequence { clips } = &mut row.kind {
         let source = clips[0].source.clone();
         let cut = |from, to| Clip::new(source.clone(), at(from), at(to), at(from), at(to - from));
-        *clips = vec![cut(0, 2), cut(2, 4)];
+        *clips = vec![cut(0, 2), cut(2, 4)].into();
     }
     let [ahead, back] = effect_flow_field_keys("motion_blur").unwrap();
     for (which, layer) in [trimmed(footage), placed, row].into_iter().enumerate() {

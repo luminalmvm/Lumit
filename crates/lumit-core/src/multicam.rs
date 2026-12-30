@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::group::retime::{moment_shown, GroupClocks};
 use crate::model::{AudioStreams, Composition, Document, EffectInstance, Layer, LayerKind};
-use crate::sequence::{clip_gain, Clip, ClipSource, Fade};
+use crate::sequence::{clip_gain, list::Clips, Clip, ClipSource, Fade};
 use crate::time::{CompTime, Rational};
 
 /// What marks a composition as a multicam comp: the angles a multicam clip of
@@ -172,7 +172,7 @@ pub fn nested_for<'a>(doc: &'a Document, clip: &Clip) -> Option<Cow<'a, Composit
 }
 
 #[must_use]
-pub fn shot_changes(doc: &Document, clips: &[Clip], a: f64, b: f64) -> bool {
+pub fn shot_changes(doc: &Document, clips: &Clips, a: f64, b: f64) -> bool {
     use crate::sequence::Shown;
     let ids = |lt: f64| match crate::sequence::shown_at(clips, lt) {
         Shown::Nothing => [None, None],
