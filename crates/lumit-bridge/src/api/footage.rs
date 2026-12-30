@@ -5,10 +5,7 @@ use uuid::Uuid;
 
 use flutter_rust_bridge::frb;
 
-use crate::api::{
-    state::LumitBridgeState,
-    BridgeError,
-};
+use crate::api::{state::LumitBridgeState, BridgeError};
 
 // Not feature-gated: `thumbnail` is declared whatever the build, so its return
 // type has to exist whatever the build.

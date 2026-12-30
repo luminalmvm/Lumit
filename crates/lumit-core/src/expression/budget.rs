@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 const MAX_STEPS: u32 = 2_000_000;
-const STACK_ROOM: usize = if cfg!(target_os = "ios") {
+const STACK_ROOM: usize = if cfg!(any(target_os = "ios", target_arch = "wasm32")) {
     600_000
 } else {
     1_400_000

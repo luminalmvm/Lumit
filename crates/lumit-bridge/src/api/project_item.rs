@@ -5,13 +5,8 @@ use lumit_core::model::ProjectItem;
 use uuid::Uuid;
 
 use crate::api::{
-    composition::CompositionReference,
-    folder::FolderReference,
-    footage::FootageReference,
-    project::ProjectReference,
-    solid::SolidReference,
-    state::LumitBridgeState,
-    BridgeError,
+    composition::CompositionReference, folder::FolderReference, footage::FootageReference,
+    project::ProjectReference, solid::SolidReference, state::LumitBridgeState, BridgeError,
 };
 
 #[derive(Debug, Clone, PartialEq)]
