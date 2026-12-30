@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/transcript_windows.dart';
@@ -34,6 +35,23 @@ void main() {
     ])));
     expect(tester.takeException(), isNull);
     expect(tester.getRect(find.text('Apply')).bottom, lessThanOrEqualTo(600));
+  });
+
+  testWidgets('a fold with no reading column shows its whole name',
+      (tester) async {
+    await tester.pumpWidget(host(SizedBox(
+      width: 420,
+      child: dialogFold(LumitTheme.dark(),
+          title: 'Gaussian blur',
+          open: false,
+          onToggle: () {},
+          reading: '0/4',
+          rows: const []),
+    )));
+    final name = tester.renderObject<RenderParagraph>(find.text('Gaussian blur'));
+    expect(name.didExceedMaxLines, isFalse);
+    expect(name.size.width, greaterThanOrEqualTo(name.getMaxIntrinsicWidth(99)));
+    expect(tester.getRect(find.text('0/4')).right, closeTo(610, 40));
   });
 
   testWidgets('an autofocused button is pressed by Enter', (tester) async {

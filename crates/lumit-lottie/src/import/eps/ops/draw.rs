@@ -524,8 +524,11 @@ fn picture_dict(vm: &mut Vm<'_>, dict: u32) -> Step {
         match (several, source.kind) {
             (Some(Kind::Bool(true)), Kind::Array(s)) => {
                 vm.step(u64::from(s.len) / 8)?;
-                let sources = vm.arena.items(s).to_vec();
-                data(vm, &sources, bytes(wide, high, bits))?;
+                let held = s.len as usize * std::mem::size_of::<Obj>();
+                vm.holding(held, |vm| {
+                    let sources = vm.arena.items(s).to_vec();
+                    data(vm, &sources, bytes(wide, high, bits))
+                })?;
             }
             _ => {
                 let bits = bits.saturating_mul(vm.gs.space.count().max(1));

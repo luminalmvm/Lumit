@@ -1261,7 +1261,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             builder: (context, _) {
               final models = ui.holdsModels(widget.viewId);
               final display = ui.displayOf(widget.viewId);
-              final trouble = switch (ui.models.states.values.firstOrNull) {
+              final trouble = switch (ui.modelWaitingIn(widget.viewId)) {
                 BridgeBlenderState_Converting() => l10n.projectItemConverting,
                 BridgeBlenderState_NoBlender() => l10n.projectItemNeedsAddon,
                 BridgeBlenderState_Stopped() => l10n.projectItemStopped,
@@ -1281,7 +1281,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
                   child: ViewLookTag(
                   look: [
                     if (view != ViewerView.activeCamera) view.title,
-                    if (models && trouble != null) trouble,
+                    if (trouble != null) trouble,
                     if (models && display != BridgeModelDisplay.final_)
                       display.title,
                     if (models && ui.facesShown(widget.viewId))

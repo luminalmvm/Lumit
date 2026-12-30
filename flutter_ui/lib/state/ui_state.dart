@@ -6659,6 +6659,18 @@ class LumitUiState extends ChangeNotifier {
     return comp != null && _holdsModels(comp);
   }
 
+  BridgeBlenderState? modelWaitingIn(int viewId) {
+    if (models.states.isEmpty) return null;
+    final view = _surfaceOf(viewId);
+    final comp = view == null ? null : compFor(view);
+    try {
+      for (final id in comp?.drawnModels() ?? const <UuidValue>[]) {
+        if (models.states['$id'] case final state?) return state;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   bool _holdsModels(CompositionReference comp) {
     final id = comp.internalid.toString();
     final revision = model.heldRevision;
