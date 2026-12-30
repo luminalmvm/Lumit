@@ -474,6 +474,23 @@ fn material(
     let factor = real(&p.base_factor, 1.0);
     let opacity = real(&p.opacity, 1.0);
     let emit = p.emission_color.value_vec4;
+    let clear = real(&p.transmission_factor, 0.0);
+    let through = &p.transmission_color;
+    let plain = matches!(
+        m.shader_type,
+        ufbx::ShaderType::Unknown | ufbx::ShaderType::FbxLambert | ufbx::ShaderType::FbxPhong
+    );
+    let colour_says_how_clear =
+        plain && clear >= 1.0 && through.has_value && through.texture.is_none();
+    let clear = match colour_says_how_clear {
+        true => {
+            let c = through.value_vec4;
+            let solid = m.element.props.find_prop("Opacity");
+            let solid = solid.map_or(1.0, |p| p.value_vec4.x);
+            c.x.max(c.y).max(c.z).max(1.0 - solid).clamp(0.0, 1.0) as f32
+        }
+        false => clear,
+    };
     let defaults = Material::default();
     Material {
         name: m.element.name.to_string(),
@@ -503,7 +520,7 @@ fn material(
         double_sided: m.features.double_sided.enabled,
         soft_turns: false,
         unlit: m.features.unlit.enabled,
-        transmission: real(&p.transmission_factor, 0.0),
+        transmission: clear,
         ior: real(&p.specular_ior, defaults.ior),
         clearcoat: real(&p.coat_factor, 0.0),
         clearcoat_roughness: real(&p.coat_roughness, 0.0),
