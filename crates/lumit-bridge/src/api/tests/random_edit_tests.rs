@@ -3,7 +3,10 @@ use crate::api::captions::BridgeCaptionOptions;
 use crate::api::composition::{BridgeGroupDrop, BridgeMarker};
 use crate::api::cut::selection::BridgeSelectionEdit as Edit;
 use crate::api::cut::{BridgeCutMove, BridgeCutResult};
-use crate::api::layer::{BridgeClipFadeShape, BridgeLayerSwitch, BridgeSpan, BridgeTransformProp};
+use crate::api::layer::{
+    BridgeClipFadeShape, BridgeLayerSwitch, BridgeMatte, BridgeSpan, BridgeTransformProp,
+};
+use crate::api::mixer::BridgeDuck;
 use crate::api::transcript::{BridgeTranscript, BridgeWord};
 use lumit_core::model::{Document, LayerKind};
 use std::fmt::Debug;
@@ -410,6 +413,47 @@ impl Table {
         Some((name.into(), told))
     }
 
+    fn links(
+        &self,
+        random: &mut Random,
+        comp: &CompositionReference,
+        layers: &[LayerReference],
+        clips: &[Uuid],
+    ) -> Option<(String, Told)> {
+        let layer = random.of(layers)?;
+        let other = random.of(layers)?;
+        let to = Some(other.layer_id).filter(|_| random.mostly());
+        let (name, told) = match random.below(8) {
+            0 | 1 => {
+                let (luma, inverted) = (random.yes(), random.yes());
+                let matte = to.map(|layer| BridgeMatte {
+                    layer,
+                    luma,
+                    inverted,
+                });
+                ("matte", told(layer.set_matte(matte)))
+            }
+            2 | 3 => {
+                let duck = to.map(|to| BridgeDuck::of(&lumit_core::mixer::Duck::behind(to)));
+                ("duck", told(layer.set_duck(duck)))
+            }
+            4 => ("parent", told(layer.set_parent(to, 0))),
+            5 => ("bus", told(comp.add_bus_layer(None))),
+            6 if random.below(4) == 0 => {
+                ("pack sound", told(comp.precompose_sound_mix("Mix".into())))
+            }
+            6 => ("route", told(layer.set_audio_routes(to, Vec::new()))),
+            _ => {
+                let clip = random.of(clips)?;
+                let at = random.frame(-5, 400);
+                let onto = Some(other).filter(|_| random.mostly());
+                let done = layer.move_clip(clip, onto, at, random.yes());
+                ("move clip", told(done))
+            }
+        };
+        Some((name.into(), told))
+    }
+
     fn group(&self, random: &mut Random, comp: &CompositionReference) -> Option<(String, Told)> {
         let doc = self.doc();
         let shown = doc.comp(comp.id)?;
@@ -514,8 +558,29 @@ impl Table {
     fn step(&self, random: &mut Random) -> Option<(String, Told)> {
         let doc = self.doc();
         let comps: Vec<Uuid> = doc.items.iter().filter_map(comp_id).collect();
-        let shown = random.of(&comps)?;
+        let count = |id: &Uuid| {
+            let layers = doc.comp(*id).into_iter().flat_map(|c| &c.layers);
+            layers
+                .map(|l| match &l.kind {
+                    LayerKind::Sequence { clips } => clips.len(),
+                    _ => 0,
+                })
+                .sum::<usize>()
+        };
+        let fullest = comps.iter().copied().max_by_key(&count);
+        let shown = match random.mostly() {
+            true => fullest?,
+            false => random.of(&comps)?,
+        };
         let comp = CompositionReference::new(self.project.id, shown);
+        if count(&shown) < 6 && random.yes() {
+            let (from, at) = (random.frame(0, 3), random.frame(0, 300));
+            let row = comp.get_layers().ok()?;
+            let row = random.of(&row).filter(|_| random.yes());
+            let (start, end) = (rational(from, 1), rational(from + 2, 1));
+            let done = comp.cut_place(row, &self.footage, start, end, at, false, true, None);
+            return Some(("place more".into(), cut(done)));
+        }
         let layers = comp.get_layers().ok()?;
         let model = doc.comp(shown)?;
         let mut rows = Vec::new();
@@ -526,12 +591,13 @@ impl Table {
                 clips.extend(own.iter().map(|c| c.id));
             }
         }
-        match random.below(20) {
+        match random.below(23) {
             0..=6 => self.selection(random, &comp, &rows, &clips),
             7..=11 => self.clip(random, &comp, &rows, &clips),
             12..=15 => self.layer(random, &comp, &layers),
             16 | 17 => self.group(random, &comp),
             18 => self.captions(random, &comp),
+            19..=21 => self.links(random, &comp, &layers, &clips),
             _ => self.bins(random),
         }
     }
