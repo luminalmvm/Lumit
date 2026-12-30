@@ -21941,17 +21941,25 @@
   "@workspaceFileNotAWorkspace": {
     "description": "Status-line notice when the file chosen for Import workspace is not a workspace at all."
   },
-  "fileSetAside": "{name} could not be read. It is kept as {kept}",
-  "@fileSetAside": {
-    "description": "Bottom-strip notice when one of Lumit's own files, such as its settings, was damaged, so Lumit starts that part afresh and keeps a copy of the damaged file beside it. {name} is the file's name and {kept} the copy's.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      },
-      "kept": {
-        "type": "String"
-      }
-    }
+  "settingsReset": "Your settings could not be read, so they were reset",
+  "@settingsReset": {
+    "description": "Error notice as Lumit starts, when its settings file on this computer was damaged and every setting is back at its default."
+  },
+  "easingsReset": "Your saved easings could not be read, so the list was cleared",
+  "@easingsReset": {
+    "description": "Error notice when the easings somebody saved under their own names are lost, because their file on this computer was damaged."
+  },
+  "gradientsReset": "Your saved gradients could not be read, so the list was cleared",
+  "@gradientsReset": {
+    "description": "Error notice when the gradients somebody saved are lost, because their file on this computer was damaged."
+  },
+  "profilesReset": "Your profiles could not be read, so they were reset",
+  "@profilesReset": {
+    "description": "Error notice as Lumit starts, when the list of profiles is lost, because its file on this computer was damaged. One profile is made from the settings in use."
+  },
+  "libraryReset": "Your library could not be read, so the list was cleared",
+  "@libraryReset": {
+    "description": "Error notice when the list of media in the Assets panel's Library is lost, because its file on this computer was damaged. The media files themselves are untouched."
   },
   "workspaceFileUnwritable": "That file could not be written.",
   "@workspaceFileUnwritable": {

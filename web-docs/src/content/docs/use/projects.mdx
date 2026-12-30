@@ -507,15 +507,16 @@ there is no autosave beside it. After a crash, an answer other than **Restore al
 changes** throws the recorded edits away.
 
 **Restore all changes** shows a card while the edits are put back, with **Cancel**. A
-cancelled restore keeps the edits and asks again. Closing the dialogue after a crash
-counts as **Don't restore changes**.
+cancelled restore keeps the edits and asks again. After a crash in a saved project, closing
+the dialogue counts as **Don't restore changes**.
 
 **Restore latest autosave** opens the autosave itself. Saving it asks where to, starting
 from the project's own folder and name. If it cannot be opened, the dialogue asks again.
 
-After a crash in a project that has never been saved, Lumit asks the next time it opens. The
-restored project still has no file, so save it to keep it. The browser build does not
-recover a project that has never been saved.
+After a crash in a project that has never been saved, Lumit asks the next time it opens.
+Closing the dialogue keeps the work, and Lumit asks again at the next start. The restored
+project still has no file, so save it to keep it. The browser build does not recover a
+project that has never been saved.
 
 ## Project settings
 

@@ -12,6 +12,7 @@ import 'package:lumit_flutter/state/saved_gradients.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/profiles.dart';
 import 'package:lumit_flutter/state/secret_store.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/custom_theme.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -99,8 +100,13 @@ void main() {
       expect(at('$name.bad').readAsStringSync(), startsWith(name));
     }
     final told = <String>[];
-    onSetAside = told.add;
-    expect(told, containsAll(kept));
+    onUnread = told.add;
+    expect(told.toSet(), {
+      l10n.settingsReset,
+      l10n.profilesReset,
+      l10n.easingsReset,
+      l10n.gradientsReset,
+    });
   });
 
   test('a profile comes back as it was left, and the machine stays put',

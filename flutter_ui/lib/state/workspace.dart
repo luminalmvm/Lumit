@@ -23,6 +23,7 @@ import '../theme/theme.dart';
 import '../theme/theme_tokens.dart' show applyTokens;
 import 'dock.dart';
 import 'expression_language.dart';
+import 'faults.dart' show recordFault;
 import 'landed.dart';
 import 'settings.dart';
 import 'package:lumit_flutter/state/platform.dart'
@@ -627,25 +628,31 @@ void writeWhole(File file, String text) {
   }
 }
 
-void setAside(File file) {
+void setAside(File file, String Function() said) {
+  if (!file.existsSync()) return;
   try {
-    if (!file.existsSync()) return;
     file.copySync('${file.path}.bad');
-  } on FileSystemException {
-    return;
+  } on FileSystemException catch (error) {
+    recordFault('no copy kept: $error', null);
   }
-  final name = file.uri.pathSegments.last;
-  _onSetAside == null ? _setAside.add(name) : _onSetAside!(name);
+  sayUnread(file, said);
 }
 
-final List<String> _setAside = [];
-void Function(String name)? _onSetAside;
+void sayUnread(File file, String Function() said) {
+  recordFault('could not be read: ${file.path}', null);
+  final tell = _onUnread;
+  tell == null ? _unread.add(said) : tell(said());
+}
 
-set onSetAside(void Function(String name) tell) {
-  _onSetAside = tell;
-  _setAside
-    ..forEach(tell)
-    ..clear();
+final List<String Function()> _unread = [];
+void Function(String said)? _onUnread;
+
+set onUnread(void Function(String said) tell) {
+  _onUnread = tell;
+  for (final said in _unread) {
+    tell(said());
+  }
+  _unread.clear();
 }
 
 /// How many sets of displays an arrangement is remembered for. A machine meets
@@ -3668,7 +3675,7 @@ class Workspace extends ChangeNotifier {
         if (moved || _merged) save();
       }
     } catch (_) {
-      setAside(storeFile());
+      setAside(storeFile(), () => l10n.settingsReset);
     } finally {
       _readyLooks();
       _onFile = _asRead(toJson());

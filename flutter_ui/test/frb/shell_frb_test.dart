@@ -483,18 +483,19 @@ void main() {
       expect(p.uiState.playheadFrame.value, 23);
     });
 
-    testWidgets('a project that was never saved comes back after a crash',
-        (tester) async {
+    Future<(File, Object, ({LumitState state, LumitUiState uiState}))>
+        crashNeverSaved(WidgetTester tester) async {
       final p = freshProject();
       final lost = p.state.project!;
-      final scene = lost.newComposition(name: 'Scene');
+      final scene = lost.newComposition(name: 'Scene').internalid;
       expect(lost.endedBadly(), isTrue);
       final data = Directory(addonsDir()!).parent;
       final start = (Platform.isWindows ? data.parent : data)
           .listSync(recursive: true)
           .whereType<File>()
           .where((f) => f.path.endsWith('unsaved.lum'))
-          .reduce((a, b) => a.lastModifiedSync().isAfter(b.lastModifiedSync()) ? a : b);
+          .reduce((a, b) =>
+              a.lastModifiedSync().isAfter(b.lastModifiedSync()) ? a : b);
       final folder = start.parent;
       final held = {
         for (final f in folder.listSync().whereType<File>())
@@ -504,8 +505,12 @@ void main() {
       expect(start.existsSync(), isFalse);
       folder.createSync(recursive: true);
       held.forEach((path, bytes) => File(path).writeAsBytesSync(bytes));
+      return (start, scene, freshProject());
+    }
 
-      final after = freshProject();
+    testWidgets('a project that was never saved comes back after a crash',
+        (tester) async {
+      final (_, scene, after) = await crashNeverSaved(tester);
       final left = await tester.runAsync(neverSavedLeft);
       expect(left, isNotNull);
       final opener = GlobalKey();
@@ -529,9 +534,49 @@ void main() {
           [for (final comp in after.state.comps()) comp.$1.internalid];
       await settleFrb(tester, until: () => comps().isNotEmpty);
       expect(await choice, RecoveryChoice.journal);
-      expect(comps(), [scene.internalid]);
+      expect(comps(), [scene]);
       expect(after.state.project!.path(), isNull);
       expect(after.state.holdsUnsaved, isTrue);
+    });
+
+    testWidgets('closing the window keeps a project that was never saved',
+        (tester) async {
+      final (start, _, after) = await crashNeverSaved(tester);
+      final left = await tester.runAsync(neverSavedLeft);
+      final edits = File('${start.parent.path}/ops.jsonl');
+      final recorded = edits.readAsStringSync();
+      final opener = GlobalKey();
+      await tester.pumpWidget(hostPanel(
+        child: SizedBox(key: opener),
+        state: after.state,
+        uiState: after.uiState,
+        size: const Size(700, 600),
+      ));
+      Future<void> answer(Future<void> Function() act) async {
+        final choice = showRecoveryDialogFrb(
+          context: opener.currentContext!,
+          state: after.state,
+          projectPath: left!,
+          crashed: true,
+          neverSaved: true,
+        );
+        await tester.pumpAndSettle();
+        await act();
+        await tester.pumpAndSettle();
+        await choice;
+      }
+
+      await answer(() => tester.sendKeyEvent(LogicalKeyboardKey.escape));
+      expect(start.existsSync(), isTrue);
+      expect(edits.readAsStringSync(), recorded);
+      await answer(() => tester.tap(find.byKey(const ValueKey('recover-close'))));
+      expect(start.existsSync(), isTrue);
+      expect(edits.readAsStringSync(), recorded);
+      await answer(
+          () => tester.tap(find.byKey(const ValueKey('recover-discard'))));
+      await settleFrb(tester, until: () => !start.existsSync());
+      expect(start.existsSync(), isFalse);
+      expect(edits.existsSync(), isFalse);
     });
 
     /// Each button is its own answer, and the close mark is none of

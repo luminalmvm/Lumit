@@ -28,6 +28,7 @@ import 'package:lumit_flutter/src/rust/api/library.dart'
     show libraryFolders, libraryUseHome;
 import 'package:uuid/uuid.dart';
 
+import '../l10n/strings.dart';
 import '../theme/custom_theme.dart';
 import '../theme/theme_file.dart';
 
@@ -329,7 +330,7 @@ class ProfilesState extends ChangeNotifier {
         }
       }
     } catch (_) {
-      setAside(_index);
+      setAside(_index, () => l10n.profilesReset);
     }
     if (all.isEmpty) {
       // The settings this machine already has become the first profile,

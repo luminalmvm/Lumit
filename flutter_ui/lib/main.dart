@@ -35,7 +35,7 @@ import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/updates.dart' show versionFromBootLine;
 import 'package:lumit_flutter/theme/theme.dart' show AnimationLevel;
 import 'package:lumit_flutter/state/usage_data.dart' show UsageData;
-import 'package:lumit_flutter/state/workspace.dart' show onSetAside;
+import 'package:lumit_flutter/state/workspace.dart' show onUnread;
 import 'package:lumit_flutter/widgets/wave.dart';
 
 // main.dart is the entry point and nothing else; the shell's parts live beside
@@ -218,8 +218,7 @@ Future<void> _start(List<String> args) async {
       state.launchFiles.isEmpty;
   runApp(LumitAppNew(state, ui, welcome: plain));
   if (plain) unawaited(state.offerNeverSaved());
-  onSetAside = (name) =>
-      state.postNotice(l10n.fileSetAside(name, '$name.bad'), error: true);
+  onUnread = (said) => state.postNotice(said, error: true);
   // The probe drives the measured gestures and writes its table, only when
   // asked for by the define — an ordinary build compiles all of it out of reach.
   if (probeProjectPath.isNotEmpty) startPerfProbe(state, ui, probeBridge);

@@ -3600,6 +3600,8 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
   app.notifyDocumentChanged();
 }
 
+const _saveFailed = 'save failed';
+
 /// Save the project, asking for a location only when there is not one already,
 /// or it is an autosave, or always, for Save as.
 ///
@@ -3647,6 +3649,9 @@ Future<void> saveProjectFrb(
   // changes, because this is the moment it is asked for: recording a panel
   // drag into the document would make moving furniture an unsaved change.
   project.setUiState(uiState: ui.backup.stamp(ui.sessionJson(), target));
+  for (final notice in app.noticeStack.value) {
+    if (notice.slot == _saveFailed) app.dismissNotice(notice);
+  }
   try {
     final packs = project.packState();
     final String written;
@@ -3710,7 +3715,9 @@ Future<void> saveProjectFrb(
     // the user pick somewhere writable.
     app.postNotice(
         pack ? l10n.couldNotPackProject : l10n.couldNotSaveProject,
-        error: true);
+        error: true,
+        sticky: true,
+        slot: _saveFailed);
   }
   app.notifyDocumentChanged();
 }

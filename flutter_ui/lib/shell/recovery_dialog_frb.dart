@@ -84,7 +84,7 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
     // Closed without picking one. After a crash that is still an answer
     // other than restoring, so the edits go: left in the journal they would
     // sit under whatever is done next and come back on top of it.
-    discard();
+    if (!neverSaved) discard();
     return null;
   }
 
