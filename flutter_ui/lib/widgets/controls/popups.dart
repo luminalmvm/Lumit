@@ -680,7 +680,11 @@ class _HoverTipState extends State<_HoverTip> {
   static Offset? _lastAt;
   static const Duration _warm = Duration(milliseconds: 300);
 
+  _HoverTipState? get _around =>
+      context.findAncestorStateOfType<_HoverTipState>();
+
   void _show(PointerEnterEvent e) {
+    _around?._hide();
     _pending?.cancel();
     _pressed = false;
     final gone = _lastGone;
@@ -688,8 +692,11 @@ class _HoverTipState extends State<_HoverTip> {
       _present(still: true);
       return;
     }
-    _pending = Timer(const Duration(milliseconds: 500), _present);
+    _showSoon();
   }
+
+  void _showSoon() =>
+      _pending = Timer(const Duration(milliseconds: 500), _present);
 
   void _present({bool still = false}) {
     if (!mounted || _entry != null || _pressed) return;
@@ -829,7 +836,10 @@ class _HoverTipState extends State<_HoverTip> {
   @override
   Widget build(BuildContext context) => MouseRegion(
         onEnter: _show,
-        onExit: (_) => _leave(),
+        onExit: (_) {
+          _leave();
+          _around?._showSoon();
+        },
         child: Listener(
           onPointerDown: (_) {
             _pressed = true;

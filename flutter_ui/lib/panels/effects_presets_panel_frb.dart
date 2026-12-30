@@ -242,7 +242,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
       setState((){
         _library=library;
         _groups=library.index.groups.where((g){
-          final held=library.disk.where((p)=>p.group==g);
+          final held=library.disk.where((p)=>p.group==g||p.group.startsWith('$g/'));
           return held.isEmpty||held.any((p)=>!p.builtIn);
         }).toList();
         _readTemplates(library.index.templates);
