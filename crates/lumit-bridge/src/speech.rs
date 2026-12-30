@@ -74,6 +74,16 @@ fn commit(project: Uuid, op: Op) -> Result<(), BridgeError> {
     Ok(())
 }
 
+fn edit(project: Uuid, item: Uuid, edit: TranscriptEdit) -> Result<(), BridgeError> {
+    commit(
+        project,
+        Op::EditTranscript {
+            item,
+            edit: Box::new(edit),
+        },
+    )
+}
+
 fn transcript_of(doc: &Document, item: Uuid) -> Result<Arc<Transcript>, BridgeError> {
     doc.transcripts
         .get(&item)
@@ -176,13 +186,7 @@ pub(crate) fn set(
         model: transcript.model,
         extra: serde_json::Map::new(),
     };
-    commit(
-        project,
-        Op::EditTranscript {
-            item,
-            edit: Box::new(TranscriptEdit::Set(Some(Arc::new(landed)))),
-        },
-    )
+    edit(project, item, TranscriptEdit::Set(Some(Arc::new(landed))))
 }
 
 pub(crate) fn splice(
@@ -196,15 +200,13 @@ pub(crate) fn splice(
         .into_iter()
         .map(word_in)
         .collect::<Result<Vec<_>, _>>()?;
-    commit(
+    edit(
         project,
-        Op::EditTranscript {
-            item,
-            edit: Box::new(TranscriptEdit::Words {
-                at: at as usize,
-                remove: remove as usize,
-                words,
-            }),
+        item,
+        TranscriptEdit::Words {
+            at: at as usize,
+            remove: remove as usize,
+            words,
         },
     )
 }
@@ -231,15 +233,13 @@ pub(crate) fn retext(
     if word.confidence == 0.0 {
         word.confidence = 1.0;
     }
-    commit(
+    edit(
         project,
-        Op::EditTranscript {
-            item,
-            edit: Box::new(TranscriptEdit::Words {
-                at: index as usize,
-                remove: 1,
-                words: vec![word],
-            }),
+        item,
+        TranscriptEdit::Words {
+            at: index as usize,
+            remove: 1,
+            words: vec![word],
         },
     )
 }
@@ -274,15 +274,13 @@ pub(crate) fn reassign(
         edits[0].push(next.clone());
     }
     let count = edits[0].len();
-    commit(
+    edit(
         project,
-        Op::EditTranscript {
-            item,
-            edit: Box::new(TranscriptEdit::Words {
-                at: from,
-                remove: count,
-                words: edits.remove(0),
-            }),
+        item,
+        TranscriptEdit::Words {
+            at: from,
+            remove: count,
+            words: edits.remove(0),
         },
     )
 }
@@ -297,24 +295,12 @@ pub(crate) fn add_speaker(project: Uuid, item: Uuid, name: String) -> Result<Str
     let id = Uuid::now_v7();
     let mut speakers = transcript.speakers.clone();
     speakers.push(Speaker { id, name });
-    commit(
-        project,
-        Op::EditTranscript {
-            item,
-            edit: Box::new(TranscriptEdit::Speakers(speakers)),
-        },
-    )?;
+    edit(project, item, TranscriptEdit::Speakers(speakers))?;
     Ok(id.to_string())
 }
 
 pub(crate) fn remove(project: Uuid, item: Uuid) -> Result<(), BridgeError> {
-    commit(
-        project,
-        Op::EditTranscript {
-            item,
-            edit: Box::new(TranscriptEdit::Set(None)),
-        },
-    )
+    edit(project, item, TranscriptEdit::Set(None))
 }
 
 pub(crate) fn rename_speaker(

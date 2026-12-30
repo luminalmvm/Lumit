@@ -409,9 +409,7 @@ pub fn blend_rgba(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
         .for_each(|(out, (a, b))| {
             for (out, (&a, &b)) in out.iter_mut().zip(a.iter().zip(b)) {
                 let v = f32::from(a) * (1.0 - t) + f32::from(b) * t;
-                let whole = v as i32;
-                let up = i32::from(v - whole as f32 >= 0.5);
-                *out = (whole + up).clamp(0, 255) as u8;
+                *out = nearest(v).clamp(0, 255) as u8;
             }
         });
     out
@@ -462,9 +460,7 @@ pub fn blend_u16(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
             let pairs = a.chunks_exact(2).zip(b.chunks_exact(2));
             for (out, (a, b)) in out.chunks_exact_mut(2).zip(pairs) {
                 let v = code(a) * (1.0 - t) + code(b) * t;
-                let whole = v as i32;
-                let up = i32::from(v - whole as f32 >= 0.5);
-                out.copy_from_slice(&((whole + up) as u16).to_le_bytes());
+                out.copy_from_slice(&(nearest(v) as u16).to_le_bytes());
             }
         });
     out

@@ -199,18 +199,7 @@ fn pseudo(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effec
             value
         };
         let value = match kind {
-            ControlKind::Colour => {
-                let mut light = |axis| {
-                    let p = from_node(conv, &here, leaf, axis, 0.0);
-                    super::fx_colour::map_values(p, |v| f64::from(super::srgb_to_linear(v)))
-                };
-                EffectValue::Colour([
-                    light(0),
-                    light(1),
-                    light(2),
-                    from_node(conv, &here, leaf, 3, 1.0),
-                ])
-            }
+            ControlKind::Colour => EffectValue::Colour(super::fx_colour::lanes(conv, &here, leaf)),
             ControlKind::Checkbox => EffectValue::Bool(still(conv).unwrap_or(0.0) != 0.0),
             ControlKind::Number | ControlKind::Angle => {
                 EffectValue::Float(from_node(conv, &here, leaf, 0, 0.0))
@@ -256,7 +245,7 @@ fn pseudo(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effec
     Some(inst)
 }
 
-fn flatten<'a>(nodes: &'a [Property], out: &mut Vec<&'a Property>) {
+pub(super) fn flatten<'a>(nodes: &'a [Property], out: &mut Vec<&'a Property>) {
     for node in nodes {
         if node.group.is_some() {
             flatten(node.children(), out);

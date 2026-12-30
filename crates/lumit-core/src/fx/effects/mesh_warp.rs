@@ -33,7 +33,7 @@
 //! own place first, then from the nearest crossing and the two beside it.
 
 use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use std::sync::{LazyLock, RwLock};
 
 use crate::fx::{
     cpu,
@@ -149,17 +149,14 @@ pub fn grid_of(inst: &EffectInstance) -> (u32, u32) {
 
 type RowCache = RwLock<HashMap<(u32, u32), &'static [ParamSchema]>>;
 
-fn cache() -> &'static RowCache {
-    static CACHE: OnceLock<RowCache> = OnceLock::new();
-    CACHE.get_or_init(|| RwLock::new(HashMap::new()))
-}
+static CACHE: LazyLock<RowCache> = LazyLock::new(RowCache::default);
 
 /// The crossings' rows for a grid, six to a crossing, row by row, built once
 /// per size and kept until Lumit closes. At most 31 × 31 sizes, so the leak
 /// is bounded.
 #[must_use]
 pub fn rows_for(rows: u32, columns: u32) -> &'static [ParamSchema] {
-    if let Ok(map) = cache().read() {
+    if let Ok(map) = CACHE.read() {
         if let Some(hit) = map.get(&(rows, columns)) {
             return hit;
         }
@@ -191,7 +188,7 @@ pub fn rows_for(rows: u32, columns: u32) -> &'static [ParamSchema] {
         }
     }
     let built: &'static [ParamSchema] = Box::leak(out.into_boxed_slice());
-    if let Ok(mut map) = cache().write() {
+    if let Ok(mut map) = CACHE.write() {
         map.insert((rows, columns), built);
     }
     built

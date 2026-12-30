@@ -510,7 +510,7 @@ impl Svg<'_> {
             LayerKind::Footage { item } => self.picture(*item, place, out)?,
             LayerKind::Precomp { comp } => self.precomp(scope, layer, *comp, place, out)?,
             LayerKind::Shape { contents } => {
-                self.shape_layer(scope, layer, contents, place, out)?
+                self.shape_entries(scope, layer, contents, place, None, out)?
             }
             LayerKind::Text { document } => self.text_layer(scope, layer, document, place, out)?,
             _ => {}

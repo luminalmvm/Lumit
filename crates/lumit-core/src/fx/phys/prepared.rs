@@ -1,5 +1,8 @@
+use super::emit_plan::cross;
 use super::palette::luma;
 use super::settings::Settings;
+use super::twin::mix32;
+use crate::lighting::sub;
 use bytemuck::{Pod, Zeroable};
 
 #[repr(C)]
@@ -54,18 +57,6 @@ fn four(v: [f32; 3]) -> [f32; 4] {
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[1] * b[1] + a[0] * b[0] + a[2] * b[2]
-}
-
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 fn unit_or(v: [f32; 3], or: [f32; 3]) -> [f32; 3] {
@@ -157,11 +148,7 @@ impl Settings {
 
 #[must_use]
 pub fn seed_hash(seed: i32) -> u32 {
-    let x = (seed as u32)
-        .wrapping_mul(747_796_405)
-        .wrapping_add(4_022_213_784);
-    let w = ((x >> ((x >> 28) + 4)) ^ x).wrapping_mul(277_803_737);
-    (w >> 22) ^ w
+    mix32((seed as u32).wrapping_add(0xB04C_6127))
 }
 
 impl Prepared {

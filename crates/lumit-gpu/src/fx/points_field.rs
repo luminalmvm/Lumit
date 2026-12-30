@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use crate::GpuContext;
 
+use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, FxEngine};
 
 /// The seed pass's workgroup width, the same 64 the kernel declares.
@@ -263,44 +264,19 @@ impl PointsFieldPipelines {
                 super::at_depth(working, include_str!("../fx_pointsfield.wgsl")).into(),
             ),
         });
-        let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty,
-            count: None,
-        };
-        let buffer = |ty: wgpu::BufferBindingType| wgpu::BindingType::Buffer {
-            ty,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let texture = |sample_type: wgpu::TextureSampleType| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let storage = |format: wgpu::TextureFormat| wgpu::BindingType::StorageTexture {
-            access: wgpu::StorageTextureAccess::WriteOnly,
-            format,
-            view_dimension: wgpu::TextureViewDimension::D2,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("fx-points-field-layout"),
-            entries: &[
-                entry(0, buffer(wgpu::BufferBindingType::Uniform)),
-                entry(
-                    1,
-                    buffer(wgpu::BufferBindingType::Storage { read_only: true }),
-                ),
-                entry(2, texture(wgpu::TextureSampleType::Uint)),
-                entry(3, storage(wgpu::TextureFormat::R32Uint)),
-                entry(
-                    4,
-                    texture(wgpu::TextureSampleType::Float { filterable: false }),
-                ),
-                entry(5, storage(working)),
+        let layout = bind_layout(
+            device,
+            "fx-points-field-layout",
+            &[
+                (0, Slot::Uniform),
+                (1, Slot::Spans),
+                (2, Slot::Bits),
+                (3, Slot::Store(wgpu::TextureFormat::R32Uint)),
+                (4, Slot::Tex),
+                (5, Slot::Store(working)),
             ],
-        });
+            wgpu::ShaderStages::COMPUTE,
+        );
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fx-points-field-pl"),
             bind_group_layouts: &[&layout],

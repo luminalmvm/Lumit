@@ -44,6 +44,10 @@ fn job_bits(jobs: &[Job]) -> Vec<[u32; 4]> {
         .collect()
 }
 
+fn fresh(s: &ArcSettings, seed: u32, flash: i32) -> Option<std::sync::Arc<Vec<Segment>>> {
+    strike::bolt(s, seed, flash, &|| false).map(std::sync::Arc::new)
+}
+
 fn build(mode: ArcMode, seed: u32, t: f64) -> (Vec<[u32; 9]>, Vec<[u32; 4]>) {
     let s = settings(mode);
     let sb = bolt_seed(seed, 0);
@@ -56,7 +60,7 @@ fn build(mode: ArcMode, seed: u32, t: f64) -> (Vec<[u32; 9]>, Vec<[u32; 4]>) {
         t,
         [0.0, 0.0, 0.0],
         [0.3, 1.0, 0.1],
-        &strike::fresh,
+        &fresh,
         &mut out,
     );
     let shot = Shot {
@@ -70,7 +74,7 @@ fn build(mode: ArcMode, seed: u32, t: f64) -> (Vec<[u32; 9]>, Vec<[u32; 4]>) {
         exposure: 1.0,
         focal_px: 1000.0,
         project: None,
-        bolts: &strike::fresh,
+        bolts: &fresh,
     };
     (
         bits(&out),

@@ -14,12 +14,12 @@ use lumit_core::read_json::read_with_blank_numbers_as_zero;
 use lumit_core::shape::modifier::ShapeEntry;
 use lumit_core::shape::ShapeItem;
 
-use super::import;
+use super::{import_as, SvgLayers};
 use crate::import::Imported;
 use crate::LottieError;
 
 fn read(svg: &str) -> Imported {
-    import(svg.as_bytes(), Path::new("art.svg")).expect("an SVG")
+    import_as(svg.as_bytes(), Path::new("art.svg"), SvgLayers::Parts).expect("an SVG")
 }
 
 fn comp(imported: &Imported) -> &lumit_core::model::Composition {
@@ -115,12 +115,8 @@ fn a_layer_for_each_path_when_asked() {
             </g>
             <rect id="d" y="50" width="10" height="10"/>
         </svg>"##;
-    let imported = super::import_as(
-        svg.as_bytes(),
-        Path::new("art.svg"),
-        super::SvgLayers::Paths,
-    )
-    .expect("an SVG");
+    let imported =
+        import_as(svg.as_bytes(), Path::new("art.svg"), SvgLayers::Paths).expect("an SVG");
     let c = comp(&imported);
     let names: Vec<&str> = c.layers.iter().map(|l| l.name.as_str()).collect();
     assert_eq!(names, ["d", "c", "b", "a"]);
@@ -143,12 +139,7 @@ fn pieces_apart_are_shapes_of_their_own_and_holes_stay() {
         }
         other => panic!("one group of three shapes: {other:?}"),
     }
-    let paths = super::import_as(
-        svg.as_bytes(),
-        Path::new("art.svg"),
-        super::SvgLayers::Paths,
-    )
-    .expect("an SVG");
+    let paths = import_as(svg.as_bytes(), Path::new("art.svg"), SvgLayers::Paths).expect("an SVG");
     let names: Vec<&str> = comp(&paths)
         .layers
         .iter()
@@ -169,12 +160,7 @@ fn curved_pieces_whose_boxes_overlap_still_come_apart() {
             </g>
             <rect id="frame" width="5" height="5"/>
         </svg>"##;
-    let paths = super::import_as(
-        svg.as_bytes(),
-        Path::new("art.svg"),
-        super::SvgLayers::Paths,
-    )
-    .expect("an SVG");
+    let paths = import_as(svg.as_bytes(), Path::new("art.svg"), SvgLayers::Paths).expect("an SVG");
     let names: Vec<&str> = comp(&paths)
         .layers
         .iter()
@@ -297,7 +283,7 @@ fn a_linked_picture_with_a_space_in_its_name_is_found() {
     std::fs::write(dir.join("my logo.gif"), b"GIF89a\x01\0\x01\0\0\0\0").unwrap();
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
         <image href="my%20logo.gif" width="5" height="5"/></svg>"#;
-    let got = import(svg.as_bytes(), &dir.join("art.svg")).unwrap();
+    let got = import_as(svg.as_bytes(), &dir.join("art.svg"), SvgLayers::Parts).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!((comp(&got).layers.len(), got.report.len()), (1, 0));
 }
@@ -324,7 +310,7 @@ fn a_drawing_with_too_many_levels_is_refused() {
             "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>{open}words{close}</text>\
              <path d=\"M0 0h9v9z\"/></svg>"
         );
-        import(svg.as_bytes(), Path::new("art.svg")).is_ok()
+        import_as(svg.as_bytes(), Path::new("art.svg"), SvgLayers::Parts).is_ok()
     };
     for inside in ["g", "tspan", "unknown", "text"] {
         assert!(deep(inside, 20), "{inside}");
