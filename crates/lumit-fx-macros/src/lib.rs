@@ -562,21 +562,14 @@ fn parse_param(field: &syn::Field, name: &syn::Ident) -> syn::Result<Param> {
         })
     };
 
-    let id = get("id")
-        .and_then(|_| {
-            args.iter().find_map(|m| match m {
-                Meta::NameValue(nv) if nv.path.is_ident("id") => lit_str(&nv.value).ok(),
-                _ => None,
-            })
-        })
-        .unwrap_or_else(|| name.to_string());
-    let label = args
-        .iter()
-        .find_map(|m| match m {
-            Meta::NameValue(nv) if nv.path.is_ident("label") => lit_str(&nv.value).ok(),
+    let text = |key: &str| {
+        args.iter().find_map(|m| match m {
+            Meta::NameValue(nv) if nv.path.is_ident(key) => lit_str(&nv.value).ok(),
             _ => None,
         })
-        .unwrap_or_else(|| sentence_case(&id));
+    };
+    let id = text("id").unwrap_or_else(|| name.to_string());
+    let label = text("label").unwrap_or_else(|| sentence_case(&id));
 
     let idc = quote! { ::lumit_core::fx::params::ParamId::new(#id) };
     // What the number means (the unit rider, and the resolve step's spatial

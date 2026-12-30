@@ -149,10 +149,8 @@ impl<'a> Iterator for Chunks<'a> {
 
         let (header, after_header) = self.rest.split_at(8);
         let mut id: FourCc = [0; 4];
-        let mut size_bytes: FourCc = [0; 4];
         id.copy_from_slice(header.get(..4)?);
-        size_bytes.copy_from_slice(header.get(4..8)?);
-        let size = u32::from_be_bytes(size_bytes) as usize;
+        let size = u32_at(header, 4)? as usize;
 
         if size > after_header.len() {
             self.done = true;
@@ -219,9 +217,7 @@ pub fn open_form<'a>(bytes: &'a [u8], wanted: &FourCc) -> Result<Chunks<'a>, Rif
     if header.get(..4) != Some(b"RIFX") {
         return Err(RifxError::NotRifx);
     }
-    let mut size_bytes: FourCc = [0; 4];
-    size_bytes.copy_from_slice(header.get(4..8).unwrap_or(&[0; 4]));
-    let declared = u32::from_be_bytes(size_bytes) as usize;
+    let declared = u32_at(header, 4).unwrap_or(0) as usize;
 
     let after_header = bytes.get(8..).unwrap_or_default();
     let size = declared.min(after_header.len());

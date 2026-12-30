@@ -4,14 +4,6 @@ const TAPS: usize = 32;
 const CUTOFF: f64 = 0.97;
 const KAISER_BETA: f64 = 9.0;
 
-fn gcd(a: u32, b: u32) -> u32 {
-    if b == 0 {
-        a
-    } else {
-        gcd(b, a % b)
-    }
-}
-
 fn bessel_i0(x: f64) -> f64 {
     let (mut sum, mut term) = (1.0, 1.0);
     for k in 1..32 {
@@ -35,7 +27,7 @@ pub(crate) fn stereo(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
     if from == 0 || to == 0 {
         return Vec::new();
     }
-    let shared = gcd(from, to);
+    let shared = crate::interpret::gcd(u64::from(from), u64::from(to)) as u32;
     let (up, down) = ((to / shared) as usize, u64::from(from / shared));
     let scale = (f64::from(to) / f64::from(from)).min(1.0);
     let half = (TAPS as f64 / 2.0 / scale).ceil() as usize;

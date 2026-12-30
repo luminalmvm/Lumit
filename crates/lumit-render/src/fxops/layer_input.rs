@@ -1,5 +1,27 @@
 use super::Tex;
+use lumit_gpu::composite::CompositeLayer;
 use lumit_gpu::GpuContext;
+
+fn plain(texture: &Tex, size: (f32, f32), premultiplied: bool) -> CompositeLayer<'_> {
+    CompositeLayer {
+        texture,
+        size,
+        position: (0.0, 0.0),
+        anchor: (0.0, 0.0),
+        scale: (100.0, 100.0),
+        rotation_deg: 0.0,
+        opacity: 100.0,
+        matte: None,
+        blend: lumit_gpu::composite::Blend::Normal,
+        z: 0.0,
+        rotation_x_deg: 0.0,
+        rotation_y_deg: 0.0,
+        three_d: false,
+        layer_mask: None,
+        pre: None,
+        premultiplied,
+    }
+}
 
 /// Render one referenced layer alone into the depth input a depth-of-field
 /// effect samples (docs/impl/layer-input.md §2).
@@ -31,27 +53,12 @@ pub fn render_layer_input(
         w,
         h,
         [0.0, 0.0, 0.0, 0.0],
-        &[lumit_gpu::composite::CompositeLayer {
-            texture: linear,
-            size: (src_w.max(1.0), src_h.max(1.0)),
-            position: (0.0, 0.0),
-            anchor: (0.0, 0.0),
+        &[CompositeLayer {
             scale: (
                 w as f32 / src_w.max(1.0) * 100.0,
                 h as f32 / src_h.max(1.0) * 100.0,
             ),
-            rotation_deg: 0.0,
-            // Full opacity: a depth pass is read as a scalar, never dimmed.
-            opacity: 100.0,
-            matte: None,
-            blend: lumit_gpu::composite::Blend::Normal,
-            z: 0.0,
-            rotation_x_deg: 0.0,
-            rotation_y_deg: 0.0,
-            three_d: false,
-            layer_mask: None,
-            pre: None,
-            premultiplied,
+            ..plain(linear, (src_w.max(1.0), src_h.max(1.0)), premultiplied)
         }],
         None,
     )
@@ -64,23 +71,9 @@ pub(crate) fn masked(
     mask: &Tex,
 ) -> Tex {
     let (w, h) = (picture.width(), picture.height());
-    let layer = lumit_gpu::composite::CompositeLayer {
-        texture: picture,
-        size: (w as f32, h as f32),
-        position: (0.0, 0.0),
-        anchor: (0.0, 0.0),
-        scale: (100.0, 100.0),
-        rotation_deg: 0.0,
-        opacity: 100.0,
-        matte: None,
-        blend: lumit_gpu::composite::Blend::Normal,
-        z: 0.0,
-        rotation_x_deg: 0.0,
-        rotation_y_deg: 0.0,
-        three_d: false,
+    let layer = CompositeLayer {
         layer_mask: Some(mask),
-        pre: None,
-        premultiplied: true,
+        ..plain(picture, (w as f32, h as f32), true)
     };
     compositor.composite_with_camera(ctx, w, h, [0.0; 4], &[layer], None)
 }
@@ -106,28 +99,13 @@ pub fn place_layer_input(
 ) -> Option<(Tex, Option<Part>)> {
     let (sw, sh) = (size[0].max(1.0), size[1].max(1.0));
     let (ow, oh) = (of.0.max(1.0), of.1.max(1.0));
+    let flat =
+        |at, scale| lumit_gpu::composite::place_matrix(at, (0.0, 0.0), scale, 0.0, 0.0, 0.0, 0.0);
     // The consuming layer's pixels onto its raster, which is smaller under a
     // reduced-resolution preview.
-    let raster = lumit_gpu::composite::place_matrix(
-        (0.0, 0.0),
-        (0.0, 0.0),
-        (w as f32 / ow * 100.0, h as f32 / oh * 100.0),
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-    );
-    let onto = place.placed.unwrap_or_else(|| {
-        lumit_gpu::composite::place_matrix(
-            ((ow - sw) * 0.5, (oh - sh) * 0.5),
-            (0.0, 0.0),
-            (100.0, 100.0),
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-        )
-    });
+    let raster = flat((0.0, 0.0), (w as f32 / ow * 100.0, h as f32 / oh * 100.0));
+    let at = ((ow - sw) * 0.5, (oh - sh) * 0.5);
+    let onto = place.placed.unwrap_or_else(|| flat(at, (100.0, 100.0)));
     let pre = lumit_gpu::composite::concat_place(raster, onto);
     let part = match place.part && place.ground == [0.0; 4] {
         true => covered(pre, (sw, sh), (w, h))?,
@@ -135,15 +113,7 @@ pub fn place_layer_input(
     };
     let (pre, w, h) = part.map_or((pre, w, h), |part| {
         let [x, y] = part.at.map(|v| -v as f32);
-        let moved = lumit_gpu::composite::place_matrix(
-            (x, y),
-            (0.0, 0.0),
-            (100.0, 100.0),
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-        );
+        let moved = flat((x, y), (100.0, 100.0));
         let pre = lumit_gpu::composite::concat_place(moved, pre);
         (pre, part.size[0], part.size[1])
     });
@@ -152,24 +122,9 @@ pub fn place_layer_input(
         w,
         h,
         place.ground,
-        &[lumit_gpu::composite::CompositeLayer {
-            texture: linear,
-            size: (sw, sh),
-            position: (0.0, 0.0),
-            anchor: (0.0, 0.0),
-            scale: (100.0, 100.0),
-            rotation_deg: 0.0,
-            // Full opacity: a map is read as numbers, never dimmed.
-            opacity: 100.0,
-            matte: None,
-            blend: lumit_gpu::composite::Blend::Normal,
-            z: 0.0,
-            rotation_x_deg: 0.0,
-            rotation_y_deg: 0.0,
-            three_d: false,
-            layer_mask: None,
+        &[CompositeLayer {
             pre: Some(pre),
-            premultiplied,
+            ..plain(linear, (sw, sh), premultiplied)
         }],
         None,
     );

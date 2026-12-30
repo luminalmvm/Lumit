@@ -53,32 +53,24 @@ const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGro
     }
 }
 
-const fn on(param: &'static str, part: &'static str) -> EnabledWhen {
-    EnabledWhen {
-        param,
-        on: part,
-        cond: EnabledCond::BoolIs(true),
-    }
-}
-
 pub const FILM_ENABLED_WHEN: &[EnabledWhen] = &[
-    on("push", "colour"),
-    on("interlayer", "colour"),
-    on("print", "colour"),
-    on("print_stock", "print"),
-    on("print_brightness", "print"),
-    on("contrast", "print"),
-    on("red", "print"),
-    on("green", "print"),
-    on("blue", "print"),
-    on("halation_amount", "halation"),
-    on("halation_size", "halation"),
-    on("backing", "halation"),
-    on("bloom_amount", "bloom"),
-    on("bloom_size", "bloom"),
-    on("grain_amount", "grain"),
-    on("grain_size", "grain"),
-    on("grain_colour", "grain"),
+    EnabledWhen::switched("push", "colour"),
+    EnabledWhen::switched("interlayer", "colour"),
+    EnabledWhen::switched("print", "colour"),
+    EnabledWhen::switched("print_stock", "print"),
+    EnabledWhen::switched("print_brightness", "print"),
+    EnabledWhen::switched("contrast", "print"),
+    EnabledWhen::switched("red", "print"),
+    EnabledWhen::switched("green", "print"),
+    EnabledWhen::switched("blue", "print"),
+    EnabledWhen::switched("halation_amount", "halation"),
+    EnabledWhen::switched("halation_size", "halation"),
+    EnabledWhen::switched("backing", "halation"),
+    EnabledWhen::switched("bloom_amount", "bloom"),
+    EnabledWhen::switched("bloom_size", "bloom"),
+    EnabledWhen::switched("grain_amount", "grain"),
+    EnabledWhen::switched("grain_size", "grain"),
+    EnabledWhen::switched("grain_colour", "grain"),
     EnabledWhen {
         param: "animate",
         on: "dust",
@@ -95,9 +87,9 @@ pub const FILM_ENABLED_WHEN: &[EnabledWhen] = &[
             ),
         ),
     },
-    on("weave_amount", "weave"),
-    on("weave_speed", "weave"),
-    on("flicker_amount", "flicker"),
+    EnabledWhen::switched("weave_amount", "weave"),
+    EnabledWhen::switched("weave_speed", "weave"),
+    EnabledWhen::switched("flicker_amount", "flicker"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]

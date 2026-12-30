@@ -21,6 +21,7 @@
 use lumit_core::stabilise::analysis::MIN_KEPT;
 use lumit_core::stabilise::motion::AGREE_TRACKED_PX;
 
+use crate::pairs::SplitMix;
 use crate::Correspondence;
 
 pub(super) const MOST: usize = 3;
@@ -147,20 +148,12 @@ fn consensus(pts: &[Correspondence], seed: u64) -> Vec<usize> {
     if n < 2 {
         return Vec::new();
     }
-    let mut state = seed;
-    let mut draw = || {
-        // SplitMix64: a fixed sequence, so the same pairs give the same layers.
-        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        ((z ^ (z >> 31)) % n) as usize
-    };
+    let mut draws = SplitMix(seed);
     let limit = AGREE_TRACKED_PX * AGREE_TRACKED_PX;
     let mut best: Option<Similar> = None;
     let mut most = 0usize;
     for _ in 0..DRAWS {
-        let Some(c) = pts.get(draw()) else {
+        let Some(c) = pts.get((draws.next() % n) as usize) else {
             continue;
         };
         let s: Similar = ([1.0, 0.0], [c.to[0] - c.from[0], c.to[1] - c.from[1]]);

@@ -341,15 +341,6 @@ impl TvSignal {
     }
 }
 
-fn moves_with_time(inst: &EffectInstance) -> bool {
-    let on = |id: &str| matches!(inst.param(id), Some(EffectValue::Bool(true)));
-    let travels = match inst.param("warp_speed") {
-        Some(EffectValue::Float(p)) => p.moves() || p.value_at(0.0) != 0.0,
-        _ => false,
-    };
-    on("time_on") || (on("warp_on") && travels)
-}
-
 pub struct TvSignalDef;
 
 impl EffectDef for TvSignalDef {
@@ -366,11 +357,16 @@ impl EffectDef for TvSignalDef {
     }
 
     fn moves_with_time(&self, inst: &EffectInstance) -> bool {
-        moves_with_time(inst)
+        let on = |id: &str| matches!(inst.param(id), Some(EffectValue::Bool(true)));
+        let travels = match inst.param("warp_speed") {
+            Some(EffectValue::Float(p)) => p.moves() || p.value_at(0.0) != 0.0,
+            _ => false,
+        };
+        on("time_on") || (on("warp_on") && travels)
     }
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
-        if !moves_with_time(cx.inst) {
+        if !self.moves_with_time(cx.inst) {
             return;
         }
         let rate = (cx.inst)

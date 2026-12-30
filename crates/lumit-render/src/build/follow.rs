@@ -126,10 +126,10 @@ impl Spliced {
                 let dt = comp.frame_seconds();
                 let lt = clocks.local_time(layer, t);
                 let tail = follow::tail(layer, at, how);
-                let reads = follow::neighbour_moments(clocks, &tail, (t, frame), lt, dt);
+                let reads = follow::neighbour_moments(doc, clocks, &tail, (t, frame), lt, dt);
                 let gone = reads
                     .iter()
-                    .filter(|(_, at, measure)| measure.is_none() && !clocks.in_span_at(layer, at));
+                    .filter(|(_, at, measure)| measure.is_empty() && !clocks.in_span_at(layer, at));
                 Self {
                     unseen: gone.map(|(o, ..)| *o).collect(),
                     echoes: reads.into_iter().map(|(o, m, _)| (o, m.time)).collect(),
@@ -325,7 +325,7 @@ pub(super) fn wrap(
     };
     let flow_below: Vec<_> = if how == Follow::Neighbours {
         let frame = with.on.map_or(frame_t, |on| on.frame);
-        follow::neighbour_moments(&clocks, &tail, (t, frame), lt, dt)
+        follow::neighbour_moments(doc, &clocks, &tail, (t, frame), lt, dt)
             .into_iter()
             .map(|(offset, tau, measure)| {
                 let (seen, at) = clocks.seen_then(comp, &tau, frame_t);
@@ -333,7 +333,7 @@ pub(super) fn wrap(
                     offset,
                     then(tau, false, false, None),
                     Some(crate::track::camera_pose(doc, &seen, at)),
-                    measure.into_iter().collect(),
+                    measure,
                 )
             })
             .collect()

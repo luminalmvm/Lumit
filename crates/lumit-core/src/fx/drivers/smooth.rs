@@ -16,9 +16,10 @@
 //! than as the ramp running late, which is what makes Smooth safe to drop into
 //! a chain that was already timed.
 
+use super::siceliot::{VALUE_OUT, VALUE_PORT};
 use crate::fx::{
     params::Value, registry::DriverCx, registry::EffectDef, registry::EffectMetadata,
-    registry::Signature, schema::EffectSchema, schema::Port, schema::PortType,
+    registry::Signature, schema::EffectSchema,
 };
 use lumit_fx_macros::Effect;
 
@@ -52,8 +53,6 @@ pub struct Smooth {
     pub time: f32,
 }
 
-pub const VALUE_PORT: &str = "value";
-
 const STEPS_PER_SECOND: f64 = 30.0;
 
 pub struct SmoothDef;
@@ -70,12 +69,7 @@ impl EffectDef for SmoothDef {
     fn signature(&self) -> Signature {
         Signature::Data {
             inputs: &[],
-            outputs: &[Port {
-                id: VALUE_PORT,
-                label: "Value",
-                ty: PortType::Number,
-                three_d: false,
-            }],
+            outputs: VALUE_OUT,
         }
     }
 

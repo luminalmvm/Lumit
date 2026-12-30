@@ -5,6 +5,7 @@ use wgpu::util::DeviceExt;
 
 use self::words::SolidWords;
 use super::kept::{Kept, KeptPool};
+use super::phys_draw::bind as entry;
 use super::phys_pipes::{
     groups, PhysCollider, PhysColliders, PhysPass, PhysPipes, LANES, MOST_COLLIDERS, MOST_GROUPS,
     PASS_STRIDE, SCAN_BLOCK,
@@ -312,10 +313,6 @@ impl PhysWork {
         }
         true
     }
-}
-
-fn entry<'a>(binding: u32, resource: wgpu::BindingResource<'a>) -> wgpu::BindGroupEntry<'a> {
-    wgpu::BindGroupEntry { binding, resource }
 }
 
 impl PhysPipes {

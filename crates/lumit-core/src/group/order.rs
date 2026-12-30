@@ -615,6 +615,10 @@ impl GroupOrder {
         Ok(())
     }
 
+    pub(crate) fn append(&mut self, layers: &[Layer]) {
+        self.root.extend(layers.iter().map(|layer| layer.id));
+    }
+
     pub(crate) fn insert_layer(
         &mut self,
         before: Option<Uuid>,

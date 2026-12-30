@@ -19,7 +19,7 @@ impl HeadlessRenderer {
 
     /// Render composition `comp_id` at integer `frame` into the Linux DMA-BUF GPU
     /// texture, returning its exported fd and DRM metadata
-    /// ([`SharedFrameInfoLinux`]) — the Linux sibling of [`Self::render_to_shared`].
+    /// ([`SharedFrameInfoLinux`]).
     /// The frame never leaves the graphics card: it is composited and
     /// display-encoded by the same interactive path (so it shares the drag fast
     /// path), then copied into the DMA-BUF texture instead of being read back.
@@ -88,35 +88,6 @@ impl HeadlessRenderer {
             render_node: info.device.render.map(|node| (node.major, node.minor)),
             primary_node: info.device.primary.map(|node| (node.major, node.minor)),
         })
-    }
-
-    /// Render composition `comp_id` at integer `frame` into the macOS IOSurface
-    /// texture, returning the surface's id and dimensions ([`SharedFrameInfo`])
-    /// — the Metal sibling of the Windows [`Self::render_to_shared`]. The
-    /// frame never leaves the graphics card: it is composited and display-encoded
-    /// by the same interactive path (so it shares the drag fast path), then
-    /// copied into the IOSurface-backed texture instead of being read back.
-    ///
-    /// The surface is created on the first call and re-used across frames (a
-    /// stable id); a comp of different dimensions re-creates it and reports the
-    /// new id. `Err` on an unknown comp, when wgpu is not on the Metal backend,
-    /// or any IOSurface/Metal failure — the bridge turns that into "no shared
-    /// frame" and the frame is dropped.
-    #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
-    pub fn render_to_shared(
-        &mut self,
-        doc: &Arc<Document>,
-        comp_id: Uuid,
-        frame: u64,
-        quality: Quality,
-        cacheable: bool,
-        view: u32,
-    ) -> Result<SharedFrameInfo, String> {
-        // BGRA, as on Windows: the consumer here is a `CVPixelBuffer` of type
-        // `kCVPixelFormatType_32BGRA`, the one format Flutter's macOS texture
-        // path accepts.
-        let prepared = self.render_prepared(doc, comp_id, frame, quality, true, cacheable)?;
-        self.present_prepared(&prepared, view)
     }
 
     #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]

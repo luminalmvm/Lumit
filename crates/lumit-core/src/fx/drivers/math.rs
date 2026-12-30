@@ -10,10 +10,10 @@
 //! became infinite would travel into a uniform and take the frame with it
 //! (14-ENGINEERING-RULES §4).
 
+use super::siceliot::{VALUE_OUT, VALUE_PORT};
 use crate::fx::{
     builtins::CHOICE_UNGROUPED, params::Value, registry::DriverCx, registry::EffectDef,
-    registry::EffectMetadata, registry::Signature, schema::EffectSchema, schema::Port,
-    schema::PortType,
+    registry::EffectMetadata, registry::Signature, schema::EffectSchema,
 };
 use lumit_fx_macros::Effect;
 
@@ -49,8 +49,6 @@ pub struct Math {
     pub operation: u32,
 }
 
-pub const VALUE_PORT: &str = "value";
-
 pub struct MathDef;
 
 impl EffectDef for MathDef {
@@ -65,12 +63,7 @@ impl EffectDef for MathDef {
     fn signature(&self) -> Signature {
         Signature::Data {
             inputs: &[],
-            outputs: &[Port {
-                id: VALUE_PORT,
-                label: "Value",
-                ty: PortType::Number,
-                three_d: false,
-            }],
+            outputs: VALUE_OUT,
         }
     }
 

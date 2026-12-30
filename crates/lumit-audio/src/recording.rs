@@ -4,12 +4,18 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI16, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample, StreamConfig};
 
 static CAPTURING: AtomicBool = AtomicBool::new(false);
+
+const LONGEST_WITHOUT_SAMPLES: Duration = if cfg!(target_os = "macos") {
+    Duration::from_secs(5)
+} else {
+    Duration::MAX
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum CaptureError {
@@ -145,7 +151,7 @@ impl Capture {
                 {
                     input.stop.store(true, Ordering::Release);
                 }
-                let result = capture(stream, &input, &mut wav);
+                let result = capture(stream, &input, &mut wav, LONGEST_WITHOUT_SAMPLES);
                 input.closed.store(true, Ordering::Release);
                 if matches!(result, Err(CaptureError::Empty)) {
                     drop(wav);
@@ -301,14 +307,26 @@ where
     )
 }
 
-fn capture(stream: cpal::Stream, input: &Input, wav: &mut Wav) -> Result<Take, CaptureError> {
+fn capture<S>(
+    stream: S,
+    input: &Input,
+    wav: &mut Wav,
+    longest: Duration,
+) -> Result<Take, CaptureError> {
     let block = usize::from(wav.channels) * 4096;
     let mut buffer = Vec::with_capacity(block * 2);
+    let mut heard = Instant::now();
     while !input.stop.load(Ordering::Acquire) && !input.interrupted.load(Ordering::Acquire) {
         if input.drain(&mut buffer, block) == 0 {
+            if heard.elapsed() > longest {
+                input.interrupted.store(true, Ordering::Release);
+            }
             thread::sleep(Duration::from_millis(8));
-        } else if wav.append(&buffer).is_err() {
-            input.interrupted.store(true, Ordering::Release);
+        } else {
+            heard = Instant::now();
+            if wav.append(&buffer).is_err() {
+                input.interrupted.store(true, Ordering::Release);
+            }
         }
     }
     drop(stream);
@@ -443,6 +461,24 @@ mod tests {
         drop(wav);
         let audio = lumit_media::audio::decode_all(&path, 48_000)?;
         assert_eq!(audio.frames(), 5);
+        Ok(())
+    }
+
+    #[test]
+    fn a_microphone_that_goes_quiet_without_an_error_ends_the_take(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let scratch = Scratch::new("recording-stopped");
+        let mut wav = Wav::new(&scratch.0.join("take.wav"), 1, 48_000)?;
+        let input = Arc::new(Input::new(480));
+        let person = Arc::clone(&input);
+        thread::spawn(move || {
+            thread::sleep(Duration::from_secs(5));
+            person.stop.store(true, Ordering::Release);
+        });
+        input.push(&[0i16; 480]);
+        let take = capture((), &input, &mut wav, Duration::from_millis(50))?;
+        assert_eq!(take.frames, 480);
+        assert!(take.interrupted);
         Ok(())
     }
 

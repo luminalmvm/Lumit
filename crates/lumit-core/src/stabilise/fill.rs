@@ -16,7 +16,7 @@ use super::analysis::Step;
 use super::motion::{invert, mul, Mat3, IDENTITY};
 use super::path::Model;
 use super::plan::judged_by;
-use super::warp::{bicubic, unroll};
+use super::warp::{bicubic, times, unroll};
 use crate::fx::effects::stabilise;
 use crate::fx::params::{ParamId, Params, Value};
 use crate::model::EffectInstance;
@@ -278,14 +278,6 @@ pub struct Layer {
     /// see [`unroll`]. A nought readout is no term.
     pub motion: [f32; 4],
     pub readout: [f32; 4],
-}
-
-fn times(m: &[[f32; 3]; 3], x: f32, y: f32) -> [f32; 3] {
-    [
-        m[0][0] * x + m[0][1] * y + m[0][2],
-        m[1][0] * x + m[1][1] * y + m[1][2],
-        m[2][0] * x + m[2][1] * y + m[2][2],
-    ]
 }
 
 /// Lay `src` (`w` by `h`, premultiplied RGBA) over `under` through `layer`:

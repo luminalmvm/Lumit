@@ -16,12 +16,14 @@
 //! Runs on the export's thread.
 
 use lumit_core::anim::{Animation, Property};
-use lumit_core::mask::{BezierPath, Vertex};
+use lumit_core::mask::BezierPath;
 use lumit_core::model::LinearColour;
 use lumit_core::shape::ends::{is_default_mitre_limit, StrokeEnds, MITRE};
+use lumit_core::shape::geometry::{flatten_path, polyline_path, shoelace};
 use lumit_core::shape::modifier::{
     lowered, Lowered, ModifierKind, ShapeEntry, ShapeModifier, Trim, MAX_COPIES,
 };
+use lumit_core::shape::morph::reversed;
 use lumit_core::shape::primitive::{ShapePrimitive, MAX_POINTS};
 use lumit_core::shape::{contents_bounds, solid, ShapeItem};
 use serde_json::{json, Map, Value};
@@ -37,14 +39,7 @@ pub fn contents(c: &Clock, entries: &[ShapeEntry], report: &mut Report, at: &Pla
     let found = lumit_core::shape::morph::found(entries);
     let (lead, taken) = super::morph::roles(&found, report, at);
     let items = lowered(entries);
-    let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
-    for (i, art) in items.iter().enumerate() {
-        match runs.last_mut() {
-            Some(run) if art.joins => run.end = i + 1,
-            _ => runs.push(i..i + 1),
-        }
-    }
-    let mut out: Vec<Value> = runs
+    let mut out: Vec<Value> = runs(&items)
         .into_iter()
         .filter_map(|run| {
             let members = items.get(run)?;
@@ -60,6 +55,17 @@ pub fn contents(c: &Clock, entries: &[ShapeEntry], report: &mut Report, at: &Pla
         })
         .collect();
     out.reverse();
+    out
+}
+
+pub(crate) fn runs(items: &[Lowered<'_>]) -> Vec<std::ops::Range<usize>> {
+    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+    for (i, art) in items.iter().enumerate() {
+        match out.last_mut() {
+            Some(run) if art.joins => run.end = i + 1,
+            _ => out.push(i..i + 1),
+        }
+    }
     out
 }
 
@@ -140,22 +146,15 @@ fn group(c: &Clock, members: &[Lowered], report: &mut Report, at: &Place) -> Opt
             // Only what bends is left out: a trim or an offset before it is
             // still written, as is a combine a player can draw.
             for m in bake_mods.iter().filter(|m| bends(m)) {
-                let label = m.kind.label();
-                report.left_out(
-                    &here,
-                    "modifier_animated",
-                    format!("{label} is left out"),
-                    vec![arg("label", label)],
-                );
+                crate::ramp::left_out(report, &here, m.kind.label());
             }
             kept = mods.iter().filter(|m| !bends(m)).copied().collect();
             bake_mods.clear();
         } else {
             let closed = members.len() > 1 || item.path_at(0.0).closed;
             for contour in bake(members, &bake_mods) {
-                shapes.push(
-                    json!({"ty": "sh", "ks": c.path(&polyline(&contour, closed), &[], (0.0, 0.0))}),
-                );
+                let ks = c.path(&polyline_path(&contour, closed), &[], (0.0, 0.0));
+                shapes.push(json!({"ty": "sh", "ks": ks}));
             }
             report.changed(
                 &here,
@@ -211,14 +210,10 @@ fn group(c: &Clock, members: &[Lowered], report: &mut Report, at: &Place) -> Opt
         });
     }
     shapes.extend(repeaters);
-    shapes.push(json!({
-        "ty": "tr",
-        "a": {"a": 0, "k": [0, 0]},
-        "p": {"a": 0, "k": [0, 0]},
-        "s": {"a": 0, "k": [100, 100]},
-        "r": {"a": 0, "k": 0},
-        "o": c.prop(&[&item.opacity], Class::Px, tolerance::PERCENT),
-    }));
+    shapes.push(super::text::identity(
+        c.prop(&[&item.opacity], Class::Px, tolerance::PERCENT),
+        json!([0, 0]),
+    ));
     let mut g = Map::new();
     g.insert("ty".into(), Value::from("gr"));
     c.fmt.name(&mut g, &item.name);
@@ -309,11 +304,8 @@ fn trim(c: &Clock, t: &Trim, closed: bool) -> Value {
             "m": 1,
         });
     }
-    if [&t.start, &t.end, &t.offset]
-        .iter()
-        .any(|p| matches!(p.animation, Animation::Expression(_)))
-    {
-        c.baked.set(true);
+    for p in [&t.start, &t.end, &t.offset] {
+        c.note_baked(p);
     }
     let end = |i: usize| {
         let track = c.sampled(|lt| vec![ends(lt)[i]], &[tolerance::PERCENT]);
@@ -339,9 +331,7 @@ fn stepped(c: &Clock, p: &Property, lo: f64, hi: f64) -> Value {
     if !Clock::moves(p) {
         return json!({"a": 0, "k": c.fmt.num(step(0.0), Class::Px)});
     }
-    if matches!(p.animation, Animation::Expression(_)) {
-        c.baked.set(true);
-    }
+    c.note_baked(p);
     let mut keys: Vec<TrackKey> = Vec::new();
     for lt in c.times() {
         let v = step(lt);
@@ -417,45 +407,10 @@ fn bake(members: &[Lowered], mods: &[&ShapeModifier]) -> Vec<Vec<(f64, f64)>> {
         .collect()
 }
 
-fn polyline(points: &[(f64, f64)], closed: bool) -> BezierPath {
-    BezierPath {
-        vertices: points
-            .iter()
-            .map(|p| Vertex {
-                pos: *p,
-                tan_in: (0.0, 0.0),
-                tan_out: (0.0, 0.0),
-            })
-            .collect(),
-        closed,
-    }
-}
-
 /// Twice the signed area a path encloses, by its flattened outline: which
 /// way round it runs.
 fn winding(path: &BezierPath) -> f64 {
-    let points = lumit_core::shape::geometry::flatten_path(path);
-    points
-        .iter()
-        .zip(points.iter().cycle().skip(1))
-        .map(|(a, b)| a.0 * b.1 - b.0 * a.1)
-        .sum()
-}
-
-fn reversed(path: &BezierPath) -> BezierPath {
-    BezierPath {
-        vertices: path
-            .vertices
-            .iter()
-            .rev()
-            .map(|v| Vertex {
-                pos: v.pos,
-                tan_in: v.tan_out,
-                tan_out: v.tan_in,
-            })
-            .collect(),
-        closed: path.closed,
-    }
+    shoelace(&flatten_path(path))
 }
 
 /// An item's path: a rectangle, ellipse or polystar a player draws from its
@@ -541,14 +496,16 @@ fn primitive(c: &Clock, p: &ShapePrimitive) -> Option<Value> {
     }
 }
 
+pub(crate) fn mitre_limit(ends: Option<&StrokeEnds>) -> Option<&Property> {
+    ends.filter(|e| e.join == MITRE && !is_default_mitre_limit(&e.mitre_limit))
+        .map(|e| &e.mitre_limit)
+}
+
 pub(super) fn line_ends(st: &mut Map<String, Value>, c: &Clock, ends: Option<&StrokeEnds>) {
     let (cap, join) = ends.map_or((2, 2), StrokeEnds::lottie);
     st.insert("lc".into(), Value::from(cap));
     st.insert("lj".into(), Value::from(join));
-    let limit = ends
-        .filter(|e| e.join == MITRE && !is_default_mitre_limit(&e.mitre_limit))
-        .map(|e| &e.mitre_limit);
-    let Some(limit) = limit else {
+    let Some(limit) = mitre_limit(ends) else {
         st.insert("ml".into(), Value::from(4));
         return;
     };

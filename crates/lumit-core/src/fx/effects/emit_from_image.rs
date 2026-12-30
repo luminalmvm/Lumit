@@ -19,16 +19,15 @@
 //! **Its stream cannot be sampled by a driver**, for Scatter's reason. A driver
 //! reads the empty stream.
 
-use crate::fx::effects::scatter::DENSITY_CELL;
-use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode};
+use crate::fx::effects::scatter::Scatter;
+use crate::fx::effects::vary_points::POINTS_OUT;
+use crate::fx::points::{self, DrawStyle, PointsStream, Projection};
 use crate::fx::{
     builtins::MAP_PLACEMENT_OPTIONS, params::ParamId, params::Params, params::Value,
     registry::EffectDef, registry::EffectMetadata, registry::ResolveCx, registry::Signature,
-    schema::EffectSchema, schema::ParamGroup, schema::Port, schema::PortType,
+    schema::EffectSchema, schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
-
-const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 
 const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGroup {
     ParamGroup {
@@ -47,14 +46,6 @@ pub const EMIT_FROM_IMAGE_GROUPS: &[ParamGroup] = &[
     ),
     group("Point", &["size", "feather", "colour", "max_points"]),
 ];
-
-mod attr {
-    /// **The acceptance die** — the number the field under the candidate has to
-    /// beat. The same id Scatter's is (`A_ACCEPT` in `fx_particulate.wgsl`),
-    /// because it is the one die the WGSL draw re-rolls for itself and there is
-    /// one such draw for both rejections.
-    pub const ACCEPT: u32 = 16;
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
@@ -169,17 +160,16 @@ impl EmitFromImage {
         p.float(Self::DERIVED_PX_SCALE, 1.0)
     }
 
-    /// How many candidates are thrown at a `w × h` raster whose comp pixels are
-    /// `px_scale` of a raster pixel each — Scatter's rule and Scatter's cell
-    /// ([`DENSITY_CELL`]), because a density that meant two things would be two
-    /// densities.
-    #[must_use]
-    pub fn candidate_count(self, w: u32, h: u32, px_scale: f32) -> usize {
-        let s = px_scale.max(1e-6);
-        let area = (w as f32 / s) * (h as f32 / s);
-        let n = (self.density.max(0.0) * area / DENSITY_CELL).round();
-        let cap = self.max_points.clamp(0, points::CAP_HARD as i32) as f32;
-        n.clamp(0.0, cap) as usize
+    fn scatter(self) -> Scatter {
+        Scatter {
+            density: self.density,
+            size: self.size,
+            feather: self.feather,
+            colour: self.colour,
+            max_points: self.max_points,
+            seed: self.seed,
+            mix: self.mix,
+        }
     }
 
     /// Every candidate, accepted or not — where each falls, and how it would be
@@ -202,20 +192,14 @@ impl EmitFromImage {
         px_scale: f32,
         projection: Projection,
     ) -> PointsStream {
-        points::thrown::Throw {
-            seed: self.seed,
-            count: self.candidate_count(frame[2] as u32, frame[3] as u32, px_scale),
-            cap: self.max_points.clamp(0, points::CAP_HARD as i32) as usize,
-            size: self.size,
-            colour: self.colour,
-        }
-        .over(frame, raster, px_scale, projection)
+        self.scatter()
+            .candidates_in(frame, raster, px_scale, projection)
     }
 
     /// Whether candidate `id` stands where the field reads `field`.
     #[must_use]
     pub fn accepts(self, field: f32, id: u64) -> bool {
-        field > points::closed::draw(self.seed, id, attr::ACCEPT)
+        self.scatter().accepts(field, id)
     }
 
     /// The **brightness** field under a point: the unpremultiplied luminance of
@@ -265,37 +249,15 @@ impl EmitFromImage {
         rgba: &[f32],
         projection: Projection,
     ) -> PointsStream {
-        let all = self.candidates(w, h, px_scale, projection);
-        let mut out = PointsStream {
-            projection,
-            px_scale,
-            ..PointsStream::default()
-        };
-        for i in 0..all.len() {
-            let at = all.position[i];
-            if !self.accepts(self.field_at(at, w, h, rgba), all.id[i]) {
-                continue;
-            }
-            out.position.push(at);
-            out.speed.push(all.speed[i]);
-            out.age.push(all.age[i]);
-            out.life.push(all.life[i]);
-            out.size.push(all.size[i]);
-            out.rotation.push(all.rotation[i]);
-            out.colour.push(all.colour[i]);
-            out.id.push(all.id[i]);
-        }
+        let mut out = self.candidates(w, h, px_scale, projection);
+        let (at, id) = (out.position.clone(), out.id.clone());
+        out.retain(|i| self.accepts(self.field_at(at[i], w, h, rgba), id[i]));
         out
     }
 
     #[must_use]
     pub fn draw_style(self) -> DrawStyle {
-        DrawStyle {
-            mode: RenderMode::Disc,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            streak_seconds: 0.0,
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
+        DrawStyle::disc(self.feather, self.mix)
     }
 }
 

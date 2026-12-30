@@ -31,7 +31,7 @@ pub const MATCH_NAMES: [&str; 5] = [
 
 pub const VALUE_PORT: &str = "value";
 
-const VALUE_OUT: &[Port] = &[Port::new(VALUE_PORT, "Value", PortType::Number)];
+pub(super) const VALUE_OUT: &[Port] = &[Port::new(VALUE_PORT, "Value", PortType::Number)];
 
 /// The dice Random rolls, kept off the numbers Clone index and the points
 /// effects use.

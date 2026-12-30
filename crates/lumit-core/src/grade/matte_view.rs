@@ -38,8 +38,9 @@ const CORRECTION: &str = "correction";
 /// in that list, the shot's own stack stopping at the reference.
 #[must_use]
 pub fn apply(doc: &Document, view: MatteView) -> Option<Document> {
-    let held =
-        shot_stack(doc, view.shot).and_then(|stack| super::groups::holder(doc, stack, view.effect));
+    let held = super::read(doc, view.shot)
+        .ok()
+        .and_then(|(stack, _)| super::groups::holder(doc, stack, view.effect));
     let mut doc = doc.clone();
     let comp = doc.comp_mut(view.shot.comp)?;
     if !comp.layers.iter().any(|l| l.id == view.shot.layer) {
@@ -68,21 +69,6 @@ pub fn apply(doc: &Document, view: MatteView) -> Option<Document> {
     let g = doc.grade_groups.iter_mut().find(|g| g.id == group)?;
     mark(g.part_mut(part), view)?;
     Some(doc)
-}
-
-fn shot_stack(doc: &Document, shot: Shot) -> Option<&[EffectInstance]> {
-    let layer = doc
-        .comp(shot.comp)?
-        .layers
-        .iter()
-        .find(|l| l.id == shot.layer)?;
-    match (shot.clip, &layer.kind) {
-        (None, _) => Some(&layer.effects),
-        (Some(clip), LayerKind::Sequence { clips }) => {
-            Some(&clips.iter().find(|c| c.id == clip)?.effects)
-        }
-        _ => None,
-    }
 }
 
 fn stack_mut(layer: &mut Layer, clip: Option<Uuid>) -> Option<&mut Vec<EffectInstance>> {

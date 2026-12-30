@@ -2,6 +2,7 @@ use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use wgpu::util::DeviceExt;
 
+use super::lens_blur::{bind_layout, Slot};
 use super::stylise::{PixelSortOp, PIXEL_SORT_MAX_SPAN};
 use super::{work_texture, work_texture_as, FxEngine};
 
@@ -57,35 +58,8 @@ impl Kernels {
                 include_str!("../fx_pixelsort.wgsl")
             ),
         );
-        let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty,
-            count: None,
-        };
-        let read = |sample_type| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let write = |format| wgpu::BindingType::StorageTexture {
-            access: wgpu::StorageTextureAccess::WriteOnly,
-            format,
-            view_dimension: wgpu::TextureViewDimension::D2,
-        };
-        let picture = read(wgpu::TextureSampleType::Float { filterable: false });
-        let uniform = wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let pass = |label: &str, name: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
-            let layout = ctx
-                .device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some(label),
-                    entries,
-                });
+        let pass = |label: &str, name: &str, slots: &[(u32, Slot)]| {
+            let layout = bind_layout(&ctx.device, label, slots, wgpu::ShaderStages::COMPUTE);
             let whole = ctx.effect_layout(label, &[&layout]);
             let pipe = ctx
                 .device
@@ -107,30 +81,26 @@ impl Kernels {
                 "fx-pixel-sort-keys",
                 "pixel_sort_keys",
                 &[
-                    entry(0, picture),
-                    entry(3, uniform),
-                    entry(4, picture),
-                    entry(5, write(KEYS)),
+                    (0, Slot::Tex),
+                    (3, Slot::Uniform),
+                    (4, Slot::Tex),
+                    (5, Slot::Store(KEYS)),
                 ],
             ),
             blocks: pass(
                 "fx-pixel-sort-blocks",
                 "pixel_sort_blocks",
-                &[
-                    entry(1, read(wgpu::TextureSampleType::Uint)),
-                    entry(3, uniform),
-                    entry(5, write(KEYS)),
-                ],
+                &[(1, Slot::Bits), (3, Slot::Uniform), (5, Slot::Store(KEYS))],
             ),
             place: pass(
                 "fx-pixel-sort",
                 "pixel_sort",
                 &[
-                    entry(0, picture),
-                    entry(1, read(wgpu::TextureSampleType::Uint)),
-                    entry(2, write(ctx.working())),
-                    entry(3, uniform),
-                    entry(6, read(wgpu::TextureSampleType::Uint)),
+                    (0, Slot::Tex),
+                    (1, Slot::Bits),
+                    (2, Slot::Store(ctx.working())),
+                    (3, Slot::Uniform),
+                    (6, Slot::Bits),
                 ],
             ),
             working: ctx.working(),

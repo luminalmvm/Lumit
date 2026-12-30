@@ -99,7 +99,6 @@ impl AiBuild<'_> {
         members: &[usize],
         within: (u32, u32),
     ) -> Vec<Layer> {
-        use lumit_media::ai::AiKind;
         let sub = |at: u32| record.sublayers.get(at as usize);
         let owner = |path: usize| paths.get(path)?.owner;
         let blocks = blocks(record, (inside, depth), members, owner);
@@ -128,21 +127,7 @@ impl AiBuild<'_> {
             if layers.is_empty() {
                 continue;
             }
-            let name = match holder.kind {
-                AiKind::Layer => holder.name.clone(),
-                AiKind::Group => {
-                    groups += 1;
-                    format!("Group {groups}")
-                }
-                AiKind::ClipGroup => {
-                    groups += 1;
-                    format!("Clip group {groups}")
-                }
-                AiKind::LivePaint => {
-                    groups += 1;
-                    format!("Live Paint {groups}")
-                }
-            };
+            let name = sublayer_name(holder, &mut groups);
             let mut layer = self.comp(&name, layers, within);
             layer.switches.visible = holder.visible;
             out.push(layer);
@@ -215,20 +200,7 @@ impl AiBuild<'_> {
                 .iter()
                 .any(|&p| record.pieces.get(p).is_some_and(|p| p.sublayer != Some(at)))
                 || (live_paint && members.len() > 1);
-            let name = {
-                use lumit_media::ai::AiKind;
-                match sublayer.kind {
-                    AiKind::Layer => sublayer.name.clone(),
-                    kind => {
-                        groups += 1;
-                        match kind {
-                            AiKind::ClipGroup => format!("Clip group {groups}"),
-                            AiKind::LivePaint => format!("Live Paint {groups}"),
-                            _ => format!("Group {groups}"),
-                        }
-                    }
-                }
-            };
+            let name = sublayer_name(sublayer, &mut groups);
             if nests {
                 let size = self.comp_size;
                 let own = if live_paint { "Path" } else { name.as_str() };
@@ -340,6 +312,18 @@ pub(super) fn ai_ops(
     }
     layers.reverse();
     filed(name, build.items, layers, Vec::new(), comp, first_index)
+}
+
+fn sublayer_name(sublayer: &lumit_media::ai::AiSublayer, groups: &mut i32) -> String {
+    use lumit_media::ai::AiKind;
+    let kind = match sublayer.kind {
+        AiKind::Layer => return sublayer.name.clone(),
+        AiKind::Group => "Group",
+        AiKind::ClipGroup => "Clip group",
+        AiKind::LivePaint => "Live Paint",
+    };
+    *groups += 1;
+    format!("{kind} {groups}")
 }
 
 fn blocks(

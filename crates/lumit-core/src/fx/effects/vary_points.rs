@@ -27,7 +27,7 @@ pub(crate) const POINTS_IN: &[Port] = &[Port::new(POINTS_PORT, "Points", PortTyp
 
 pub(crate) const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 
-const fn group(
+pub(crate) const fn group(
     label: &'static str,
     params: &'static [&'static str],
     visible_when: Option<(&'static str, &'static [u32])>,
@@ -117,21 +117,9 @@ const fn while_ramp(param: &'static str, on: bool) -> EnabledWhen {
 pub const VARY_ENABLED_WHEN: &[EnabledWhen] = &[
     APPLY_GROUP_WHEN,
     APPLY_THRESHOLD_WHEN,
-    EnabledWhen {
-        param: "number_name",
-        on: "set_number",
-        cond: EnabledCond::BoolIs(true),
-    },
-    EnabledWhen {
-        param: "number_store",
-        on: "set_number",
-        cond: EnabledCond::BoolIs(true),
-    },
-    EnabledWhen {
-        param: "colour_mid",
-        on: "use_colour_mid",
-        cond: EnabledCond::BoolIs(true),
-    },
+    EnabledWhen::switched("number_name", "set_number"),
+    EnabledWhen::switched("number_store", "set_number"),
+    EnabledWhen::switched("colour_mid", "use_colour_mid"),
     while_ramp("colour_start", false),
     while_ramp("use_colour_mid", false),
     while_ramp("colour_mid", false),
@@ -140,16 +128,8 @@ pub const VARY_ENABLED_WHEN: &[EnabledWhen] = &[
     while_ramp("red", true),
     while_ramp("green", true),
     while_ramp("blue", true),
-    EnabledWhen {
-        param: "number_from",
-        on: "set_number",
-        cond: EnabledCond::BoolIs(true),
-    },
-    EnabledWhen {
-        param: "number_to",
-        on: "set_number",
-        cond: EnabledCond::BoolIs(true),
-    },
+    EnabledWhen::switched("number_from", "set_number"),
+    EnabledWhen::switched("number_to", "set_number"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
