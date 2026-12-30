@@ -193,7 +193,9 @@ fn load(
     for id in held {
         shown.kind = LayerKind::Precomp { comp: id };
         let spliced = collapse_state(doc, comp, &shown, 0.0) == CollapseState::Active;
-        let nested = doc.comp(id).filter(|_| spliced && !path.contains(&id));
+        let nested = doc
+            .comp(id)
+            .filter(|_| spliced && !crate::nesting::stops(path, &id));
         let Some(nested) = nested else {
             continue;
         };

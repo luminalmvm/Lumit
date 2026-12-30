@@ -233,3 +233,5 @@ section below, and when the release note is written the lines move into it.
 - Motion blur and Datamosh hold steady on slowed video, and on video with fewer frames a second than the composition, where they came and went from frame to frame. Such clips can look more blurred than before.
 - Motion blur covers the last frame before a cut, which came out sharp or smeared towards the next shot.
 - An FBX model whose material lets no light through is solid, where it was drawn as clear glass. One that lets only some through is less clear.
+- A transition from an OpenFX plugin shows the incoming clip, where it was missing.
+- A numbered run of pictures of different sizes blends at one size, where the picture broke up. Echo and Accumulation motion blur leave out a picture of another size.

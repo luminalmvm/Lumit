@@ -228,11 +228,7 @@ fn rows(files: bool) -> Vec<Row> {
 }
 
 fn open_documents() -> Vec<Arc<Document>> {
-    let projects: Vec<_> = crate::api::state::PROJECTS
-        .read()
-        .map(|open| open.values().cloned().collect())
-        .unwrap_or_default();
-    projects
+    crate::api::state::lookup::open()
         .iter()
         .filter_map(|project| Some(project.read().ok()?.store.snapshot()))
         .collect()

@@ -58,12 +58,11 @@ pub fn lumit_web_used(projects: Vec<String>) -> Vec<String> {
             }
         }
     }
-    if let Ok(open) = crate::api::state::PROJECTS.read() {
-        let open = open
-            .values()
-            .filter_map(|p| Some(p.read().ok()?.store.snapshot()));
-        docs.extend(open);
-    }
+    let open = crate::api::state::lookup::open();
+    docs.extend(
+        open.iter()
+            .filter_map(|p| Some(p.read().ok()?.store.snapshot())),
+    );
     for doc in &docs {
         for item in &doc.items {
             if let lumit_core::model::ProjectItem::Footage(f) = item {

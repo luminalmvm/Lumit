@@ -476,7 +476,7 @@ pub fn done_sound_path() -> Option<PathBuf> {
 /// included: the audio device's stream handle cannot cross threads, so it is
 /// born and dies on the one that keeps it alive for the sound's length.
 pub fn play_done_sound() {
-    std::thread::spawn(|| {
+    let _ = std::thread::Builder::new().spawn(|| {
         let Ok(engine) = lumit_audio::AudioEngine::new() else {
             return;
         };
@@ -803,7 +803,8 @@ pub fn start_from(
     let edits = control.clone();
     held::set(false);
     let analyses = crate::retained::ExportAnalyses::current(&doc);
-    std::thread::spawn(move || {
+    let unstarted = tx.clone();
+    let started = crate::drawing_thread::start("lumit-export", move || {
         let _held = analyses.read_back(&doc).hold();
         crate::model::stop_reads_with(Arc::clone(&flag));
         let stopped = Arc::clone(&flag);
@@ -882,6 +883,9 @@ pub fn start_from(
             }
         };
     });
+    if started.is_err() {
+        let _ = unstarted.send(ExportEvent::Failed("The export could not start.".into()));
+    }
     ExportHandle {
         events,
         cancel,

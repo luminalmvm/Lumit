@@ -2496,6 +2496,7 @@ dependencies = [
  "lumit-scene",
  "serde",
  "serde_json",
+ "tempfile",
  "uuid",
  "wgpu",
 ]
@@ -2699,6 +2700,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "svgtypes",
  "thiserror 2.0.18",
  "usvg",
  "uuid",

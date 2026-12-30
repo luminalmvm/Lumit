@@ -130,9 +130,13 @@ const PREVIEW_RUNGS: f32 = 32.0;
 pub(crate) fn preview_rung(scale: f32) -> f32 {
     ((scale * PREVIEW_RUNGS).ceil() / PREVIEW_RUNGS).clamp(1.0 / PREVIEW_RUNGS, 1.0)
 }
-pub(crate) fn with_ready<R>(
-    f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R,
+pub(crate) fn with_ready<R: Send>(
+    f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R + Send,
 ) -> Option<R> {
+    lumit_render::drawing_thread::within(|| ready(f)).flatten()
+}
+
+fn ready<R>(f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R) -> Option<R> {
     let mut renderer = Acquired::take()?;
     let guard = &mut renderer.0;
     if matches!(&*guard, Slot::Ready(renderer, _) if renderer.device_lost())

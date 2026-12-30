@@ -17,11 +17,7 @@ mod landing {
     use lumit_ofx::def::settling::{Landing, Late};
 
     pub(super) fn land(late: &Late) -> Landing {
-        let projects: Vec<_> = match crate::api::state::PROJECTS.read() {
-            Ok(projects) => projects.values().cloned().collect(),
-            Err(_) => return Landing::Gone,
-        };
-        for project in projects {
+        for project in crate::api::state::lookup::open() {
             let Ok(state) = project.write() else {
                 continue;
             };

@@ -127,7 +127,7 @@ impl GraphLower<'_> {
         nested: &lumit_core::model::Composition,
         picture: bool,
     ) -> Option<CompRead> {
-        if scope.path.contains(&nested.id) {
+        if lumit_core::nesting::stops(&scope.path, &nested.id) {
             return None;
         }
         let fps = nested.frame_rate.fps().max(1.0);
@@ -372,7 +372,7 @@ impl GraphLower<'_> {
         // hands on what it was given, which is the degrade a dangling
         // reference gets everywhere else.
         let Some(inner_comp) = lumit_core::fx::effects::node_graph::comp_of(inst)
-            .filter(|id| !scope.path.contains(id))
+            .filter(|id| !lumit_core::nesting::stops(&scope.path, id))
             .and_then(|id| self.doc.comp(id))
         else {
             return input;
