@@ -5,11 +5,10 @@
 //! it filling most of the frame. The worse of the two is the number.
 
 use crate::comp::{layer, rat};
+use crate::lens::solid;
 use crate::scenarios::Measurement;
 use lumit_core::anim::Property;
-use lumit_core::model::{
-    Composition, Document, EffectValue, LayerKind, LinearColour, ProjectItem, SolidDef,
-};
+use lumit_core::model::{Composition, Document, EffectValue, LayerKind, LinearColour, ProjectItem};
 use lumit_core::time::{Duration, FrameRate};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -20,16 +19,9 @@ const RUNS: i64 = 30;
 pub fn budgets(progress: &mut dyn FnMut(Measurement)) -> Result<Vec<Measurement>, String> {
     let mut doc = Document::new();
     let span = rat(10, 1);
-    let solid = Uuid::now_v7();
-    doc.items.push(ProjectItem::Solid(SolidDef {
-        id: solid,
-        name: "Box".into(),
-        colour: LinearColour([0.0; 4]),
-        width: 1000,
-        height: 1000,
-        extra: serde_json::Map::new(),
-    }));
-    let mut host = layer("Smoke", LayerKind::Solid { def: solid }, span);
+    let def = Uuid::now_v7();
+    solid(&mut doc, def, "Box", 1000, 1000, [0.0; 4]);
+    let mut host = layer("Smoke", LayerKind::Solid { def }, span);
     host.switches.three_d = true;
     host.transform.anchor_x = Property::fixed(500.0);
     host.transform.anchor_y = Property::fixed(500.0);

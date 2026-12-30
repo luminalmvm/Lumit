@@ -224,13 +224,6 @@ fn feeders(plan: &MixPlan, n: usize) -> Vec<bool> {
 
 fn fingerprint(samples: &[f32]) -> [u8; 32] {
     let mut h = blake3::Hasher::new();
-    let mut bytes = Vec::with_capacity(samples.len().min(1 << 14) * 4);
-    for chunk in samples.chunks(1 << 14) {
-        bytes.clear();
-        for s in chunk {
-            bytes.extend_from_slice(&s.to_le_bytes());
-        }
-        h.update(&bytes);
-    }
+    crate::voice::feed(&mut h, samples);
     *h.finalize().as_bytes()
 }

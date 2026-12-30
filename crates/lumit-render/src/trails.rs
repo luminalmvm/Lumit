@@ -30,6 +30,7 @@ use lumit_gpu::GpuContext;
 use crate::draw::{CompLayerDraw, DofInputDraw, LayerInputDraw};
 use crate::fxops::CachedTex;
 use crate::gpufx::AuxSlot;
+use crate::sim::state_name;
 
 type Tex = wgpu::Texture;
 
@@ -229,15 +230,6 @@ fn with_store<R>(ctx: &GpuContext, f: impl FnOnce(&mut Store) -> R) -> Option<R>
     slot.as_mut().map(f)
 }
 
-fn name(walk: &[u8; 32], frame: i64) -> u128 {
-    let mut h = blake3::Hasher::new();
-    h.update(walk);
-    h.update(&frame.to_le_bytes());
-    let mut out = [0u8; 16];
-    out.copy_from_slice(&h.finalize().as_bytes()[..16]);
-    u128::from_le_bytes(out)
-}
-
 pub(crate) fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64, Tex)> {
     with_store(ctx, |s| {
         let mut latest = s.latest.get(walk).copied().filter(|l| *l <= frame);
@@ -256,7 +248,7 @@ pub(crate) fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> 
             if at < from {
                 return None;
             }
-            if let Some(t) = s.pictures.get(&name(walk, at)) {
+            if let Some(t) = s.pictures.get(&state_name(walk, at)) {
                 return Some((at, t.0.clone()));
             }
         }
@@ -274,11 +266,12 @@ pub(crate) fn keep(ctx: &GpuContext, walk: &[u8; 32], frame: i64, tex: &Tex, sti
         if !sticky {
             if let Some(old) = s.latest.insert(*walk, frame) {
                 if old != frame && old % KEEP_EVERY != 0 {
-                    s.pictures.remove(&name(walk, old));
+                    s.pictures.remove(&state_name(walk, old));
                 }
             }
         }
-        s.pictures.insert(name(walk, frame), CachedTex(tex.clone()))
+        s.pictures
+            .insert(state_name(walk, frame), CachedTex(tex.clone()))
     });
     // The store holds it past the frame now, so the frame stops paying for it.
     if taken == Some(true) {

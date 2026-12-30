@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use lumit_core::anim::{Animation, Property};
 use lumit_core::expression::ExpressionContext;
-use lumit_core::model::TextDocument;
+use lumit_core::mask::{mask_path_at, MaskPolyline};
+use lumit_core::model::{Layer, TextDocument};
 use lumit_core::text::selector::{SelectorKind, SelectorMode, SelectorShape};
 use lumit_core::text::{GlyphXform, TextAnimator};
 use lumit_text::{vertical, BlockLayout, TextBlock};
@@ -28,6 +29,14 @@ pub fn change(document: &TextDocument) -> bool {
         || document.expression.is_some()
         || document.keys.is_some()
         || document.number.is_some()
+}
+
+#[must_use]
+pub fn spine(document: &TextDocument, layer: &Layer, lt: f64) -> Option<MaskPolyline> {
+    document
+        .path
+        .map(|id| mask_path_at(&layer.masks, Some(id), false, lt))
+        .filter(|p| !p.is_empty())
 }
 
 #[must_use]

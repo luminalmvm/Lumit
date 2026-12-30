@@ -413,28 +413,29 @@ pub fn fit_similarity_from(
             .collect::<Vec<_>>(),
         floor(close),
     );
-    let mut model = [1.0, 0.0, 0.0, 0.0];
-    for _ in 0..8 {
+    let solve = |w: &[f64]| {
         let mut n = Normal::<4>::new();
-        for (p, &wi) in pairs.iter().zip(&w) {
+        for (p, &wi) in pairs.iter().zip(w) {
             let [x, y] = f.to(p.0);
             let [u, v] = f.to(p.1);
             n.add(&[x, -y, 1.0, 0.0], u, wi);
             n.add(&[y, x, 0.0, 1.0], v, wi);
         }
-        model = n.solve()?;
-        let res: Vec<f64> = pairs
-            .iter()
-            .map(|p| {
-                let [x, y] = f.to(p.0);
-                let [u, v] = f.to(p.1);
-                let (ex, ey) = (
-                    model[0] * x - model[1] * y + model[2] - u,
-                    model[1] * x + model[0] * y + model[3] - v,
-                );
-                ex.hypot(ey) / f.s
-            })
-            .collect();
+        n.solve()
+    };
+    let miss = |model: &[f64; 4], p: &Pair| {
+        let [x, y] = f.to(p.0);
+        let [u, v] = f.to(p.1);
+        let (ex, ey) = (
+            model[0] * x - model[1] * y + model[2] - u,
+            model[1] * x + model[0] * y + model[3] - v,
+        );
+        ex.hypot(ey) / f.s
+    };
+    let mut model = [1.0, 0.0, 0.0, 0.0];
+    for _ in 0..8 {
+        model = solve(&w)?;
+        let res: Vec<f64> = pairs.iter().map(|p| miss(&model, p)).collect();
         w = weights(&res, floor(close));
     }
     // A last plain fit over the pairs the robust one agrees with: a Cauchy
@@ -442,29 +443,10 @@ pub fn fit_similarity_from(
     // faint pull is a few hundredths of a pixel on every frame.
     let near: Vec<f64> = pairs
         .iter()
-        .map(|p| {
-            let [x, y] = f.to(p.0);
-            let [u, v] = f.to(p.1);
-            let (ex, ey) = (
-                model[0] * x - model[1] * y + model[2] - u,
-                model[1] * x + model[0] * y + model[3] - v,
-            );
-            if ex.hypot(ey) / f.s < close {
-                1.0
-            } else {
-                0.0
-            }
-        })
+        .map(|p| f64::from(u8::from(miss(&model, p) < close)))
         .collect();
     if near.iter().sum::<f64>() >= 3.0 {
-        let mut n = Normal::<4>::new();
-        for (p, &wi) in pairs.iter().zip(&near) {
-            let [x, y] = f.to(p.0);
-            let [u, v] = f.to(p.1);
-            n.add(&[x, -y, 1.0, 0.0], u, wi);
-            n.add(&[y, x, 0.0, 1.0], v, wi);
-        }
-        model = n.solve()?;
+        model = solve(&near)?;
     }
     // Back out of the conditioning: x' = F⁻¹ S F x.
     let s = mul(
@@ -500,12 +482,11 @@ pub fn fit_homography(pairs: &[Pair], start: &Mat3, close: f64) -> Option<([f64;
         &pairs.iter().map(|p| residual(start, p)).collect::<Vec<_>>(),
         floor(close),
     );
-    let mut h = *start;
-    for _ in 0..8 {
+    let fit = |w: &[f64]| {
         // Linearised in the eight free entries with the last fixed at one,
         // which a frame-to-frame motion is always far from violating.
         let mut n = Normal::<8>::new();
-        for (p, &wi) in pairs.iter().zip(&w) {
+        for (p, &wi) in pairs.iter().zip(w) {
             let [x, y] = fa.to(p.0);
             let [u, v] = fb.to(p.1);
             n.add(&[x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y], u, wi);
@@ -513,7 +494,11 @@ pub fn fit_homography(pairs: &[Pair], start: &Mat3, close: f64) -> Option<([f64;
         }
         let k = n.solve()?;
         let hn = [[k[0], k[1], k[2]], [k[3], k[4], k[5]], [k[6], k[7], 1.0]];
-        h = mul(&invert(&fb.matrix())?, &mul(&hn, &fa.matrix()));
+        Some(mul(&invert(&fb.matrix())?, &mul(&hn, &fa.matrix())))
+    };
+    let mut h = *start;
+    for _ in 0..8 {
+        h = fit(&w)?;
         let res: Vec<f64> = pairs.iter().map(|p| residual(&h, p)).collect();
         w = weights(&res, floor(close));
     }
@@ -522,16 +507,8 @@ pub fn fit_homography(pairs: &[Pair], start: &Mat3, close: f64) -> Option<([f64;
         .map(|p| f64::from(u8::from(residual(&h, p) < close)))
         .collect();
     if near.iter().sum::<f64>() >= 8.0 {
-        let mut n = Normal::<8>::new();
-        for (p, &wi) in pairs.iter().zip(&near) {
-            let [x, y] = fa.to(p.0);
-            let [u, v] = fb.to(p.1);
-            n.add(&[x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y], u, wi);
-            n.add(&[0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y], v, wi);
-        }
-        if let Some(k) = n.solve() {
-            let hn = [[k[0], k[1], k[2]], [k[3], k[4], k[5]], [k[6], k[7], 1.0]];
-            h = mul(&invert(&fb.matrix())?, &mul(&hn, &fa.matrix()));
+        if let Some(fitted) = fit(&near) {
+            h = fitted;
         }
     }
     let agreed = pairs.iter().map(|p| residual(&h, p) < close).collect();

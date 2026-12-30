@@ -1,12 +1,10 @@
 use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
-use super::phys_draw::StatePick;
-use super::phys_floor::{FloorState, FloorTarget, Surface};
+use super::phys_draw::{bind, entry, StatePick, PICTURE, UNIFORM};
+use super::phys_floor::{buffer, spread, FloorState, FloorTarget, Surface};
 use super::phys_pipes::PhysCollider;
 use crate::GpuContext;
-
-const LANES: u32 = 64;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -29,44 +27,6 @@ pub struct Mirror {
     state: wgpu::ComputePipeline,
     jobs: wgpu::ComputePipeline,
     blank: wgpu::Texture,
-}
-
-fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty,
-        count: None,
-    }
-}
-
-fn buffer(read_only: bool) -> wgpu::BindingType {
-    wgpu::BindingType::Buffer {
-        ty: wgpu::BufferBindingType::Storage { read_only },
-        has_dynamic_offset: false,
-        min_binding_size: None,
-    }
-}
-
-const UNIFORM: wgpu::BindingType = wgpu::BindingType::Buffer {
-    ty: wgpu::BufferBindingType::Uniform,
-    has_dynamic_offset: false,
-    min_binding_size: None,
-};
-
-const PICTURE: wgpu::BindingType = wgpu::BindingType::Texture {
-    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-    view_dimension: wgpu::TextureViewDimension::D2,
-    multisampled: false,
-};
-
-fn bind<'a>(binding: u32, resource: wgpu::BindingResource<'a>) -> wgpu::BindGroupEntry<'a> {
-    wgpu::BindGroupEntry { binding, resource }
-}
-
-fn spread(threads: u32) -> (u32, u32) {
-    let g = threads.div_ceil(LANES).max(1);
-    (g.min(65_535), g.div_ceil(65_535))
 }
 
 impl Mirror {

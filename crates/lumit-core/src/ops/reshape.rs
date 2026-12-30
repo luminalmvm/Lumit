@@ -144,25 +144,7 @@ fn comp_clock_moved_back(
             }
         }
     }
-    if let Some(mut graph) = c.graph.clone() {
-        let mut moved = false;
-        for node in &mut graph.nodes {
-            if let GraphNode::Fx(effect) = node {
-                if let Some(effects) = stack_back(std::slice::from_ref(effect))? {
-                    moved = true;
-                    if let Some(shifted) = effects.into_iter().next() {
-                        *effect = shifted;
-                    }
-                }
-            }
-        }
-        if moved {
-            ops.push(Op::SetCompGraph {
-                comp,
-                graph: Box::new(graph),
-            });
-        }
-    }
+    ops.extend(graph_moved_back(c, stack_back)?);
     if let Some(mut template) = c.template().map(|t| (*t).clone()) {
         let was = (template.poster, template.intro, template.outro);
         for t in [
@@ -183,6 +165,29 @@ fn comp_clock_moved_back(
         }
     }
     Ok(ops)
+}
+
+fn graph_moved_back(
+    c: &Composition,
+    stack_back: impl Fn(&[EffectInstance]) -> Result<Option<Vec<EffectInstance>>, OpError>,
+) -> Result<Option<Op>, OpError> {
+    let Some(mut graph) = c.graph.clone() else {
+        return Ok(None);
+    };
+    let mut moved = false;
+    for node in &mut graph.nodes {
+        if let GraphNode::Fx(effect) = node {
+            let shifted = stack_back(std::slice::from_ref(effect))?;
+            if let Some(shifted) = shifted.and_then(|e| e.into_iter().next()) {
+                *effect = shifted;
+                moved = true;
+            }
+        }
+    }
+    Ok(moved.then(|| Op::SetCompGraph {
+        comp: c.id,
+        graph: Box::new(graph),
+    }))
 }
 
 /// The batch [`Op::CropCompToRegion`] applies.
@@ -236,24 +241,8 @@ pub(super) fn crop_comp_to_region(
             });
         }
     }
-    if let Some(mut graph) = c.graph.clone() {
-        let mut moved = false;
-        for node in &mut graph.nodes {
-            if let GraphNode::Fx(effect) = node {
-                let shifted = effect_points_moved_back(std::slice::from_ref(effect), corner);
-                if let Some(shifted) = shifted.and_then(|e| e.into_iter().next()) {
-                    *effect = shifted;
-                    moved = true;
-                }
-            }
-        }
-        if moved {
-            ops.push(Op::SetCompGraph {
-                comp,
-                graph: Box::new(graph),
-            });
-        }
-    }
+    let graph = graph_moved_back(c, |e| Ok(effect_points_moved_back(e, corner)))?;
+    ops.extend(graph);
     for parent in doc.comps() {
         ops.extend(pictures_moved_back(parent, corner, |l| {
             !l.is_adjustment() && matches!(l.kind,LayerKind::Precomp {comp:id} if id==comp)

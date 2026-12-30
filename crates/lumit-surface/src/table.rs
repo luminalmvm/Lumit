@@ -577,16 +577,9 @@ pub fn menu(id: u32) -> Option<&'static Menu> {
 /// what it does, so a wrong name there is a bug caught as the map is
 /// written.
 pub(crate) fn id_of(name: &str) -> Option<u32> {
-    if let Some((param, axis)) = name.split_once('.') {
-        let axis = match axis {
-            "x" => Axis::X,
-            "y" => Axis::Y,
-            "master" => Axis::Master,
-            _ => return None,
-        };
-        return param_named(param, Some(axis)).map(|p| p.id);
-    }
-    param_named(name, None)
+    PARAMS
+        .iter()
+        .find(|p| p.key() == name)
         .map(|p| p.id)
         .or_else(|| action_named(name).map(|a| a.id))
         .or_else(|| MENUS.iter().find(|m| m.menu == name).map(|m| m.id))

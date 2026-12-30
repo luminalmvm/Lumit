@@ -246,15 +246,7 @@ pub(crate) fn from_node(
 /// and keeps an import the same every time it is run.
 fn slot_of(path: &ItemPath, node: &Property, axis: usize) -> lumit_core::expression::script::Slot {
     use lumit_core::expression::script::Slot;
-    let numbers = |value: &serde_json::Value| -> Vec<f64> {
-        match value {
-            serde_json::Value::Array(items) => {
-                items.iter().filter_map(serde_json::Value::as_f64).collect()
-            }
-            one => one.as_f64().into_iter().collect(),
-        }
-    };
-    let value = node.value.as_ref().map(numbers).unwrap_or_default();
+    let value = axes_of(node.value.as_ref());
     let seed = Slot::seed_for(&format!("{path:?}{}", match_name_of(node)));
     Slot::new(&value, axis, seed).in_language(lumit_core::expression::script::Language::JavaScript)
 }

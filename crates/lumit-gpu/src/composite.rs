@@ -8,7 +8,6 @@
 //! correct — the same working format the colour golden test locks.
 
 use crate::own_shader::OwnShaders as _;
-use crate::pipeline_cache::DevicePipelines as _;
 use crate::{ColourEngine, GpuContext};
 use glam::Mat4;
 
@@ -705,33 +704,15 @@ impl Compositor {
                     bind_group_layouts: &[&adding_layout],
                     push_constant_ranges: &[],
                 });
-        let adding_pipeline = ctx
-            .device
-            .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("composite-accum-f32"),
-                layout: Some(&adding_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_layer"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_accumulate_f32"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba32Float,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview: None,
-                cache: None,
-            });
+        let adding_pipeline = crate::colour::single_target_pipeline(
+            &ctx.device,
+            &adding_pipeline_layout,
+            &shader,
+            wgpu::TextureFormat::Rgba32Float.into(),
+            "composite-accum-f32",
+            "vs_layer",
+            "fs_accumulate_f32",
+        );
         let adding = (adding_layout, adding_pipeline);
         let accum_pipeline_layout =
             ctx.device
