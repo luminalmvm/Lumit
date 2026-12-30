@@ -4,7 +4,7 @@ Widget _browserWidth(_Browse b, WidgetBuilder build) => LayoutSelector<bool>(
     select: (box) => b.tree && box.maxWidth >= _treeRoom,
     builder: (context, beside) {
       b.nav.beside = beside;
-      return build(context);
+      return Builder(builder: build);
     });
 
 Widget _browserPane(
