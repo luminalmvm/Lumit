@@ -157,6 +157,7 @@ pub fn model_preview(path: String, turn: bool) -> Result<Option<BridgeRenderedFr
     let name = |turn: bool| {
         PreviewCache::name(&[
             &LOOK.to_le_bytes(),
+            &lumit_scene::READS_AS.to_le_bytes(),
             path.as_bytes(),
             &meta.len().to_le_bytes(),
             &saved.to_le_bytes(),
