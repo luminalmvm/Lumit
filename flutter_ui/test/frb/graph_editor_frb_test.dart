@@ -354,6 +354,21 @@ void main() {
           reason: 'F9 easy-eases the selection');
     });
 
+    testWidgets('they set it with only the layer selected', (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer);
+      await mountGraph(tester, p, selectOpacity: false);
+      await tester.tap(
+          find.byKey(ValueKey<String>('tl-name-${p.layer.internallayerId}')));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      await tester.tap(find.byKey(ValueKey<String>(opacityKey(p.layer, 0))));
+      await tester.pump();
+      await pressStrip(tester, 'graph-interp-hold', l10n.easeHold);
+      await tester.pumpAndSettle();
+      expect(opacityKeys(p.layer)[0].interpOut, isA<BridgeSideInterp_Hold>());
+    });
+
     /// The bottom bar's Tangents run — Auto / Clamp / Free (§6.3). The mode is
     /// stored per key side, and the round trip out to Auto and back hands the
     /// custom ease over untouched, which is the study's explicit bar.

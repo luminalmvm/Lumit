@@ -8,7 +8,7 @@ use super::*;
 /// four gigabytes. Since the caller already knows how many pixels the box holds,
 /// the announcement can simply be checked against that first, and the
 /// allocation never happens.
-pub(super) fn lz4_advertised_size(lz4: &[u8]) -> Option<u32> {
+pub(crate) fn lz4_advertised_size(lz4: &[u8]) -> Option<u32> {
     let head = lz4.get(..4)?;
     Some(u32::from_le_bytes([
         *head.first()?,
@@ -108,7 +108,7 @@ pub(super) fn encode(key: RotoKey, run: &RotoRun) -> Option<Vec<u8>> {
     Some(sidecar::frame(MAGIC, FORMAT_VERSION, &body))
 }
 
-pub(super) fn raster_is_sane(width: u32, height: u32) -> bool {
+pub(crate) fn raster_is_sane(width: u32, height: u32) -> bool {
     if width == 0 || height == 0 || width > MAX_RASTER_SIDE || height > MAX_RASTER_SIDE {
         return false;
     }

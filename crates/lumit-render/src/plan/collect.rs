@@ -654,6 +654,16 @@ pub(super) fn walk(
                     if !ctx.media.needs_decode(doc, nested) {
                         continue;
                     }
+                    let guided = input.referenced
+                        && (nested.layers.iter()).any(|l| l.switches.guide && l.switches.visible);
+                    let unsoloed = guided.then(|| {
+                        let mut nested = nested.clone();
+                        for layer in &mut nested.layers {
+                            layer.switches.solo = false;
+                        }
+                        nested
+                    });
+                    let nested = unsoloed.as_ref().unwrap_or(nested);
                     // The Retime map (docs/impl/node-graph-comp.md §5.6): the
                     // moment of the nested comp this layer shows, which is the
                     // moment the builder evaluates and names. Equal to `lt`
@@ -691,7 +701,10 @@ pub(super) fn walk(
                         moments::of_nested(ctx, within, &clocks, (at, lt, st), others, true)
                     };
                     nested_moments.extend(pair.map(|(_, b, _)| b));
-                    let mut inner = PlanContext { ..*ctx };
+                    let mut inner = PlanContext {
+                        held: ctx.held.filter(|_| !guided),
+                        ..*ctx
+                    };
                     let mut relative = None;
                     if let Some((seen, shared)) = seen.zip(shared) {
                         let context =

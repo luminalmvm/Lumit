@@ -18,52 +18,54 @@ machine. Lumit works without any of them.
 
 ## What each one is for
 
-| Addon | Size | What it makes | Used by |
+The groups are the page's own.
+
+| Addon | Size | What it makes | Group |
 | --- | --- | --- | --- |
-| **Model runtime** | | Nothing on its own. Every pack needs it. | All the packs |
-| **RIFE 4.9** | 20 MB | The frame between two real ones. | [Flow](#flow-rife) |
-| **Depth Anything V3 Small** | 100 MB | A depth map from a single frame. | [Depth](#depth) |
-| **Depth Anything V3 Base** | 394 MB | The same from a larger model, more accurate and slower. | [Depth](#depth) |
-| **Depth Anything V3 Large** | 1.3 GB | The most accurate of the three. Non-commercial use only. | [Depth](#depth) |
-| **Depth Pro 2 B** | 240 MB | A depth map with sharp edges. Non-commercial research and academic use only. | [Depth](#depth) |
+| **Model runtime** | | Nothing on its own. Every pack needs it. | |
 | **Robust Video Matting** | 14 MB | A matte for a person, carried frame to frame. | [Remove background](#remove-background) |
 | **Robust Video Matting ResNet50** | 103 MB | The same from a larger model, with finer hair and edges. | [Remove background](#remove-background) |
 | **BiRefNet Lite** | 214 MB | A matte for the main subject of a frame. | [Remove background](#remove-background) |
 | **BiRefNet** | 928 MB | The same from a larger model, with a cleaner matte. | [Remove background](#remove-background) |
+| **Depth Anything V3 Small** | 100 MB | A depth map from a single frame. | [Depth maps](#depth) |
+| **Depth Anything V3 Base** | 394 MB | The same from a larger model, more accurate and slower. | [Depth maps](#depth) |
+| **Depth Anything V3 Large** | 1.3 GB | The most accurate of the three. Non-commercial use only. | [Depth maps](#depth) |
+| **Depth Pro 2 B** | 240 MB | A depth map with sharp edges. Non-commercial research and academic use only. | [Depth maps](#depth) |
 | **SAM 2.1 Hiera Tiny** | 111 MB | The outline of the thing you click on. | [Roto brush](#roto-brush) |
 | **SAM 2.1 Hiera Large** | 768 MB | The same from a larger model, with a cleaner outline. | [Roto brush](#roto-brush) |
-| **Cohere Transcribe 2.0** | 2.32 GB | Multilingual speech with word timing (Q4). | [Transcription](#transcription) |
-| **Cohere Transcribe 2.0 Nano** | 773 MB | The smaller multilingual pack (INT8). | [Transcription](#transcription) |
-| **GigaAM v4** | 509 MB | Russian and Russian with English. | [Transcription](#transcription) |
-| **Orukeet** | 700 MB | Additional European languages with word timing. | [Transcription](#transcription) |
-| **Qwen3 ASR 1.7B** | 2.38 GB | Multilingual speech with a separate aligner. | [Transcription](#transcription) |
-| **Qwen3 ASR 0.6B** | 1.10 GB | Compact speech with a separate aligner. | [Transcription](#transcription) |
-| **Qwen3 ForcedAligner Ultra** | 1.86 GB | Word timing including Cantonese. | [Transcription](#transcription) |
-| **Omnilingual CTC 300M v2** | 1.30 GB | Macedonian, Malay and Persian word timing. | [Transcription](#transcription) |
-| **Nemotron Word Alignment** | 2.76 GB | Refines word boundaries using the recording. | [Transcription](#transcription) |
-| **Whisper Large v3 Turbo** | 1.0 GB | The words said, when, and who says them. | [Captions](#transcription) |
-| **Whisper Small** | 267 MB | The same from a smaller model, which can also write it in English. | [Captions](#transcription) |
+| **RIFE 4.9** | 20 MB | The frame between two real ones. | [Frame interpolation](#flow-rife) |
+| **Cohere Transcribe 2.0** | 2.1 GB | The words said, in 14 languages, with word timing. | [Transcription](#transcription) |
+| **Cohere Transcribe 2.0 Nano** | 712 MB | The same from a smaller model. | [Transcription](#transcription) |
+| **Qwen3 ASR 1.7B** | 2.2 GB | The words said, in 30 languages. Needs a word timing pack. | [Transcription](#transcription) |
+| **Qwen3 ASR 0.6B** | 1.0 GB | The same from a smaller model. | [Transcription](#transcription) |
+| **Orukeet** | 643 MB | The words said, in 25 European languages, with word timing. | [Transcription](#transcription) |
+| **GigaAM v4** | 460 MB | Russian, and Russian with English. | [Transcription](#transcription) |
+| **Whisper Large v3 Turbo** | 1.0 GB | The words said, in 99 languages, when, and who says them. | [Transcription](#transcription) |
+| **Whisper Small** | 267 MB | The same from a smaller model, which can also write it in English. | [Transcription](#transcription) |
+| **Nemotron Word Alignment** | 2.6 GB | Refines word boundaries using the recording. | [Word timing](#transcription) |
+| **Qwen3 ForcedAligner Ultra** | 1.7 GB | Word timing including Cantonese. | [Word timing](#transcription) |
+| **Omnilingual CTC 300M v2** | 1.2 GB | Macedonian, Malay and Persian word timing. | [Word timing](#transcription) |
+| **Speaker Diarization** | 436 MB | Who is speaking, for every speech model. | [Speaker detection](#transcription) |
 | **DeepFilterNet3** | 8 MB | The speech in a recording, apart from everything else. | [Voice isolation](#voice-isolation) |
-| **Blender import** | 320 to 390 MB | A model Lumit can draw, from a `.blend`. | [3D models](#blender-import) |
+| **Blender import** | 320 to 390 MB | A model Lumit can draw, from a `.blend`. | [3D import](#blender-import) |
 
 Every pack is an analysis model. Nothing generative is listed.
 
 ## Install them
 
-**1. Open Edit ▸ Settings… ▸ Addons.**
+**1. Open Edit ▸ Settings… ▸ Addons.** The list appears as the page opens.
 
-**2. Press Check for addons.** Lumit checks the catalogue when you press the button,
-when transcription needs a speech pack, or when a `needs addon` badge opens the page. It lists compatible downloads for this
-machine. The current runtime supports Apple silicon on Mac.
+**2. Find an addon.** The tabs along the top move the list to a group, and hide nothing.
+**Installed**, beside them, shows only what you have and what is on its way. The settings
+search finds an addon by its name, its group, its licence or a language it understands.
 
-<Shot file="models-catalogue.png" caption="The catalogue, before the runtime is installed."/>
+<Shot file="models-catalogue.png" caption="The list, before anything is installed."/>
 
-**3. Install a model pack.** Its download size includes the shared **Model runtime**
-if you need it. You can also install the runtime on its own. Lumit checks each
-download against its published hash and asks before installing a pack with
-non-commercial terms.
+**3. Press Install.** The first pack brings the **Model runtime** with it, and the line
+under the list says how large that is. Lumit checks each download against its published
+hash and asks before installing a pack with non-commercial terms.
 
-**4. Choose acceleration if needed.** Leave **Preferred device** on **Automatic**
+**4. Choose acceleration if needed.** Under **Models**, leave **Preferred device** on **Automatic**
 to let Lumit choose for each model. A preference applies when a model next opens.
 A model that cannot use that device can still use another supported device.
 
@@ -72,29 +74,49 @@ the runtime. It shows the extra download and disk space for CUDA. Press **Instal
 to add it or **Remove** to keep just the base runtime. Your model packs stay in
 place. If the runtime is in use, restart Lumit and open Addons before using a model.
 
-One addon installs at a time. A download shows a bar and **Cancel**. If the connection
-drops, press **Install** again within a day and it carries on from where it stopped. A pack already
-installed at another version reads **Update**.
+Addons install one at a time, and the others you press read **Waiting**. A download shows
+a bar and **Cancel**. If the connection drops, press **Try again** within a day and it
+carries on from where it stopped. A pack already installed at another version has
+**Update**.
 
 <Shot file="addons-downloading.webp" caption="BiRefNet Lite downloading, with its bar and Cancel on the row."/>
 
-The runtime loads the first time a model needs it. The line under its row then names
-the most recently selected provider and the runtime version, or reads **Installed. Would not
-load.** with the reason.
+An installed addon has a tick. Every row gives the addon's size and licence, and clicking
+the licence opens it in the browser. The languages a **Transcription** or **Word timing**
+pack understands are folded under its name. **Remove** deletes an addon.
 
-An installed pack's row gives its licence, its size and its job: **Depth**, **Matte**,
-**Segmentation**, **Frame synthesis**, **Speech**, **Voice isolation** or **3D files**.
+The line under the list counts the installed addons, with their size and the space left on
+the disk. **Install from file…** installs a pack from an `addon.json` with its files beside
+it, for a machine with no network, or an [extension](/use/extensions/) from its `.lfx`
+package.
 
-**Install from file** installs a pack from an `addon.json` with its files beside it, for a
-machine with no network. **Where they are kept ▸ Show** opens the folder. **Remove** on a
-row deletes that addon. **Licence** opens its licence in the browser.
+The runtime loads the first time a model needs it. The line under its row in **Models**
+then names the most recently selected provider and the runtime version, or reads
+**Installed. Would not load.** with the reason. **Where they are kept ▸ Show** opens the
+folder.
 
-An install or a removal takes effect at once. An install that fails says why under the
-**Catalogue** row:
+### When the list is fetched
+
+Lumit fetches the list each time the Addons page opens, and when transcription needs a
+speech pack. It asks for one file, `index.json`, from Lumit's addon repository on GitHub,
+and sends nothing about you or your projects. Nothing is downloaded until you press
+**Install**.
+
+The last list is kept, so the page can show it with no network. It then reads **Couldn't
+refresh.** with the date of that list, and **Try again**. With no list kept it reads
+**Lumit could not reach the list.**
+
+The list holds what this machine can use. The current runtime supports Apple silicon on
+Mac.
+
+### When an install fails
+
+An install or a removal takes effect at once. An install that fails says why on its row. A
+removal, an install from a file and the runtime's own row say it in a notice:
 
 | Line | Means |
 | --- | --- |
-| **Lumit could not reach the download.** | The catalogue or a file could not be fetched. |
+| **Lumit could not reach the download.** | The file could not be fetched. |
 | **The list of addons could not be read.** | The catalogue is not one this version reads. |
 | **That addon description could not be read.** | The `addon.json` is unreadable, or its files are not beside it. |
 | **This addon has nothing for this machine.** | It is published for other platforms only. |
@@ -191,7 +213,7 @@ The total includes the **Model runtime** if you need it. **Install** is availabl
 the selection and the packs already on your computer cover the recording and there is
 room on the disk. **Cancel** stops the download.
 
-For an offline pack, use **Install from file** in **Settings ▸ Addons**. Recognition, speaker identification and word timing
+For an offline pack, use **Install from file…** in **Settings ▸ Addons**. Recognition, speaker identification and word timing
 run locally. You can reopen, edit and export saved transcripts without downloading the packs again.
 
 For more than one voice, install **Speaker Diarization** once. All speech models
@@ -199,8 +221,8 @@ share this pack. **One** skips speaker analysis and works without it. With
 **Separate overlapping speech** on, Lumit separates simultaneous voices for
 transcription only. The original recording stays intact.
 
-Use **Check for addons** and then **Update** to replace Nano 1.0 with the INT8 version.
-Saved transcripts keep their text and timing.
+Press **Update** on **Cohere Transcribe 2.0 Nano** in **Settings ▸ Addons** to replace
+Nano 1.0 with the INT8 version. Saved transcripts keep their text and timing.
 
 Choose the language in **Transcribe** or **Create Captions** to see matching speech
 and timing models. You can change either choice for this recording. The same timing

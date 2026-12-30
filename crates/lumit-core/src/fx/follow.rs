@@ -48,7 +48,22 @@ pub fn split(doc: &Document, layer: &Layer) -> Option<(usize, Follow)> {
     {
         return None;
     }
-    stack_split(doc, &layer.effects)
+    let found = stack_split(doc, &layer.effects)?;
+    let Some(strip) = laid_from(doc, layer) else {
+        return Some(found);
+    };
+    if found.1 == Follow::Hold || found.0 >= strip {
+        return Some(found);
+    }
+    let after = layer.effects.get(strip + 1..)?;
+    stack_split(doc, after).map(|(at, follow)| (at + strip + 1, follow))
+}
+
+fn laid_from(doc: &Document, layer: &Layer) -> Option<usize> {
+    let strip = crate::fx::effects::film_strip::bed::carries(doc, layer)?;
+    let own = layer.effects.iter().position(|e| e.id == strip);
+    let held = || crate::grade::groups::holder(doc, &layer.effects, strip);
+    own.or_else(|| held().map(|(at, ..)| at))
 }
 
 #[must_use]

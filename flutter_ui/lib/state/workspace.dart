@@ -2220,9 +2220,90 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
-  void resetWorkspaceLayout([WorkspacePreset? target]) =>
-      applyWorkspacePreset(target ?? activePreset ?? WorkspacePreset.edit,
-          shipped: target != null || activePreset != null);
+  void resetWorkspaceLayout([WorkspacePreset? target]) {
+    final preset = target ?? activePreset;
+    if (preset != null) {
+      _assetLooks[preset.name] =
+          _newAssetLook(pictures: preset == WorkspacePreset.cut);
+    }
+    applyWorkspacePreset(preset ?? WorkspacePreset.edit,
+        shipped: preset != null);
+  }
+
+  Map<String, dynamic> get _assetLooks => switch (assetBrowser['workspaces']) {
+        final Map<String, dynamic> looks => looks,
+        _ => assetBrowser['workspaces'] = <String, dynamic>{},
+      };
+
+  String _lookOn = '';
+
+  Map<String, dynamic> get assetLook {
+    final user = activeUserWorkspace;
+    final id =
+        user == null ? activePreset?.name ?? '' : WorkspaceTab.user(user).id;
+    if (_assetLooks[_lookOn] case final Map<String, dynamic> last
+        when id.isEmpty && _lookOn.isNotEmpty) {
+      _assetLooks[''] = _asRead(last);
+    }
+    return _lookOf(_lookOn = id, dock);
+  }
+
+  Map<String, dynamic> _lookOf(String id, DockSplit dock) =>
+      switch (_assetLooks[id]) {
+        final Map<String, dynamic> look => look,
+        _ => _assetLooks[id] = _newAssetLook(
+            pictures: (WorkspacePreset.values.asNameMap()[id] ??
+                    _nearestPreset(dock)) ==
+                WorkspacePreset.cut,
+            from: assetBrowser),
+      };
+
+  void _readyLooks() {
+    for (final preset in WorkspacePreset.values) {
+      _lookOf(preset.name, dock);
+    }
+    for (final own in userWorkspaces) {
+      if (DockNode.fromJson(own.dock) case final DockSplit dock) {
+        _lookOf(WorkspaceTab.user(own.name).id, dock);
+      }
+    }
+    assetLook;
+  }
+
+  static Map<String, dynamic> _newAssetLook(
+      {required bool pictures, Map<String, dynamic> from = const {}}) {
+    Map<String, dynamic> browse(String key) {
+      final was = switch (from[key]) { final Map saved => saved, _ => const {} };
+      final strips = was['strips'] == true || was['view'] == 'strips';
+      final info = was['info'] == true;
+      final strip = was['selection_strip'] != false;
+      return {
+        'size': switch (was['size']) {
+          final num size when strips || size != 54 && size != 50 =>
+            size.toDouble(),
+          _ => pictures ? 41.0 : 0.0,
+        },
+        'strips': strips,
+        'info': info,
+        'sort': was['sort'] ?? (key == 'library' ? 'name' : 'manual'),
+        'down': was['down'] == true,
+        'selection_strip': strip,
+        'selection_by_type':
+            strip && (was['selection_by_type'] ?? !info) == true,
+      };
+    }
+
+    return {
+      'navigator': pictures && from['navigator'] != false,
+      'navigator_width': switch (from['navigator_width']) {
+        final num width => width.toDouble(),
+        _ => 178.0,
+      },
+      'project': browse('project'),
+      'library': browse('library'),
+      'columns': {'widths': <String, dynamic>{}, 'hidden': <dynamic>[]},
+    };
+  }
 
   /// Rearrange to one of the four shipped presets (docs/07 §1.6). Only the
   /// arrangement changes: no panel closes, reloads or re-evaluates anything.
@@ -2337,6 +2418,10 @@ class Workspace extends ChangeNotifier {
         preset: preset, user: user, keep: _keepMerged);
     dock = saved;
     tickMatchingPreset(saved: preset, user: user);
+    if (user is String) {
+      final id = WorkspaceTab.user(user).id;
+      if (_assetLooks.containsKey(id)) _lookOn = id;
+    }
     _given = placedPanels(dock.toJson());
   }
 
@@ -2670,6 +2755,7 @@ class Workspace extends ChangeNotifier {
     userWorkspaces.add(saved);
     _sortUserWorkspaces();
     _writeUserWorkspace(saved);
+    _assetLooks[WorkspaceTab.user(saved.name).id] = _asRead(assetLook);
     if (!borrowed) {
       keepPresetDock();
       _chosen();
@@ -2718,6 +2804,11 @@ class Workspace extends ChangeNotifier {
   }
 
   void _userWorkspaceIsNow(String from, String? to) {
+    final was = WorkspaceTab.user(from).id;
+    final now = to == null ? '' : WorkspaceTab.user(to).id;
+    final look = _assetLooks.remove(was);
+    if (to != null || activeUserWorkspace == from) _assetLooks[now] = look;
+    if (_lookOn == was) _lookOn = now;
     if (activeUserWorkspace == from) activeUserWorkspace = to;
     if (_own case final own? when own.user == from) {
       _own = (dock: own.dock, preset: own.preset, user: to);
@@ -2725,9 +2816,8 @@ class Workspace extends ChangeNotifier {
     for (final dock in setupDocks.values) {
       if (dock[setupWorkspace] == from) dock[setupWorkspace] = to ?? '';
     }
-    compWorkspaces.updateAll((_, tab) => tab == WorkspaceTab.user(from).id
-        ? WorkspaceTab.user(to ?? '').id
-        : tab);
+    compWorkspaces.updateAll(
+        (_, tab) => tab == was ? WorkspaceTab.user(to ?? '').id : tab);
     settingsChanged();
   }
 
@@ -2762,9 +2852,13 @@ class Workspace extends ChangeNotifier {
     final landed =
         UserWorkspace(availableWorkspaceName(imported.name), imported.dock);
     userWorkspaces.add(landed);
+    if (DockNode.fromJson(landed.dock) case final DockSplit dock) {
+      _assetLooks[WorkspaceTab.user(landed.name).id] = _newAssetLook(
+          pictures: _nearestPreset(dock) == WorkspacePreset.cut);
+    }
     _sortUserWorkspaces();
     _writeUserWorkspace(landed);
-    notifyListeners();
+    settingsChanged();
     return landed.name;
   }
 
@@ -2827,7 +2921,12 @@ class Workspace extends ChangeNotifier {
     final active = activeUserWorkspace;
     if (borrowed || _asGiven) return;
     if (_unnamed case final merged? when active == null) {
+      final look = assetLook;
       activeUserWorkspace = _keepMerged(merged, dock, numbered: true);
+      if (activeUserWorkspace case final name?) {
+        _assetLooks.putIfAbsent(
+            WorkspaceTab.user(name).id, () => _asRead(look));
+      }
       return;
     }
     if (active == null) return;
@@ -3379,7 +3478,10 @@ class Workspace extends ChangeNotifier {
     themedSplash = j['themed_splash'] != false;
     assetBrowser
       ..clear()
-      ..addAll({if (j['asset_browser'] case final Map saved) ...saved.cast<String, dynamic>()});
+      ..addAll({
+        'workspaces': <String, dynamic>{},
+        if (j['asset_browser'] case final Map saved) ...saved.cast<String, dynamic>(),
+      });
     presetBrowser
       ..clear()
       ..addAll({if (j['preset_browser'] case final Map saved) ...saved.cast<String, dynamic>()});
@@ -3555,6 +3657,7 @@ class Workspace extends ChangeNotifier {
     } catch (_) {
       setAside(storeFile());
     } finally {
+      _readyLooks();
       _onFile = _asRead(toJson());
     }
   }
@@ -3569,7 +3672,7 @@ class Workspace extends ChangeNotifier {
 
   Map<String, dynamic> _withOtherWindows(Map<String, dynamic> mine,
       Map<String, dynamic> was, Map<String, dynamic> file) {
-    const inside = {'interface', 'performance'};
+    const inside = {'interface', 'performance', 'asset_browser', 'workspaces'};
     return {
       for (final MapEntry(:key, :value) in mine.entries)
         key: switch ((value, was[key], file[key])) {

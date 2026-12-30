@@ -420,6 +420,10 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5" stroke-dasharray="2.3 2.3"/></svg>';
   static const String folders =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.25 3v10"/></svg>';
+  static const String project =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7h11v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/><path d="M2.5 7 2 4.5 12.8 2.3"/><path d="M5.7 7l1.6-2.9M9.4 7 11 3.3"/></svg>';
+  static const String library =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.75 3v10M5.75 3v10M8.75 3v10M11 3.5l2.5 9.25"/></svg>';
   static const String import =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M5 7l3 3 3-3M2 13h12"/></svg>';
   static const String relink =
@@ -774,6 +778,8 @@ abstract final class LumitIcons {
     'All media': allMedia,
     'Unused': unused,
     'Folders': folders,
+    'Project': project,
+    'Library': library,
     'Import': import,
     'Relink': relink,
     'Missing': missing,

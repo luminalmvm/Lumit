@@ -1,3 +1,4 @@
+use super::pairs;
 use lumit_media::encode::{ImageFormat, VideoCodec};
 use lumit_render::export::captions::SubtitleFormat;
 use lumit_render::export::format::{AudioFormat, ExportFormat};
@@ -39,13 +40,12 @@ pub(super) fn export_format(codec: &str) -> Result<ExportFormat, String> {
         "gif" => ExportFormat::Gif,
         "webp" => ExportFormat::Webp { lossless: false },
         "webp_lossless" => ExportFormat::Webp { lossless: true },
-        other => return Err(format!("export: unknown format '{other}'")),
+        other => pairs::read(other).ok_or_else(|| format!("export: unknown format '{other}'"))?,
     })
 }
 
-#[cfg(feature = "media")]
-pub(super) fn format_key(format: ExportFormat) -> &'static str {
-    match format {
+pub(super) fn format_key(format: ExportFormat) -> String {
+    let key = match format {
         ExportFormat::Video(VideoCodec::H264) => "h264",
         ExportFormat::Video(VideoCodec::Hevc) => "hevc",
         ExportFormat::Video(VideoCodec::ProRes422Proxy) => "prores_proxy",
@@ -74,5 +74,7 @@ pub(super) fn format_key(format: ExportFormat) -> &'static str {
         ExportFormat::Gif => "gif",
         ExportFormat::Webp { lossless: false } => "webp",
         ExportFormat::Webp { lossless: true } => "webp_lossless",
-    }
+        ExportFormat::VideoIn(pair) => return pairs::key(pair),
+    };
+    key.to_owned()
 }

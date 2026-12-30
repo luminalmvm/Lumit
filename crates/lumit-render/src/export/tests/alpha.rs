@@ -3,7 +3,7 @@ use lumit_core::model::LinearColour;
 use lumit_media::decode::VideoDecoder;
 use lumit_media::encode::{sequence_frame_path, ImageFormat};
 
-fn first_pixel(path: &std::path::Path) -> [u8; 4] {
+pub(super) fn first_pixel(path: &std::path::Path) -> [u8; 4] {
     let index = lumit_media::index::build_frame_index(path).unwrap();
     let mut decoder = VideoDecoder::open_with(path, index, false).unwrap();
     let out = decoder.frame_rgba(0, None).unwrap();
@@ -29,6 +29,7 @@ fn only_a_file_with_alpha_leaves_the_background_out() {
     sp.also = vec![outputs::AlsoWrite {
         format: ExportFormat::Video(VideoCodec::H264),
         suffix: String::new(),
+        own: None,
     }];
     let Some(result) = run_now(&doc, comp, &path, &sp) else {
         return;

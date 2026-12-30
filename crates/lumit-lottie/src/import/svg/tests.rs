@@ -304,3 +304,22 @@ fn a_loop_of_one_curve_is_drawn() {
     let path = &items(entries)[0].path;
     assert_eq!((path.vertices.len(), path.closed), (2, true));
 }
+
+#[test]
+fn a_drawing_with_too_many_levels_is_refused() {
+    let deep = |inside: &str, times: usize| {
+        let (open, close) = (
+            format!("<{inside}>").repeat(times),
+            format!("</{inside}>").repeat(times),
+        );
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>{open}words{close}</text>\
+             <path d=\"M0 0h9v9z\"/></svg>"
+        );
+        import(svg.as_bytes(), Path::new("art.svg")).is_ok()
+    };
+    for inside in ["g", "tspan", "unknown", "text"] {
+        assert!(deep(inside, 20), "{inside}");
+        assert!(!deep(inside, 100), "{inside}");
+    }
+}

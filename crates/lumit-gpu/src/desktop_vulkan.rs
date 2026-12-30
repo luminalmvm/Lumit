@@ -29,6 +29,12 @@ pub struct VideoQueues {
     pub presentation_queue: Option<u32>,
 }
 
+const AMD: u32 = 0x1002;
+
+fn vulkan_encoding(windows: bool, vendor: u32) -> bool {
+    !(windows && vendor == AMD)
+}
+
 pub(crate) fn open(
     adapter: &wgpu::Adapter,
     descriptor: &wgpu::DeviceDescriptor<'_>,
@@ -82,7 +88,8 @@ pub(crate) fn open(
                 instance.get_physical_device_features2(physical, &mut probe);
             }
             let mut encode_ops = vk::VideoCodecOperationFlagsKHR::empty();
-            if maintenance.video_maintenance1 == vk::TRUE
+            if vulkan_encoding(cfg!(windows), props.vendor_id)
+                && maintenance.video_maintenance1 == vk::TRUE
                 && supports(vk::KHR_VIDEO_QUEUE_NAME)
                 && supports(vk::KHR_VIDEO_ENCODE_QUEUE_NAME)
             {
@@ -390,5 +397,20 @@ impl crate::GpuContext {
             #[cfg(windows)]
             adapter: heap.adapter,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn amd_on_windows_never_encodes_through_vulkan() {
+        assert!(!vulkan_encoding(true, AMD));
+        assert!(vulkan_encoding(false, AMD));
+        for vendor in [0x10de, 0x8086] {
+            assert!(vulkan_encoding(true, vendor));
+            assert!(vulkan_encoding(false, vendor));
+        }
     }
 }

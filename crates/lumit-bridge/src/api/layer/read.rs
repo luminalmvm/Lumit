@@ -38,6 +38,13 @@ pub(crate) fn info<'a>(
     BridgeLayerInfo {
         precomp_camera: crate::api::precomp_camera::selection(doc, layer),
         caption_row,
+        linked_colours: lumit_core::palette::links::live(doc, layer)
+            .into_iter()
+            .map(|link| crate::api::palettes::BridgeColourSpot {
+                owner: link.owner,
+                slot: link.slot,
+            })
+            .collect(),
         has_timeline_span: occupied.is_some(),
         name: layer.name.clone(),
         kind: bridge_kind(layer),
@@ -67,7 +74,7 @@ pub(crate) fn info<'a>(
                 .find(|l| l.id == p)
                 .map(|l| l.name.clone())
         }),
-        transform: BridgeTransform::read_layer(layer),
+        transform: BridgeTransform::read_layer(doc, layer),
         axis_modes: BridgeAxisModes::of(layer.transform.axis_modes),
         effects: layer
             .effects

@@ -26,6 +26,12 @@ impl HeadlessRenderer {
         }
     }
 
+    pub(crate) fn drawn_again(&mut self, again: bool) {
+        if let Some(parts) = self.parts.as_ref() {
+            parts.fx_cache.borrow_mut().drawn_again(again);
+        }
+    }
+
     #[must_use]
     pub fn recomposites(
         &self,

@@ -114,6 +114,9 @@ impl Kept {
             uv[1][3] = 0.0;
             uv[3][3] = 0.0;
         }
+        if pictures[0].is_some() {
+            uv[1][3] = 2.0;
+        }
         // A layer's normals were read as a picture, so the shader puts back
         // the encoding a normal map is stored in.
         if pictures[3].is_some() {

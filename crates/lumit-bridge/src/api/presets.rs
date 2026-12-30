@@ -3,6 +3,7 @@
 //! A group is a folder inside the library, so the folders on disk are the
 //! only record of which groups there are and what is in them.
 
+pub mod models;
 pub mod preview;
 
 use std::path::{Component, Path, PathBuf};
@@ -217,7 +218,8 @@ fn folder_of(library: &Path, group: &str) -> Option<PathBuf> {
     Some(folder)
 }
 
-fn is_stills(group: &str) -> bool {
+#[frb(ignore)]
+pub(crate) fn is_stills(group: &str) -> bool {
     let first = group.split('/').find(|step| !step.is_empty());
     first.is_some_and(|step| step.eq_ignore_ascii_case(crate::api::stills::STILLS_FOLDER))
 }

@@ -4,6 +4,7 @@ import '../src/rust/api/clip_edits.dart';
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/library.dart';
 import '../src/rust/api/presets.dart';
+import '../src/rust/api/presets/models.dart';
 import '../src/rust/api/template/library.dart';
 import '../state/ui_state.dart';
 import '../state/workspace.dart';
@@ -25,7 +26,9 @@ enum PresetKind {
   nodes,
   transitions,
   colour,
-  audio;
+  palettes,
+  audio,
+  models;
 
   String get title => switch (this) {
         effects => l10n.tabEffectsAndPresets,
@@ -35,8 +38,10 @@ enum PresetKind {
         nodes => l10n.workspaceNodes,
         transitions => l10n.presetBrowserTransitions,
         colour => l10n.fxColour,
+        palettes => l10n.panelPalettes,
         audio => l10n.fxAudio,
         generators => l10n.presetGenerators,
+        models => l10n.presetModels,
       };
 
   String get icon => switch (this) {
@@ -47,8 +52,10 @@ enum PresetKind {
         nodes => LumitIcons.nodes,
         transitions => LumitIcons.play,
         colour => LumitIcons.colourSpace,
+        palettes => LumitIcons.colourSpace,
         audio => LumitIcons.audio,
         generators => LumitIcons.composition,
+        models => LumitIcons.threeD,
       };
 }
 
@@ -100,6 +107,31 @@ class LibraryPreset {
 }
 
 extension PresetHistory on Workspace {
+  List<String> get modelFolders =>
+      (presetBrowser['modelFolders'] as List? ?? const [])
+          .whereType<String>()
+          .toList();
+
+  Map<String, String> get modelRoots {
+    final roots = <String, String>{};
+    for (final folder in modelFolders) {
+      final leaf = folder
+          .split(Platform.pathSeparator)
+          .lastWhere((part) => part.isNotEmpty, orElse: () => folder);
+      var name = leaf;
+      for (var i = 2; roots.containsKey(name); i++) {
+        name = '$leaf ($i)';
+      }
+      roots[name] = folder;
+    }
+    return roots;
+  }
+
+  void setModelFolders(List<String> folders) {
+    presetBrowser['modelFolders'] = folders;
+    settingsChanged();
+  }
+
   List<String> get recentPresets =>
       (presetBrowser['recent'] as List? ?? const [])
           .whereType<String>()
@@ -205,7 +237,8 @@ class PresetLibrary {
                     PresetKind.animation,
                     PresetKind.expressions,
                     PresetKind.text,
-                    PresetKind.transitions
+                    PresetKind.transitions,
+                    PresetKind.palettes
                   }.contains(kind)) {
                 continue;
               }
@@ -220,6 +253,9 @@ class PresetLibrary {
               }
               if (kind == PresetKind.animation &&
                   (map['rows'] is! List || map['values'] is! String)) {
+                continue;
+              }
+              if (kind == PresetKind.palettes && map['colours'] is! List) {
                 continue;
               }
               if (kind == PresetKind.transitions && map['match'] is! String) {
@@ -238,9 +274,24 @@ class PresetLibrary {
     return PresetLibrary(index, entries);
   }
 
+  static final _models = <String, List<BridgeLibraryModel>>{};
+
+  static Future<void> listModels(Workspace ws, {bool again = false}) async {
+    for (final folder in ws.modelFolders) {
+      if (!again && _models.containsKey(folder)) continue;
+      _models[folder] = await libraryModels(folder: folder);
+    }
+  }
+
   List<LibraryPreset> items(Workspace ws) {
     final all = <LibraryPreset>[
       ...disk,
+      for (final MapEntry(key: root, value: folder) in ws.modelRoots.entries)
+        for (final model in _models[folder] ?? const <BridgeLibraryModel>[])
+          LibraryPreset(model.name, 'model:${model.path}', PresetKind.models,
+              group: model.group.isEmpty ? root : '$root/${model.group}',
+              builtIn: true,
+              path: model.path),
       for (final (id, name, code) in expressionStarters)
         if (!ws.savedExpressions.containsKey(name))
           LibraryPreset(name, 'starter:$id', PresetKind.expressions,

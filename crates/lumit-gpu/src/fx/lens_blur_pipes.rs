@@ -182,6 +182,22 @@ impl LensBlurFx {
                 (3, Slot::Uniform),
             ],
         );
+        let sprite_rows = compute(
+            "fx-lens-blur-sprite-rows",
+            "lb_sprite_rows",
+            &[(42, Slot::Tex), (51, Slot::StorageRw)],
+        );
+        let sprite_count = compute(
+            "fx-lens-blur-sprite-count",
+            "lb_sprite_count",
+            &[
+                (3, Slot::Uniform),
+                (12, Slot::Uniform),
+                (42, Slot::Tex),
+                (51, Slot::StorageRw),
+                (52, Slot::StorageRw),
+            ],
+        );
         let ray_min1 = compute(
             "fx-lens-blur-ray-min1",
             "lb_ray_min1",
@@ -282,6 +298,7 @@ impl LensBlurFx {
                 (42, Slot::Tex),
                 (44, Slot::Tex),
                 (45, Slot::Smooth),
+                (50, Slot::Spans),
             ],
             wgpu::ShaderStages::VERTEX_FRAGMENT,
         );
@@ -347,6 +364,8 @@ impl LensBlurFx {
                 ..Default::default()
             }),
             sprite_mask: done(sprite_mask),
+            sprite_rows: done(sprite_rows),
+            sprite_count: done(sprite_count),
             finish: done(finish),
             half_down: done(half_down),
             half_up: done(half_up),

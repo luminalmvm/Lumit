@@ -72,8 +72,7 @@ pub fn parse(name: &str, extension: &str, text: &str) -> Result<Chain> {
         // `cccid` is refused where the config names one (`config.rs`), and an
         // effect has no field to name one with.
         "cc" | "ccc" | "cdl" => {
-            let mut chain = clf::parse_clf(name, text)?;
-            chain.ops.truncate(1);
+            let chain = clf::parse_first(name, text)?;
             if chain.ops.is_empty() {
                 return Err(ColourError::Parse {
                     what: name.to_string(),

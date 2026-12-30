@@ -194,7 +194,6 @@ class _AttributesState extends State<_Attributes> {
                       if (!expanded.remove(id)) expanded.add(id);
                     }),
                 reading: '$n/${rows.length}',
-                readingAt: 64,
                 rows: [
               if (duplicates)
                 dialogRow(

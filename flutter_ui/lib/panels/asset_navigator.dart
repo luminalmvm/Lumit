@@ -71,7 +71,7 @@ extension _AssetNavigator on _ProjectPanelFrbState {
   }
 
   Widget _switcher(LumitTheme t, double width) {
-    final icons = width < 252;
+    final icons = width < 360;
     Widget option(_Browse b, String title, String icon) {
       final on = b == _shown;
       return LumitTooltip(
@@ -84,18 +84,13 @@ extension _AssetNavigator on _ProjectPanelFrbState {
                   key: ValueKey('asset-tab-${b._key}'),
                   active: on,
                   focusable: true,
-                  horizontalPadding: icons
-                      ? 5
-                      : width < 360
-                          ? 6
-                          : 9,
+                  horizontalPadding: icons ? 5 : 9,
                   onTap: () => _show(b),
                   child: icons
                       ? glyph.LumitIcon(icon,
                           size: 13, colour: on ? t.textPrimary : t.textMuted)
                       : ConstrainedBox(
-                          constraints:
-                              BoxConstraints(maxWidth: width < 360 ? 45 : 75),
+                          constraints: const BoxConstraints(maxWidth: 75),
                           child: Text(t.kickerCase(title),
                               style: on ? t.kickerOn : t.kicker,
                               maxLines: 1,
@@ -106,9 +101,9 @@ extension _AssetNavigator on _ProjectPanelFrbState {
         tall: math.max(Segment.height, t.density.timelineChromeControl ?? 0.0),
         children: [
           _libraryDrop(
-              '', option(_browse, l10n.panelProject, LumitIcons.allMedia)),
+              '', option(_browse, l10n.panelProject, LumitIcons.project)),
           _saveTarget(context, '',
-              option(_shelf, l10n.assetsLibrary, LumitIcons.folders)),
+              option(_shelf, l10n.assetsLibrary, LumitIcons.library)),
         ]);
   }
 

@@ -13,20 +13,16 @@ are [LFX effects](/make/lfx-effects/) or an [OpenFX plugin](/use/plugins/). To m
 [Make an extension](/make/extensions/).
 
 :::note
-Extensions are installed from a folder or a package: the addon catalogue does not list
-them. An extension is not signed.
+Extensions are installed from a package: the list of addons does not include them. An
+extension is not signed.
 :::
 
 ## Installing one
 
-**Settings ▸ Addons ▸ Extensions ▸ Install from a folder** takes the folder that holds the
-`extension.json`. Lumit lists what the extension asks to be allowed, and copies it only
-after **Install**. Installing over an extension of the same id replaces it.
-
 A package, a `.lfx` file, installs with a double-click, by dropping it on the window, or
-from **Settings ▸ Addons ▸ Extensions ▸ Install a package**. The window lists the effects
-it adds and where it goes. **Change…** puts it in another folder, which Lumit then looks in
-too.
+from **Settings ▸ Addons ▸ Install from file…**. Lumit lists what the extension
+asks to be allowed, and unpacks it only after **Install**. Installing over an extension of
+the same id replaces it.
 
 Double-clicking a package while Lumit is open sends it to the open Lumit.
 
@@ -50,13 +46,13 @@ headed **It can**:
 | **Open the Multi-edit window, see who's in a shared project, and read its invite link** | The `share` permission. |
 | **Edit your project** | The `edit` permission. |
 | **Send to and fetch from**, the sites it named, then **through Lumit** | An extension that names sites. |
-| **Show its own panel, and a line at the bottom of the window** | An extension with a panel. |
+| **Show its own panel, and a line at the top of the window** | An extension with a panel. |
 
 <Shot file="extensions-install-question.webp" caption="The question for a package named Shot notes." eager/>
 
 An install that is refused says why in a notice:
 
-- **No extension.json in that folder**
+- **No extension.json in that file**
 - **Needs Lumit**, then a version, **or newer**
 - **That extension is too large**
 - **Another extension is being installed**
@@ -72,7 +68,7 @@ also a row in the [command palette](/use/workspaces/#the-command-palette).
 
 <Shot file="extensions-window-menu.webp" caption="Window ▸ Extensions, with Shot notes ticked."/>
 
-<Shot file="extensions-panel.webp" caption="The Shot notes panel, docked under Effects."/>
+<Shot file="extensions-panel.webp" caption="The Shot notes panel, open in the stack on the right."/>
 
 An extension's effects are in the Effect menu under their categories, and their right-click
 menu in [Effects](/panels/effects-presets/) reads **From an extension**. An effect
@@ -105,28 +101,28 @@ Each installed extension has a row on **Settings ▸ Addons** with its name and 
 missing** when the installed folder has lost a file its `extension.json` names. The
 extensions that come with Lumit have no row.
 
-<Shot file="extensions-settings-rows.webp" caption="Settings ▸ Addons with three extensions installed, and the extension folders under them."/>
+<Shot file="extensions-settings-rows.webp" caption="Settings ▸ Addons with four extensions installed."/>
 
-**Remove** deletes the extension's folder. What its page stored is kept. An extension in the
-machine-wide folder or an added folder is left where it is, and a notice says it is
-in a folder Lumit doesn't own. A folder that will not delete gives **Couldn't remove**, then
+**Remove** deletes the extension's folder. What its page stored is kept. An extension in
+[another folder](/make/lfx-effects/#where-extensions-are-found) is left where it is, and a
+notice says it is in a folder Lumit doesn't own. A folder that will not delete gives **Couldn't remove**, then
 the extension's name.
 
 An OpenFX plugin the extension carries stops when **Remove** is pressed, and its effects
 leave the picture unchanged.
 
-## Extension folders
+## The Extensions folder
 
-Under **Settings ▸ Addons ▸ Extension folders**:
+**Settings ▸ Addons ▸ Extensions ▸ Extensions folder ▸ Show** opens the folder Lumit
+installs into. An extension's own folder put in it, named after the `id` in its
+`extension.json`, is installed without the question. Its panel and LFX effects are there
+when **Settings ▸ Addons** next opens. An OpenFX plugin in it is found by
+**Plugins ▸ Scan again** on the same page. Both are found at the next start too.
 
-| Row | What it does |
-| --- | --- |
-| **Extensions folder** | The folder Lumit installs into. **Show** opens it. |
-| **Machine-wide folder** | The folders an installer may put extensions in, listed when the platform has one. |
-| **Add a folder** | **Choose…** names another folder to look in. Each added folder has **Remove**, which stops Lumit looking there. |
+A folder added in an earlier Lumit is still looked in, and has a row with **Remove**, which
+stops Lumit looking there.
 
-**Make a package** on the same page saves an extension's folder as a `.lfx` file. See
-[Sharing what you make](/make/share/#making-one).
+To make a package, see [Package and share](/make/share/#making-one).
 
 ## Related
 

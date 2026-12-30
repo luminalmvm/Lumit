@@ -163,6 +163,12 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
   void resize(_Browse b, double size, ScrollController scroll, int cursor,
       String Function(int) idAt) {
     if (size == b.size) return;
+    hold(b, scroll, cursor, idAt);
+    b.zoom.value = size;
+  }
+
+  void hold(_Browse b, ScrollController scroll, int cursor,
+      String Function(int) idAt) {
     if (scroll.hasClients && _rows.isNotEmpty) {
       final pos = scroll.position;
       final picked =
@@ -180,7 +186,6 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
         clipped: math.max(0.0, -offset) / (row.height + row.under),
       );
     }
-    b.zoom.value = size;
   }
 
   void anchor(_Browse b, ZoomAnchoredScrollController scroll,

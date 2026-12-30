@@ -981,3 +981,60 @@ fn a_folded_clips_track_volume_acts_once() {
         [lumit_core::anim::Property::zero()]
     );
 }
+
+#[test]
+fn a_clip_pasted_in_another_project_brings_its_footage() {
+    use lumit_core::sequence::ClipSource;
+    let _clipboard = clipboard();
+    let (from, comp, top, length) = cut_row(1);
+    let other = from
+        .import_footage("C:/clips/other.mov".into())
+        .expect("imported");
+    let span = |num| BridgeRational { num, den: 1 };
+    let placed = comp.cut_place(
+        Some(top.clone()),
+        &other,
+        span(1),
+        span(3),
+        length,
+        false,
+        true,
+        None,
+    );
+    assert_eq!(placed.expect("placed"), BridgeCutResult::Done);
+    let ids = row_clips(&top).iter().map(|c| c.id).collect();
+    comp.cut_copy(ids, false).expect("copied");
+    from.close().expect("closed");
+
+    let (project, comp, _, length) = cut_row(1);
+    let files = || {
+        let doc = comp.document().expect("read");
+        let names = doc.items.iter().filter_map(|item| match item {
+            ProjectItem::Footage(f) => Some((f.id, f.media.absolute_path.clone())),
+            _ => None,
+        });
+        names.collect::<Vec<_>>()
+    };
+    let had = files();
+    for n in 1..3 {
+        let pasted = comp.cut_paste(2 * n * length, None).expect("pasted");
+        assert_eq!(pasted.result, BridgeCutResult::Done);
+        let files = files();
+        assert_eq!(files.len(), 2, "the file it had is used again");
+        assert_eq!(files[0], had[0]);
+        assert_eq!(files[1].1, "C:/clips/other.mov");
+        let top = comp.get_layers().expect("layers").remove(0);
+        let clips = row_clips(&top);
+        let shown: Vec<_> = clips[clips.len() - 2..].iter().map(|c| c.source).collect();
+        assert_eq!(
+            shown,
+            [
+                ClipSource::Footage(files[0].0),
+                ClipSource::Footage(files[1].0)
+            ]
+        );
+    }
+    project.undo().expect("undone");
+    project.undo().expect("undone");
+    assert_eq!(files(), had, "one step each");
+}

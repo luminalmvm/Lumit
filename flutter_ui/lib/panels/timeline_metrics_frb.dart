@@ -624,7 +624,15 @@ List<LayerRow> layerRows({
       final visible = filter == null ? rows : withRevealFolds(
           revealFoldRows(rows, filter,
               compWidth: compWidth, compHeight: compHeight, layerId: id,
-              picked: named?.paths ?? revealPicked), revealFolds, id);
+              picked: named?.paths ?? revealPicked,
+              linked: identical(reveal, everyLayerKeyframed) ||
+                      filter == RevealFilter.picked ||
+                      filter == RevealFilter.waveform
+                  ? const {}
+                  : {
+                      for (final spot in entry.info.linkedColours)
+                        '${spot.owner}/${spot.slot}'
+                    }), revealFolds, id);
       list.append(visible, filter, entry.info.name, action: named?.action);
     }
     final layerOpen = filter == null ? open.contains(id) : list.rows.isNotEmpty;

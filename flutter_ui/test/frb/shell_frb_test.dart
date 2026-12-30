@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show SegmentOption;
 import 'package:lumit_flutter/shell/command_palette_frb.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/state/dock.dart';
@@ -283,7 +284,7 @@ void main() {
         // and Remove is drawn depends on what the machine running the suite has
         // installed, and `settings_addons_frb_test` asserts that pair instead.
         'addons': [
-          'settings-addon-check',
+          'settings-addons',
           'settings-addon-install-from-file',
           'settings-addon-show-folder',
         ],
@@ -874,7 +875,7 @@ void main() {
   }, skip: !engineAvailable);
 
   group('Export dialog (frb)', () {
-    Future<void> open(
+    Future<CompositionReference> open(
       WidgetTester tester, {
       Future<String?> Function()? picker,
       void Function(LumitState state, CompositionReference comp)? before,
@@ -882,6 +883,15 @@ void main() {
       tester.view.physicalSize = const Size(1200, 1000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
+      exportDefaultsSet(
+        defaults: const BridgeExportDefaults(
+          preset: 'YouTube',
+          changed: false,
+          filenameTemplate: '',
+          destination: exportDestinationAsk,
+          folder: '',
+        ),
+      );
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       comp.addAdjustmentLayer();
@@ -903,6 +913,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('open-export')));
       await tester.pumpAndSettle();
+      return comp;
     }
 
     /// The dialog's fields default to the composition's own facts: the
@@ -921,8 +932,14 @@ void main() {
       });
 
       expect(find.text('Frame rate'), findsOneWidget);
-      expect(find.text('Composition · 60'), findsOneWidget,
-          reason: "the rate starts as the comp's own 60");
+      for (final part in ['Composition', '60']) {
+        expect(
+            find.descendant(
+                of: find.byKey(const ValueKey('export-fps')),
+                matching: find.text(part)),
+            findsOneWidget,
+            reason: "the rate starts as the comp's own 60");
+      }
       expect(find.text('Work area · 60–179'), findsOneWidget,
           reason: 'the span starts as the work area the Timeline set');
       expect(find.textContaining('120 frames'), findsOneWidget,
@@ -931,6 +948,18 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-close')));
       await tester.pumpAndSettle();
     });
+
+    Future<void> pickIn(WidgetTester tester, String box, String option) async {
+      final face = find.byKey(ValueKey<String>('export-$box'));
+      await tester.ensureVisible(face);
+      await tester.tap(face);
+      await tester.pumpAndSettle();
+      final row = find.ancestor(
+          of: find.text(option), matching: find.byType(MenuRow));
+      await tester.ensureVisible(row.last);
+      await tester.tap(row.last);
+      await tester.pumpAndSettle();
+    }
 
     /// What a format can carry decides what is live: an mp4 has
     /// no alpha and only eight bits, a PNG sequence has both but no sound and
@@ -960,21 +989,19 @@ void main() {
       expect(live('export-depth'), isFalse, reason: 'an mp4 is eight bits');
       expect(
           tester
-              .widget<HouseCheckbox>(
+              .widget<SegmentOption>(
                   find.byKey(const ValueKey('export-bitrate-auto')))
-              .value,
+              .active,
           isTrue,
           reason: 'the bitrate starts on Auto, which is the preset default');
 
-      await tester.tap(find.byKey(const ValueKey('export-type-imageSequence')));
-      await tester.pumpAndSettle();
+      await pickIn(tester, 'container', 'Image sequence');
       expect(live('export-channels'), isTrue, reason: 'stills carry alpha');
       expect(live('export-depth'), isTrue, reason: 'and either depth');
       expect(live('export-audio'), isFalse,
           reason: 'a folder of stills is mute');
 
-      await tester.tap(find.byKey(const ValueKey('export-type-audioOnly')));
-      await tester.pumpAndSettle();
+      await pickIn(tester, 'container', 'Sound only');
       expect(live('export-audio'), isFalse,
           reason: 'a sound file always has its sound');
       expect(live('export-audio-sample-rate'), isTrue);
@@ -1006,20 +1033,13 @@ void main() {
           ),
         );
       });
-      Future<void> pick(String format) async {
-        await tester.tap(find.byKey(const ValueKey('export-format')));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text(format).last);
-        await tester.tap(find.text(format).last);
-        await tester.pumpAndSettle();
-      }
-
       expect(find.textContaining('1830 × 1078'), findsWidgets);
       expect(find.text('RGB'), findsOneWidget);
-      await pick('HAP Alpha (.mov)');
+      await pickIn(tester, 'container', 'MOV');
+      await pickIn(tester, 'codec', 'HAP Alpha');
       expect(find.textContaining('1831 × 1079'), findsWidgets);
       expect(find.text('RGB + alpha'), findsOneWidget);
-      await pick('HAP Q (.mov)');
+      await pickIn(tester, 'codec', 'HAP Q');
       expect(find.textContaining('1831 × 1079'), findsWidgets);
       expect(find.text('RGB'), findsOneWidget);
 
@@ -1049,10 +1069,10 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await press(find.byKey(const ValueKey('export-type-imageSequence')));
+      await pickIn(tester, 'container', 'Image sequence');
       await press(find.byKey(const ValueKey('export-depth')));
       await press(find.text('16 bit').last);
-      await press(find.byKey(const ValueKey('export-type-video')));
+      await pickIn(tester, 'container', 'MP4');
       expect(
           tester
               .widget<HouseButton>(find.byKey(const ValueKey('export-start')))
@@ -1060,22 +1080,22 @@ void main() {
           isNotNull,
           reason: 'sixteen bits go back to the eight an mp4 holds');
 
-      await press(find.byKey(const ValueKey('export-format')));
-      await press(find.text('ProRes 422 HQ (.mov)').last);
-      await press(find.byKey(const ValueKey('export-type-video')));
-      expect(find.text('ProRes 422 HQ (.mov)'), findsOneWidget,
-          reason: 'the type already chosen keeps its format');
+      await pickIn(tester, 'container', 'MOV');
+      await pickIn(tester, 'codec', 'ProRes 422 HQ');
+      await pickIn(tester, 'container', 'MKV');
+      expect(find.text('ProRes 422 HQ'), findsOneWidget,
+          reason: 'a container that holds the codec keeps it');
 
       await press(find.byKey(const ValueKey('export-preset-save-as')));
       await tester.enterText(
-          find.byKey(const ValueKey('export-preset-name')), 'Master');
+          find.byKey(const ValueKey('export-preset-name')), 'YouTube');
       await press(find.byKey(const ValueKey('export-preset-save')));
       expect(find.textContaining('built-in preset'), findsOneWidget,
           reason: 'the engine says why the name is refused');
       await press(find.byKey(const ValueKey('export-preset-cancel')));
 
       await press(find.byKey(const ValueKey('export-also-add')));
-      await press(find.byKey(const ValueKey('export-type-audioOnly')));
+      await pickIn(tester, 'container', 'Sound only');
       expect(
           tester
               .widget<HouseButton>(find.byKey(const ValueKey('export-start')))
@@ -1089,13 +1109,19 @@ void main() {
 
     testWidgets('a preset saves, applies and is forgotten again',
         (tester) async {
+      Future<void> press(String key) async {
+        final at = find.byKey(ValueKey(key));
+        await tester.ensureVisible(at);
+        await tester.pumpAndSettle();
+        await tester.tap(at);
+        await tester.pumpAndSettle();
+      }
+
       final target = '${Directory.systemTemp.path}/kept.mp4';
       await open(tester, picker: () async => target);
-      await tester.tap(find.byKey(const ValueKey('export-choose')));
-      await tester.pumpAndSettle();
+      await press('export-choose');
 
-      await tester.tap(find.byKey(const ValueKey('export-preset-more')));
-      await tester.pumpAndSettle();
+      await press('export-preset-more');
       expect(
           tester
               .widget<MenuRow>(find.byKey(const ValueKey('export-preset-edit')))
@@ -1104,42 +1130,33 @@ void main() {
       await tester.tapAt(const Offset(1, 1));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('export-type-imageSequence')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-preset-save-as')));
-      await tester.pumpAndSettle();
+      await pickIn(tester, 'container', 'Image sequence');
+      await press('export-preset-save-as');
       await tester.enterText(
           find.byKey(const ValueKey('export-preset-name')), 'Test stills');
-      await tester.tap(find.byKey(const ValueKey('export-preset-save')));
-      await tester.pumpAndSettle();
+      await press('export-preset-save');
 
-      await tester.tap(find.byKey(const ValueKey('export-type-video')));
-      await tester.pumpAndSettle();
-      expect(find.text('H.264 video (.mp4)'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('export-preset')));
-      await tester.pumpAndSettle();
+      await pickIn(tester, 'container', 'MP4');
+      expect(find.text('H.264'), findsOneWidget);
+      await press('export-preset');
       await tester.tap(find.text('Test stills').last);
       await tester.pumpAndSettle();
-      expect(find.text('PNG image sequence'), findsOneWidget,
+      expect(find.text('PNG'), findsOneWidget,
           reason: 'the preset carried the format it was saved with');
       expect(find.text('kept.png'), findsOneWidget,
           reason: 'and the file is named for it');
 
-      await tester.tap(find.byKey(const ValueKey('export-preset-more')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-preset-edit')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-preset-delete')));
-      await tester.pumpAndSettle();
+      await press('export-preset-more');
+      await press('export-preset-edit');
+      await press('export-preset-delete');
       expect(exportPresetList().any((p) => p.name == 'Test stills'), isFalse);
 
-      await tester.tap(find.byKey(const ValueKey('export-close')));
-      await tester.pumpAndSettle();
+      await press('export-close');
     });
 
     testWidgets('a preset with no size or rate of its own takes the comp\'s',
         (tester) async {
-      await open(tester);
+      final comp = await open(tester);
       Future<void> tap(Finder at) async {
         await tester.ensureVisible(at);
         await tester.pumpAndSettle();
@@ -1153,10 +1170,10 @@ void main() {
             find.byKey(const ValueKey('export-preset-name')), name);
         await tap(find.byKey(const ValueKey('export-preset-save')));
         addTearDown(() => exportPresetDelete(name: name));
-        return exportPresetGet(name: name)!;
+        return exportPresetGet(name: name, comp: comp)!;
       }
 
-      for (final preset in ['YouTube 1440p60', 'Master']) {
+      for (final preset in ['Vertical', 'YouTube']) {
         await tap(find.byKey(const ValueKey('export-preset')));
         await tap(find.text(preset).last);
       }
@@ -1187,7 +1204,7 @@ void main() {
     /// dialog put into the spec.
     testWidgets('the rows that were drawn dead now reach the spec',
         (tester) async {
-      await open(tester);
+      final comp = await open(tester);
 
       /// Pick an option out of a list by the words on it. The menu is drawn
       /// over the page, so the last match is the one in the menu rather than
@@ -1228,7 +1245,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-preset-save')));
       await tester.pumpAndSettle();
 
-      final stored = exportPresetGet(name: 'Live rows')!;
+      final stored = exportPresetGet(name: 'Live rows', comp: comp)!;
       expect(stored.useProxies, isTrue);
       expect(stored.renderGuides, isTrue);
       expect(stored.motionBlur, 2, reason: 'off for all layers is the third');
