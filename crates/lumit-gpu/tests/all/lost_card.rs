@@ -1,7 +1,7 @@
 #![cfg(debug_assertions)]
 #![allow(clippy::unwrap_used)]
 
-use lumit_gpu::GpuContext;
+use lumit_gpu::{device::Fault, GpuContext};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -49,6 +49,21 @@ fn a_card_lost_mid_submit_does_not_hold_the_thread() {
     ctx.submit([copies(&ctx)]);
     ctx.device.poll(wgpu::Maintain::Wait);
     assert!(!ctx.device_lost(), "a new device works");
+}
+
+#[test]
+fn a_frame_refused_by_a_lost_device_is_drawn_again() {
+    let Ok(ctx) = GpuContext::headless() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    ctx.device.set_device_lost_callback(|_, _| {});
+    ctx.watch_faults();
+    ctx.device.destroy();
+    drop(copies(&ctx));
+    let fault = ctx.faults();
+    assert!(matches!(fault, Some(Fault::Starved(_))), "{fault:?}");
+    assert!(ctx.device_lost(), "known before the driver says so");
 }
 
 #[test]
