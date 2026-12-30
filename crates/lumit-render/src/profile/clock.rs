@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn stamps_with_nothing_drawn_between_them_are_all_written() {
-        const STAMPS: u32 = 8;
+        const STAMPS: u32 = 64;
         let Some(gpu) = lumit_gpu::test_support::lease() else {
             lumit_gpu::no_adapter();
             return;
@@ -277,30 +277,32 @@ mod tests {
         if !supported(&gpu) {
             return;
         }
-        let clock = Clock::default();
-        clock.set.get_or_init(|| {
-            let set = gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
-                label: None,
-                ty: wgpu::QueryType::Timestamp,
-                count: STAMPS,
+        for _ in 0..20 {
+            let clock = Clock::default();
+            clock.set.get_or_init(|| {
+                let set = gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
+                    label: None,
+                    ty: wgpu::QueryType::Timestamp,
+                    count: STAMPS,
+                });
+                (set, STAMPS)
             });
-            (set, STAMPS)
-        });
-        gpu.in_one_go(|| {
-            for _ in 0..STAMPS {
-                clock.stamp(&gpu).unwrap();
-            }
-            clock.resolve(&gpu);
-        });
-        let result = clock.result.get().unwrap();
-        result
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        gpu.device.poll(wgpu::Maintain::Wait);
-        let view = result.slice(..).get_mapped_range();
-        let stamps: Vec<u64> = (view.chunks_exact(8))
-            .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
-            .collect();
-        assert!(stamps[0] != 0 && stamps.is_sorted(), "{stamps:?}");
+            gpu.in_one_go(|| {
+                for _ in 0..STAMPS {
+                    clock.stamp(&gpu).unwrap();
+                }
+                clock.resolve(&gpu);
+            });
+            let result = clock.result.get().unwrap();
+            result
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            gpu.device.poll(wgpu::Maintain::Wait);
+            let view = result.slice(..).get_mapped_range();
+            let stamps: Vec<u64> = (view.chunks_exact(8))
+                .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+                .collect();
+            assert!(stamps[0] != 0 && stamps.is_sorted(), "{stamps:?}");
+        }
     }
 }

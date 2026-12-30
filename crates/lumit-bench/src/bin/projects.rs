@@ -305,6 +305,9 @@ fn layers(
     r.measure_frames(true);
     r.render_prepared(doc, comp.id, frame, quality, true, false)?;
     r.measure_frames(false);
+    while r.poll_frame_profile() {
+        std::thread::yield_now();
+    }
     let Some(p) = seen.lock().ok().and_then(|mut slot| slot.take()) else {
         return Ok(());
     };
