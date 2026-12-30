@@ -109,6 +109,24 @@ fn cut_links(comp: Uuid, row: &Layer, removed: &BTreeSet<Uuid>) -> Vec<Op> {
     ops
 }
 
+pub fn link_only(layer: &mut Layer, local: &BTreeSet<Uuid>) {
+    layer.audio_routes.output = layer.audio_routes.output.filter(|v| local.contains(v));
+    layer.audio_routes.sends.retain(|s| local.contains(&s.bus));
+    layer
+        .audio_routes
+        .sidechains
+        .retain(|s| local.contains(&s.source));
+    layer.duck = layer.duck.filter(|d| local.contains(&d.behind));
+    layer.parent = layer.parent.filter(|id| local.contains(id));
+    if layer
+        .matte
+        .as_ref()
+        .is_some_and(|m| !local.contains(&m.layer))
+    {
+        layer.matte = None;
+    }
+}
+
 pub fn copies(
     originals: &[&Layer],
     target: &Composition,
@@ -130,21 +148,7 @@ pub fn copies(
         .map(|l| l.name.to_lowercase())
         .collect();
     for layer in &mut copies {
-        layer.audio_routes.output = layer.audio_routes.output.filter(|v| local.contains(v));
-        layer.audio_routes.sends.retain(|s| local.contains(&s.bus));
-        layer
-            .audio_routes
-            .sidechains
-            .retain(|s| local.contains(&s.source));
-        layer.duck = layer.duck.filter(|d| local.contains(&d.behind));
-        layer.parent = layer.parent.filter(|id| local.contains(id));
-        if layer
-            .matte
-            .as_ref()
-            .is_some_and(|m| !local.contains(&m.layer))
-        {
-            layer.matte = None;
-        }
+        link_only(layer, &local);
         if let (Some(at), Some(anchor)) = (at, anchor) {
             let when = layer
                 .in_point
