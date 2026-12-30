@@ -7475,7 +7475,8 @@ fn wgsl_fractal_types_match_the_cpu_oracle() {
     for base in [1u32, 9, 27] {
         cases.push((base, 0, 1.5));
     }
-    let mut cases: Vec<_> = cases.into_iter().map(|c| (c, 12.0f32)).collect();
+    let middle = (50.0f32, 16.0f32, 12.0f32);
+    let mut cases: Vec<_> = cases.into_iter().map(|c| (c, 12.0f32, middle)).collect();
     for (base, kind) in [
         (0u32, 8u32),
         (1, 4),
@@ -7486,17 +7487,26 @@ fn wgsl_fractal_types_match_the_cpu_oracle() {
         (5, 0),
         (26, 4),
     ] {
-        cases.push(((base, kind, 0.0), 50.0));
-        cases.push(((base, kind, 1.5), 50.0));
+        cases.push(((base, kind, 0.0), 50.0, middle));
+        cases.push(((base, kind, 1.5), 50.0, middle));
     }
-    for ((base, kind, distortion), scale) in cases {
+    let block_corner_on_a_whole_number = [
+        (13.580226, (56.0, -35.493694, 39.833786)),
+        (13.101958, (61.0, -45.888805, 13.667214)),
+        (11.54012, (61.0, -7.869619, -40.397446)),
+    ];
+    for (scale, place) in block_corner_on_a_whole_number {
+        cases.push(((4, 0, 0.0), scale, place));
+    }
+    for ((base, kind, distortion), scale, (sub_scaling, x, y)) in cases {
         let mut f = FractalNoise::read(Params::EMPTY);
         f.distortion = distortion;
         f.scale = scale;
         f.scale_width = scale;
         f.scale_height = scale;
-        f.offset_x = 16.0;
-        f.offset_y = 12.0;
+        f.sub_scaling = sub_scaling;
+        f.offset_x = x;
+        f.offset_y = y;
         f.seed = 4242;
         f.evolution = 130.0;
         f.noise_type = base;

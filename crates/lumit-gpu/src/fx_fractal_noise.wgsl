@@ -57,8 +57,9 @@ fn lay(xy: vec2<i32>, n: f32) {
     textureStore(dst, xy, vec4<f32>(outv, outa));
 }
 
-// The corners and cells an 8x8 block shares, worked out once for its pixels.
+// What an 8x8 block shares, worked out once: a corner worked out twice can round to two cells.
 var<workgroup> fs_ends: array<vec2<f32>, 4>;
+var<workgroup> fs_first: array<vec2<f32>, 4>;
 var<workgroup> fs_corner: array<vec3<f32>, 64>;
 var<workgroup> fs_ends_two: array<vec2<f32>, 4>;
 var<workgroup> fs_corner_one: array<vec3<f32>, 64>;
@@ -145,21 +146,19 @@ fn fs_gather(at: vec2<f32>, lane: u32) -> vec2<f32> {
     return fs_middle(fs_ends[0], fs_ends[1], fs_ends[2], fs_ends[3]);
 }
 
-fn fs_start(t: NcTiles, mid: vec2<f32>, o: u32, freq: f32, zoom: f32, side: u32) -> vec2<f32> {
-    return floor(nt_place(t, mid, o, freq) * zoom - select(3.0, 1.0, side == 4u));
-}
-
-fn fs_share(at: vec2<f32>, lane: u32, first: u32, n: u32, zoom: f32, side: u32, bend: bool) -> vec2<f32> {
+fn fs_share(at: vec2<f32>, lane: u32, first: u32, n: u32, zoom: f32, side: u32, bend: bool) {
     let mid = fs_gather(at, lane);
     let row = lane / (side * side);
     if (row < n) {
         let o = first + row;
         let t = fs_tiles(o, bend);
-        let start = fs_start(t, mid, o, nt_rate(t, o), zoom, side);
+        let start = floor(nt_place(t, mid, o, nt_rate(t, o)) * zoom - select(3.0, 1.0, side == 4u));
+        if (lane == row * side * side) {
+            fs_first[row] = start;
+        }
         fs_corner[lane] = nt_corner(t, o, vec2<i32>(start) + vec2<i32>(vec2<u32>(lane % side, (lane / side) % side)));
     }
     workgroupBarrier();
-    return mid;
 }
 
 fn fs_inside(rel: vec2<f32>, low: f32, high: f32) -> bool {
@@ -309,7 +308,7 @@ fn fs_shaped(t: NcTiles, o: u32, q: vec2<f32>, lane: u32, slope: bool) -> vec3<f
     return out;
 }
 
-fn fs_read(at: vec2<f32>, mid: vec2<f32>, o: u32, freq: f32, row: u32, zoom: f32, side: u32, bend: bool) -> vec3<f32> {
+fn fs_read(at: vec2<f32>, o: u32, freq: f32, row: u32, zoom: f32, side: u32, bend: bool) -> vec3<f32> {
     let t = fs_tiles(o, bend);
     var q = nt_place(t, at, o, freq) * zoom;
     if (p.base == NC_NOISE_BOX && !bend) {
@@ -317,7 +316,7 @@ fn fs_read(at: vec2<f32>, mid: vec2<f32>, o: u32, freq: f32, row: u32, zoom: f32
     }
     let whole = floor(q);
     let f = q - whole;
-    let rel = whole - fs_start(t, mid, o, freq, zoom, side);
+    let rel = whole - fs_first[row];
     if (t.base == NC_NOISE_SPLINE) {
         if (side == 8u && fs_inside(rel, 1.0, 5.0)) {
             let c = vec2<u32>(rel) - 1u;
@@ -341,9 +340,9 @@ fn draw(xy: vec2<i32>, lane: u32, shaped: bool) {
     if (p.distortion != 0.0) {
         var bend = vec2<f32>(0.0);
         if (across <= FS_NEAR) {
-            let mid = fs_share(at, lane, 0u, 2u, 1.0, 4u, true);
-            bend = vec2<f32>(fs_read(at, mid, 0u, 1.0, 0u, 1.0, 4u, true).x,
-                             fs_read(at, mid, 1u, 1.0, 1u, 1.0, 4u, true).x);
+            fs_share(at, lane, 0u, 2u, 1.0, 4u, true);
+            bend = vec2<f32>(fs_read(at, 0u, 1.0, 0u, 1.0, 4u, true).x,
+                             fs_read(at, 1u, 1.0, 1u, 1.0, 4u, true).x);
         } else {
             bend = vec2<f32>(nc_perlin3(p.seed, 0x00d15700u, at.x, at.y, fz, p.cycle),
                              nc_perlin3(p.seed, 0x00d15701u, at.x, at.y, fz, p.cycle));
@@ -379,9 +378,8 @@ fn draw(xy: vec2<i32>, lane: u32, shaped: bool) {
             n = 1u;
             side = select(0u, 8u, wide * freq <= FS_FAR);
         }
-        var mid = vec2<f32>(0.0);
         if (side != 0u && !many) {
-            mid = fs_share(at, lane, o, n, zoom, side, false);
+            fs_share(at, lane, o, n, zoom, side, false);
         }
         for (var i = 0u; i < n; i = i + 1u) {
             var v: vec3<f32>;
@@ -394,7 +392,7 @@ fn draw(xy: vec2<i32>, lane: u32, shaped: bool) {
                     v = fs_shaped(t, o, q, lane, warping);
                 }
             } else {
-                v = fs_read(at, mid, o, freq, i, zoom, side, false);
+                v = fs_read(at, o, freq, i, zoom, side, false);
                 if (shaped && p.base != NC_NOISE_BOX) {
                     v.x = nc_shape(p.base, 0.0, 0.0, v.x, 0.0, NcCells(0.0, 0.0, 0u));
                 }
