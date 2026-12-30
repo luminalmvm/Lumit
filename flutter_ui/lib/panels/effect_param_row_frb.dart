@@ -26,6 +26,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeColourRgba;
 import 'package:lumit_flutter/src/rust/api/colour.dart'
     show BridgeColourItem, BridgeColourSummary;
@@ -5099,7 +5100,15 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
     super.dispose();
   }
 
-  void _redraw() => setState(() => _fault = _faultNow());
+  void _redraw() {
+    final String? fault;
+    try {
+      fault = _faultNow();
+    } on BridgeError {
+      return;
+    }
+    setState(() => _fault = fault);
+  }
 
   // Held per time and document, so a rebuild at the same frame asks nothing.
   double get _value => sampledExpression(

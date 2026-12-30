@@ -7043,7 +7043,12 @@ class LumitUiState extends ChangeNotifier {
     // Restoring moves the fronted comp and the selection, and each of those
     // moves would be written back — over the very session being read.
     if (_restoring || _app.awaitingRecovery) return;
-    final path = _app.project?.path();
+    final String? path;
+    try {
+      path = _app.project?.path();
+    } catch (_) {
+      return;
+    }
     if (path == null) return;
     workspace.rememberSession(path, session());
   }

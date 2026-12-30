@@ -142,6 +142,9 @@ impl Global {
         };
 
         let id = fid.assign(Fallible::Invalid(Arc::new(desc.label.to_string())));
+        if desc.mapped_at_creation {
+            self.refused_buffers.hold(id, desc.size);
+        }
         (id, Some(error))
     }
 
@@ -285,6 +288,7 @@ impl Global {
         let buffer = match hub.buffers.remove(buffer_id).get() {
             Ok(buffer) => buffer,
             Err(_) => {
+                self.refused_buffers.release(buffer_id);
                 return;
             }
         };
@@ -2179,7 +2183,15 @@ impl Global {
 
         let hub = &self.hub;
 
-        let buffer = hub.buffers.get(buffer_id).get()?;
+        let buffer = match hub.buffers.get(buffer_id).get() {
+            Ok(buffer) => buffer,
+            Err(refused) => {
+                return self
+                    .refused_buffers
+                    .range(buffer_id, offset, size)
+                    .ok_or_else(|| refused.into());
+            }
+        };
 
         {
             let snatch_guard = buffer.device.snatchable_lock.read();
@@ -2252,7 +2264,11 @@ impl Global {
 
         let hub = &self.hub;
 
-        let buffer = hub.buffers.get(buffer_id).get()?;
+        let buffer = match hub.buffers.get(buffer_id).get() {
+            Ok(buffer) => buffer,
+            Err(_) if self.refused_buffers.release(buffer_id) => return Ok(()),
+            Err(refused) => return Err(refused.into()),
+        };
 
         let snatch_guard = buffer.device.snatchable_lock.read();
         buffer.check_destroyed(&snatch_guard)?;
