@@ -290,6 +290,7 @@ class _BootGateState extends State<BootGate> {
     // Something asked for while the welcome screen is up, a double-clicked
     // package above all, stands it down. The shell takes it as it starts.
     if (_welcoming) noticeOpenRequests(_standDown);
+    context.read<LumitState>().leaveWelcome = _standDown;
   }
 
   void _standDown() {

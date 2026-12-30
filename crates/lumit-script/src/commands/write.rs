@@ -637,6 +637,7 @@ pub(super) fn comp_write(host: &dyn Host, a: CompWriteArgs) -> Result<Value, Scr
             "start_timecode" => Op::SetCompStart {
                 comp: comp.id,
                 start: patched(&comp.start_timecode(), patch, "start_timecode")?,
+                trimmed: None,
             },
             _ => {
                 return Err(bad(format!(

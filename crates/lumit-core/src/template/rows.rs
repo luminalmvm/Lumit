@@ -113,6 +113,10 @@ fn keyed_colour(c: &[Property; 4]) -> Value {
 /// moment. `None` when the row has gone, or holds something no control sets.
 #[must_use]
 pub fn read(doc: &Document, comp: &Composition, target: &Target) -> Option<Value> {
+    read_within(doc, comp, target, 1)
+}
+
+fn read_within(doc: &Document, comp: &Composition, target: &Target, depth: usize) -> Option<Value> {
     let layer = comp.layers.iter().find(|l| l.id == target.layer())?;
     Some(match target {
         Target::Transform { props, .. } => {
@@ -221,7 +225,10 @@ pub fn read(doc: &Document, comp: &Composition, target: &Target) -> Option<Value
             {
                 return Some(own);
             }
-            return read(doc, nested, &inner.target);
+            if depth >= crate::nesting::MOST_NESTED {
+                return None;
+            }
+            return read_within(doc, nested, &inner.target, depth + 1);
         }
     })
 }

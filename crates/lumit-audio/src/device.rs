@@ -73,7 +73,7 @@ impl AudioEngine {
                     }
                 },
                 move |err| {
-                    if matches!(err, cpal::StreamError::DeviceNotAvailable) {
+                    if ends_stream(&err) {
                         lost.device_lost.store(true, Ordering::Relaxed);
                     }
                 },
@@ -91,6 +91,7 @@ impl AudioEngine {
         let ahead = shared.clone();
         let filler = std::thread::Builder::new()
             .name("lumit-audio-fill".into())
+            .stack_size(32 << 20)
             .spawn(move || {
                 priority::raise(false);
                 while !ahead.closed.load(Ordering::Relaxed) {
@@ -116,5 +117,24 @@ impl AudioEngine {
             filler,
             racks,
         })
+    }
+}
+
+fn ends_stream(err: &cpal::StreamError) -> bool {
+    cfg!(windows) || matches!(err, cpal::StreamError::DeviceNotAvailable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ends_stream;
+
+    #[test]
+    fn any_sound_error_on_windows_opens_the_output_again() {
+        let err = cpal::BackendSpecificError {
+            description: "the sound service stopped".to_owned(),
+        };
+        let other = cpal::StreamError::BackendSpecific { err };
+        assert_eq!(ends_stream(&other), cfg!(windows));
+        assert!(ends_stream(&cpal::StreamError::DeviceNotAvailable));
     }
 }

@@ -229,6 +229,7 @@ impl Realiser<'_> {
             Some(maps) => maps,
             None => {
                 let picture = self.realise(None, w, h, [0.0; 4], std::slice::from_ref(source));
+                let key = key.filter(|_| !crate::cancel::requested());
                 self.fx.environment(&self.ctx, key, &picture)
             }
         };

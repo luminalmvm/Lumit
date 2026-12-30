@@ -588,7 +588,9 @@ fn collect(
             // headings and its declared-empty slots never had anything to
             // read, and a plug-in-heavy project has thousands of them
             // (docs/11 §9).
-            if node.unreadable.is_some() && node.value_type.as_deref() != Some("group") {
+            let value = node.value.as_ref().filter(|v| within(v, MOST_LEVELS));
+            let unread = node.unreadable.is_some() && node.value_type.as_deref() != Some("group");
+            if unread || value.is_some() != node.value.is_some() {
                 conv.report.row(
                     path.property(display_name(node, &id)),
                     Outcome::Skipped,
@@ -601,10 +603,24 @@ fn collect(
                 "match_name": id,
                 "name": node.name,
                 "value_type": node.value_type,
-                "value": node.value,
+                "value": value,
                 "expression": node.expression,
                 "unreadable": node.unreadable,
             }));
         }
+    }
+}
+
+const MOST_LEVELS: usize = 64;
+
+fn within(value: &serde_json::Value, levels: usize) -> bool {
+    match value {
+        serde_json::Value::Array(inside) => {
+            levels > 0 && inside.iter().all(|value| within(value, levels - 1))
+        }
+        serde_json::Value::Object(inside) => {
+            levels > 0 && inside.values().all(|value| within(value, levels - 1))
+        }
+        _ => true,
     }
 }

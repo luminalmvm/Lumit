@@ -133,7 +133,7 @@ class UsageData {
       required String codec,
       required int height,
       required double fps,
-      String? error}) {
+      String? failure}) {
     final container = extensionOf(path);
     final name = codec.split('.').first;
     final format =
@@ -163,13 +163,13 @@ class UsageData {
                         : r == 60
                             ? '60'
                             : 'gt60';
-    final result = error == null
+    final result = failure == null
         ? 'ok'
-        : error == 'cancelled'
+        : failure == 'cancelled'
             ? 'cancelled'
             : 'failed';
     count('export', '$container|$format|$res|$rate|$result');
-    if (result == 'failed') count('error', 'export:unknown');
+    if (result == 'failed') count('error', 'export:$failure');
   }
 
   void _count(Map<String, int> into, String key) {

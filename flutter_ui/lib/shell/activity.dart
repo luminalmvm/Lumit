@@ -9,6 +9,7 @@ import 'package:lumit_flutter/src/rust/api/audio.dart'
     show audioMeters;
 import 'package:lumit_flutter/src/rust/api/effect.dart' show pluginMessages;
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/export/files.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/plugin_questions.dart';
 import 'package:lumit_flutter/src/rust/api/remote.dart';
@@ -276,7 +277,9 @@ class _ActivityHostState extends State<ActivityHost> {
           codec: item.codec,
           height: item.height,
           fps: item.fps,
-          error: failed is BridgeExportQueueState_Failed ? failed.error : null);
+          failure: failed is BridgeExportQueueState_Failed
+              ? exportFailureCause(error: failed.error)
+              : null);
       if (script &&
           item.state is BridgeExportQueueState_Done &&
           !item.byScript &&
