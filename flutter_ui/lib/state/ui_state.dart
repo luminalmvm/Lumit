@@ -4148,9 +4148,15 @@ class LumitUiState extends ChangeNotifier {
 
   /// Tell the others in a shared project what this person has open. The share
   /// state keeps it and sends it once the project is shared.
+  (CompositionReference?, int)? _noted;
+
   void _look() {
-    if (_selectedComp case final comp?) {
-      _app.project?.notePlayhead(comp: comp.internalid, frame: playheadFrame.value);
+    final now = (_selectedComp, playheadFrame.value);
+    if (now != _noted) {
+      _noted = now;
+      if (now.$1 case final comp?) {
+        _app.project?.notePlayhead(comp: comp.internalid, frame: now.$2);
+      }
     }
     final share = _app.share;
     share.look(

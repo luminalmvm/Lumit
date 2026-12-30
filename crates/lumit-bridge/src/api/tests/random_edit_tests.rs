@@ -312,6 +312,42 @@ impl Table {
         Some((name.into(), told))
     }
 
+    fn delete(
+        &self,
+        comp: &CompositionReference,
+        layer: &LayerReference,
+        at: i64,
+    ) -> Result<(), BridgeError> {
+        let before = self.doc();
+        let scene = before.comp(comp.id).ok_or(BridgeError::InvalidComp)?;
+        let time = scene.frame_rate.time_of_frame(at).expect("a time");
+        let followers = scene.layers.iter();
+        let followers = followers.filter(|l| l.parent == Some(layer.layer_id));
+        let placed = followers.map(|l| {
+            let t = time.0.to_f64();
+            let ops = lumit_render::build::parent_ops(&before, comp.id, l.id, None, t);
+            let mut kept = l.transform.clone();
+            for op in ops {
+                if let lumit_core::ops::Op::SetTransformProperty {
+                    prop, animation, ..
+                } = op
+                {
+                    kept.get_mut(prop).expect("a property").animation = animation;
+                }
+            }
+            (l.id, kept)
+        });
+        let placed: Vec<_> = placed.collect();
+        layer.delete()?;
+        let after = self.doc();
+        let scene = after.comp(comp.id).expect("the comp");
+        for (id, kept) in placed {
+            let now = scene.layers.iter().find(|l| l.id == id).expect("kept");
+            assert_eq!((now.parent, &now.transform), (None, &kept));
+        }
+        Ok(())
+    }
+
     fn layer(
         &self,
         random: &mut Random,
@@ -365,7 +401,10 @@ impl Table {
             (10, _) if random.below(4) == 0 => {
                 ("trim to work area", told(comp.trim_to_work_area()))
             }
-            (11, Some(layer)) => ("delete", told(layer.delete())),
+            (11, Some(layer)) => {
+                self.project.note_playhead(comp.id, at.max(0));
+                ("delete", told(self.delete(comp, &layer, at.max(0))))
+            }
             (12, Some(layer)) => ("duplicate", told(layer.duplicate())),
             (13, Some(layer)) => {
                 let to = random.below(ids.len() + 2);

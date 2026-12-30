@@ -1059,6 +1059,31 @@ fn precompose_keeps_what_a_clips_effects_read() {
 }
 
 #[test]
+fn precompose_leaving_attributes_keeps_the_layers_that_follow_it() {
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let rig = spanned("rig", 0, 4);
+    let mut child = spanned("child", 0, 4);
+    child.parent = Some(rig.id);
+    child.duck = Some(lumit_core::mixer::Duck::behind(rig.id));
+    doc.comp_mut(c).unwrap().layers = vec![rig.clone(), child.clone()];
+    let asked = Precompose {
+        layers: &[rig.id],
+        name: "Packed".into(),
+        leave_attributes: true,
+        adjust_duration: false,
+        group: None,
+        keep_group: true,
+        source_length: &no_length,
+        source_size: &|_| None,
+    };
+    let (ops, _) = precompose_ops(&doc, comp(&doc, c), asked).unwrap();
+    run(&mut doc, &ops);
+    let after = comp(&doc, c).layers.iter().find(|l| l.id == child.id);
+    assert_eq!(after, Some(&child));
+}
+
+#[test]
 fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     let mut doc = Document::new();
     let c = add_comp(&mut doc, CompSettings::default());
