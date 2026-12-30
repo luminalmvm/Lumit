@@ -19,7 +19,7 @@ impl Default for CompSettings {
 }
 
 pub(crate) fn through_lock(comp: Uuid, layer: &Layer, ops: Vec<Op>) -> Vec<Op> {
-    if !layer.switches.locked {
+    if ops.is_empty() || !layer.switches.locked {
         return ops;
     }
     let switch = |locked| Op::SetLayerLocked {

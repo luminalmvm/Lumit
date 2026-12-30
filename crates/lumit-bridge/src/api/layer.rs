@@ -3234,11 +3234,14 @@ impl LayerReference {
         // A row left with no clips goes, rather than staying as a silent bar
         // with nothing on it to take hold of.
         let emptied = clips.is_empty();
+        let links = || lumit_core::edits::layers::let_go(&comp, &[self.layer_id].into());
         let mut ops = if emptied {
-            vec![lumit_core::ops::Op::RemoveLayer {
+            let mut ops = links();
+            ops.push(lumit_core::ops::Op::RemoveLayer {
                 comp: self.comp_id,
                 layer: self.layer_id,
-            }]
+            });
+            ops
         } else {
             self.clip_ops(clips, layer.start_offset)?
         };
@@ -3284,8 +3287,11 @@ impl LayerReference {
                 // Directly below the row it came off, where the eye looks,
                 // or in its place when that row has gone.
                 if emptied {
-                    ops = GroupOrder::replace(&comp, self.layer_id, row)
-                        .map_err(BridgeError::OpError)?;
+                    ops = links();
+                    ops.extend(
+                        GroupOrder::replace(&comp, self.layer_id, row)
+                            .map_err(BridgeError::OpError)?,
+                    );
                 } else {
                     let below = GroupOrder::add_below(&comp, self.layer_id, row);
                     ops.push(below.map_err(BridgeError::OpError)?);

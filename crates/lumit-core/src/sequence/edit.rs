@@ -330,6 +330,8 @@ impl Plan {
             });
         }
         ops.extend(order);
+        let gone = self.gone.iter().copied().collect();
+        ops.extend(crate::edits::layers::let_go(original, &gone));
         for layer in self.gone {
             ops.push(Op::RemoveLayer { comp, layer });
         }
