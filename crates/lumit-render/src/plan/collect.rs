@@ -549,7 +549,7 @@ pub(super) fn walk(
                             let at = lt_of(o);
                             if let Some(n) = footage_job(clip, at, whole) {
                                 let read = (o, n.source_frame);
-                                let one = std::slice::from_ref(clip);
+                                let one = &vec![clip.clone()].into();
                                 ahead::clip_neighbour(ctx, one, (lt, at), job, read);
                             }
                         }
