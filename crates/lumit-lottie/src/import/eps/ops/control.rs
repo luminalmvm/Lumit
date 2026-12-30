@@ -1,5 +1,5 @@
 use super::super::files::{File, Filter};
-use super::super::object::{Kind, Obj, Span};
+use super::super::object::{Arena, Kind, Obj, Span};
 use super::super::vm::{Halt, Op, Step, Vm};
 
 pub(super) const OPS: &[(&str, Op)] = &[
@@ -63,25 +63,23 @@ pub(super) const OPS: &[(&str, Op)] = &[
     ("forall", |vm| {
         let run = vm.pop()?;
         match vm.pop()?.kind {
-            Kind::Array(s) => {
-                let items = vm.arena.items(s).to_vec();
-                vm.step(items.len() as u64 / 8)?;
-                each(vm, run, items.into_iter().map(|o| [Some(o), None]))
-            }
-            Kind::Str(s) => {
-                let bytes = vm.arena.bytes(s).to_vec();
-                vm.step(bytes.len() as u64 / 16)?;
-                let of = |b: u8| [Some(Obj::of(Kind::Int(i64::from(b)))), None];
-                each(vm, run, bytes.into_iter().map(of))
-            }
+            Kind::Array(s) => each(vm, run, |vm, i| {
+                vm.arena.items(s).get(i).map(|o| [Some(*o), None])
+            }),
+            Kind::Str(s) => each(vm, run, |vm, i| {
+                let byte = i64::from(*vm.arena.bytes(s).get(i)?);
+                Some([Some(Obj::of(Kind::Int(byte))), None])
+            }),
             Kind::Dict(d) => {
-                let held: Vec<_> = vm.arena.entries(d).into_iter().flatten().collect();
-                let held: Vec<[Option<Obj>; 2]> = held
-                    .into_iter()
-                    .map(|(k, v)| [Some(super::super::object::Arena::unkey(*k)), Some(*v)])
-                    .collect();
-                vm.step(held.len() as u64 / 4)?;
-                each(vm, run, held.into_iter())
+                let count = vm.arena.entries(d).map_or(0, |e| e.len());
+                vm.step(count as u64 / 4)?;
+                vm.holding(count * 80, |vm| {
+                    let held = vm.arena.entries(d).into_iter().flatten();
+                    let held: Vec<_> = held.map(|(k, v)| (*k, *v)).collect();
+                    each(vm, run, |_, i| {
+                        held.get(i).map(|(k, v)| [Some(Arena::unkey(*k)), Some(*v)])
+                    })
+                })
             }
             _ => Err(Halt::Err("typecheck")),
         }
@@ -237,10 +235,14 @@ fn looped(vm: &mut Vm<'_>, mut turn: impl FnMut(&mut Vm<'_>) -> Step) -> Step {
     }
 }
 
-fn each(vm: &mut Vm<'_>, run: Obj, items: impl Iterator<Item = [Option<Obj>; 2]>) -> Step {
-    let mut items = items;
+fn each(
+    vm: &mut Vm<'_>,
+    run: Obj,
+    item: impl Fn(&Vm<'_>, usize) -> Option<[Option<Obj>; 2]>,
+) -> Step {
+    let mut turns = 0..;
     looped(vm, |vm| {
-        let item = items.next().ok_or(Halt::Exit)?;
+        let item = turns.next().and_then(|i| item(vm, i)).ok_or(Halt::Exit)?;
         for obj in item.into_iter().flatten() {
             vm.push(obj)?;
         }
