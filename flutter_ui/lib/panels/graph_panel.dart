@@ -3198,7 +3198,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     }
     _ui?.model.refresh();
     _reload();
-    setState(() => _pick([ref]));
+    if (mounted) setState(() => _pick([ref]));
   }
 
   /// The wire joining the box about to be added to the wire in hand, or null
