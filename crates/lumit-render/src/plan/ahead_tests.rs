@@ -122,8 +122,15 @@ fn flow_is_measured_to_its_own_next_picture() {
     let (footage, probes) = clip(&mut doc);
     let mut slow = retimed(footage, |at| at * 0.25);
     slow.interpolation = Interpolation::Flow(FlowParams::default());
-    let alone = vec![blurred(slow.clone(), "motion_blur")];
-    for layers in [alone, over(slow)] {
+    let mut row = on_a_sequence(&slow);
+    if let LayerKind::Sequence { clips } = &mut row.kind {
+        let mut one = clips[0].clone();
+        one.retime = row.retime.take();
+        one.interpolation = slow.interpolation.clone();
+        *clips = vec![one].into();
+    }
+    let alone = |layer: &Layer| vec![blurred(layer.clone(), "motion_blur")];
+    for layers in [alone(&slow), over(slow), alone(&row), over(row)] {
         let comp = comp_with(10, layers);
         for frame in 20..28 {
             let t = f64::from(frame) / 10.0;
@@ -134,7 +141,7 @@ fn flow_is_measured_to_its_own_next_picture() {
             let now = at((jobs[0].source_frame, jobs[0].blend));
             let then = at(moment(&jobs[0], 1.0));
             assert!((then - now - 0.25).abs() < 1e-4, "{now} to {then}");
-            assert!(jobs[0].shutter_flow.is_some());
+            assert!(jobs[0].flow.is_some());
         }
     }
 }

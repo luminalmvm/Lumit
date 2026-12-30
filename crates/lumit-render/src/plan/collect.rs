@@ -620,13 +620,10 @@ pub(super) fn walk(
                     let filed = |c: &Cut| matches!(c, Cut::Moment(o, _) if o.to_bits() == bits);
                     if offset != 0.0 && !job.cuts.iter().any(filed) {
                         let ahead = ahead_at.iter().any(|o| o.to_bits() == bits);
-                        let pick = if ahead && job.flow.is_some() {
-                            mixed
-                        } else {
-                            pick
-                        };
+                        let made = job.flow.is_some();
+                        let pick = if ahead && made { mixed } else { pick };
                         let mut then = clip_job(clips, at, pick);
-                        if let Some(then) = then.as_mut().filter(|_| ahead) {
+                        if let Some(then) = then.as_mut().filter(|_| ahead && !made) {
                             ahead::clip_moment(ctx, clips, (lt, at), then);
                         }
                         job.cuts.push(Cut::Moment(offset, then));
