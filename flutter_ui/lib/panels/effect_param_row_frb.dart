@@ -3672,7 +3672,15 @@ List<BridgeParamInfo> cachedListParameters(String effect) =>
 /// An extension's compositing rows come after its own rows: it declares them
 /// before the rows its shader derives.
 List<BridgeParamInfo> instanceParameters(BridgeEffectInstanceInfo info) {
-  var rows = [...cachedListParameters(info.name), ...info.derivedParams];
+  var rows = [...cachedListParameters(info.name)];
+  for (final row in info.derivedParams) {
+    final index = row.derived ? -1 : rows.indexWhere((p) => p.id == row.id);
+    if (index < 0) {
+      rows.add(row);
+    } else {
+      rows[index] = row;
+    }
+  }
   if (info.name.startsWith('lfx:')) rows = blendAfterOwnRows(rows);
   if (info.rowLabels.isEmpty) return rows;
   final names = {for (final l in info.rowLabels) l.id: l.label};

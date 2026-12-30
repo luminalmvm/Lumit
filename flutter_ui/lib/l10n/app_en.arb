@@ -7091,6 +7091,10 @@
   "@fxAllFrames": {
     "description": "Effect controls - a Frames option on Depth, Remove background and Roto brush: read every frame of the footage, however the layer is trimmed."
   },
+  "fxClipInToOut": "Clip in to out",
+  "@fxClipInToOut": {
+    "description": "Effect controls - the Frames option for reading the source frames shown by one clip."
+  },
   "fxLayerInToOut": "Layer in to out",
   "@fxLayerInToOut": {
     "description": "Effect controls - a Frames option on Depth, Remove background and Roto brush: read only the frames between the layer's in and out points."

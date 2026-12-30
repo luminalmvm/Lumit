@@ -189,12 +189,17 @@ pub(super) fn bridge_clip<'a>(
                 } else {
                     std::borrow::Cow::Borrowed(e)
                 };
-                crate::api::effect::read::instance(
+                let mut info = crate::api::effect::read::instance(
                     &instance,
                     lumit_core::time::Rational::ZERO,
                     false,
                     full,
-                )
+                );
+                if full {
+                    info.derived_params
+                        .extend(crate::api::effect::read::clip_frames(e));
+                }
+                info
             })
             .collect(),
         fx: clip.fx,
