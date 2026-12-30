@@ -4154,6 +4154,7 @@ impl LayerReference {
         if let Some(edit) = &self.edit {
             return edit.stage(self.project_id, None, op, true);
         }
+        let op = crate::freed::over(self.project_id, &self.document()?, op)?;
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
         proj.store.commit(op).map_err(BridgeError::OpError)?;

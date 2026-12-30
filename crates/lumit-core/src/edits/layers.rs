@@ -1,11 +1,12 @@
 use super::comp_settings::through_lock;
 use crate::anim::{Animation, Property};
 use crate::group::retime::{moment_shown, GroupClocks};
-use crate::model::{Composition, Layer};
+use crate::model::{Composition, Document, Layer};
 use crate::ops::{Op, OpError};
 use crate::routes::AudioSend;
 use crate::time::CompTime;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub struct Selection<'a> {
@@ -63,6 +64,54 @@ pub fn duck_behind(comp: &Composition, removed: &BTreeSet<Uuid>, behind: Uuid) -
             through_lock(comp.id, layer, vec![op])
         })
         .collect()
+}
+
+pub type Freed<'a> = &'a dyn Fn(&Arc<Document>, Uuid, Uuid) -> Vec<Op>;
+
+pub fn stay_put(doc: &Arc<Document>, op: Op, freed: Freed<'_>) -> Op {
+    let mut gone = BTreeSet::new();
+    let mut parents = BTreeMap::new();
+    op.each(&mut |op| match op {
+        Op::RemoveLayer { comp, layer } => {
+            gone.insert((*comp, *layer));
+        }
+        Op::SetLayerParent {
+            comp,
+            layer,
+            parent,
+        } => {
+            parents.insert((*comp, *layer), *parent);
+        }
+        _ => {}
+    });
+    let row = |comp, layer| doc.comp(comp)?.layers.iter().find(|l| l.id == layer);
+    parents.retain(|&(comp, layer), parent| {
+        let was = row(comp, layer).and_then(|l| l.parent);
+        parent.is_none()
+            && !gone.contains(&(comp, layer))
+            && was.is_some_and(|was| gone.contains(&(comp, was)))
+    });
+    if parents.is_empty() {
+        return op;
+    }
+    let mut then = doc.clone();
+    op.each(&mut |op| {
+        if op.sets_a_layer() && !matches!(op, Op::SetLayerParent { .. }) {
+            let _ = crate::ops::apply(Arc::make_mut(&mut then), op);
+        }
+    });
+    let mut ops = match op {
+        Op::Batch { ops } => ops,
+        one => vec![one],
+    };
+    for (comp, layer) in parents.into_keys() {
+        let mut kept = freed(&then, comp, layer);
+        kept.retain(|op| !matches!(op, Op::SetLayerParent { .. }));
+        if let Some(row) = row(comp, layer) {
+            ops.extend(through_lock(comp, row, kept));
+        }
+    }
+    Op::Batch { ops }
 }
 
 fn cut_links(comp: Uuid, row: &Layer, removed: &BTreeSet<Uuid>) -> Vec<Op> {

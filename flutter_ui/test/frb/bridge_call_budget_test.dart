@@ -209,8 +209,10 @@ void main() {
       counter.counting = false;
       // ignore: avoid_print
       print('MARKER REBUILD COST ${counter.total} calls\n${counter.ranking()}');
+      final told = counter.calls['project_reference_note_playhead'] ?? 0;
+      expect(told, 10);
       expect(
-        counter.total,
+        counter.total - told,
         lessThan(4),
         reason: 'the ruler re-read the marker list on every rebuild:\n'
             '${counter.ranking()}',

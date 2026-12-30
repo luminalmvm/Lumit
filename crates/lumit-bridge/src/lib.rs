@@ -109,6 +109,7 @@ mod extension_edit;
 mod faults;
 mod footage;
 mod framecache;
+mod freed;
 mod gathered;
 mod graph_body;
 #[cfg(windows)]

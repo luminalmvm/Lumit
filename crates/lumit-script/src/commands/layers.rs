@@ -754,7 +754,11 @@ pub(super) fn layer_delete(host: &dyn Host, a: LayerArgs) -> Result<Value, Scrip
     let doc = store.snapshot();
     let comp = find_comp(&doc, &a.comp)?;
     let layer = find_layer(comp, &a.layer)?.id;
-    let ops = Selection::resolve(comp, &[layer]).map(|s| s.removal());
-    commit(store, ops?)?;
+    let ops = Selection::resolve(comp, &[layer]).map(|s| s.removal())?;
+    let op = edits::layers::stay_put(&doc, Op::Batch { ops }, &|doc, comp, layer| {
+        let at = doc.comp(comp).map(|c| store.playhead_time(c));
+        host.parent_ops(comp, layer, None, at.unwrap_or(CompTime(Rational::ZERO)))
+    });
+    commit(store, vec![op])?;
     Ok(json!({ "deleted": layer }))
 }

@@ -3,8 +3,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use lumit_core::model::{Composition, Document, Layer};
+use lumit_core::ops::Op;
 use lumit_core::store::DocumentStore;
-use lumit_core::time::FrameRate;
+use lumit_core::time::{CompTime, FrameRate};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -20,6 +21,7 @@ struct Bare(DocumentStore);
 
 thread_local! {
     static ASKED_FOR: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+    static FREED: std::cell::RefCell<Vec<(Uuid, CompTime)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 impl Host for Bare {
@@ -54,6 +56,16 @@ impl Host for Bare {
     }
     fn layer_has_audio(&self, _: &Document, _: &Layer) -> bool {
         false
+    }
+    fn parent_ops(&self, comp: Uuid, layer: Uuid, parent: Option<Uuid>, at: CompTime) -> Vec<Op> {
+        if parent.is_none() {
+            FREED.with_borrow_mut(|freed| freed.push((layer, at)));
+        }
+        vec![Op::SetLayerParent {
+            comp,
+            layer,
+            parent,
+        }]
     }
     fn export_start(&self, _: Uuid, _: Option<&Path>) -> Result<u64, ScriptError> {
         Err(ScriptError::Failed("no export here".into()))
@@ -1303,9 +1315,22 @@ fn deleting_a_layer_lets_go_of_the_layers_that_followed_it() {
     let parent = json!({ "comp": "Main", "layer": "Child", "parent": "Rig" });
     call(&host, "layer.set", parent);
     let before = host.store().snapshot();
-    let rig = json!({ "comp": "Main", "layer": "Rig" });
-    call(&host, "layer.delete", rig);
-    let child = json!({ "comp": "Main", "layer": "Child" });
-    assert_eq!(call(&host, "layer.get", child)["parent"], Value::Null);
-    assert_eq!(*host.store().undo().unwrap().unwrap(), *before);
+    let comp = before.items.iter().find_map(|item| match item {
+        lumit_core::model::ProjectItem::Composition(comp) => Some(comp),
+        _ => None,
+    });
+    let comp = comp.unwrap();
+    let id = comp.layers.iter().find(|l| l.name == "Child").unwrap().id;
+    for frame in [0, 45] {
+        if frame > 0 {
+            host.store().note_playhead(comp.id, frame);
+        }
+        let rig = json!({ "comp": "Main", "layer": "Rig" });
+        call(&host, "layer.delete", rig);
+        let child = json!({ "comp": "Main", "layer": "Child" });
+        assert_eq!(call(&host, "layer.get", child)["parent"], Value::Null);
+        let at = comp.frame_rate.time_of_frame(frame).unwrap();
+        assert_eq!(FREED.take(), [(id, at)]);
+        assert_eq!(*host.store().undo().unwrap().unwrap(), *before);
+    }
 }
