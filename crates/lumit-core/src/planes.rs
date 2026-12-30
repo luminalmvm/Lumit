@@ -99,14 +99,30 @@ fn mapped_span(
     last: i64,
 ) -> Option<(f64, f64)> {
     let at = |frame: i64| Some(comp.frame_rate.time_of_frame(frame).ok()?.0.to_f64());
-    let (a, b) = (at(first)?, at(last)?);
     let (a, b) = match layer {
         Some(l) => {
             let clocks = clocks_of(fx, comp);
+            let (first, last) = match sources::wearing(l, fx.id) {
+                Some(clip) if clocks.groups(l.id).is_empty() => {
+                    let start = CompTime(l.start_offset.0.checked_add(clip.place_start).ok()?);
+                    let end = CompTime(l.start_offset.0.checked_add(clip.place_end()).ok()?);
+                    let first = first.max(comp.frame_rate.frame_from(start.max(l.in_point)));
+                    let last = last.min(
+                        comp.frame_rate
+                            .frame_from(end.min(l.out_point))
+                            .saturating_sub(1),
+                    );
+                    if last < first {
+                        return None;
+                    }
+                    (first, last)
+                }
+                _ => (first, last),
+            };
             let local = |t| clocks.local_time(l, t);
-            sources::shown_between(l, fx.id, (local(a), local(b)))?
+            sources::shown_between(l, fx.id, (local(at(first)?), local(at(last)?)))?
         }
-        None => (a, b),
+        None => (at(first)?, at(last)?),
     };
     Some((a.min(b), a.max(b)))
 }
@@ -367,11 +383,18 @@ mod tests {
             secs(3).0,
             secs(2).0,
         );
+        let mut matte = instantiate(REMOVE_BACKGROUND).expect("declared");
+        set(&mut matte, "frames", EffectValue::Choice(1));
+        clip.effects.push(matte.clone());
         clip.effects.push(fx.clone());
         layer.kind = crate::model::LayerKind::Sequence {
             clips: vec![clip].into(),
         };
         let span = |comp: &Composition| analysis_span(&fx, Some(&layer), comp);
+        assert_eq!(
+            analysis_span(&matte, Some(&layer), &comp),
+            AnalysisSpan::Bounded(10.0, 11.96)
+        );
         assert_eq!(span(&comp), AnalysisSpan::Empty);
         comp.work_area = Some((secs(6), secs(7)));
         assert_eq!(span(&comp), AnalysisSpan::Empty);
