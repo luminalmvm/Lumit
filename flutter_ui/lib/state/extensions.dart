@@ -91,9 +91,10 @@ class ExtensionService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _effectsChanged() {
+  Future<void> _effectsChanged() async {
     effectSchema.forget();
-    return refresh();
+    await refresh();
+    onPluginsFound?.call();
   }
 
   /// The pane an extension is shown in: its `Panel.extension` instance
