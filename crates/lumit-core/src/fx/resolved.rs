@@ -771,6 +771,9 @@ pub(super) fn resolve_into_arena(
                 Value::Float(v) if matches!(node, NodeRef::Effect(_)) => {
                     Value::Float(finite(f64::from(v), MOST) as f32)
                 }
+                Value::Vec4(v) if matches!(node, NodeRef::Effect(_)) => {
+                    Value::Vec4(v.map(|v| finite(f64::from(v), MOST) as f32))
+                }
                 other => other,
             };
             bags.push(id, value);
