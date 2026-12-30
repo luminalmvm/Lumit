@@ -600,6 +600,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   bool _hasWorkArea = false;
   int _compStart = 0;
   int? _trimmed;
+  (int, int)? _inside;
   int _since = 0;
 
   (int, int) _live((int, int) range) => rangeBy(range, -_since);
@@ -733,6 +734,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
       if (!_ownRate) _fps = _compFps;
       final now = widget.comp.frameClock();
       final held = widget.queued == null ? now : _clockQueued ?? now;
+      if (_trimmed != null) {
+        _inside = insideBy(
+            _inside, (_rangeStart, _rangeEnd), _compFrames, held.frames);
+      }
       _compFrames = held.frames;
       _compStart = held.startFrame;
       _since = now.trimmed - held.trimmed;
@@ -742,6 +747,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
         _rangeStart += by;
         _rangeEnd += by;
         _at += by;
+        if (_inside case final inside?) _inside = rangeBy(inside, by);
       }
       _hasCaptions = widget.comp.hasCaptions();
       _hasWorkArea = false;
@@ -770,7 +776,10 @@ class _ExportDialogState extends State<ExportSettingsBody>
 
   void _followQueued() {
     final clock = _clockQueued;
-    if (clock != null && clock.trimmed != _trimmed) _refreshSource();
+    if (clock != null &&
+        (clock.trimmed, clock.frames) != (_trimmed, _compFrames)) {
+      _refreshSource();
+    }
   }
 
   void _scheduleRefresh() {
@@ -781,7 +790,7 @@ class _ExportDialogState extends State<ExportSettingsBody>
   void _refreshSource() {
     final ui = widget.host;
     if (ui == null || ui.selectedComp != widget.comp) return;
-    final (held, since) = (_range, _trimmed);
+    final (held, since, frames) = (_range, _trimmed, _compFrames);
     final shape = (_compWidth, _compHeight, _compFps);
     _readTiming();
     if (shape != (_compWidth, _compHeight, _compFps)) {
@@ -789,7 +798,12 @@ class _ExportDialogState extends State<ExportSettingsBody>
       _refit();
     }
     if (widget.queued != null) {
-      if (_range != held && since == _trimmed) _takeRange(held.$1, held.$2);
+      if (_range != held && since == _trimmed) {
+        final (start, end) = _compFrames < frames && held.$2 <= frames
+            ? cutTo(held, _compFrames) ?? (_compFrames - 1, _compFrames)
+            : held;
+        _takeRange(start, end);
+      }
     } else {
       _at = _at.clamp(0, max(0, _limit - 1));
       if (_span == _Span.workArea && !_hasWorkArea ||
@@ -1012,6 +1026,8 @@ class _ExportDialogState extends State<ExportSettingsBody>
         _span = _Span.custom;
         _rangeStart = held.range.$1;
         _rangeEnd = held.range.$2;
+        final file = widget.file;
+        if (file != null) _inside = widget.list?.groupOf(file).inside;
       } else if (span == _Span.wholeComp ||
           span == _Span.regions && _regions.isNotEmpty ||
           span == _Span.workArea && _hasWorkArea ||
@@ -1117,8 +1133,9 @@ class _ExportDialogState extends State<ExportSettingsBody>
         _Span.wholeComp || _Span.regions => (0, _compFrames),
         _Span.edit => (0, _editFrames),
         _Span.region => _region!,
-        _Span.custom =>
-          cutTo((_rangeStart, _rangeEnd), _limit) ?? (0, _compFrames),
+        _Span.custom => cutTo((_rangeStart, _rangeEnd),
+                _inside == (_rangeStart, _rangeEnd) ? _compFrames : _limit) ??
+            (0, _compFrames),
       };
 
   /// The size the file will be, in pixels: the comp's own (less whatever the

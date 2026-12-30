@@ -3,15 +3,23 @@ use crate::api::composition::{ranges::clock_of, BridgeCompClock};
 
 fn carried(spec: &mut BridgeExportSpec, was: BridgeCompClock, now: BridgeCompClock) {
     let back = now.trimmed - was.trimmed;
+    if back == 0 && now.frames >= was.frames {
+        return;
+    }
     let own = spec.also.iter_mut().filter_map(|also| also.spec.as_mut());
     let mut ranges: Vec<_> = own
         .map(|spec| (&mut spec.range_start_frame, &mut spec.range_end_frame))
         .collect();
     ranges.push((&mut spec.range_start_frame, &mut spec.range_end_frame));
     for (start, end) in ranges {
-        if back != 0 && *start >= 0 && *end > *start {
-            *start = (*start - back).clamp(0, (now.frames - 1).max(0));
-            *end = (*end - back).clamp(*start + 1, now.frames.max(*start + 1));
+        if *start >= 0 && *end > *start {
+            let most = if *end <= was.frames {
+                now.frames.max(1)
+            } else {
+                i64::MAX
+            };
+            *start = (*start - back).clamp(0, most - 1);
+            *end = (*end - back).clamp(*start + 1, most);
         }
     }
 }

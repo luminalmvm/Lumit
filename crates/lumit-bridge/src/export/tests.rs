@@ -694,13 +694,16 @@ fn a_waiting_export_keeps_its_pictures_when_the_trimmed_edit_replaces_its_own() 
             .unwrap()
     };
     let (inside, across) = (queue(150, 250), queue(180, 600));
-    comp.set_work_area(Some(BridgeSpan {
-        in_point: at(100),
-        out_point: at(200),
-        start_offset: at(0),
-    }))
-    .unwrap();
-    comp.trim_to_work_area().unwrap();
+    let trim = |start: i64, end: i64| {
+        comp.set_work_area(Some(BridgeSpan {
+            in_point: at(start),
+            out_point: at(end),
+            start_offset: at(0),
+        }))
+        .unwrap();
+        comp.trim_to_work_area().unwrap();
+    };
+    trim(100, 200);
     let range = |id| {
         let rows = queue_list();
         rows.into_iter().find(|row| row.id == id).unwrap().range
@@ -711,6 +714,13 @@ fn a_waiting_export_keeps_its_pictures_when_the_trimmed_edit_replaces_its_own() 
     }
     assert_eq!(range(inside), Some((50, 100)));
     assert_eq!(range(across), Some((80, 100)));
+
+    trim(0, 90);
+    for id in [inside, across] {
+        assert!(comp.update_export_snapshot(id).unwrap());
+    }
+    assert_eq!(range(inside), Some((50, 90)));
+    assert_eq!(range(across), Some((80, 90)));
     for id in [inside, across] {
         queue_remove(id);
     }

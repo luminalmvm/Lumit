@@ -19,6 +19,8 @@ pub struct BridgeExportList {
     pub over: bool,
     #[serde(default)]
     pub trimmed: i64,
+    #[serde(default)]
+    pub frames: i64,
 }
 
 #[frb(non_opaque)]

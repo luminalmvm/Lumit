@@ -754,6 +754,9 @@ pub fn show_on_canvas(
     picture: &wgpu::Texture,
     view: u32,
 ) -> Result<u64, String> {
+    if ctx.device_lost() {
+        return Err("the graphics card was lost".into());
+    }
     let held = web_device_held();
     let web = held.as_ref().ok_or("no graphics card")?;
     let (width, height) = (picture.width(), picture.height());
