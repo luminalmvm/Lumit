@@ -1311,6 +1311,8 @@ enum RevealFilter {
 
   picked,
 
+  expressions,
+
   waveform,
 }
 
@@ -1469,6 +1471,15 @@ bool foldRowRevealed(
   double compHeight = 0,
 }) {
   if (filter == RevealFilter.waveform) return row is FoldWaveformRow;
+  if (filter == RevealFilter.expressions) {
+    return row is FoldExpressionRow ||
+        switch (row) {
+          FoldTransformRow(:final group, :final transform) => group.axes.any(
+              (axis) => read(transform, axis.prop).baseCurve
+                  is BridgeScalar_Expression),
+          _ => foldRowScalar(row)?.baseCurve is BridgeScalar_Expression,
+        };
+  }
   if (laneKeysOf(row).isNotEmpty) return true;
   if (filter == RevealFilter.keyframed) return false;
   // Moving without diamonds: an expression writes the value at every frame,

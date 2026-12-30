@@ -1,5 +1,4 @@
 
-import '../state/os_keys.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -385,9 +384,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
       return held.frameOf(
         base,
         row: widget.rowId,
-        whole: widget.magnet &&
-            !snapSuspended(
-                controlPressed: ctrlHeld()),
+        whole: keysSnap(widget.magnet),
       );
     }
     return base;
@@ -410,7 +407,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
       for (final frame in laneKeyFrames(widget.keys, widget.fps, widget.on))
         frame + widget.barShift,
     };
-    final enabled = widget.magnet && !snapSuspended(controlPressed: ctrlHeld());
+    final enabled = keysSnap(widget.magnet);
     _caught = _keySnap.update(
       frame: clamped,
       targets: _gestureTargets ?? widget.snapTargets,
@@ -1064,6 +1061,7 @@ List<Widget> keyMenuRows({
   VoidCallback? onPaste,
   required VoidCallback onCopyEase,
   required VoidCallback onPasteEase,
+  List<Widget> Function(VoidCallback close)? onSelect,
   required VoidCallback onDelete,
   required bool many,
   String keyPrefix = 'key-menu',
@@ -1136,6 +1134,22 @@ List<Widget> keyMenuRows({
     row('paste-ease', l10n.keyMenuPasteEase,
         easeClipboard.isEmpty ? null : onPasteEase),
     const MenuDivider(),
+    if (onSelect != null) ...[
+      SubmenuRow(
+        key: ValueKey<String>('$keyPrefix-select'),
+        closeParent: close,
+        submenu: (dismiss) => FloatSurface(
+          width: 190,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: onSelect(dismiss),
+          ),
+        ),
+        child: Text(l10n.keyMenuSelect),
+      ),
+      const MenuDivider(),
+    ],
     row('delete', many ? l10n.deleteKeys : l10n.deleteKey, onDelete,
         action: 'edit.delete.selection'),
   ];
@@ -1161,6 +1175,7 @@ List<Widget> channelKeyMenuRows(
   VoidCallback? onPaste,
   VoidCallback? onFlip,
   double? reverseAbout,
+  List<Widget> Function(VoidCallback close)? onSelect,
   required VoidCallback onDelete,
   String keyPrefix = 'key-menu',
 }) {
@@ -1226,6 +1241,7 @@ List<Widget> channelKeyMenuRows(
       pasteEaseOnSelection(
           project: project, channels: c, selectedKeys: picked(c));
     },
+    onSelect: onSelect,
     onDelete: onDelete,
   );
 }

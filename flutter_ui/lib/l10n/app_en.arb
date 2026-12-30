@@ -9017,6 +9017,22 @@
   "@graphRenameLayer": {
     "description": "Graph editor, right-click on a row of the curve list: renames the layer the curve belongs to."
   },
+  "keyMenuSelect": "Select keyframes",
+  "@keyMenuSelect": {
+    "description": "Timeline, right-click on a key: the submenu that selects more keyframes of the same property."
+  },
+  "keyMenuSelectSameValue": "Same value",
+  "@keyMenuSelectSameValue": {
+    "description": "In the Select keyframes submenu: every keyframe of the property with the value of the selected ones."
+  },
+  "keyMenuSelectPrevious": "Previous",
+  "@keyMenuSelectPrevious": {
+    "description": "In the Select keyframes submenu: the selected keyframe and every one before it."
+  },
+  "keyMenuSelectFollowing": "Following",
+  "@keyMenuSelectFollowing": {
+    "description": "In the Select keyframes submenu: the selected keyframe and every one after it."
+  },
   "keyMenuTangents": "Tangents",
   "@keyMenuTangents": {
     "description": "Graph editor, right-click on a key: the submenu holding the tangent modes Auto, Clamp and Free."
@@ -9689,6 +9705,70 @@
   },
   "keyPreviousFrame": "Previous frame",
   "@keyPreviousFrame": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyMoveTheSelectedKeyframesOneFrameEarlier": "Move the selected keyframes one frame earlier",
+  "@keyMoveTheSelectedKeyframesOneFrameEarlier": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyMoveTheSelectedKeyframesOneFrameLater": "Move the selected keyframes one frame later",
+  "@keyMoveTheSelectedKeyframesOneFrameLater": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyMoveTheSelectedKeyframesTenFramesEarlier": "Move the selected keyframes ten frames earlier",
+  "@keyMoveTheSelectedKeyframesTenFramesEarlier": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyMoveTheSelectedKeyframesTenFramesLater": "Move the selected keyframes ten frames later",
+  "@keyMoveTheSelectedKeyframesTenFramesLater": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyPasteKeyframesReversed": "Paste keyframes reversed",
+  "@keyPasteKeyframesReversed": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keySelectEveryKeyframeInView": "Select every keyframe in view",
+  "@keySelectEveryKeyframeInView": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyDeselectKeyframesAndProperties": "Deselect keyframes and properties",
+  "@keyDeselectKeyframesAndProperties": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyPreviousKeyframeOfTheSelectedProperties": "Previous keyframe of the selected properties",
+  "@keyPreviousKeyframeOfTheSelectedProperties": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyNextKeyframeOfTheSelectedProperties": "Next keyframe of the selected properties",
+  "@keyNextKeyframeOfTheSelectedProperties": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyShowOrHidePositionBesideWhatIsRevealed": "Show or hide Position beside what is revealed",
+  "@keyShowOrHidePositionBesideWhatIsRevealed": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyShowOrHideScaleBesideWhatIsRevealed": "Show or hide Scale beside what is revealed",
+  "@keyShowOrHideScaleBesideWhatIsRevealed": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyShowOrHideRotationBesideWhatIsRevealed": "Show or hide Rotation beside what is revealed",
+  "@keyShowOrHideRotationBesideWhatIsRevealed": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyShowOrHideOpacityBesideWhatIsRevealed": "Show or hide Opacity beside what is revealed",
+  "@keyShowOrHideOpacityBesideWhatIsRevealed": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyShowOrHideAnchorPointBesideWhatIsRevealed": "Show or hide Anchor point beside what is revealed",
+  "@keyShowOrHideAnchorPointBesideWhatIsRevealed": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyShowOrHideEffectsBesideWhatIsRevealed": "Show or hide Effects beside what is revealed",
+  "@keyShowOrHideEffectsBesideWhatIsRevealed": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyShowOrHideMasksBesideWhatIsRevealed": "Show or hide Masks beside what is revealed",
+  "@keyShowOrHideMasksBesideWhatIsRevealed": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
   "keyPreviousKeyframe": "Previous keyframe",

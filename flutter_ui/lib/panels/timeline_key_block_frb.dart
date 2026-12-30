@@ -1,7 +1,6 @@
 
 import '../src/rust/api/project.dart';
 import '../state/property_changes.dart';
-import '../state/os_keys.dart';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -143,9 +142,7 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
   /// Whether a drag lands on whole frames — the magnet, suspended while Ctrl
   /// is held, exactly as a single key's drag reads it (docs/07 §4.5).
   bool get _whole =>
-      widget.magnet &&
-      !snapSuspended(
-          controlPressed: ctrlHeld());
+      keysSnap(widget.magnet);
 
   /// Commit a finished stretch: every touched row re-timed, the whole set one
   /// undo step.
@@ -540,7 +537,7 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
     if (!_escape.running || perFrame <= 0) return;
     _deltaPx += dx;
     var by = _deltaPx / perFrame;
-    if (widget.magnet && !snapSuspended(controlPressed: ctrlHeld())) {
+    if (keysSnap(widget.magnet)) {
       final moving = {for (final p in widget.places) p.frame};
       by = snappedDelta(drag:_dragSnap,
         rawFrames: by,

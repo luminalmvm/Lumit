@@ -132,11 +132,16 @@ the playhead, and a colour picked there sets a keyframe.
   [Stagger panel](/use/layers/#stagger) sets. Keyframes on one layer stagger by property.
 - `Ctrl`+click a lane that has keyframes to add one under the pointer.
 - Press delete to remove the selected keyframes.
+- `Alt+←` and `Alt+→` move the selected keyframes a frame, and ten with `Shift`.
+- With the magnet off, hold `Shift` while dragging to snap to the playhead and the other
+  targets.
+- Right-click a keyframe and choose **Select keyframes** for those of the same value, or all
+  before or after it on the property.
 - With several keyframes selected on one row and the playhead on one of them, dragging
   the row's value moves each by the same amount, and typing a number sets each to it.
 
 `,` and `.` move the playhead to the previous and the next keyframe on the selected layers,
-or on every layer when none is selected.
+or on every layer when none is selected. With `Shift` they keep to the selected properties.
 
 Every gesture on a lane is listed under [Compositing timeline](/panels/timeline/#keyframes-on-a-lane),
 and on a curve under [Graph editor](/panels/graph-editor/#keyframes).
@@ -152,6 +157,7 @@ first row selected.
 - The earliest copied keyframe lands on the playhead and the rest keep their spacing.
 - A copied value replaces the value of a row with no keyframes, and sets a keyframe at the
   playhead on a row that has them.
+- `Ctrl+Shift+V` pastes the keyframes in reverse order.
 - With layers selected and no property rows, each layer takes the keyframes on its own
   matching property. Masks and shape items are matched by the item itself, then by name,
   then by position; effects
