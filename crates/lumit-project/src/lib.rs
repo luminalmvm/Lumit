@@ -22,6 +22,7 @@ pub mod videos;
 use lumit_core::model::Document;
 use lumit_core::model::{Fingerprint, Layer, LayerKind, MediaRef, ProjectItem};
 use lumit_core::ops::Op;
+use lumit_ingress::names::composed;
 use moved::{resolve_among, MovedFiles};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -792,20 +793,38 @@ pub fn journal_path_for(doc_id: Uuid, project: Option<&Path>) -> Option<PathBuf>
 /// beside one are never offered to the other.
 #[must_use]
 pub fn journal_in(cache: &Path, doc_id: Uuid, project: Option<&Path>) -> PathBuf {
-    let name = match project {
-        None => "ops.jsonl".to_owned(),
-        Some(project) => format!("ops-{}.jsonl", path_key(project)),
-    };
-    cache.join(doc_id.to_string()).join("journal").join(name)
+    let dir = cache.join(doc_id.to_string()).join("journal");
+    match project {
+        None => dir.join("ops.jsonl"),
+        Some(project) => kept_for(project, |key| dir.join(format!("ops-{key}.jsonl"))),
+    }
+}
+
+fn kept_for(project: &Path, place: impl Fn(&str) -> PathBuf) -> PathBuf {
+    let place = |named: &str| place(&key_of(named));
+    let named = on_disk_name(project);
+    let (now, before) = (place(&composed(&named)), place(&named));
+    if before.exists() && !now.exists() {
+        before
+    } else {
+        now
+    }
 }
 
 fn path_key(project: &Path) -> String {
     // The file as the disk names it, so two spellings of one path are one
     // name. Case is folded for the same reason, which costs two files that
     // differ only by case sharing one.
+    key_of(&composed(&on_disk_name(project)))
+}
+
+fn on_disk_name(project: &Path) -> String {
     let named = fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
-    let key = blake3::hash(named.to_string_lossy().to_lowercase().as_bytes());
-    let key = key.to_hex();
+    named.to_string_lossy().into_owned()
+}
+
+fn key_of(named: &str) -> String {
+    let key = blake3::hash(named.to_lowercase().as_bytes()).to_hex();
     key.get(..16).unwrap_or("0").to_owned()
 }
 
@@ -823,13 +842,8 @@ fn path_key(project: &Path) -> String {
 /// The local data folder, and not the cache: the cache can be deleted at any
 /// time, and this is something somebody chose.
 pub fn auto_pack_note(doc_id: Uuid, project: &Path) -> Option<PathBuf> {
-    let name = format!("{doc_id}-{}", path_key(project));
-    Some(
-        dirs::project_dirs()?
-            .data_local_dir()
-            .join("auto-pack")
-            .join(name),
-    )
+    let dir = dirs::project_dirs()?.data_local_dir().join("auto-pack");
+    Some(kept_for(project, |key| dir.join(format!("{doc_id}-{key}"))))
 }
 
 /// A saved project held open by one Lumit, so that a second does not open it
@@ -1416,7 +1430,7 @@ pub fn resolve_all_media(
             };
             let found = file_name_of(&f.media.relative_path)
                 .or_else(|| file_name_of(&f.media.absolute_path))
-                .and_then(|name| beside.get(name))
+                .and_then(|name| beside.get(&*composed(name)))
                 .filter(|_| !f.media.by_name_only())
                 .filter(|path| {
                     let held = f.media.fingerprint.as_ref();

@@ -288,6 +288,7 @@ pub(crate) fn scene(path: &FilePath) -> Result<ModelScene, SceneError> {
 /// itself on, or only itself.
 #[must_use]
 pub fn frames(path: &FilePath) -> Vec<PathBuf> {
+    let path = &lumit_ingress::names::listed(path);
     let Some(stem) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
         return vec![path.to_path_buf()];
     };

@@ -29,13 +29,14 @@ pub fn clear_torn(path: &Path) {
             continue;
         };
         let start = temp_start(&file);
+        let start = composed(&start);
         for (name, folder) in lumit_ingress::files::list(dir).unwrap_or_default() {
             let torn = dir.join(&name);
             let old = || {
                 let changed = lumit_ingress::files::modified(&torn).ok()?;
                 now.duration_since(changed).ok().filter(|age| *age > DAY)
             };
-            if !folder && name.starts_with(&start) && old().is_some() {
+            if !folder && composed(&name).starts_with(&*start) && old().is_some() {
                 let _ = lumit_ingress::files::remove_file(&torn);
             }
         }
@@ -57,8 +58,10 @@ pub(crate) fn autosave_slot(project: &Path, slot: usize) -> PathBuf {
 #[must_use]
 pub fn autosaves(project: &Path) -> Vec<(u32, PathBuf)> {
     let start = autosave_start(project) + ".autosave-";
+    let start = composed(&start);
     let slot = |name: &str| {
-        let slot = name.strip_prefix(&start)?.strip_suffix(".lum")?;
+        let name = composed(name);
+        let slot = name.strip_prefix(&*start)?.strip_suffix(".lum")?;
         slot.parse().ok().filter(|n: &u32| n.to_string() == slot)
     };
     let dir = autosave_slot(project, 0);
@@ -80,7 +83,10 @@ pub(crate) fn uncut(dir: &Path, stem: &str) -> Option<PathBuf> {
     }
     let files = lumit_ingress::files::list(dir).ok()?;
     let mut paths = files.into_iter().map(|(name, _)| dir.join(name));
-    paths.find(|path| path.extension().is_some_and(|e| e == "lum") && autosave_start(path) == stem)
+    paths.find(|path| {
+        path.extension().is_some_and(|e| e == "lum")
+            && composed(&autosave_start(path)) == composed(stem)
+    })
 }
 
 pub(crate) fn unused(path: &Path, mark: Option<&str>) -> PathBuf {
@@ -229,6 +235,39 @@ mod tests {
         assert_eq!(name_of(&path), "ours");
         fs::remove_file(&path).unwrap();
         assert_eq!(keep_other(&path, &known).unwrap(), None);
+    }
+
+    #[test]
+    fn a_name_the_disk_spells_another_way_is_still_the_projects() {
+        let dir = tempfile::tempdir().unwrap();
+        for (ours, disks) in [("\u{e9}", "e\u{301}"), ("e\u{301}", "\u{e9}")] {
+            let _ = fs::remove_dir_all(dir.path().join("autosaves"));
+            autosave(&named("copy"), &dir.path().join(format!("{disks}.lum")), 5).unwrap();
+            let project = dir.path().join(format!("{ours}.lum"));
+            let copies = autosaves(&project);
+            assert_eq!(copies.len(), 1);
+            assert_eq!(name_of(&copies[0].1), "copy");
+
+            let id = Uuid::now_v7();
+            let theirs = project.with_file_name(format!("{disks}.lum"));
+            let journal = |path: &Path| journal_in(dir.path(), id, Some(path));
+            assert_eq!(journal(&project), journal(&theirs));
+        }
+    }
+
+    #[test]
+    fn edits_an_earlier_lumit_left_under_the_disks_spelling_are_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let (id, project) = (Uuid::now_v7(), dir.path().join("e\u{301}.lum"));
+        let fresh = journal_in(dir.path(), id, Some(&project));
+        let named = format!("ops-{}.jsonl", key_of(&on_disk_name(&project)));
+        let earlier = fresh.with_file_name(named);
+        assert_ne!(earlier, fresh);
+        fs::create_dir_all(fresh.parent().unwrap()).unwrap();
+        fs::write(&earlier, b"{}").unwrap();
+        assert_eq!(journal_in(dir.path(), id, Some(&project)), earlier);
+        fs::write(&fresh, b"{}").unwrap();
+        assert_eq!(journal_in(dir.path(), id, Some(&project)), fresh);
     }
 
     #[test]
