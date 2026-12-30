@@ -34,6 +34,11 @@ pub struct BridgeExportName {
 }
 
 #[frb(sync)]
+pub fn export_failure_cause(error: String) -> String {
+    lumit_render::export::cause::cause(&error)
+}
+
+#[frb(sync)]
 pub fn export_name_filled(name: String, words: Vec<(String, String)>) -> String {
     crate::export::names::filled(&name, &words)
 }

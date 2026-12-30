@@ -9,6 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
+String exportFailureCause({required String error}) =>
+    BridgeLib.instance.api.crateApiExportFilesExportFailureCause(error: error);
+
 String exportNameFilled(
         {required String name, required List<(String, String)> words}) =>
     BridgeLib.instance.api

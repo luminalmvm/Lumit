@@ -41,7 +41,7 @@ at [hello@lumitlab.com](mailto:hello@lumitlab.com).
   and shortcut preset), and the rough size of your computer's processor, memory and
   screen, with the make and memory of its graphics card. Also how often each effect, panel
   and command is used, which file types you import, how each export ends, with its format,
-  size and frame rate in bands, how long start-up and opening a project take, how often
+  size and frame rate in bands and the kind of fault if it fails, how long start-up and opening a project take, how often
   and how long Lumit is open, whether work was recovered after a crash, and whether
   updates install or fail. A random ID made on your computer goes with it, and is
   forgotten when you turn it off. It helps decide what to improve. Never your projects,
