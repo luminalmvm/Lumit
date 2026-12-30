@@ -296,6 +296,9 @@ void main() {
     testWidgets('a colour can be picked once the panel has gone',
         (tester) async {
       final p = withBlur(effect: 'fill');
+      p.uiState
+        ..setSelectedComp(p.comp)
+        ..selectedLayer.value = p.layer;
       await mount(tester, p);
       final pick = find.byWidgetPredicate((w) =>
           w.key is ValueKey<String> &&
