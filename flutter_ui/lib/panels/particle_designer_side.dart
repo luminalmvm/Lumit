@@ -236,7 +236,7 @@ extension _Side on _ParticleDesignerState {
       context: context,
       position: box.localToGlobal(Offset(0, box.size.height)),
       rows: (close) => [
-        MenuLabel(l10n.particleCopyTabTo),
+        MenuHeading(l10n.particleCopyTabTo),
         for (final (s, i) in others)
           MenuRow(
             key: ValueKey<String>('particle-designer-copy-${s.id}'),

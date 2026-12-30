@@ -44,6 +44,9 @@ typedef PickedEffect = ({
   bool style,
 });
 
+bool isAudioPlugin(BridgeEffectInstanceInfo effect) =>
+    effect.name.startsWith('vst3:') || effect.name.startsWith('clap:');
+
 /// One effect, on whichever list holds it, and everything its menu can do.
 ///
 /// Holds no handles. Each command reads the list as it stands when it runs, as
@@ -90,7 +93,7 @@ class EffectCommands {
   bool get canOpenNativeEditor =>
       !kIsWeb && const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform) &&
       (onStack || clip != null) &&
-      (info.name.startsWith('vst3:') || info.name.startsWith('clap:'));
+      isAudioPlugin(info);
 
   void openNativeEditor(BuildContext context) {
     if (!canOpenNativeEditor) return;
