@@ -395,12 +395,43 @@ function exportState(id) {
   return job.output && !job.finishing && job.queued < MOST_QUEUED ? 'room' : 'busy';
 }
 
+const chromium = 'userAgentData' in navigator;
+const bt709 = {
+  primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'bt709', fullRange: false,
+};
+
+function yuvOf(rgba, width, height) {
+  const across = (width + 1) >> 1;
+  const down = (height + 1) >> 1;
+  const yuv = new Uint8Array(width * height + 2 * across * down);
+  for (let i = 0, p = 0; i < width * height; i++, p += 4) {
+    yuv[i] = (11966 * rgba[p] + 40254 * rgba[p + 1] + 4064 * rgba[p + 2] + 1081344) >> 16;
+  }
+  let u = width * height;
+  let v = u + across * down;
+  for (let y = 0; y < height; y += 2) {
+    const below = y + 1 < height ? width * 4 : 0;
+    for (let x = 0; x < width; x += 2) {
+      const a = (y * width + x) * 4;
+      const b = x + 1 < width ? a + 4 : a;
+      const c = a + below;
+      const d = b + below;
+      const red = rgba[a] + rgba[b] + rgba[c] + rgba[d];
+      const green = rgba[a + 1] + rgba[b + 1] + rgba[c + 1] + rgba[d + 1];
+      const blue = rgba[a + 2] + rgba[b + 2] + rgba[c + 2] + rgba[d + 2];
+      yuv[u++] = (-6596 * red - 22189 * green + 28785 * blue + 33685504) >> 18;
+      yuv[v++] = (28785 * red - 26145 * green - 2640 * blue + 33685504) >> 18;
+    }
+  }
+  return yuv;
+}
+
 // Frame `n`, as RGBA. The bytes are the engine's and are copied at once.
 function exportFrame(id, rgba, n) {
   const job = exports.get(id);
   if (!job?.output) return;
-  const sample = new VideoSample(new Uint8Array(rgba), {
-    format: 'RGBX',
+  const sample = new VideoSample(chromium ? new Uint8Array(rgba) : yuvOf(rgba, job.width, job.height), {
+    ...(chromium ? { format: 'RGBX' } : { format: 'I420', colorSpace: bt709 }),
     codedWidth: job.width,
     codedHeight: job.height,
     timestamp: (n * job.fpsDen) / job.fpsNum,
