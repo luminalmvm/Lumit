@@ -71,7 +71,6 @@ pub type Freed<'a> = &'a dyn Fn(&Arc<Document>, Uuid, Uuid) -> Vec<Op>;
 pub fn stay_put(doc: &Arc<Document>, op: Op, freed: Freed<'_>) -> Op {
     let mut gone = BTreeSet::new();
     let mut parents = BTreeMap::new();
-    let mut edits = Vec::new();
     op.each(&mut |op| match op {
         Op::RemoveLayer { comp, layer } => {
             gone.insert((*comp, *layer));
@@ -83,7 +82,6 @@ pub fn stay_put(doc: &Arc<Document>, op: Op, freed: Freed<'_>) -> Op {
         } => {
             parents.insert((*comp, *layer), *parent);
         }
-        op if op.sets_a_layer() => edits.push(op.clone()),
         _ => {}
     });
     let row = |comp, layer| doc.comp(comp)?.layers.iter().find(|l| l.id == layer);
@@ -97,13 +95,15 @@ pub fn stay_put(doc: &Arc<Document>, op: Op, freed: Freed<'_>) -> Op {
         return op;
     }
     let mut then = doc.clone();
-    if !edits.is_empty() {
-        let next = Arc::make_mut(&mut then);
-        for edit in edits {
-            let _ = crate::ops::apply(next, &edit);
+    op.each(&mut |op| {
+        if op.sets_a_layer() && !matches!(op, Op::SetLayerParent { .. }) {
+            let _ = crate::ops::apply(Arc::make_mut(&mut then), op);
         }
-    }
-    let mut ops = vec![op];
+    });
+    let mut ops = match op {
+        Op::Batch { ops } => ops,
+        one => vec![one],
+    };
     for (comp, layer) in parents.into_keys() {
         let mut kept = freed(&then, comp, layer);
         kept.retain(|op| !matches!(op, Op::SetLayerParent { .. }));
@@ -111,16 +111,7 @@ pub fn stay_put(doc: &Arc<Document>, op: Op, freed: Freed<'_>) -> Op {
             ops.extend(through_lock(comp, row, kept));
         }
     }
-    match ops.remove(0) {
-        Op::Batch { ops: mut first } => {
-            first.append(&mut ops);
-            Op::Batch { ops: first }
-        }
-        first => {
-            ops.insert(0, first);
-            Op::Batch { ops }
-        }
-    }
+    Op::Batch { ops }
 }
 
 fn cut_links(comp: Uuid, row: &Layer, removed: &BTreeSet<Uuid>) -> Vec<Op> {
