@@ -753,6 +753,8 @@ class MainFlutterWindow: NSWindow {
         self?.reveal()
       case "close":
         self?.performClose(nil)
+      case "quitQuestion":
+        (NSApp.delegate as? AppDelegate)?.quitQuestion(up: call.arguments as? Bool ?? false)
       case "notify":
         self?.notify(call.arguments as? [String: Any] ?? [:])
       case "backdrop":
