@@ -59,6 +59,11 @@ pub(super) fn trim_comp_to_work_area(doc: &Document, comp: Uuid) -> Result<Op, O
                 .start_timecode()
                 .add_dur(back)
                 .map_err(|_| OpError::InvalidSpan)?,
+            trimmed: Some(
+                c.trimmed()
+                    .add_dur(back)
+                    .map_err(|_| OpError::InvalidSpan)?,
+            ),
         },
     ];
     for l in &c.layers {

@@ -397,7 +397,7 @@ Future<void> saveBuiltInTransform(BuildContext context,LayerReference target) as
   if(path==null)return;
   try {
     final text=target.saveTransformPreset(name:path.split(RegExp(r'[/\\]')).last.replaceAll('.lumfx',''));
-    await File(path).writeAsString(text);
+    writeWhole(File(path),text);
     ui.presetsChanged.value++;
   } catch (_) {
     app.postNotice(l10n.particleSaveFailed,error:true);
