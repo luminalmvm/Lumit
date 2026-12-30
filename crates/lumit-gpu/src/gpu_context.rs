@@ -323,6 +323,8 @@ impl GpuContext {
             video_queues,
             ..ctx
         };
+        #[cfg(target_arch = "wasm32")]
+        let ctx = Self { lost, ..ctx };
         Ok(ctx)
     }
 
@@ -402,7 +404,6 @@ impl GpuContext {
         // driver calls this on a thread and at a moment of its own choosing, so
         // all it may do is raise the flag; the render worker reads it between
         // frames and rebuilds on the road docs/13 §4 sets out.
-        #[cfg(not(target_arch = "wasm32"))]
         let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         #[cfg(not(target_arch = "wasm32"))]
         {
