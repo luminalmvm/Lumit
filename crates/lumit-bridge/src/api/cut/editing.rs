@@ -849,8 +849,8 @@ impl<'a> Edit<'a> {
         for h in &mut held {
             h.clip.place_start = h.clip.place_start.checked_sub(first)?;
         }
-        let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
-        *copied = Some((self.of.project_id(), held, None));
+        let copy = self.clipboard(held, None)?;
+        *COPIED.lock().map_err(|_| BridgeError::WriteFailed)? = Some(copy);
         Ok(())
     }
 }

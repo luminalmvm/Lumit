@@ -283,6 +283,9 @@ const TRANSFORM_PROPS: &[BridgeTransformProp] = {
         P::GrazingColourR,
         P::GrazingColourG,
         P::GrazingColourB,
+        P::OwnColourR,
+        P::OwnColourG,
+        P::OwnColourB,
     ]
 };
 

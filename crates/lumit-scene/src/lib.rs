@@ -28,6 +28,7 @@ pub mod pose;
 mod settle;
 mod stl_file;
 mod usd;
+pub mod uv_lines;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fixtures;
@@ -520,6 +521,14 @@ fn read_either_way(
             Err(told)
         }
     }
+}
+
+pub fn read_here(
+    path: &FilePath,
+    limits: Limits,
+    cancel: &AtomicBool,
+) -> Result<ModelScene, SceneError> {
+    read_native(path, limits, cancel)
 }
 
 fn read_native(

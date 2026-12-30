@@ -16,6 +16,7 @@ mod light;
 mod light_file;
 mod material;
 mod media_ref;
+pub mod own_colour;
 mod parameters;
 pub mod parent_placement;
 mod places;
@@ -635,6 +636,11 @@ pub struct TransformGroup {
         skip_serializing_if = "Material::is_legacy"
     )]
     pub material: Box<Material>,
+    #[serde(
+        default = "own_colour::unset",
+        skip_serializing_if = "own_colour::is_unset"
+    )]
+    pub own_colour: Box<[Property; 3]>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -793,6 +799,7 @@ impl Default for TransformGroup {
             opacity: Property::fixed(100.0),
             axis_modes: AxisModes::default(),
             material: Box::default(),
+            own_colour: own_colour::unset(),
             extra: serde_json::Map::new(),
         }
     }
@@ -867,6 +874,9 @@ pub enum TransformProp {
     GrazingColourR,
     GrazingColourG,
     GrazingColourB,
+    OwnColourR,
+    OwnColourG,
+    OwnColourB,
 }
 
 fn zero3() -> [Property; 3] {
@@ -1210,6 +1220,9 @@ impl TransformGroup {
             TransformProp::OrientationZ => &self.orientation[2],
             TransformProp::AnchorZ => &self.anchor_z,
             TransformProp::ScaleZ => &self.scale_z,
+            TransformProp::OwnColourR => &self.own_colour[0],
+            TransformProp::OwnColourG => &self.own_colour[1],
+            TransformProp::OwnColourB => &self.own_colour[2],
             _ => return self.material.get(prop),
         })
     }
@@ -1232,6 +1245,9 @@ impl TransformGroup {
             TransformProp::OrientationZ => &mut self.orientation[2],
             TransformProp::AnchorZ => &mut self.anchor_z,
             TransformProp::ScaleZ => &mut self.scale_z,
+            TransformProp::OwnColourR => &mut self.own_colour[0],
+            TransformProp::OwnColourG => &mut self.own_colour[1],
+            TransformProp::OwnColourB => &mut self.own_colour[2],
             _ => return self.material.get_mut(prop),
         })
     }
@@ -3812,6 +3828,8 @@ pub struct Document {
     /// existed (docs/10 §1.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub swatches: Vec<Swatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub palettes: Vec<crate::palette::Palette>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -3856,6 +3874,8 @@ pub struct Swatch {
     pub colour: LinearColour,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Uuid>,
 }
 
 /// How many coverage samples per pixel the composite is drawn with
@@ -4153,6 +4173,7 @@ impl Document {
             cache_location: None,
             colour: ColourManagement::default(),
             swatches: Vec::new(),
+            palettes: Vec::new(),
             notes: String::new(),
             grade_groups: Vec::new(),
             grade_memories: Vec::new(),
@@ -4276,10 +4297,7 @@ impl Document {
     /// Every file an effect's parameter names, such as a LUT's `.cube`, with
     /// the id it is packed under ([`packed_file_id`]).
     pub fn effect_files(&self) -> impl Iterator<Item = (Uuid, &str)> {
-        let groups = self.grade_groups.iter();
-        let groups = groups.flat_map(|g| g.pre.iter().chain(&g.post));
-        let effects = self.comps().flat_map(Composition::effects).chain(groups);
-        effects.flat_map(|fx| {
+        self.all_effects().flat_map(|fx| {
             fx.params.iter().flat_map(move |param| {
                 let paths = match &param.value {
                     EffectValue::File(file) => file.paths.as_slice(),
@@ -4291,7 +4309,13 @@ impl Document {
         })
     }
 
-    fn all_effects_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
+    pub(crate) fn all_effects(&self) -> impl Iterator<Item = &EffectInstance> {
+        let groups = self.grade_groups.iter();
+        let groups = groups.flat_map(|g| g.pre.iter().chain(&g.post));
+        self.comps().flat_map(Composition::effects).chain(groups)
+    }
+
+    pub(crate) fn all_effects_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
         let comps = self.items.iter_mut().filter_map(|item| match item {
             ProjectItem::Composition(c) => Some(Arc::make_mut(c)),
             _ => None,

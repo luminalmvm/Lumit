@@ -224,10 +224,10 @@ fn analyse(
     // performance that drifts by a few milliseconds still cuts cleanly. The
     // 45 ms window is the egui frontend's, kept identical on purpose.
     let times: Vec<f64> = analysis.onsets.iter().map(|o| o.time).collect();
-    let snapped =
-        lumit_audio::beat::snap_to_grid(&times, bpm, 0.045, held.map(|g| g.phase.to_f64()));
-    let phase_seconds =
-        lumit_audio::beat::grid_phase(&times, bpm).unwrap_or(0.0) + options.phase_ms / 1000.0;
+    let phase = held.map(|g| g.phase.to_f64());
+    let phase = phase.or_else(|| lumit_audio::beat::grid_phase(&times, &analysis.weights, bpm));
+    let snapped = lumit_audio::beat::snap_to_grid(&times, bpm, 0.045, phase);
+    let phase_seconds = phase.unwrap_or(0.0) + options.phase_ms / 1000.0;
 
     let nudge = if held.is_some() {
         0.0

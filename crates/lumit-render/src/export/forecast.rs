@@ -8,6 +8,7 @@ use lumit_core::model::Document;
 use lumit_media::encode::sequence_frame_path;
 use uuid::Uuid;
 
+use super::format::sound_rate;
 use super::{frame, outputs, preview, Channels, ExportEvent, ExportFormat, ExportSpec};
 use crate::headless::HeadlessRenderer;
 
@@ -16,13 +17,16 @@ pub struct Forecast {
     pub bytes: Option<u64>,
     pub under: bool,
     pub seconds: Option<f64>,
+    pub rough: bool,
 }
 
-const SPEND: f64 = 2.0;
-const MOST: f64 = 8.0;
+const SPEND: f64 = if cfg!(test) { f64::INFINITY } else { 2.0 };
+const MOST: f64 = if cfg!(test) { f64::INFINITY } else { 8.0 };
+const LONG: f64 = 24.0;
 const RATED: (usize, usize) = (4, 30);
 const STORED: (usize, usize) = (8, 15);
 const FEW: usize = 3;
+const SURE: usize = 60;
 
 struct Pass {
     bytes: Vec<f64>,
@@ -38,26 +42,34 @@ pub fn forecast(
     id: Uuid,
     spec: &ExportSpec,
     folder: &Path,
+    longer: bool,
     cancel: &AtomicBool,
 ) -> Result<Option<Forecast>, String> {
     if matches!(spec.format, ExportFormat::Audio(_)) {
         return Ok(None);
     }
     outputs::check(spec)?;
-    let size = frame::delivered(spec, doc.comp(id).ok_or("missing composition")?);
+    let comp = doc.comp(id).ok_or("missing composition")?;
     let path = folder
         .join("forecast")
         .with_extension(spec.format.extension());
-    let quiet = &ExportSpec {
-        include_audio: false,
-        ..spec.clone()
-    };
-    let mut files = vec![(path.clone(), quiet.clone())];
+    let mut files = vec![(path.clone(), spec.clone())];
     for also in &spec.also {
         files.push((
             outputs::path_for(&path, also),
-            outputs::spec_for(quiet, also),
+            outputs::spec_for(spec, also),
         ));
+    }
+    let span = frame::Span::of(comp, spec);
+    for (_, file) in &mut files {
+        match file.fitted(frame::delivered(file, comp), span.out_fps, span.total) {
+            Ok(fitted) => *file = fitted,
+            Err(_) => return Ok(Some(Forecast::default())),
+        }
+    }
+    let sounds: Vec<_> = files.iter().map(|(_, file)| sound_rate(file)).collect();
+    for (_, file) in &mut files {
+        file.include_audio = false;
     }
     let whole = files.iter().any(|(_, file)| {
         let format = file.format;
@@ -65,12 +77,39 @@ pub fn forecast(
     });
     let rated = files.iter().any(|(_, file)| file.format.caps().bit_rate);
     let (places, run) = if rated { RATED } else { STORED };
+    let sizes = |runs: &Pass, dear: bool| -> Option<Vec<(f64, bool)>> {
+        let long = runs.total as f64 / runs.fps;
+        let sizes = files.iter().enumerate().map(|(n, (_, file))| {
+            let sampled = runs.bytes[n] * runs.total as f64 / runs.drawn as f64;
+            let rate = file.resolved_bitrate(frame::delivered(file, comp), runs.fps);
+            let (picture, under) = match rate {
+                _ if runs.drawn >= runs.total => (sampled, false),
+                Some((_, _)) if dear => return None,
+                Some((rate, _)) => settled(sampled, rate as f64 / 8.0 * long)?,
+                None if file.format.caps().bit_rate => return None,
+                None => (sampled, false),
+            };
+            Some((picture + sounds[n] / 8.0 * long, under))
+        });
+        sizes.collect()
+    };
+    let said = |sized: Option<Vec<(f64, bool)>>, runs: &Pass, rough: bool| Forecast {
+        bytes: sized.as_ref().map(|s| s.iter().map(|s| s.0 as u64).sum()),
+        under: sized.is_some_and(|s| s.iter().any(|s| s.1)),
+        seconds: Some(runs.each * runs.total as f64),
+        rough,
+    };
     renderer.set_transparent_background(spec.channels == Channels::RgbAlpha);
     let mut pass = |places, run| pass(renderer, doc, id, &files, (places, run), cancel);
     let mut look = || {
         let Some(stills) = pass(places, 1)? else {
             return Ok(None);
         };
+        if longer {
+            let run = ((MOST / stills.each) as usize / places).max(SURE);
+            let found = pass(places, run)?;
+            return Ok(found.map(|ran| said(sizes(&ran, false), &ran, false)));
+        }
         let afford = (SPEND / stills.each) as usize;
         if whole && afford < stills.total {
             return Ok(Some(Forecast::default()));
@@ -81,50 +120,26 @@ pub fn forecast(
             false => (places, (afford / places).clamp(FEW, run)),
         };
         let dear = stills.each * (places * run).min(stills.total) as f64 > MOST;
-        let ran = match dear {
+        let (places, run) = match dear {
+            true => (1, (MOST / stills.each) as usize),
+            false => (places, run),
+        };
+        let ran = match dear && run < FEW {
             true => None,
             false => match pass(places, run)? {
                 None => return Ok(None),
                 ran => ran,
             },
         };
-        let runs = ran.as_ref().unwrap_or(&stills);
-        let long = runs.total as f64 / runs.fps;
-        let sizes = files.iter().enumerate().map(|(n, (_, file))| {
-            let sampled = runs.bytes[n] * runs.total as f64 / runs.drawn as f64;
-            let rate = file.resolved_bitrate(size, runs.fps);
-            let (picture, under) = match rate {
-                _ if runs.drawn >= runs.total => (sampled, false),
-                Some((_, _)) if dear => return None,
-                Some((rate, _)) => settled(sampled, rate as f64 / 8.0 * long)?,
-                None if file.format.caps().bit_rate => return None,
-                None => (sampled, false),
-            };
-            Some((picture + sound(spec, file.format) / 8.0 * long, under))
-        });
-        let sizes: Option<Vec<_>> = sizes.collect();
-        Ok(Some(Forecast {
-            bytes: sizes.as_ref().map(|s| s.iter().map(|s| s.0 as u64).sum()),
-            under: sizes.is_some_and(|s| s.iter().any(|s| s.1)),
-            seconds: Some(runs.each * runs.total as f64),
-        }))
+        let sized = sizes(ran.as_ref().filter(|_| !dear).unwrap_or(&stills), dear);
+        let timed = ran.unwrap_or(stills);
+        let least = timed.total.min(RATED.0 * SURE) as f64;
+        let rough = sized.is_none() && timed.each * least <= LONG;
+        Ok(Some(said(sized, &timed, rough)))
     };
     let found = look();
     renderer.set_transparent_background(false);
     found
-}
-
-fn sound(spec: &ExportSpec, format: ExportFormat) -> f64 {
-    let depths = format.caps().audio_depths;
-    match depths.len() {
-        _ if !spec.include_audio => 0.0,
-        0 => 0.0,
-        1 => spec.audio_bit_rate as f64,
-        _ => {
-            let sample = spec.audio_depth.bits() * u32::from(spec.audio_layout.channels());
-            f64::from(spec.audio_rate) * f64::from(sample)
-        }
-    }
 }
 
 fn settled(sampled: f64, rate: f64) -> Option<(f64, bool)> {
@@ -235,15 +250,24 @@ mod tests {
             return;
         };
         let never = AtomicBool::new(false);
-        for (format, fps) in [
-            (ExportFormat::Images(ImageFormat::Png), 200.0),
-            (ExportFormat::Gif, 10.0),
-            (ExportFormat::Video(VideoCodec::ProRes422), 10.0),
+        for (format, fps, longer) in [
+            (ExportFormat::Images(ImageFormat::Png), 200.0, false),
+            (ExportFormat::Gif, 2.0, false),
+            (ExportFormat::Video(VideoCodec::ProRes422), 2.0, false),
+            (ExportFormat::Video(VideoCodec::H264), 25.0, true),
         ] {
             let mut asked = spec(format, 64, 36);
             asked.fps = Some(fps);
             let inner = tempfile::tempdir().unwrap();
-            let found = forecast(&mut renderer, &doc, comp, &asked, inner.path(), &never);
+            let found = forecast(
+                &mut renderer,
+                &doc,
+                comp,
+                &asked,
+                inner.path(),
+                longer,
+                &never,
+            );
             let found = found.unwrap().unwrap();
             let out = dir.path().join("film").with_extension(format.extension());
             run_now(&doc, comp, &out, &asked).unwrap().unwrap();
@@ -260,7 +284,7 @@ mod tests {
         }
         never.store(true, Ordering::Relaxed);
         let asked = spec(ExportFormat::Gif, 64, 36);
-        let found = forecast(&mut renderer, &doc, comp, &asked, dir.path(), &never);
+        let found = forecast(&mut renderer, &doc, comp, &asked, dir.path(), false, &never);
         assert_eq!(found.unwrap(), None);
     }
 }

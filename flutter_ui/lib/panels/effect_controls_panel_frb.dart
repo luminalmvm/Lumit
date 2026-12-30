@@ -3091,7 +3091,8 @@ class _AddEffectMenuState extends State<_AddEffectMenu> {
           ..._addEffectRows(widget.close, widget.onAdd, _groups)
         else if (_found.isEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+            padding: const EdgeInsets.fromLTRB(
+                menuRowInset, 2, menuRowInset, 6),
             child: Text(l10n.noMatches,
                 style: t.small.copyWith(color: t.textMuted)),
           )
@@ -3475,6 +3476,14 @@ class _EffectSection extends StatelessWidget {
 
   String get _compositingPath => 'fx-compositing-${info.id}';
 
+  bool _onModelLayer(BuildContext context) =>
+      Provider.of<LumitUiState>(context, listen: false)
+          .model
+          .byId(layer.internallayerId)
+          ?.info
+          .kind ==
+      BridgeLayerKind.model;
+
   void _resetMaterialRow(String param) {
     for (final instance in _instances()) {
       if (instance.id() != info.id) continue;
@@ -3738,7 +3747,10 @@ class _EffectSection extends StatelessWidget {
                 input.value.label, input.value.from),
         if (drawsRows)
           ...(systemList == null
-              ? _paramRows(named, base, id, values)
+              ? _paramRows(named, base, id, values,
+                  onEditTexture: material && _onModelLayer(context)
+                      ? () => _commands.editTexture(context)
+                      : null)
               : _systemRows(named, base, id, values)),
       ],
     );
@@ -3873,7 +3885,8 @@ class _EffectSection extends StatelessWidget {
   /// - two adjacent Float params `foo_x`, `foo_y` fold into one point row
   ///   (with the position dropper for the declared %-of-frame pairs).
   List<Widget> _paramRows(ShareRows? named, String base, UuidValue id,
-      Map<String, BridgeEffectValue> values, {Set<String> hide = const {}}) {
+      Map<String, BridgeEffectValue> values,
+      {Set<String> hide = const {}, VoidCallback? onEditTexture}) {
     Widget marked(String param, String? other, Widget row) => named == null
         ? row
         : named.row('$base/$param', row,
@@ -4024,6 +4037,8 @@ class _EffectSection extends StatelessWidget {
         onAction: onAction,
         driven: driven['$id/${param.id}'],
         onReset: material ? () => _resetMaterialRow(param.id) : null,
+        onEditTexture:
+            param.id == 'base_colour_layer' ? onEditTexture : null,
         rowPath: base.isEmpty ? _rowPathBase(id) == null ? null : '${_rowPathBase(id)}/${param.id}' : '$base/${param.id}',
       ));
     }
@@ -4580,9 +4595,11 @@ class TransformCard extends StatelessWidget {
     required this.onChanged,
     required this.open,
     required this.onToggle,
+    this.ownColour = true,
     this.filter = '',
   });
 
+  final bool ownColour;
   final String filter;
 
   @override
@@ -4613,6 +4630,7 @@ class TransformCard extends StatelessWidget {
       onSeek: onSeek,
       onChanged: onChanged,
       twoColumn: true,
+      ownColour: ownColour,
       filter: needle,
     ).rows(context);
     final crop = artwork == null && const {

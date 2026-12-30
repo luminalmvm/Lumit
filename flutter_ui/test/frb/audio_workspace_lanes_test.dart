@@ -182,6 +182,7 @@ void main() {
       await tester.tapAt(Offset(114, at.dy + 10),
           kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ctl-head-record')), findsOneWidget);
       final item = find.byKey(ValueKey(key));
       await tester.ensureVisible(item);
       await tester.tap(item);

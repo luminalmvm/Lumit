@@ -396,6 +396,44 @@ fn deep_nesting_stops_before_the_stack_runs_out() {
 }
 
 #[test]
+fn going_through_a_list_inside_itself_keeps_no_copies_past_the_limit() {
+    let deep = |make: &str, turn: &str| {
+        let open = format!("a {{ {turn} ").repeat(60);
+        let shut = "exit } forall ".repeat(60);
+        bring(
+            &eps(&format!("{make} {open} {shut} 0 0 9 9 rectfill")),
+            SvgLayers::Parts,
+        )
+    };
+    let table = "/a 60000 dict def 0 1 59999 { a exch 0 put } for";
+    let made = deep(table, "pop pop");
+    assert!(matches!(made, Err(LottieError::TooLarge(_))));
+    assert!(deep("/a 65535 array def", "pop").is_ok());
+
+    let live = read("/a [1 2 3] def a { a 2 9 put } forall /w exch def pop pop 0 0 w 5 rectfill");
+    assert_eq!(corners(drawn(&live)[0]), [0.0, 95.0, 9.0, 100.0]);
+}
+
+#[test]
+fn copies_made_over_and_over_count_towards_the_limit() {
+    let bodies = [
+        "0 0 moveto 30000 { 1 1 rlineto } repeat { gstate pop 0 0 moveto } loop",
+        "/t 1000000 array def /d << /Width 1 /Height 1 /BitsPerComponent 8 \
+         /MultipleDataSources true /DataSource t >> def t 0 { d image } put d image",
+    ];
+    let made = bodies.map(|body| bring(&eps(body), SvgLayers::Parts));
+    let counted = |made: &_| matches!(made, Err(LottieError::TooLarge(e)) if e.contains("bytes"));
+    assert!(made.iter().all(counted), "{made:?}");
+
+    let inks = |count: usize| {
+        let body = format!("[/DeviceN {count} array /DeviceGray {{ clear 0 }}] setcolorspace");
+        bring(&eps(&format!("{body} 0 0 9 9 rectfill")), SvgLayers::Parts)
+    };
+    assert!(inks(32).is_ok());
+    assert!(matches!(inks(300), Err(LottieError::BadEps(_))));
+}
+
+#[test]
 fn a_cancel_stops_a_long_drawing() {
     let mut asked = 0;
     let made = import_as(

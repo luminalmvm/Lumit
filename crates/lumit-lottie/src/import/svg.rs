@@ -96,6 +96,7 @@ fn build(
         roxmltree::Document::parse_with_options(text, xml).map_err(|_| LottieError::NotSvg)
     };
     let first = parse(text)?;
+    refuse_deep(&first)?;
     let (named, lengths) = path_lengths(&first);
     let doc = match &named {
         Some(named) => parse(named)?,
@@ -221,6 +222,20 @@ fn build(
         report: cx.report,
         layers: cx.layers,
     })
+}
+
+fn refuse_deep(doc: &roxmltree::Document<'_>) -> Result<(), IngressError> {
+    let limit = LIMITS.depth;
+    let mut open = Vec::new();
+    for node in doc.descendants().filter(roxmltree::Node::is_element) {
+        let last = node.descendants().next_back().unwrap_or(node).id().get();
+        while open.pop_if(|end| *end < node.id().get()).is_some() {}
+        open.push(last);
+        if open.len() > limit as usize + 1 {
+            return Err(IngressError::Depth { limit });
+        }
+    }
+    Ok(())
 }
 
 type Ids<'a, 'i> = HashMap<&'a str, roxmltree::Node<'a, 'i>>;

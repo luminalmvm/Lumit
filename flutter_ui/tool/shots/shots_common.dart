@@ -581,7 +581,7 @@ Future<void> openExportForShots(
   exportDefaultsSet(
     defaults: const BridgeExportDefaults(
       preset: '',
-      codec: '',
+      changed: false,
       filenameTemplate: '{comp}',
       destination: 'folder',
       folder: 'D:/Projects/Northern lights',

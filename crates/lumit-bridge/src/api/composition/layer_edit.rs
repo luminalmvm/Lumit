@@ -119,7 +119,12 @@ struct Plan<'a> {
 #[derive(serde::Deserialize)]
 struct Copied {
     comp: Uuid,
-    layer: Layer,
+    #[serde(default)]
+    layer: Option<Layer>,
+    #[serde(default)]
+    layers: Vec<Layer>,
+    #[serde(default)]
+    with: Option<lumit_project::bring::Excerpt>,
 }
 
 impl Plan<'_> {
@@ -137,7 +142,7 @@ impl Plan<'_> {
     }
 
     fn paste(&mut self, documents: &[String], at_frame: Option<i64>) -> Result<(), BridgeError> {
-        let copied: Vec<Copied> = documents
+        let mut copied: Vec<Copied> = documents
             .iter()
             .map(|text| serde_json::from_str(text).map_err(|_| BridgeError::InvalidItem))
             .collect::<Result<_, _>>()?;
@@ -145,7 +150,16 @@ impl Plan<'_> {
         if copied.iter().any(|item| item.comp != source) {
             return Err(BridgeError::InvalidItem);
         }
-        let old: Vec<Layer> = copied.into_iter().map(|c| c.layer).collect();
+        let with = copied.iter_mut().find_map(|c| c.with.take());
+        let mut old: Vec<Layer> = copied
+            .into_iter()
+            .flat_map(|c| c.layer.into_iter().chain(c.layers))
+            .collect();
+        if let Some((from, name)) = with.map(lumit_project::bring::Excerpt::opened) {
+            (old, self.ops) =
+                crate::arrivals::layers(self.doc, &from, self.comp.clone(), old, &name)
+                    .ok_or(BridgeError::InvalidItem)?;
+        }
         let originals: Vec<_> = old.iter().collect();
         let at = at_frame
             .map(|frame| self.comp.frame_rate.time_of_frame(frame.max(0)))
@@ -317,6 +331,31 @@ impl Plan<'_> {
 
 impl CompositionReference {
     #[frb(sync)]
+    pub fn copy_layers(&self, layers: Vec<Uuid>) -> Result<String, BridgeError> {
+        let first = *layers.first().ok_or(BridgeError::InvalidLayer)?;
+        let doc = LayerReference::new(self.project_id(), self.id, first).leaving_document()?;
+        let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
+        let layers: Vec<&Layer> = (comp.layers.iter())
+            .filter(|l| layers.contains(&l.id))
+            .collect();
+        let name = {
+            let project = self.project()?;
+            let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+            crate::arrivals::name(&state)
+        };
+        let with = lumit_project::bring::Excerpt::of(&doc, name, &layers)
+            .map_err(|_| BridgeError::InvalidItem)?;
+        serde_json::to_string(&serde_json::json!({
+            "format": 1,
+            "kind": "layers",
+            "comp": self.id,
+            "layers": layers,
+            "with": with,
+        }))
+        .map_err(|_| BridgeError::InvalidItem)
+    }
+
+    #[frb(sync)]
     pub fn edit_layers(
         &self,
         layers: Vec<Uuid>,
@@ -439,7 +478,7 @@ impl LayerReference {
         graph.wire_points_from_above(&effects, id);
         Ok(Op::Batch {
             ops: vec![
-                fx::effects::particulate::rows::set_effects(comp, row, effects),
+                fx::effects::film_strip::ways::set_effects(comp, row, effects),
                 Op::SetLayerGraph {
                     comp,
                     layer,

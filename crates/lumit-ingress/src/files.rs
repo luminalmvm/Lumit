@@ -12,6 +12,26 @@ use std::io;
 use std::path::Path;
 use std::time::SystemTime;
 
+#[must_use]
+pub fn network_server(path: &str) -> Option<String> {
+    let path = path.replace('/', "\\").to_lowercase();
+    let first = |rest: &str| rest.split('\\').find(|p| !p.is_empty()).map(str::to_owned);
+    let heads = [r"\??\", r"\\?\", r"\\.\"];
+    let Some(rest) = heads.iter().find_map(|head| path.strip_prefix(head)) else {
+        return first(path.strip_prefix(r"\\")?);
+    };
+    if rest.split('\\').any(|part| part == "..") {
+        return Some(rest.to_owned());
+    }
+    if rest.get(1..2) == Some(":") || rest.starts_with("volume{") {
+        return None;
+    }
+    match rest.strip_prefix(r"unc\") {
+        Some(rest) => first(rest),
+        None => Some(rest.to_owned()),
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub type Reader = std::fs::File;
 

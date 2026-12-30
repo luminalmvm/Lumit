@@ -55,13 +55,13 @@ List<_Format> get _desktopFormats => [
           l10n.formatMovPicker, ExportOutputType.video),
       _Format('prores_4444xq', l10n.formatProRes4444Xq, 'mov',
           l10n.formatMovPicker, ExportOutputType.video),
-      _Format('qtrle', l10n.formatQtAnimation, 'mov', l10n.formatMovPicker,
-          ExportOutputType.video),
       _Format('hap', l10n.formatHap, 'mov', l10n.formatMovPicker,
           ExportOutputType.video),
       _Format('hap_alpha', l10n.formatHapAlpha, 'mov', l10n.formatMovPicker,
           ExportOutputType.video),
       _Format('hap_q', l10n.formatHapQ, 'mov', l10n.formatMovPicker,
+          ExportOutputType.video),
+      _Format('qtrle', l10n.formatQtAnimation, 'mov', l10n.formatMovPicker,
           ExportOutputType.video),
       _Format('vp9', l10n.formatVp9, 'webm', l10n.formatWebmPicker,
           ExportOutputType.video),
@@ -77,9 +77,9 @@ List<_Format> get _desktopFormats => [
           ExportOutputType.imageSequence),
       _Format('exr', l10n.formatExrSequence, 'exr', l10n.formatExrPicker,
           ExportOutputType.imageSequence),
-      _Format('m4a', l10n.formatM4a, 'm4a', l10n.formatM4aPicker,
-          ExportOutputType.audioOnly),
       _Format('wav', l10n.formatWav, 'wav', l10n.formatWavPicker,
+          ExportOutputType.audioOnly),
+      _Format('m4a', l10n.formatM4a, 'm4a', l10n.formatM4aPicker,
           ExportOutputType.audioOnly),
     ];
 
@@ -100,9 +100,20 @@ List<_Format> get _loneFormats => [
           ExportOutputType.captions),
     ];
 
-_Format? _formatOf(String key) => [..._formats, ..._loneFormats]
-    .where((f) => f.key == key)
-    .firstOrNull;
+_Format? _formatOf(String key) {
+  final parts = key.split('.');
+  final usual = [..._formats, ..._loneFormats]
+      .where((f) => f.key == parts.first)
+      .firstOrNull;
+  if (usual == null || parts.length < 2) return usual;
+  final ending = parts[1];
+  return _Format(
+      key,
+      usual.label.replaceFirst('.${usual.extension}', '.$ending'),
+      ending,
+      usual.pickerLabel,
+      usual.type);
+}
 
 String exportFormatLabel(String key) => _formatOf(key)?.label ?? key;
 
@@ -110,13 +121,19 @@ String exportEnding(String key) =>
     (_formatOf(key) ?? _formats.first).extension;
 
 Set<String> get exportEndings =>
-    {for (final f in [..._formats, ..._loneFormats]) f.extension};
+    {for (final f in [..._formats, ..._loneFormats]) f.extension, 'mkv'};
 
-String exportFormatName(String key) => switch (key) {
+String exportFormatName(String key) => switch (key.split('.').first) {
       'h264' => 'H.264',
       'hevc' => 'HEVC',
       'vp9' => 'VP9',
       'av1' => 'AV1',
+      'qtrle' => 'Animation',
+      'png' => 'PNG',
+      'tiff' => 'TIFF',
+      'exr' => 'OpenEXR',
+      'wav' => 'WAV',
+      'm4a' => 'M4A',
       _ => exportFormatLabel(key)
           .replaceFirst(RegExp(r'\s*[(（][^)）]*[)）]$'), ''),
     };

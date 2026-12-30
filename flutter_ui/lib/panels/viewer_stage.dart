@@ -56,6 +56,7 @@ import 'viewer_grade_windows.dart';
 import '../state/dock.dart' show WorkspacePreset;
 import 'viewer_effect_drop.dart';
 import 'viewer_effect_points.dart';
+import 'viewer_film_draw.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'viewer_mesh_warp.dart';
 import 'viewer_particle_wires.dart';
@@ -1079,6 +1080,7 @@ class ViewerStage extends StatelessWidget {
                   uiState.liveText,
                   uiState.liveTransforms,
                   uiState.solveLanded,
+                  uiState.filmDraw,
                   uiState.compGraphNode,
                   uiState.pickedPart,
                   uiState.cutClip,
@@ -1591,6 +1593,15 @@ class ViewerStage extends StatelessWidget {
                 viewId: viewId,
                 fitted: fitted,
                 boxes: () => _boxes(locked: true)),
+            ViewerFilmDraw(
+              uiState: uiState,
+              compSize: Size(
+                compSize.width.toDouble(),
+                compSize.height.toDouble(),
+              ),
+              boxes: _boxes,
+              top: overlays.rulers ? viewerRulerBand : 0,
+            ),
             // The rulers along the top and left edges, and the guides dragged
             // out of them. Over the tool layers, because a guide is
             // grabbed by its own thin strip and a handle underneath must not

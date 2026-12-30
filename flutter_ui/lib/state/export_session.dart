@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 import 'dart:ui' as pixels;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -11,11 +12,12 @@ import '../src/rust/api/export/preview.dart';
 import '../src/rust/api/export/strip.dart';
 import '../src/rust/api/state.dart';
 import '../l10n/strings.dart';
-import '../shell/export_dialog_frb.dart' show exportDefaultFolder;
+import '../shell/export_dialog_frb.dart' show exportCapsOf, exportDefaultFolder;
 import '../shell/status_line_frb.dart' show statusLineExportStarted;
 import 'app_state.dart';
 import 'export_delivery.dart';
 import 'export_plan.dart';
+import 'preset_export.dart' show rememberPreset;
 import 'dock.dart';
 import 'ui_state.dart';
 
@@ -94,6 +96,7 @@ Future<void> exportAgain(
         spec = job.spec;
         comp.queueExport(spec: spec, path: job.path, start: true);
       }
+      list.remember(list.files);
     } catch (error) {
       app.postNotice(
           spec != null && comp.addonNeeded(spec: spec) != null
@@ -140,6 +143,7 @@ bool exportItemAgain(
         error: true);
     return true;
   }
+  unawaited(rememberPreset(comp, spec));
   if (item.state is BridgeExportQueueState_Failed) {
     exportQueueRemove(id: item.id);
   }
@@ -237,6 +241,8 @@ class ExportSession extends ChangeNotifier {
           r.comp == _ui.selectedComp?.internalid)
       .firstOrNull;
 
+  final beside = ValueNotifier<ExportFile?>(null);
+
   final opened = ValueNotifier<int?>(null);
   final drafts = <Object, ExportDraft>{};
   ExportPage? page;
@@ -266,7 +272,32 @@ class ExportSession extends ChangeNotifier {
     show(comp);
   }
 
+  bool canPair(ExportList list, ExportFile file) =>
+      file != list.open &&
+      list.group.files.contains(file) &&
+      file.draft != null &&
+      [file, list.open].every((f) =>
+          !exportIsStill(f.format) && exportCapsOf(f.format).video);
+
+  void pairFile(ExportList list, ExportFile file) {
+    if (!canPair(list, file)) return;
+    pickSettings();
+    beside.value = beside.value == file ? null : file;
+  }
+
+  (ExportList, ExportFile)? get pair {
+    final file = beside.value;
+    final list = _lists.firstOrNull;
+    return file == null ||
+            list == null ||
+            !canPair(list, file) ||
+            looked != null && page?.row != looked?.id
+        ? null
+        : (list, file);
+  }
+
   void pickFile(ExportList list, ExportFile file) {
+    beside.value = null;
     list.pick(file);
     if (list.open == file) show(list.groupOf(file).comp);
   }
@@ -328,6 +359,19 @@ class ExportSession extends ChangeNotifier {
     _ui.requestFrame();
   }
 
+  void showLayer(BridgeExportQueueItem item) {
+    final (comp, fault) = (_compOf(item), item.fault);
+    if (comp == null || fault == null || !_close()) return;
+    pickSettings();
+    final space = _ui.workspace;
+    space.openWorkspace(space.compWorkspace(comp.internalid.toString(),
+        nle: comp.durationInfo().$1));
+    _front(comp, frame: fault.frame);
+    _ui.scrubTo(fault.frame);
+    final layer = _ui.model.byId(fault.layer)?.layer;
+    if (layer != null) _ui.setSelection([layer]);
+  }
+
   void pickSettings() {
     if (look.value == null || look.value == opened.value) return;
     look.value = null;
@@ -375,21 +419,52 @@ class ExportSession extends ChangeNotifier {
     final comp = _compOf(item);
     if (comp == null) return null;
     return ExportSource(comp, (at, playback) {
-      final (first, last) = rangeOf(item);
-      if (at < first ||
-          at >= last ||
-          !exportFormatCaps(codec: item.codec).video) {
-        return null;
-      }
       final spec = exportQueueSpec(id: item.id);
-      if (spec == null) return null;
-      final pixels = item.facts.width * item.height * 4;
-      final ahead = (96 * 1024 * 1024 ~/ pixels.clamp(1, 1 << 32)).clamp(1, 16);
-      return exportSpecOver(
-          spec: spec,
-          first: playback || spec.fps > 0 ? at : (at - 2).clamp(first, at),
-          end: playback ? (at + ahead).clamp(at + 1, last) : at + 1);
+      return spec == null
+          ? null
+          : _sampled(spec, rangeOf(item), at, playback,
+              size: (item.facts.width, item.height),
+              fps: item.fps,
+              frames: item.facts.frames);
     }, range: rangeOf(item));
+  }
+
+  ExportSource? get shownBeside {
+    if (pair case (final list, final file)) {
+      final of = list.group;
+      return ExportSource(of.comp, (at, playback) {
+        final spec = file.draft!.spec;
+        final fps = of.rateOf(spec);
+        final most = of.spansOf(file).map((s) => s.$3 - s.$2).reduce(max);
+        return _sampled(spec, of.range, at, playback,
+            size: of.sizeOf(spec),
+            fps: fps,
+            frames: (most * fps / of.fps).round());
+      }, range: of.range);
+    }
+    return null;
+  }
+
+  static BridgeExportSpec? _sampled(
+      BridgeExportSpec spec, (int, int) range, int at, bool playback,
+      {required (int, int) size, required double fps, required int frames}) {
+    final (first, last) = range;
+    if (at < first ||
+        at >= last ||
+        !exportFormatCaps(codec: spec.codec).video) {
+      return null;
+    }
+    final (width, height) = size;
+    final pixels = width * height * 4;
+    final ahead = (96 * 1024 * 1024 ~/ pixels.clamp(1, 1 << 32)).clamp(1, 16);
+    return exportSpecSample(
+        spec: spec,
+        first: playback || spec.fps > 0 ? at : (at - 2).clamp(first, at),
+        end: playback ? (at + ahead).clamp(at + 1, last) : at + 1,
+        width: width,
+        height: height,
+        fps: fps,
+        frames: frames);
   }
 
   void showSource() {
@@ -604,6 +679,7 @@ class ExportSession extends ChangeNotifier {
     delivery.dispose();
     rows.dispose();
     look.dispose();
+    beside.dispose();
     _ui.playheadFrame.removeListener(_moved);
     _timer?.cancel();
     _clear();

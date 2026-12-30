@@ -771,6 +771,7 @@ pub struct AudioJobsBuilder {
     heard: Option<Uuid>,
     fold: bool,
     asked: Option<std::collections::HashSet<SoundSource>>,
+    from_memory: bool,
 }
 
 mod audio_sources;

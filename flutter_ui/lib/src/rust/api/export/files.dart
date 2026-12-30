@@ -30,6 +30,13 @@ BridgeExportSpec exportSpecElsewhere(
     BridgeLib.instance.api.crateApiExportFilesExportSpecElsewhere(
         spec: spec, width: width, height: height, loudness: loudness);
 
+BridgeExportSpec exportSpecFitted(
+        {required BridgeExportSpec spec,
+        required BridgeExportSpec was,
+        required BridgeExportSpec now}) =>
+    BridgeLib.instance.api
+        .crateApiExportFilesExportSpecFitted(spec: spec, was: was, now: now);
+
 BridgeExportSpec exportSpecJob(
         {required BridgeExportSpec spec,
         required List<BridgeExportAlso> also,

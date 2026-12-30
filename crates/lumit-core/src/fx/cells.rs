@@ -59,6 +59,15 @@ pub fn on_own_clock<'c>(
 }
 
 #[must_use]
+pub fn held_back(doc: &Document, layer: &Layer, clocks: &GroupClocks<'_>, t: f64) -> f64 {
+    let lt = clocks.local_time(layer, t);
+    match follow::split(doc, layer) {
+        Some((_, Follow::Hold)) => crate::fx::temporal::effect_time_on(layer, lt) - lt,
+        _ => 0.0,
+    }
+}
+
+#[must_use]
 pub fn drawn(doc: &Document, comp: &Composition, layer: &Layer, t: f64) -> Vec<(Uuid, f64)> {
     let mut reach = Reach {
         doc,

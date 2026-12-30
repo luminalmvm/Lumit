@@ -39,6 +39,7 @@ impl Op {
             | Self::SetFootageColourSpace { .. }
             | Self::SetFootageInterpretation { .. }
             | Self::SetProjectSwatches { .. }
+            | Self::SetProjectPalettes { .. }
             | Self::SetSolidDef { .. } => Target::Items,
             Self::SetCompSettings { comp, .. }
             | Self::SetAutomaticDuration { comp, .. }
@@ -107,6 +108,7 @@ impl Op {
             | Self::SetLayerLabel { comp, layer, .. }
             | Self::SetLayerCollapse { comp, layer, .. }
             | Self::SetTextDocument { comp, layer, .. }
+            | Self::SetLayerColourLinks { comp, layer, .. }
             | Self::SetLayerBlend { comp, layer, .. }
             | Self::SetLayerMatte { comp, layer, .. }
             | Self::SetLayerParent { comp, layer, .. }

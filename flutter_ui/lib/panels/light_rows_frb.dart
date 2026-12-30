@@ -116,12 +116,12 @@ List<LayerSetting> layerSettings({
       if (!twoNode) LayerSetting.orient,
       if (threeD &&
           kind != BridgeLayerKind.camera &&
-          !hasNoSurface(kind)) ...[
+          (!hasNoSurface(kind) || kind == BridgeLayerKind.cloud)) ...[
         LayerSetting.castsShadows,
         LayerSetting.acceptsShadows,
         if (kind == BridgeLayerKind.model || kind == BridgeLayerKind.mesh)
           LayerSetting.holdout,
-        LayerSetting.acceptsLights,
+        if (kind != BridgeLayerKind.cloud) LayerSetting.acceptsLights,
       ],
     ];
   }

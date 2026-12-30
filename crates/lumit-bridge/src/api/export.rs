@@ -3,9 +3,8 @@
 //! # In plain terms
 //!
 //! Export is the one long-running job in Lumit. It does not block: you start it,
-//! and then you ask how it is getting on. That is why this is three calls rather
-//! than one — `start`, `poll`, `cancel` — and why nothing here returns a
-//! finished file.
+//! and then you ask how it is getting on. Hence three calls, `start`, `poll` and
+//! `cancel`, and nothing here that returns a finished file.
 //!
 //! Only one export runs at a time, because two on the same GPU would both be
 //! slower. The rest wait in the **queue**: `queue_export` adds one (with the
@@ -16,6 +15,7 @@ pub mod check;
 pub mod files;
 pub mod finished;
 pub mod forecast;
+pub mod opens;
 pub mod preview;
 pub mod session;
 pub mod strip;
@@ -23,16 +23,14 @@ use flutter_rust_bridge::frb;
 use serde_json::Value;
 
 use crate::api::{composition::CompositionReference, BridgeError};
-use crate::export::check::addon_missing;
+use crate::export::{check::addon_missing, opens::silent as opens_silent};
 
 /// What the export dialogue is asking for — the whole of
 /// `lumit_render::export::ExportSpec`, in the flat shape the seam carries.
 ///
 /// `width`/`height` of zero mean "the composition's own size", which is what the
 /// dialogue shows until somebody types over it. `bitrate_mbps` of zero means the
-/// encoder's own default — a quality nobody chose is better than a number this
-/// layer invented — and is a *different answer* from `bitrate_auto`, which works
-/// a delivery-quality rate out from the frame and the rate.
+/// encoder's own default, a *different answer* from `bitrate_auto`.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -44,11 +42,13 @@ pub struct BridgeExportSpec {
     pub codec: String,
     pub width: u32,
     pub height: u32,
-    pub bitrate_mbps: u32,
-    /// The VBR peak in Mb/s; zero takes the customary 1.5× of the target. A
-    /// preset carries its own peak, which is why this crosses rather than being
-    /// worked out from the target on the way over.
-    pub peak_mbps: u32,
+    #[serde(serialize_with = "crate::export::whole")]
+    pub bitrate_mbps: f64,
+    /// The VBR peak in Mb/s; zero takes the customary 1.5× of the target.
+    #[serde(serialize_with = "crate::export::whole")]
+    pub peak_mbps: f64,
+    #[frb(default = 0)]
+    pub max_bytes: u32,
     /// Work the bitrate out from the frame and the rate. Overrides
     /// `bitrate_mbps`; a blank field (zero) with this off means the encoder
     /// chooses its own quality, which is what blank has always meant.
@@ -100,8 +100,7 @@ pub struct BridgeExportSpec {
     /// that asks for one before OCIO exists is refused). A space the chosen
     /// container cannot *state* is refused too, rather than written unlabelled.
     pub colour_space: String,
-    /// The filter a resized frame is resampled with: `high` for
-    /// Lanczos-3, anything else, blank included, for bilinear.
+    /// `high` for Lanczos-3, anything else for bilinear.
     #[frb(default = "high")]
     pub resample: String,
     /// Pixels taken off each edge, at composition size.
@@ -109,6 +108,8 @@ pub struct BridgeExportSpec {
     pub crop_left: u32,
     pub crop_bottom: u32,
     pub crop_right: u32,
+    #[frb(default = false)]
+    pub fill: bool,
     /// Take the crop from the Viewer's region of interest instead.
     pub use_region_of_interest: bool,
     /// That region as comp fractions `[x0, y0, x1, y1]`, or empty for
@@ -169,19 +170,18 @@ pub struct BridgeExportSpec {
     /// Each top-level bus also written to a file of its own beside this one.
     #[frb(default = false)]
     pub stems: bool,
-    /// Other files written beside this one from the same frames, at most
-    /// three: each a video or still format and a suffix for its name.
+    /// Other files written beside this one from the same frames.
     #[frb(default = [])]
     pub also: Vec<BridgeExportAlso>,
 }
 
-/// One more file an export writes beside its own: its format key, and what
-/// is added to the chosen file's name before its extension.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BridgeExportAlso {
     pub codec: String,
     pub suffix: String,
+    #[serde(default)]
+    pub spec: Option<BridgeExportSpec>,
 }
 
 /// The loudness an export is made to: the mix is measured, the master moved
@@ -228,8 +228,9 @@ impl Default for BridgeExportSpec {
             codec: "h264".to_owned(),
             width: 0,
             height: 0,
-            bitrate_mbps: 0,
-            peak_mbps: 0,
+            bitrate_mbps: 0.0,
+            peak_mbps: 0.0,
+            max_bytes: 0,
             bitrate_auto: true,
             constant_bitrate: false,
             fps: 0.0,
@@ -249,6 +250,7 @@ impl Default for BridgeExportSpec {
             crop_left: 0,
             crop_bottom: 0,
             crop_right: 0,
+            fill: false,
             use_region_of_interest: false,
             region: Vec::new(),
             metadata: Vec::new(),
@@ -348,27 +350,32 @@ pub struct BridgeCrop {
     pub height: u32,
 }
 
-/// One row of the preset list: its name, and whether it is one of the
-/// read-only built-ins.
+/// The heading a preset is listed under, in the order they are listed.
+/// `Older` is a name Lumit no longer offers that is still in use.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct BridgeExportPresetEntry {
-    pub name: String,
-    pub read_only: bool,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgePresetGroup {
+    Own,
+    Older,
+    Edit,
+    Post,
+    Live,
 }
 
-/// What a delivery preset fills the export dialogue with.
+/// One row of the preset list.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BridgeExportPreset {
-    pub codec: String,
-    /// Zero means "the composition's own size".
+pub struct BridgeExportPresetEntry {
+    pub name: String,
+    pub group: BridgePresetGroup,
+    /// The format, where the name does not say it.
+    pub note: String,
+    /// The size it comes out at, zero where the name says it or it is the
+    /// composition's own.
     pub width: u32,
     pub height: u32,
-    /// Zero means the encoder's own default.
-    pub bitrate_mbps: u32,
-    /// The file name to suggest in the picker.
-    pub default_name: String,
+    pub sound_only: bool,
+    pub silent: bool,
 }
 
 /// How a running export is getting on.
@@ -485,30 +492,28 @@ pub fn export_crop_for(spec: BridgeExportSpec, comp_width: u32, comp_height: u32
     crate::export::crop_for(&spec, comp_width, comp_height)
 }
 
-/// The video bitrate this spec runs with, in bits per second, for a frame of
-/// `width` × `height` at `fps` — the typed number, or the one *Auto* works out.
-/// Zero when the format has no bitrate to choose or the encoder is choosing its
-/// own quality, which is when the footer offers no size estimate.
+/// Every preset the list shows, group by group, with sizes worked out for
+/// `comp`. `used` is the preset in force already, which is always in it.
 #[frb(sync)]
-pub fn export_resolved_bitrate(spec: BridgeExportSpec, width: u32, height: u32, fps: f64) -> i64 {
-    crate::export::resolved_bitrate(&spec, width, height, fps)
+pub fn export_preset_list(
+    comp: Option<CompositionReference>,
+    used: Option<String>,
+) -> Vec<BridgeExportPresetEntry> {
+    let doc = comp.as_ref().and_then(|c| c.document().ok());
+    let comp = comp.and_then(|c| doc.as_ref()?.comp(c.id));
+    let silent = || (doc.as_ref().zip(comp)).is_some_and(|(doc, c)| opens_silent(doc, c));
+    crate::export::preset_list(comp, used.as_deref().unwrap_or_default(), &silent)
 }
 
-/// Every preset the dialogue's list shows — the read-only built-ins first, then
-/// the user's own in the order they were saved.
+/// The settings behind a preset name, worked out for `comp`, if there are any.
 #[frb(sync)]
-pub fn export_preset_list() -> Vec<BridgeExportPresetEntry> {
-    crate::export::preset_list()
+pub fn export_preset_get(name: String, comp: CompositionReference) -> Option<BridgeExportSpec> {
+    let doc = comp.document().ok()?;
+    crate::export::preset_get(&name, Some(doc.comp(comp.id)?))
 }
 
-/// The settings behind a preset name, or `None` when there is no such preset.
-#[frb(sync)]
-pub fn export_preset_get(name: String) -> Option<BridgeExportSpec> {
-    crate::export::preset_get(&name)
-}
-
-/// Save the current settings under `name`, replacing a preset of that name in
-/// its own row. A built-in's name is refused rather than shadowed.
+/// Save the current settings under `name`, replacing a preset of one's own of
+/// that name. A new one cannot take the name of a built-in on offer.
 #[frb(sync)]
 pub fn export_preset_save(name: String, spec: BridgeExportSpec) -> Result<(), BridgeError> {
     crate::export::preset_save(&name, &spec).map_err(BridgeError::ExportFailed)
@@ -531,10 +536,11 @@ pub fn export_preset_delete(name: String) -> Result<(), BridgeError> {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BridgeExportDefaults {
-    /// A preset name from the store, or empty for the dialogue's own choice.
+    /// A preset name from the store, or empty for what was last used.
     pub preset: String,
-    /// The output format key, or empty for the preset's own.
-    pub codec: String,
+    /// The default is settings of somebody's own rather than a preset. Handed
+    /// back set, it is left as it is.
+    pub changed: bool,
     /// The filename pattern in the tokens the exporter already substitutes —
     /// `{comp}`, `{preset}`, `{date}`. Empty gives each preset's own
     /// suggested name.
@@ -562,49 +568,12 @@ pub fn export_defaults_set(defaults: BridgeExportDefaults) -> Result<(), BridgeE
     crate::export::defaults_set(&defaults).map_err(BridgeError::ExportFailed)
 }
 
-/// What a delivery preset stamps into the dialogue, and what to call the file.
-///
-/// A blank `preset` gives the custom defaults. `template` drives the
+/// What to call a file made with `preset`. `template` drives the
 /// `{comp}`/`{preset}`/`{date}` substitution; blank yields the preset's
 /// own suggested name.
 #[frb(sync)]
-pub fn export_preset(preset: String, comp_name: String, template: String) -> BridgeExportPreset {
-    let reply = crate::export::export_preset(&preset, &comp_name, &template);
-    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&reply) else {
-        return BridgeExportPreset {
-            codec: "h264".into(),
-            width: 0,
-            height: 0,
-            bitrate_mbps: 0,
-            default_name: String::new(),
-        };
-    };
-    let size = map.get("size").and_then(Value::as_array);
-    BridgeExportPreset {
-        codec: map
-            .get("codec")
-            .and_then(|v| v.as_str())
-            .unwrap_or("h264")
-            .to_owned(),
-        width: size
-            .and_then(|a| a.first())
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as u32,
-        height: size
-            .and_then(|a| a.get(1))
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as u32,
-        bitrate_mbps: map
-            .get("bitrate_mbps")
-            .and_then(|v| v.as_str())
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0),
-        default_name: map
-            .get("default_name")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_owned(),
-    }
+pub fn export_default_name(preset: String, comp_name: String, template: String) -> String {
+    crate::export::names::export_default_file_name(&preset, &comp_name, &template)
 }
 
 /// How the running export is getting on. Safe to call on the interface's own
@@ -658,6 +627,8 @@ pub struct BridgeExportQueueItem {
     #[frb(default = false)]
     pub armed: bool,
     pub activity: Option<session::BridgeExportActivity>,
+    pub stopped: Option<session::BridgeExportStopped>,
+    pub fault: Option<session::BridgeExportFault>,
     #[frb(default = false)]
     pub held: bool,
     pub id: u32,
@@ -823,6 +794,8 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
             held: row.held,
             armed: row.armed,
             activity: row.activity,
+            stopped: row.stopped,
+            fault: row.fault,
             id: row.id,
             group: row.group,
             group_name: row.group_name,

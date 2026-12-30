@@ -314,7 +314,7 @@ List<MenuEntry> workspaceEntryRows(
     // whatever it was last left as, so there is nothing to put back.
     if (preset != null) ...[
       MenuEntry(l10n.menuResetWorkspace,
-          () => workspace.applyWorkspacePreset(preset, shipped: true)),
+          () => workspace.resetWorkspaceLayout(preset)),
       MenuEntry.divider(),
     ],
     rows[0],
@@ -3323,7 +3323,7 @@ bool copySelectionFrb(LumitUiState ui) {
   final layers = [for (final e in selectedEntries(ui)) e.layer];
   if (layers.isEmpty || _inLayerGraph(ui)) return false;
   ui.copyLayerToClipboard(
-      layersDocument([for (final l in layers) l.copyLayer()]));
+      ui.selectedComp!.copyLayers(layers: [for (final l in layers) l.internallayerId]));
   captureAttributes(ui);
   return true;
 }
@@ -3430,7 +3430,7 @@ VoidCallback? _pasteAction(
         // Each one lands on top, so the bottom one goes in first and the
         // stack keeps its order. One undo step for the lot.
         final pasted = editLayers(app, comp, const [],
-            BridgeLayerEdit.paste(documents: layerDocuments(text).toList(), atFrame: atFrame),
+            BridgeLayerEdit.paste(documents: [text], atFrame: atFrame),
             ui.model.heldRevision);
         if (pasted == null) return;
         ui.setSelection(pasted);
@@ -4384,7 +4384,7 @@ class _MenuListState extends State<_MenuList> {
         if (item.pro != null)
           const Padding(
             padding: EdgeInsetsDirectional.only(start: 16),
-            child: Opacity(opacity: 0.6, child: ProBadge()),
+            child: ProBadge(open: true),
           ),
         if (shortcut != null)
           Padding(

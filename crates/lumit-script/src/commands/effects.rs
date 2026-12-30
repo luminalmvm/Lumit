@@ -256,9 +256,7 @@ impl<'a> Target<'a> {
 
     fn set(self, effects: Vec<EffectInstance>) -> Op {
         match self.owner {
-            Owner::Layer(l) => {
-                fx::effects::particulate::rows::set_effects(self.comp.id, l, effects)
-            }
+            Owner::Layer(l) => fx::effects::film_strip::ways::set_effects(self.comp.id, l, effects),
             Owner::Group(g) => Op::SetGroupEffects {
                 comp: self.comp.id,
                 group: g.id,

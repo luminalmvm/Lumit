@@ -615,7 +615,7 @@ fn layer_settings_change_a_row_of_one_solid() {
         other => panic!("{other:?}"),
     };
     p.layer
-        .set_solid_settings(orange("Row", 1.0, 64), false)
+        .set_solid_settings(orange("Row", 1.0, 64), false, None)
         .expect("its own solid");
     let made = own(&p);
     assert_ne!(made, solid);
@@ -625,10 +625,49 @@ fn layer_settings_change_a_row_of_one_solid() {
     assert_eq!(other.solid_layer_count().expect("counted"), 1);
 
     p.layer
-        .set_solid_settings(orange("Row", 0.2, 80), false)
+        .set_solid_settings(orange("Row", 0.2, 80), false, None)
         .expect("edited where it is");
     assert_eq!(own(&p), made);
     assert_eq!(made.definition().expect("made").width, 80);
+}
+
+#[test]
+fn a_shared_solid_stays_put_when_one_layer_or_one_clip_changes() {
+    let Some(p) = placed() else { return };
+    let (other, solid) = p.solid();
+    let shared = solid.definition().expect("a solid");
+    p.cut_in_two();
+    p.replace(ItemReference::Solid(solid.clone()));
+    let (clips, kind) = (p.clips(), other.item().expect("a layer").kind);
+    let settled = p.doc();
+
+    let was = BridgeSolidDef::read(&shared);
+    let recoloured = BridgeSolidDef {
+        colour: orange("", 1.0, 1).colour,
+        ..was.clone()
+    };
+    let resized = BridgeSolidDef { width: 64, ..was };
+    for next in [recoloured, resized] {
+        p.layer
+            .set_solid_settings(next.clone(), false, Some(clips[0].id))
+            .expect("the clip's own solid");
+        let now = p.clips();
+        assert_ne!(now[0].source, clips[0].source);
+        assert_eq!(now[1], clips[1]);
+        assert_eq!(other.item().expect("a layer").kind, kind);
+        assert_eq!(solid.definition().expect("shared"), shared);
+        p.project.undo().expect("undone");
+        assert_eq!(*p.doc(), *settled);
+
+        other
+            .set_solid_settings(next, false, None)
+            .expect("the layer's own solid");
+        assert_ne!(other.item().expect("a layer").kind, kind);
+        assert_eq!(p.clips(), clips);
+        assert_eq!(solid.definition().expect("shared"), shared);
+        p.project.undo().expect("undone");
+        assert_eq!(*p.doc(), *settled);
+    }
 }
 
 #[test]
@@ -902,7 +941,9 @@ fn a_solid_as_big_as_the_composition_stays_centred_when_one_row_resizes_it() {
         height: settings.height,
         ..orange("Half", 1.0, settings.width / 2)
     };
-    p.layer.set_solid_settings(halved, false).expect("its own");
+    p.layer
+        .set_solid_settings(halved, false, None)
+        .expect("its own");
     let held = p.clips()[0].placement.clone().expect("a placement");
     let half = (canvas.0 / 2.0, canvas.1);
     let centred = PicturePlacement::new(half, canvas, Sizing::Original);
