@@ -396,35 +396,55 @@ fn meminfo_bytes(field: &str) -> u64 {
 pub(crate) fn memory_low() -> bool {
     #[cfg(target_os = "macos")]
     {
-        // 1 normal, 2 warning, 4 critical.
-        extern "C" {
-            fn sysctlbyname(
-                name: *const std::os::raw::c_char,
-                oldp: *mut std::os::raw::c_void,
-                oldlenp: *mut usize,
-                newp: *mut std::os::raw::c_void,
-                newlen: usize,
-            ) -> std::os::raw::c_int;
-        }
-        let mut level: u32 = 0;
-        let mut len = std::mem::size_of::<u32>();
-        // SAFETY: a NUL-terminated name, a u32 the size the sysctl writes and
-        // its length, and the null/0 pair for a read; the return code is
-        // checked before the value is read.
-        let ret = unsafe {
-            sysctlbyname(
-                c"kern.memorystatus_vm_pressure_level".as_ptr(),
-                std::ptr::from_mut(&mut level).cast(),
-                &mut len,
-                std::ptr::null_mut(),
-                0,
-            )
-        };
-        ret == 0 && level >= 2
+        pressure_level() >= 2
     }
     #[cfg(not(target_os = "macos"))]
     {
         short_of_memory(system_memory_bytes(), free_memory_bytes())
+    }
+}
+
+pub(crate) fn memory_critical() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        pressure_level() >= 4
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn pressure_level() -> u32 {
+    // 1 normal, 2 warning, 4 critical.
+    extern "C" {
+        fn sysctlbyname(
+            name: *const std::os::raw::c_char,
+            oldp: *mut std::os::raw::c_void,
+            oldlenp: *mut usize,
+            newp: *mut std::os::raw::c_void,
+            newlen: usize,
+        ) -> std::os::raw::c_int;
+    }
+    let mut level: u32 = 0;
+    let mut len = std::mem::size_of::<u32>();
+    // SAFETY: a NUL-terminated name, a u32 the size the sysctl writes and
+    // its length, and the null/0 pair for a read; the return code is
+    // checked before the value is read.
+    let ret = unsafe {
+        sysctlbyname(
+            c"kern.memorystatus_vm_pressure_level".as_ptr(),
+            std::ptr::from_mut(&mut level).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ret == 0 {
+        level
+    } else {
+        1
     }
 }
 
