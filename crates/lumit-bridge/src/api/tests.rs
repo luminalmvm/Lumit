@@ -2127,6 +2127,22 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     plain
         .set_audio_routes(Some(bus.layer_id), Vec::new())
         .expect("routed");
+    let commit = |op| {
+        let state = project.state().expect("state");
+        let state = state.read().expect("read");
+        state.store.commit(op).expect("committed");
+    };
+    let (of, picture) = (comp.id, solid.layer_id);
+    commit(lumit_core::ops::Op::SetLayerDuck {
+        comp: of,
+        layer: picture,
+        duck: Some(lumit_core::mixer::Duck::behind(plain.layer_id)),
+    });
+    commit(lumit_core::ops::Op::SetLayerParent {
+        comp: of,
+        layer: picture,
+        parent: Some(row.layer_id),
+    });
 
     // What the two rows held before the pack, off the document itself.
     let snapshot = || {
@@ -2170,6 +2186,9 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
 
     let doc = snapshot();
     let scene = doc.comp(comp.id).expect("the scene");
+    let picture = &scene.layers[1];
+    assert_eq!(picture.duck.map(|d| d.behind), Some(packed.layer_id));
+    assert_eq!(picture.parent, None, "the row it followed is in the mix");
     let nested = |layer: &Layer| match layer.kind {
         LayerKind::Precomp { comp } => comp,
         _ => panic!("a Precomp layer"),

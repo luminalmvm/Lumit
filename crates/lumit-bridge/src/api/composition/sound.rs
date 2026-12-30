@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::edits::layers::{duck_behind, let_go};
 
 impl CompositionReference {
     /// This comp's **master fader**, in dB (docs/09 §3.1). 0 is unity;
@@ -329,6 +330,8 @@ impl CompositionReference {
             });
         }
         ops.push(Op::SetFolderChildren { folder, children });
+        let gone = rows.iter().map(|row| row.id).collect();
+        ops.extend(let_go(&comp, &gone));
         for row in &rows {
             ops.push(Op::RemoveLayer {
                 comp: self.id,
@@ -355,6 +358,7 @@ impl CompositionReference {
             index,
             layer: Box::new(layer),
         });
+        ops.extend(duck_behind(&comp, &gone, layer_id));
 
         let group = |begin: bool| -> Result<(), BridgeError> {
             let proj = self.project()?;

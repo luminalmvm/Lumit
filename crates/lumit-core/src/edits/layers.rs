@@ -1,3 +1,4 @@
+use super::comp_settings::through_lock;
 use crate::anim::{Animation, Property};
 use crate::group::retime::{moment_shown, GroupClocks};
 use crate::model::{Composition, Layer};
@@ -29,59 +30,83 @@ impl<'a> Selection<'a> {
 
     pub fn removal(&self) -> Vec<Op> {
         let comp = self.composition.id;
-        let mut ops = Vec::new();
         let removed: BTreeSet<_> = self.rows.iter().map(|(_, l)| l.id).collect();
-        for row in &self.composition.layers {
-            let layer = row.id;
-            if removed.contains(&layer) {
-                continue;
-            }
-            if row
-                .matte
-                .as_ref()
-                .is_some_and(|matte| removed.contains(&matte.layer))
-            {
-                ops.push(Op::SetLayerMatte {
-                    comp,
-                    layer,
-                    matte: None,
-                });
-            }
-            if row.parent.is_some_and(|parent| removed.contains(&parent)) {
-                ops.push(Op::SetLayerParent {
-                    comp,
-                    layer,
-                    parent: None,
-                });
-            }
-            if row.duck.is_some_and(|duck| removed.contains(&duck.behind)) {
-                ops.push(Op::SetLayerDuck {
-                    comp,
-                    layer,
-                    duck: None,
-                });
-            }
-            let mut routes = row.audio_routes.clone();
-            routes.output = routes.output.filter(|output| !removed.contains(output));
-            routes.sends.retain(|send| !removed.contains(&send.bus));
-            routes
-                .sidechains
-                .retain(|port| !removed.contains(&port.source));
-            if routes != row.audio_routes {
-                ops.push(Op::SetLayerRoutes {
-                    comp,
-                    layer,
-                    routes,
-                });
-            }
-        }
-        ops.extend(
-            self.rows
-                .iter()
-                .map(|(_, l)| Op::RemoveLayer { comp, layer: l.id }),
-        );
-        ops
+        let kept = self.composition.layers.iter();
+        kept.filter(|l| !removed.contains(&l.id))
+            .flat_map(|l| cut_links(comp, l, &removed))
+            .chain(
+                self.rows
+                    .iter()
+                    .map(|(_, l)| Op::RemoveLayer { comp, layer: l.id }),
+            )
+            .collect()
     }
+}
+
+pub fn let_go(comp: &Composition, removed: &BTreeSet<Uuid>) -> Vec<Op> {
+    let kept = comp.layers.iter().filter(|l| !removed.contains(&l.id));
+    kept.flat_map(|l| through_lock(comp.id, l, cut_links(comp.id, l, removed)))
+        .collect()
+}
+
+pub fn duck_behind(comp: &Composition, removed: &BTreeSet<Uuid>, behind: Uuid) -> Vec<Op> {
+    let kept = comp.layers.iter().filter(|l| !removed.contains(&l.id));
+    let ducked = kept.filter_map(|l| l.duck.map(|duck| (l, duck)));
+    let moved = ducked.filter(|(_, duck)| removed.contains(&duck.behind));
+    moved
+        .flat_map(|(layer, duck)| {
+            let op = Op::SetLayerDuck {
+                comp: comp.id,
+                layer: layer.id,
+                duck: Some(crate::mixer::Duck { behind, ..duck }),
+            };
+            through_lock(comp.id, layer, vec![op])
+        })
+        .collect()
+}
+
+fn cut_links(comp: Uuid, row: &Layer, removed: &BTreeSet<Uuid>) -> Vec<Op> {
+    let layer = row.id;
+    let mut ops = Vec::new();
+    if row
+        .matte
+        .as_ref()
+        .is_some_and(|matte| removed.contains(&matte.layer))
+    {
+        ops.push(Op::SetLayerMatte {
+            comp,
+            layer,
+            matte: None,
+        });
+    }
+    if row.parent.is_some_and(|parent| removed.contains(&parent)) {
+        ops.push(Op::SetLayerParent {
+            comp,
+            layer,
+            parent: None,
+        });
+    }
+    if row.duck.is_some_and(|duck| removed.contains(&duck.behind)) {
+        ops.push(Op::SetLayerDuck {
+            comp,
+            layer,
+            duck: None,
+        });
+    }
+    let mut routes = row.audio_routes.clone();
+    routes.output = routes.output.filter(|output| !removed.contains(output));
+    routes.sends.retain(|send| !removed.contains(&send.bus));
+    routes
+        .sidechains
+        .retain(|port| !removed.contains(&port.source));
+    if routes != row.audio_routes {
+        ops.push(Op::SetLayerRoutes {
+            comp,
+            layer,
+            routes,
+        });
+    }
+    ops
 }
 
 pub fn copies(

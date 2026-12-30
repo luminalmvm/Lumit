@@ -390,6 +390,8 @@ pub(super) fn precompose_ops(
     if let Some(nested) = &mut nested {
         nested.dissolve(comp.id, &mut ops)?;
     }
+    let gone = packed.iter().map(|l| l.id).collect();
+    ops.extend(super::layers::let_go(comp, &gone));
     for layer in &packed {
         ops.push(Op::RemoveLayer {
             comp: comp.id,

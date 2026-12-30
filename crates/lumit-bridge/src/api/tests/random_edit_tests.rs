@@ -591,6 +591,15 @@ fn faults(doc: &Document) -> Vec<String> {
             if layer.parent.is_some_and(|p| !has(p)) {
                 faults.push(format!("layer {} follows one that is gone", layer.name));
             }
+            let routes = &layer.audio_routes;
+            let linked = (layer.matte.iter().map(|m| m.layer))
+                .chain(layer.duck.map(|d| d.behind))
+                .chain(routes.output)
+                .chain(routes.sends.iter().map(|s| s.bus))
+                .chain(routes.sidechains.iter().map(|s| s.source));
+            if linked.into_iter().any(|id| !has(id)) {
+                faults.push(format!("layer {} is tied to one that is gone", layer.name));
+            }
             if layer.out_point.0 <= layer.in_point.0 {
                 faults.push(format!("layer {} has no length", layer.name));
             }

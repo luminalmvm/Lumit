@@ -199,3 +199,24 @@ fn what_listens_to_a_voice_follows_it_through_a_cut_and_a_move() {
     .unwrap();
     assert_eq!(hears(&doc), ((first, left), (second, right)));
 }
+
+#[test]
+fn a_row_emptied_of_clips_lets_go_of_the_layers_that_followed_it() {
+    let row = track(vec![clip(0, 4)], 0);
+    let gone = row.id;
+    let mut child = track(vec![clip(0, 4)], 0);
+    child.parent = Some(gone);
+    child.switches.locked = true;
+    let (mut doc, comp) = project_of(vec![row, child]);
+    commit(&mut doc, comp, |plan, _| {
+        plan.rows.retain(|row| row.id != gone);
+        plan.gone.push(gone);
+        Ok(())
+    })
+    .unwrap();
+    let [child] = &doc.comp(comp).unwrap().layers[..] else {
+        panic!("the row is gone and its follower is not")
+    };
+    assert_eq!(child.parent, None);
+    assert!(child.switches.locked);
+}
