@@ -26,6 +26,31 @@ pub struct BridgeExportActivity {
     pub mixing: bool,
 }
 
+#[frb(non_opaque)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BridgeExportStopped {
+    pub frames: u64,
+    pub total: u64,
+    pub full: bool,
+    pub needs: u64,
+    pub free: u64,
+}
+
+#[frb(non_opaque)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BridgeExportFault {
+    pub layer: uuid::Uuid,
+    pub frame: u64,
+}
+
+#[frb(sync)]
+pub fn export_queue_carry_on(id: u32, path: Option<String>) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return crate::export::driving::carry::carry_on(id, path);
+    #[cfg(target_arch = "wasm32")]
+    false
+}
+
 impl CompositionReference {
     #[frb(sync)]
     pub fn export_has_edits(&self, id: u32) -> Result<bool, BridgeError> {

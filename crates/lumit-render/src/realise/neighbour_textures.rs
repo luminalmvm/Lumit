@@ -191,7 +191,7 @@ impl super::Realiser<'_> {
             }
             self.upload_raster(&rgba, w, h, format, colour_space, premultiply)
         };
-        let read = (w, h, format, colour_space.clone(), raw, premultiply);
+        let read = (w, h, format, colour_space.clone(), raw, premultiply, None);
         self.kept_picture((pixels, name), read, upload)
     }
 
@@ -246,9 +246,32 @@ impl super::Realiser<'_> {
         }
     }
 
+    pub(super) fn held_picture(
+        &self,
+        known: (&PicturePixels, Option<u128>),
+        read: &Read,
+    ) -> Option<wgpu::Texture> {
+        let mut flow = self.flow?.try_borrow_mut().ok()?;
+        flow.neighbours.sync_config(&self.ctx, self.colour_config);
+        flow.neighbours.held(known, read)
+    }
+
+    pub(super) fn keep_shrunk(
+        &self,
+        known: (&PicturePixels, Option<u128>),
+        read: Read,
+        picture: &wgpu::Texture,
+    ) {
+        if let Some(Ok(mut flow)) = self.flow.map(|f| f.try_borrow_mut()) {
+            let whole = |k: &Kept| k.read.6.is_none() && k.shows(known);
+            flow.neighbours.kept.retain(|k| !whole(k));
+            flow.neighbours.keep(&self.ctx, known, read, picture);
+        }
+    }
+
     pub(super) fn kept_codes(&self, rgba: &PicturePixels, w: u32, h: u32) -> wgpu::Texture {
         let format = lumit_media::decode::PixelFormat::Srgb8;
-        let read = (w, h, format, None, true, false);
+        let read = (w, h, format, None, true, false, None);
         self.kept_picture((rgba, None), read, || {
             self.upload_codes(&self.made(rgba), w, h)
         })
@@ -262,7 +285,7 @@ impl super::Realiser<'_> {
         colour_space: &Option<String>,
         premultiply: bool,
     ) -> wgpu::Texture {
-        let read = (w, h, format, colour_space.clone(), false, premultiply);
+        let read = (w, h, format, colour_space.clone(), false, premultiply, None);
         self.kept_picture((rgba, rgba.name()), read, || {
             self.upload_raster(&self.made(rgba), w, h, format, colour_space, premultiply)
         })
@@ -345,6 +368,12 @@ impl Kept {
             || self.pixels.as_ref().is_some_and(WeakRaster::alive)
     }
 
+    fn shows(&self, (pixels, name): (&PicturePixels, Option<u128>)) -> bool {
+        pixels.made().is_some_and(|p| self.made_of(p))
+            || name.is_some_and(|n| self.name == Some(n))
+            || pixels.name().is_some_and(|n| self.raster == Some(n))
+    }
+
     fn made_of(&self, raster: &Raster) -> bool {
         self.pixels.as_ref().is_some_and(|held| held.is(raster))
     }
@@ -379,6 +408,7 @@ type Read = (
     Option<String>,
     bool,
     bool,
+    Option<u128>,
 );
 
 /// The kept pictures. One stays while its frame is held or its picture is
@@ -417,6 +447,12 @@ impl super::CompositeFlow {
             held = true;
         }
         held
+    }
+
+    #[cfg(test)]
+    pub(crate) fn film_cells(&self) -> Vec<u128> {
+        let kept = self.neighbours.kept.iter();
+        kept.filter(|k| k.read.6.is_some()).map(|k| k.id).collect()
     }
 
     /// Fail a frame whose model will not paint rather than draw it with the
@@ -564,25 +600,40 @@ impl NeighbourTextures {
         &mut self,
         ctx: &lumit_gpu::GpuContext,
         config: Option<&Arc<crate::colour::Loaded>>,
-        (pixels, name): (&PicturePixels, Option<u128>),
+        known: (&PicturePixels, Option<u128>),
         read: Read,
         upload: impl FnOnce() -> wgpu::Texture,
     ) -> wgpu::Texture {
         self.sync_config(ctx, config);
-        let raster = pixels.name();
-        let found = self.kept.iter_mut().find(|k| {
-            (pixels.made().is_some_and(|p| k.made_of(p))
-                || name.is_some_and(|n| k.name == Some(n))
-                || raster.is_some_and(|n| k.raster == Some(n)))
-                && k.read == read
-        });
-        if let Some(k) = found {
-            k.asks = if k.used == self.frame { k.asks + 1 } else { 1 };
-            k.used = self.frame;
-            return k.picture.clone();
+        if let Some(held) = self.held(known, &read) {
+            return held;
         }
-        let (w, h) = (read.0, read.1);
         let picture = upload();
+        self.keep(ctx, known, read, &picture);
+        picture
+    }
+
+    fn held(
+        &mut self,
+        known: (&PicturePixels, Option<u128>),
+        read: &Read,
+    ) -> Option<wgpu::Texture> {
+        let frame = self.frame;
+        let mut kept = self.kept.iter_mut();
+        let k = kept.find(|k| k.shows(known) && k.read == *read)?;
+        k.asks = if k.used == frame { k.asks + 1 } else { 1 };
+        k.used = frame;
+        Some(k.picture.clone())
+    }
+
+    fn keep(
+        &mut self,
+        ctx: &lumit_gpu::GpuContext,
+        (pixels, name): (&PicturePixels, Option<u128>),
+        read: Read,
+        picture: &wgpu::Texture,
+    ) {
+        let (raster, w, h) = (pixels.name(), read.0, read.1);
         // A frame nobody holds any more will never be asked for again.
         self.kept.retain(Kept::held);
         // Under pressure nothing new is kept until one frame asks for it twice.
@@ -622,7 +673,6 @@ impl NeighbourTextures {
                 asks,
             });
         }
-        picture
     }
 
     fn swap_for(&mut self, ledger: &lumit_budget::Ledger, bytes: u64, asks: u64) -> bool {

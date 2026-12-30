@@ -75,7 +75,7 @@ export     Export comps of a project, by default as an H.264 mp4 with sound.
                the work area, or the whole comp when there is none.
   --captions   What happens to caption layers: burn draws them into the picture,
                srt or vtt writes them in a file beside it, and embed carries
-               them inside an mp4 or mov. Without it, the preset's choice.
+               them inside an mp4, mov or mkv. Without it, the preset's choice.
   --out        The file to write. With several comps, the folder they go in.
                Without it, beside the project, named as Lumit's Export window
                names them, never over a file.
@@ -570,6 +570,9 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
             .ok_or("This build of Lumit cannot export.")?,
     };
     settings.captions = how.captions.unwrap_or(settings.captions);
+    if let Some(out) = how.out.as_ref().filter(|out| !out.is_dir()) {
+        crate::export::pairs::settle(&mut settings, out);
+    }
     if let Some(data) = &how.data {
         return rows::export(project, &how, data, &settings);
     }
@@ -698,6 +701,7 @@ fn export_one(
     if let Some(preset) = crate::export::preset_get(&settings.preset, Some(found)) {
         settings = BridgeExportSpec {
             captions: settings.captions,
+            codec: settings.codec,
             ..preset
         };
     }

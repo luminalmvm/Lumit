@@ -30,9 +30,7 @@ use crate::export::{check::addon_missing, opens::silent as opens_silent};
 ///
 /// `width`/`height` of zero mean "the composition's own size", which is what the
 /// dialogue shows until somebody types over it. `bitrate_mbps` of zero means the
-/// encoder's own default — a quality nobody chose is better than a number this
-/// layer invented — and is a *different answer* from `bitrate_auto`, which works
-/// a delivery-quality rate out from the frame and the rate.
+/// encoder's own default, a *different answer* from `bitrate_auto`.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -44,11 +42,13 @@ pub struct BridgeExportSpec {
     pub codec: String,
     pub width: u32,
     pub height: u32,
-    pub bitrate_mbps: u32,
-    /// The VBR peak in Mb/s; zero takes the customary 1.5× of the target. A
-    /// preset carries its own peak, which is why this crosses rather than being
-    /// worked out from the target on the way over.
-    pub peak_mbps: u32,
+    #[serde(serialize_with = "crate::export::whole")]
+    pub bitrate_mbps: f64,
+    /// The VBR peak in Mb/s; zero takes the customary 1.5× of the target.
+    #[serde(serialize_with = "crate::export::whole")]
+    pub peak_mbps: f64,
+    #[frb(default = 0)]
+    pub max_bytes: u32,
     /// Work the bitrate out from the frame and the rate. Overrides
     /// `bitrate_mbps`; a blank field (zero) with this off means the encoder
     /// chooses its own quality, which is what blank has always meant.
@@ -228,8 +228,9 @@ impl Default for BridgeExportSpec {
             codec: "h264".to_owned(),
             width: 0,
             height: 0,
-            bitrate_mbps: 0,
-            peak_mbps: 0,
+            bitrate_mbps: 0.0,
+            peak_mbps: 0.0,
+            max_bytes: 0,
             bitrate_auto: true,
             constant_bitrate: false,
             fps: 0.0,
@@ -491,15 +492,6 @@ pub fn export_crop_for(spec: BridgeExportSpec, comp_width: u32, comp_height: u32
     crate::export::crop_for(&spec, comp_width, comp_height)
 }
 
-/// The video bitrate this spec runs with, in bits per second, for a frame of
-/// `width` × `height` at `fps` — the typed number, or the one *Auto* works out.
-/// Zero when the format has no bitrate to choose or the encoder is choosing its
-/// own quality, which is when the footer offers no size estimate.
-#[frb(sync)]
-pub fn export_resolved_bitrate(spec: BridgeExportSpec, width: u32, height: u32, fps: f64) -> i64 {
-    crate::export::resolved_bitrate(&spec, width, height, fps)
-}
-
 /// Every preset the list shows, group by group, with sizes worked out for
 /// `comp`. `used` is the preset in force already, which is always in it.
 #[frb(sync)]
@@ -635,6 +627,8 @@ pub struct BridgeExportQueueItem {
     #[frb(default = false)]
     pub armed: bool,
     pub activity: Option<session::BridgeExportActivity>,
+    pub stopped: Option<session::BridgeExportStopped>,
+    pub fault: Option<session::BridgeExportFault>,
     #[frb(default = false)]
     pub held: bool,
     pub id: u32,
@@ -800,6 +794,8 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
             held: row.held,
             armed: row.armed,
             activity: row.activity,
+            stopped: row.stopped,
+            fault: row.fault,
             id: row.id,
             group: row.group,
             group_name: row.group_name,

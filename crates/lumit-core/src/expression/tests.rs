@@ -140,7 +140,7 @@ fn a_layer_is_active_only_inside_its_span() {
     assert_eq!(says("thisComp.layer('Card').enabled ? 1 : 0", 0.5), 1.0);
 }
 
-fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
+pub(crate) fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
     use crate::model::{Composition, ProjectItem};
     use crate::time::{Duration, FrameRate, Rational};
 
@@ -174,7 +174,7 @@ fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
     (Arc::new(doc), id)
 }
 
-fn driven_layer(name: &str, expression: &str) -> crate::model::Layer {
+pub(crate) fn driven_layer(name: &str, expression: &str) -> crate::model::Layer {
     use crate::anim::Animation;
     use crate::model::{LayerKind, Switches, TransformGroup};
     use crate::time::{CompTime, Rational};

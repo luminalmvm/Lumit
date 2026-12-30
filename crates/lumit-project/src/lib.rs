@@ -559,21 +559,25 @@ pub fn recover(
     let mut doc = read_document(&mut zip, &manifest)?;
     let ops = journal(doc.id)?;
     let mut replay = |doc: &mut Document, mut done: usize| {
+        let unplaced = lumit_core::fx::builtins::unplaced_copies(doc);
         while let Some(op) = ops.get(done) {
             if !carry_on(done, ops.len()) || lumit_core::ops::apply(doc, op).is_err() {
                 break;
             }
             done += 1;
         }
+        if !unplaced.is_empty() {
+            lumit_core::fx::builtins::keep_unplaced_copies(doc, |id| unplaced.contains(&id));
+        }
         done
     };
     let older = semver_triple(&manifest.schema_version) < semver_triple(SCHEMA_VERSION);
     let before = older.then(|| doc.clone());
-    bring_up_to_date(&mut doc, &manifest.schema_version);
+    bring_up_to_date(&mut doc, &manifest);
     let mut applied = replay(&mut doc, 0);
     if let Some(mut before) = before.filter(|_| applied < ops.len()) {
         let earlier = replay(&mut before, 0);
-        bring_up_to_date(&mut before, &manifest.schema_version);
+        bring_up_to_date(&mut before, &manifest);
         let further = replay(&mut before, earlier);
         if further > applied {
             applied = further;
@@ -615,12 +619,17 @@ fn read_project<R: Read + Seek>(
     manifest: &Manifest,
 ) -> Result<Document, ProjectError> {
     let mut doc = read_document(zip, manifest)?;
-    bring_up_to_date(&mut doc, &manifest.schema_version);
+    bring_up_to_date(&mut doc, manifest);
     Ok(doc)
 }
 
-fn bring_up_to_date(doc: &mut Document, schema_version: &str) {
-    keep_older_looks(doc, schema_version);
+fn bring_up_to_date(doc: &mut Document, manifest: &Manifest) {
+    keep_older_looks(doc, &manifest.schema_version);
+    let wrote = manifest.written_by.strip_prefix("lumit ");
+    let wrote = wrote.and_then(|v| semver_triple(v.split('-').next()?));
+    if wrote.is_some_and(|v| v < (0, 11, 0)) {
+        lumit_core::fx::builtins::keep_unplaced_copies(doc, |_| true);
+    }
     lumit_core::captions::titles::upgrade(doc);
 }
 
@@ -954,6 +963,10 @@ pub fn planes_cache_dir() -> Option<PathBuf> {
 pub fn addons_dir() -> Option<PathBuf> {
     let dirs = dirs::project_dirs()?;
     Some(dirs.data_local_dir().join("addons"))
+}
+
+pub fn textures_dir() -> Option<PathBuf> {
+    Some(dirs::project_dirs()?.data_local_dir().join("textures"))
 }
 
 pub fn recordings_dir() -> Option<PathBuf> {

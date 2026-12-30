@@ -60,12 +60,52 @@ pub(crate) fn update_snapshot(
         _ => return false,
     }
     let item = &mut guard.queue[index];
+    #[cfg(not(target_arch = "wasm32"))]
+    if !matches!(&item.source, Source::Document(was) if std::sync::Arc::ptr_eq(was, &doc)) {
+        item.tries.folders.clear();
+    }
     item.comp_name.clone_from(&source.name);
     item.source = Source::Document(doc);
     item.facts = facts::Facts::default();
     item.kept = None;
     changed();
     true
+}
+
+pub(crate) fn relinked(relink: Uuid, ops: Option<&crate::relink::Edits<'_>>) {
+    let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    let mut waited = false;
+    let mut last = None;
+    for item in &mut guard.queue {
+        let before = item.relinks.len();
+        item.relinks.retain(|id| *id != relink);
+        if item.relinks.len() == before {
+            continue;
+        }
+        waited = true;
+        let (Source::Document(doc), Some(ops)) = (&mut item.source, ops) else {
+            continue;
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        item.tries.folders.clear();
+        let was = doc.clone();
+        match &last {
+            Some((of, new)) if std::sync::Arc::ptr_eq(of, &was) => {
+                item.facts = facts::Facts::default();
+                *doc = std::sync::Arc::clone(new)
+            }
+            _ => {
+                if let Ok(new) = versioned(&was, &ops(&was)) {
+                    item.facts = facts::Facts::default();
+                    *doc = new.clone();
+                    last = Some((was, new));
+                }
+            }
+        }
+    }
+    if waited {
+        pump(&mut guard);
+    }
 }
 
 pub(crate) fn keep_analyses(closing: impl Fn(Uuid) -> bool) {

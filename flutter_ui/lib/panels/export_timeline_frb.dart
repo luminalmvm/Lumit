@@ -10,6 +10,7 @@ import '../l10n/strings.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/export.dart';
 import '../state/comp_time.dart' show regionsOf;
+import '../state/export_plan.dart' show exportHalted;
 import '../state/export_session.dart';
 import '../state/playhead_drag.dart';
 import '../state/timecode.dart';
@@ -215,10 +216,11 @@ class _ExportTimelinePanelState extends State<ExportTimelinePanel>
     final running = row != null && d.active?.id == row.id;
     final state = switch (row?.state) {
       null => null,
+      _ when exportHalted(row!) => l10n.exportStopped,
       BridgeExportQueueState_Waiting() =>
-        row!.held ? l10n.remotePaused : l10n.exportQueueWaiting,
+        row.held ? l10n.remotePaused : l10n.exportQueueWaiting,
       BridgeExportQueueState_Running() =>
-        row!.held ? l10n.remotePaused : l10n.exportingNotice,
+        row.held ? l10n.remotePaused : l10n.exportingNotice,
       BridgeExportQueueState_Done() => l10n.exportQueueDone,
       BridgeExportQueueState_Failed(:final error) =>
         error == 'cancelled' ? l10n.exportCancelled : l10n.exportQueueFailed,

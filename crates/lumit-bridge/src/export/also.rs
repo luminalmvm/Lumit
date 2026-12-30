@@ -23,7 +23,7 @@ pub(super) fn from_engine(
 ) -> Vec<BridgeExportAlso> {
     also.iter()
         .map(|a| BridgeExportAlso {
-            codec: super::format_key(a.format).to_owned(),
+            codec: super::format_key(a.format),
             suffix: a.suffix.clone(),
             spec: a.own.as_ref().and_then(super::from_export_spec),
         })

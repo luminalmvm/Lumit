@@ -43,7 +43,12 @@ typedef _Render = (ExportJob, List<BridgeExportAlso>);
 
 typedef _Slot = (ExportGroup, ExportFile, (String, int, int), String);
 
-enum ExportStanding { waiting, paused, running, done }
+enum ExportStanding { waiting, paused, running, stopped, done }
+
+bool exportHalted(BridgeExportQueueItem item) =>
+    item.stopped != null &&
+    (item.state is BridgeExportQueueState_Failed ||
+        item.state is BridgeExportQueueState_Waiting && item.held);
 
 bool exportIsStill(String codec) => codec.endsWith('_still');
 bool exportIsStems(String codec) => codec.endsWith('_stems');
@@ -933,7 +938,7 @@ class ExportList extends ChangeNotifier {
     if (mine.isEmpty || mine.length < file.jobs.length) return null;
     if (mine.any((r) =>
         r.facts.edited || r.facts.missing ||
-        r.state is BridgeExportQueueState_Failed)) {
+        r.state is BridgeExportQueueState_Failed && r.stopped == null)) {
       return null;
     }
     bool any(bool Function(BridgeExportQueueItem) test) => mine.any(test);
@@ -943,6 +948,7 @@ class ExportList extends ChangeNotifier {
     if (any((r) => r.state is BridgeExportQueueState_Running)) {
       return ExportStanding.running;
     }
+    if (any(exportHalted)) return ExportStanding.stopped;
     return any((r) => r.state is BridgeExportQueueState_Waiting)
         ? ExportStanding.waiting
         : ExportStanding.done;

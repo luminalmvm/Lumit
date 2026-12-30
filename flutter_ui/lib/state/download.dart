@@ -41,7 +41,7 @@ const String verifyChecksum = 'checksum';
 /// asking anonymously means Lumit never holds a token.
 Future<String> fetchText(Uri url, {String? accept}) async {
   final client = HttpClient()..connectionTimeout = downloadConnectTimeout;
-  try {
+  Future<String> read() async {
     final request = await client.getUrl(url);
     request.headers.set(HttpHeaders.userAgentHeader, 'Lumit');
     if (accept != null) request.headers.set(HttpHeaders.acceptHeader, accept);
@@ -53,6 +53,10 @@ Future<String> fetchText(Uri url, {String? accept}) async {
           uri: url);
     }
     return await response.transform(utf8.decoder).join();
+  }
+
+  try {
+    return await read().timeout(_stalled);
   } finally {
     client.close(force: true);
   }

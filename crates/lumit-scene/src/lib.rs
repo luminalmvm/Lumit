@@ -28,6 +28,7 @@ pub mod pose;
 mod settle;
 mod stl_file;
 mod usd;
+pub mod uv_lines;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fixtures;

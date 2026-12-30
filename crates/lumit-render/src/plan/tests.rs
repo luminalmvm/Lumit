@@ -375,6 +375,59 @@ fn a_retimed_precomp_plans_and_holds_by_its_mapped_time() {
 }
 
 #[test]
+fn a_comp_another_layer_reads_is_planned_past_its_guides() {
+    use lumit_core::model::{MatteChannel, MatteRef, SolidDef};
+
+    let mut doc = Document::new();
+    let item = footage(&mut doc);
+    let def = Uuid::now_v7();
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: def,
+        name: "lines".into(),
+        colour: LinearColour([1.0; 4]),
+        width: 64,
+        height: 64,
+        extra: serde_json::Map::new(),
+    }));
+    let mut lines = layer(LayerKind::Solid { def });
+    lines.transform = lumit_core::edits::centred_transform(64.0, 64.0, 64, 64);
+    lines.switches.solo = true;
+    let inner = comp(60, vec![lines, layer(LayerKind::Footage { item })]);
+    let mut placed = layer(LayerKind::Precomp { comp: inner.id });
+    placed.switches.visible = false;
+    let mut reader = layer(LayerKind::Solid { def });
+    reader.matte = Some(MatteRef {
+        layer: placed.id,
+        channel: MatteChannel::Alpha,
+        inverted: false,
+        source: lumit_core::model::LayerInputSource::default(),
+    });
+    let outer = comp(60, vec![placed, reader]);
+    let (inner_id, outer_id) = (inner.id, outer.id);
+    doc.items.push(ProjectItem::Composition(inner.into()));
+    doc.items.push(ProjectItem::Composition(outer.into()));
+    let probes: HashMap<Uuid, crate::source::SourceProbe> = [(item, CLIP)].into_iter().collect();
+    let held = |_: &std::sync::Arc<Document>,
+                _: &Composition,
+                _: f64,
+                _: Option<&lumit_core::model::EffectInstance>,
+                _: &[f32]| true;
+    for guide in [false, true] {
+        doc.comp_mut(inner_id).unwrap().layers[0].switches.guide = guide;
+        let doc = std::sync::Arc::new(doc.clone());
+        let jobs = plan_comp_frame_held(
+            &doc,
+            doc.comp(outer_id).unwrap(),
+            0.0,
+            Quality::default(),
+            &probes,
+            Some(&held),
+        );
+        assert_eq!(jobs.len(), usize::from(guide));
+    }
+}
+
+#[test]
 fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
     let mut doc = Document::new();
     let (above_item, below_item) = (footage(&mut doc), footage(&mut doc));

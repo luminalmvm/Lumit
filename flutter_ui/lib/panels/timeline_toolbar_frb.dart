@@ -18,6 +18,7 @@ import '../state/settings.dart';
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../shell/dock_widget.dart' show PanelFloor;
 import '../shell/menu_bar_frb.dart'
     show newLayerFrb, newLayerRow, pasteSelectionFrb;
 import '../widgets/playhead_clock.dart';
@@ -131,12 +132,7 @@ class Toolbar extends StatelessWidget {
     // timecode, as in After Effects: a comp trimmed to start at 3 seconds
     // reads 00:00:03:00 and the frame there, on its first frame.
     final start = model.startFrame;
-    return Container(
-      key: const ValueKey('tl-toolbar'),
-      height: t.density.timelineChromeRow + DensityTokens.navigatorBand,
-      color: t.m.panel,
-      padding: const EdgeInsets.only(left: 10, right: 8, bottom: 1),
-      child: Row(
+    final readoutsAndSearch = Row(
         children: [
           ListenableBuilder(
             listenable: Listenable.merge([playhead, ui.workspace]),
@@ -219,6 +215,16 @@ class Toolbar extends StatelessWidget {
               ),
             ),
           ),
+        ],
+    );
+    return Container(
+      key: const ValueKey('tl-toolbar'),
+      height: t.density.timelineChromeRow + DensityTokens.navigatorBand,
+      color: t.m.panel,
+      padding: const EdgeInsets.only(left: 10, right: 8, bottom: 1),
+      child: Row(
+        children: [
+          Expanded(child: PanelFloor(minWidth: 260, child: readoutsAndSearch)),
           const SizedBox(width: outlineGap),
           // The two modes, at the far right of the row (§12A.1).
           // Kicker segments rather than icons: "Layers" and "Graph" are the

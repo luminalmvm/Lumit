@@ -113,7 +113,15 @@ impl Realiser<'_> {
             .filter(|(l, _)| shown(l))
             .filter_map(|(l, group)| match &l.source {
                 DrawSource::Model(m) => {
-                    let looks = m.looks.iter().map(|k| self.look_without_camera(k));
+                    let looks = m.looks.iter().map(|k| {
+                        let mut look = self.look_without_camera(k);
+                        if let Some(filmed) =
+                            k.film.as_ref().and_then(|f| self.film_look(k, f, true))
+                        {
+                            (look.material, look.pictures) = filmed;
+                        }
+                        look
+                    });
                     Some((l, looks.collect(), group))
                 }
                 _ => None,

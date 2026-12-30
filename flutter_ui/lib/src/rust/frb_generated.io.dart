@@ -54,6 +54,7 @@ import 'api/export/session.dart';
 import 'api/export/strip.dart';
 import 'api/expressions.dart';
 import 'api/extensions.dart';
+import 'api/film_path.dart';
 import 'api/flare.dart';
 import 'api/folder.dart';
 import 'api/footage.dart';
@@ -86,6 +87,7 @@ import 'api/mixer.dart';
 import 'api/model.dart';
 import 'api/model_patch.dart';
 import 'api/model_rows.dart';
+import 'api/model_texture.dart';
 import 'api/multicam.dart';
 import 'api/multicam/grid.dart';
 import 'api/multicam/make.dart';
@@ -868,6 +870,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeExportFault dco_decode_box_autoadd_bridge_export_fault(dynamic raw);
+
+  @protected
   BridgeExportForecast dco_decode_box_autoadd_bridge_export_forecast(
       dynamic raw);
 
@@ -883,6 +888,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportSpec dco_decode_box_autoadd_bridge_export_spec(dynamic raw);
+
+  @protected
+  BridgeExportStopped dco_decode_box_autoadd_bridge_export_stopped(dynamic raw);
 
   @protected
   BridgeExpressionLanguage dco_decode_box_autoadd_bridge_expression_language(
@@ -1258,6 +1266,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextStyle dco_decode_box_autoadd_bridge_text_style(dynamic raw);
+
+  @protected
+  BridgeTextureNames dco_decode_box_autoadd_bridge_texture_names(dynamic raw);
 
   @protected
   BridgeTimelineControls dco_decode_box_autoadd_bridge_timeline_controls(
@@ -1834,6 +1845,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeExportFacts dco_decode_bridge_export_facts(dynamic raw);
 
   @protected
+  BridgeExportFault dco_decode_bridge_export_fault(dynamic raw);
+
+  @protected
   BridgeExportFaults dco_decode_bridge_export_faults(dynamic raw);
 
   @protected
@@ -1880,6 +1894,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportState dco_decode_bridge_export_state(dynamic raw);
+
+  @protected
+  BridgeExportStopped dco_decode_bridge_export_stopped(dynamic raw);
 
   @protected
   BridgeExpressionLanguage dco_decode_bridge_expression_language(dynamic raw);
@@ -2339,6 +2356,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeMulticamSync dco_decode_bridge_multicam_sync(dynamic raw);
+
+  @protected
+  BridgeNewPath dco_decode_bridge_new_path(dynamic raw);
 
   @protected
   BridgeNodeColour dco_decode_bridge_node_colour(dynamic raw);
@@ -3034,6 +3054,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextStyle dco_decode_bridge_text_style(dynamic raw);
+
+  @protected
+  BridgeTextureNames dco_decode_bridge_texture_names(dynamic raw);
 
   @protected
   BridgeTierBudget dco_decode_bridge_tier_budget(dynamic raw);
@@ -3925,6 +3948,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dco_decode_list_record_bridge_transform_prop_string(dynamic raw);
 
   @protected
+  List<(double, double)> dco_decode_list_record_f_64_f_64(dynamic raw);
+
+  @protected
   List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
 
   @protected
@@ -4138,6 +4164,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeExportFault? dco_decode_opt_box_autoadd_bridge_export_fault(
+      dynamic raw);
+
+  @protected
   BridgeExportForecast? dco_decode_opt_box_autoadd_bridge_export_forecast(
       dynamic raw);
 
@@ -4154,6 +4184,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportSpec? dco_decode_opt_box_autoadd_bridge_export_spec(dynamic raw);
+
+  @protected
+  BridgeExportStopped? dco_decode_opt_box_autoadd_bridge_export_stopped(
+      dynamic raw);
 
   @protected
   BridgeExpressionLanguage?
@@ -5387,6 +5421,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeExportFault sse_decode_box_autoadd_bridge_export_fault(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeExportForecast sse_decode_box_autoadd_bridge_export_forecast(
       SseDeserializer deserializer);
 
@@ -5404,6 +5442,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportSpec sse_decode_box_autoadd_bridge_export_spec(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExportStopped sse_decode_box_autoadd_bridge_export_stopped(
       SseDeserializer deserializer);
 
   @protected
@@ -5864,6 +5906,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextStyle sse_decode_box_autoadd_bridge_text_style(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeTextureNames sse_decode_box_autoadd_bridge_texture_names(
       SseDeserializer deserializer);
 
   @protected
@@ -6533,6 +6579,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeExportFault sse_decode_bridge_export_fault(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeExportFaults sse_decode_bridge_export_faults(
       SseDeserializer deserializer);
 
@@ -6589,6 +6639,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportState sse_decode_bridge_export_state(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExportStopped sse_decode_bridge_export_stopped(
       SseDeserializer deserializer);
 
   @protected
@@ -7125,6 +7179,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeMulticamSync sse_decode_bridge_multicam_sync(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeNewPath sse_decode_bridge_new_path(SseDeserializer deserializer);
 
   @protected
   BridgeNodeColour sse_decode_bridge_node_colour(SseDeserializer deserializer);
@@ -7945,6 +8002,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextStyle sse_decode_bridge_text_style(SseDeserializer deserializer);
+
+  @protected
+  BridgeTextureNames sse_decode_bridge_texture_names(
+      SseDeserializer deserializer);
 
   @protected
   BridgeTierBudget sse_decode_bridge_tier_budget(SseDeserializer deserializer);
@@ -9037,6 +9098,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  List<(double, double)> sse_decode_list_record_f_64_f_64(
+      SseDeserializer deserializer);
+
+  @protected
   List<(String, String)> sse_decode_list_record_string_string(
       SseDeserializer deserializer);
 
@@ -9281,6 +9346,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeExportFault? sse_decode_opt_box_autoadd_bridge_export_fault(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeExportForecast? sse_decode_opt_box_autoadd_bridge_export_forecast(
       SseDeserializer deserializer);
 
@@ -9298,6 +9367,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportSpec? sse_decode_opt_box_autoadd_bridge_export_spec(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExportStopped? sse_decode_opt_box_autoadd_bridge_export_stopped(
       SseDeserializer deserializer);
 
   @protected
@@ -10594,6 +10667,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportDefaults self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_export_fault(
+      BridgeExportFault self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_export_forecast(
       BridgeExportForecast self, SseSerializer serializer);
 
@@ -10612,6 +10689,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_export_spec(
       BridgeExportSpec self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_export_stopped(
+      BridgeExportStopped self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_expression_language(
@@ -11076,6 +11157,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_text_style(
       BridgeTextStyle self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_texture_names(
+      BridgeTextureNames self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_timeline_controls(
@@ -11799,6 +11884,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportFacts self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_export_fault(
+      BridgeExportFault self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_export_faults(
       BridgeExportFaults self, SseSerializer serializer);
 
@@ -11861,6 +11950,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_export_state(
       BridgeExportState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_export_stopped(
+      BridgeExportStopped self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_expression_language(
@@ -12461,6 +12554,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_multicam_sync(
       BridgeMulticamSync self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_new_path(BridgeNewPath self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_node_colour(
@@ -13364,6 +13460,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_text_style(
       BridgeTextStyle self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_texture_names(
+      BridgeTextureNames self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_tier_budget(
@@ -14491,6 +14591,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<(BridgeTransformProp, String)> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_record_f_64_f_64(
+      List<(double, double)> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_record_string_string(
       List<(String, String)> self, SseSerializer serializer);
 
@@ -14729,6 +14833,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportActivity? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_export_fault(
+      BridgeExportFault? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_export_forecast(
       BridgeExportForecast? self, SseSerializer serializer);
 
@@ -14747,6 +14855,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_export_spec(
       BridgeExportSpec? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_export_stopped(
+      BridgeExportStopped? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_expression_language(

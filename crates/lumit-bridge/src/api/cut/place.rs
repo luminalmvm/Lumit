@@ -5,12 +5,13 @@ pub mod timeline;
 
 use super::*;
 use crate::api::layer::BridgeSpan;
-use lumit_core::sequence::geometry::{PicturePlacement, Sizing};
+use lumit_core::sequence::geometry::PicturePlacement;
 use std::collections::HashSet;
 
 #[cfg(test)]
 #[test]
 fn fitting_2k_leaves_the_creative_scale_at_one_hundred() {
+    use lumit_core::sequence::geometry::Sizing;
     let mut p = PicturePlacement::new((2048., 1080.), (1920., 1080.), Sizing::Fit);
     assert_eq!(p.factors(), (0.9375, 0.9375));
     assert_eq!(p.transform.scale_x.value_at(0.), 100.);
@@ -116,7 +117,7 @@ impl Edit<'_> {
         if clip.placement.is_some() {
             clip.resize_picture(size, canvas);
         } else {
-            clip.placement = Some(Box::new(PicturePlacement::new(size, canvas, Sizing::Fit)));
+            clip.placement = PicturePlacement::arriving(clip.source, size, canvas);
         }
     }
 
@@ -780,12 +781,8 @@ impl Edit<'_> {
         }
         let canvas = (self.comp.width.into(), self.comp.height.into());
         let mut insert = |row: usize, mut clip: Clip| {
-            if Some(row) == picture && (width, height) != canvas && clip.placement.is_none() {
-                clip.placement = Some(Box::new(PicturePlacement::new(
-                    (width, height),
-                    canvas,
-                    Sizing::Original,
-                )));
+            if Some(row) == picture && clip.placement.is_none() {
+                clip.placement = PicturePlacement::arriving(clip.source, (width, height), canvas);
             }
             clip.audible = Some(row) == sound;
             let dropped = clip.id;

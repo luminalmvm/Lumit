@@ -52,6 +52,7 @@ mod path_key_clipboard_tests;
 #[cfg(feature = "media")]
 mod placed_video_tests;
 mod template_tests;
+mod texture_tests;
 mod transcript_tests;
 
 /// A project holding a folder that lists one footage item, plus a second
@@ -2442,7 +2443,7 @@ fn the_queue_holds_its_items_until_it_is_started() {
     let spec = BridgeExportSpec {
         preset: "YouTube 1080p60".into(),
         bitrate_auto: false,
-        bitrate_mbps: 16,
+        bitrate_mbps: 16.0,
         range_start_frame: 4,
         range_end_frame: 12,
         ..BridgeExportSpec::default()
@@ -6960,6 +6961,50 @@ fn wiggle_into_blur(layer: &LayerReference) -> (Uuid, Uuid) {
         )
         .expect("a number into a number");
     (blur, wiggle_id)
+}
+
+#[test]
+fn a_wired_row_shows_the_number_on_its_wire() {
+    use crate::api::drive::driven_value_at;
+    let (_project, layer) = layer_to_wire();
+    layer.add_effect("blur".into()).expect("a blur");
+    layer.add_effect("shake".into()).expect("a shake");
+    let stack = layer.get_effects().expect("stack");
+    let (blur, shake) = (stack[0].id(), stack[1].id());
+    let wiggle = layer.new_driver("wiggle".into()).expect("a wiggle");
+    let from = BridgeOutputRef::Driver {
+        node: wiggle.id(),
+        port: "value".into(),
+    };
+    let edge = |effect, port: &str| BridgeGraphEdge {
+        from: from.clone(),
+        to: BridgeInputRef::Param {
+            node: BridgeNodeRef::Effect(effect),
+            port: port.into(),
+        },
+    };
+    layer
+        .set_graph(
+            vec![wiggle],
+            BridgeGraphWiring {
+                out_unwired: false,
+                edges: vec![edge(blur, "radius"), edge(shake, "seed")],
+                layout: Vec::new(),
+                exposed: Vec::new(),
+                groups: Vec::new(),
+            },
+        )
+        .expect("one wiggle into both");
+    let shown = |effect, param: &str| -> Vec<f64> {
+        (1..40)
+            .map(|f| driven_value_at(layer.clone(), effect, param.into(), f))
+            .map(|v| v.expect("readable").expect("wired"))
+            .collect()
+    };
+    let radius = shown(blur, "radius");
+    assert!(radius.iter().any(|v| v.fract().abs() > 0.01), "{radius:?}");
+    let seed = shown(shake, "seed");
+    assert!(seed.iter().all(|v| v.fract() == 0.0), "{seed:?}");
 }
 
 /// A blur driven by a Wiggle, copied off one layer and pasted on

@@ -13,3 +13,29 @@ BridgeExportSpec exportSpecOver(
         required int end}) =>
     BridgeLib.instance.api
         .crateApiExportStripExportSpecOver(spec: spec, first: first, end: end);
+
+int exportResolvedBitrate(
+        {required BridgeExportSpec spec,
+        required int width,
+        required int height,
+        required double fps,
+        required int frames}) =>
+    BridgeLib.instance.api.crateApiExportStripExportResolvedBitrate(
+        spec: spec, width: width, height: height, fps: fps, frames: frames);
+
+BridgeExportSpec exportSpecSample(
+        {required BridgeExportSpec spec,
+        required int first,
+        required int end,
+        required int width,
+        required int height,
+        required double fps,
+        required int frames}) =>
+    BridgeLib.instance.api.crateApiExportStripExportSpecSample(
+        spec: spec,
+        first: first,
+        end: end,
+        width: width,
+        height: height,
+        fps: fps,
+        frames: frames);

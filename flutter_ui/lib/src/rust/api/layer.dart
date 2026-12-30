@@ -14,6 +14,7 @@ import 'captions.dart';
 import 'composition.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
+import 'film_path.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_groups.dart';
@@ -30,6 +31,7 @@ import 'lens.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_rows.dart';
+import 'model_texture.dart';
 import 'multicam.dart';
 import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -3868,6 +3870,12 @@ class LayerReference {
   void duplicateSystem({required UuidValue effect}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceDuplicateSystem(that: this, effect: effect);
 
+  Future<CompositionReference> editTexture(
+          {required BridgeEffectInstance material,
+          required BridgeTextureNames names}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceEditTexture(
+          that: this, material: material, names: names);
+
   void enableWordTiming({required UuidValue clip}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceEnableWordTiming(that: this, clip: clip);
 
@@ -4486,6 +4494,14 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceIsVectorLayer(
         that: this,
       );
+
+  void layDrawnFilm({required UuidValue strip, required List<double> points}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceLayDrawnFilm(
+          that: this, strip: strip, points: points);
+
+  void layFilm({required UuidValue strip, required BridgeNewPath path}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceLayFilm(
+          that: this, strip: strip, path: path);
 
   bool linkColours(
           {required List<BridgeColourSpot> spots, BridgeColourLink? link}) =>

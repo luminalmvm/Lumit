@@ -8,7 +8,7 @@ import '../../frb_generated.dart';
 import '../state.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `brightness`, `clear`, `draw`, `frame_of`, `lift_lone`, `open`, `opens_here`, `parent_of`, `picture`, `poster`, `step`, `turn_at`, `walk`
+// These functions are ignored because they are not marked as `pub`: `brightness`, `busy`, `clear`, `frame_of`, `hold`, `lift_lone`, `open`, `opens_here`, `parent_of`, `picture`, `poster`, `sheet`, `step`, `turn_at`, `walk`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Pose`, `Stage`
 
 Future<List<BridgeLibraryModel>> libraryModels({required String folder}) =>

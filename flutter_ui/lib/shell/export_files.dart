@@ -12,6 +12,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../panels/export_strip.dart';
+import '../panels/layer_fold_frb.dart' show isModifiedClick;
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
 import '../state/comp_time.dart' show regionsOf;
 import '../state/export_plan.dart';
@@ -43,6 +44,8 @@ String exportSpanLabel(ExportSpan span, (int, int)? work) => switch (span) {
       ExportSpan.regions => l10n.exportSpanRegions,
       ExportSpan.custom => l10n.custom,
     };
+
+typedef _Kind = ({String? preset, String? codec});
 
 class ExportFiles extends StatefulWidget {
   const ExportFiles(
@@ -100,7 +103,7 @@ class _ExportFilesState extends State<ExportFiles> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return ListenableBuilder(
-      listenable: Listenable.merge([_list, _session.rows]),
+      listenable: Listenable.merge([_list, _session.rows, _session.beside]),
       builder: (context, _) {
         final rows = _session.rows.value;
         final front = _list.group;
@@ -330,6 +333,8 @@ class _ExportFilesState extends State<ExportFiles> {
     if (at.every((s) => s != null)) {
       if (at.contains(ExportStanding.paused)) {
         words = l10n.remotePaused;
+      } else if (at.contains(ExportStanding.stopped)) {
+        words = l10n.exportStopped;
       } else if (at.contains(ExportStanding.running) ||
           at.contains(ExportStanding.waiting) &&
               at.contains(ExportStanding.done)) {
@@ -341,11 +346,14 @@ class _ExportFilesState extends State<ExportFiles> {
     }
     final done = words == null && at.every((s) => s == ExportStanding.done);
     final written = done ? _written(files, rows) : null;
+    final under = written == null && files.any((f) => f.under);
     return Row(mainAxisSize: MainAxisSize.min, children: [
       if (words != null)
         Text(words, style: dialogMono(t).copyWith(color: t.textSecondary))
-      else if ((written ?? size) case final bytes? when bytes > 0)
-        Text(fileSize(bytes), style: dialogMono(t)),
+      else if ((written ?? size) case final bytes?
+          when bytes > 0 && (!under || files.length == 1))
+        Text(under ? l10n.exportUnder(fileSize(bytes)) : fileSize(bytes),
+            style: dialogMono(t)),
       if (done) ...[
         const SizedBox(width: 6),
         glyph.LumitIcon(LumitIcons.tick,
@@ -484,7 +492,8 @@ class _ExportFilesState extends State<ExportFiles> {
 
   Widget _row(LumitTheme t, ExportGroup of, ExportFile file, int middle,
       List<BridgeExportQueueItem> rows) {
-    final on = file == _list.open && _list.files.length > 1;
+    final on = file == _list.open && _list.files.length > 1 ||
+        file == _session.pair?.$2;
     final leaf = (file.lands.firstOrNull ?? _list.wanted(file))
         .split(RegExp(r'[/\\]'))
         .last;
@@ -500,11 +509,13 @@ class _ExportFilesState extends State<ExportFiles> {
       open: (at) => _fileMenu(file, at),
       press: () => _rename(file),
       step: (by) => _step(file, by),
+      stretch: _stretch,
+      back: _single,
       other: (key) => _key(file, key),
       wanted: _stepped == file,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: naming ? null : () => _pick(file),
+        onTap: naming ? null : () => _press(file),
         onDoubleTap: naming ? null : () => _rename(file),
         onSecondaryTapDown: (press) => _fileMenu(file, press.globalPosition),
         child: Semantics(
@@ -576,6 +587,30 @@ class _ExportFilesState extends State<ExportFiles> {
 
   void _pick(ExportFile file) => _session.pickFile(_list, file);
 
+  void _press(ExportFile file) {
+    if (isModifiedClick && file == _list.open) return;
+    if (isModifiedClick && _session.canPair(_list, file)) {
+      _session.pairFile(_list, file);
+    } else {
+      _pick(file);
+    }
+  }
+
+  void _stretch(int by) {
+    final own = _list.group.files;
+    var at = own.indexOf(_session.beside.value ?? _list.open) + by;
+    while (at >= 0 && at < own.length && !_session.canPair(_list, own[at])) {
+      at += by;
+    }
+    if (at >= 0 && at < own.length) _session.pairFile(_list, own[at]);
+  }
+
+  bool _single() {
+    if (_session.pair == null) return false;
+    _session.beside.value = null;
+    return true;
+  }
+
   void _step(ExportFile from, int by) {
     final own = _list.group.files;
     final at = own.indexOf(from) + by;
@@ -600,6 +635,7 @@ class _ExportFilesState extends State<ExportFiles> {
   }
 
   void _remove(ExportFile file) {
+    _session.beside.value = null;
     _list.remove(file);
     setState(() => _stepped = _list.open);
     WidgetsBinding.instance.addPostFrameCallback((_) => _stepped = null);
@@ -767,7 +803,7 @@ class _ExportFilesState extends State<ExportFiles> {
 
   Widget _adds(LumitTheme t, ExportGroup front) {
     Widget add(String key, String label,
-            List<Widget> Function(VoidCallback close) rows) =>
+            void Function(BuildContext context) open) =>
         Flexible(
           child: Builder(
             builder: (context) => HouseButton(
@@ -775,7 +811,7 @@ class _ExportFilesState extends State<ExportFiles> {
               small: true,
               frameless: true,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              onPressed: _list.busy ? null : () => _menu(context, rows),
+              onPressed: _list.busy ? null : () => open(context),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text('+', style: t.body.copyWith(color: t.textMuted)),
                 const SizedBox(width: 6),
@@ -796,64 +832,76 @@ class _ExportFilesState extends State<ExportFiles> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Row(children: [
-          add('export-add-file', l10n.exportAlsoAdd, (close) => _kinds(close, front)),
+          add('export-add-file', l10n.exportAlsoAdd,
+              (context) => _addFile(context, front)),
           if (others.isNotEmpty)
             add(
                 'export-add-comp',
                 l10n.exportPickAdd,
-                (close) => _comps(close, others,
-                    (comp) => _session.addComp(_list, comp))),
+                (context) => _menu(
+                    context,
+                    (close) => _comps(close, others,
+                        (comp) => _session.addComp(_list, comp)))),
         ]),
       ),
     );
   }
 
-  List<Widget> _kinds(VoidCallback close, ExportGroup front) {
-    MenuRow row(String key, String label, ExportFile Function() file,
-            {bool on = true}) =>
-        MenuRow(
-          key: ValueKey('export-add-$key'),
-          enabled: on,
-          onPressed: () {
-            close();
-            final next = file();
-            if (next.name.isEmpty && next.preset != null) {
-              final made = exportPresetGet(name: next.preset!, comp: front.comp);
-              if (made != null) {
-                next.name = _list.nameFor(exportEnding(made.codec));
-              }
-            }
-            _list.add(next);
-          },
-          child: MenuLabel(label, enabled: on),
-        );
+  void _addFile(BuildContext context, ExportGroup front) {
     final comp = front.comp;
-    final buses = ExportGroup.busesOf(comp);
+    final buses = ExportGroup.busesOf(comp).length;
+    final captions = comp.hasCaptions();
     final presets = exportPresetList(comp: comp);
-    return [
-      for (final (i, preset) in presets.indexed) ...[
-        if (i == 0 || presets[i - 1].group != preset.group)
-          MenuHeading(presets.heading(preset.name)!, top: i == 0 ? 6 : 10),
-        if (presets.reason(preset.name) case final why?)
-          LumitTooltip(
-            message: why,
-            child: row('preset-${preset.name}', preset.name,
-                () => ExportFile(preset: preset.name), on: false),
-          )
-        else
-          row('preset-${preset.name}', preset.name,
-              () => ExportFile(preset: preset.name)),
+    String? lacks(_Kind kind) => switch (kind.codec) {
+          'wav_stems' when buses == 0 => l10n.exportNoBuses,
+          'srt' when !captions => l10n.exportNoCaptions,
+          _ => presets.reason(kind.preset),
+        };
+    BareDropdown<_Kind>(
+      value: (preset: null, codec: null),
+      options: [
+        for (final preset in presets) (preset: preset.name, codec: null),
+        for (final codec in const ['png_still', 'wav_stems', 'srt'])
+          (preset: null, codec: codec),
       ],
-      const MenuDivider(),
-      row(
-          'still',
-          l10n.exportStillAtPlayhead,
-          () => ExportFile(
-              codec: 'png_still', at: widget.ui.playheadFrame.value)),
-      row('stems', l10n.exportStemsFile, () => ExportFile(codec: 'wav_stems'),
-          on: buses.isNotEmpty),
-      row('captions', l10n.exportCaptions, () => ExportFile(codec: 'srt'),
-          on: comp.hasCaptions()),
-    ];
+      label: (kind) => switch (kind.codec) {
+        'png_still' => l10n.exportStillAtPlayhead,
+        'wav_stems' => l10n.exportStemsFile,
+        'srt' => l10n.exportCaptions,
+        _ => kind.preset!,
+      },
+      group: (kind) => presets.heading(kind.preset),
+      section: (kind) => kind.preset != null,
+      aside: (kind) =>
+          lacks(kind) ??
+          switch (kind.codec) {
+            'png_still' => 'PNG',
+            'wav_stems' => l10n.templateRowsFiles(buses),
+            'srt' => 'SRT',
+            _ => presets.beside(kind.preset),
+          },
+      words: (kind) => switch (kind.codec) {
+        'png_still' => 'png image frame',
+        'wav_stems' => 'wav audio',
+        'srt' => 'srt subtitles',
+        _ => presets.words(kind.preset),
+      },
+      disabledReason: lacks,
+      onChanged: (kind) {
+        final next = ExportFile(
+          preset: kind.preset,
+          codec: kind.codec,
+          at: kind.codec == 'png_still' ? widget.ui.playheadFrame.value : null,
+        );
+        if (kind.preset case final name?) {
+          final made = exportPresetGet(name: name, comp: comp);
+          if (made != null) {
+            next.name = _list.nameFor(exportEnding(made.codec));
+          }
+        }
+        _session.beside.value = null;
+        _list.add(next);
+      },
+    ).open(context);
   }
 }
