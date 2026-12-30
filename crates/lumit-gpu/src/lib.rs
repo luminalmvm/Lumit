@@ -28,6 +28,8 @@ pub struct GpuContext {
     pub queue: wgpu::Queue,
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     pub video_queues: Option<desktop_vulkan::VideoQueues>,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    adapter: Option<wgpu::Adapter>,
     /// True when the adapter is a CPU rasteriser (Mesa's lavapipe in CI, WARP
     /// on Windows) rather than real hardware. Only tests read it, and only to
     /// choose how strict a *bit-exactness* claim may be: two mathematically

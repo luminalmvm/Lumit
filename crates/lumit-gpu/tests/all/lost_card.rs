@@ -110,3 +110,42 @@ fn a_full_card_refusing_filled_buffers_stops_nothing() {
     ctx.device.poll(wgpu::Maintain::Wait);
     assert!(!ctx.device_lost(), "the card draws once there is room");
 }
+
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+#[test]
+fn a_lost_renderer_comes_back_on_the_windows_device() {
+    use lumit_gpu::desktop_device::{window_draws, DesktopDevice};
+    let Ok(_window) = DesktopDevice::open(None) else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    for _ in 0..3 {
+        let lost = GpuContext::headless().unwrap();
+        let shown = lost.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d::default(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        lost.submit([copies(&lost)]);
+        lost.simulate_device_loss();
+        assert!(lost.device_lost());
+        #[allow(unsafe_code)]
+        // SAFETY: only asks whether the image is still there.
+        let there =
+            unsafe { shown.as_hal::<wgpu::hal::api::Vulkan, _, _>(|texture| texture.is_some()) };
+        assert!(there, "the window may still be drawing it");
+
+        let new = GpuContext::headless().unwrap();
+        assert!(!new.device_lost() && new.device != lost.device);
+        assert!(window_draws(&new), "the window can draw its pictures");
+        drop((lost, shown));
+        new.submit([copies(&new)]);
+        new.device.poll(wgpu::Maintain::Wait);
+        assert!(!new.device_lost());
+    }
+}

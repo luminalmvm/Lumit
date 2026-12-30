@@ -440,7 +440,7 @@ pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'sta
     }
 }
 
-fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
+pub(crate) fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
     const SMALL_CARD_BUDGET: u64 = 4 << 30;
     const SMALL_BLOCK: u64 = 8 << 20;
     const SHARED_BLOCK: u64 = 64 << 20;
@@ -528,6 +528,10 @@ impl crate::GpuContext {
         let (full, refused): (Option<wgpu::Error>, Option<wgpu::Error>) = (None, None);
         #[cfg(target_os = "macos")]
         self.notice_refused_work();
+        #[cfg(not(target_arch = "wasm32"))]
+        if refused.is_some() {
+            self.device.poll(wgpu::Maintain::Wait);
+        }
         if self.device_lost() {
             return Some(Fault::Starved("the graphics device was lost".into()));
         }

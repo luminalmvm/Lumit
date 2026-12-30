@@ -13,6 +13,8 @@ impl GpuContext {
         Self {
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             video_queues: None,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            adapter: None,
             device,
             queue,
             software: false,
@@ -159,6 +161,8 @@ impl GpuContext {
             queue: self.queue.clone(),
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             video_queues: self.video_queues.clone(),
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            adapter: self.adapter.clone(),
             software: self.software,
             working: std::cell::Cell::new(self.working.get()),
             unified_memory: self.unified_memory,
@@ -266,17 +270,6 @@ impl GpuContext {
             all(any(windows, target_os = "linux"), feature = "desktop-vulkan")
         ))]
         let _ = ADAPTER_VIDEO_MEMORY.set(device_local_bytes(&adapter));
-        let software = matches!(
-            adapter.get_info().device_type,
-            wgpu::DeviceType::Cpu | wgpu::DeviceType::Other
-        );
-        // Integrated and software adapters draw from system memory; a discrete
-        // card has its own. Metal reports Apple Silicon as integrated, which is
-        // the case this exists for.
-        let unified_memory = !matches!(
-            adapter.get_info().device_type,
-            wgpu::DeviceType::DiscreteGpu
-        );
         // The Linux DMA-BUF path needs the external-memory device extensions
         // enabled at device-creation time, which wgpu's default Vulkan device does
         // not do. Open the device ourselves with them appended. A card that can't
@@ -324,6 +317,39 @@ impl GpuContext {
         let (device, queue) =
             device::open(&adapter, |descriptor| device::request(&adapter, descriptor))?;
 
+        let ctx = Self::opened(adapter, device, queue);
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let ctx = Self {
+            video_queues,
+            ..ctx
+        };
+        Ok(ctx)
+    }
+
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(super) fn reopened(&self) -> Option<Self> {
+        #[cfg(windows)]
+        let _opening = device::opening();
+        let adapter = self.adapter.clone()?;
+        let (device, queue) = desktop_vulkan::reopen(&adapter, &self.device)?;
+        Some(Self {
+            video_queues: self.video_queues.clone(),
+            ..Self::opened(adapter, device, queue)
+        })
+    }
+
+    fn opened(adapter: wgpu::Adapter, device: wgpu::Device, queue: wgpu::Queue) -> Self {
+        let software = matches!(
+            adapter.get_info().device_type,
+            wgpu::DeviceType::Cpu | wgpu::DeviceType::Other
+        );
+        // Integrated and software adapters draw from system memory; a discrete
+        // card has its own. Metal reports Apple Silicon as integrated, which is
+        // the case this exists for.
+        let unified_memory = !matches!(
+            adapter.get_info().device_type,
+            wgpu::DeviceType::DiscreteGpu
+        );
         // Which adapter was picked is the first thing anyone asks when the
         // Viewer is black or a hybrid-GPU machine chose the wrong card, so the
         // line is printed on every run. It used to be opt-in behind
@@ -438,11 +464,13 @@ impl GpuContext {
         ledger.set_budget(lumit_budget::Tier::Vram, vram_budget);
         ledger.set_budget(lumit_budget::Tier::Ram, ram_budget);
 
-        Ok(Self {
+        Self {
             device,
             queue,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            video_queues,
+            video_queues: None,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            adapter: Some(adapter),
             software,
             working: std::cell::Cell::new(WORKING_FORMAT),
             unified_memory,
@@ -478,6 +506,6 @@ impl GpuContext {
             subcomposite: false,
             submitted: Default::default(),
             over_budget,
-        })
+        }
     }
 }
