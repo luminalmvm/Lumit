@@ -34,6 +34,7 @@ use crate::fx::effects::audio::dsp::{
     db::gain_of_db, delay_line::DelayLine, oversample::Oversample4x, smoother::coeff_of_ms,
     smoother::Smoother,
 };
+use crate::fx::effects::audio::modulation::put;
 use crate::fx::{
     audio_chain::AudioProcessor, audio_chain::AUDIO_CHANNELS, params::ParamId, registry::EffectDef,
     registry::EffectMetadata, schema::EffectSchema,
@@ -224,12 +225,9 @@ impl AudioProcessor for Limiter {
                 st.floor
             };
             let gain = st.gain as f32;
-            if let Some(slot) = goes.first_mut() {
-                *slot = st.left.read_linear(delay) * gain;
-            }
-            if let Some(slot) = goes.get_mut(1) {
-                *slot = st.right.read_linear(delay) * gain;
-            }
+            let l = st.left.read_linear(delay) * gain;
+            let r = st.right.read_linear(delay) * gain;
+            put(goes, l, r);
 
             // Let go, for the next frame. Held first, so a peak seen now keeps
             // the gain down for every frame up to the one it lands in.

@@ -538,6 +538,34 @@ fn note_unreadable_frames() {
     }
 }
 
+fn beside(saved: Option<&Path>, project: &Path) -> PathBuf {
+    saved
+        .and_then(Path::parent)
+        .or_else(|| project.parent())
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
+}
+
+fn out_folder(
+    saved: Option<&Path>,
+    project: &Path,
+    how: &Export,
+    several: bool,
+) -> Result<PathBuf, String> {
+    match &how.out {
+        Some(out) if several => {
+            if !out.is_dir() {
+                return Err(format!(
+                    "With several comps, --out is the folder they go in, and {} is not one.",
+                    out.display()
+                ));
+            }
+            Ok(std::path::absolute(out).unwrap_or_else(|_| out.clone()))
+        }
+        _ => Ok(beside(saved, project)),
+    }
+}
+
 fn export(project: &Path, how: Export) -> Result<(), String> {
     if let Some(format) = vector::format_of(&how) {
         if how.spec.is_some() {
@@ -580,23 +608,7 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
     // Extension effects draw in an export as they do in Lumit.
     crate::api::extensions::register_effects();
     let comps = chosen_comps(&host, &how)?;
-    let beside = host
-        .path()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-        .or_else(|| project.parent().map(Path::to_path_buf))
-        .unwrap_or_default();
-    let folder = match &how.out {
-        Some(out) if comps.len() > 1 => {
-            if !out.is_dir() {
-                return Err(format!(
-                    "With several comps, --out is the folder they go in, and {} is not one.",
-                    out.display()
-                ));
-            }
-            std::path::absolute(out).unwrap_or_else(|_| out.clone())
-        }
-        _ => beside,
-    };
+    let folder = out_folder(host.path().as_deref(), project, &how, comps.len() > 1)?;
     let mut failed = 0;
     for (comp, name) in &comps {
         if stop.load(Ordering::Relaxed) {

@@ -78,8 +78,10 @@ pub(crate) fn space(
         };
         OnLayer::reading(own, layer, t)
     };
-    let plain =
-        |l: &Layer, p: &Property| underneath(p, crate::time::layer_time(at(l), l.start_offset.0));
+    let plain = |l: &Layer, p: &Property| {
+        p.underneath(crate::time::layer_time(at(l), l.start_offset.0))
+            .unwrap_or(0.0)
+    };
     let read: &dyn Fn(&Layer, &Property) -> f64 = if above > 0 { &plain } else { read };
     // The compositor's own walk, so a point lands where the picture has it:
     // 2D parents flat, a camera or light parent aimed and with no anchor or
@@ -107,12 +109,6 @@ pub(crate) fn space(
         three_d,
         cost,
     }
-}
-
-/// What a property holds under any expression on it: the number the
-/// expression was put on, or its keys at layer time `lt`.
-fn underneath(property: &Property, lt: f64) -> f64 {
-    property.underneath(lt).unwrap_or(0.0)
 }
 
 pub(crate) fn clock(
@@ -150,10 +146,6 @@ pub(crate) fn reader<'a>(
 }
 
 impl Space {
-    fn to_world(&self, p: P3) -> P3 {
-        self.world.point(p)
-    }
-
     fn world_to_layer(&self, p: P3) -> Option<P3> {
         Some(self.world.invert()?.point(p))
     }
@@ -247,10 +239,6 @@ impl Space {
         Some(sub(self.comp_to_layer(at)?, self.comp_to_layer(origin)?))
     }
 
-    fn to_world_vec(&self, v: P3) -> P3 {
-        self.world.vector(v)
-    }
-
     fn world_vec_to_layer(&self, v: P3) -> Option<P3> {
         Some(self.world.invert()?.vector(v))
     }
@@ -283,7 +271,7 @@ pub(crate) fn anchor_in(
         read(from, &tr.anchor_y),
         read(from, &tr.anchor_z),
     );
-    let world = space(&context, comp, from, &at, &read).to_world(anchor);
+    let world = space(&context, comp, from, &at, &read).world.point(anchor);
     let p = space(&context, comp, into, &at, &read).world_to_layer(world)?;
     (p.0.is_finite() && p.1.is_finite()).then_some((p.0, p.1))
 }
@@ -310,11 +298,11 @@ impl Space {
         let out = match way {
             Way::ToComp => self.to_comp(p),
             Way::FromComp => self.comp_to_layer(p)?,
-            Way::ToWorld => self.to_world(p),
+            Way::ToWorld => self.world.point(p),
             Way::FromWorld => self.world_to_layer(p)?,
             Way::ToCompVec => self.to_comp_vec(p)?,
             Way::FromCompVec => self.comp_vec_to_layer(p)?,
-            Way::ToWorldVec => self.to_world_vec(p),
+            Way::ToWorldVec => self.world.vector(p),
             Way::FromWorldVec => self.world_vec_to_layer(p)?,
             Way::FromCompToSurface => self.comp_to_surface(p)?,
         };

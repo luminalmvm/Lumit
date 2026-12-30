@@ -342,11 +342,7 @@ fn mapped(
             }
             // The points are in the layer's pixels, whose corner moves with
             // a Shape layer's art.
-            let art_moves = c
-                .times()
-                .into_iter()
-                .take_while(|_| !c.host.cancelled())
-                .any(|lt| art_shift(l, lt) != (0.0, 0.0));
+            let art_moves = c.any_time(|lt| art_shift(l, lt) != (0.0, 0.0));
             let point = |x: &str, y: &str| -> Option<Value> {
                 let (px, py) = (float(x)?, float(y)?);
                 let track = if art_moves {

@@ -241,8 +241,12 @@ pub(crate) fn det3(m: &Mat3) -> f64 {
 }
 
 pub(crate) fn invert3(m: &Mat3) -> Option<Mat3> {
+    invert3_over(m, 1e-15)
+}
+
+pub(crate) fn invert3_over(m: &Mat3, least: f64) -> Option<Mat3> {
     let d = det3(m);
-    if !d.is_finite() || d.abs() < 1e-15 {
+    if !d.is_finite() || d.abs() < least {
         return None;
     }
     let mut out = [[0.0f64; 3]; 3];
@@ -386,10 +390,10 @@ enum Side {
 /// distance of √2 from it — Hartley's conditioning, without which the eight-
 /// point algorithm is a well-known way to get noise back.
 #[derive(Clone, Copy)]
-struct Hartley {
-    s: f64,
-    cx: f64,
-    cy: f64,
+pub(crate) struct Hartley {
+    pub(crate) s: f64,
+    pub(crate) cx: f64,
+    pub(crate) cy: f64,
 }
 
 impl Hartley {
@@ -423,11 +427,11 @@ impl Hartley {
         })
     }
 
-    fn apply(&self, p: [f64; 2]) -> [f64; 2] {
+    pub(crate) fn apply(&self, p: [f64; 2]) -> [f64; 2] {
         [(p[0] - self.cx) * self.s, (p[1] - self.cy) * self.s]
     }
 
-    fn matrix(&self) -> Mat3 {
+    pub(crate) fn matrix(&self) -> Mat3 {
         [
             [self.s, 0.0, -self.s * self.cx],
             [0.0, self.s, -self.s * self.cy],
@@ -435,7 +439,7 @@ impl Hartley {
         ]
     }
 
-    fn inverse_matrix(&self) -> Mat3 {
+    pub(crate) fn inverse_matrix(&self) -> Mat3 {
         [
             [1.0 / self.s, 0.0, self.cx],
             [0.0, 1.0 / self.s, self.cy],

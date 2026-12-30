@@ -421,16 +421,8 @@ pub struct LensScatter {
 }
 
 impl LensScatter {
-    pub fn packed(self, w: u32, h: u32) -> scatter::Scatter {
-        self.packed_across(w, h, w as f32)
-    }
-
     pub fn packed_in(self, p: Params<'_>, w: u32, h: u32) -> scatter::Scatter {
         let [_, _, across, _] = super::vignette::frame_in(p, w, h);
-        self.packed_across(w, h, across)
-    }
-
-    fn packed_across(self, w: u32, h: u32, across: f32) -> scatter::Scatter {
         let rgb = |c: [f32; 4]| [c[0], c[1], c[2]];
         let amount = self.amount.max(0.0);
         let glow = scatter::Shape {

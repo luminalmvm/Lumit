@@ -505,7 +505,7 @@ fn combine_pair(
         job.item,
         a.frame,
         ceil,
-        || deep_pair::grays(&a, &b, (fw, fh), &set),
+        || neighbour_fields::grays(a.format, &a.rgba, &b.rgba, (fw, fh), &set),
         &set,
         true,
     )?;

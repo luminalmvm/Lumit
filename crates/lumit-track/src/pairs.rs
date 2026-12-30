@@ -17,7 +17,7 @@
 
 use crate::geom::{
     self, fundamental_eight_point, fundamental_seven_point, homography_dlt, sampson_distance,
-    transfer_distance, Mat3,
+    transfer_distance, Hartley, Mat3,
 };
 use crate::{Correspondence, TrackSet};
 
@@ -124,15 +124,8 @@ pub fn estimate_pair(
     if pts.len() < settings.min_correspondences.max(8) {
         return None;
     }
-    let raster = Raster::of(source_size)?;
-    let normalised: Vec<Correspondence> = pts
-        .iter()
-        .map(|c| Correspondence {
-            id: c.id,
-            from: raster.apply(c.from),
-            to: raster.apply(c.to),
-        })
-        .collect();
+    let raster = raster_of(source_size)?;
+    let normalised = conditioned(pts, &raster);
     let thr = settings.pixel_threshold * raster.s;
     let sigma = settings.sigma_px * raster.s;
     let seed = seed_for(from, to, pts.len());
@@ -153,29 +146,7 @@ pub fn estimate_pair(
         |m, c| sampson_distance(m, c.from, c.to),
         &mut scratch,
     )?;
-    let h_fit = lo_ransac(
-        &normalised,
-        &Budget {
-            thr,
-            max_iterations: settings.max_iterations,
-            confidence: settings.confidence,
-            // A different stream for the second model: the same seed would
-            // draw the same index sequence, and four of seven indices is not
-            // an independent search.
-            seed: mix(seed ^ 0x5DEE_CE66_D2FF_9C41),
-            sample: 4,
-            keep_closer_refit: false,
-        },
-        |sample, out| {
-            out.clear();
-            if let Some(h) = homography_dlt(sample) {
-                out.push(h);
-            }
-        },
-        homography_dlt,
-        |m, c| transfer_distance(m, c.from, c.to),
-        &mut scratch,
-    )?;
+    let h_fit = fit_homography(&normalised, thr, seed, settings, false)?;
 
     let f_res: Vec<f64> = normalised
         .iter()
@@ -200,12 +171,7 @@ pub fn estimate_pair(
         .collect();
     let parallax = geom::median(&mut left_over).unwrap_or(0.0) / raster.s;
 
-    let mut inliers: Vec<u32> = f_fit
-        .inliers
-        .iter()
-        .filter_map(|&i| normalised.get(i).map(|c| c.id))
-        .collect();
-    inliers.sort_unstable();
+    let inliers = inlier_ids(&normalised, &f_fit);
     let inlier_ratio = inliers.len() as f64 / normalised.len() as f64;
     let verdict = if gric_homography <= gric_fundamental {
         PairVerdict::RotationOnly
@@ -228,6 +194,53 @@ pub fn estimate_pair(
         parallax,
         verdict,
     })
+}
+
+fn conditioned(pts: &[Correspondence], raster: &Hartley) -> Vec<Correspondence> {
+    pts.iter()
+        .map(|c| Correspondence {
+            id: c.id,
+            from: raster.apply(c.from),
+            to: raster.apply(c.to),
+        })
+        .collect()
+}
+
+fn fit_homography(
+    pts: &[Correspondence],
+    thr: f64,
+    seed: u64,
+    settings: &GeometrySettings,
+    keep_closer_refit: bool,
+) -> Option<Fit> {
+    lo_ransac(
+        pts,
+        &Budget {
+            thr,
+            max_iterations: settings.max_iterations,
+            confidence: settings.confidence,
+            seed: mix(seed ^ 0x5DEE_CE66_D2FF_9C41),
+            sample: 4,
+            keep_closer_refit,
+        },
+        |sample, out| {
+            out.clear();
+            out.extend(homography_dlt(sample));
+        },
+        homography_dlt,
+        |m, c| transfer_distance(m, c.from, c.to),
+        &mut Vec::with_capacity(1),
+    )
+}
+
+fn inlier_ids(pts: &[Correspondence], fit: &Fit) -> Vec<u32> {
+    let mut ids: Vec<u32> = fit
+        .inliers
+        .iter()
+        .filter_map(|&i| pts.get(i).map(|c| c.id))
+        .collect();
+    ids.sort_unstable();
+    ids
 }
 
 /// The robust homography between two frames, and the ids that agreed with it.
@@ -256,47 +269,14 @@ pub fn homography_ransac(
     if pts.len() < 4 {
         return None;
     }
-    let raster = Raster::of(source_size)?;
-    let normalised: Vec<Correspondence> = pts
-        .iter()
-        .map(|c| Correspondence {
-            id: c.id,
-            from: raster.apply(c.from),
-            to: raster.apply(c.to),
-        })
-        .collect();
-    let mut scratch: Vec<Mat3> = Vec::with_capacity(1);
-    let fit = lo_ransac(
-        &normalised,
-        &Budget {
-            thr: settings.pixel_threshold * raster.s,
-            max_iterations: settings.max_iterations,
-            confidence: settings.confidence,
-            // The same second stream `estimate_pair` gives its homography, so
-            // the two draw the same samples where both are run.
-            seed: mix(seed_for(from, to, pts.len()) ^ 0x5DEE_CE66_D2FF_9C41),
-            sample: 4,
-            keep_closer_refit: true,
-        },
-        |sample, out| {
-            out.clear();
-            if let Some(h) = homography_dlt(sample) {
-                out.push(h);
-            }
-        },
-        homography_dlt,
-        |m, c| transfer_distance(m, c.from, c.to),
-        &mut scratch,
-    )?;
+    let raster = raster_of(source_size)?;
+    let normalised = conditioned(pts, &raster);
+    let thr = settings.pixel_threshold * raster.s;
+    let seed = seed_for(from, to, pts.len());
+    let fit = fit_homography(&normalised, thr, seed, settings, true)?;
     let rm = raster.matrix();
     let homography = geom::mul3(&raster.inverse_matrix(), &geom::mul3(&fit.model, &rm));
-    let mut inliers: Vec<u32> = fit
-        .inliers
-        .iter()
-        .filter_map(|&i| normalised.get(i).map(|c| c.id))
-        .collect();
-    inliers.sort_unstable();
-    Some((homography, inliers))
+    Some((homography, inlier_ids(&normalised, &fit)))
 }
 
 /// Walk the set's frames and pick the keyframe pairs the solve will stand on
@@ -552,10 +532,10 @@ pub(crate) fn seed_for(from: i64, to: i64, count: usize) -> u64 {
     mix((count as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93) ^ b)
 }
 
-struct SplitMix(u64);
+pub(crate) struct SplitMix(pub(crate) u64);
 
 impl SplitMix {
-    fn next(&mut self) -> u64 {
+    pub(crate) fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         mix(self.0)
     }
@@ -571,45 +551,16 @@ impl SplitMix {
 /// to draw. Sampson distance is covariant under an isotropic similarity, so
 /// thresholding at `pixel_threshold · s` here is exactly thresholding at
 /// `pixel_threshold` pixels.
-#[derive(Clone, Copy)]
-struct Raster {
-    s: f64,
-    cx: f64,
-    cy: f64,
-}
-
-impl Raster {
-    fn of(size: (usize, usize)) -> Option<Raster> {
-        let (w, h) = size;
-        if w == 0 || h == 0 {
-            return None;
-        }
-        Some(Raster {
-            s: 2.0 / w.max(h) as f64,
-            cx: w as f64 / 2.0,
-            cy: h as f64 / 2.0,
-        })
+fn raster_of(size: (usize, usize)) -> Option<Hartley> {
+    let (w, h) = size;
+    if w == 0 || h == 0 {
+        return None;
     }
-
-    fn apply(&self, p: [f64; 2]) -> [f64; 2] {
-        [(p[0] - self.cx) * self.s, (p[1] - self.cy) * self.s]
-    }
-
-    fn matrix(&self) -> Mat3 {
-        [
-            [self.s, 0.0, -self.s * self.cx],
-            [0.0, self.s, -self.s * self.cy],
-            [0.0, 0.0, 1.0],
-        ]
-    }
-
-    fn inverse_matrix(&self) -> Mat3 {
-        [
-            [1.0 / self.s, 0.0, self.cx],
-            [0.0, 1.0 / self.s, self.cy],
-            [0.0, 0.0, 1.0],
-        ]
-    }
+    Some(Hartley {
+        s: 2.0 / w.max(h) as f64,
+        cx: w as f64 / 2.0,
+        cy: h as f64 / 2.0,
+    })
 }
 
 #[cfg(test)]

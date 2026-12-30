@@ -321,7 +321,7 @@ fn wgsl_lens_scatter_matches_the_cpu_oracle_and_the_reference_weights() {
     let tex = upload_linear_f32(&ctx, &img, w, h);
     let matte_tex = upload_linear_f32(&ctx, &matte, w, h);
     for (name, e, matted) in cases {
-        let s = e.packed(w, h);
+        let s = e.packed_in(Params::EMPTY, w, h);
         let mut cpu = img.clone();
         scatter::apply(&mut cpu, w, h, &s, if matted { &matte } else { &[] });
         let out = fx.lens_scatter(

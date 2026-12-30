@@ -212,12 +212,10 @@ fn runs_at(
             .chain
             .as_ref()
             .and_then(|chain| chain_bake_until(chain, &sum, first, rate, offline, cancel));
-        let (samples, start_frame) = match baked {
-            // Placed the rack's latency earlier, exactly as a job's own rack
-            // is, so the processed bus lands where the dry sum did.
-            Some((wet, latency)) => (wet, first - i64::from(latency)),
-            None => (sum, first),
-        };
+        let (samples, latency) = baked.unwrap_or((sum, 0));
+        // Placed the rack's latency earlier, exactly as a job's own rack
+        // is, so the processed bus lands where the dry sum did.
+        let start_frame = first - i64::from(latency);
         let (gain, envelope) = gain_bake(
             None,
             &job.carriers[depth..=at],

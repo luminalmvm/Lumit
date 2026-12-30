@@ -189,7 +189,7 @@ pub fn dust(seed: u32, amount: f32, fstop: f32, w: u32, h: u32) -> ([[f32; 4]; D
     (spots, depth)
 }
 
-fn mul(m: &[[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
+pub(crate) fn mul(m: &[[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
     m.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2])
 }
 

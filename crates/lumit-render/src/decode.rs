@@ -535,26 +535,8 @@ fn decode(
                 lumit_media::exr::read_channels(&path, slots).map_err(|e| e.to_string())?,
                 req.target_width,
             );
-            let rgba = Arc::new(out.rgba);
-            cache.insert(
-                cache_key,
-                CachedFrame {
-                    width: out.width,
-                    height: out.height,
-                    rgba: Arc::clone(&rgba),
-                    format: out.format,
-                    once: false,
-                    stamp,
-                },
-            );
-            return Ok(FramePixels {
-                width: out.width,
-                height: out.height,
-                rgba,
-                format: out.format,
-                frame: req.frame,
-                item: req.item,
-            });
+            let made = ahead::filed(decoders, cache, req, (out, req.frame, stamp), true);
+            return Ok(made);
         }
     }
     // One layer of a layered image file, or an Illustrator document: the

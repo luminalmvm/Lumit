@@ -9,9 +9,10 @@
 //! An input range of zero width has no line through it, so it answers the
 //! output's low end rather than dividing by nought.
 
+use super::siceliot::{VALUE_OUT, VALUE_PORT};
 use crate::fx::{
     params::Value, registry::DriverCx, registry::EffectDef, registry::EffectMetadata,
-    registry::Signature, schema::EffectSchema, schema::Port, schema::PortType,
+    registry::Signature, schema::EffectSchema,
 };
 use lumit_fx_macros::Effect;
 
@@ -48,8 +49,6 @@ pub struct Remap {
     pub clamp: bool,
 }
 
-pub const VALUE_PORT: &str = "value";
-
 pub struct RemapDef;
 
 impl EffectDef for RemapDef {
@@ -64,12 +63,7 @@ impl EffectDef for RemapDef {
     fn signature(&self) -> Signature {
         Signature::Data {
             inputs: &[],
-            outputs: &[Port {
-                id: VALUE_PORT,
-                label: "Value",
-                ty: PortType::Number,
-                three_d: false,
-            }],
+            outputs: VALUE_OUT,
         }
     }
 

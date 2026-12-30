@@ -170,7 +170,7 @@ pub(super) struct LensBlurFx {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Slot {
+pub(crate) enum Slot {
     Tex,
     Filtered,
     Smooth,
@@ -332,7 +332,7 @@ pub(super) struct Atlas {
     data: LensBlurBakeData,
 }
 
-pub(super) fn bind_layout(
+pub(crate) fn bind_layout(
     device: &wgpu::Device,
     label: &str,
     slots: &[(u32, Slot)],

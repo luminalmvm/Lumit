@@ -2,7 +2,7 @@ use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::drivers::ResolvedDrivers;
 use lumit_core::fx::markers::MarkerContext;
 use lumit_core::fx::params::{ResolvedStack, Unit};
-use lumit_core::fx::resolved::{resolve_effects_temporal_named, resolve_stack_temporal_named};
+use lumit_core::fx::resolved::resolve_stack_temporal_named;
 use lumit_core::fx::styles::{outer_prefix, style_index};
 use lumit_core::group::LayerGroup;
 use lumit_core::model::{Composition, EffectInstance, Layer};
@@ -29,7 +29,7 @@ impl<'a> GroupFx<'a> {
         let diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
         let markers = MarkerContext::for_comp(comp);
         let resolve = |effects: &mut dyn Iterator<Item = &EffectInstance>| {
-            resolve_effects_temporal_named(
+            resolve_stack_temporal_named(
                 effects,
                 ResolvedDrivers::NONE,
                 t,

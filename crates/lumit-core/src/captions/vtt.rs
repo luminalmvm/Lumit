@@ -62,7 +62,7 @@ fn timed_lines(cue: &Cue) -> Vec<String> {
     timed.lines()
 }
 
-fn escape(text: &str) -> String {
+pub(super) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

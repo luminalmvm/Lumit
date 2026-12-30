@@ -11,6 +11,7 @@
 use std::fmt::Write as _;
 use std::io;
 
+use lumit_core::captions::ttml::escape as escaped;
 use lumit_core::captions::{cues, srt, vtt};
 use lumit_core::interpretation::StartTimecode;
 use lumit_core::time::{CompTime, FrameRate, Rational};
@@ -234,13 +235,6 @@ fn md_escaped(text: &str) -> String {
         out.insert(number, '\\');
     }
     out
-}
-
-fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 /// A page that stands on its own: no fonts, scripts or sheets from anywhere

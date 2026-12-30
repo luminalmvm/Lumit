@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
 
 use super::effects::custom_shader::{self as cs, CustomShader};
 use super::shader::{self, ShaderProgram, ShaderRefusal};
@@ -216,14 +216,10 @@ pub fn install(effect: LfxEffect) -> Result<&'static dyn EffectDef, LfxError> {
         key_hash,
         built,
     });
-    match TABLE.write() {
-        Ok(mut table) => {
-            table.insert(def.match_name, entry);
-        }
-        Err(poisoned) => {
-            poisoned.into_inner().insert(def.match_name, entry);
-        }
-    }
+    TABLE
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(def.match_name, entry);
     REVISION.fetch_add(1, Ordering::Release);
     Ok(def)
 }
@@ -409,15 +405,9 @@ fn def_for(name: &str, effect: &LfxEffect, category: FxCategory) -> &'static Lfx
         input: effect.input.clone(),
         backdrop: effect.backdrop,
     };
-    let mut defs = match DEFS.lock() {
-        Ok(defs) => defs,
-        Err(poisoned) => poisoned.into_inner(),
-    };
+    let mut defs = DEFS.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(def) = defs.get(name).copied() {
-        let mut shape = match def.shape.write() {
-            Ok(shape) => shape,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let mut shape = def.shape.write().unwrap_or_else(PoisonError::into_inner);
         if shape.key != key {
             shape.schema = schema_for(def.match_name, &key);
             shape.key = key;
@@ -479,12 +469,15 @@ pub struct LfxDef {
     shape: RwLock<Shape>,
 }
 
+impl LfxDef {
+    fn shape(&self) -> RwLockReadGuard<'_, Shape> {
+        self.shape.read().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 impl EffectDef for LfxDef {
     fn schema(&self) -> &'static EffectSchema {
-        match self.shape.read() {
-            Ok(shape) => shape.schema,
-            Err(poisoned) => poisoned.into_inner().schema,
-        }
+        self.shape().schema
     }
 
     fn derived(&self, _inst: &EffectInstance) -> &'static [ParamSchema] {
@@ -516,10 +509,7 @@ impl EffectDef for LfxDef {
     }
 
     fn depth_inputs(&self) -> &'static [&'static str] {
-        let depth = match self.shape.read() {
-            Ok(shape) => shape.key.input.as_ref().map(|i| i.kind),
-            Err(poisoned) => poisoned.into_inner().key.input.as_ref().map(|i| i.kind),
-        };
+        let depth = self.shape().key.input.as_ref().map(|i| i.kind);
         if depth == Some(LfxInputKind::Depth) {
             &["input2"]
         } else {
@@ -528,10 +518,7 @@ impl EffectDef for LfxDef {
     }
 
     fn backdrop(&self) -> bool {
-        match self.shape.read() {
-            Ok(shape) => shape.key.backdrop,
-            Err(poisoned) => poisoned.into_inner().key.backdrop,
-        }
+        self.shape().key.backdrop
     }
 
     fn reads_layer(&self, p: super::params::Params<'_>) -> bool {

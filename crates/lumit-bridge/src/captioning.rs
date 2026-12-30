@@ -122,35 +122,34 @@ pub(crate) fn ordered(doc: &Document, row: &Layer) -> Option<Arc<Captions>> {
     Some(list)
 }
 
-fn held(layer: &LayerReference) -> Result<Held, BridgeError> {
-    let doc = layer.document()?;
-    let comp = doc
-        .comp(layer.comp_id)
-        .ok_or(BridgeError::InvalidComp)?
-        .clone();
-    let found = comp
-        .layers
-        .iter()
-        .find(|l| l.id == layer.layer_id)
-        .cloned()
-        .ok_or(BridgeError::InvalidLayer)?;
-    let captions = ordered(&doc, &found).ok_or(BridgeError::NotCaptions)?;
-    Ok(Held {
-        doc,
-        comp,
-        layer: found,
-        captions,
-    })
-}
-
-pub(crate) fn view(layer: &LayerReference) -> Result<Option<BridgeCaptions>, BridgeError> {
-    let doc = layer.document()?;
+fn comp_and_layer<'d>(
+    doc: &'d Document,
+    layer: &LayerReference,
+) -> Result<(&'d Composition, &'d Layer), BridgeError> {
     let comp = doc.comp(layer.comp_id).ok_or(BridgeError::InvalidComp)?;
     let found = comp
         .layers
         .iter()
         .find(|l| l.id == layer.layer_id)
         .ok_or(BridgeError::InvalidLayer)?;
+    Ok((comp, found))
+}
+
+fn held(layer: &LayerReference) -> Result<Held, BridgeError> {
+    let doc = layer.document()?;
+    let (comp, found) = comp_and_layer(&doc, layer)?;
+    let captions = ordered(&doc, found).ok_or(BridgeError::NotCaptions)?;
+    Ok(Held {
+        comp: comp.clone(),
+        layer: found.clone(),
+        captions,
+        doc,
+    })
+}
+
+pub(crate) fn view(layer: &LayerReference) -> Result<Option<BridgeCaptions>, BridgeError> {
+    let doc = layer.document()?;
+    let (comp, found) = comp_and_layer(&doc, layer)?;
     let Some(captions) = ordered(&doc, found) else {
         return Ok(None);
     };

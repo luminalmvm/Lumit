@@ -9,6 +9,11 @@ pub fn whole_and_part(r: f32) -> (f32, f32) {
     (r.floor(), r - r.floor())
 }
 
+pub(crate) fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// The **constant-luminance** hue-rotation matrix for `deg` degrees, row-major
 /// (docs/08 §3.17). Rec.709 luma weights keep perceived brightness fixed as the
 /// hue turns — the standard SVG `feColorMatrix` hue-rotate — so this is the Hue
