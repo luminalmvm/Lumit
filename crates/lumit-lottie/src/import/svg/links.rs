@@ -29,9 +29,11 @@ pub(super) fn refuse_long_chains(doc: &Document<'_>) -> Result<(), IngressError>
         given: HashMap::new(),
         templates: HashMap::new(),
         levels: HashMap::new(),
+        looped: false,
         using: Vec::new(),
     };
     for node in doc.descendants().filter(|n| is_resource(*n)) {
+        chains.looped = false;
         chains.levels(node, 0)?;
     }
     Ok(())
@@ -45,6 +47,7 @@ struct Chains<'a, 'i> {
     given: HashMap<NodeId, Rc<Targets<'a, 'i>>>,
     templates: HashMap<NodeId, Node<'a, 'i>>,
     levels: HashMap<NodeId, u32>,
+    looped: bool,
     using: Vec<NodeId>,
 }
 
@@ -52,6 +55,7 @@ impl<'a, 'i> Chains<'a, 'i> {
     fn levels(&mut self, node: Node<'a, 'i>, above: u32) -> Result<u32, IngressError> {
         let node = self.drawn_from(node);
         if let Some(&levels) = self.levels.get(&node.id()) {
+            self.looped |= levels == 0;
             within(above.saturating_add(levels))?;
             return Ok(levels);
         }
@@ -67,7 +71,11 @@ impl<'a, 'i> Chains<'a, 'i> {
         };
         let levels = self.content(node, &given, &own, &inside, above)?;
         self.using = using;
-        self.levels.insert(node.id(), levels);
+        if self.looped {
+            self.levels.remove(&node.id());
+        } else {
+            self.levels.insert(node.id(), levels);
+        }
         Ok(levels)
     }
 

@@ -72,7 +72,7 @@ fn news_is_taken_while_the_carrier_is_busy_and_its_queue_is_full() {
     carrier.told(News::Refused { wanted: first });
     begun.recv_timeout(Duration::from_secs(20)).unwrap();
     for _ in 0..=QUEUED {
-        Carrier::changed(project);
+        carrier.note(0, serde_json::Value::Null);
     }
 
     let (telling, wanted) = (carrier.clone(), second.clone());

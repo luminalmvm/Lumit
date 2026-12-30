@@ -774,7 +774,10 @@ impl Broker {
             return Err(Fault::Timeout);
         }
         self.late_audio = None;
-        self.complete(result).map(|_| ())
+        match self.complete(result) {
+            Ok(_) | Err(Fault::Busy) => Ok(()),
+            Err(fault) => Err(fault),
+        }
     }
 
     fn complete(&mut self, result: Result<BrokerMessage, Fault>) -> Result<BrokerMessage, Fault> {

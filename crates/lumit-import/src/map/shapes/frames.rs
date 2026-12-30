@@ -3,7 +3,7 @@ use lumit_core::time::Rational;
 use super::Conv;
 
 const MOST_POINTS: u64 = 2_000_000;
-const ALWAYS_POINTS: u64 = 10_000;
+const ALWAYS_POINTS: u64 = 150_000;
 
 pub(super) fn frames(
     conv: &mut Conv<'_>,

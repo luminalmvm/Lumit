@@ -91,6 +91,7 @@ impl AudioEngine {
         let ahead = shared.clone();
         let filler = std::thread::Builder::new()
             .name("lumit-audio-fill".into())
+            .stack_size(32 << 20)
             .spawn(move || {
                 priority::raise(false);
                 while !ahead.closed.load(Ordering::Relaxed) {

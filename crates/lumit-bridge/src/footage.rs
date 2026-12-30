@@ -286,7 +286,6 @@ fn has_fields(_: &Path) -> bool {
 enum Job {
     News(News),
     Late,
-    Changed,
     Note { from: u32, body: Value },
 }
 
@@ -331,6 +330,7 @@ pub(crate) struct Carrier {
     root: Option<PathBuf>,
     jobs: SyncSender<Job>,
     late: Mutex<Vec<News>>,
+    edited: AtomicBool,
     stop: AtomicBool,
     /// Transfers in flight: how much has crossed, of how much, and which
     /// way. An entry goes when its file is whole or refused.
@@ -501,6 +501,7 @@ impl Carrier {
             root,
             jobs,
             late: Mutex::new(Vec::new()),
+            edited: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             moving: Mutex::new(HashMap::new()),
             refused: Mutex::new(HashSet::new()),
@@ -537,7 +538,7 @@ impl Carrier {
 
     pub(crate) fn changed(project: Uuid) {
         if let Some(carrier) = carrier(project) {
-            let _ = carrier.jobs.try_send(Job::Changed);
+            carrier.edited.store(true, Ordering::Relaxed);
         }
     }
 
@@ -571,6 +572,7 @@ impl Carrier {
                 Err(RecvTimeoutError::Disconnected) => break,
             };
             let mut placed = false;
+            changed |= self.edited.swap(false, Ordering::Relaxed);
             let late =
                 std::mem::take(&mut *self.late.lock().unwrap_or_else(PoisonError::into_inner));
             let queued = first.into_iter().chain(queue.try_iter().take(QUEUED));
@@ -578,7 +580,6 @@ impl Carrier {
                 match job {
                     Job::News(news) => placed |= self.news(news, tell),
                     Job::Late => {}
-                    Job::Changed => changed = true,
                     Job::Note { from, body } => self.heard(from, &body, tell),
                 }
                 if self.stop.load(Ordering::Relaxed) {

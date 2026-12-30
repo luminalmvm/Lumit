@@ -298,7 +298,9 @@ fn used<'a, 'i>(
     node: roxmltree::Node<'a, 'i>,
     ids: &Ids<'a, 'i>,
 ) -> Option<roxmltree::Node<'a, 'i>> {
-    let hrefs = node.attributes().filter(|a| a.name() == "href");
+    let hrefs = node.attributes().filter(|a| {
+        a.name() == "href" && matches!(a.namespace(), None | Some("http://www.w3.org/1999/xlink"))
+    });
     let href = hrefs.min_by_key(|a| a.namespace().is_some())?.value();
     ids.get(href.trim().strip_prefix('#')?).copied()
 }

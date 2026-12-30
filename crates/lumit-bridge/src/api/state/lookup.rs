@@ -15,6 +15,7 @@ fn healed(state: Arc<State>) -> Arc<State> {
         state.clear_poison();
         if let Ok(held) = state.try_read() {
             held.journal.clear_poison();
+            held.store.close_undo_groups();
         }
     }
     state
@@ -100,6 +101,26 @@ mod tests {
         let (document, _) = lumit_project::open(std::path::Path::new(&saved)).unwrap();
         assert!(document.items.iter().any(|item| item.name() == "Later"));
         assert!(!open.is_dirty().unwrap());
+        open.close().unwrap();
+    }
+
+    #[test]
+    fn an_edit_after_one_that_ended_early_is_a_step_of_its_own() {
+        let open = LumitBridgeState::new_project(None).unwrap();
+        let state = project(open.id).unwrap();
+        let ended = catch_unwind(AssertUnwindSafe(|| {
+            let held = state.write().unwrap();
+            held.store.begin_undo_group();
+            panic!("a group that ends early");
+        }));
+        assert!(ended.is_err());
+        for name in ["First", "Second"] {
+            open.new_composition(name.into(), None).unwrap();
+        }
+        open.undo().unwrap();
+        let document = state.read().unwrap().store.snapshot();
+        let names: Vec<_> = document.items.iter().map(|item| item.name()).collect();
+        assert!(names.contains(&"First") && !names.contains(&"Second"));
         open.close().unwrap();
     }
 
