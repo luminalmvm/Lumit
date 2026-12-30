@@ -776,6 +776,25 @@ index 8c6c528..243fd34 100644
              src_stages |= src_stage;
              let (dst_stage, dst_access) = conv::map_texture_usage_to_barrier(bar.usage.to);
              let dst_layout = conv::derive_image_layout(bar.usage.to, bar.texture.format);
+@@ -416,6 +433,18 @@ impl crate::CommandEncoder for super::CommandEncoder {
+                 offset,
+                 stride.get(),
+                 vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT,
++            );
++            // AMD's driver copies with a compute shader that a wait for transfers misses.
++            self.device.raw.cmd_pipeline_barrier(
++                self.active,
++                vk::PipelineStageFlags::COMPUTE_SHADER,
++                vk::PipelineStageFlags::TRANSFER,
++                vk::DependencyFlags::empty(),
++                &[vk::MemoryBarrier::default()
++                    .src_access_mask(vk::AccessFlags::SHADER_WRITE)
++                    .dst_access_mask(vk::AccessFlags::TRANSFER_READ)],
++                &[],
++                &[],
+             )
+         };
+     }
 diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
 index fdf1f3e..9b55d86 100644
 --- a/src/vulkan/device.rs
