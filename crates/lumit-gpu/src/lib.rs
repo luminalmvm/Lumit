@@ -960,6 +960,7 @@ pub mod scope;
 pub mod shared_linux;
 #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
 pub mod shared_metal;
+pub mod stop;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 #[cfg(target_os = "macos")]

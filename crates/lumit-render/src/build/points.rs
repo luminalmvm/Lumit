@@ -1,4 +1,37 @@
 use super::*;
+use lumit_core::fx::points::{PointsStream, CAP_HARD};
+
+const MOST_PAST_POINTS: usize = 1 << 24;
+
+struct Past {
+    each: usize,
+    room: usize,
+    grown: Vec<u64>,
+}
+
+impl Past {
+    fn of(now: Option<&PointsStream>, samples: usize, trails: usize) -> Self {
+        let mut grown = now.map(|now| now.id.clone()).unwrap_or_default();
+        let taken = grown.len();
+        grown.drain(..taken.saturating_sub(trails));
+        grown.sort_unstable();
+        Self {
+            each: MOST_PAST_POINTS / samples.max(1),
+            room: MOST_PAST_POINTS.saturating_sub(taken),
+            grown,
+        }
+    }
+
+    fn fitted(&mut self, mut then: PointsStream) -> Option<PointsStream> {
+        if then.len() > self.each {
+            let grows = |id: &u64| self.grown.binary_search(id).is_ok();
+            let keep: Vec<bool> = then.id.iter().map(grows).collect();
+            then.retain(|i| keep.get(i).copied().unwrap_or(false));
+        }
+        self.room = self.room.checked_sub(then.len())?;
+        Some(then)
+    }
+}
 
 pub(super) fn points_room(
     frame: (f32, f32),
@@ -254,12 +287,28 @@ pub(super) fn points_input_in(
             // costs.
             let samples = read(Trail::SAMPLES_PARAM, 1.0).clamp(1.0, 256.0) as usize;
             let step = read(Trail::STEP_PARAM, 0.0).max(0.0);
+            let wired = lumit_core::fx::drivers::driven_param(
+                graph,
+                consumer.id,
+                "max_trails",
+                (t, t),
+                context.clone(),
+                Some(audio),
+            );
+            let most = CAP_HARD as f64;
+            let trails = wired.unwrap_or_else(|| read("max_trails", most));
+            let mut past = Past::of(
+                found.streams.last(),
+                samples,
+                trails.clamp(0.0, most).round() as usize,
+            );
             for k in 1..samples {
                 // Before the layer's own clock started there is nothing to ask
                 // for, and a tail that stops there is the honest picture.
                 let when = t - k as f64 * step;
-                match (when >= 0.0).then(|| at(when)).flatten() {
-                    Some(past) => found.streams.push(past),
+                let then = (when >= 0.0).then(|| at(when)).flatten();
+                match then.and_then(|then| past.fitted(then)) {
+                    Some(then) => found.streams.push(then),
                     None => break,
                 }
             }
@@ -415,4 +464,52 @@ pub(super) fn text_carriage(
         });
     }
     (glyphs, None)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    fn stream(ids: std::ops::Range<u64>) -> PointsStream {
+        let n = ids.clone().count();
+        PointsStream {
+            position: vec![[0.0; 3]; n],
+            speed: vec![[0.0; 3]; n],
+            age: vec![0.0; n],
+            life: vec![1.0; n],
+            size: vec![1.0; n],
+            rotation: vec![0.0; n],
+            colour: vec![[1.0; 4]; n],
+            id: ids.collect(),
+            ..PointsStream::default()
+        }
+    }
+
+    #[test]
+    fn a_long_trail_of_many_points_keeps_to_its_room() {
+        let mut small = Past::of(Some(&stream(0..100)), 256, 100);
+        assert_eq!(small.fitted(stream(0..100)).unwrap().len(), 100);
+
+        let now = stream(0..70_000);
+        let mut past = Past::of(Some(&now), 256, 1000);
+        let mut held = now.len();
+        for _ in 1..256 {
+            let then = past.fitted(stream(0..70_000)).unwrap();
+            assert_eq!(then.id, (69_000..70_000).collect::<Vec<_>>());
+            held += then.len();
+        }
+        assert!(held <= MOST_PAST_POINTS);
+
+        let mut turned = stream(0..70_000);
+        turned.id.reverse();
+        let mut past = Past::of(Some(&turned), 256, 1000);
+        let then = past.fitted(stream(0..70_000)).unwrap();
+        assert_eq!(then.id, (0..1000).collect::<Vec<_>>());
+
+        let mut past = Past::of(Some(&stream(0..60_000)), 256, 60_000);
+        past.room = 100_000;
+        assert!(past.fitted(stream(0..60_000)).is_some());
+        assert!(past.fitted(stream(0..60_000)).is_none());
+    }
 }

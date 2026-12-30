@@ -82,6 +82,9 @@ pub(super) fn badge_of(effect: &EffectInstance) -> (Option<String>, Option<Strin
     // badge (docs/impl/custom-shader.md §2.2). It is not a fault in Lumit and it
     // is not modal: the effect renders as identity, the values below are still
     // live and still saved, and the compiler's own sentence goes underneath.
+    if lumit_core::fx::effects::custom_shader::switched_off(effect) {
+        return (Some("lfx_struck_off".to_owned()), None);
+    }
     if let Some(why) = shader_error(effect) {
         return (Some("shader_failed".to_owned()), Some(why));
     }

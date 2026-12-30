@@ -29,6 +29,7 @@ import '../shell/theme_name_dialog.dart';
 import '../state/dock.dart' show Panel;
 import '../state/expression_language.dart';
 import '../state/file_dialogs.dart';
+import '../state/workspace.dart' show writeWhole;
 import '../theme/theme.dart';
 import '../widgets/autofill.dart';
 import '../widgets/controls.dart';
@@ -425,7 +426,7 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
     final path = await pickExpressionsSaveLocation();
     if (path == null) return;
     try {
-      await File(path).writeAsString(ui.workspace.encodeExpressions());
+      writeWhole(File(path), ui.workspace.encodeExpressions());
       app.postNotice(l10n.expressionsExported, done: true);
     } catch (_) {
       app.postNotice(l10n.workspaceFileUnwritable, error: true);

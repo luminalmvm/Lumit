@@ -364,16 +364,18 @@ impl FxEngine {
             return src.clone();
         };
         let pipeline = fx.pipeline(at);
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-holographic-foil-params"),
-                contents: bytemuck::bytes_of(&Params {
-                    flags: [flags, 0, 0, 0],
-                    rows,
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let settings = |from: u32| {
+            ctx.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("fx-holographic-foil-params"),
+                    contents: bytemuck::bytes_of(&Params {
+                        flags: [flags, from, 0, 0],
+                        rows,
+                    }),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                })
+        };
+        let ubuf = settings(0);
         let out = work_texture(ctx, w, h, "fx-holographic-foil-out");
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let v_src = view(src);
@@ -420,22 +422,31 @@ impl FxEngine {
             binding: SUMS_SMOOTH_BINDING,
             resource: wgpu::BindingResource::Sampler(&fx.sums.smooth),
         });
-        let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-holographic-foil"),
-            layout: &fx.layout,
-            entries: &entries,
-        });
-        let mut enc = ctx.encoder("fx-holographic-foil");
-        {
+        for [from, down] in crate::pace::bands((w, h), ctx.unified_memory) {
+            let here = settings(from);
+            let mut entries = entries.clone();
+            for entry in entries.iter_mut().filter(|e| e.binding == 1) {
+                entry.resource = here.as_entire_binding();
+            }
+            let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("fx-holographic-foil"),
+                layout: &fx.layout,
+                entries: &entries,
+            });
+            let mut enc = ctx.encoder("fx-holographic-foil");
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("fx-holographic-foil"),
                 timestamp_writes: None,
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &group, &[]);
-            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+            pass.dispatch_workgroups(w.div_ceil(8), down, 1);
+            drop(pass);
+            drop(enc);
+            if from + down < h.div_ceil(8) {
+                ctx.flush();
+            }
         }
-        drop(enc);
         ctx.recycle(sums);
         out
     }

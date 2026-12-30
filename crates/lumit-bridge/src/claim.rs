@@ -6,13 +6,43 @@
 //! from whichever thread is opening, saving or closing, and the lock here is
 //! held for one assignment.
 
-use std::path::Path;
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use lumit_project::OpenClaim;
+use lumit_core::model::Fingerprint;
+use lumit_project::{OpenClaim, ProjectError};
 use uuid::Uuid;
 
 static HELD: Mutex<Option<(Uuid, OpenClaim)>> = Mutex::new(None);
+static AS_LEFT: Mutex<Option<HashMap<PathBuf, Fingerprint>>> = Mutex::new(None);
+
+fn as_left() -> MutexGuard<'static, Option<HashMap<PathBuf, Fingerprint>>> {
+    AS_LEFT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn remember(path: &Path) {
+    let mut files = as_left();
+    let files = files.get_or_insert_with(HashMap::new);
+    match lumit_project::fingerprint_path(path) {
+        Ok(now) => files.insert(path.to_path_buf(), now),
+        Err(_) => files.remove(path),
+    };
+}
+
+pub(crate) fn keep_other(path: &Path) -> Result<Option<PathBuf>, ProjectError> {
+    let known = as_left()
+        .as_ref()
+        .and_then(|files| files.get(path).cloned());
+    let Some(known) = known else {
+        return Ok(None);
+    };
+    let kept = lumit_project::beside::keep_other(path, &known)?;
+    if kept.is_some() {
+        remember(path);
+    }
+    Ok(kept)
+}
 
 /// Claim the project saved at `path`, without letting go of the claim held.
 ///
@@ -29,6 +59,9 @@ pub(crate) fn take(path: &Path) -> Result<Option<OpenClaim>, u32> {
 /// and `fresh` is the claim taken for it. The claim held before is let go,
 /// unless it is on this same file.
 pub(crate) fn settle(project: Uuid, path: Option<&Path>, fresh: Option<OpenClaim>) {
+    if let Some(path) = path {
+        lumit_project::beside::clear_torn(path);
+    }
     let Ok(mut held) = HELD.lock() else {
         return;
     };

@@ -361,7 +361,7 @@ fn settled(way: &Way, width: f64, twist: f64, roll: &dyn Fn(f64) -> f64) -> Opti
         }
         laid = next;
     }
-    Some(laid)
+    (laid.length.is_finite() && laid.length > 1e-6).then_some(laid)
 }
 
 struct Turn {
@@ -470,9 +470,10 @@ fn turn_round(
             }
             continue;
         }
-        if to < last && to - i < short * 2 {
-            let room = (to - i).min(i - from).min(turn(k + 2) - to);
-            let (a, b) = (i - room, to + room);
+        let room = (to - i).min(i - from).min(turn(k + 2) - to);
+        let (a, b) = (i - room, to + room);
+        let whole_ring = closed && a == 0 && b == last;
+        if to < last && to - i < short * 2 && !whole_ring {
             let ends = (points[a], points[b]);
             for (j, p) in points[a..=b].iter_mut().enumerate() {
                 *p = lerp(ends.0, ends.1, j as f64 / (b - a) as f64);

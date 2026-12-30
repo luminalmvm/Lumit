@@ -95,3 +95,17 @@ fn a_channel_is_the_same_for_the_same_seed_and_time() {
         assert_ne!(a, c, "{mode:?} ignored the seed");
     }
 }
+
+#[test]
+fn an_endless_branch_still_ends() {
+    let s = ArcSettings {
+        fork_length: 1e30,
+        ..settings(ArcMode::Strike)
+    };
+    let sb = bolt_seed(3, 0);
+    let tm = timing(&s, sb, 0.8, 0.8);
+    let mut out = Vec::new();
+    let (a, b) = ([0.0, 0.0, 0.0], [0.3, 1.0, 0.1]);
+    channel(&s, sb, &tm, 0.8, a, b, &fresh, &mut out);
+    assert!(!out.is_empty() && out.len() <= super::MAX_SEGMENTS);
+}

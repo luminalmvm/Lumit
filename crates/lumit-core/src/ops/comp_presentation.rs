@@ -2,14 +2,23 @@ use super::{CompTime, Document, Op, OpError, Uuid};
 use crate::model::{Composition, LayerKind, ProjectItem};
 use crate::time::Duration;
 
-pub(super) fn set_start(doc: &mut Document, comp: Uuid, start: CompTime) -> Result<Op, OpError> {
+pub(super) fn set_start(
+    doc: &mut Document,
+    comp: Uuid,
+    start: CompTime,
+    trimmed: Option<CompTime>,
+) -> Result<Op, OpError> {
     let c = doc.comp_mut(comp).ok_or(OpError::UnknownComp)?;
-    let previous = c.start_timecode();
-    c.set_start_timecode(start);
-    Ok(Op::SetCompStart {
+    let previous = Op::SetCompStart {
         comp,
-        start: previous,
-    })
+        start: c.start_timecode(),
+        trimmed: trimmed.map(|_| c.trimmed()),
+    };
+    c.set_start_timecode(start);
+    if let Some(trimmed) = trimmed {
+        c.set_trimmed(trimmed);
+    }
+    Ok(previous)
 }
 
 impl Composition {

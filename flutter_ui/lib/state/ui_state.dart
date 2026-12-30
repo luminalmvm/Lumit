@@ -9,6 +9,7 @@
 import 'dart:async';
 import '../panels/media_placement.dart' show libraryPath, importLibraryFiles;
 import '../src/rust/api/export.dart' show exportQueueFlush, BridgeExportSpec;
+import 'export_plan.dart' show cutTo;
 import 'dart:convert';
 import 'dart:io' show exit;
 import 'dart:math' show max;
@@ -3658,6 +3659,7 @@ class LumitUiState extends ChangeNotifier {
     // And the same for the comp the model itself is bound to: it can be undone
     // out of existence while it is the one being looked at.
     model.addListener(_frontLiveCompIfFrontedOneHasGone);
+    model.addListener(_carryTimeSelection);
     // A project being adopted — opened, or made new — is where the saved
     // session is put back. The engine state is the only thing that knows a
     // document has been swapped underneath us. The document loaded *now* is
@@ -5587,6 +5589,20 @@ class LumitUiState extends ChangeNotifier {
       workspace.activePreset == WorkspacePreset.audio ||
       activePanel == Panel.cutTimeline ||
       activePanel == Panel.audioTimeline;
+
+  (UuidValue?, int) _trimmed = (null, 0);
+
+  void _carryTimeSelection() {
+    final was = _trimmed;
+    final now = _trimmed = (selectedComp?.internalid, model.trimmed);
+    final held = cutTimeSelection.value;
+    if (was.$1 != now.$1 || was.$2 == now.$2 || held?.comp != now.$1) return;
+    final by = was.$2 - now.$2;
+    final kept = cutTo((held!.start + by, held.end + by), model.durationFrames);
+    cutTimeSelection.value = kept == null
+        ? null
+        : (comp: held.comp, start: kept.$1, end: kept.$2);
+  }
 
   ({UuidValue comp, int start, int end})? get activeCutTimeSelection {
     final selection = cutTimeSelection.value;

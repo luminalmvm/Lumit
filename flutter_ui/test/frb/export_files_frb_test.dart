@@ -1,4 +1,4 @@
-import 'dart:io' show Directory, File;
+import 'dart:io' show Directory, File, FileSystemException, sleep;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -10,10 +10,13 @@ import 'package:lumit_flutter/shell/export_controls.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/shell/export_files.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
+import 'package:lumit_flutter/shell/menu_bar_frb.dart' show trimCompAction;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/files.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeSpan;
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/dock.dart';
@@ -27,6 +30,17 @@ import 'package:uuid/uuid.dart';
 import 'export_harness.dart';
 import 'frb_test_support.dart';
 import 'test_signal.dart';
+
+void _clear(Directory folder) {
+  for (var tries = 0;; tries++) {
+    try {
+      return folder.deleteSync(recursive: true);
+    } on FileSystemException {
+      if (tries == 40) rethrow;
+      sleep(const Duration(milliseconds: 50));
+    }
+  }
+}
 
 void main() {
   setUpAll(() async {
@@ -99,7 +113,7 @@ void main() {
   Future<void> open(WidgetTester tester,
       {Size size = const Size(1000, 900)}) async {
     folder = Directory.systemTemp.createTempSync('lumit-files-');
-    addTearDown(() => folder.deleteSync(recursive: true));
+    addTearDown(() => _clear(folder));
     exportDefaultsSet(
       defaults: BridgeExportDefaults(
         preset: 'Master',
@@ -689,6 +703,62 @@ void main() {
       expect(again, hasLength(first.length * 2));
       expect(again.map((r) => r.path).toSet(), hasLength(again.length));
       expect(state.notice.value?.error ?? false, isFalse);
+    });
+
+    check('a range keeps its pictures when its composition is trimmed',
+        (tester) async {
+      BridgeRational at(int frame) => comp.timeOfFrame(frame: frame);
+      comp.setStartTimecode(start: at(40));
+      state.notifyDocumentChanged();
+      final page = ui.exportSession.page!;
+      page.turnTo(ExportSpan.custom);
+      page.take(150, 250);
+      await shown(tester);
+      await tap(tester, 'export-group-time');
+      String field(String end) => '${tester.widget<DragValueField>(
+              find.byKey(ValueKey('export-range-$end'))).value.toInt()}';
+      (String, String) numbers() => (field('start'), field('end'));
+      (int, int) sent() {
+        final spec = list().open.draft!.spec;
+        return (spec.rangeStartFrame, spec.rangeEndFrame);
+      }
+
+      expect((numbers(), sent()), (('190', '289'), (150, 250)));
+      list().keepLast(list().files);
+
+      final queued = comp.queueExport(
+          spec: list().open.draft!.spec,
+          path: '${folder.path}/queued.mp4',
+          start: false);
+      addTearDown(() => exportQueueRemove(id: queued));
+      BridgeExportQueueItem row() =>
+          exportQueueList().singleWhere((r) => r.id == queued);
+
+      Future<void> trim(int start, int end) async {
+        comp.setWorkArea(
+            span: BridgeSpan(
+                inPoint: at(start), outPoint: at(end), startOffset: at(0)));
+        trimCompAction(state, ui, comp)!();
+        await shown(tester);
+      }
+
+      await trim(100, 400);
+      expect((numbers(), sent()), (('190', '289'), (50, 150)));
+      expect(ExportList.of(comp, state, folder: '').group.range, (50, 150));
+      expect((row().rangeStartFrame, row().rangeEndFrame), (150, 250));
+      expect(ui.exportSession.rangeOf(row()), (50, 150));
+
+      await trim(0, 100);
+      expect((numbers(), sent()), (('190', '239'), (50, 100)));
+      expect(comp.updateExportSnapshot(id: queued), isTrue);
+      expect((row().rangeStartFrame, row().rangeEndFrame), (50, 100));
+
+      for (var i = 0; i < 4; i++) {
+        state.project!.undo();
+      }
+      state.notifyDocumentChanged();
+      await shown(tester);
+      expect((numbers(), sent()), (('190', '289'), (150, 250)));
     });
 
     check('a finished export leaves the Viewer its controls', (tester) async {

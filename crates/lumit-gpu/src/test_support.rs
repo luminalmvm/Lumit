@@ -39,6 +39,15 @@ static HOLDER: Mutex<Option<ThreadId>> = Mutex::new(None);
 
 thread_local! {
     static STARVED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static CUT: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn cut_draws_at(pixels: Option<f64>) {
+    CUT.set(pixels);
+}
+
+pub(crate) fn cut() -> Option<f64> {
+    CUT.get()
 }
 
 pub fn starve_frames(frames: u32) {

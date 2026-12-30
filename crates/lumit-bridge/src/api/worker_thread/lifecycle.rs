@@ -273,13 +273,15 @@ pub(super) fn return_to_hardware(state: &mut WorkerState, stream: &mut WorkerRes
     let Some(at) = state.hardware_check else {
         return;
     };
-    if web_time::Instant::now() < at {
+    #[cfg(target_arch = "wasm32")]
+    let back = state.renderer.device_lost() && lumit_gpu::device::web_device_ready();
+    #[cfg(not(target_arch = "wasm32"))]
+    let back = false;
+    if !back && web_time::Instant::now() < at {
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
     let back = lumit_gpu::hardware_adapter_ready();
-    #[cfg(target_arch = "wasm32")]
-    let back = false;
     if !back && !state.renderer.device_lost() {
         state.hardware_check = Some(web_time::Instant::now() + HARDWARE_RETRY);
         return;
@@ -509,8 +511,7 @@ fn wait_for_card(state: &WorkerState) -> Turn {
     if state.project.state().is_err() {
         return Turn::Stop;
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    std::thread::sleep(
+    crate::turns::pause(
         state
             .hardware_check
             .map_or(std::time::Duration::ZERO, |at| {

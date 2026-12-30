@@ -1,4 +1,5 @@
 use super::{changed, drain, facts, pump, slot, versioned, Item, ItemState, Source};
+use crate::api::composition::{ranges::clock_of, BridgeCompClock};
 use crate::export::{frame_file, taken, to_export_spec};
 use lumit_core::pixels::{fit_contain, resize_into, Resample};
 use lumit_render::export::{Channels, Crop, ExportSpec};
@@ -30,6 +31,13 @@ pub(crate) fn files(id: u32) -> Vec<String> {
         .filter(|file| file.exists())
         .map(|file| file.to_string_lossy().into_owned())
         .collect()
+}
+
+pub(super) fn clock(item: &Item) -> Option<BridgeCompClock> {
+    match &item.source {
+        Source::Document(doc) => doc.comp(item.comp).map(clock_of),
+        Source::Job { .. } | Source::Finished => None,
+    }
 }
 
 pub(crate) fn to_be_written(except: Option<u32>) -> Vec<String> {
