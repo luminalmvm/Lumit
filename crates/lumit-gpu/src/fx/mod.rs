@@ -289,6 +289,7 @@ pub struct FxEngine {
     offset: EffectPipeline,
     mirror: EffectPipeline,
     film_strip: EffectPipeline,
+    film_sheet: EffectPipeline,
     film_strip_pack: EffectPipeline,
     lens_distort: EffectPipeline,
     /// Corner pin (docs/08 §3.48): the picture pulled onto four points, through

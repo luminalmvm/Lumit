@@ -41,18 +41,6 @@ BridgeCrop exportCropFor(
     BridgeLib.instance.api.crateApiExportExportCropFor(
         spec: spec, compWidth: compWidth, compHeight: compHeight);
 
-/// The video bitrate this spec runs with, in bits per second, for a frame of
-/// `width` × `height` at `fps` — the typed number, or the one *Auto* works out.
-/// Zero when the format has no bitrate to choose or the encoder is choosing its
-/// own quality, which is when the footer offers no size estimate.
-int exportResolvedBitrate(
-        {required BridgeExportSpec spec,
-        required int width,
-        required int height,
-        required double fps}) =>
-    BridgeLib.instance.api.crateApiExportExportResolvedBitrate(
-        spec: spec, width: width, height: height, fps: fps);
-
 /// Every preset the list shows, group by group, with sizes worked out for
 /// `comp`. `used` is the preset in force already, which is always in it.
 List<BridgeExportPresetEntry> exportPresetList(
@@ -441,6 +429,8 @@ class BridgeExportPresetEntry {
 class BridgeExportQueueItem {
   final bool armed;
   final BridgeExportActivity? activity;
+  final BridgeExportStopped? stopped;
+  final BridgeExportFault? fault;
   final bool held;
   final int id;
 
@@ -483,6 +473,8 @@ class BridgeExportQueueItem {
   const BridgeExportQueueItem({
     this.armed = false,
     this.activity,
+    this.stopped,
+    this.fault,
     this.held = false,
     required this.id,
     this.group,
@@ -507,6 +499,8 @@ class BridgeExportQueueItem {
   int get hashCode =>
       armed.hashCode ^
       activity.hashCode ^
+      stopped.hashCode ^
+      fault.hashCode ^
       held.hashCode ^
       id.hashCode ^
       group.hashCode ^
@@ -533,6 +527,8 @@ class BridgeExportQueueItem {
           runtimeType == other.runtimeType &&
           armed == other.armed &&
           activity == other.activity &&
+          stopped == other.stopped &&
+          fault == other.fault &&
           held == other.held &&
           id == other.id &&
           group == other.group &&
@@ -589,9 +585,7 @@ sealed class BridgeExportQueueState with _$BridgeExportQueueState {
 ///
 /// `width`/`height` of zero mean "the composition's own size", which is what the
 /// dialogue shows until somebody types over it. `bitrate_mbps` of zero means the
-/// encoder's own default — a quality nobody chose is better than a number this
-/// layer invented — and is a *different answer* from `bitrate_auto`, which works
-/// a delivery-quality rate out from the frame and the rate.
+/// encoder's own default, a *different answer* from `bitrate_auto`.
 class BridgeExportSpec {
   /// A preset name from the store, or empty for a custom export.
   final String preset;
@@ -601,12 +595,11 @@ class BridgeExportSpec {
   final String codec;
   final int width;
   final int height;
-  final int bitrateMbps;
+  final double bitrateMbps;
 
-  /// The VBR peak in Mb/s; zero takes the customary 1.5× of the target. A
-  /// preset carries its own peak, which is why this crosses rather than being
-  /// worked out from the target on the way over.
-  final int peakMbps;
+  /// The VBR peak in Mb/s; zero takes the customary 1.5× of the target.
+  final double peakMbps;
+  final int maxBytes;
 
   /// Work the bitrate out from the frame and the rate. Overrides
   /// `bitrate_mbps`; a blank field (zero) with this off means the encoder
@@ -758,6 +751,7 @@ class BridgeExportSpec {
     required this.height,
     required this.bitrateMbps,
     required this.peakMbps,
+    this.maxBytes = 0,
     required this.bitrateAuto,
     required this.constantBitrate,
     required this.fps,
@@ -812,6 +806,7 @@ class BridgeExportSpec {
       height.hashCode ^
       bitrateMbps.hashCode ^
       peakMbps.hashCode ^
+      maxBytes.hashCode ^
       bitrateAuto.hashCode ^
       constantBitrate.hashCode ^
       fps.hashCode ^
@@ -863,6 +858,7 @@ class BridgeExportSpec {
           height == other.height &&
           bitrateMbps == other.bitrateMbps &&
           peakMbps == other.peakMbps &&
+          maxBytes == other.maxBytes &&
           bitrateAuto == other.bitrateAuto &&
           constantBitrate == other.constantBitrate &&
           fps == other.fps &&

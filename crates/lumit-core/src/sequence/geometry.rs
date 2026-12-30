@@ -1,6 +1,6 @@
 use super::{
     effect_stack::{is_intrinsic, PLACEMENT},
-    Clip, ClipData,
+    Clip, ClipData, ClipSource,
 };
 use crate::anim::SideInterp;
 use crate::mask::{BezierPath, Mask, PathKeyframe};
@@ -54,6 +54,14 @@ impl PicturePlacement {
             canvas,
             sizing,
         }
+    }
+    pub fn arriving(from: ClipSource, size: Size, canvas: Size) -> Option<Box<Self>> {
+        let sizing = match from {
+            ClipSource::Footage(_) => Sizing::Fit,
+            _ if size == canvas => return None,
+            _ => Sizing::Original,
+        };
+        Some(Box::new(Self::new(size, canvas, sizing)))
     }
     pub fn factors(&self) -> Size {
         self.sizing.factors(self.source, self.canvas)

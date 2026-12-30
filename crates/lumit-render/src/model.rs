@@ -18,6 +18,7 @@ use uuid::Uuid;
 pub struct ModelDraw {
     pub item: Uuid,
     pub scene: Arc<ModelScene>,
+    pub(crate) casts: Option<Arc<ModelScene>>,
     /// The layer's own pixels to comp pixels, parents and all, as every 3D
     /// layer is placed. Column-major.
     pub placement: [[f32; 4]; 4],
@@ -324,6 +325,7 @@ pub(crate) fn draw(
         shutter_scenes,
         poses,
         scene,
+        casts: None,
         opacity: layer
             .transform
             .opacity

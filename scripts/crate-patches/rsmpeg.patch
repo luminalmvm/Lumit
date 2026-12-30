@@ -95,6 +95,21 @@ index 1367bab7f..d6c0d0781 100644
              .upgrade()
              .map(|x| unsafe { Self::from_raw(x) })
      }
+diff --git a/src/avformat/avio.rs b/src/avformat/avio.rs
+--- a/src/avformat/avio.rs
++++ b/src/avformat/avio.rs
+@@ -75,9 +75,8 @@
+ 
+ impl Drop for AVIOContextURL {
+     fn drop(&mut self) {
+-        unsafe { ffi::avio_close(self.as_mut_ptr()) }
+-            .upgrade()
+-            .unwrap();
++        // Finishing the file has already reported a failed write.
++        let _ = unsafe { ffi::avio_close(self.as_mut_ptr()) };
+     }
+ }
+ 
 diff --git a/src/avutil/channel_layout.rs b/src/avutil/channel_layout.rs
 index e6db563..3c33098 100644
 --- a/src/avutil/channel_layout.rs

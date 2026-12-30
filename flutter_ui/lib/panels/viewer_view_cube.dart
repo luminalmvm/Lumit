@@ -79,7 +79,8 @@ class _ViewLookTagState extends State<ViewLookTag> {
             duration: _changed ? Duration.zero : scope.motion.hoverOut.duration,
             curve: scope.motion.hoverOut.curve,
             style: t.caption.copyWith(color: _changed ? t.textPrimary : t.textSecondary),
-            child: Text(widget.look),
+            child: Text(widget.look,
+                maxLines: 1, softWrap: false, overflow: TextOverflow.fade),
           ),
       ),
     );

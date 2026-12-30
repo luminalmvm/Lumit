@@ -150,6 +150,27 @@ fn each_colour_depth_names_separately() {
 }
 
 #[test]
+fn reimport_at_the_same_path_retires_old_composites() {
+    let (doc, comp, item) = footage_comp();
+    let probes = probed(item);
+    let name = |hash: &str| {
+        let mut doc = (*doc).clone();
+        let ProjectItem::Footage(f) = &mut doc.items[0] else {
+            unreachable!()
+        };
+        f.media.fingerprint = Some(lumit_core::model::Fingerprint {
+            size: 1024,
+            mtime_secs: 1,
+            head_tail_hash: hash.into(),
+        });
+        let doc = std::sync::Arc::new(doc);
+        frame_key(&doc, &comp, 60, Quality::default(), &probes).unwrap()
+    };
+    assert_eq!(name("transparent"), name("transparent"));
+    assert_ne!(name("opaque"), name("transparent"));
+}
+
+#[test]
 fn a_file_saved_over_names_new_frames() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("clip.mp4");

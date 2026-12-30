@@ -556,6 +556,8 @@ impl CompositionReference {
                 && lumit_core::extrude::draws_mesh(layer))
             .then(|| lumit_render::extrude::layer_box(layer.id))
             .flatten();
+            let film = lumit_render::film_shape::FilmShape::of(&doc, comp, layer.id, t);
+            let solid = solid.or_else(|| film.map(|film| film.corners()));
             match &layer.kind {
                 K::Camera { options, .. } => {
                     let Some(cam) = lumit_core::track::camera_pose_of(
@@ -726,9 +728,7 @@ impl CompositionReference {
                 }
                 // A Model layer, a 3D shape, or a Text or Shape layer once
                 // it's a solid.
-                K::Model { .. } | K::Mesh { .. } | K::Text { .. } | K::Shape { .. }
-                    if solid.is_some() || matches!(layer.kind, K::Model { .. }) =>
-                {
+                _ if solid.is_some() || matches!(layer.kind, K::Model { .. }) => {
                     let size = (w as f32, h as f32);
                     let c = match &layer.kind {
                         K::Model { item, settings } => {

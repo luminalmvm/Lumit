@@ -29,6 +29,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/finished.dart';
+import 'package:lumit_flutter/src/rust/api/export/session.dart';
 import 'package:lumit_flutter/src/rust/api/remote.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:provider/provider.dart';
@@ -43,8 +44,10 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
+import '../state/export_plan.dart' show exportHalted;
 import '../state/export_session.dart';
 import '../state/external_links.dart';
+import '../state/file_dialogs.dart' show pickFolder;
 import 'export_dialog_frb.dart'
     show exportNumberWell, exportFormatLabel, exportFormatName;
 import 'export_pick_frb.dart';
@@ -52,7 +55,6 @@ import 'export_queue_rows.dart';
 import 'pro_window.dart' show writtenBytes;
 import 'review_link_parts.dart' show reviewTag;
 import 'settings_account.dart' show askBefore;
-import 'settings_rows.dart' show byteSize;
 import 'status_line_frb.dart';
 
 const double exportQueueWidth = 800;
@@ -1057,10 +1059,12 @@ class _ExportQueueState extends State<ExportQueueBody> {
     final stale = item.facts.edited && comp != null;
     final picked = _session?.looked?.id == id;
     final spec = ThemeScope.of(context).motion.swap;
-    final failure = switch (item.state) {
-      BridgeExportQueueState_Failed() => _status(item),
-      _ => null,
-    };
+    final halted = exportHalted(item);
+    final failure = halted
+        ? exportHaltedWhy(item)
+        : item.state is BridgeExportQueueState_Failed
+            ? _status(item)
+            : null;
     final along = _along(item);
     final second = failure ??
         (done
@@ -1075,7 +1079,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                   ].join(' · '));
     final line = Text(second,
         key: ValueKey<String>('export-queue-line-$id'),
-        maxLines: 1,
+        maxLines: failure == null ? 1 : 3,
         overflow: TextOverflow.ellipsis,
         style: t.small.copyWith(
             color: failure != null || done && item.facts.missing
@@ -1095,8 +1099,9 @@ class _ExportQueueState extends State<ExportQueueBody> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: _dockedHeight,
+            Container(
+              constraints: const BoxConstraints(minHeight: _dockedHeight),
+              padding: const EdgeInsets.symmetric(vertical: 5),
               child: Row(children: [
                 ExportRowPicture(
                   item: item,
@@ -1189,6 +1194,44 @@ class _ExportQueueState extends State<ExportQueueBody> {
                   }),
               ]),
             ),
+            if (halted)
+              Padding(
+                padding: EdgeInsetsDirectional.only(
+                    start: exportRowPicture.width + 10, bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        l10n.exportFramesKept('${item.stopped!.frames}',
+                            '${item.stopped!.total}'),
+                        key: ValueKey<String>('export-queue-kept-$id'),
+                        style: t.small.copyWith(color: t.textMuted)),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 6, children: [
+                      HouseButton(
+                        key: ValueKey<String>('export-queue-carry-$id'),
+                        small: true,
+                        onPressed: () => _carryOn(item),
+                        child: Text(l10n.exportCarryOn),
+                      ),
+                      if (item.stopped!.full)
+                        HouseButton(
+                          key: ValueKey<String>('export-queue-move-$id'),
+                          small: true,
+                          onPressed: () => unawaited(_elsewhere(item)),
+                          child: Text(l10n.exportChangeFolder),
+                        )
+                      else if (item.fault != null && comp != null)
+                        HouseButton(
+                          key: ValueKey<String>('export-queue-layer-$id'),
+                          small: true,
+                          onPressed: () => _session?.showLayer(item),
+                          child: Text(l10n.exportShowLayer),
+                        ),
+                    ]),
+                  ],
+                ),
+              ),
             if (newest)
               Padding(
                 padding: EdgeInsetsDirectional.only(
@@ -1221,6 +1264,34 @@ class _ExportQueueState extends State<ExportQueueBody> {
               ),
           ]),
     );
+  }
+
+  void _carryOn(BridgeExportQueueItem item, [String? path]) {
+    exportQueueCarryOn(id: item.id, path: path);
+    statusLineExportStarted.value++;
+    _refresh();
+  }
+
+  Future<void> _elsewhere(BridgeExportQueueItem item) async {
+    final folder = await pickFolder();
+    final spec = exportQueueSpec(id: item.id);
+    if (folder == null || spec == null || !mounted) return;
+    final path = '$folder/${_leaf(item.path)}';
+    final taken = exportPathTaken(
+        path: path,
+        codec: item.codec,
+        captions: spec.captions,
+        also: spec.also,
+        except: item.id);
+    _carryOn(
+        item,
+        taken
+            ? exportFreePath(
+                path: path,
+                codec: item.codec,
+                captions: spec.captions,
+                also: spec.also)
+            : path);
   }
 
   Future<void> _copy(int id) async {
@@ -1423,9 +1494,15 @@ class _ExportQueueState extends State<ExportQueueBody> {
             id: 'export-queue-menu-$id');
         return [
           if (running) _stopAfterRow(() => close(null)),
+          if (exportHalted(item)) ...[
+            row('carry', l10n.exportCarryOn, () => _carryOn(item)),
+            if (!kIsWeb)
+              row('move', l10n.exportChangeFolder,
+                  () => unawaited(_elsewhere(item))),
+          ],
           if (waiting && !job && item.group == null && comp != null)
             row('refresh', l10n.exportRefreshEdit, () => _takeEdit(item)),
-          if (waiting && !job)
+          if (waiting && !job && !exportHalted(item))
             row('hold', item.held ? l10n.remoteGoOn : l10n.remotePause,
                 () => exportQueuePause(id: item.id, paused: !item.held)),
           if (running)
@@ -1729,7 +1806,8 @@ class _ExportQueueState extends State<ExportQueueBody> {
       widget.docked && item.state is BridgeExportQueueState_Done
           ? l10n.exportQueueDone
           : failed && widget.docked && (item.state as BridgeExportQueueState_Failed).error != 'cancelled'
-          ? l10n.exportQueueFailed : _status(item),
+          ? (exportHalted(item) ? l10n.exportStopped : l10n.exportQueueFailed)
+          : _status(item),
       key: key,
       style: dialogMono(t).copyWith(color: failed ? t.warning : t.textMuted),
       overflow: TextOverflow.ellipsis,
@@ -2159,11 +2237,11 @@ String clockTime(int seconds) {
 }
 
 /// A file's size, in kilobytes under one megabyte.
-String fileSize(int bytes) => bytes < 1 << 20
-    ? '${(bytes / 1024).ceil()} ${l10n.unitKb}'
-    : bytes < 10 << 20
-        ? '${(bytes / (1 << 20)).toStringAsFixed(1)} ${l10n.unitMb}'
-        : byteSize(bytes);
+String fileSize(int bytes) => bytes < 1e6
+    ? '${(bytes / 1e3).ceil()} ${l10n.unitKb}'
+    : bytes < 1e9
+        ? '${(bytes / 1e6).toStringAsFixed(bytes < 1e7 ? 1 : 0)} ${l10n.unitMb}'
+        : '${(bytes / 1e9).toStringAsFixed(1)} ${l10n.unitGb}';
 
 const EdgeInsets exportBodyPaddingForQueue =
     EdgeInsets.fromLTRB(14, 10, 14, 12);
@@ -2206,6 +2284,7 @@ class ExportKeyRow extends StatefulWidget {
       this.other,
       this.press,
       this.step,
+      this.stretch,
       this.back,
       this.wanted = false,
       required this.child});
@@ -2213,6 +2292,7 @@ class ExportKeyRow extends StatefulWidget {
   final void Function(Offset at) open;
   final VoidCallback? press;
   final void Function(int by)? step;
+  final void Function(int by)? stretch;
   final bool Function()? back;
   final bool Function(LogicalKeyboardKey key)? other;
   final bool wanted;
@@ -2266,17 +2346,19 @@ class _ExportKeyRowState extends State<ExportKeyRow> {
             event is! KeyUpEvent &&
             !keys.isMetaPressed &&
             !keys.isControlPressed &&
-            !keys.isAltPressed &&
-            !keys.isShiftPressed) {
-          if (by != 0 && widget.step != null) {
-            widget.step!(by);
+            !keys.isAltPressed) {
+          final move = keys.isShiftPressed ? widget.stretch : widget.step;
+          if (by != 0 && move != null) {
+            move(by);
             return KeyEventResult.handled;
           }
-          if (event.logicalKey == LogicalKeyboardKey.escape &&
+          if (!keys.isShiftPressed &&
+              event.logicalKey == LogicalKeyboardKey.escape &&
               widget.back?.call() == true) {
             return KeyEventResult.handled;
           }
-          if (event is KeyDownEvent &&
+          if (!keys.isShiftPressed &&
+              event is KeyDownEvent &&
               widget.other?.call(event.logicalKey) == true) {
             return KeyEventResult.handled;
           }
