@@ -2445,7 +2445,8 @@ class EffectParamRowFrb extends StatelessWidget {
           // whole way, and the release is the one edit.
           Inert(
             inert: held,
-            child: DropperButton(
+            child: Builder(
+              builder: (context) => DropperButton(
               id: 'fx-$id-${param.id}',
               tip: l10n.tipSampleFromViewer,
               arm: (ui) => ui.armDropper(DropperArm(
@@ -2455,13 +2456,17 @@ class EffectParamRowFrb extends StatelessWidget {
                 onPreview: (sample) =>
                     _setLive(valueOf(PickedColour(sample.r, sample.g, sample.b))),
                 onPick: (sample) =>
-                    _set(valueOf(PickedColour(sample.r, sample.g, sample.b))),
+                    ValueEditScope.through(
+                        context,
+                        true,
+                        () => _set(valueOf(
+                            PickedColour(sample.r, sample.g, sample.b)))),
                 onRevert: () {
                   _setLive(BridgeEffectValue.colour(colour));
                   EffectStackEditor.abandon();
                 },
               )),
-            ),
+            )),
           ),
         ],
       ),

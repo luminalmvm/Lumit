@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeTransformProp;
 import 'package:lumit_flutter/src/rust/api/project.dart';
 
 import '../state/comp_time.dart';
@@ -221,6 +222,16 @@ bool sharesOut(LumitUiState ui, String layerId) {
   return selected.length > 1 && selected.any((id) => '$id' == layerId);
 }
 
+const _colourProps = {
+  BridgeTransformProp.ownColourR,
+  BridgeTransformProp.ownColourG,
+  BridgeTransformProp.ownColourB,
+};
+
+bool _ofColour(GraphChannel c) =>
+    c.param?.kind is BridgeParamKind_Colour && c.component < 3 ||
+    _colourProps.contains(c.prop);
+
 void fanEdit(
   LumitUiState ui,
   ProjectReference? project, {
@@ -293,6 +304,13 @@ void fanEdit(
           path == row &&
           after.length == 1 &&
           _curveOf(before.single) == _curveOf(after.single);
+      double shown(GraphChannel c) => sampledScalar(
+          _curveOf(c), timeOfFrame(c.on, ui.playheadFrame.value));
+      final recoloured = typed &&
+          [
+            for (final (i, c) in after.indexed)
+              _ofColour(c) && shown(c) != shown(before[i])
+          ].contains(true);
       final pickedHere = picked(row);
       if (shareOf(layerId) != 1) {
         for (final (i, channel) in after.indexed) {
@@ -314,12 +332,13 @@ void fanEdit(
           for (final (i, other) in was.indexed) {
             for (final (j, channel) in after.indexed) {
               if (!_sameRole(channel, other) &&
-                  other.linkedPartner != channel.prop) {
+                  (channel.prop == null ||
+                      other.linkedPartner != channel.prop)) {
                 continue;
               }
               final next = followedScalar(
                   was: before[j], now: channel, other: other, frame: ui.playheadFrame.value,
-                  typed: typed, typedSame: alone, share: shareOf(id),
+                  typed: typed, typedSame: alone || recoloured && _ofColour(channel), share: shareOf(id),
                   pickedHere: pickedHere, pickedThere: picked(target));
               final settled = next ??
                   (scrub != null && gesture!.reached ? _curveOf(other) : null);

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -304,5 +305,93 @@ void main() {
     state.project!.undo();
     ui.model.refresh();
     expect((radius(a), radius(b)), (was, was));
+  });
+
+  testWidgets('a picked colour keys every selected layer', (tester) async {
+    final a = solid(const BridgeScalar.static_(100));
+    final b = solid(const BridgeScalar.static_(100));
+    for (final layer in [a, b]) {
+      layer.addEffect(name: 'fill');
+    }
+    BridgeColour colour(LayerReference layer) => (ui.model.layers
+            .firstWhere((e) => e.layer.internallayerId == layer.internallayerId)
+            .info
+            .effects
+            .single
+            .values
+            .firstWhere((v) => v.id == 'colour')
+            .value as BridgeEffectValue_Colour)
+        .field0;
+    List<(int, double)> keysOf(BridgeScalar s) => [
+          for (final k in (s as BridgeScalar_Keyframed).field0)
+            (comp.frameAtTime(time: k.time), k.value),
+        ];
+    ui.setSelection([a, b]);
+    ui.model.refresh();
+    await tester.pumpWidget(hostPanel(
+      child: const EffectControlsPanelFrb(),
+      state: state,
+      uiState: ui,
+      size: const Size(420, 700),
+    ));
+    await tester.pumpAndSettle();
+    final id = a.getEffects().single.id();
+    await tester.tap(find.byKey(ValueKey<String>('kf-stopwatch-$id-colour')));
+    await tester.pumpAndSettle();
+    ui.model.refresh();
+    expect(keysOf(colour(b).r), hasLength(1));
+
+    ui.playheadFrame.value = 48;
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey<String>('fx-colour-$id-colour')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('colour-picker-R')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).first, '0');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    ui.model.refresh();
+    for (final of in [
+      (BridgeColour c) => c.r,
+      (BridgeColour c) => c.g,
+      (BridgeColour c) => c.b,
+    ]) {
+      expect(keysOf(of(colour(a))).map((k) => k.$1), [0, 48]);
+      expect(keysOf(of(colour(b))), keysOf(of(colour(a))));
+    }
+  });
+
+  testWidgets('the pointer is marked while a drag would be shared out',
+      (tester) async {
+    final layers = [
+      for (var i = 0; i < 2; i++) solid(const BridgeScalar.static_(20))
+    ];
+    await open(tester, layers, layers.last);
+    final mark = find.byKey(const ValueKey('share-pointer'));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(field));
+    await tester.pump();
+    expect(mark, findsNothing);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.pump();
+    expect(mark, findsOneWidget);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pump();
+    expect(mark, findsNothing);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.pump();
+    expect(mark, findsOneWidget);
+    await mouse.moveTo(Offset.zero);
+    await tester.pump();
+    expect(mark, findsNothing);
+    ui.setSelection([layers.last]);
+    await mouse.moveTo(tester.getCenter(field));
+    await tester.pumpAndSettle();
+    expect(mark, findsNothing);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
   });
 }
