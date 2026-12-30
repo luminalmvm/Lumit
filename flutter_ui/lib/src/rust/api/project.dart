@@ -926,6 +926,10 @@ class ProjectReference {
         that: this,
       );
 
+  void notePlayhead({required UuidValue comp, required int frame}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceNotePlayhead(
+          that: this, comp: comp, frame: frame);
+
   /// The project's notes, empty when it has none.
   String notes() => BridgeLib.instance.api.crateApiProjectProjectReferenceNotes(
         that: this,

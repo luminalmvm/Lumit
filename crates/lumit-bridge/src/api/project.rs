@@ -1438,7 +1438,8 @@ impl ProjectReference {
     #[frb(sync)]
     pub fn note_playhead(&self, comp: Uuid, frame: i64) {
         let Ok(state) = self.state() else { return };
-        if let Ok(state) = state.read() {
+        let state = state.read();
+        if let Ok(state) = &state {
             state.store.note_playhead(comp, frame);
         }
     }
