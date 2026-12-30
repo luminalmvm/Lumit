@@ -1274,3 +1274,20 @@ fn an_added_clip_is_sized_to_the_comp_as_a_dragged_one_is() {
     let inner = PicturePlacement::new((640.0, 360.0), canvas, Sizing::Original);
     assert_eq!(placed, [Some(&still), Some(&inner), None]);
 }
+
+#[test]
+fn retime_written_on_a_row_of_clips_is_refused_and_not_ignored() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    call(&host, "comp.new", json!({ "name": "Main" }));
+    let row = json!({ "comp": "Main", "kind": "sequence", "name": "Row" });
+    call(&host, "layer.add", row);
+    let before = host.store().snapshot();
+    let write = |retime: Value| {
+        let fields = json!({ "comp": "Main", "layer": "Row", "fields": { "retime": retime } });
+        dispatch(&host, "layer.write", fields)
+    };
+    let refused = write(json!({ "animation": { "Static": 1.0 } }));
+    assert!(refused.unwrap_err().to_string().contains("Retime"));
+    assert_eq!(*before, *host.store().snapshot());
+    write(Value::Null).unwrap();
+}
