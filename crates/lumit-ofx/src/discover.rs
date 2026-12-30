@@ -488,8 +488,8 @@ pub fn start(
                     continue;
                 }
                 Answer::Later(probe) => {
-                    if let (Some(_), Some((list, changed))) = (&probe, &mut known) {
-                        *changed |= list.set_aside(binary, before);
+                    if let (Some(probe), Some((list, changed))) = (&probe, &mut known) {
+                        *changed |= list.set_aside(binary, before, probe.connected());
                     }
                     let held = late.waiting.iter().filter(|w| w.probe.is_some()).count();
                     late.waiting.push(late::Waiting {
@@ -588,8 +588,15 @@ impl KnownEmpty {
         }
     }
 
-    fn set_aside(&mut self, binary: &std::path::Path, stamp: Option<(u64, u128)>) -> bool {
-        let Some(stamp) = stamp else { return false };
+    fn set_aside(
+        &mut self,
+        binary: &std::path::Path,
+        stamp: Option<(u64, u128)>,
+        connected: bool,
+    ) -> bool {
+        let Some(stamp) = stamp.filter(|_| connected) else {
+            return false;
+        };
         let name = binary.to_string_lossy().into_owned();
         self.slow.insert(name, stamp) != Some(stamp)
     }
@@ -910,6 +917,18 @@ mod known_empty_tests {
             !KnownEmpty::load(&file).holds(&binary),
             "another version's list is dropped"
         );
+    }
+
+    #[test]
+    fn only_a_plugin_whose_program_had_started_is_remembered_as_slow() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("late.ofx");
+        std::fs::write(&binary, b"one").unwrap();
+        let mut list = KnownEmpty::default();
+        assert!(!list.set_aside(&binary, super::stamp(&binary), false));
+        assert!(!list.slow_holds(&binary));
+        assert!(list.set_aside(&binary, super::stamp(&binary), true));
+        assert!(list.slow_holds(&binary));
     }
 
     #[test]

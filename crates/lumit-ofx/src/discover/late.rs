@@ -59,6 +59,7 @@ pub(super) fn vendor_of(binary: &Path, roots: &[PathBuf]) -> PathBuf {
 struct Heard {
     at: usize,
     tried: bool,
+    connected: bool,
     described: Described,
 }
 
@@ -103,7 +104,7 @@ impl Late {
         for (at, waiting) in self.waiting.iter_mut().enumerate() {
             if let Some(probe) = waiting.probe.take() {
                 let deadline = options.deadline;
-                let hear = move || probe.wait(deadline, None);
+                let hear = move || (probe.wait(deadline, None), probe.connected());
                 listen(&tx, at, false, hear);
                 held += 1;
             } else {
@@ -130,8 +131,8 @@ impl Late {
                     options.deadline,
                 );
                 listen(&tx, at, true, move || match Probe::start(config) {
-                    Ok(probe) => probe.wait(deadline, idle),
-                    Err(error) => Some(Err(error)),
+                    Ok(probe) => (probe.wait(deadline, idle), probe.connected()),
+                    Err(error) => (Some(Err(error)), false),
                 });
                 trying += 1;
             }
@@ -189,7 +190,7 @@ impl Late {
                     if matches!(failed, None | Some(Err(BrokerError::NoHandshake))) {
                         vendor.stuck += 1;
                         if let Some((list, changed)) = &mut self.known {
-                            *changed |= list.set_aside(binary, *before);
+                            *changed |= list.set_aside(binary, *before, heard.connected);
                         }
                     }
                 }
@@ -227,16 +228,17 @@ fn listen(
     tx: &mpsc::Sender<Heard>,
     at: usize,
     tried: bool,
-    hear: impl FnOnce() -> Described + Send + 'static,
+    hear: impl FnOnce() -> (Described, bool) + Send + 'static,
 ) {
     let answer = tx.clone();
     let spawned = std::thread::Builder::new()
         .name("ofx-late".to_owned())
         .spawn(move || {
-            let described = hear();
+            let (described, connected) = hear();
             let _ = answer.send(Heard {
                 at,
                 tried,
+                connected,
                 described,
             });
         });
@@ -244,6 +246,7 @@ fn listen(
         let _ = tx.send(Heard {
             at,
             tried,
+            connected: false,
             described: Some(Err(BrokerError::Spawn(error))),
         });
     }

@@ -92,6 +92,29 @@ fn a_bundle_that_never_describes_itself_is_set_aside_at_the_deadline() {
 }
 
 #[test]
+fn a_plugin_that_hangs_once_its_program_runs_is_left_as_soon_as_before() {
+    let _alone = alone();
+    let root = tempfile::tempdir().unwrap();
+    if bundle(root.path(), "Stuck", true).is_none() {
+        return;
+    }
+    let kept = tempfile::tempdir().unwrap();
+    discover::remember_empty_bundles_in(kept.path().join("bundles.json"));
+    let options = options(root.path(), 2, 60);
+    let open = || {
+        let began = Instant::now();
+        let (outcome, _) = discover::start(&options, &mut |_| true, &mut |_, _, _| {});
+        (began.elapsed(), outcome.late)
+    };
+    let (opened, late) = open();
+    assert!(opened < Duration::from_secs(14), "{opened:?}");
+    assert_eq!(late, 1);
+    let (opened, late) = open();
+    assert!(opened < Duration::from_secs(2), "{opened:?}");
+    assert_eq!(late, 1);
+}
+
+#[test]
 fn a_vendor_that_hangs_costs_one_short_wait_and_comes_back() {
     let _alone = alone();
     let root = tempfile::tempdir().unwrap();

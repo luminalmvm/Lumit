@@ -12,9 +12,16 @@ use std::sync::{mpsc, Arc, Weak};
 use std::time::{Duration, Instant};
 
 pub(super) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
-pub(super) type ProbeJob = Weak<parking_lot::Mutex<BTreeMap<u32, lumit_tether::Job>>>;
+const STARTING_AT_MOST: Duration = Duration::from_secs(15);
 
-type Jobs = Arc<parking_lot::Mutex<BTreeMap<u32, lumit_tether::Job>>>;
+pub(super) struct Started {
+    job: lumit_tether::Job,
+    connected: bool,
+}
+
+pub(super) type ProbeJob = Weak<parking_lot::Mutex<BTreeMap<u32, Started>>>;
+
+type Jobs = Arc<parking_lot::Mutex<BTreeMap<u32, Started>>>;
 
 pub(crate) struct Probe {
     jobs: Jobs,
@@ -47,6 +54,7 @@ impl Probe {
     ) -> Option<Result<Broker, BrokerError>> {
         const LOOK: Duration = Duration::from_millis(250);
         let mut seen = Work::default();
+        let mut running = false;
         let mut moved = Instant::now();
         loop {
             let left = deadline.saturating_sub(self.began.elapsed());
@@ -59,9 +67,15 @@ impl Probe {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
             let Some(idle) = idle else { continue };
-            let now = self.work();
-            if now.moved_on_from(&seen) {
+            let (now, connected) = self.work();
+            let idle = if connected {
+                idle
+            } else {
+                idle.max(STARTING_AT_MOST)
+            };
+            if now.moved_on_from(&seen) || connected != running {
                 seen = now;
+                running = connected;
                 moved = Instant::now();
             } else if moved.elapsed() >= idle {
                 return None;
@@ -69,12 +83,18 @@ impl Probe {
         }
     }
 
-    fn work(&self) -> Work {
+    pub(crate) fn connected(&self) -> bool {
+        self.work().1
+    }
+
+    fn work(&self) -> (Work, bool) {
+        let jobs = self.jobs.lock();
         let mut whole = Work::default();
-        for job in self.jobs.lock().values() {
-            whole += job.work().unwrap_or_default();
+        for started in jobs.values() {
+            whole += started.job.work().unwrap_or_default();
         }
-        whole
+        let connected = !jobs.is_empty() && jobs.values().all(|started| started.connected);
+        (whole, connected)
     }
 }
 
@@ -201,7 +221,11 @@ impl Broker {
                 let _ = child.wait();
                 return Err(BrokerError::NoHandshake);
             };
-            slot.lock().insert(child.id(), bound);
+            let started = Started {
+                job: bound,
+                connected: false,
+            };
+            slot.lock().insert(child.id(), started);
             None
         } else {
             Some(bound)
@@ -234,6 +258,11 @@ impl Broker {
             let _ = child.wait();
             return Err(BrokerError::NoHandshake);
         };
+        if let Some(slot) = self.probe_job.as_ref().and_then(Weak::upgrade) {
+            if let Some(started) = slot.lock().get_mut(&child.id()) {
+                started.connected = true;
+            }
+        }
         self.link = Some(Link {
             child,
             job,
@@ -328,5 +357,48 @@ impl Broker {
             let _ = link.child.kill();
             let _ = link.child.wait();
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn answers_late(connected: bool) -> bool {
+        let mut command = Command::new(if cfg!(windows) { "findstr" } else { "cat" });
+        if cfg!(windows) {
+            command.arg("x");
+        }
+        lumit_tether::prepare(&mut command);
+        command.stdin(Stdio::piped()).stdout(Stdio::null());
+        let mut child = command.spawn().unwrap();
+        let job = lumit_tether::Job::bind(&child, None).unwrap();
+        let (tx, answer) = mpsc::sync_channel(1);
+        let probe = Probe {
+            jobs: Jobs::default(),
+            answer,
+            began: Instant::now(),
+        };
+        let started = Started { job, connected };
+        probe.jobs.lock().insert(child.id(), started);
+        let late = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(3000));
+            let _ = tx.send(Err(BrokerError::NoHandshake));
+        });
+        let idle = Some(Duration::from_millis(200));
+        let answered = probe.wait(Duration::from_secs(60), idle).is_some();
+        assert_eq!(probe.connected(), connected);
+        drop(probe);
+        let _ = child.kill();
+        child.wait().unwrap();
+        late.join().unwrap();
+        answered
+    }
+
+    #[test]
+    fn a_program_still_starting_is_waited_for_longer_than_a_silent_plugin() {
+        assert!(answers_late(false));
+        assert!(!answers_late(true));
     }
 }
