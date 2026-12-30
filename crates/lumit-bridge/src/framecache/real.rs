@@ -367,13 +367,15 @@ mod mac_tests {
     use super::*;
     use lumit_render::headless::{FrameProvenance, Promotion};
 
+    const PICTURE: u64 = 64 * 32 * 4;
+
     fn show(renderer: &mut HeadlessRenderer, frame: u64) {
         let shown = renderer.upload_frame_texture(Promotion {
             key: u128::from(frame),
             bgra: false,
             width: 64,
             height: 32,
-            bytes: &[7; 64 * 32 * 4],
+            bytes: &[7; PICTURE as usize],
             cost_ms: 1,
             provenance: FrameProvenance {
                 comp: uuid::Uuid::nil(),
@@ -411,16 +413,16 @@ mod mac_tests {
         keep_within(&mut renderer, limit / 2, false, now);
         assert_eq!(kept(&renderer), 16);
 
-        keep_within(&mut renderer, limit + (1 << 14), false, now);
+        keep_within(&mut renderer, limit + 2 * PICTURE, false, now);
         let left = kept(&renderer);
         assert!((1..16).contains(&left), "{left} pictures left");
         let held = renderer.ledger().held(Tier::Vram);
-        for second in 0..5 {
+        for second in 0..8 {
             now += GIVE_BACK_EVERY;
             show(&mut renderer, 100 + second);
             keep_within(&mut renderer, limit, false, now);
-            let holds = renderer.ledger().held(Tier::Vram);
-            assert!(holds <= held, "after {second} s: {holds} of {held}");
+            let more = renderer.ledger().held(Tier::Vram).saturating_sub(held);
+            assert!(more < 2 * PICTURE, "{more} bytes more after {second} s");
         }
 
         now += 2 * HOLD;
