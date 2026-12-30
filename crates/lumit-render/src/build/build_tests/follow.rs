@@ -407,3 +407,35 @@ fn an_expression_on_a_time_effect_reads_its_own_layer_and_the_comps_time() {
     let frames: Vec<_> = kept.map(|s| s.source_frame).collect();
     assert!(frames.contains(&6), "fetched {frames:?}");
 }
+
+#[test]
+fn an_older_projects_copies_leave_their_layers_place_behind() {
+    use lumit_core::model::EffectValue;
+    let (mut doc, mut comp) = moving_solid(Vec::new());
+    let mut clone = effect_with("clone_to_points", &[]);
+    let mut owner = comp.layers[0].clone();
+    owner.id = Uuid::now_v7();
+    for p in clone.params.iter_mut().filter(|p| p.id == "clone_layer") {
+        p.value = EffectValue::Layer(Some(comp.layers[0].id));
+    }
+    owner.effects = vec![clone];
+    comp.layers.insert(0, owner);
+    *doc.comp_mut(comp.id).unwrap() = comp.clone();
+    let placed = |doc: &Document| {
+        let comp = doc.comp(comp.id).unwrap();
+        let shared = std::sync::Arc::new(doc.clone());
+        let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
+        let draws = build_comp_draws(&shared, comp, 0.5, &map, &mut vec![comp.id]);
+        let owner = draws.iter().find(|d| d.layer == comp.layers[0].id).unwrap();
+        let crate::draw::LayerInputDraw::Several(pictures) = &owner.dof_inputs[0] else {
+            panic!("a list of pictures");
+        };
+        let crate::draw::LayerInputDraw::Layer(copy) = &pictures[0] else {
+            panic!("a picture");
+        };
+        copy.place.is_some()
+    };
+    assert!(placed(&doc));
+    lumit_core::fx::builtins::keep_unplaced_copies(&mut doc, |_| true);
+    assert!(!placed(&doc));
+}

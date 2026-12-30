@@ -378,6 +378,8 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
         alpha = 1.0;
     } else if (mode == 0u) {
         alpha = 1.0;
+    } else if (alpha <= 0.0 && mat.mode.y < 0.0) {
+        discard;
     }
     let emissive = mat.emissive.rgb * glow;
     let look = u32(frame.flags.y + 0.5);

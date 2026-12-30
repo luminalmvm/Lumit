@@ -4297,10 +4297,7 @@ impl Document {
     /// Every file an effect's parameter names, such as a LUT's `.cube`, with
     /// the id it is packed under ([`packed_file_id`]).
     pub fn effect_files(&self) -> impl Iterator<Item = (Uuid, &str)> {
-        let groups = self.grade_groups.iter();
-        let groups = groups.flat_map(|g| g.pre.iter().chain(&g.post));
-        let effects = self.comps().flat_map(Composition::effects).chain(groups);
-        effects.flat_map(|fx| {
+        self.all_effects().flat_map(|fx| {
             fx.params.iter().flat_map(move |param| {
                 let paths = match &param.value {
                     EffectValue::File(file) => file.paths.as_slice(),
@@ -4312,7 +4309,13 @@ impl Document {
         })
     }
 
-    fn all_effects_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
+    pub(crate) fn all_effects(&self) -> impl Iterator<Item = &EffectInstance> {
+        let groups = self.grade_groups.iter();
+        let groups = groups.flat_map(|g| g.pre.iter().chain(&g.post));
+        self.comps().flat_map(Composition::effects).chain(groups)
+    }
+
+    pub(crate) fn all_effects_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
         let comps = self.items.iter_mut().filter_map(|item| match item {
             ProjectItem::Composition(c) => Some(Arc::make_mut(c)),
             _ => None,

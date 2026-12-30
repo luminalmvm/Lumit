@@ -59,7 +59,7 @@ extension _AlsoRows on _ExportDialogState {
   }
 
   String _extensionOf(String codec) =>
-      _formats.where((f) => f.key == codec).firstOrNull?.extension ?? codec;
+      _formatOf(codec)?.extension ?? codec;
 
   List<Widget> _alsoRows(LumitTheme t) {
     final remote = _on.isNotEmpty;

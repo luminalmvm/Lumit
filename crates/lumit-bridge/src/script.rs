@@ -598,7 +598,7 @@ impl Host for AppHost<'_> {
         options: lumit_script::ExportOptions,
     ) -> Result<u64, ScriptError> {
         let doc = self.store.snapshot();
-        let settings = crate::script_export::settings(options, doc.comp(comp))?;
+        let settings = crate::script_export::settings(options, doc.comp(comp), out)?;
         let spec = crate::export::from_export_spec(&settings)
             .ok_or_else(|| failed("This build of Lumit cannot export."))?;
         let reference = CompositionReference::new(self.project.id, comp);

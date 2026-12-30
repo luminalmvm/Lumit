@@ -169,6 +169,8 @@ class MenuRow extends StatefulWidget {
   /// pass over it.
   final bool enabled;
 
+  final bool stops;
+
   /// **An option row leaves the menu open**, the way a checkbox row does — for
   /// the menus whose rows change the picture in front of you: the preview
   /// resolution, the playback mode. Flipping between them is comparing them,
@@ -197,6 +199,7 @@ class MenuRow extends StatefulWidget {
     required this.onPressed,
     this.selected = false,
     this.enabled = true,
+    this.stops = false,
     this.hoverId,
     this.onEnter,
   }) : option = false;
@@ -209,7 +212,8 @@ class MenuRow extends StatefulWidget {
     this.enabled = true,
     this.hoverId,
     this.onEnter,
-  }) : option = true;
+  })  : option = true,
+        stops = false;
 
   @override
   State<MenuRow> createState() => _MenuRowState();
@@ -266,9 +270,10 @@ class _MenuRowState extends State<MenuRow> {
     final t = scope.theme;
     final surface = _surface;
     final enabled = widget.enabled;
+    final lights = enabled || widget.stops;
     return MouseRegion(
       onEnter: (e) {
-        if (enabled || !_keepsLit) _lights.value = enabled ? _id : null;
+        if (lights || !_keepsLit) _lights.value = lights ? _id : null;
         // Tell the surface which row the pointer is on, so a submenu that is
         // out can take itself back when the pointer moves to another row. The
         // surface may *hold* the report briefly while the pointer is inside an
@@ -287,7 +292,7 @@ class _MenuRowState extends State<MenuRow> {
         child: ValueListenableBuilder<Object?>(
           valueListenable: _lights,
           builder: (context, lit, _) {
-            final on = enabled && lit == _id;
+            final on = lights && lit == _id;
             return Container(
               padding: const EdgeInsets.symmetric(
                   horizontal: menuRowInset, vertical: 4),
@@ -303,7 +308,12 @@ class _MenuRowState extends State<MenuRow> {
               ),
               child: DefaultTextStyle(
                 style: !enabled
-                    ? t.body.copyWith(color: t.textDisabled)
+                    ? t.body.copyWith(
+                        color: !lights
+                            ? t.textDisabled
+                            : on
+                                ? t.textSecondary
+                                : t.textMuted)
                     : on || widget.selected
                         ? t.bodyPrimary
                         : t.body,
@@ -508,7 +518,7 @@ class _FloatSurfaceState extends State<FloatSurface> {
   bool _key(LogicalKeyboardKey key) {
     final rows = [
       for (final r in _rows)
-        if (r.widget.enabled && r._top != null) r
+        if ((r.widget.enabled || r.widget.stops) && r._top != null) r
     ]..sort((a, b) => a._top!.compareTo(b._top!));
     if (rows.isEmpty) return false;
     final at = rows.indexWhere((r) => r._id == _lit.value);
@@ -543,7 +553,7 @@ class _FloatSurfaceState extends State<FloatSurface> {
     }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      row._press();
+      if (row.widget.enabled) row._press();
       return true;
     }
     return false;

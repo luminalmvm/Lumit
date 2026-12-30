@@ -2816,7 +2816,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// by walking the rows in the order they are drawn — so the order survives,
   /// and Stagger's "top down" means what the outline shows.
   List<String> _selectionPaths() => _graph
-      ? _selectedProperties
+      ? (_graphLayerFallback ? _pickedGraphRows() : _selectedProperties)
       : {
           for (final id in _laneKeySelection)
             if (id.lastIndexOf('#') > 0) id.substring(0, id.lastIndexOf('#'))

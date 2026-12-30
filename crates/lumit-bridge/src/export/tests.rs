@@ -103,8 +103,8 @@ fn a_spec_survives_the_round_trip_through_the_engine_s_own() {
         codec: "tiff".to_owned(),
         width: 1280,
         height: 720,
-        bitrate_mbps: 0,
-        peak_mbps: 0,
+        bitrate_mbps: 0.0,
+        peak_mbps: 0.0,
         bitrate_auto: false,
         fps: 24.0,
         range_start_frame: 5,
@@ -158,6 +158,41 @@ fn a_spec_survives_the_round_trip_through_the_engine_s_own() {
     );
 }
 
+#[test]
+#[cfg(feature = "media")]
+fn a_part_of_a_megabit_and_a_max_size_come_back_as_they_went() {
+    let of = |bitrate_mbps, max_bytes| BridgeExportSpec {
+        bitrate_mbps,
+        max_bytes,
+        bitrate_auto: max_bytes > 0,
+        ..BridgeExportSpec::default()
+    };
+    for spec in [of(0.4, 0), of(16.0, 0), of(0.0, 10_000_000)] {
+        let back = from_export_spec(&to_export_spec(&spec, 1920, 1080).unwrap()).unwrap();
+        assert_eq!(
+            (back.bitrate_mbps, back.max_bytes, back.bitrate_auto),
+            (spec.bitrate_mbps, spec.max_bytes, spec.bitrate_auto)
+        );
+        let kept = serde_json::to_value(&spec).unwrap();
+        assert_eq!(kept["bitrate_mbps"].is_u64(), spec.bitrate_mbps != 0.4);
+        assert_eq!(
+            serde_json::from_value::<BridgeExportSpec>(kept).unwrap(),
+            spec
+        );
+    }
+    let rate = |spec: &BridgeExportSpec| resolved_bitrate(spec, (1920, 1080), 30.0, 1800);
+    assert_eq!(rate(&of(0.4, 0)), 400_000);
+    let fits = rate(&of(0.0, 10_000_000));
+    assert!((900_000..1_000_000).contains(&fits), "{fits}");
+    assert_eq!(rate(&of(0.0, 100_000)), 0);
+    let master = BridgeExportSpec {
+        codec: "prores_hq".into(),
+        ..of(0.0, 10_000_000)
+    };
+    let master = to_export_spec(&master, 1920, 1080).unwrap();
+    assert_eq!(master.bitrate, lumit_render::export::Bitrate::Auto);
+}
+
 /// `export_audio_rates` is one list standing in for every format's, so it is
 /// asserted against `FormatCaps` itself for every format there is — which is
 /// what makes the flattening safe rather than merely tidy.
@@ -206,6 +241,48 @@ fn the_caps_row_says_what_the_engine_says() {
         .contains(&"rec2020".to_owned()));
     assert!(format_caps("png").colour_spaces == vec![String::new()]);
     assert!(format_caps("wav").colour_spaces.is_empty());
+}
+
+#[test]
+#[cfg(feature = "media")]
+fn a_container_and_codec_keep_their_key_and_their_file_ending() {
+    use lumit_render::export::container::Container;
+    let mut pairs = 0;
+    for codec in ["h264", "hevc", "prores_hq", "hap", "qtrle", "vp9"] {
+        for container in Container::ALL.map(Container::extension) {
+            for sound in ["aac", "pcm", "opus"] {
+                let Ok(format) = export_format(&format!("{codec}.{container}.{sound}")) else {
+                    continue;
+                };
+                let key = format_key(format);
+                assert_eq!(export_format(&key), Ok(format));
+                assert!(key.starts_with(codec) && format_caps(&key).video);
+                let named = with_format_extension("film", &key);
+                assert_eq!(named, format!("film.{container}"));
+                pairs += 1;
+            }
+        }
+    }
+    assert_eq!(pairs, 25);
+    assert_eq!(pairs::in_file("h264", "film.mov".as_ref()), "h264.mov.aac");
+    assert_eq!(pairs::in_file("h264.mov.pcm", "film.mp4".as_ref()), "h264");
+    let mut deep = BridgeExportSpec {
+        codec: "h264.mov.pcm".into(),
+        audio_depth: 24,
+        ..BridgeExportSpec::default()
+    };
+    pairs::settle(&mut deep, "film.mov".as_ref());
+    assert_eq!(deep.audio_depth, 24);
+    pairs::settle(&mut deep, "film.mp4".as_ref());
+    assert_eq!((deep.codec.as_str(), deep.audio_depth), ("h264", 16));
+    for bad in [
+        "prores_hq.mp4.aac",
+        "h264.mov",
+        "png.mov.aac",
+        "h264.mov.aac.",
+    ] {
+        assert!(export_format(bad).is_err(), "{bad}");
+    }
 }
 
 #[test]

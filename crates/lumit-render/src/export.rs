@@ -12,8 +12,11 @@ use uuid::Uuid;
 
 pub mod captions;
 mod colour;
+pub mod container;
 mod deliver;
 mod earlier;
+#[cfg(not(target_arch = "wasm32"))]
+mod fit;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod forecast;
 pub mod format;
@@ -228,6 +231,10 @@ pub enum Bitrate {
     Manual {
         target_bps: i64,
         peak_bps: Option<i64>,
+    },
+    MaxSize {
+        bytes: u64,
+        aim: u64,
     },
 }
 
@@ -769,6 +776,23 @@ pub fn start(
     out_path: PathBuf,
     spec: ExportSpec,
 ) -> ExportHandle {
+    start_from(None, doc, comp_id, audio, out_path, spec)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub type Carried = (resume::Left, resume::FreeSpace);
+#[cfg(target_arch = "wasm32")]
+pub type Carried = std::convert::Infallible;
+
+#[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+pub fn start_from(
+    left: Option<Carried>,
+    doc: Arc<Document>,
+    comp_id: Uuid,
+    audio: Vec<AudioJob>,
+    out_path: PathBuf,
+    spec: ExportSpec,
+) -> ExportHandle {
     let (tx, events) = channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
@@ -789,7 +813,9 @@ pub fn start(
         #[cfg(not(target_arch = "wasm32"))]
         if spec.format.resumable() {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                resume::run(doc, comp_id, audio, &out_path, &spec, &tx, &flag, &edits)
+                resume::run(
+                    doc, comp_id, audio, &out_path, &spec, &tx, &flag, &edits, left,
+                )
             }))
             .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
             let _ = tx.send(match result {
@@ -823,6 +849,7 @@ pub fn start(
                         #[cfg(not(target_arch = "wasm32"))]
                         None,
                     )
+                    .map(|_| ())
                 })
         }))
         .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));

@@ -14,6 +14,7 @@ import 'captions.dart';
 import 'composition.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
+import 'film_path.dart';
 import 'folder.dart';
 import 'footage.dart';
 import 'grade_groups.dart';
@@ -4493,6 +4494,14 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceIsVectorLayer(
         that: this,
       );
+
+  void layDrawnFilm({required UuidValue strip, required List<double> points}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceLayDrawnFilm(
+          that: this, strip: strip, points: points);
+
+  void layFilm({required UuidValue strip, required BridgeNewPath path}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceLayFilm(
+          that: this, strip: strip, path: path);
 
   bool linkColours(
           {required List<BridgeColourSpot> spots, BridgeColourLink? link}) =>

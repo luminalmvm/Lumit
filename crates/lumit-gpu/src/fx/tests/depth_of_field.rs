@@ -268,3 +268,40 @@ fn depth_of_field_pro_never_takes_light_from_a_highlight() {
         }
     }
 }
+
+#[test]
+fn highlights_together_add_up_to_each_alone() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let (w, h) = (330u32, 180u32);
+    let places = [(12, 9), (201, 20), (40, 100), (230, 100), (318, 171)];
+    let render = |lights: &[(u32, u32)], metres: f32| {
+        let mut img = vec![0f32; (w * h * 4) as usize];
+        img.chunks_mut(4).for_each(|px| px[3] = 1.0);
+        for (x, y) in lights {
+            let i = ((y * w + x) * 4) as usize;
+            img[i..i + 3].fill(400.0);
+        }
+        dof_pro(&ctx, &img, w, h, metres, 1.4, 0.0, 0, 0.5, 1.0)
+    };
+    for metres in [2.0, 0.5, 0.15] {
+        let mut sum = vec![0f32; (w * h * 4) as usize];
+        for one in &places {
+            let alone = render(std::slice::from_ref(one), metres);
+            let light: f32 = alone.chunks(4).map(|p| p[1]).sum();
+            assert!(light > 20.0, "{one:?} at {metres} m gave {light}");
+            sum.iter_mut().zip(&alone).for_each(|(s, a)| *s += a);
+        }
+        let all = render(&places, metres);
+        for (i, (a, s)) in all.chunks(4).zip(sum.chunks(4)).enumerate() {
+            assert!(
+                (a[1] - s[1]).abs() <= 0.01 * s[1].max(1.0),
+                "pixel {i} at {metres} m: {} for {}",
+                a[1],
+                s[1]
+            );
+        }
+    }
+}

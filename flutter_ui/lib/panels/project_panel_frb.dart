@@ -92,6 +92,7 @@ import '../widgets/middle_ellipsis.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/drag_out.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/file_drop.dart';
 import '../widgets/row_marquee.dart';
 import 'project_chrome_frb.dart';
 import 'project_columns_frb.dart';
@@ -1323,6 +1324,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       onDragExited: (_) => setState(() => _dropHover = false),
       onDragDone: (details) async {
         setState(() => _dropHover = false);
+        if (!dropLandsOn(context, details.globalPosition)) return;
         _dropped(await droppedPaths(details.files));
       },
       // Painted over the panel rather than behind it, for the reason the row

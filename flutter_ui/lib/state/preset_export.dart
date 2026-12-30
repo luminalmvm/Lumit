@@ -46,6 +46,7 @@ BridgeExportSpec presetExportSpec({
     height: stored.height,
     bitrateMbps: stored.bitrateMbps,
     peakMbps: stored.peakMbps,
+    maxBytes: stored.maxBytes,
     bitrateAuto: stored.bitrateAuto,
     constantBitrate: stored.constantBitrate,
     fps: stored.fps,

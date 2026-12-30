@@ -2,9 +2,9 @@ use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
-use std::time::{Duration, Instant};
 
 use lumit_render::mix::peaks::{MixPeaks, MixPeaksWriter};
+use web_time::{Duration, Instant};
 
 use super::Loaded;
 

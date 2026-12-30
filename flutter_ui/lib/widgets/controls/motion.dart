@@ -801,9 +801,11 @@ class _SlideTrayState extends State<SlideTray>
   RenderBox? _target;
   Rect? _from;
   Rect? _shown;
+  bool _live = true;
 
   void _aim(RenderBox? box) {
     if (!mounted || identical(box, _target)) return;
+    if (box != null && !_live) return;
     _target = box;
     final shown = _shown;
     if (box != null && shown != null && !_spec.isStill) {
@@ -833,6 +835,18 @@ class _SlideTrayState extends State<SlideTray>
     return _shown = from == null || t >= 1
         ? rest
         : Rect.lerp(from, rest, _spec.curve.transform(t));
+  }
+
+  @override
+  void deactivate() {
+    _live = false;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _live = true;
   }
 
   @override

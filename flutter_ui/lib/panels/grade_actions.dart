@@ -704,26 +704,6 @@ int currentShotIndex(LumitUiState ui, List<BridgeShot> shots) {
 void pickShots(LumitUiState ui, BridgeShot current,
     [List<BridgeShot> picked = const []]) {
   final all = [current, for (final s in picked) if (s != current) s];
-  final clip = current.clip;
-  if (clip != null) {
-    final clips = [
-      for (final s in all)
-        if (s.clip case final c?) (layer: s.layer, clip: c),
-    ];
-    // The clip first, then its layer: a Cut timeline that is open keeps a
-    // clip only while its layer is the one selected.
-    final ask = {for (final c in clips) c.clip.toString()};
-    ui.selectTimelineClips(ask, primary: clip.toString(), selectLayer: false);
-    ui.cutPickRequest.value = ask;
-    // Nobody took it: no Cut timeline is open.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (identical(ui.cutPickRequest.value, ask)) {
-        ui.cutPickRequest.value = null;
-      }
-    });
-  } else {
-    ui.clearTimelineClips();
-  }
   final layers = <LayerReference>[];
   for (final s in all) {
     if (s.clip == null || s == current) {
@@ -732,7 +712,22 @@ void pickShots(LumitUiState ui, BridgeShot current,
       }
     }
   }
+  // The layer first: choosing one lets go of the clips.
   ui.setSelection(layers);
+  if (current.clip case final clip?) {
+    final ask = {
+      for (final s in all)
+        if (s.clip case final c?) c.toString(),
+    };
+    ui.selectTimelineClips(ask, primary: clip.toString(), selectLayer: false);
+    ui.cutPickRequest.value = ask;
+    // Nobody took it: no Cut timeline is open.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (identical(ui.cutPickRequest.value, ask)) {
+        ui.cutPickRequest.value = null;
+      }
+    });
+  }
   final frame = ui.playheadFrame.value;
   if (frame < current.startFrame || frame >= current.endFrame) {
     ui.scrubTo(current.startFrame);

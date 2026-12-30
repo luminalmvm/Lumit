@@ -126,7 +126,24 @@ void GtkSurface::Position(GtkWidget* widget) {
   }
 }
 
+// X destroys what a window holds along with it, and a frame still being drawn
+// can keep this one longer than that.
+void GtkSurface::Leave() {
+  if (!native_->xwindow) return;
+  XUnmapWindow(native_->xdisplay, native_->xwindow);
+  XReparentWindow(native_->xdisplay, native_->xwindow,
+                  DefaultRootWindow(native_->xdisplay), 0, 0);
+}
+
 GtkSurface::~GtkSurface() {
   if (surface_) destroy_(instance_, surface_, nullptr);
+  // The raster thread can be the last to let go, and Xlib is GTK's.
+  g_main_context_invoke(
+      nullptr,
+      [](gpointer native) -> gboolean {
+        delete static_cast<Native*>(native);
+        return G_SOURCE_REMOVE;
+      },
+      native_.release());
 }
 }  // namespace lumit

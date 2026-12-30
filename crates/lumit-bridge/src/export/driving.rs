@@ -1,4 +1,5 @@
 use super::{err_json, to_export_spec, with_format_extension, BridgeExportSpec};
+use crate::api::export::session::BridgeExportFault;
 use lumit_render::export::{ExportEvent, ExportHandle};
 use lumit_render::retained::ExportAnalyses;
 use serde_json::json;
@@ -7,6 +8,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
 
 mod activity;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod carry;
+#[cfg(target_arch = "wasm32")]
+mod carry {
+    pub(super) enum Kept {}
+    #[derive(Default)]
+    pub(super) struct Tries;
+}
 pub(crate) mod facts;
 pub(crate) mod finished;
 #[cfg(not(target_arch = "wasm32"))]
@@ -73,6 +82,10 @@ struct Item {
     group: Option<u32>,
     relinks: Vec<Uuid>,
     facts: facts::Facts,
+    left: Option<carry::Kept>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    tries: carry::Tries,
+    fault: Option<BridgeExportFault>,
 }
 
 /// Where an item is in its life. Progress is not held here: the in-flight
@@ -168,7 +181,7 @@ pub(super) fn start_with_document(
     }
 
     let out_path = with_format_extension(out_path, &spec.codec);
-    match launch(&mut guard, &doc, comp, spec, &out_path) {
+    match launch(&mut guard, &doc, comp, spec, &out_path, None) {
         Ok(()) => {
             guard.current = None;
             guard.direct_unread = true;
@@ -191,6 +204,7 @@ fn launch(
     comp: Uuid,
     spec: &BridgeExportSpec,
     out_path: &str,
+    left: Option<carry::Kept>,
 ) -> Result<(), String> {
     crate::api::export::preview::cancel_encoded_preview();
     let (cw, ch) = doc
@@ -199,6 +213,8 @@ fn launch(
         .ok_or("export: unknown composition")?;
     #[cfg(target_arch = "wasm32")]
     let codec = spec.codec.clone();
+    #[cfg(target_arch = "wasm32")]
+    let _ = left;
     let spec = to_export_spec(spec, cw, ch)?;
 
     // Build the audio inputs through the headless seam, then hand
@@ -224,7 +240,8 @@ fn launch(
         crate::framecache::governor::publish_machine();
         crate::api::export::forecast::cancel_export_forecast();
         crate::render::make_room();
-        lumit_render::export::start(
+        lumit_render::export::start_from(
+            left.map(carry::Kept::carried),
             doc.clone(),
             comp,
             audio,
@@ -361,6 +378,9 @@ fn add(
         group,
         relinks,
         facts: facts::Facts::default(),
+        left: None,
+        tries: Default::default(),
+        fault: None,
     });
     if start {
         guard.running = true;
@@ -407,6 +427,11 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
             held: item.paused,
             armed: item.armed,
             activity: activity::read(&guard, item),
+            #[cfg(not(target_arch = "wasm32"))]
+            stopped: item.left.as_ref().map(carry::Kept::said),
+            #[cfg(target_arch = "wasm32")]
+            stopped: None,
+            fault: item.fault,
             id: item.id,
             group: item.group,
             group_name: item
@@ -516,9 +541,14 @@ pub(super) fn queue_cancel(id: u32) {
     changed();
     // A waiting item has nothing to stop and nothing to report, so it
     // simply leaves the list rather than sitting there as a failure.
-    guard
-        .queue
-        .retain(|item| item.id != id || !matches!(item.state, ItemState::Waiting));
+    let waiting = |item: &mut Item| item.id == id && matches!(item.state, ItemState::Waiting);
+    discard(guard.queue.extract_if(.., waiting).collect::<Vec<_>>());
+}
+
+fn discard(gone: impl Send + 'static) {
+    let _ = std::thread::Builder::new()
+        .name("export-discard".into())
+        .spawn(move || drop(gone));
 }
 
 pub(super) fn queue_pause(id: u32, paused: bool) {
@@ -608,10 +638,16 @@ pub(super) fn queue_update(id: u32, spec: &BridgeExportSpec, out_path: &str) -> 
     if matches!(item.source, Source::Job { .. }) {
         return Err(GONE.to_owned());
     }
+    let out_path = with_format_extension(out_path, &spec.codec);
+    if item.spec == *spec && item.out_path == out_path {
+        return Ok(());
+    }
     changed();
     item.facts = facts::Facts::default();
+    discard(item.left.take());
+    item.tries = Default::default();
     item.spec = spec.clone();
-    item.out_path = with_format_extension(out_path, &spec.codec);
+    item.out_path = out_path;
     Ok(())
 }
 
@@ -630,7 +666,11 @@ pub(super) fn queue_remove(id: u32) {
         }
     }
     changed();
-    queue.retain(|item| item.id != id);
+    discard(
+        queue
+            .extract_if(.., |item| item.id == id)
+            .collect::<Vec<_>>(),
+    );
 }
 
 /// Whether remote export `job` was done when its row was removed. Answers
@@ -689,6 +729,9 @@ fn pump(run: &mut Run) {
                 .any(|item| item.armed && matches!(item.state, ItemState::Waiting) && !item.paused);
             break;
         };
+        let left = run.queue[index].left.take();
+        #[cfg(not(target_arch = "wasm32"))]
+        carry::aim(run, index, left.is_some());
         let item = &run.queue[index];
         let kept = item.kept.clone();
         let (comp, spec, out_path, id) =
@@ -696,7 +739,7 @@ fn pump(run: &mut Run) {
         changed();
         let launched = match &item.source {
             Source::Document(doc) => versioned(doc, &item.version).and_then(|doc| {
-                let mut start = || launch(run, &doc, comp, &spec, &out_path);
+                let start = || launch(run, &doc, comp, &spec, &out_path, left);
                 match kept {
                     Some(analyses) => analyses.with(start),
                     None => start(),
@@ -723,40 +766,6 @@ fn pump(run: &mut Run) {
         }
     }
     keep_awake(run);
-}
-
-pub(super) fn relinked(relink: Uuid, ops: Option<&crate::relink::Edits<'_>>) {
-    let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
-    let mut waited = false;
-    let mut last = None;
-    for item in &mut guard.queue {
-        let before = item.relinks.len();
-        item.relinks.retain(|id| *id != relink);
-        if item.relinks.len() == before {
-            continue;
-        }
-        waited = true;
-        let (Source::Document(doc), Some(ops)) = (&mut item.source, ops) else {
-            continue;
-        };
-        let was = doc.clone();
-        match &last {
-            Some((of, new)) if std::sync::Arc::ptr_eq(of, &was) => {
-                item.facts = facts::Facts::default();
-                *doc = std::sync::Arc::clone(new)
-            }
-            _ => {
-                if let Ok(new) = versioned(&was, &ops(&was)) {
-                    item.facts = facts::Facts::default();
-                    *doc = new.clone();
-                    last = Some((was, new));
-                }
-            }
-        }
-    }
-    if waited {
-        pump(&mut guard);
-    }
 }
 
 fn keep_awake(run: &mut Run) {
@@ -831,6 +840,8 @@ fn drain(run: &mut Run) {
 /// Drain every pending exporter event into the held state. A terminal event
 /// (Done/Failed) drops the handle so the slot is free for the next export.
 fn hear(run: &mut Run) {
+    #[cfg(not(target_arch = "wasm32"))]
+    carry::note(run);
     let events: Vec<ExportEvent> = if let Some(handle) = &run.handle {
         handle.events.try_iter().collect()
     } else if let Some(child) = run.child.as_mut() {
@@ -896,7 +907,24 @@ fn hear(run: &mut Run) {
         // strip are two readings of one export, never two answers.
         changed();
         if let Some(id) = run.current.take() {
+            #[cfg(not(target_arch = "wasm32"))]
+            let fault = carry::fault(run);
+            #[cfg(not(target_arch = "wasm32"))]
+            let left = match (&state, run.queue.iter().find(|item| item.id == id)) {
+                (State::Failed { error }, Some(item)) => {
+                    carry::Kept::after(run, &item.out_path, error)
+                }
+                _ => None,
+            };
             if let Some(item) = run.queue.iter_mut().find(|item| item.id == id) {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    if left.is_none() {
+                        item.tries.folders.clear();
+                    }
+                    item.left = left;
+                    item.fault = fault;
+                }
                 item.paused = false;
                 item.facts.ended = facts::now();
                 item.state = match &state {

@@ -1,10 +1,12 @@
 use super::caps::format_caps;
 use super::driving::finished::to_be_written;
+use super::export_format;
 use super::names::{filled, writable};
 use super::taken::{free_beside, Writes};
 use super::with_format_extension;
 use crate::api::export::files::{BridgeExportFile, BridgeExportList, BridgeExportName};
 use crate::api::export::{BridgeCaptionsOut, BridgeExportSpec};
+use lumit_render::export::format::AudioDepth;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use uuid::Uuid;
@@ -73,8 +75,9 @@ pub(crate) fn rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
         let depth = caps.audio_depths.contains(&spec.audio_depth);
         BridgeExportSpec {
             codec,
-            bitrate_mbps: 0,
-            peak_mbps: 0,
+            bitrate_mbps: 0.0,
+            peak_mbps: 0.0,
+            max_bytes: 0,
             bitrate_auto: true,
             constant_bitrate: false,
             alpha_channel: spec.alpha_channel && caps.alpha,
@@ -102,7 +105,8 @@ pub(crate) fn rows(spec: BridgeExportSpec) -> Vec<BridgeExportFile> {
         })
         .collect();
     if spec.stems {
-        let pcm = spec.codec == "wav" || spec.codec.starts_with("prores");
+        let pcm =
+            export_format(&spec.codec).is_ok_and(|f| f.audio_codec(AudioDepth::default()).is_pcm());
         let codec = if pcm { "wav_stems" } else { "m4a_stems" };
         rows.push((String::new(), own(codec.to_owned())));
     }
@@ -483,7 +487,7 @@ mod tests {
         assert!(!alike(&of("h264"), &of("wav")));
         let small = BridgeExportSpec {
             bitrate_auto: false,
-            bitrate_mbps: 8,
+            bitrate_mbps: 8.0,
             width: 180,
             height: 320,
             fill: true,
@@ -526,7 +530,7 @@ mod tests {
         let back = crate::export::from_export_spec(&read).unwrap();
         let own = back.also[0].spec.as_ref().unwrap();
         assert_eq!((own.width, own.height), (small.width, small.height));
-        assert_eq!((own.fill, own.bitrate_mbps), (true, 8));
+        assert_eq!((own.fill, own.bitrate_mbps), (true, 8.0));
     }
 
     #[test]

@@ -8,6 +8,7 @@ use lumit_core::model::Document;
 use lumit_media::encode::sequence_frame_path;
 use uuid::Uuid;
 
+use super::format::sound_rate;
 use super::{frame, outputs, preview, Channels, ExportEvent, ExportFormat, ExportSpec};
 use crate::headless::HeadlessRenderer;
 
@@ -59,7 +60,14 @@ pub fn forecast(
             outputs::spec_for(spec, also),
         ));
     }
-    let sounds: Vec<_> = files.iter().map(|(_, file)| sound(file)).collect();
+    let span = frame::Span::of(comp, spec);
+    for (_, file) in &mut files {
+        match file.fitted(frame::delivered(file, comp), span.out_fps, span.total) {
+            Ok(fitted) => *file = fitted,
+            Err(_) => return Ok(Some(Forecast::default())),
+        }
+    }
+    let sounds: Vec<_> = files.iter().map(|(_, file)| sound_rate(file)).collect();
     for (_, file) in &mut files {
         file.include_audio = false;
     }
@@ -132,19 +140,6 @@ pub fn forecast(
     let found = look();
     renderer.set_transparent_background(false);
     found
-}
-
-fn sound(spec: &ExportSpec) -> f64 {
-    let depths = spec.format.caps().audio_depths;
-    match depths.len() {
-        _ if !spec.include_audio => 0.0,
-        0 => 0.0,
-        1 => spec.audio_bit_rate as f64,
-        _ => {
-            let sample = spec.audio_depth.bits() * u32::from(spec.audio_layout.channels());
-            f64::from(spec.audio_rate) * f64::from(sample)
-        }
-    }
 }
 
 fn settled(sampled: f64, rate: f64) -> Option<(f64, bool)> {
