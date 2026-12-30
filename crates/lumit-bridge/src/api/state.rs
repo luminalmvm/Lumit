@@ -71,7 +71,10 @@ pub type SharedJournal = Arc<Mutex<Option<JournalFile>>>;
 /// us somewhere to put one.
 #[frb(ignore)]
 pub(crate) fn journal_for(document: &Document, saved_at: Option<&Path>) -> SharedJournal {
-    Arc::new(Mutex::new(journal_file(document.id, saved_at)))
+    Arc::new(Mutex::new(match saved_at {
+        Some(_) => journal_file(document.id, saved_at),
+        None => crate::never_saved::journal(document),
+    }))
 }
 
 /// The journal file for a document saved at `saved_at`, wherever this build
@@ -88,7 +91,7 @@ pub(crate) fn journal_file(doc_id: Uuid, saved_at: Option<&Path>) -> Option<Jour
 // parallel threads, and one test's folder must not be another's.
 #[cfg(test)]
 thread_local! {
-    static TEST_JOURNAL_DIR: std::cell::RefCell<Option<PathBuf>> =
+    pub(crate) static TEST_JOURNAL_DIR: std::cell::RefCell<Option<PathBuf>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -119,12 +122,8 @@ pub(crate) fn journals_in(dir: &Path) -> TestJournals {
 }
 
 /// Throw away the journal of a project that was never saved, and note on a
-/// saved one's that it was closed on purpose.
-///
-/// Recovery replays a journal onto a saved file, so without a file nothing can
-/// read this one back, and leaving it is how the cache filled with a folder
-/// per project. Only a clean close or a replaced project gets here, a crash
-/// never does, which is how the next open tells the two apart.
+/// saved one's that it was closed on purpose. A crash never gets here, which
+/// is how the next start or open tells the two apart.
 #[frb(ignore)]
 pub(crate) fn discard_unsaved_journal(state: &LumitBridgeState) {
     if let Ok(journal) = state.journal.lock() {
@@ -722,6 +721,7 @@ impl LumitBridgeState {
                 })
             }
         };
+        crate::claim::remember(&path);
         let mut doc = match lumit_project::open(&path) {
             Ok((doc, _manifest)) => doc,
             Err(lumit_project::ProjectError::TooNew { .. }) => return Ok(BridgeOpened::TooNew),

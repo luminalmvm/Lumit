@@ -198,17 +198,23 @@ class BridgePackResult {
   /// How many it was asked to carry and does not, because their file could
   /// not be found or read. They stay as they were, referenced by path.
   final int leftOut;
+  final String? kept;
 
   const BridgePackResult({
     required this.path,
     required this.cancelled,
     required this.packed,
     required this.leftOut,
+    this.kept,
   });
 
   @override
   int get hashCode =>
-      path.hashCode ^ cancelled.hashCode ^ packed.hashCode ^ leftOut.hashCode;
+      path.hashCode ^
+      cancelled.hashCode ^
+      packed.hashCode ^
+      leftOut.hashCode ^
+      kept.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -218,7 +224,8 @@ class BridgePackResult {
           path == other.path &&
           cancelled == other.cancelled &&
           packed == other.packed &&
-          leftOut == other.leftOut;
+          leftOut == other.leftOut &&
+          kept == other.kept;
 }
 
 /// How much of the project's footage its `.lum` carries, for the File menu's
@@ -1053,6 +1060,11 @@ class ProjectReference {
           {required String projectPath, RustStreamSink<double>? onProgress}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceRestoreJournal(
           that: this, projectPath: projectPath, onProgress: onProgress);
+
+  Future<BridgeRecovery> restoreNeverSaved(
+          {required bool autosave, RustStreamSink<double>? onProgress}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceRestoreNeverSaved(
+          that: this, autosave: autosave, onProgress: onProgress);
 
   int revision() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceRevision(
