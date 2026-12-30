@@ -60,6 +60,8 @@ class Converter {
     if (!device_ref_) throw std::bad_alloc();
     ff_device_ = reinterpret_cast<AVHWDeviceContext*>(device_ref_->data);
     hw_ = static_cast<AVVulkanDeviceContext*>(ff_device_->hwctx);
+    if (!find_calls(hw_->inst, hw_->get_proc_addr))
+      throw std::runtime_error("Vulkan device entry points unavailable");
     device_ = hw_->act_dev;
     for (int i = 0; i < hw_->nb_qf; ++i) {
       if (hw_->qf[i].flags & VK_QUEUE_COMPUTE_BIT) {

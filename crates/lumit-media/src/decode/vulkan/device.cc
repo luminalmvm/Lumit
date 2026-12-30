@@ -33,9 +33,11 @@ struct DeviceLease {
   DeviceLease(void* p, void (*f)(void*)) : owner(p), release(f) {}
   ~DeviceLease() { release(owner); }
 };
+}  // namespace
 
 // The process has one loader and it stays open, so once is enough.
-bool find_calls(VkInstance instance, PFN_vkGetInstanceProcAddr find) {
+bool lumit_vk::find_calls(VkInstance instance, PFN_vkGetInstanceProcAddr find) {
+  if (!find) return false;
   static const bool found = [&] {
 #define LUMIT_VK_CALL(name) \
   if (!(name = reinterpret_cast<PFN_##name>(find(instance, #name)))) return false;
@@ -45,7 +47,6 @@ bool find_calls(VkInstance instance, PFN_vkGetInstanceProcAddr find) {
   }();
   return found;
 }
-}  // namespace
 
 // The caller holds a reference to the wgpu device. FFmpeg never creates or
 // destroys these Vulkan handles. Its queue index zero is reserved for media.
