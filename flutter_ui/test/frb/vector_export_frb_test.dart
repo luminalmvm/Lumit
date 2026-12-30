@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
@@ -115,6 +116,18 @@ void main() {
       p.state.newProject();
       await settleFrb(tester);
       expect(find.text(l10n.vectorTitle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a closed window no longer follows the playhead',
+        (tester) async {
+      final p = await open(tester);
+      await tester.tap(find.byKey(const ValueKey<String>('vector-follow')));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.vectorTitle), findsNothing);
+      p.uiState.playheadFrame.value = 12;
       expect(tester.takeException(), isNull);
     });
 
