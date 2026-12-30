@@ -286,3 +286,16 @@ fn a_model_in_an_old_project_keeps_its_converted_copy() {
         assert_eq!(scene.nodes[0].name, "copy", "a converter that can't");
     }
 }
+
+#[test]
+fn an_obj_wound_inside_out_still_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    for named in ["", "usemtl Skin\n"] {
+        let path = dir.path().join("inside.obj");
+        let text = format!("v 0 0 0\nv 1 0 0\nv 0 1 0\n{named}f 3 2 1\n");
+        std::fs::write(&path, text).unwrap();
+        let scene = crate::read_here(&path, Limits::MODEL, &AtomicBool::new(false)).unwrap();
+        let used = scene.meshes[0].primitives[0].material.unwrap();
+        assert!(scene.materials[used].double_sided);
+    }
+}
