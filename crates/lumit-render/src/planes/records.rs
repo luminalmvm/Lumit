@@ -113,9 +113,42 @@ pub(super) fn encode(key: PlaneKey, run: &PlaneRun) -> Option<Vec<u8>> {
 }
 
 pub(super) fn decode(bytes: &[u8], key: PlaneKey) -> Option<Record> {
+    decode_any(bytes).filter(|record| record.key == key_bytes(key))
+}
+
+pub(crate) fn decode_any(bytes: &[u8]) -> Option<Record> {
     let body = sidecar::unframe(bytes, MAGIC, FORMAT_VERSION)?;
     let record: Record = bincode::deserialize(body).ok()?;
-    (record.key == key_bytes(key)).then_some(record)
+    validate(&record).then_some(record)
+}
+
+fn validate(record: &Record) -> bool {
+    let frames = &record.frames;
+    record.fps.is_finite()
+        && record.fps >= 0.0
+        && frames.len() <= crate::roto::MAX_FRAME_RECORDS
+        && frames.windows(2).all(|pair| pair[0].frame < pair[1].frame)
+        && frames.iter().all(holds_together)
+}
+
+fn holds_together(record: &FrameRecord) -> bool {
+    let [x, y, w, h] = record.bbox;
+    if !crate::roto::raster_is_sane(record.width, record.height) {
+        return false;
+    }
+    if record.kind == PlaneKind::Depth && record.bbox != [0, 0, record.width, record.height] {
+        return false;
+    }
+    if w == 0 || h == 0 {
+        return record.lz4.is_empty();
+    }
+    let boxed = u64::from(w) * u64::from(h) * record.kind.stride() as u64;
+    if boxed > 255 * record.lz4.len() as u64 {
+        return false;
+    }
+    x.checked_add(w).is_some_and(|right| right <= record.width)
+        && y.checked_add(h).is_some_and(|foot| foot <= record.height)
+        && crate::roto::lz4_advertised_size(&record.lz4).map(u64::from) == Some(boxed)
 }
 
 pub(super) fn read_sidecar(dir: &Path, key: PlaneKey) -> Option<PlaneRun> {

@@ -33,6 +33,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use lumit_ingress::{Budget, Limits};
+
 use crate::bake::Shaper;
 use crate::config::{Allocation, Config, TransformSpec, View};
 use crate::error::{ColourError, Result};
@@ -67,6 +69,18 @@ pub enum Bridge {
 /// this, and a config that points a space at itself must not hang the editor.
 const MAX_DEPTH: usize = 32;
 
+pub const RESOLVE: Limits = Limits {
+    bytes: 1 << 30,
+    items: 20_000,
+    work: 1 << 20,
+    ..Limits::COLOUR_CONFIG
+};
+const FILES_READ: Limits = Limits {
+    work: 8 << 20,
+    ..RESOLVE
+};
+const WORK_BYTES: u64 = 1024;
+
 /// A parsed config plus the bridge to Lumit's working space. Immutable once
 /// built, so it is `Send + Sync` and one parse can serve every document that
 /// names the same file (docs/impl/ocio.md §3.2).
@@ -75,7 +89,15 @@ pub struct LoadedConfig {
     pub config: Config,
     bridge: Bridge,
     from_config: bool,
-    lut_cache: Arc<Mutex<BTreeMap<PathBuf, Chain>>>,
+    lut_cache: Arc<Mutex<Tables>>,
+}
+
+#[derive(Debug, Default)]
+struct Tables {
+    builtins: BTreeMap<String, Chain>,
+    files: BTreeMap<PathBuf, Chain>,
+    paths: BTreeMap<String, PathBuf>,
+    bytes: u64,
 }
 
 impl LoadedConfig {
@@ -160,18 +182,19 @@ impl LoadedConfig {
         let Some(working) = self.working_space() else {
             return Ok(None);
         };
+        let spent = &mut Budget::new(RESOLVE);
         let via = if let Some(space) = self.config.role("aces_interchange") {
             Chain::new(vec![Op::Matrix(matrix::invert(&matrix::ap0_to_rec709()?)?)])
-                .then(self.to_reference(space)?)
+                .then(self.to_reference_at(space, 0, spent)?)
         } else if let Some(space) = self.config.role("cie_xyz_d65_interchange") {
             Chain::new(vec![Op::Matrix(matrix::invert(
                 &matrix::xyz_d65_to_rec709()?,
             )?)])
-            .then(self.to_reference(space)?)
+            .then(self.to_reference_at(space, 0, spent)?)
         } else {
             return Ok(None);
         };
-        let chain = via.then(self.from_reference(working)?);
+        let chain = via.then(self.from_reference_at(working, 0, spent)?);
         let mut folded = matrix::IDENTITY;
         for op in &chain.ops {
             match op {
@@ -198,7 +221,7 @@ impl LoadedConfig {
     /// one's.
     #[must_use]
     pub fn files_read(&self) -> Vec<std::path::PathBuf> {
-        let mut srcs = Vec::new();
+        let mut srcs = BTreeSet::new();
         let mut walk = |spec: &Option<TransformSpec>| {
             if let Some(s) = spec {
                 collect_files(s, &mut srcs);
@@ -218,49 +241,51 @@ impl LoadedConfig {
             walk(&vt.from_display_reference);
             walk(&vt.to_display_reference);
         }
+        let spent = &mut Budget::new(FILES_READ);
         let mut out: Vec<_> = srcs
             .iter()
-            .filter_map(|src| self.config.resolve_lut_path(src).ok())
+            .take(RESOLVE.items as usize)
+            .filter_map(|src| self.table_path(src, spent).ok())
             .collect();
         out.sort();
         out.dedup();
         out
     }
 
-    pub fn reference_to_working(&self) -> Result<Chain> {
+    fn reference_to_working(&self, spent: &mut Budget) -> Result<Chain> {
         Ok(match &self.bridge {
             Bridge::Aces { space } => self
-                .from_reference(space)?
+                .from_reference_at(space, 0, spent)?
                 .then(Chain::new(vec![Op::Matrix(matrix::ap0_to_rec709()?)])),
             Bridge::CieXyzD65 { space } => self
-                .from_reference(space)?
+                .from_reference_at(space, 0, spent)?
                 .then(Chain::new(vec![Op::Matrix(matrix::xyz_d65_to_rec709()?)])),
-            Bridge::ComposeThrough { space } => self.from_reference(space)?,
+            Bridge::ComposeThrough { space } => self.from_reference_at(space, 0, spent)?,
             Bridge::ReferenceIsWorking => Chain::identity(),
         })
     }
 
-    pub fn working_to_reference(&self) -> Result<Chain> {
+    fn working_to_reference(&self, spent: &mut Budget) -> Result<Chain> {
         Ok(match &self.bridge {
             Bridge::Aces { space } => {
                 Chain::new(vec![Op::Matrix(matrix::invert(&matrix::ap0_to_rec709()?)?)])
-                    .then(self.to_reference(space)?)
+                    .then(self.to_reference_at(space, 0, spent)?)
             }
             Bridge::CieXyzD65 { space } => Chain::new(vec![Op::Matrix(matrix::invert(
                 &matrix::xyz_d65_to_rec709()?,
             )?)])
-            .then(self.to_reference(space)?),
-            Bridge::ComposeThrough { space } => self.to_reference(space)?,
+            .then(self.to_reference_at(space, 0, spent)?),
+            Bridge::ComposeThrough { space } => self.to_reference_at(space, 0, spent)?,
             Bridge::ReferenceIsWorking => Chain::identity(),
         })
     }
 
     pub fn to_reference(&self, name: &str) -> Result<Chain> {
-        self.to_reference_at(name, 0)
+        self.to_reference_at(name, 0, &mut Budget::new(RESOLVE))
     }
 
     pub fn from_reference(&self, name: &str) -> Result<Chain> {
-        self.from_reference_at(name, 0)
+        self.from_reference_at(name, 0, &mut Budget::new(RESOLVE))
     }
 
     fn space(&self, name: &str) -> Result<&crate::config::ColourSpace> {
@@ -280,17 +305,17 @@ impl LoadedConfig {
             })
     }
 
-    fn to_reference_at(&self, name: &str, depth: usize) -> Result<Chain> {
+    fn to_reference_at(&self, name: &str, depth: usize, spent: &mut Budget) -> Result<Chain> {
         let space = self.space(name)?;
         if space.is_data {
             return Ok(Chain::identity());
         }
         if let Some(spec) = &space.to_reference {
-            return self.resolve_spec(&space.name, spec, depth);
+            return self.resolve_spec(&space.name, spec, depth, spent);
         }
         if let Some(spec) = &space.from_reference {
             return self
-                .resolve_spec(&space.name, spec, depth)?
+                .resolve_spec(&space.name, spec, depth, spent)?
                 .inverted(&space.name);
         }
         // A space that declares nothing *is* the reference space.
@@ -300,24 +325,24 @@ impl LoadedConfig {
     // `to_reference` and `from_reference` are the config format's own keys, so
     // the naming follows OCIO rather than Rust's constructor convention.
     #[allow(clippy::wrong_self_convention)]
-    fn from_reference_at(&self, name: &str, depth: usize) -> Result<Chain> {
+    fn from_reference_at(&self, name: &str, depth: usize, spent: &mut Budget) -> Result<Chain> {
         let space = self.space(name)?;
         if space.is_data {
             return Ok(Chain::identity());
         }
         if let Some(spec) = &space.from_reference {
-            return self.resolve_spec(&space.name, spec, depth);
+            return self.resolve_spec(&space.name, spec, depth, spent);
         }
         if let Some(spec) = &space.to_reference {
             return self
-                .resolve_spec(&space.name, spec, depth)?
+                .resolve_spec(&space.name, spec, depth, spent)?
                 .inverted(&space.name);
         }
         Ok(Chain::identity())
     }
 
     pub fn space_to_space(&self, from: &str, to: &str) -> Result<Chain> {
-        self.space_to_space_at(from, to, 0)
+        self.space_to_space_at(from, to, 0, &mut Budget::new(RESOLVE))
     }
 
     /// Whether this name is a **data** space (`isdata: true`) — a mask, a
@@ -331,17 +356,29 @@ impl LoadedConfig {
         self.space(name).is_ok_and(|s| s.is_data)
     }
 
-    fn space_to_space_at(&self, from: &str, to: &str, depth: usize) -> Result<Chain> {
+    fn space_to_space_at(
+        &self,
+        from: &str,
+        to: &str,
+        depth: usize,
+        spent: &mut Budget,
+    ) -> Result<Chain> {
         if self.is_data(from) || self.is_data(to) {
             return Ok(Chain::identity());
         }
         Ok(self
-            .to_reference_at(from, depth)?
-            .then(self.across(Some(from), Some(to), depth + 1)?)
-            .then(self.from_reference_at(to, depth)?))
+            .to_reference_at(from, depth, spent)?
+            .then(self.across_at(Some(from), Some(to), depth + 1, spent)?)
+            .then(self.from_reference_at(to, depth, spent)?))
     }
 
-    fn across(&self, from: Option<&str>, to: Option<&str>, depth: usize) -> Result<Chain> {
+    fn across_at(
+        &self,
+        from: Option<&str>,
+        to: Option<&str>,
+        depth: usize,
+        spent: &mut Budget,
+    ) -> Result<Chain> {
         let display = |name: Option<&str>| {
             name.is_some_and(|n| self.space(n).is_ok_and(|s| s.display_referred))
         };
@@ -355,7 +392,7 @@ impl LoadedConfig {
         else {
             return Ok(Chain::identity());
         };
-        let chain = self.scene_to_display(transform, depth)?;
+        let chain = self.scene_to_display(transform, depth, spent)?;
         if from {
             chain.inverted(&transform.name)
         } else {
@@ -378,13 +415,22 @@ impl LoadedConfig {
     /// both set is a space-to-space conversion between two of the config's
     /// names.
     pub fn convert(&self, from: Option<&str>, to: Option<&str>) -> Result<Chain> {
+        self.convert_within(from, to, &mut Budget::new(RESOLVE))
+    }
+
+    pub fn convert_within(
+        &self,
+        from: Option<&str>,
+        to: Option<&str>,
+        spent: &mut Budget,
+    ) -> Result<Chain> {
         if self.names_data(from) || self.names_data(to) {
             return Ok(Chain::identity());
         }
         Ok(self
-            .reference_from(from)?
-            .then(self.across(from, to, 0)?)
-            .then(self.reference_to(to)?))
+            .reference_from(from, spent)?
+            .then(self.across_at(from, to, 0, spent)?)
+            .then(self.reference_to(to, spent)?))
     }
 
     /// A look applied between two spaces (`None` is the working space, as in
@@ -395,29 +441,30 @@ impl LoadedConfig {
         if self.names_data(from) || self.names_data(to) {
             return Ok(Chain::identity());
         }
+        let spent = &mut Budget::new(RESOLVE);
         Ok(self
-            .reference_from(from)?
-            .then(self.across(from, None, 0)?)
-            .then(self.looks(spec)?)
-            .then(self.across(None, to, 0)?)
-            .then(self.reference_to(to)?))
+            .reference_from(from, spent)?
+            .then(self.across_at(from, None, 0, spent)?)
+            .then(self.looks_within(spec, spent)?)
+            .then(self.across_at(None, to, 0, spent)?)
+            .then(self.reference_to(to, spent)?))
     }
 
     fn names_data(&self, name: Option<&str>) -> bool {
         name.is_some_and(|n| self.is_data(n))
     }
 
-    fn reference_from(&self, name: Option<&str>) -> Result<Chain> {
+    fn reference_from(&self, name: Option<&str>, spent: &mut Budget) -> Result<Chain> {
         match name {
-            Some(n) => self.to_reference(n),
-            None => self.working_to_reference(),
+            Some(n) => self.to_reference_at(n, 0, spent),
+            None => self.working_to_reference(spent),
         }
     }
 
-    fn reference_to(&self, name: Option<&str>) -> Result<Chain> {
+    fn reference_to(&self, name: Option<&str>, spent: &mut Budget) -> Result<Chain> {
         match name {
-            Some(n) => self.from_reference(n),
-            None => self.reference_to_working(),
+            Some(n) => self.from_reference_at(n, 0, spent),
+            None => self.reference_to_working(spent),
         }
     }
 
@@ -433,14 +480,15 @@ impl LoadedConfig {
         &self,
         transform: &crate::config::ViewTransform,
         depth: usize,
+        spent: &mut Budget,
     ) -> Result<Chain> {
         match (
             &transform.from_scene_reference,
             &transform.to_scene_reference,
         ) {
-            (Some(spec), _) => self.resolve_spec(&transform.name, spec, depth),
+            (Some(spec), _) => self.resolve_spec(&transform.name, spec, depth, spent),
             (None, Some(spec)) => self
-                .resolve_spec(&transform.name, spec, depth)?
+                .resolve_spec(&transform.name, spec, depth, spent)?
                 .inverted(&transform.name),
             (None, None) => match self
                 .config
@@ -451,7 +499,7 @@ impl LoadedConfig {
                 // `!=` on the name, so a default that names itself cannot
                 // recurse for ever.
                 Some(default) if default.name != transform.name => {
-                    self.scene_to_display(default, depth)
+                    self.scene_to_display(default, depth, spent)
                 }
                 _ => Ok(Chain::identity()),
             },
@@ -469,6 +517,16 @@ impl LoadedConfig {
         input: Option<&str>,
         display: &str,
         view: &str,
+    ) -> Result<Chain> {
+        self.display_view_within(input, display, view, &mut Budget::new(RESOLVE))
+    }
+
+    pub fn display_view_within(
+        &self,
+        input: Option<&str>,
+        display: &str,
+        view: &str,
+        spent: &mut Budget,
     ) -> Result<Chain> {
         if self.config.display(display).is_none() {
             return Err(ColourError::UnknownDisplay {
@@ -496,9 +554,9 @@ impl LoadedConfig {
         }
 
         let mut chain = self
-            .reference_from(input)?
-            .then(self.across(input, None, 0)?);
-        chain = chain.then(self.looks(&view.looks)?);
+            .reference_from(input, spent)?
+            .then(self.across_at(input, None, 0, spent)?);
+        chain = chain.then(self.looks_within(&view.looks, spent)?);
 
         if let Some(name) = &view.view_transform {
             let transform = in_any_case(&self.config.view_transforms, name).ok_or_else(|| {
@@ -506,7 +564,7 @@ impl LoadedConfig {
                     name: name.to_string(),
                 }
             })?;
-            chain = chain.then(self.scene_to_display(transform, 0)?);
+            chain = chain.then(self.scene_to_display(transform, 0, spent)?);
             // Then the view transform's own display-referred leg, if it states
             // one. It runs in the display-referred domain, before the display
             // colour space's encoding, and it is why "Video (colorimetric)"
@@ -516,11 +574,11 @@ impl LoadedConfig {
                 &transform.to_display_reference,
             ) {
                 (Some(spec), _) => {
-                    chain = chain.then(self.resolve_spec(&transform.name, spec, 0)?);
+                    chain = chain.then(self.resolve_spec(&transform.name, spec, 0, spent)?);
                 }
                 (None, Some(spec)) => {
                     chain = chain.then(
-                        self.resolve_spec(&transform.name, spec, 0)?
+                        self.resolve_spec(&transform.name, spec, 0, spent)?
                             .inverted(&transform.name)?,
                     );
                 }
@@ -544,7 +602,7 @@ impl LoadedConfig {
             } else {
                 display_space
             };
-            return Ok(chain.then(self.from_reference(display_space)?));
+            return Ok(chain.then(self.from_reference_at(display_space, 0, spent)?));
         }
 
         let space = view
@@ -555,32 +613,37 @@ impl LoadedConfig {
                 view: view.name.clone(),
             })?;
         Ok(chain
-            .then(self.across(None, Some(space), 0)?)
-            .then(self.from_reference(space)?))
+            .then(self.across_at(None, Some(space), 0, spent)?)
+            .then(self.from_reference_at(space, 0, spent)?))
     }
 
     /// A view's `looks:` field: `+` forward (the default), `-` inverted, each inside
     /// its process space. `|` parts lists to try in turn while a file is missing.
     pub fn looks(&self, looks: &str) -> Result<Chain> {
+        self.looks_within(looks, &mut Budget::new(RESOLVE))
+    }
+
+    pub fn looks_within(&self, looks: &str, spent: &mut Budget) -> Result<Chain> {
         let mut options = looks.split('|');
-        let mut found = self.look_list(options.next().unwrap_or_default());
+        let mut found = self.look_list(options.next().unwrap_or_default(), spent);
         for option in options {
             if !matches!(found, Err(ColourError::LutFileNotFound { .. })) {
                 break;
             }
-            found = self.look_list(option);
+            found = self.look_list(option, spent);
         }
         found
     }
 
-    fn look_list(&self, looks: &str) -> Result<Chain> {
-        let mut chain = Chain::identity();
+    fn look_list(&self, looks: &str, spent: &mut Budget) -> Result<Chain> {
+        let mut ops = Vec::new();
         let separator = if looks.contains(',') { ',' } else { ':' };
         for entry in looks.split(separator) {
             let entry = entry.trim();
             if entry.is_empty() {
                 continue;
             }
+            spent.take_items(1)?;
             let (name, dir) = match entry.strip_prefix('-') {
                 Some(rest) => (rest.trim(), Direction::Inverse),
                 None => (
@@ -594,10 +657,10 @@ impl LoadedConfig {
                 })?;
             let step = match (dir, &look.transform, &look.inverse_transform) {
                 (Direction::Forward, Some(spec), _) | (Direction::Inverse, _, Some(spec)) => {
-                    self.resolve_spec(&look.name, spec, 0)?
+                    self.resolve_spec(&look.name, spec, 0, spent)?
                 }
                 (Direction::Inverse, Some(spec), None) | (Direction::Forward, None, Some(spec)) => {
-                    self.resolve_spec(&look.name, spec, 0)?
+                    self.resolve_spec(&look.name, spec, 0, spent)?
                         .inverted(&look.name)?
                 }
                 _ => Chain::identity(),
@@ -606,18 +669,17 @@ impl LoadedConfig {
                 continue;
             }
             if look.process_space.is_empty() {
-                chain = chain.then(step);
+                ops.extend(step.ops);
             } else {
-                let space = Some(look.process_space.as_str());
-                chain = chain
-                    .then(self.across(None, space, 0)?)
-                    .then(self.from_reference(&look.process_space)?)
-                    .then(step)
-                    .then(self.to_reference(&look.process_space)?)
-                    .then(self.across(space, None, 0)?);
+                let space = &look.process_space;
+                ops.extend(self.across_at(None, Some(space), 0, spent)?.ops);
+                ops.extend(self.from_reference_at(space, 0, spent)?.ops);
+                ops.extend(step.ops);
+                ops.extend(self.to_reference_at(space, 0, spent)?.ops);
+                ops.extend(self.across_at(Some(space), None, 0, spent)?.ops);
             }
         }
-        Ok(chain)
+        Ok(Chain::new(ops))
     }
 
     #[must_use]
@@ -642,7 +704,14 @@ impl LoadedConfig {
         }
     }
 
-    fn resolve_spec(&self, what: &str, spec: &TransformSpec, depth: usize) -> Result<Chain> {
+    fn resolve_spec(
+        &self,
+        what: &str,
+        spec: &TransformSpec,
+        depth: usize,
+        spent: &mut Budget,
+    ) -> Result<Chain> {
+        spent.take_items(1)?;
         if depth > MAX_DEPTH {
             return Err(ColourError::Parse {
                 what: what.to_string(),
@@ -651,10 +720,11 @@ impl LoadedConfig {
         }
         Ok(match spec {
             TransformSpec::Group(children, dir) => {
-                let mut chain = Chain::identity();
+                let mut ops = Vec::new();
                 for child in children {
-                    chain = chain.then(self.resolve_spec(what, child, depth + 1)?);
+                    ops.extend(self.resolve_spec(what, child, depth + 1, spent)?.ops);
                 }
+                let chain = Chain::new(ops);
                 match dir {
                     Direction::Forward => chain,
                     Direction::Inverse => chain.inverted(what)?,
@@ -729,8 +799,9 @@ impl LoadedConfig {
                 }
             }
             TransformSpec::File { src, asc, dir } => {
-                let path = self.config.resolve_lut_path(src)?;
-                let chain = file::graded(self.file_chain(&path)?, *asc);
+                let path = self.table_path(src, spent)?;
+                let chain = self.file_chain(&path, spent)?;
+                let chain = file::graded(chain, *asc);
                 match dir {
                     Direction::Forward => chain,
                     Direction::Inverse => chain.inverted(what)?,
@@ -741,29 +812,91 @@ impl LoadedConfig {
                     Direction::Forward => (src, dst),
                     Direction::Inverse => (dst, src),
                 };
-                self.space_to_space_at(src, dst, depth + 1)?
+                self.space_to_space_at(src, dst, depth + 1, spent)?
             }
-            TransformSpec::Builtin { style, dir } => builtin::resolve(style, *dir)?,
+            TransformSpec::Builtin { style, dir } => {
+                let chain = self.builtin_chain(style, spent)?;
+                match dir {
+                    Direction::Forward => chain,
+                    Direction::Inverse => chain.inverted(style)?,
+                }
+            }
             TransformSpec::Unsupported { name } => {
                 return Err(ColourError::UnsupportedTransform { name: name.clone() })
             }
         })
     }
 
-    /// A look-up table file, parsed once per loaded config. Every space, view
-    /// and look that names it gets a copy of the parsed steps, rather than
-    /// another read of a file that can run to megabytes.
-    fn file_chain(&self, path: &Path) -> Result<Chain> {
+    /// A look-up table file, parsed and kept while the kept ones come to no more
+    /// than [`RESOLVE`]'s bytes. Every space, view and look that names a kept one
+    /// gets a copy of the parsed steps, rather than another read of the file.
+    fn file_chain(&self, path: &Path, spent: &mut Budget) -> Result<Chain> {
         if let Ok(cache) = self.lut_cache.lock() {
-            if let Some(chain) = cache.get(path) {
+            if let Some(chain) = cache.files.get(path) {
+                charge(chain, spent)?;
                 return Ok(chain.clone());
             }
         }
+        let bytes = lumit_ingress::files::len(path).unwrap_or(0);
+        spent.take_work(bytes / WORK_BYTES + 1)?;
         let chain = file::load(path)?;
         if let Ok(mut cache) = self.lut_cache.lock() {
-            cache.insert(path.to_path_buf(), chain.clone());
+            let bytes = cache.bytes.saturating_add(chain_bytes(&chain));
+            if bytes <= RESOLVE.bytes {
+                cache.bytes = bytes;
+                cache.files.insert(path.to_path_buf(), chain.clone());
+            }
         }
+        charge(&chain, spent)?;
         Ok(chain)
+    }
+
+    fn table_path(&self, src: &str, spent: &mut Budget) -> Result<PathBuf> {
+        if let Ok(cache) = self.lut_cache.lock() {
+            if let Some(path) = cache.paths.get(src) {
+                return Ok(path.clone());
+            }
+        }
+        spent.take_work(self.config.search_work())?;
+        let path = self.config.resolve_lut_path(src)?;
+        if let Ok(mut cache) = self.lut_cache.lock() {
+            cache.paths.insert(src.to_owned(), path.clone());
+        }
+        Ok(path)
+    }
+
+    fn builtin_chain(&self, style: &str, spent: &mut Budget) -> Result<Chain> {
+        if let Ok(cache) = self.lut_cache.lock() {
+            if let Some(chain) = cache.builtins.get(style) {
+                charge(chain, spent)?;
+                return Ok(chain.clone());
+            }
+        }
+        let chain = builtin::resolve(style, Direction::Forward)?;
+        if let Ok(mut cache) = self.lut_cache.lock() {
+            cache.builtins.insert(style.to_owned(), chain.clone());
+        }
+        charge(&chain, spent)?;
+        Ok(chain)
+    }
+}
+
+fn charge(chain: &Chain, spent: &mut Budget) -> Result<()> {
+    spent.take_items(chain.ops.len() as u64)?;
+    spent.take_bytes(chain_bytes(chain))?;
+    Ok(())
+}
+
+fn chain_bytes(chain: &Chain) -> u64 {
+    let steps = std::mem::size_of_val(chain.ops.as_slice()) as u64;
+    steps + chain.ops.iter().map(table_bytes).sum::<u64>()
+}
+
+fn table_bytes(op: &Op) -> u64 {
+    match op {
+        Op::Lut1d { curve, .. } => std::mem::size_of_val(curve.data.as_slice()) as u64,
+        Op::Lut3d { cube } => std::mem::size_of_val(cube.data.as_slice()) as u64,
+        _ => 0,
     }
 }
 
@@ -774,14 +907,16 @@ fn in_any_case<'a, T>(map: &'a BTreeMap<String, T>, name: &str) -> Option<&'a T>
     })
 }
 
-fn collect_files(spec: &TransformSpec, out: &mut Vec<String>) {
+fn collect_files(spec: &TransformSpec, out: &mut BTreeSet<String>) {
     match spec {
         TransformSpec::Group(children, _) => {
             for child in children {
                 collect_files(child, out);
             }
         }
-        TransformSpec::File { src, .. } => out.push(src.clone()),
+        TransformSpec::File { src, .. } => {
+            out.insert(src.clone());
+        }
         _ => {}
     }
 }
@@ -845,6 +980,94 @@ colorspaces:
     name: out_srgb
     from_reference: !<ExponentWithLinearTransform> {gamma: [2.4, 2.4, 2.4, 1], offset: [0.055, 0.055, 0.055, 0], direction: inverse}
 "#;
+
+    #[test]
+    fn spaces_that_multiply_up_are_refused() {
+        let fold = |levels: usize| {
+            let mut text = String::from(
+                "ocio_profile_version: 2\nroles: {scene_linear: s0}\ncolorspaces:\n\
+                 - !<ColorSpace> {name: ref}\n- !<ColorSpace> {name: s0}\n",
+            );
+            for at in 1..=levels {
+                let below = format!("!<ColorSpaceTransform> {{src: s{}, dst: ref}}", at - 1);
+                let four = [below.as_str(); 4].join(", ");
+                text.push_str(&format!(
+                    "- !<ColorSpace> {{name: s{at}, to_reference: !<GroupTransform> {{children: [{four}]}}}}\n"
+                ));
+            }
+            load(&text).to_reference(&format!("s{levels}"))
+        };
+        assert!(fold(4).is_ok());
+        let over = fold(9);
+        assert!(matches!(over, Err(ColourError::TooLarge(_))), "{over:?}");
+    }
+
+    #[test]
+    fn tables_named_over_and_over_are_refused() {
+        let four = |step: &str| {
+            let four = [step; 4].join(", ");
+            let to = format!("!<GroupTransform> {{children: [{four}]}}");
+            load(&format!(
+                "ocio_profile_version: 2\nsearch_path: tests/fixtures/luts\ncolorspaces:\n\
+                 - !<ColorSpace> {{name: s, to_reference: {to}}}\n"
+            ))
+        };
+        let file = String::from(
+            "!<FileTransform> {src: FilmLight_TLog_EGamut2_2_FilmLight_Linear_EGamut2.cub}",
+        );
+        let style = "ACES-LMT - ACES 1.3 Reference Gamut Compression";
+        for step in [
+            format!("!<BuiltinTransform> {{style: {style}}}"),
+            file.clone(),
+        ] {
+            let loaded = four(&step);
+            let once = &mut Budget::new(RESOLVE);
+            loaded.to_reference_at("s", 0, once).unwrap();
+            assert!(once.spent_bytes() > 0, "{step}");
+            let bytes = once.spent_bytes() - 1;
+            let less = &mut Budget::new(Limits { bytes, ..RESOLVE });
+            let over = loaded.to_reference_at("s", 0, less);
+            assert!(matches!(over, Err(ColourError::TooLarge(_))), "{step}");
+        }
+        let unread = &mut Budget::new(Limits { work: 1, ..RESOLVE });
+        let over = four(&file).to_reference_at("s", 0, unread);
+        assert!(matches!(over, Err(ColourError::TooLarge(_))), "{over:?}");
+    }
+
+    #[test]
+    fn a_table_is_searched_for_once_and_every_search_counts() {
+        let folders = "missing:".repeat(200) + "tests/fixtures/luts";
+        let named = |folders: &str| {
+            load(&format!(
+                "ocio_profile_version: 2\nsearch_path: {folders}\nenvironment: {{SHOT: sh010}}\ncolorspaces:\n\
+                 - !<ColorSpace> {{name: s, to_reference: !<FileTransform> {{src: a.cube}}}}\n"
+            ))
+        };
+        let spent = &mut Budget::new(RESOLVE);
+        let found = "FilmLight_TLog_EGamut2_2_FilmLight_Linear_EGamut2.cub";
+        let loaded = named("missing:tests/fixtures/luts");
+        loaded.table_path(found, spent).unwrap();
+        let once = spent.spent_work();
+        assert_eq!(once, 34);
+        loaded.table_path(found, spent).unwrap();
+        assert_eq!(spent.spent_work(), once);
+        let less = &mut Budget::new(Limits {
+            work: 1699,
+            ..RESOLVE
+        });
+        let over = named(&folders).to_reference_at("s", 0, less);
+        assert!(matches!(over, Err(ColourError::TooLarge(_))), "{over:?}");
+    }
+
+    #[test]
+    fn a_look_that_does_nothing_still_counts() {
+        let loaded = load("ocio_profile_version: 2\nlooks: [!<Look> {name: still}]\n");
+        let looks = "still, ".repeat(9);
+        let within =
+            |items| loaded.looks_within(&looks, &mut Budget::new(Limits { items, ..RESOLVE }));
+        assert_eq!(within(9).unwrap(), Chain::identity());
+        assert!(matches!(within(8), Err(ColourError::TooLarge(_))));
+    }
 
     #[test]
     fn composing_through_is_still_exact_end_to_end() {

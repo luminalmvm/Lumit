@@ -445,12 +445,31 @@ Widget dialogFold(
   /// Null while the fold is held open, so the twirl does not pretend.
   required VoidCallback? onToggle,
   required List<Widget> rows,
-  required double readingAt,
+  double? readingAt,
   String reading = '',
   bool dimmed = false,
   Key? key,
-}) =>
-    Column(
+}) {
+  final heading = Text(
+    title,
+    overflow: TextOverflow.ellipsis,
+    style: t.body.copyWith(
+        color: dimmed
+            ? t.textDisabled
+            : open
+                ? t.textPrimary
+                : null),
+  );
+  final value = Padding(
+    padding: const EdgeInsetsDirectional.only(end: dialogPadding),
+    child: Text(
+      reading,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: dialogMono(t),
+    ),
+  );
+  return Column(
       key: key,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -480,32 +499,15 @@ Widget dialogFold(
                       ),
                     ),
                   ),
-                  SizedBox(
-                    width: readingAt,
-                    child: Text(
-                      title,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.body.copyWith(
-                          color: dimmed
-                              ? t.textDisabled
-                              : open
-                                  ? t.textPrimary
-                                  : null),
-                    ),
-                  ),
-                  if (!open)
+                  if (readingAt == null)
                     Expanded(
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                            end: dialogPadding),
-                        child: Text(
-                          reading,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: dialogMono(t),
-                        ),
-                      ),
-                    ),
+                        child: Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 8),
+                            child: heading))
+                  else
+                    SizedBox(width: readingAt, child: heading),
+                  if (!open)
+                    if (readingAt == null) value else Expanded(child: value),
                 ],
               ),
             ),
@@ -528,6 +530,7 @@ Widget dialogFold(
         ),
       ],
     );
+}
 
 /// One row: its name on the left in a fixed column, its control beside it.
 ///
