@@ -3432,6 +3432,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           },
           duplicateAction: null,
           extra: [
+            if (_micTarget(track))
+              _row(close, 'ctl-head-record', _microphone.recording && _microphone.layer == layer
+                  ? l10n.cutMicStop : l10n.cutMicRecord,
+                  () => _toggleMicrophone(ui, comp, track),
+                  enabled: !_microphone.busy && (_microphone.recording
+                      ? _microphone.layer == layer : !s.locked)),
             ...soundHeadRows(
               close: () => close(null),
               envelopeShown: (kind) => _bandShown(track, kind),
@@ -3487,12 +3493,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       position: global,
       width: 230,
       rows: (close) => [
-        if (ui != null && comp != null && _micTarget(track))
-          _row(close, 'ctl-head-record', _microphone.recording && _microphone.layer == layer
-              ? l10n.cutMicStop : l10n.cutMicRecord,
-              () => _toggleMicrophone(ui, comp, track),
-              enabled: !_microphone.busy && (_microphone.recording
-                  ? _microphone.layer == layer : !s.locked)),
         if (own) ...[
           _row(close, 'ctl-head-rename', l10n.rename,
               () => _startRename(track),

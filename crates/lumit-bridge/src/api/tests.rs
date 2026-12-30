@@ -35,6 +35,7 @@ use uuid::Uuid;
 mod analyse_tests;
 mod animator_tests;
 mod beat_tests;
+#[cfg(feature = "media")]
 mod blend_addon_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
@@ -52,6 +53,7 @@ mod path_key_clipboard_tests;
 #[cfg(feature = "media")]
 mod placed_video_tests;
 mod template_tests;
+mod texture_tests;
 mod transcript_tests;
 
 /// A project holding a folder that lists one footage item, plus a second

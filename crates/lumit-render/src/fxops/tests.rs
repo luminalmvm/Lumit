@@ -208,6 +208,7 @@ fn a_card_under_pressure_gives_back_the_cold_intermediates() {
     );
 
     let used = ctx.ledger().used(lumit_budget::Tier::Vram);
+    let held_by_earlier_tests = used - before as u64;
     ctx.ledger().set_budget(lumit_budget::Tier::Vram, used);
     assert!(
         warm.borrow_mut().trim_under_pressure(),
@@ -220,7 +221,7 @@ fn a_card_under_pressure_gives_back_the_cold_intermediates() {
     );
     assert_eq!(
         ctx.ledger().used(lumit_budget::Tier::Vram),
-        after as u64,
+        held_by_earlier_tests + after as u64,
         "and the ledger followed them out"
     );
 }

@@ -70,7 +70,7 @@ class _ExportFilesState extends State<ExportFiles> {
   ExportFile? _naming;
   ExportFile? _stepped;
   bool _inserting = false;
-  String _typed = '';
+  TextEditingValue _typed = TextEditingValue.empty;
 
   bool _resting() =>
       widget.ui.playing.value || _session.delivery.active != null;
@@ -678,11 +678,10 @@ class _ExportFilesState extends State<ExportFiles> {
     _pick(file);
     final usual = _list.usual;
     final now = file.name.isEmpty ? usual : file.name;
-    _typed = now == exportNameComp ? _list.groupOf(file).name : now;
-    _name.value = TextEditingValue(
-        text: _typed,
-        selection:
-            TextSelection(baseOffset: 0, extentOffset: _typed.length));
+    final text = now == exportNameComp ? _list.groupOf(file).name : now;
+    _name.value = _typed = TextEditingValue(
+        text: text,
+        selection: TextSelection(baseOffset: 0, extentOffset: text.length));
     setState(() => _naming = file);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _naming == file) _nameFocus.requestFocus();
@@ -691,14 +690,15 @@ class _ExportFilesState extends State<ExportFiles> {
 
   void _typing() {
     final value = _name.value;
-    final at = value.selection.baseOffset;
-    final grew = value.text.length == _typed.length + 1;
-    _typed = value.text;
-    if (_naming == null || _inserting || !grew || at < 1) return;
-    if (value.text[at - 1] != '{') return;
-    _typed = value.text.replaceRange(at - 1, at, '');
-    _name.value = TextEditingValue(
-        text: _typed, selection: TextSelection.collapsed(offset: at - 1));
+    final was = _typed;
+    _typed = value;
+    if (_naming == null || _inserting || !was.selection.isValid) return;
+    final before = was.selection.textBefore(was.text);
+    final after = was.selection.textAfter(was.text);
+    if (value.text != '$before{$after') return;
+    _name.value = _typed = TextEditingValue(
+        text: '$before$after',
+        selection: TextSelection.collapsed(offset: before.length));
     final box = _nameFocus.context?.findRenderObject();
     if (box is RenderBox) {
       unawaited(_insert(box.localToGlobal(Offset(0, box.size.height + 4))));

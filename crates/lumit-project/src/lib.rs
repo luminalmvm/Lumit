@@ -965,6 +965,10 @@ pub fn addons_dir() -> Option<PathBuf> {
     Some(dirs.data_local_dir().join("addons"))
 }
 
+pub fn textures_dir() -> Option<PathBuf> {
+    Some(dirs::project_dirs()?.data_local_dir().join("textures"))
+}
+
 pub fn recordings_dir() -> Option<PathBuf> {
     Some(dirs::project_dirs()?.data_local_dir().join("recordings"))
 }

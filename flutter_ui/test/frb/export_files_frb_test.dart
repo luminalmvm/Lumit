@@ -189,6 +189,19 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    check('a brace typed over the whole name offers the words', (tester) async {
+      await tap(tester, 'export-file-more-0');
+      await tap(tester, 'export-file-rename');
+      await tester.enterText(
+          find.byKey(const ValueKey('export-file-name')), '{');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('{size}'));
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await shown(tester);
+      expect(names().first, '1920x1080.mp4');
+    });
+
     check('a file to add is found by typing', (tester) async {
       await tap(tester, 'export-add-file');
       expect(find.text(l10n.exportNoBuses), findsOneWidget);

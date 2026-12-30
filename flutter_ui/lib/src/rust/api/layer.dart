@@ -31,6 +31,7 @@ import 'lens.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_rows.dart';
+import 'model_texture.dart';
 import 'multicam.dart';
 import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -3868,6 +3869,12 @@ class LayerReference {
 
   void duplicateSystem({required UuidValue effect}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceDuplicateSystem(that: this, effect: effect);
+
+  Future<CompositionReference> editTexture(
+          {required BridgeEffectInstance material,
+          required BridgeTextureNames names}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceEditTexture(
+          that: this, material: material, names: names);
 
   void enableWordTiming({required UuidValue clip}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceEnableWordTiming(that: this, clip: clip);

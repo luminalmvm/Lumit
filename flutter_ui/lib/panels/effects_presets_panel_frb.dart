@@ -8,7 +8,8 @@ import 'dart:async';
 import '../shell/dialog_frame.dart';
 import 'preset_preview_engine.dart';
 import 'viewer_stage.dart' show TransparencyGridPainter;
-import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, PointerDeviceKind, PointerScrollEvent, kPrimaryButton;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -18,6 +19,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/presets.dart';
+import 'package:lumit_flutter/src/rust/api/presets/models.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:lumit_flutter/src/rust/api/template/library.dart';
 import 'package:provider/provider.dart';
@@ -54,6 +56,7 @@ import 'timeline_extras_frb.dart' show DoubleTap, Segment, SegmentOption, showMe
 part 'effects_presets_templates.dart';
 part 'presets_browser.dart';
 part 'preset_selection.dart';
+part 'model_stand_view.dart';
 part 'preset_previews.dart';
 
 class EffectsPresetsPanelFrb extends StatefulWidget {
@@ -123,6 +126,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
   PresetKind? _kind;
   int _scope=0;
   int _readId=0;
+  bool _modelsListed=false;
   bool _tiles=true;
   late final PresetPreviews _previews;
   bool _compare=false;
@@ -237,9 +241,17 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
       if(!mounted||id!=_readId)return;
       setState((){
         _library=library;
-        _groups=library.index.groups.where((g)=>g!='Film'||library.disk.any((p)=>!p.builtIn&&p.group==g)).toList();
+        _groups=library.index.groups.where((g){
+          final held=library.disk.where((p)=>p.group==g||p.group.startsWith('$g/'));
+          return held.isEmpty||held.any((p)=>!p.builtIn);
+        }).toList();
         _readTemplates(library.index.templates);
       });
+      if(lister!=null)return;
+      final listed=_modelsListed;
+      _modelsListed=true;
+      await PresetLibrary.listModels(_boundUi!.workspace,again:!listed);
+      if(mounted)setState((){});
     }catch(_){
       if(mounted)Provider.of<LumitState>(context,listen:false).postNotice(l10n.presetBrowserFailed);
     }
@@ -633,6 +645,19 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
         }
 
         return [
+          if (_modelRoot(key) case final folder?) ...[
+            MenuRow(
+              key: const ValueKey('preset-models-reveal'),
+              onPressed: () => run(() => revealInFolder(path: folder)),
+              child: Text(l10n.projectShowInFolder),
+            ),
+            MenuRow(
+              key: const ValueKey('preset-models-remove'),
+              onPressed: () => run(() => _removeModels(folder)),
+              child: Text(l10n.presetRemoveModels),
+            ),
+            const MenuDivider(),
+          ],
           if (library != null) ...[
             if (library.isEmpty || own)
               MenuRow(

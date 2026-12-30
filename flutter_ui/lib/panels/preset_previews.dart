@@ -19,13 +19,15 @@ void _inspect(BuildContext context, PresetPreviews panel, LibraryPreset item,
               keyPrefix: 'preset-preview'),
           Padding(
               padding: dialogBodyPadding,
-              child: _PresetPreview(
-                  item: item,
-                  panel: panel,
-                  animate: animate,
-                  compare: false,
-                  seed: seed,
-                  large: true))
+              child: item.kind == PresetKind.models
+                  ? _ModelStandView(item: item, panel: panel, seed: seed)
+                  : _PresetPreview(
+                      item: item,
+                      panel: panel,
+                      animate: animate,
+                      compare: false,
+                      seed: seed,
+                      large: true))
         ]);
       }).whenComplete(() => seed?.dispose());
 }
@@ -201,6 +203,18 @@ class _PresetPreviewState extends State<_PresetPreview> {
     }
   }
 
+  bool get _model => widget.item.kind == PresetKind.models;
+  int get _steps => _model ? _turnFrames : 24;
+
+  Future<ui.Image?> _modelPicture(bool turn) async {
+    final drawn = await modelPreview(path: widget.item.path!, turn: turn);
+    if (drawn == null) return null;
+    final made = Completer<ui.Image>();
+    ui.decodeImageFromPixels(drawn.rgba, drawn.width, drawn.height,
+        ui.PixelFormat.rgba8888, made.complete);
+    return made.future;
+  }
+
   double? _position;
   bool _over = false, _failed = false;
   ui.Image? _poster, _strip;
@@ -256,10 +270,14 @@ class _PresetPreviewState extends State<_PresetPreview> {
       return;
     }
     _loop?.cancel();
-    final duration = widget.item.kind == PresetKind.transitions ? 1000 : 2000;
-    _loop = Timer.periodic(Duration(milliseconds: duration ~/ 24), (timer) {
+    final duration = switch (widget.item.kind) {
+      PresetKind.transitions => 1000,
+      PresetKind.models => 2400,
+      _ => 2000
+    };
+    _loop = Timer.periodic(Duration(milliseconds: duration ~/ _steps), (timer) {
       if (_loading || _playing || !TickerMode.valuesOf(context).enabled) return;
-      _position = (_step++ % 24) / 23;
+      _position = (_step++ % _steps) / (_steps - 1);
       _request();
       setState(() {});
     });
@@ -297,7 +315,9 @@ class _PresetPreviewState extends State<_PresetPreview> {
         edge > 0 &&
         edge <= (frame < 0 ? 640 : 320);
     try {
-      if (embedded) {
+      if (_model) {
+        picture = await _modelPicture(frame >= 0);
+      } else if (embedded) {
         picture = await decodeAssetTile(frame < 0
             ? await templatePoster(path: template.path)
             : await templatePreview(path: template.path));
@@ -314,7 +334,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
           }
         }
       }
-      if (picture == null) {
+      if (picture == null && !_model) {
         embedded = false;
         final sample = _sample ??= PresetSample(p, edge);
         picture = await sample.image(frame < 0 ? p.posterFrame : frame);
@@ -337,6 +357,11 @@ class _PresetPreviewState extends State<_PresetPreview> {
       _request();
       return;
     }
+    if (picture == null && _model && frame >= 0) {
+      _loop?.cancel();
+      setState(() => _position = null);
+      return;
+    }
     if (picture == null && _graph == null && _curve == null) {
       _curve = (p.data?['samples'] as List?)
           ?.whereType<num>()
@@ -351,7 +376,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
       _posterEdge = edge;
     } else if (_position == null) {
       picture?.dispose();
-    } else if (embedded) {
+    } else if (embedded || _model) {
       _strip = picture;
     } else if (picture != null) {
       final bytes = picture.width * picture.height * 4;
@@ -416,6 +441,11 @@ class _PresetPreviewState extends State<_PresetPreview> {
           ]);
     }
     final template = widget.item.template;
+    if (_strip != null && _model && _position != null) {
+      return CustomPaint(
+          painter: _TurnPainter(
+              _strip!, (_position! * (_turnFrames - 1)).round()));
+    }
     if (_strip != null && template != null && _position != null) {
       final shape =
           template.height > 0 ? template.width / template.height : 16 / 9;
@@ -483,7 +513,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
                 _loop?.cancel();
                 setState(() => _position =
                     (event.localPosition.dx / context.size!.width).clamp(0, 1));
-                _step = (_position! * 23).round();
+                _step = (_position! * (_steps - 1)).round();
                 _request();
                 _loop = Timer(const Duration(milliseconds: 700), _start);
               },
@@ -502,9 +532,11 @@ class _PresetPreviewState extends State<_PresetPreview> {
               child: Container(
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
-                      color: widget.item.kind == PresetKind.text
-                          ? t.surface1
-                          : t.viewerSurround,
+                      color: switch (widget.item.kind) {
+                        PresetKind.text => t.surface1,
+                        PresetKind.models => t.surface3,
+                        _ => t.viewerSurround,
+                      },
                       borderRadius: BorderRadius.circular(t.tokens.rMd),
                       border: Border.all(
                           color: widget.picked
@@ -514,10 +546,10 @@ class _PresetPreviewState extends State<_PresetPreview> {
                                   : t.hairline,
                           width: widget.picked ? 1.5 : 1)),
                   child: Stack(fit: StackFit.expand, children: [
-                    if (_poster != null ||
+                    if (!_model && (_poster != null ||
                         widget.seed != null ||
                         _strip != null ||
-                        _images.isNotEmpty)
+                        _images.isNotEmpty))
                       LayoutBuilder(builder: (_, box) {
                         final bounds = box.biggest;
                         final image = _images[_display] ??
@@ -574,6 +606,33 @@ class _PresetPreviewState extends State<_PresetPreview> {
                   ])));
         }));
   }
+}
+
+const _turnFrames = 48, _turnAcross = 8;
+
+class _TurnPainter extends CustomPainter {
+  final ui.Image sheet;
+  final int step;
+  const _TurnPainter(this.sheet, this.step);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cell = Size(sheet.width / _turnAcross,
+        sheet.height / (_turnFrames / _turnAcross).ceil());
+    final from = Offset((step % _turnAcross) * cell.width,
+            (step ~/ _turnAcross) * cell.height) &
+        cell;
+    final fit = applyBoxFit(BoxFit.contain, cell, size);
+    canvas.drawImageRect(
+        sheet,
+        from,
+        Alignment.center.inscribe(fit.destination, Offset.zero & size),
+        Paint()..filterQuality = FilterQuality.medium);
+  }
+
+  @override
+  bool shouldRepaint(_TurnPainter old) =>
+      old.sheet != sheet || old.step != step;
 }
 
 class _NodeSample extends CustomPainter {

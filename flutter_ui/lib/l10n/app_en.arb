@@ -9495,10 +9495,6 @@
   "@keyReplaceThePickedClip": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: put the source, from its In mark, over the clip picked in the NLE timeline, keeping that clip's place and length."
   },
-  "keyFitToFillTheWorkArea": "Fit to fill the work area",
-  "@keyFitToFillTheWorkArea": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: put the marked span of the source over the NLE timeline's In to Out, sped up or slowed down to fill it."
-  },
   "keyRippleDelete": "Ripple delete",
   "@keyRippleDelete": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: delete the selected clips and close the gap they leave."
@@ -33283,6 +33279,58 @@
   "@fxBaseColourLayer": {
     "description": "Effect controls and the Timeline: a row on a Model layer's material. Which layer's picture stands in for the base colour."
   },
+  "editTexture": "Edit texture",
+  "@editTexture": {
+    "description": "A 3D model material's menu in Effect controls and the Timeline: opens the material's picture as a composition, made the first time."
+  },
+  "editTextureShort": "Edit",
+  "@editTextureShort": {
+    "description": "Small button beside a 3D model material's Base colour layer in Effect controls. Opens the material's picture as a composition; its tooltip reads Edit texture."
+  },
+  "editTextureName": "{material} texture",
+  "@editTextureName": {
+    "description": "Name of the composition Edit texture makes for a 3D model's material.",
+    "placeholders": {
+      "material": {
+        "type": "String"
+      }
+    }
+  },
+  "editTextureFolder": "{model} textures",
+  "@editTextureFolder": {
+    "description": "Name of the Project panel folder that holds what Edit texture makes for one 3D model.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "editTexturePicture": "{material} picture",
+  "@editTexturePicture": {
+    "description": "Name of the footage item holding the model file's own picture for a material, made by Edit texture. Also the name of the file on disk.",
+    "placeholders": {
+      "material": {
+        "type": "String"
+      }
+    }
+  },
+  "editTextureLines": "{material} lines",
+  "@editTextureLines": {
+    "description": "Name of the guide layer in the composition Edit texture makes, showing where the model's faces sit on the picture. Also the name of the file on disk.",
+    "placeholders": {
+      "material": {
+        "type": "String"
+      }
+    }
+  },
+  "editTextureNotComp": "The Base colour layer isn't a composition.",
+  "@editTextureNotComp": {
+    "description": "Status-line notice when Edit texture is pressed on a 3D model's material whose Base colour layer is a clip or another layer with no composition to open."
+  },
+  "editTextureFailed": "Couldn't make a texture for this material.",
+  "@editTextureFailed": {
+    "description": "Status-line notice when Edit texture can't write the picture or the model has nowhere to show one."
+  },
   "menuProjectFromCamera": "Project from camera",
   "@menuProjectFromCamera": {
     "description": "Layer menu and command palette: sets every material of the selected Model layers to read a picture from a camera, rather than on the model's own uvs."
@@ -40318,6 +40366,18 @@
   "@effectsLayerStack": {
     "description": "The expanded timeline heading for effects applied across a layer of clips."
   },
+  "presetModels": "3D models",
+  "@presetModels": {
+    "description": "Presets browser category for the 3D model files in the folders the user added."
+  },
+  "presetAddModels": "Add model folder…",
+  "@presetAddModels": {
+    "description": "Choose a folder on disk whose 3D models are listed in the Presets browser."
+  },
+  "presetRemoveModels": "Remove from Presets",
+  "@presetRemoveModels": {
+    "description": "Stop listing a folder of 3D models in the Presets browser. The files stay on disk."
+  },
   "presetGenerators": "Generators",
   "@presetGenerators": {
     "description": "Presets that create content from a saved composition."
@@ -40428,7 +40488,7 @@
   },
   "sourceFitToFillSelectionTip": "Fit to fill the time selection",
   "@sourceFitToFillSelectionTip": {
-    "description": "Source viewer tooltip for fitting the marked source to the time selection in the NLE timeline by changing its speed."
+    "description": "Source viewer tooltip, and the shortcut's name in Settings, for fitting the marked source to the time selection in the NLE timeline by changing its speed."
   },
   "cutLockedTrack": "{name} is locked.",
   "@cutLockedTrack": {

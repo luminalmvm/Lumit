@@ -641,7 +641,7 @@ class _AddonCatalogueState extends State<AddonCatalogue> {
                         byteSize(packs.fold(0, (n, a) => n + a.sizeBytes))),
                     if (_free case final free?) l10n.exportFree(_room(free)),
                   ].join(' · ')
-                : _service.hasRuntime || runtime == 0
+                : _service.hasRuntime || runtime == 0 || _tab == 'files'
                     ? ''
                     : l10n.settingsAddonsFirst(byteSize(runtime));
     return Container(

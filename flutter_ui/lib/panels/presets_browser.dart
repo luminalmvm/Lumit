@@ -25,6 +25,32 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     return null;
   }
 
+  static const String _modelsKey = 'models:';
+
+  String? _modelRoot(String key) => key.startsWith(_modelsKey)
+      ? _boundUi?.workspace.modelRoots[key.substring(_modelsKey.length)]
+      : null;
+
+  void _removeModels(String folder) {
+    final ui = _boundUi!;
+    ui.workspace.setModelFolders(
+        [...ui.workspace.modelFolders]..remove(folder));
+    ui.presetsChanged.value++;
+  }
+
+  Future<void> _addModels() async {
+    final folder = await pickFolder();
+    if (folder == null || !mounted) return;
+    final ui = _boundUi!;
+    final held = ui.workspace.modelFolders;
+    _kind = PresetKind.models;
+    _scope = 0;
+    if (!held.contains(folder)) {
+      ui.workspace.setModelFolders([...held, folder]);
+    }
+    ui.presetsChanged.value++;
+  }
+
   void _options(Offset at, List<(String, VoidCallback?, bool?)> choices,
       {Widget Function(VoidCallback)? move}) {
     showMenuAt<void>(
@@ -283,6 +309,7 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
                             null
                           ),
                           (l10n.presetBrowserImport, () => _import(ui), null),
+                          (l10n.presetAddModels, _addModels, null),
                         ])),
                 _action(
                     t,
@@ -492,7 +519,48 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
       }
 
       if (mine.isNotEmpty || groups.isNotEmpty) folder('', 0);
+      final roots = ws.modelRoots;
+      if ((_kind == null || _kind == PresetKind.models) && roots.isNotEmpty) {
+        final models = <String, List<LibraryPreset>>{};
+        final inside = <String, Set<String>>{'': {...roots.keys}};
+        for (final p in shown.where((p) => p.kind == PresetKind.models)) {
+          (models[p.group] ??= []).add(p);
+          var group = p.group;
+          for (var cut = group.lastIndexOf('/'); cut > 0;) {
+            final parent = group.substring(0, cut);
+            if (!(inside[parent] ??= {}).add(group)) break;
+            group = parent;
+            cut = group.lastIndexOf('/');
+          }
+        }
+        final count = models.values.fold(0, (sum, m) => sum + m.length);
+        final top = 'stock:${PresetKind.models.name}';
+        rows.add(_heading(t,
+            group: top,
+            label: PresetKind.models.title,
+            count: count,
+            open: !_shut.contains(top)));
+        void branch(String parent, int depth) {
+          for (final g in (inside[parent] ?? const {}).toList()..sort()) {
+            final key = '$_modelsKey$g';
+            final open = !_shut.contains(key);
+            final here = models[g] ?? const <LibraryPreset>[];
+            rows.add(_heading(t,
+                group: key,
+                label: g.split('/').last,
+                count: here.length,
+                depth: depth,
+                open: open));
+            if (!open) continue;
+            faces(here, depth);
+            branch(g, depth + 1);
+          }
+        }
+
+        if (!_shut.contains(top)) branch('', 1);
+      }
       for (final kind in PresetKind.values) {
+        if (kind == PresetKind.models) continue;
         final stock = shown.where((p) => p.builtIn && p.kind == kind).toList();
         if (stock.isEmpty) continue;
         final key = 'stock:${kind.name}';
@@ -506,6 +574,14 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     }
     _pruneTiles();
     if (rows.isEmpty) {
+      if (_kind == PresetKind.models && _scope == 0 && needle.isEmpty) {
+        return Center(
+            child: HouseButton(
+                key: const ValueKey('preset-add-models'),
+                onPressed: _addModels,
+                child: Text(l10n.presetAddModels,
+                    overflow: TextOverflow.ellipsis)));
+      }
       if (_kind == PresetKind.generators &&
           _scope == 0 &&
           needle.isEmpty &&
@@ -543,9 +619,12 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     final payload = template != null
         ? TemplateDragData(template.path, p.name,
             seconds: template.seconds, pictureInput: template.pictureInput)
-        : p.kind == PresetKind.expressions
-            ? PropertyPresetDrag(p)
-            : PresetDrag(p, _app, ui);
+        : switch (p.kind) {
+            PresetKind.models =>
+              LibraryDragData([p.path!], const [], p.name),
+            PresetKind.expressions => PropertyPresetDrag(p),
+            _ => PresetDrag(p, _app, ui),
+          };
     final picked = _selected.contains(p.selectionKey);
     final label = preview && template != null
         ? _TemplateLabel(template, picked)
@@ -680,6 +759,12 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
             () => this._star(ui, item.id),
             item.starred(ui.workspace)
           ),
+          if (item.kind == PresetKind.models)
+            (
+              l10n.projectShowInFolder,
+              () => revealInFolder(path: item.path!),
+              null
+            ),
           if (!item.builtIn) ...[
             (l10n.presetBrowserPack, () => _pack(ui, [item]), null),
             if (item.path != null)
