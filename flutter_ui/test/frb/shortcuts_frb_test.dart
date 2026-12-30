@@ -61,6 +61,43 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('the keyframe keys stop at markers and the work area',
+        (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      final layer = comp.addSolidLayer();
+      layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          BridgeKeyframe(
+            time: comp.timeOfFrame(frame: 60),
+            value: 50,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          ),
+        ]),
+      );
+      addMarkerFrb(comp, frame: 30);
+      comp.setWorkArea(
+          span: BridgeSpan(
+              inPoint: comp.timeOfFrame(frame: 10),
+              outPoint: comp.timeOfFrame(frame: 101),
+              startOffset: comp.timeOfFrame(frame: 0)));
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+
+      final stops = <int>[];
+      for (var i = 0; i < 4; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.period);
+        await tester.pumpAndSettle();
+        stops.add(p.uiState.playheadFrame.value);
+      }
+      expect(stops, [10, 30, 60, 100]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+      await tester.pumpAndSettle();
+      expect(p.uiState.playheadFrame.value, 60);
+    });
+
     testWidgets('space plays with the Timeline maximised and with two Viewers',
         (tester) async {
       final p = await mount(tester);
