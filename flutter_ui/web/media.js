@@ -412,6 +412,11 @@ function exportState(id) {
   return job.output && !job.finishing && job.queued < MOST_QUEUED ? 'room' : 'busy';
 }
 
+const chromium = 'userAgentData' in navigator;
+const bt709 = {
+  primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'bt709', fullRange: false,
+};
+
 function yuvOf(rgba, width, height) {
   const across = (width + 1) >> 1;
   const down = (height + 1) >> 1;
@@ -442,11 +447,8 @@ function yuvOf(rgba, width, height) {
 function exportFrame(id, rgba, n) {
   const job = exports.get(id);
   if (!job?.output) return;
-  const sample = new VideoSample(yuvOf(rgba, job.width, job.height), {
-    format: 'I420',
-    colorSpace: {
-      primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'bt709', fullRange: false,
-    },
+  const sample = new VideoSample(chromium ? new Uint8Array(rgba) : yuvOf(rgba, job.width, job.height), {
+    ...(chromium ? { format: 'RGBX' } : { format: 'I420', colorSpace: bt709 }),
     codedWidth: job.width,
     codedHeight: job.height,
     timestamp: (n * job.fpsDen) / job.fpsNum,
