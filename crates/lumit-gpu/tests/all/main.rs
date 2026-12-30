@@ -15,6 +15,7 @@ mod phys_air;
 mod phys_common;
 mod phys_draw;
 mod phys_limbs;
+mod side_by_side;
 mod slices;
 mod timewarp;
 mod wgsl_validates;
