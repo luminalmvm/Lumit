@@ -237,6 +237,27 @@ fn a_damaged_file_is_refused_without_a_panic() {
 }
 
 #[test]
+fn an_obj_sent_without_its_materials_isnt_black() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("alone.obj");
+    std::fs::write(
+        &path,
+        "mtllib gone.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Skin\nf 1 2 3\n",
+    )
+    .unwrap();
+    let scene = crate::read(
+        &path,
+        true,
+        lumit_ingress::Limits::MODEL,
+        dir.path(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let used = scene.meshes[0].primitives[0].material;
+    assert!(used.is_none_or(|m| scene.materials[m].base_colour[0] > 0.5));
+}
+
+#[test]
 fn a_model_in_an_old_project_keeps_its_converted_copy() {
     if crate::blender::find().is_some() {
         eprintln!("there is a converter on this machine, nothing checked");
@@ -285,25 +306,4 @@ fn a_model_in_an_old_project_keeps_its_converted_copy() {
         crate::blender::choose(None);
         assert_eq!(scene.nodes[0].name, "copy", "a converter that can't");
     }
-}
-
-#[test]
-fn an_obj_sent_without_its_materials_isnt_black() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("alone.obj");
-    std::fs::write(
-        &path,
-        "mtllib gone.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Skin\nf 1 2 3\n",
-    )
-    .unwrap();
-    let scene = crate::read(
-        &path,
-        true,
-        lumit_ingress::Limits::MODEL,
-        dir.path(),
-        &AtomicBool::new(false),
-    )
-    .unwrap();
-    let used = scene.meshes[0].primitives[0].material;
-    assert!(used.is_none_or(|m| scene.materials[m].base_colour[0] > 0.5));
 }
