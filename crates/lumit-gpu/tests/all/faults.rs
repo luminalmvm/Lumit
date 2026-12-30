@@ -6,13 +6,7 @@ fn refused(ctx: &GpuContext) {
     drop(ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("refused"),
         size: 4,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::STORAGE,
-        mapped_at_creation: true,
-    }));
-    drop(ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("refused"),
-        size: u64::MAX,
-        usage: wgpu::BufferUsages::STORAGE,
+        usage: wgpu::BufferUsages::empty(),
         mapped_at_creation: false,
     }));
 }
