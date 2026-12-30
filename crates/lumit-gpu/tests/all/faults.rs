@@ -3,18 +3,18 @@
 use lumit_gpu::GpuContext;
 
 fn refused(ctx: &GpuContext) {
-    ctx.device.create_buffer(&wgpu::BufferDescriptor {
+    drop(ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("refused"),
         size: 4,
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::STORAGE,
         mapped_at_creation: true,
-    });
-    ctx.device.create_buffer(&wgpu::BufferDescriptor {
+    }));
+    drop(ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("refused"),
         size: u64::MAX,
         usage: wgpu::BufferUsages::STORAGE,
         mapped_at_creation: false,
-    });
+    }));
 }
 
 fn watched_beside_another(refused_ends_first: bool) {
