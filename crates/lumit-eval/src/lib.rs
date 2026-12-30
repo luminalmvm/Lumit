@@ -424,7 +424,8 @@ fn feed_comp(
     // nothing — presence is gated, never hashed, so trimming a bar without
     // crossing `t` changes no key, and soloing the only contributing layer
     // (same picture) keeps its cached frames valid.
-    let any_solo = lumit_core::model::any_picture_solo(comp);
+    let guided = (comp.layers.iter()).any(|l| l.switches.guide && l.switches.visible);
+    let any_solo = lumit_core::model::any_picture_solo(comp) && !guided;
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     for layer in &comp.layers {
         // An Audio layer is sound and nothing else, so it is skipped
@@ -450,6 +451,9 @@ fn feed_comp(
         }
         if matches!(layer.kind, LayerKind::Camera { .. }) {
             continue; // folded in through camera_pose above
+        }
+        if guided {
+            h.update(&[layer.switches.guide.into(), layer.switches.solo.into()]);
         }
         let lt = clocks.local_time(layer, t);
         // As the build draws it: a Sequence layer wearing its clip's effects

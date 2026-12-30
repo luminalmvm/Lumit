@@ -223,3 +223,5 @@ section below, and when the release note is written the lines move into it.
 - Smooth with **Time** above 0.27 seconds reads its input more often, so a quick beat no longer drops in and out.
 - Clone to points in a project last saved before Lumit 0.11 ignores the copied layer's Position, Scale and Rotation again, as it did then, so copies that went missing are back.
 - Clips added by a script are now centred, with footage fitted to the composition. If your script scales them to fit, take that out.
+- A Precomp layer used as a picture in a 3D model's material no longer shows its guide layers there.
+- A see-through 3D material keeps the colours of its **Base colour layer** along soft edges, where they came out too dark.

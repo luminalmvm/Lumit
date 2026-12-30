@@ -90,6 +90,7 @@ import 'api/mixer.dart';
 import 'api/model.dart';
 import 'api/model_patch.dart';
 import 'api/model_rows.dart';
+import 'api/model_texture.dart';
 import 'api/multicam.dart';
 import 'api/multicam/grid.dart';
 import 'api/multicam/make.dart';
@@ -1243,6 +1244,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextStyle dco_decode_box_autoadd_bridge_text_style(dynamic raw);
+
+  @protected
+  BridgeTextureNames dco_decode_box_autoadd_bridge_texture_names(dynamic raw);
 
   @protected
   BridgeTimelineControls dco_decode_box_autoadd_bridge_timeline_controls(
@@ -3025,6 +3029,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextStyle dco_decode_bridge_text_style(dynamic raw);
+
+  @protected
+  BridgeTextureNames dco_decode_bridge_texture_names(dynamic raw);
 
   @protected
   BridgeTierBudget dco_decode_bridge_tier_budget(dynamic raw);
@@ -5849,6 +5856,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeTextureNames sse_decode_box_autoadd_bridge_texture_names(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeTimelineControls sse_decode_box_autoadd_bridge_timeline_controls(
       SseDeserializer deserializer);
 
@@ -7934,6 +7945,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextStyle sse_decode_bridge_text_style(SseDeserializer deserializer);
+
+  @protected
+  BridgeTextureNames sse_decode_bridge_texture_names(
+      SseDeserializer deserializer);
 
   @protected
   BridgeTierBudget sse_decode_bridge_tier_budget(SseDeserializer deserializer);
@@ -11058,6 +11073,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeTextStyle self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_texture_names(
+      BridgeTextureNames self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_timeline_controls(
       BridgeTimelineControls self, SseSerializer serializer);
 
@@ -13351,6 +13370,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_text_style(
       BridgeTextStyle self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_texture_names(
+      BridgeTextureNames self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_tier_budget(

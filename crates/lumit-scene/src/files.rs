@@ -193,6 +193,38 @@ pub(crate) fn relative(named: &str) -> &str {
     }
 }
 
+fn near(dir: &str, path: &str) -> bool {
+    place(path).is_none_or(|at| place(dir) == Some(at))
+}
+
+fn place(path: &str) -> Option<[String; 2]> {
+    let path = path.replace('/', r"\");
+    let (device, rest) = match path.strip_prefix(r"\??\") {
+        Some(rest) => (true, rest),
+        None => {
+            let rest = path.strip_prefix(r"\\")?;
+            let inner = rest.strip_prefix(['?', '.']);
+            let inner = inner.filter(|r| r.starts_with('\\'));
+            (inner.is_some(), inner.unwrap_or(rest))
+        }
+    };
+    let mut parts = Vec::new();
+    for part in rest.split('\\') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part.to_lowercase()),
+        }
+    }
+    let mut parts = parts.into_iter().peekable();
+    if device && parts.next_if(|first| first == "unc").is_none() {
+        return Some([String::new(), parts.next().unwrap_or_default()]);
+    }
+    Some([(); 2].map(|()| parts.next().unwrap_or_default()))
+}
+
 /// Where a file a model names really is. Models often carry paths from the
 /// machine they were made on, so after the path itself this looks for the
 /// file's name beside the model, in the folders beside it, and in the folders
@@ -208,7 +240,9 @@ pub(crate) fn find(dir: &Path, named: &str) -> Option<PathBuf> {
         .components()
         .all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
     let sent = dir.iter().any(|part| part == SENT);
-    if (inside || !sent) && direct.is_file() {
+    let model = dir.to_string_lossy();
+    let follow = near(&model, named) && near(&model, &direct.to_string_lossy());
+    if follow && (inside || !sent) && direct.is_file() {
         return Some(direct);
     }
     // Split on both slashes: a path written on Windows still reads elsewhere.
@@ -269,11 +303,88 @@ mod tests {
         for named in [whole, up, "../../../theirs/wood.png"] {
             assert_eq!(find(&sent, named), None, "{named}");
         }
+        for named in [format!("/{whole}"), format!("\\/{whole}")] {
+            assert_eq!(find(&own, &named), None, "{named}");
+        }
+        let address = "file://other/share/wood.png";
+        assert_eq!(find(&own, address), None);
+        assert_eq!(relative(address), "wood.png");
         let beside = sent.join("textures").join("wood.png");
         std::fs::write(&beside, b"wood").unwrap();
         for named in ["textures/wood.png", whole] {
             let found = find(&sent, named).unwrap();
             assert!(found.starts_with(&sent) && found.is_file(), "{named}");
+        }
+    }
+
+    #[test]
+    fn a_name_is_followed_where_the_model_is() {
+        let model = r"C:\models\chair";
+        let shared = r"\\Nas\Work\chair";
+        for (dir, named, kept) in [
+            (model, r"C:\pictures\wood.png", true),
+            (model, "/pictures/wood.png", true),
+            (model, "textures/wood.png", true),
+            (model, r"\\other\share\wood.png", false),
+            (model, "//other/share/wood.png", false),
+            (model, r"\/other/share/wood.png", false),
+            (model, r"/\other\share\wood.png", false),
+            (model, r"\\\other\share\wood.png", false),
+            (model, r"\\?\UNC\other\share\wood.png", false),
+            (model, r"\\.\UNC\other\share\wood.png", false),
+            (model, r"\??\UNC\other\share\wood.png", false),
+            (model, r"\\?\GLOBALROOT\Device\Mup\h\s\wood.png", false),
+            (shared, r"\\nas\WORK\pictures\wood.png", true),
+            (shared, "//NAS/work/wood.png", true),
+            (shared, r"\\?\unc\nas\work\wood.png", true),
+            (r"\\?\UNC\nas\work\chair", r"\\Nas\Work\wood.png", true),
+            (shared, r"\\nas\plans\wood.png", false),
+            (shared, r"\\nas\work\..\plans\wood.png", false),
+            (shared, r"\\nas.other\work\wood.png", false),
+        ] {
+            assert_eq!(near(dir, named), kept, "{named} from {dir}");
+        }
+        for (dir, named, kept) in [
+            (model, r"..\..\..\wood.png", true),
+            (shared, r"..\pictures\wood.png", true),
+            (r"\\.\C:\models", r"..\pictures\wood.png", true),
+            (r"\\.\C:\models", r"..\..\UNC\other\share\w.png", false),
+            (r"//?/C:/models", "../../UNC/other/share/w.png", false),
+            (r"\\.\UNC\nas\work", r"..\..\other\share\w.png", false),
+            (r"\\.\UNC", r"other\share\w.png", false),
+        ] {
+            let joined = format!(r"{dir}\{named}");
+            assert_eq!(near(dir, &joined), kept, "{joined}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_kind_of_model_looks_there_too() {
+        let root = tempfile::tempdir().unwrap();
+        let [theirs, own] = ["theirs", "models/chair"].map(|d| root.path().join(d));
+        for folder in [&theirs, &own] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(theirs.join("wood.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        std::fs::write(theirs.join("wood.mtl"), b"newmtl wood\n").unwrap();
+        std::fs::write(theirs.join("wood.usda"), b"#usda 1.0\n").unwrap();
+        let found = |ext: &str, text: &str, slash: &str| {
+            let model = own.join(format!("chair.{ext}"));
+            let at = format!("{slash}{}", theirs.to_str().unwrap());
+            std::fs::write(&model, text.replace("THEIRS", &at)).unwrap();
+            crate::dependants(&model).len()
+        };
+        let gltf = r#"{"asset":{"version":"2.0"},"images":[{"uri":"THEIRS/wood.png"}]}"#;
+        let obj = "mtllib THEIRS/wood.mtl\nv 0 0 0\n";
+        let dae = r#"<COLLADA version="1.4.1"><library_images><image id="i">
+            <init_from>THEIRS/wood.png</init_from></image></library_images></COLLADA>"#;
+        let usd = "#usda 1.0\n(\n    subLayers = [@THEIRS/wood.usda@]\n)\n";
+        for (ext, text) in [("gltf", gltf), ("obj", obj)] {
+            assert_eq!(found(ext, text, ""), 1, "{ext}");
+        }
+        for (ext, text) in [("gltf", gltf), ("obj", obj), ("dae", dae), ("usda", usd)] {
+            assert_eq!(found(ext, text, "/"), 0, "{ext}");
         }
     }
 }
