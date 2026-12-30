@@ -1,18 +1,22 @@
 ---
-title: Effects & presets
-description: The roster effects are applied from.
+title: Effects and Presets panels
+description: The panels effects and presets are applied from.
 sidebar:
   order: 7
 ---
 
 import Shot from "../../../components/Shot.astro";
 
-Open **Effects** with `Ctrl+5` to find an effect or installed plugin by category.
-Open **Window ▸ Panels ▸ Presets** to reuse a saved setup. Both panels can stay open
-together. [Preview a preset](/use/presets/#preview-a-preset) on a sample or on your selection before applying it.
-A project’s footage and live node graphs stay in [Project](/panels/project/).
+**Effects** lists every effect and installed plugin by category, and `Ctrl+5` opens it.
+**Presets** lists saved setups by type. The **Compositing** workspace stacks the two at the
+right: click a header to open its panel. **Window ▸ Panels ▸ Presets** adds it to a
+workspace without it. [Preview a preset](/use/presets/#preview-a-preset) on a sample or on
+your selection before applying it. A project’s footage and live node graphs stay in
+[Project](/panels/project/).
 
-| In Effects | What it holds |
+## In Effects
+
+| Heading | What it holds |
 | --- | --- |
 | **Favourites** | Starred effects. |
 | The categories | The effects that ship with Lumit, and the effects of installed [extensions](/use/extensions/). [Drivers](/use/nodes/#drivers) are under **Controls**, and [audio plugins](/use/audio-plugins/) under **Audio**. |
@@ -21,13 +25,35 @@ A project’s footage and live node graphs stay in [Project](/panels/project/).
 A click on a heading folds it. Right-click any heading for **Collapse** or **Expand**,
 **Expand all** and **Collapse all**.
 
+## In Presets
+
+The types are down the side, each with its count, or in a list in a panel under 550 pixels
+wide.
+
+| Type | What it holds |
+| --- | --- |
+| **Generators** | [Compositions and node graphs](/use/presets/#generators) you saved, and [graphics templates](/use/graphics-templates/). |
+| **Effects** | Effect stacks. The presets of [Film](/effects/stylise/film/), the [Lens stack](/use/lens/), **Cartoon**, **Colour edges** and **Dark glow**, and the presets of [Particulate](/effects/generate/particulate/) come with Lumit. |
+| **Animation** | Transforms and properties saved with their keys. |
+| **Text** | Text styles and text animators. The [caption](/use/captions/) styles come with Lumit. |
+| **Expressions** | [Expressions](/use/expressions/) by name. The built-in examples are here. |
+| **Nodes** | Groups of boxes from a [node graph](/use/nodes/). |
+| **Transitions** | Every [transition](/use/cutting/), and those you saved. |
+| **Colour** | [Looks](/panels/grade/#look). Six come with Lumit. |
+| **Palettes** | The library's [palettes](/panels/palettes/). |
+| **Audio** | Stacks of audio effects. |
+
+With **All types** chosen, **My presets** comes first, with your own in their
+[groups](#groups), and under it a heading for each type holds the presets that come with
+Lumit. A search, **Favourites** and **Recent** list their presets with no headings.
+
+<Shot file="presets-panel-types.webp" caption="The Presets panel in Thumbnail view with Colour chosen: the types and their counts down the side, and the six looks that come with Lumit." />
+
 ## Search
 
 Press `Ctrl+F` in either panel. Effects searches names, headings and aliases such as Deep Glow.
 Presets searches names, types, folders, expression code and template controls.
-Choose a category in the sidebar or use **All types** in a narrow panel. **Generators**
-holds complete compositions and node graphs. **Nodes** holds reusable groups of boxes.
-Use **Favourites** or **Recent** to narrow the results within any category.
+The chosen type, and **Favourites** or **Recent**, narrow the results.
 
 <Shot file="effects-presets-search.webp" caption="A search for glow, with Stylise open on its one match." />
 
@@ -63,7 +89,7 @@ Right-click an effect:
 
 ## Groups
 
-Saved presets are grouped by the folders they sit in inside the preset library. Right-click
+Your presets are grouped by the folders they sit in inside the preset library. Right-click
 **My presets** or a group for **New group** and **Show in folder**, and a group for
 **Rename…** and **Delete** too. **New group** on a group makes one inside it, and the empty
 panel's menu has it as well. Deleting a group deletes the presets and groups in it, and asks
@@ -75,32 +101,30 @@ which asks first. The presets that come with Lumit can't be renamed, moved or de
 
 A preset that carries transform keys or text animators wears a key mark.
 
-A look saved in [Grading](/use/grading/#looks-and-luts) is a preset in the **Looks** group.
-Keep it in **Looks** or a subgroup to keep it available in Grading.
+A look saved in [Grading](/use/grading/#looks-and-luts) is a preset in the **Looks** group,
+of the type **Colour**. Keep it in **Looks** or a subgroup to keep it available in Grading.
 
-## Graphics template tiles
+## Thumbnail view and list view
 
-Choose **Thumbnail view** in Presets. A click selects a template tile. With one selected:
+**Thumbnail view**, the grid button beside the search box, shows each preset as a tile with
+its picture. Pressed again, as **List view**, it shows a row for each. With one selected:
 
 | Key | What it does |
 | --- | --- |
-| The arrow keys | Move to the tile beside, above or below it, from one group's tiles into the next. |
-| `Enter` | Places it at the playhead, as a double-click does. |
+| The arrow keys | Move to the preset beside, above or below it, from one group into the next. |
+| `Enter` | Applies it, as a double-click does. A [graphics template](/use/graphics-templates/#the-library) is placed at the playhead. |
 | `F2` | Renames it. |
-| `Delete` | Deletes its file, after a question. |
+| `Delete` | Deletes it, after a question. |
 
-See [Graphics templates](/use/graphics-templates/#the-library).
-A group shows its presets as tiles when any of them has a picture: a `.jpg` with the
-preset's name, beside it in its folder. The presets under **Particles**, for
-[Particulate](/effects/generate/particulate/), each come with one. A tile
-is dragged, double-clicked, starred and right-clicked as a row is. **Particles** and the
-groups in it start folded.
+`F2` and `Delete` leave the presets that come with Lumit alone. A tile is dragged,
+double-clicked, starred and right-clicked as a row is.
 
 ## Favourites
 
 The star beside an effect or a preset makes it a favourite. A row that is not a favourite
-shows its star while the pointer is over it. The star by the search box lists the
-favourites alone, and is greyed until there are some. Favourites are kept between launches.
+shows its star while the pointer is over it. In Effects, the star by the search box lists
+the favourites alone, and is greyed until there are some. In Presets, **All**,
+**Favourites** and **Recent** do. Favourites are kept between launches.
 
 ## After Effects presets
 
@@ -126,6 +150,6 @@ A layer's own transform, masks and text animators in a preset are not read.
 ## Related
 
 - [Effects](/use/effects/)
-- [Effect presets](/use/presets/)
+- [Presets](/use/presets/)
 - [Effect Controls](/panels/effect-controls/)
 - [Effects console](/use/fx-console/)

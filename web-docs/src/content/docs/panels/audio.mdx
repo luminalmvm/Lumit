@@ -7,10 +7,11 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-The **Audio** workspace gives the **Audio timeline** most of the window, with the
-**Mixer** alongside it. The Viewer, Effect controls, Effects and Project share
-the area above the timeline. Effects opens first in Audio and lists audio effects, including
-discovered CLAP and VST3 plugins.
+The **Audio** workspace gives the **Audio timeline** most of the window. The **Mixer** and
+the **Audio** panel are tabs in the column on the right, with the Mixer in front. Above the
+timeline, **Effects**, **Presets**, **Effect controls** and **Project** are tabs beside the
+Viewer. Effects opens first in Audio and lists audio effects, including discovered CLAP and
+VST3 plugins.
 
 ## Audio panel
 
@@ -54,7 +55,7 @@ Right-click the bars, or any meter in the Mixer:
 
 The first selected layer's name, then its sound. With no layer selected the section is gone.
 Right-click anywhere in the section for the [menu a track has](#a-tracks-menu), less the rows
-from **Volume envelope** to **Reset height**. It acts on every selected layer that makes a
+from **Record microphone** to **Spectral**. It acts on every selected layer that makes a
 sound.
 
 - **Volume**: from −60 to +12 dB, with a stopwatch.
@@ -134,7 +135,7 @@ Routing, solo, Gain and automation are on [Mixing](/use/mixing/).
 <Shot file="panels-audio-mixer.webp" caption="The Mixer during playback: a strip for each of five layers, two buses and the Master strip." />
 
 With no layer that makes a sound and no bus the panel reads **No sound**, with **Insert audio
-layer** and **Insert bus** under it.
+track** and **Insert bus** under it.
 
 ### A layer's strip
 
@@ -153,7 +154,7 @@ Each strip carries, top to bottom:
 | Clip lamp | Over the meters. Lights when the strip's sound reaches full scale, until clicked. |
 | dB well | The fader's value. Click to type one. It reads **-inf** with the fader at the bottom. |
 | Mute, **S**, **fx** | The layer's audible, solo and effects switches. **fx** shows when audio effects are switched on in the layer's stack, and its tooltip counts them. |
-| Output | A chip naming where the sound goes: **Master** or a [bus](#buses-and-sends). A click lists the buses, and **New bus**. |
+| Output | A chip naming where the sound goes: **Master** or a [bus](/use/mixing/#routing). A click lists the buses, and **New bus**. |
 
 Each pot's caption reads its value while it turns. `Ctrl` gives finer steps on a pot, the fader and a send bar, and `Esc` during a drag puts the
 value back. A thin bar beside the meters shows how far Lower behind, or on the Master the limiter,
@@ -195,14 +196,14 @@ integrated loudness alone under its dB well when it does not.
 
 | On | Commands |
 | --- | --- |
-| Strip | The [track's menu](#a-tracks-menu), less the rows from **Volume envelope** to **Reset height**. It acts on every selected strip when the strip is one of them. |
+| Strip | The [track's menu](#a-tracks-menu), less the rows from **Record microphone** to **Spectral**. It acts on every selected strip when the strip is one of them. |
 | Fader | **Reset volume**, **Set level…**, and **Add keyframe** or **Remove keyframe** at the playhead. |
 | Pan pot | **Reset pan**, **Set pan…**, **Full left**, **Full right**, and **Add keyframe** or **Remove keyframe**. |
 | Insert | **On**, **Remove**, **Move up**, **Move down**. |
 | Send | **Pre-fader**, **Post-fader**, **Mute send**, **Remove send**, and **Show bus**, which brings the bus's strip into view. |
 | Meters | **Peak hold ▸**, **Reset peaks**, **Reset loudness**. |
 | Master | **Reset volume**, **Set level…**, **Loudness target ▸**, **Normalise mix…**, **Peak hold ▸**, **Reset peaks**, **Reset loudness**. |
-| Empty ground | **Insert audio layer**, **Insert bus**, **Unmute all**, **Clear solos**, **Reset all faders**, and **Automation ▸**, which sets the mode of every strip. |
+| Empty ground | **Insert audio track**, **Insert bus**, **Unmute all**, **Clear solos**, **Reset all faders**, and **Automation ▸**, which sets the mode of every strip. |
 
 <Shot file="panels-audio-strip-menu.webp" caption="A strip's right-click menu." />
 
@@ -236,8 +237,10 @@ the picture alone. Turn it on to carry linked picture too. That choice follows
 the selection into Retime and the graph editor. Hold `Alt` when clicking a clip to
 edit just that part.
 
+<Shot file="audio-timeline-tracks.webp" caption="The Audio timeline: a track opened to its properties, a second track, a bus and the Master row at the foot." />
+
 An Audio track has its own effects and accepts audio clips. Expand a track or clip
-to work on its properties and keyframes. Use the track menu to set its format, output,
+to work on its properties and keyframes. The [track's menu](#a-tracks-menu) sets its format, output,
 sends, and Volume or Pan envelope. A bus accepts routed audio and sends. Its waveform
 shows the audio arriving before its own effects and fader. All zoom levels use
 the mixed samples. Two identical signals with opposite polarity cancel here,
@@ -250,6 +253,52 @@ apply the effect to that clip.
 Right-click a fade or crossfade and choose **Custom…** to edit its curves.
 Choose **Apply** to commit the change in one undo step.
 
+An Audio track tall enough for its **Vol** and **Pan** sliders has a microphone beside them,
+which [records a take](/use/cutting/#record-from-a-microphone) onto the track from the
+playhead. It is disabled on a locked track. A bus has none.
+
+Right-click the empty ground under the tracks for **Paste**, **Insert audio track**,
+**Insert bus**, **Select all** and **Add marker here**.
+
+### A track's menu
+
+Right-click a track's header for the commands below. They act on every selected track when
+the track is one of them. A sound track's header in the [NLE timeline](/use/cutting/#tracks)
+has the same menu. A strip in the [Mixer](#mixer-menus) and the Audio panel's
+[selected layer](#selected-layer) have most of it.
+
+<Shot file="audio-track-menu.webp" caption="An Audio track's right-click menu, with Volume envelope ticked." />
+
+| Command | What it does |
+| --- | --- |
+| **Rename** | Turns the name into a field. |
+| **Format ▸** | **Mono** or **Stereo**. See [Channel format](/use/mixing/#channel-format). |
+| **Mute**, **Solo**, **Solo safe**, **Bypass effects**, **Lock** | The track's switches. See [Solo and mute](/use/mixing/#solo-and-mute). |
+| **Include in ripple** | On to begin with. Off, a ripple edit on another track leaves this one where it is. |
+| **Reset volume**, **Reset pan** | Back to 0 dB, and to the centre. On a keyed value, at the playhead. Greyed when there is nothing to reset. |
+| **Reset gain** | [Gain](/use/mixing/#gain-and-volume) back to 0 dB. Shown when it is off 0 dB. |
+| **Normalise** | Sets the gain of every clip on the track so its loudest sample lands at **Normalise to** in [Settings](/use/settings/#audio). |
+| **Normalise loudness ▸** | Sets the gain of every clip on the track so its measured loudness lands at −14, −16 or −23 LUFS. Shown on a track that holds clips. |
+| **Normalise together**, **Normalise loudness together ▸** | With several tracks selected, one change for all of them. |
+| **Detect beats** | Places [beat markers](/use/audio/#beat-markers) from this track's sound alone. |
+| **Record microphone** | [Records a take](/use/cutting/#record-from-a-microphone) onto the track from the playhead. Reads **Stop recording** while it records. |
+| **Volume envelope**, **Pan envelope** | Shows or hides the [envelope](/use/cutting/#envelopes) across the track. `Shift`+`V` and `Shift`+`P` do the same. |
+| **Select layer** | Selects every clip on the track. |
+| **Move up**, **Move down** | Moves the track past its neighbour. |
+| **Minimise all tracks** | Puts every track at the least height. |
+| **Reset height** | Shown on a track whose edge has been dragged. |
+| **Sends** | Shows the curve of each send under the track. Shown on a track with a send. |
+| **Spectral** | Draws the track's clips as a spectrogram. |
+| **Output ▸**, **Send to ▸**, **Mute send ▸** | Where the sound goes. See [Routing](/use/mixing/#routing). |
+| **Automation ▸** | The track's [automation mode](/use/mixing/#automation). |
+| **Lower behind ▸** | The layer or bus this track is lowered behind. See [Lower behind](/use/mixing/#lower-behind). |
+| **Detach audio** | Moves the sound of a layer with a picture to an Audio layer of its own. |
+| **Add audio effect ▸** | Adds to the track's stack. |
+| **Duplicate**, **Label colour ▸**, **Delete** | As on any layer. |
+
+A bus's menu has no **Record microphone**, **Include in ripple**, **Normalise** rows,
+**Detect beats** or **Spectral**.
+
 ### Master
 
 The Master waveform stays on screen under the tracks. Every zoom level reads the
@@ -261,7 +310,7 @@ with a long tail may need to run again from the beginning.
 Muting a track updates the waveforms of the buses it feeds. When no tracks
 contribute to the mix, the Master waveform shows silence.
 
-Use **Spectral** in an Audio track's context menu to see the clips' frequencies instead
+Use **Spectral** in an Audio [track's menu](#a-tracks-menu) to see the clips' frequencies instead
 of the level waveform. Bass is at the bottom and treble at the top. You can adjust
 gain and fades or open clip effects directly over the spectrogram.
 
@@ -269,8 +318,10 @@ Open the track's **Sends** menu item to reveal its send curves. Envelope keyfram
 a marker or another timeline target. Use the existing send controls to
 change the level, switch between pre-fader and post-fader, or add keyframes.
 
-The Master row also shows live output levels and gives access to master gain and
-automation. Open its chevron to work on master volume keys. The row is part of the Audio
+The Master row also shows live output levels. Open its chevron for the **Volume** lane, which
+holds the master fader's keys. Its header carries the master's automation mode. Right-click it
+for **Automation ▸**, **Reset volume**, **Loudness target ▸** and **Normalise mix…**. See
+[Loudness](/use/mixing/#loudness). The row is part of the Audio
 timeline. Audio and Bus layers stay visible in the Compositing timeline.
 
 ## Related

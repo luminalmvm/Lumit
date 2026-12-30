@@ -3,6 +3,8 @@ title: Cloud
 description: "Draws clouds in a 3D layer's box or out to the horizon."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Cloud is a **Generate** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -15,7 +17,8 @@ Cloud is a **Generate** effect.
 
 Draws a deck of clouds on a layer with its **3D** switch on. **Layer ▸ New ▸ Cloud** makes
 a layer that is only this. Added to another layer, it turns that layer's 3D switch on, and
-the clouds replace its picture. On a Model layer the 3D model stays visible.
+the clouds replace its picture. On a Model layer the 3D model stays visible. On a clip in a
+[Sequence layer](/use/sequence-layers/), the clouds show once that layer's 3D switch is on.
 
 The layer's transform places the box. On a Solid layer the box is as wide and tall as
 the picture. On other layers it is as wide and tall as the comp. Its depth is the
@@ -32,7 +35,7 @@ The comp's topmost **Parallel** light is the sun. With none, **Sun direction** a
 
 ## Cloud types
 
-The effect's preset menu sets every control for a type of sky. A preset keeps the
+**Presets ▸** on the effect's heading menu sets every control for a type of sky. A preset keeps the
 **Seed** and the **Coverage map**.
 
 | Preset | What it draws |
@@ -46,6 +49,8 @@ The effect's preset menu sets every control for a type of sky. A preset keeps th
 | **Stratus** | A flat grey layer over the whole sky |
 | **Sunset** | Broken clouds under streaks of high cloud, lit orange by a low sun |
 
+<Shot file="cloud-types.webp" caption="Four of the types side by side: Fair weather, Towering cumulus, Mackerel sky and Cirrus." />
+
 The presets light the clouds with **Sun direction** and **Sun elevation**. A **Parallel**
 light in the comp replaces both, and **Sun colour** tints it.
 
@@ -55,8 +60,10 @@ Clouds can shade the layers and 3D models below them, a light's **Volumetric** b
 Cloud layers.
 
 1. On the comp's topmost **Parallel** light, turn on **Casts shadows**.
-2. On the Cloud layer, under **Material options**, set **Casts shadows** to **On**.
+2. On the layer with the clouds, under **Material options**, set **Casts shadows** to **On**.
    **Only** hides the clouds and keeps their shadows.
+
+<Shot file="cloud-shadows.webp" caption="Clouds, and their shadows on a ground below." />
 
 The light's **Shadow darkness** applies. Its **Shadow diffusion** softens the shadows on layers
 and models, not on other clouds, and needs a larger value the farther away the light is.
@@ -155,6 +162,9 @@ In the Effect Controls panel:
 - **Coverage map** picks a layer whose picture says where the clouds are. The picture is
   laid over the box as seen from above, with its top edge at the far side. White keeps
   the full **Coverage**, grey thins the clouds and black clears them.
+
+<Shot file="cloud-coverage-map.webp" caption="Clouds in a ring, from a Coverage map with a white ring on black." />
+
 - **Cloud size** scales the field of clouds. As the clouds grow, their density falls.
 - **Towering** raises the cloud tops and varies their height.
 - **Rounding** narrows the clouds into domes towards their tops and makes their sides
@@ -210,6 +220,7 @@ lumit.effect.set({ comp, layer, effect: 'cloud', param: 'coverage', value: 60 })
 
 ## Related
 
+- [A cloudy sky](/tutorials/cloudy-sky/)
 - [Smoke and fire](/effects/generate/smoke-and-fire/)
 - [Generate](/effects/#generate)
 - [Effects](/use/effects/)

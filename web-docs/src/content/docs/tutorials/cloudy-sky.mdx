@@ -1,0 +1,56 @@
+---
+title: A cloudy sky
+description: Draw clouds over a ground, light them with a sun, and let their shadows cross it.
+sidebar:
+  order: 27
+---
+
+import Shot from "../../../components/Shot.astro";
+
+[Cloud](/effects/generate/cloud/) draws a deck of clouds out to the horizon. This makes a
+sky and a ground, puts clouds between them, and lights both with one sun.
+
+**1. Make a composition.** Choose **Composition ▸ New composition…**, set **Size** to
+1920 × 1080 and press **Create**.
+
+**2. Paint the sky.** Choose **Layer ▸ New ▸ Solid…**, name it *Sky* and press **Create**.
+Choose **Effect ▸ Generate ▸ Gradient**. Set **Start colour** to a deep blue, **End colour**
+to a pale blue and **End y** to 650.
+
+**3. Lay the ground.** Choose **Layer ▸ New ▸ Solid…**, name it *Ground*, pick a dark green
+and press **Create**. Choose **Layer ▸ 3D layer**. Twirl the layer open in the Timeline and
+set **Rotation x** to 90, **Scale** to 5000 and **Position** to 960, 3000, 25000.
+
+**4. Add a camera.** Choose **Layer ▸ New ▸ Camera**, then **Layer ▸ 3D ▸ Camera settings**.
+Set **Preset** to 24 mm and press **Apply**. Set the camera's **Rotation x** to 5, which tilts
+it up. The ground fills the bottom of the frame.
+
+**5. Add the clouds.** Choose **Layer ▸ New ▸ Cloud**.
+
+**6. Pick a type.** On the effect's heading menu in
+[Effect controls](/panels/effect-controls/), choose **Presets ▸ Fair weather**.
+
+<Shot file="cloudy-sky-clouds.webp" caption="Fair weather over the ground, with the Cloud effect's rows in Effect controls." eager/>
+
+**7. Add the sun.** Choose **Layer ▸ New ▸ Light…**. Set **Light type** to **Parallel**, tick
+**Casts shadows** and press **Apply**. Set the light's **Position** to −1200, −1400, −700.
+The sun is high on the left, and the light replaces the effect's **Sun direction** and
+**Sun elevation**.
+
+**8. Cast the clouds' shadows.** Twirl the Cloud layer open and, under **Material
+options**, set **Casts shadows** to **On**. The shadows fall across the ground.
+
+<Shot file="cloudy-sky-shadows.webp" caption="The sun on the left, and the clouds' shadows on the ground." />
+
+**9. Set them moving.** On the Cloud effect, open **Motion** and set **Wind speed** to 400.
+Press `Space` to play. The shadows move with the clouds.
+
+**10. Change the sky.** **Coverage** sets how much of the sky the clouds fill, and **Seed**,
+in **Pattern**, gives another arrangement of them.
+
+## Related
+
+- [Cloud](/effects/generate/cloud/)
+- [Light layers](/use/layers/#light-layers)
+- [Cameras and 3D](/use/camera/)
+- [Make a fire](/tutorials/fire/)

@@ -16,7 +16,7 @@ areas and components of Lumit.
 | **Asset** | Anything in the Project panel: footage, audio, images, compositions. |
 | **Footage item** | An asset referencing a media file from disk. Lumit never changes the file. |
 | **Interpretation** | How a footage item's file is read: its alpha, frame rate, fields, pixel aspect ratio, loop and colour. |
-| **3D model** | A footage item referencing a glTF, GLB, FBX or OBJ file: its meshes, materials and pictures. |
+| **3D model** | A footage item referencing a glTF, GLB, FBX, OBJ, STL, PLY, Collada, Alembic, USD or Blender file: its meshes, materials and pictures. |
 | **File layer** | One layer of a layered image file, such as a PSD or an Illustrator document, which a footage item can read on its own. |
 | **Audio item** | An asset referencing an audio file. |
 | **[Audio stream](/use/audio/#audio-streams)** | One of the sounds a media file carries side by side. To **split** gives each a row of its own, to **merge** puts them back on one. |
@@ -35,6 +35,7 @@ areas and components of Lumit.
 | **[Graphics template](/use/graphics-templates/)** | A composition with **controls**, saved to the library as a `.lumt` file to place in any project. |
 | **Control** | A row inside a composition that every Precomp layer or clip placing it can set for itself. **Add to controls** makes a row one. Each placing is a **copy**, and a copy that has not set a control follows the template. |
 | **[Data](/use/graphics-templates/#data)** | Rows from a CSV, TSV or JSON file feeding a graphics template's controls. A copy can **follow** a row. |
+| **[Palette](/panels/palettes/)** | A named set of colours, kept in the project or in the library. |
 | **Intro**, **Outro** | The stretch at a graphics template's start and at its end that keeps its speed when a copy is longer or shorter than the template. |
 
 ## Layers
@@ -79,6 +80,7 @@ areas and components of Lumit.
 | --- | --- |
 | **Property** | A named value that a layer's transform, effect, etc. has. Properties nest in **property groups**. |
 | **Keyframe** | A property value linked to a specific frame, used to animate properties. Hold, linear or bezier. |
+| **[Animation lane](/use/keyframes/#layer-animations-on-one-property)** | A row under a property with keyframes of its own, which adds to the value above it, multiplies it or overrides it. Its **Weight** is how much of that shows. The property's own row is the **base**. |
 | **Graph editor** | Edits curves as a **value graph**, a **speed graph** or an **acceleration graph**. |
 | **[Expression](/use/expressions/)** | A script on a property that computes its value each frame, written in JavaScript or Rhai. |
 | **Custom controls** | An effect holding a named set of controls for expressions to read. |
@@ -101,6 +103,7 @@ areas and components of Lumit.
 | **Roto brush** | Builds a matte from painted strokes. **Refine edge** is its soft boundary. |
 | **Blend mode** | How a layer composites over what is below. |
 | **Effect** | One item in a layer's effect stack, or one box in a node graph. |
+| **[Linked colour](/panels/palettes/#link-colours)** | A colour that follows one in a palette, and changes with it. |
 | **Edge behaviour** | What an effect shows past the picture's border, set on its **Edges** or **Edge behaviour** row: **None** leaves it transparent, **Edge repeat** holds the border pixel outward and **Mirror repeat** reflects the picture. **Repeat**, where an effect offers it, starts the picture again. |
 | **Source layer** | Another layer an effect reads as an input. |
 | **Scene pass** | What a 3D precomp knows about its pixels, handed to effects: **Normals**, **Position**, **Part id** and **Depth**. |
@@ -169,6 +172,7 @@ areas and components of Lumit.
 | **[Profile](/use/profiles/)** | One person's settings on a machine: appearance, shortcuts, layout, preferences and what they have saved. |
 | **Account** | A Lumit account, which a profile can be signed in to. Optional. |
 | **Lumit Pro** | The paid plan on an account: sharing in one click, projects kept online, shared previews, the phone app, remote export, backup and sync. |
+| **[Library](/use/library/)** | What a profile keeps to use in any project: presets, styles, themes, fonts, LUTs and templates, in the Library window. **[Library](/panels/project/#library)** in the Project panel holds footage and saved compositions. |
 | **[Backup](/use/backup/)** | A copy of a project that Lumit Pro keeps each time it is saved. Its earlier saves are its **history**. |
 | **Viewer** | Shows a composition, footage or a layer. Holds one, two or four **views**. |
 | **Source view** | A Viewer view of one footage item, with **In** and **Out** marks. |
@@ -184,6 +188,8 @@ areas and components of Lumit.
 | **[Graphics template panel](/use/graphics-templates/#the-graphics-template-panel)** | The front composition's controls as a copy shows them, to set, rename, group and reorder. |
 | **Node graph** panel | Draws a layer's effects as boxes and wires. |
 | **[Properties panel](/panels/properties/)** | The selected layer's own properties: its transform, and what its kind adds. |
+| **[Presets panel](/panels/effects-presets/#in-presets)** | Presets by type, to preview and apply. The **Effects** panel beside it lists the effects themselves. |
+| **[Palettes panel](/panels/palettes/)** | The project's palettes and the library's, to make, edit and pick colours from. |
 | **[Hierarchy panel](/panels/hierarchy/)** | The active composition as a tree of its layers, with Precomp layers opening to show what is inside them. |
 | **[Align panel](/panels/align/)** | Moves the selected layers' anchor points, or lines the layers up with the composition or each other. |
 | **[Notes panel](/panels/notes/)** | One page of text kept in the project. |
@@ -209,7 +215,8 @@ areas and components of Lumit.
 | **Addon** | An optional download from Settings: the model runtime, the model packs and Blender import. |
 | **Model pack** | One addon holding one model. |
 | **[Extension](/use/extensions/)** | A folder somebody else made that adds panels or effects. Its panel is shown in the dock. |
-| **[Preset](/use/presets/)** | Saved effects, properties or animation. |
+| **[Preset](/use/presets/)** | Something saved to use again: effects, animation, a text style, an expression, nodes, a transition, a look, a palette or a generator. |
+| **[Generator](/use/presets/#generators)** | A composition or node graph saved in the Presets panel. |
 | **[Script](/use/scripts/)** | A JavaScript file that edits a project. After Effects `.jsx` scripts run as they are. |
 
 ## Sound

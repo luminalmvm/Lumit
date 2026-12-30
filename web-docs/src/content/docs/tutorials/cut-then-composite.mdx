@@ -1,0 +1,90 @@
+---
+title: Cutting, then compositing the same shot
+description: Cut three shots in the NLE timeline, give one a push-in, a vignette and a title in Compositing, then recut the edit.
+sidebar:
+  order: 12
+---
+
+import Shot from "../../../components/Shot.astro";
+
+The [NLE timeline](/use/cutting/) and the [Compositing timeline](/panels/timeline/) show the
+same composition. A shot cut in one can be animated and titled in the other, and the edit
+stays open to change.
+
+## Cut the shots
+
+**1. Import the footage.** Drag three clips of moving footage, each at least five seconds
+long, into the [Project panel](/panels/project/).
+
+**2. Make the composition.** Choose **Composition ▸ New composition…**. Set **Size** and
+**Frame rate** to the footage's, tick **Start in NLE with video and audio tracks** and press
+**Create**. The **NLE** workspace opens on an empty Video track and an empty Audio track.
+
+**3. Mark the first shot.** Double-click the first clip in the Project panel. It opens in the
+source view beside the composition. Click the ruler under its picture where the shot should
+start and press **In**. Click where it should end and press **Out**.
+
+**4. Place it.** Press **Insert**. The shot lands at the playhead, and the playhead moves to
+the shot's end.
+
+**5. Place the other two.** Mark and insert the second clip, then the third. They follow one
+another on the track, each linked to its sound.
+
+**6. Tighten a cut.** Click the second shot in the NLE timeline. Click the ruler a little way
+into it and press `Q`. The start of the shot goes, and everything after it moves up.
+
+<Shot file="cut-then-composite-edit.webp" caption="The NLE workspace with three shots on one Video track, the second selected." eager/>
+
+## Composite the second shot
+
+**7. Switch to Compositing.** Close the source view with the cross at its top right, and click
+**Compositing** on the strip at the right of the toolbar. The Video track is a layer in this
+timeline, named **Video Track 1**.
+
+**8. Open its clips.** If the row shows one long bar, press **Clips** beside the layer's name.
+The three shots show on the row. Click the second one.
+
+**9. Add a vignette.** Type `vignette` in the search box of the **Effects** panel at the right
+and double-click **Vignette**. It darkens the edges of the second shot alone.
+
+**10. Set its strength.** Click the **Effect controls** tab at the left and set **Amount** to
+`0.7`.
+
+**11. Start a push-in.** Drag along the Timeline's ruler to the start of the second shot. With
+the **magnet** on the bar under the lanes on, the playhead catches on the cut. Open the shot's
+chevron, then **Transform**, and click the stopwatch beside **Scale**.
+
+**12. End it.** Move the playhead close to the end of the shot and set **Scale** to `110`. A
+second keyframe is set there.
+
+<Shot file="cut-then-composite-clips.webp" caption="Video Track 1 with Clips open, and the second shot open to its Vignette and its keyed Scale." />
+
+**13. Add a title.** Choose **Layer ▸ New ▸ Text**, type the title and press `Esc`. It is a
+Text layer above the Video track, as long as the composition. Press `V`, drag the title where
+it reads well, and hold `Shift` while you drag a corner to size it.
+
+**14. Fit the title to the shot.** Drag the left end of the title's bar to the start of the
+second shot and the right end to its end. Each end snaps to the cut.
+
+<Shot file="cut-then-composite-title.webp" caption="The title over the second shot, its bar as long as the shot." />
+
+## Recut the edit
+
+**15. Go back to NLE.** Click **NLE** on the strip. The title is a thin bar above the Video
+track.
+
+**16. Shorten the first shot.** Click the first shot, click the ruler about a second before its
+end and press `W`. The second shot moves up with its vignette and its Scale keyframes, and the
+title moves with it.
+
+<Shot file="cut-then-composite-recut.webp" caption="The same edit with a shorter first shot: the title still starts and ends with the second." />
+
+**17. Play it.** Press `Home`, then `Space`.
+
+## Related
+
+- [Cutting](/use/cutting/)
+- [Sequence layers](/use/sequence-layers/)
+- [Masks](/use/masks/)
+- [Text](/use/text/)
+- [Putting a transition on a cut](/tutorials/transitions/)

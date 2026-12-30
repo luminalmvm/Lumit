@@ -1,0 +1,71 @@
+---
+title: A glitch on a cut
+description: Break the picture up for a moment as one shot cuts to the next, then leave a bad signal running on a clip.
+sidebar:
+  order: 23
+---
+
+import Shot from "../../../components/Shot.astro";
+
+[TV signal](/effects/distortion/tv-signal/) breaks a picture up in eight stages. This makes
+it hit once on a cut, then runs it on a clip from start to end.
+
+## Hit on a cut
+
+The composition has two clips, one after the other, in the Compositing timeline.
+
+**1. Go to the cut.** Select the second clip and press `I`. The playhead goes to its first
+frame. Press `Page Up` twice.
+
+**2. Add an adjustment layer.** Choose **Layer ▸ New ▸ Adjustment** and drag the layer above
+both clips.
+
+**3. Add the effect.** With the adjustment layer selected, choose **Effect ▸ Distortion ▸ TV
+signal**. The picture breaks into shifted blocks, all the way through.
+
+**4. Make it hit.** In [Effect controls](/panels/effect-controls/), right-click the **TV
+signal** heading and choose **Presets ▸ Hit**. The picture is clean again. **Glitch amount**
+has three keyframes: 0 at the playhead, 100 two frames or so later, and 0 again 0.4 seconds
+after the first.
+
+**5. Look at the cut.** Press `Page Down` twice. The second clip's first frame is broken into
+blocks.
+
+<Shot file="tv-signal-hit.webp" caption="The second clip's first frame after step 5, with Glitch amount's three keyframes in the Timeline." eager/>
+
+**6. Try other blocks.** Drag **Seed**, the first row, until the blocks fall well.
+
+**7. Pull the colours apart.** Tick the box beside **Channel split**, then open it. Set **Red
+across** to 30 and **Blue across** to -30. **Glitch amount** brings this stage in and out with
+the blocks.
+
+<Shot file="tv-signal-split.webp" caption="The same frame with Channel split on." />
+
+**8. Make it last longer.** Click in the Timeline and press `U` to show the keyframes. Drag
+the third one later.
+
+**9. Play it.** Press `Home`, then `Space`.
+
+**10. Use it on another cut.** Select the adjustment layer and press `Ctrl+D`. Drag the
+copy's bar along until its middle keyframe is on the other cut, then change its **Seed**.
+
+## Leave it running
+
+**1. Add the effect to a clip.** Select one clip and choose **Effect ▸ Distortion ▸ TV
+signal**.
+
+**2. Pick the preset.** Right-click the **TV signal** heading and choose **Presets ▸ Broken
+signal**. It has no keyframes. The picture breaks up in bursts as it plays.
+
+**3. Set how often.** Open **Over time**. Raise **Burst chance** for more bursts, and
+**Burst length** for longer ones.
+
+**4. Clean up between them.** Set **Between bursts** to 0. The picture is clean until the
+next burst.
+
+## Related
+
+- [TV signal](/effects/distortion/tv-signal/)
+- [Block glitch](/effects/distortion/block-glitch/)
+- [Keyframes](/use/keyframes/)
+- [Putting a transition on a cut](/tutorials/transitions/)

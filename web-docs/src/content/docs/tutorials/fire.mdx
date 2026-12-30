@@ -1,0 +1,63 @@
+---
+title: Make a fire
+description: Burn a fire on a floor, light the scene from it, and send the flames round a ball.
+sidebar:
+  order: 26
+---
+
+import Shot from "../../../components/Shot.astro";
+
+[Smoke and fire](/effects/generate/smoke-and-fire/) simulates a box of burning gas in the
+composition's 3D space. This burns a fire on a floor, gives off its light, and puts a ball in
+the flames.
+
+**1. Make a composition.** Choose **Composition ▸ New composition…**. Set **Size** to
+1920 × 1080, **Frame rate** to 30 and **Duration** to `00:00:05:00`. Under **Lights**, tick
+**Lights start from black**, and press **Create**.
+
+**2. Add the fire.** Choose **Layer ▸ New ▸ Smoke and fire**. In the Timeline, twirl the
+layer open and set **Position** to 960, 400, 0. The fire burns on the floor of its box, near
+the bottom of the frame.
+
+**3. Pick a fire.** On the effect's heading menu in
+[Effect controls](/panels/effect-controls/), choose **Presets ▸ Bonfire**.
+
+**4. Start it alight.** In **Simulation**, set **Pre-run** to 2. The fire has burned for two
+seconds by the first frame.
+
+**5. Shape it.** In **Burning**, set **Soot** to 30 for thicker smoke. In **Motion**, set
+**Wind x** to 120 and **Gusts** to 100, and the flames lean and sway. **Embers** is how many
+sparks fly off each second.
+
+<Shot file="fire-bonfire.webp" caption="The Bonfire preset leaning in the wind, with the Burning and Motion rows in Effect controls." eager/>
+
+**6. Lay a floor.** Choose **Layer ▸ New ▸ Solid…**, pick a mid grey and press **Create**.
+Choose **Layer ▸ 3D layer**. Set **Rotation x** to 90, **Scale** to 400 and **Position** to
+960, 940, 0. It is black until a light reaches it.
+
+**7. Light the floor.** Flames light their own smoke and no other layer. Choose **Layer ▸ New ▸
+Light…**. Set **Light type** to **Point**, **Colour** to orange, **Intensity** to 150,
+**Falloff** to **Smooth**, **Radius** to 300 and **Falloff distance** to 1500, and press
+**Apply**. Set the light's **Position** to 960, 700, 0.
+
+**8. Make the light flicker.** Under **Light options** on the light, right-click
+**Intensity** and choose **Add expression**. Type `wiggle(8, 40)` and click away. The light
+wanders 40 either side of 150.
+
+**9. Put a ball in the flames.** Choose **Layer ▸ New ▸ 3D shape ▸ Sphere**. Under **Geometry
+options**, set **Radius** to 120. Select the fire and, in the effect's **Collision** group, set
+**Collide with** to the sphere. The flames part round it.
+
+<Shot file="fire-ball.webp" caption="Flames parting round the sphere, with the floor and the sphere lit by the Point light." />
+
+**10. Bake it.** In **Simulation**, set **Resolution** to 256 for finer flames and press
+**Bake**. The effect's bake line counts the frames, then reads *Baked* and their number. A
+change to the simulation needs another bake. The **Smoke look** and **Fire look** rows do not.
+
+## Related
+
+- [Smoke and fire](/effects/generate/smoke-and-fire/)
+- [Light layers](/use/layers/#light-layers)
+- [3D shapes](/use/layers/#3d-shapes)
+- [Sparks with heat and weight](/tutorials/particle-sparks/)
+- [A cloudy sky](/tutorials/cloudy-sky/)

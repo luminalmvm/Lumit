@@ -47,8 +47,9 @@ means Lumit is finishing the files. Wait for **Export complete** before opening
 the result. Choose **Open file** for a movie or **Show in folder** to find the
 output. **Dismiss** clears the strip and keeps the finished rows.
 
-Choose **Schedule queue** for a delayed start. Set the local hour and minute
-and check the date before applying. Keep Lumit open. **Cancel schedule** leaves
+**Schedule queue**, under the queue and on its right-click menu, sets a delayed start. Set
+the local hour and minute and check the date before applying. The button then reads
+**Cancel schedule** and the time. Keep Lumit open. **Cancel schedule** leaves
 the jobs waiting. Changing which jobs are waiting cancels the schedule.
 
 ## Export timeline
@@ -128,7 +129,7 @@ overrides in **Time** and **When done** are shared by all the files of a composi
 - Hold `Ctrl`, `Cmd` or `Shift` and click a second video to compare the two in the Viewer,
   the second on the left. `Shift` with an arrow does the same, and `Esc` goes back to one.
 
-A name can hold these words in braces. Type `{` for the list.
+A name can hold these words in braces. Type `{` or press **+** for the list.
 
 | Word | What it becomes |
 | --- | --- |
@@ -147,6 +148,11 @@ A still takes its frame from the playhead when it is added. **Frame**, in **Time
 Up to four files with the same range, frame rate, quality and sound settings are written from the
 same frames, where their formats allow. Each keeps its own size, crop, depth, bit rate and
 transparency.
+
+Once they are queued, the foot of the panel reads **Waiting**, with **Start queue**, then
+**Exporting** or the time left. An export that stopped partway reads **Stopped** and why, such
+as **Needs 4 GB, 1 GB free**, with **Carry on**. A finished one reads the number of files, their
+size and how long they took, with **Show in folder** and **Export again**.
 
 A file shows how far it has got once it is queued, then its size. Change a setting and only that file
 is exported by the next press. The list and the folder are remembered with the composition, for the next
@@ -621,10 +627,15 @@ its frames, stems and captions. That one waits beside the new one, with `.earlie
   again**. On the running row, **Remove** reads **Cancel export**, **Stop after this one**
   lets that export finish and starts nothing after it, and **Pause** holds it between two
   frames. **Stop after this one** is ticked while it is on, and choosing it
-  again lets the queue go on. On a row reached with `Tab`, `Shift+F10` or the menu key
+  again lets the queue go on. A paused export has **Resume**, or **Resume with edits**
+  after an edit, with **Resume original export** and **Restart from beginning**. See
+  [Pause to make an edit](#pause-to-make-an-edit). On a waiting row, **Pause** leaves it out of
+  **Start queue** and **Go on** puts it back, and **Update from current edit** replaces its
+  saved edit with the latest one. A row that stopped partway has **Carry on** and **Change
+  folder**. On a row reached with `Tab`, `Shift+F10` or the menu key
   opens the same menu.
 - **Remove finished** beside **Done** clears the finished rows. Their files stay.
-- **Right-click around the rows** for **Start**, **Stop after
+- **Right-click around the rows** for **Schedule queue**, **Start**, **Stop after
   this one**, **Add compositions…**, **Show in folder** for the last file written,
   **Cancel all**, which asks first, and **Remove finished**. `Shift+F10` or the menu key
   opens the same menu while no row has the focus.
@@ -671,8 +682,10 @@ An item's settings are captured when it is queued. Edits made while it runs are
 only included when you choose **Resume with edits** or **Restart from beginning**. On desktop the first open instance saves local
 jobs on this computer separately from the project. Right-click a waiting job
 and choose **Update from current edit** to replace its saved composition with your
-latest edit. Its output path, range and encoding settings stay the same. An interrupted job comes back
-paused. Resume it and start the queue to write it again from the beginning. Keep the
+latest edit. Its output path, range and encoding settings stay the same. A video or image sequence
+that was being written when Lumit closed comes back **Stopped**, and **Carry on** goes on from
+the frames kept. A job with no frames kept, such as a GIF or a sound file, comes back paused.
+Resume it and start the queue to write it from the beginning. Keep the
 original media available. Removing a job removes its saved copy of the edit, leaving
 the project and any finished files alone. A finished job keeps no copy of the edit.
 
@@ -735,3 +748,4 @@ the project names, or *No OCIO configuration*, and cannot be set from here.
 - [Colour management](/use/colour-management/)
 - [Previews](/use/review-links/)
 - [Settings](/use/settings/)
+- [Exporting several files at once](/tutorials/export-several-files/)
