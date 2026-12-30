@@ -52,6 +52,7 @@ mod paint_tests;
 mod path_key_clipboard_tests;
 #[cfg(feature = "media")]
 mod placed_video_tests;
+mod random_edit_tests;
 mod template_tests;
 mod texture_tests;
 mod transcript_tests;
