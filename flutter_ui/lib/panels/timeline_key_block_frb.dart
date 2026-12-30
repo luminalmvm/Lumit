@@ -320,6 +320,10 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
               final id = _keyUnderHandle(
                   start: start, areaY: top + d.localPosition.dy);
               if (id == null) return;
+              if (staggerKeysHeld()) {
+                KeyHoldScope.toggleIn(context);
+                return;
+              }
               final keys = HardwareKeyboard.instance;
               widget.onSelectKey(
                   id,

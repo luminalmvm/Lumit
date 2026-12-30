@@ -3443,6 +3443,21 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     ui.model.refresh();
   }
 
+  void _toggleHold() {
+    final channels = _selectionChannels(_ui!);
+    final picked = _actionKeySelection(channels);
+    final held = [
+      for (final channel in channels)
+        for (final (i, key) in channel.keys.indexed)
+          if (picked.contains('${channel.id}#$i'))
+            key.interpOut is BridgeSideInterp_Hold,
+    ];
+    if (held.isEmpty) return;
+    _applyInterp(held.every((h) => h)
+        ? const BridgeSideInterp.linear()
+        : const BridgeSideInterp.hold());
+  }
+
   void _applyInterp(BridgeSideInterp side,
       {bool inSide = true, bool outSide = true}) {
     // In lane view the selection speaks in row paths, so the channels have to
@@ -5133,7 +5148,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         ui.model, ui.cutClip,
         if (_editorial) ui.focusedTimelineLayers,
       ]),
-      builder: (context, _) => _body(context, ui, comp),
+      builder: (context, _) => KeyHoldScope(
+          toggle: _toggleHold, child: _body(context, ui, comp)),
     );
   }
 

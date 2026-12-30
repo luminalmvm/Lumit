@@ -192,4 +192,31 @@ void main() {
     await press(tester, LogicalKeyboardKey.arrowUp, [ctrl]);
     expect(keys()[1].$2, closeTo(41.1, 1e-6));
   });
+
+  testWidgets('a click with the stagger keys held turns Hold on and off',
+      (tester) async {
+    await open(tester);
+    List<bool> held() => [
+          for (final k
+              in (layer.getTransform().opacity as BridgeScalar_Keyframed)
+                  .field0)
+            k.interpOut is BridgeSideInterp_Hold,
+        ];
+    Future<void> click(int i) async {
+      await tester.sendKeyDownEvent(ctrl);
+      await tester.sendKeyDownEvent(alt);
+      await tester.tap(keyAt(i));
+      await tester.sendKeyUpEvent(alt);
+      await tester.sendKeyUpEvent(ctrl);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(keyAt(3));
+    await tester.pumpAndSettle();
+    await click(1);
+    expect(held(), [false, true, false, false]);
+    await click(1);
+    expect(held(), [false, false, false, false]);
+    expect(keys(), hasLength(4));
+  });
 }

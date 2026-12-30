@@ -53,6 +53,7 @@ import 'key_warp.dart';
 import 'layer_fold_frb.dart';
 import 'transform_rows_frb.dart' show placementDefault;
 import 'timeline_extras_frb.dart';
+import 'stagger.dart' show KeyHoldScope, staggerKeysHeld;
 import 'timeline_key_lane_frb.dart'
     show channelKeyMenuRows, dynamicEaseMenuRows, keyMenuWidth;
 import 'timeline_snap.dart';
@@ -3696,6 +3697,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                     return;
                   }
                   _openKeyFields(channel, i, d.globalPosition);
+                  return;
+                }
+                if (staggerKeysHeld()) {
+                  if (!widget.selectedKeys.contains(id)) {
+                    widget.selectedKeys.clear();
+                    _selectKey(id);
+                  }
+                  KeyHoldScope.toggleIn(context);
                   return;
                 }
                 _selectKey(id,

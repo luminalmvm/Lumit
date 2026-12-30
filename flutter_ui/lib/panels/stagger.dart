@@ -1,6 +1,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:uuid/uuid.dart';
 
 import '../state/workspace.dart';
@@ -14,6 +15,18 @@ bool staggerKeysHeld() {
     TargetPlatform.linux => keys.isControlPressed && keys.isShiftPressed,
     _ => keys.isControlPressed && keys.isAltPressed,
   };
+}
+
+class KeyHoldScope extends InheritedWidget {
+  final VoidCallback toggle;
+
+  const KeyHoldScope({super.key, required this.toggle, required super.child});
+
+  static void toggleIn(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<KeyHoldScope>()?.toggle();
+
+  @override
+  bool updateShouldNotify(KeyHoldScope old) => false;
 }
 
 /// [stack] put in [order]. [layerOf] says which layer an item is on, for

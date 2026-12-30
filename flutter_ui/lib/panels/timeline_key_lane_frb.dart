@@ -193,6 +193,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
   /// Whether a modifier was down when the gesture began, so a release that
   /// turns out to have been a click toggles rather than replaces.
   bool _additive = false;
+  bool _holds = false;
 
   /// Whether the start of the gesture already took the key into the selection.
   /// If it did, a release that turns out to have been a click must not act
@@ -331,6 +332,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     final keyboard = HardwareKeyboard.instance;
     // Read at the gesture's **start**, because the modifier decides what the
     // gesture means when it begins.
+    _holds = staggerKeysHeld();
     _additive = keyboard.isShiftPressed ||
         keyboard.isControlPressed ||
         keyboard.isMetaPressed;
@@ -492,6 +494,11 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     });
     if (wasClick) {
       _tick.cancel();
+      if (_holds) {
+        if (_pickedAtStart) widget.onSelectKey(index, false);
+        KeyHoldScope.toggleIn(context);
+        return;
+      }
       if (!_pickedAtStart) widget.onSelectKey(index, _additive);
       return;
     }
