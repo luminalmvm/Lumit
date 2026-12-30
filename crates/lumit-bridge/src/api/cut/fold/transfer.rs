@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::edits::layers::let_go;
 use lumit_core::group::{order::GroupOrder, retime::active, LayerGroup};
 use lumit_core::model::Document;
 use lumit_core::sequence::ownership::count_uses;
@@ -311,6 +312,11 @@ impl Crossing<'_> {
         {
             return Err(BridgeFoldIssue::Group);
         }
+        let gone = ops.iter().filter_map(|op| match op {
+            Op::RemoveLayer { layer, .. } => Some(*layer),
+            _ => None,
+        });
+        groups.extend(let_go(comp, &gone.collect()));
         groups.append(&mut ops);
         let mut ops = groups;
         for (i, layer) in moved.into_iter().enumerate() {
@@ -527,11 +533,12 @@ impl CompositionReference {
             } else {
                 frame.min(last)
             };
+            let op = crate::freed::over(self.project_id(), &doc, Op::Batch { ops })?;
             let handle = self.project()?;
             let project = handle.write().map_err(|_| BridgeError::WriteFailed)?;
             if !project
                 .store
-                .commit_if_current(&doc, Op::Batch { ops })
+                .commit_if_current(&doc, op)
                 .map_err(BridgeError::OpError)?
             {
                 return Err(BridgeCutResult::Stale.into());

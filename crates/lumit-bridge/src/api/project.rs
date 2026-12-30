@@ -1436,6 +1436,14 @@ impl ProjectReference {
     }
 
     #[frb(sync)]
+    pub fn note_playhead(&self, comp: Uuid, frame: i64) {
+        let Ok(state) = self.state() else { return };
+        if let Ok(state) = state.read() {
+            state.store.note_playhead(comp, frame);
+        }
+    }
+
+    #[frb(sync)]
     pub fn take_history_playhead(&self) -> Result<Option<(Uuid, i64)>, BridgeError> {
         Ok(self
             .state()?

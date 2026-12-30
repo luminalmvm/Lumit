@@ -532,12 +532,13 @@ impl CompositionReference {
         ops: Vec<Op>,
         files: Vec<std::path::PathBuf>,
     ) -> Result<BridgeCutResult, BridgeError> {
+        let op = crate::freed::over(self.project_id(), doc, Op::Batch { ops })?;
         let handle = self.project()?;
         let current = handle
             .write()
             .map_err(|_| BridgeError::WriteFailed)?
             .store
-            .commit_if_current(doc, Op::Batch { ops })
+            .commit_if_current(doc, op)
             .map_err(BridgeError::OpError)?;
         if !current {
             return Ok(BridgeCutResult::Stale);

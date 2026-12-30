@@ -140,8 +140,15 @@ impl ItemReference {
     /// ([`lumit_core::ops::delete_item_ops`]).
     #[frb(sync)]
     pub fn delete(&self) -> Result<(), BridgeError> {
-        let ops = self.delete_ops()?;
-        self.commit(lumit_core::ops::Op::Batch { ops })
+        let project = self.project()?;
+        let project = project.write().map_err(|_| BridgeError::WriteFailed)?;
+        let doc = project.store.snapshot();
+        let ops = lumit_core::ops::delete_item_ops(&doc, self.item_id())
+            .ok_or(BridgeError::InvalidItem)?;
+        let op = lumit_core::ops::Op::Batch { ops };
+        let op = crate::freed::in_place(&project.store, &doc, op);
+        project.store.commit(op).map_err(BridgeError::OpError)?;
+        Ok(())
     }
 
     /// **Duplicate**: a copy of this item under a free name ("Shot copy"),
