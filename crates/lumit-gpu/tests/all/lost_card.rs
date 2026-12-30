@@ -52,6 +52,16 @@ fn a_card_lost_mid_submit_does_not_hold_the_thread() {
 }
 
 #[test]
+fn a_new_device_is_not_taken_for_the_lost_one() {
+    let (Ok(lost), Ok(new)) = (GpuContext::headless(), GpuContext::headless()) else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    assert!(lost.device != new.device);
+    assert!(lost.device == lost.device.clone());
+}
+
+#[test]
 fn work_that_outlasts_a_wait_is_waited_for_again() {
     let Ok(ctx) = GpuContext::headless() else {
         lumit_gpu::no_adapter();
