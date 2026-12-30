@@ -733,7 +733,7 @@
   "crates/lumit-core/src/fx/mod.rs": 3,
   "crates/lumit-core/src/fx/moments.rs": 25,
   "crates/lumit-core/src/fx/names.rs": 9,
-  "crates/lumit-core/src/fx/noise.rs": 168,
+  "crates/lumit-core/src/fx/noise.rs": 166,
   "crates/lumit-core/src/fx/params.rs": 206,
   "crates/lumit-core/src/fx/points.rs": 280,
   "crates/lumit-core/src/fx/points/closed.rs": 126,
