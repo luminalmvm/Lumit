@@ -19,7 +19,7 @@ use crate::fonts::Face;
 use crate::window::Window;
 use crate::TextBlock;
 
-fn collect(into: &mut Contours, commands: &[Command]) {
+pub(super) fn collect(into: &mut Contours, commands: &[Command]) {
     let at = |p: &zeno::Point| (f64::from(p.x), f64::from(p.y));
     let mut pen = (0.0, 0.0);
     for command in commands {
