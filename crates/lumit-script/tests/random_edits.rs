@@ -559,9 +559,11 @@ struct Guest {
     refused: Vec<u64>,
 }
 
+type Said = (u32, u64, String, bool);
+
 struct Room {
     host: Person,
-    said: Arc<Mutex<Vec<(u32, u64, String, bool)>>>,
+    said: Arc<Mutex<Vec<Said>>>,
     guests: Vec<Guest>,
     dropped: BTreeMap<String, usize>,
     landed: usize,
