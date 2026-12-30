@@ -671,7 +671,7 @@ pub fn lose_web_device() {
     };
     let said = "lumit-gpu: device lost in the browser";
     note!("{said}");
-    diagnose(said);
+    crate::diagnose(said);
     web.lost.store(true, std::sync::atomic::Ordering::Relaxed);
     CANVASES.with(|canvases| canvases.borrow_mut().clear());
 }
