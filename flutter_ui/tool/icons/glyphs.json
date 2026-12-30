@@ -792,6 +792,10 @@
      "body": "<path d=\"M2 2.5h12M2 13.5h12\"/><rect x=\"4\" y=\"6\" width=\"8\" height=\"4\" rx=\".5\"/>"
     },
     {
+     "name": "Share out",
+     "body": "<path d=\"M3 13.5v-2M8 13.5v-6M13 13.5v-11\"/>"
+    },
+    {
      "name": "Fit to comp",
      "body": "<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\"/><rect x=\"5\" y=\"5.5\" width=\"6\" height=\"5\" rx=\".5\"/>"
     },

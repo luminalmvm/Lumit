@@ -395,6 +395,8 @@ class FoldRow extends StatelessWidget {
                   child: keysPickedOn == null
                       ? _control(context)
                       : ValueEditScope(
+                          shares: () => sharesOut(context.read<LumitUiState>(),
+                              '${layer.internallayerId}'),
                           run: (typed, edit) => _fan(context, typed, edit),
                           child: _control(context),
                         ),

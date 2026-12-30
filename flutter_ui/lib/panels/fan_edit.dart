@@ -1,13 +1,11 @@
-import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 
 import '../state/comp_time.dart';
-import '../state/os_keys.dart';
 import '../state/ui_state.dart' show LumitUiState;
-import '../widgets/controls/value_field.dart' show ValueScrub;
+import '../widgets/controls/value_field.dart' show ValueScrub, shareKeysHeld;
 import 'animation_lanes.dart';
 import 'graph_channels.dart';
 import 'graph_edits.dart';
@@ -217,6 +215,12 @@ class _Gesture {
 }
 
 _Gesture? _gesture;
+
+bool sharesOut(LumitUiState ui, String layerId) {
+  final selected = ui.selectionInClickOrder;
+  return selected.length > 1 && selected.any((id) => '$id' == layerId);
+}
+
 void fanEdit(
   LumitUiState ui,
   ProjectReference? project, {
@@ -273,8 +277,7 @@ void fanEdit(
         if (start.containsKey(id)) id,
     ];
     final spread = !typed &&
-        ctrlHeld() &&
-        HardwareKeyboard.instance.isAltPressed &&
+        shareKeysHeld() &&
         order.length > 1;
     double shareOf(String id) {
       final at = order.indexOf(id);

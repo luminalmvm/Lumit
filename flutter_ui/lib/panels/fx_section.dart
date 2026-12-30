@@ -1040,6 +1040,7 @@ Widget fxTwoColumnRow({
   if (lane is FxKeyLane && picks != null && picks.width > 0) {
     final around = context.getInheritedWidgetOfExactType<ValueEditScope>();
     control = ValueEditScope(
+      shares: around?.shares,
       run: (typed, edit) {
         void keys() => editPickedKeys(picks.pickedOn(lane.rowKey), typed, edit);
         around == null ? keys() : around.run(typed, keys);

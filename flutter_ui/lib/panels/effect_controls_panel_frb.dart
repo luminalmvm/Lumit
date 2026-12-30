@@ -2006,6 +2006,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   onCancel: () => _restoreBox?.call(),
                   onSelect: (_, rows) => _boxSelect(ui, layer, rows),
                   child: ValueEditScope(
+                  shares: () => sharesOut(ui, '${layer.internallayerId}'),
                   run: (typed, edit) => fanEdit(
                       ui, context.read<LumitState>().project,
                       layerId: '${layer.internallayerId}', typed: typed, edit: edit),
