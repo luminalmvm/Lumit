@@ -126,23 +126,23 @@ static MIGRATIONS: &[Migration] = &[
 /// When zoom and both out-of-plane rotations are static the shift is one
 /// constant per axis, subtracted from every key's value with the tangents
 /// untouched, which is exact. When any of them is animated the three position
-/// channels are resampled at the union of all their key times with linear
-/// keys, which is what a baked solve already is. A `correction_base`, when
-/// present, gets the same shift.
+/// channels are resampled at the union of all their key times, and between
+/// them wherever a straight line would miss, with linear keys. A
+/// `correction_base`, when present, gets the same shift.
 fn camera_position_to_the_eye(value: &mut serde_json::Value) {
-    let Some(comps) = value.get_mut("comps").and_then(|c| c.as_array_mut()) else {
-        return;
-    };
-    for comp in comps {
-        let Some(layers) = comp.get_mut("layers").and_then(|l| l.as_array_mut()) else {
-            continue;
-        };
-        for layer in layers {
-            if layer.pointer("/kind/Camera").is_none() {
-                continue;
-            }
+    each_layer(value, |layer| {
+        if layer.pointer("/kind/Camera").is_some() {
             move_camera_to_the_eye(layer);
         }
+    });
+}
+
+fn each_layer(value: &mut serde_json::Value, mut change: impl FnMut(&mut serde_json::Value)) {
+    let items = value.get_mut("items").and_then(|i| i.as_array_mut());
+    for item in items.into_iter().flatten() {
+        let layers = item.pointer_mut("/Composition/layers");
+        let layers = layers.and_then(|l| l.as_array_mut());
+        layers.into_iter().flatten().for_each(&mut change);
     }
 }
 
@@ -158,6 +158,47 @@ fn write_property(
     if let (Some(slot), Ok(v)) = (layer.pointer_mut(path), serde_json::to_value(property)) {
         *slot = v;
     }
+}
+
+fn straight_steps(
+    times: &[lumit_core::time::Rational],
+    at: &impl Fn(f64) -> [f64; 3],
+) -> Vec<(lumit_core::time::Rational, lumit_core::anim::SideInterp)> {
+    use lumit_core::{anim::SideInterp, time::Rational};
+    let (Some(first), Some(last)) = (times.first(), times.last()) else {
+        return Vec::new();
+    };
+    let finest = ((last.to_f64() - first.to_f64()) / 200_000.0).max(0.001);
+    let mut ahead: Vec<Rational> = times.iter().rev().copied().collect();
+    let mut steps = Vec::new();
+    while let Some(from) = ahead.pop() {
+        let Some(to) = ahead.last().copied() else {
+            steps.push((from, SideInterp::Linear));
+            break;
+        };
+        let (a, span) = (from.to_f64(), to.to_f64() - from.to_f64());
+        let (start, end) = (at(a), at(to.to_f64()));
+        let within = [0.2137, 0.4871, 0.7919].map(|u| (u, at(a + span * u)));
+        let misses = |towards: [f64; 3]| {
+            within.iter().any(|(u, is)| {
+                (0..3).any(|i| {
+                    let line = start[i] + (towards[i] - start[i]) * u;
+                    (is[i] - line).abs() > (is[i].abs() * 1e-6).max(0.01)
+                })
+            })
+        };
+        let middle = Rational::from_f64_on_grid(a + span / 2.0, Rational::FLICK_DEN);
+        match middle {
+            _ if !misses(end) => steps.push((from, SideInterp::Linear)),
+            _ if !misses(start) => steps.push((from, SideInterp::Hold)),
+            Ok(middle) if span > finest && from < middle && middle < to => {
+                ahead.push(middle);
+                ahead.push(from);
+            }
+            _ => steps.push((from, SideInterp::Linear)),
+        }
+    }
+    steps
 }
 
 fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
@@ -229,29 +270,27 @@ fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
         }
         times.sort();
         times.dedup();
-        let sample = |axis: usize| {
-            let keys: Vec<Keyframe> = times
-                .iter()
-                .map(|t| {
-                    let lt = t.to_f64();
-                    let s = shift_at(lt);
-                    let (p, by) = match axis {
-                        0 => (&px, s.0),
-                        1 => (&py, s.1),
-                        _ => (&pz, s.2),
-                    };
-                    Keyframe {
-                        time: *t,
-                        value: p.value_at(lt) - by,
+        let eye = |lt: f64| {
+            let s = shift_at(lt);
+            [
+                px.value_at(lt) - s.0,
+                py.value_at(lt) - s.1,
+                pz.value_at(lt) - s.2,
+            ]
+        };
+        let path = straight_steps(&times, &eye);
+        let sample = |axis: usize| Property {
+            animation: Animation::Keyframed(
+                path.iter()
+                    .map(|(time, interp_out)| Keyframe {
+                        time: *time,
+                        value: eye(time.to_f64())[axis],
                         interp_in: SideInterp::Linear,
-                        interp_out: SideInterp::Linear,
-                    }
-                })
-                .collect();
-            Property {
-                animation: Animation::Keyframed(keys),
-                extra: serde_json::Map::new(),
-            }
+                        interp_out: *interp_out,
+                    })
+                    .collect(),
+            ),
+            extra: serde_json::Map::new(),
         };
         [sample(0), sample(1), sample(2)]
     };
@@ -337,43 +376,35 @@ fn write_retime_property(
 }
 
 fn retime_onto_the_layer(value: &mut serde_json::Value) {
-    let Some(comps) = value.get_mut("comps").and_then(|c| c.as_array_mut()) else {
-        return;
-    };
-    for comp in comps {
-        let Some(layers) = comp.get_mut("layers").and_then(|l| l.as_array_mut()) else {
-            continue;
-        };
-        for layer in layers {
-            if let Some(clips) = layer
-                .pointer_mut("/kind/Sequence/clips")
-                .and_then(|c| c.as_array_mut())
-            {
-                for clip in clips {
-                    let Some(store) = take_retime_store(clip) else {
-                        continue;
-                    };
-                    if let Some(fields) = clip.as_object_mut() {
-                        write_retime_property(fields, store);
-                    }
+    each_layer(value, |layer| {
+        if let Some(clips) = layer
+            .pointer_mut("/kind/Sequence/clips")
+            .and_then(|c| c.as_array_mut())
+        {
+            for clip in clips {
+                let Some(store) = take_retime_store(clip) else {
+                    continue;
+                };
+                if let Some(fields) = clip.as_object_mut() {
+                    write_retime_property(fields, store);
                 }
             }
-            // Taken out of the layer's *kind* and written onto the layer
-            // itself — the one place the two owners differ. Sequenced so the
-            // take lands before the object is reached for, or writing the
-            // property would put the old store back.
-            let store = match layer.pointer_mut("/kind/Footage") {
-                Some(footage) => take_retime_store(footage),
-                None => None,
-            };
-            let Some(store) = store else {
-                continue;
-            };
-            if let Some(fields) = layer.as_object_mut() {
-                write_retime_property(fields, store);
-            }
         }
-    }
+        // Taken out of the layer's *kind* and written onto the layer
+        // itself — the one place the two owners differ. Sequenced so the
+        // take lands before the object is reached for, or writing the
+        // property would put the old store back.
+        let store = match layer.pointer_mut("/kind/Footage") {
+            Some(footage) => take_retime_store(footage),
+            None => None,
+        };
+        let Some(store) = store else {
+            return;
+        };
+        if let Some(fields) = layer.as_object_mut() {
+            write_retime_property(fields, store);
+        }
+    });
 }
 
 /// Walk `value` (raw `project.json` at schema `version`) up `chain` to the
@@ -2293,14 +2324,14 @@ mod tests {
         transform.rotation_y = ry;
         transform.rotation = rz;
         serde_json::json!({
-            "comps": [{
+            "items": [{ "Composition": {
                 "layers": [{
                     "kind": { "Camera": {
                         "zoom": serde_json::to_value(&zoom).unwrap(),
                     }},
                     "transform": serde_json::to_value(&transform).unwrap(),
                 }]
-            }]
+            } }]
         })
     }
 
@@ -2314,7 +2345,7 @@ mod tests {
         lumit_core::camera_options::CameraOptions,
     ) {
         let out = run_migrations(MIGRATIONS, doc, (0, 2, 0));
-        let layer = &out["comps"][0]["layers"][0];
+        let layer = &out["items"][0]["Composition"]["layers"][0];
         (
             serde_json::from_value(layer["transform"].clone()).expect("a transform"),
             serde_json::from_value(layer["kind"]["Camera"]["options"].clone())
@@ -2355,7 +2386,7 @@ mod tests {
     }
 
     #[test]
-    fn an_animated_aim_resamples_position_at_the_union_of_key_times() {
+    fn an_animated_aim_moves_the_eye_round_the_old_position() {
         use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
         use lumit_core::time::Rational;
         let key = |t: i64, v: f64| Keyframe {
@@ -2384,11 +2415,40 @@ mod tests {
         let Animation::Keyframed(xs) = &tr.position_x.animation else {
             panic!("keyed");
         };
-        let times: Vec<i64> = xs.iter().map(|k| k.time.to_f64() as i64).collect();
-        assert_eq!(times, vec![0, 2, 4], "the union of both channels' times");
-        assert!((xs[0].value - 0.0).abs() < 1e-6);
-        assert!((xs[1].value - (200.0 - 500.0)).abs() < 1e-6);
-        assert!((xs[2].value - (400.0 - 500.0)).abs() < 1e-6);
+        let after: Vec<f64> = xs.iter().map(|k| k.time.to_f64()).collect();
+        assert_eq!(
+            after[after.len() - 2..],
+            [2.0, 4.0],
+            "no keys it can do without"
+        );
+        for t in [0.0, 0.3, 1.0, 1.7, 2.0, 3.0, 4.0] {
+            let turned = (t * 45.0_f64).min(90.0).to_radians();
+            let x = t * 100.0 - 500.0 * turned.sin();
+            let z = -500.0 * turned.cos();
+            assert!((tr.position_x.value_at(t) - x).abs() < 0.05, "x at {t}");
+            assert!((tr.position_z.value_at(t) - z).abs() < 0.05, "z at {t}");
+        }
+    }
+
+    #[test]
+    fn a_held_zoom_still_cuts_when_the_eye_moves_back() {
+        use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+        use lumit_core::time::Rational;
+        let key = |t: i64, v: f64| Keyframe {
+            time: Rational::new(t, 1).unwrap(),
+            value: v,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Hold,
+        };
+        let zero = Property::zero;
+        let zoom = Property {
+            animation: Animation::Keyframed(vec![key(0, 500.0), key(600, 900.0)]),
+            extra: serde_json::Map::new(),
+        };
+        let still = [zero(), zero(), zero()];
+        let (tr, _) = migrated_camera(old_camera(still.clone(), still, zoom));
+        assert_eq!(tr.position_z.value_at(599.99), -500.0);
+        assert_eq!(tr.position_z.value_at(600.0), -900.0);
     }
 
     #[test]
@@ -2407,18 +2467,18 @@ mod tests {
         );
 
         let doc = serde_json::json!({
-            "comps": [{
+            "items": [{ "Composition": {
                 "layers": [{
                     "kind": { "Footage": {
                         "item": Uuid::now_v7(),
                         "retime": serde_json::to_value(&store).unwrap(),
                     }}
                 }]
-            }]
+            } }]
         });
         let doc = run_migrations(MIGRATIONS, doc, (0, 1, 0));
 
-        let layer = &doc["comps"][0]["layers"][0];
+        let layer = &doc["items"][0]["Composition"]["layers"][0];
         assert!(
             layer["kind"]["Footage"]["retime"].is_null(),
             "the old store is emptied, so it can never be read a second time"
@@ -2440,17 +2500,17 @@ mod tests {
         let mut store = Retime::constant_speed(Rational::ONE, Rational::ZERO, half);
         store.segments.clear();
         let store = serde_json::to_value(&store).unwrap();
-        let doc = serde_json::json!({ "comps": [{ "layers": [
+        let doc = serde_json::json!({ "items": [{ "Composition": { "layers": [
             { "kind": { "Footage": { "retime": store.clone() } } },
             { "kind": { "Sequence": { "clips": [{ "retime": store }] } } },
-        ] }] });
+        ] } }] });
         let doc = run_migrations(MIGRATIONS, doc, (0, 1, 0));
         for at in [
             "0/kind/Footage/retime",
             "0/retime",
             "1/kind/Sequence/clips/0/retime",
         ] {
-            let left = doc.pointer(&format!("/comps/0/layers/{at}"));
+            let left = doc.pointer(&format!("/items/0/Composition/layers/{at}"));
             assert!(left.is_none_or(serde_json::Value::is_null), "{at}");
         }
     }

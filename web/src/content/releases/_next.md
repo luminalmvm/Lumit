@@ -232,3 +232,4 @@ section below, and when the release note is written the lines move into it.
 - Motion blur and Datamosh hold steady on slowed video, and on video with fewer frames a second than the composition, where they came and went from frame to frame. Such clips can look more blurred than before.
 - Motion blur covers the last frame before a cut, which came out sharp or smeared towards the next shot.
 - An FBX model whose material lets no light through is solid, where it was drawn as clear glass. One that lets only some through is less clear.
+- A camera in a project last saved before Lumit 0.4 is back where it was, where it opened too close.
