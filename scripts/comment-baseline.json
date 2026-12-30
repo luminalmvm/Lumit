@@ -1821,7 +1821,6 @@
   "crates/lumit-text/src/restyle.rs": 14,
   "crates/lumit-text/src/styled.rs": 82,
   "crates/lumit-text/src/styled/axes.rs": 19,
-  "crates/lumit-text/src/styled/ink.rs": 1,
   "crates/lumit-text/src/styled/plate.rs": 12,
   "crates/lumit-text/src/styled/reach.rs": 5,
   "crates/lumit-text/src/styled/shape.rs": 10,
