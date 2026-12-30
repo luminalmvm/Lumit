@@ -205,11 +205,13 @@ Future<String?> pickExportSaveLocation(
   String suggestedName, {
   String extension = 'mp4',
   String label = 'MP4 video',
+  List<String> also = const [],
   bool numbered = false,
   String? initialDirectory,
 }) async {
   return _pickSave(
-      XTypeGroup(label: label, extensions: [extension]), suggestedName,
+      XTypeGroup(label: label, extensions: {extension, ...also}.toList()),
+      suggestedName,
       initialDirectory: initialDirectory, numbered: numbered);
 }
 

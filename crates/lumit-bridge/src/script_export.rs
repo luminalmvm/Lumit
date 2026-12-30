@@ -42,6 +42,7 @@ pub(crate) fn read(path: &std::path::Path) -> Result<BridgeExportSpec, String> {
 pub(crate) fn settings(
     options: ExportOptions,
     comp: Option<&Composition>,
+    out: Option<&std::path::Path>,
 ) -> Result<ExportSpec, ScriptError> {
     let mut spec = match (options.preset, options.spec) {
         (Some(_), Some(_)) => {
@@ -64,6 +65,10 @@ pub(crate) fn settings(
             ));
         }
         spec.range = Some((first, last + 1));
+    }
+    if let Some(out) = out {
+        spec.format = spec.format.in_file(out);
+        spec.audio_depth = spec.format.sound_depth(spec.audio_depth);
     }
     Ok(spec)
 }

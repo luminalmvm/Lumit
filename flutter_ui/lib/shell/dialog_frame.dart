@@ -765,6 +765,12 @@ Widget dialogDropdown<T>(
   String? Function(T)? group,
   String? Function(T)? aside,
   String Function(T)? words,
+  (List<T>, (T,)?) Function(List<String> terms)? find,
+  Widget? Function(T)? mark,
+  String? Function(T)? figure,
+  Object? Function(T)? section,
+  bool Function(T)? takes,
+  String Function(T)? spoken,
 
   /// Why an option cannot be chosen: disabled, never hidden.
   String? Function(T)? disabledReason,
@@ -781,6 +787,12 @@ Widget dialogDropdown<T>(
         group: group,
         aside: aside,
         words: words,
+        find: find,
+        mark: mark,
+        figure: figure,
+        section: section,
+        takes: takes,
+        spoken: spoken,
         disabledReason: disabledReason,
       ),
     );

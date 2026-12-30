@@ -6,7 +6,7 @@ use std::sync::Arc;
 use lumit_core::model::{Composition, Document};
 use uuid::Uuid;
 
-use super::format::AudioFormat;
+use super::format::{AudioDepth, AudioFormat};
 use super::frame::{carries_sound, desk, range_sound, Sound, Span};
 use super::{ExportEvent, ExportFormat, ExportSpec};
 use crate::mix::jobs::AudioJob;
@@ -178,7 +178,9 @@ fn next_stem(out_path: &Path, bus: &str, format: AudioFormat, had: &[PathBuf]) -
 fn stem_format(format: ExportFormat) -> AudioFormat {
     match format {
         ExportFormat::Audio(f) | ExportFormat::Stems(f) => f,
-        ExportFormat::Video(c) if c.intra() => AudioFormat::Wav,
+        f if f.video_codec().is_some() && f.audio_codec(AudioDepth::default()).is_pcm() => {
+            AudioFormat::Wav
+        }
         _ => AudioFormat::M4a,
     }
 }

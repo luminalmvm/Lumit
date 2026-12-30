@@ -513,7 +513,6 @@
   "exportQueueWaiting": "Oczekuje",
   "exportQuit": "Zakończ",
   "exportQuitAsk": "Zatrzymać eksport i zakończyć?",
-  "exportRateComposition": "Kompozycja · {rate}",
   "exportRemoteDone": "Wyeksportowano {file} na innym komputerze",
   "exportRemoteFetching": "Pobieranie pliku, {percent}%",
   "exportRemoteLacking": "{name} też nie ma części materiału",

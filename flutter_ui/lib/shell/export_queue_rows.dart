@@ -4,6 +4,7 @@ import 'dart:ui' as pixels;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/export/finished.dart';
+import 'package:lumit_flutter/src/rust/api/export/session.dart';
 import 'package:pasteboard/pasteboard.dart';
 
 import '../icons/lumit_icon.dart' as glyph;
@@ -218,6 +219,31 @@ String _when(BridgeExportFacts facts, int seconds) {
 String exportTook(int seconds) => seconds < 60
     ? l10n.exportTookSeconds('${seconds < 1 ? 1 : seconds}')
     : l10n.exportTookMinutes('${seconds ~/ 60}', '${seconds % 60}');
+
+String exportHaltedWhy(BridgeExportQueueItem item) {
+  final BridgeExportStopped(:full, :needs, :free) = item.stopped!;
+  if (needs > 0) return l10n.exportCheckRoom(fileSize(needs), fileSize(free));
+  if (full) {
+    final drive = _drive(item.path);
+    return drive == null ? l10n.exportNoSpace : l10n.exportDriveFull(drive);
+  }
+  return switch (item.state) {
+    BridgeExportQueueState_Failed(:final error) => error,
+    _ => l10n.exportStopped,
+  };
+}
+
+String? _drive(String path) {
+  if (Platform.isWindows) {
+    return path.length > 1 && path[1] == ':' ? path.substring(0, 2) : null;
+  }
+  final parts = path.split('/').skip(1).toList();
+  final at = parts.indexWhere((p) => const {'Volumes', 'media', 'mnt'}.contains(p));
+  final name = at + (at >= 0 && parts[at] == 'media' ? 2 : 1);
+  return at < 0 || at > 1 || name >= parts.length - 1
+      ? null
+      : parts[name];
+}
 
 Future<bool> copyExport(int id) async {
   final files = await exportQueueFiles(id: id);

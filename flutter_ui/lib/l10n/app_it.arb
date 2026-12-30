@@ -520,7 +520,6 @@
   "exportQueueWaiting": "In attesa",
   "exportQuit": "Esci",
   "exportQuitAsk": "Interrompere l'esportazione e uscire?",
-  "exportRateComposition": "Composizione · {rate}",
   "exportRemoteDone": "{file} esportato su un altro computer",
   "exportRemoteFetching": "Recupero del file, {percent}%",
   "exportRemoteLacking": "Anche a {name} manca del metraggio",

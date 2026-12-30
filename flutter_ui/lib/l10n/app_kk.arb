@@ -251,7 +251,6 @@
   "exportQueueWaiting": "Күтуде",
   "exportQuit": "Шығу",
   "exportQuitAsk": "Экспортты тоқтатып, шығу керек пе?",
-  "exportRateComposition": "Композиция · {rate}",
   "exportRemoteFetching": "Файл алынуда, {percent}%",
   "exportRemoteRefused": "{name} экспорттан бас тартты",
   "exportResampleHigh": "Жоғары",

@@ -12,6 +12,8 @@ typedef _Check = ({
 
 const int _mostChecks = 2;
 const double _checksHeight = 168;
+const double _lowRate = 0.042;
+const List<int> _smaller = [1080, 720, 540, 360];
 
 extension _Checks on _ExportDialogState {
   Object get _target => (
@@ -97,6 +99,22 @@ extension _Checks on _ExportDialogState {
         _showRange();
       });
 
+  (int, int)? get _low {
+    if (!_caps.bitRate || !_caps.video || _bitrateBps <= 0 || _rate <= 0) {
+      return null;
+    }
+    final (width, height) = _outputSize;
+    final short = min(width, height);
+    double each(num scale) =>
+        _bitrateBps / (width * height * scale * scale * _rate);
+    if (each(1) >= _lowRate) return null;
+    final to = _smaller.firstWhere(
+        (side) => side < short && each(side / short) >= _lowRate,
+        orElse: () => min(short, _smaller.last));
+    int even(int side) => (side * to / short / 2).round() * 2;
+    return to == short ? (width, height) : (even(width), even(height));
+  }
+
   bool get _reshaped {
     if (!_resize || !_picture) return false;
     final (width, height) = _outputSize;
@@ -117,7 +135,8 @@ extension _Checks on _ExportDialogState {
     final video = _format.type == ExportOutputType.video;
     final opaque = _picture && live && _seeThrough && !_alphaChannel;
     final keeps = _format.key.startsWith('hap') ? 'hap_alpha' : 'prores_4444';
-    final carrier = _formats.where((f) => f.key == keeps).firstOrNull;
+    final carrier = _formatOf(
+        exportFormatKey(keeps, exportContainerOf(_format.key)) ?? keeps);
     _Check line(_Tone tone, String id, String text,
             [String? fix, VoidCallback? mend]) =>
         (tone: tone, id: id, text: text, fix: fix, mend: mend);
@@ -129,9 +148,12 @@ extension _Checks on _ExportDialogState {
         line(
             _Tone.error,
             'room',
-            l10n.exportCheckRoom(byteSize(wants.round()), byteSize(room.toInt())),
+            l10n.exportCheckRoom(fileSize(wants.round()), fileSize(room.toInt())),
             l10n.exportCheckFolder,
             widget.list == null ? _choose : _pickFolder),
+      if (_limits && _bitrateBps <= 0)
+        line(_Tone.error, 'fit',
+            l10n.exportCheckFit('${_ExportDialogState._typed(_maxSize)} ${l10n.unitMb}')),
       if (live && found != null) ...[
         if (found.missing.isNotEmpty && _lacking.isEmpty)
           line(
@@ -217,6 +239,23 @@ extension _Checks on _ExportDialogState {
             l10n.exportCheckThere(there.there!),
             there.own ? null : l10n.exportOverwrite,
             () => _setOver(true)),
+      if (_low case (final width, final height)?)
+        line(
+            _Tone.warning,
+            'low',
+            l10n.exportCheckLow(
+                l10n.exportReadingVideoRate(
+                    _ExportDialogState._megabits(_bitrateBps / 1e6)),
+                l10n.exportReadingSize('${_outputSize.$1}', '${_outputSize.$2}')),
+            width == _outputSize.$1
+                ? null
+                : l10n.exportReadingSize('$width', '$height'),
+            () => _edit(() {
+                  _resize = true;
+                  _resizeWidth = width;
+                  _resizeHeight = height;
+                  _aspect = width / height;
+                })),
       if (_reshaped && !_fill && !_alphaChannel)
         line(_Tone.note, 'bars', l10n.exportCheckBars(name),
             l10n.exportShapeFill, () => _edit(() => _fill = true)),

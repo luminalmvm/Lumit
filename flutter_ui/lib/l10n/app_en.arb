@@ -19271,11 +19271,11 @@
   },
   "exportTypeVideo": "Video",
   "@exportTypeVideo": {
-    "description": "Export dialog: output type: a single video file."
+    "description": "The file type shown in the system Save dialogue for MP4, MOV, MKV and WebM together."
   },
   "exportTypeImageSequence": "Image sequence",
   "@exportTypeImageSequence": {
-    "description": "Export dialog: output type: one numbered still image per frame."
+    "description": "Export panel, Format row, first box: one numbered still image per frame."
   },
   "exportWhenDone": "When done",
   "@exportWhenDone": {
@@ -19385,13 +19385,17 @@
   "@exportStillAtPlayhead": {
     "description": "Export settings, Add a file menu: one image of the frame the playhead is on."
   },
+  "exportNoBuses": "No buses",
+  "@exportNoBuses": {
+    "description": "Export settings, Add a file menu: beside the greyed Stems row and as its tooltip, when the composition has no mixer bus."
+  },
+  "exportNoCaptions": "No captions",
+  "@exportNoCaptions": {
+    "description": "Export settings, Add a file menu: beside the greyed Captions row and as its tooltip, when the composition has no caption layer of its own."
+  },
   "exportStemsFile": "Stems, a file for each bus",
   "@exportStemsFile": {
     "description": "Export settings, Add a file menu: a sound file for each mixer bus."
-  },
-  "exportTypeStill": "Still",
-  "@exportTypeStill": {
-    "description": "Export settings: the kind of file that is one image."
   },
   "exportUsePlayhead": "Use playhead",
   "@exportUsePlayhead": {
@@ -19400,15 +19404,6 @@
   "exportSpanFrames": "Frames",
   "@exportSpanFrames": {
     "description": "Export dialog: row label for the two frame numbers of a span of one’s own."
-  },
-  "exportRateComposition": "Composition · {rate}",
-  "@exportRateComposition": {
-    "description": "Export dialog: frame rate: the composition’s own rate.",
-    "placeholders": {
-      "rate": {
-        "type": "String"
-      }
-    }
   },
   "exportTimeReading": "Start {start} · End {end} · Duration {duration}",
   "@exportTimeReading": {
@@ -20081,9 +20076,49 @@
   "@exportGroupMetadata": {
     "description": "Export dialog: the Metadata section's name, in its tab and notched into the section's own top edge. Sentence case; shown in capitals."
   },
-  "exportTypeAudioOnly": "Audio only",
+  "exportTypeAudioOnly": "Sound only",
   "@exportTypeAudioOnly": {
-    "description": "Export dialog, Type row: the output that writes the composition's sound with no picture. One of three chips beside Video and Image sequence."
+    "description": "Export panel, Format row, first box: a file of the composition's sound with no picture. Beside MP4, MOV, Animated image and Image sequence."
+  },
+  "exportTypeAnimatedImage": "Animated image",
+  "@exportTypeAnimatedImage": {
+    "description": "Export panel, Format row, first box: a GIF or an animated WebP. Beside MP4, MOV, Image sequence and Sound only."
+  },
+  "exportMixed": "Mixed",
+  "@exportMixed": {
+    "description": "Export panel, Format row: shown in a box when several files are picked and they don't share one format."
+  },
+  "exportCodecNeeds": "needs {containers}",
+  "@exportCodecNeeds": {
+    "description": "Export panel, read out by a screen reader after the name of a codec the chosen file type can't hold, for example: HAP Alpha, needs MOV.",
+    "placeholders": {
+      "containers": {
+        "type": "String",
+        "example": "WebM or MKV"
+      }
+    }
+  },
+  "exportCodecEither": "{first} or {second}",
+  "@exportCodecEither": {
+    "description": "Export panel: joins file types in exportCodecNeeds, for example: WebM or MKV.",
+    "placeholders": {
+      "first": {
+        "type": "String",
+        "example": "WebM"
+      },
+      "second": {
+        "type": "String",
+        "example": "MKV"
+      }
+    }
+  },
+  "exportCodecKeepsTransparency": "keeps transparency",
+  "@exportCodecKeepsTransparency": {
+    "description": "Export panel, read out by a screen reader after the name of a codec whose file can be see-through."
+  },
+  "exportAudioCodec": "Codec",
+  "@exportAudioCodec": {
+    "description": "Export panel, Sound section: how the sound is stored in the file, one of AAC, PCM and Opus."
   },
   "formatM4a": "M4A (AAC)",
   "@formatM4a": {
@@ -20267,7 +20302,15 @@
   },
   "exportBitRateAuto": "Auto",
   "@exportBitRateAuto": {
-    "description": "Export dialog, Bit rate row: a tick that works a delivery-quality rate out from the frame and the rate. Unticked, the number beside it is used."
+    "description": "Export panel, Bit rate row: works a delivery-quality rate out from the frame and the rate. The other choices are Custom and Max size."
+  },
+  "exportMaxSize": "Max size",
+  "@exportMaxSize": {
+    "description": "Export panel, Bit rate row: the bit rate is worked out so that the file is no larger than the size in the box beside it. The other choices are Auto and Custom."
+  },
+  "exportFileSize": "File size",
+  "@exportFileSize": {
+    "description": "Export panel, Bit rate row, Max size: what a screen reader calls the box that holds the largest size, in megabytes."
   },
   "exportBitRateEncoding": "Bitrate encoding",
   "@exportBitRateEncoding": {
@@ -25047,6 +25090,27 @@
     "description": "Button beside exportCheckAlpha, for a format that can't hold transparency: change to one that can. {format} is a format's name, such as ProRes 4444.",
     "placeholders": {
       "format": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckFit": "Too long for {size}",
+  "@exportCheckFit": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: even the lowest bit rate would make a file larger than the Max size chosen, such as 2 MB.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "exportCheckLow": "{rate} is low for {size}",
+  "@exportCheckLow": {
+    "description": "Export panel, one of the lines above the Export button that say what may go wrong: the bit rate, such as 0.8 Mb/s, is so low for the picture's size, such as 1920 × 1080, that a smaller picture would look better. The button beside it is a smaller size.",
+    "placeholders": {
+      "rate": {
+        "type": "String"
+      },
+      "size": {
         "type": "String"
       }
     }
@@ -41000,6 +41064,47 @@
   "exportQueueFailed": "Failed",
   "@exportQueueFailed": {
     "description": "Export progress and queue. Queue Failed."
+  },
+  "exportStopped": "Stopped",
+  "@exportStopped": {
+    "description": "Export queue. An export that failed or was cut off and kept its frames."
+  },
+  "exportCarryOn": "Carry on",
+  "@exportCarryOn": {
+    "description": "Export queue. Goes on with a stopped export from the frames it kept."
+  },
+  "exportFramesKept": "{done} of {total} frames kept",
+  "@exportFramesKept": {
+    "description": "Export queue. How much of a stopped export is kept.",
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "exportNoSpace": "No space left on this computer",
+  "@exportNoSpace": {
+    "description": "Export queue. Why an export stopped, when it was writing to the computer's own drive."
+  },
+  "exportDriveFull": "No space left on {drive}",
+  "@exportDriveFull": {
+    "description": "Export queue. Why an export stopped. drive is the drive's name.",
+    "placeholders": {
+      "drive": {
+        "type": "String"
+      }
+    }
+  },
+  "exportChangeFolder": "Change folder",
+  "@exportChangeFolder": {
+    "description": "Export queue. Goes on with a stopped export in another folder."
+  },
+  "exportShowLayer": "Show layer",
+  "@exportShowLayer": {
+    "description": "Export queue. Opens the composition at the layer that stopped an export."
   },
   "exportMoreOptions": "Resume options",
   "@exportMoreOptions": {

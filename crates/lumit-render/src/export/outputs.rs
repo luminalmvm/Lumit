@@ -61,11 +61,7 @@ pub fn spec_for(primary: &ExportSpec, also: &AlsoWrite) -> ExportSpec {
     if !caps.depths.contains(&spec.depth) {
         spec.depth = caps.depths.first().copied().unwrap_or(spec.depth);
     }
-    if !caps.audio_depths.contains(&spec.audio_depth) {
-        if let Some(depth) = caps.audio_depths.first() {
-            spec.audio_depth = *depth;
-        }
-    }
+    spec.audio_depth = spec.format.sound_depth(spec.audio_depth);
     if !caps.alpha {
         spec.channels = Channels::Rgb;
     }

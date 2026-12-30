@@ -519,7 +519,6 @@
   "exportQueueWaiting": "Aguardando",
   "exportQuit": "Sair",
   "exportQuitAsk": "Parar a exportação e sair?",
-  "exportRateComposition": "Composição · {rate}",
   "exportRemoteDone": "{file} exportado em outro computador",
   "exportRemoteFetching": "Buscando o arquivo, {percent}%",
   "exportRemoteLacking": "{name} também não tem algumas gravações",
