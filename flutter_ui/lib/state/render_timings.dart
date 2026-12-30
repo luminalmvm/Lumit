@@ -117,7 +117,8 @@ class RenderTimings extends ChangeNotifier {
     for (final layer in profile.layers) {
       layers[layer.layer] = layer.ms;
       for (final effect in layer.effects) {
-        effects[effect.effect] = effect.ms;
+        effects.update(effect.effect, (ms) => ms + effect.ms,
+            ifAbsent: () => effect.ms);
       }
     }
     _layers = layers;
