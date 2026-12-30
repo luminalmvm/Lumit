@@ -72,11 +72,15 @@ pub enum BudgetError {
 /// the device. Two gigabytes of video memory is a 4K comp with a deep stack
 /// and room to spare, and is inside the smallest card anybody runs this on.
 /// Four gigabytes of system memory against the 16 GB reference machine is a
-/// quarter of it, beside a frame cache that has its own budget on top.
+/// quarter of it. A browser never answers and holds 4 GB in all, so less there.
 ///
 /// A machine that *does* answer never uses these: see [`budgets_for`].
 pub const DEFAULT_VRAM_BUDGET: u64 = 2 << 30;
-pub const DEFAULT_RAM_BUDGET: u64 = 4 << 30;
+pub const DEFAULT_RAM_BUDGET: u64 = if cfg!(target_arch = "wasm32") {
+    3 << 29
+} else {
+    4 << 30
+};
 
 /// The share of a reported pool the governor will spend, per docs/13 §3.
 ///

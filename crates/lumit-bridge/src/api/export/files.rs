@@ -17,6 +17,10 @@ pub struct BridgeExportList {
     pub folder: String,
     pub span: String,
     pub over: bool,
+    #[serde(default)]
+    pub trimmed: i64,
+    #[serde(default)]
+    pub frames: i64,
 }
 
 #[frb(non_opaque)]
