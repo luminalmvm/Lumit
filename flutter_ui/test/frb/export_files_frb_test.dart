@@ -135,8 +135,9 @@ void main() {
   }
 
   void check(String name, Future<void> Function(WidgetTester tester) body,
-          {Size size = const Size(1000, 900)}) =>
-      testWidgets(name, (tester) async {
+          {Size size = const Size(1000, 900),
+          TestVariant<Object?> variant = const DefaultTestVariant()}) =>
+      testWidgets(name, variant: variant, (tester) async {
         await open(tester, size: size);
         try {
           await body(tester);
@@ -197,10 +198,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('{size}'));
       await tester.pumpAndSettle();
+      final field = find.descendant(
+          of: find.byKey(const ValueKey('export-file-name')),
+          matching: find.byType(EditableText));
+      expect(tester.widget<EditableText>(field).controller.selection,
+          const TextSelection.collapsed(offset: 6),
+          reason: 'the next letter goes after the word');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await shown(tester);
       expect(names().first, '1920x1080.mp4');
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     check('a file to add is found by typing', (tester) async {
       await tap(tester, 'export-add-file');

@@ -692,3 +692,11 @@ class _HouseTextFieldState extends State<HouseTextField>
   @override
   bool get selectionEnabled => true;
 }
+
+void focusAtCaret(FocusNode focus, TextEditingController field) {
+  final at = field.selection;
+  focus.requestFocus();
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (focus.hasFocus) field.selection = at;
+  });
+}
