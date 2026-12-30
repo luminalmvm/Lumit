@@ -52,7 +52,7 @@ void main() {
         DropDoneDetails(
             files: [DropItemFile(picture.path)],
             localPosition: Offset.zero,
-            globalPosition: Offset.zero));
+            globalPosition: tester.getCenter(find.byType(DropTarget))));
     await settleFrb(tester, until: () => project.projectPalettes().length == 1);
     final dropped = project.projectPalettes().single;
     expect(dropped.name, 'Harbour');

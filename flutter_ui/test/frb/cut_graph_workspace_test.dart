@@ -1442,10 +1442,13 @@ void main() {
             of: find.byKey(ValueKey('tl-keys-prop-$property')),
             matching: find.text('Scale')),
         buttons: kSecondaryButton);
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('param-menu-key')));
+    final menuKey = find.byKey(const ValueKey('param-menu-key'));
+    for (var i = 0; i < 100 && menuKey.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(menuKey);
     await tester.pumpAndSettle();
     expect((leftLayer.getTransform().scaleX as BridgeScalar_Keyframed)
         .field0.map((key) => key.time),
