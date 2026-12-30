@@ -16,7 +16,8 @@ pub struct Picture {
 }
 
 use std::sync::Condvar;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 struct Monitor {
     comp: Option<Uuid>,
