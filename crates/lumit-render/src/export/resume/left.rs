@@ -175,6 +175,10 @@ mod tests {
             lumit_gpu::no_adapter();
             return;
         }
+        if cfg!(target_os = "macos") && why.contains("no working HAP") {
+            eprintln!("skipped: {why}");
+            return;
+        }
         let left = if crashed {
             assert!(handle.left().is_none() || why != "cancelled");
             let folder = dir.path().join(".lumit-export-left");
