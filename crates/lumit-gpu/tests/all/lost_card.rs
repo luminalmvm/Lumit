@@ -74,3 +74,29 @@ fn work_that_outlasts_a_wait_is_waited_for_again() {
     wgpu::core::LATE_WAITS.set(0);
     assert!(gave_up.is_err() && ctx.device_lost(), "and not for ever");
 }
+
+#[test]
+fn a_full_card_refusing_filled_buffers_stops_nothing() {
+    use wgpu::util::{BufferInitDescriptor, DeviceExt};
+    let Ok(ctx) = GpuContext::headless() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let before = wgpu::core::FAILED_SUBMISSIONS.get();
+    for _ in 0..8 {
+        let refused = ctx.device.create_buffer_init(&BufferInitDescriptor {
+            label: Some("Not enough memory"),
+            contents: &[7; 64],
+            usage: wgpu::BufferUsages::empty(),
+        });
+        let mut encoder = ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        encoder.clear_buffer(&refused, 0, None);
+        ctx.submit([encoder.finish()]);
+    }
+    assert_eq!(wgpu::core::FAILED_SUBMISSIONS.get(), before + 8);
+    ctx.submit([copies(&ctx)]);
+    ctx.device.poll(wgpu::Maintain::Wait);
+    assert!(!ctx.device_lost(), "the card draws once there is room");
+}

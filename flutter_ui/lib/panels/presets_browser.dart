@@ -31,6 +31,11 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
       ? _boundUi?.workspace.modelRoots[key.substring(_modelsKey.length)]
       : null;
 
+  void _readModelsAgain() {
+    _modelsListed = false;
+    _refreshPresets();
+  }
+
   void _removeModels(String folder) {
     final ui = _boundUi!;
     ui.workspace.setModelFolders(
@@ -539,6 +544,8 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
             group: top,
             label: PresetKind.models.title,
             count: count,
+            end: _action(t, 'preset-models-refresh', l10n.assetsRefresh,
+                LumitIcons.loop, (_) => _readModelsAgain()),
             open: !_shut.contains(top)));
         void branch(String parent, int depth) {
           for (final g in (inside[parent] ?? const {}).toList()..sort()) {
