@@ -32,7 +32,7 @@
 //!    it since. All four — gravity, wind through drag, drag, turbulence as a
 //!    displacement — were chosen *because* they can be integrated on paper;
 //!    that is the selection criterion, not a styling choice.
-//! 3. **The reference draw** ([`draw_discs`]). The CPU oracle for the picture:
+//! 3. **The reference draw** ([`raster::draw_stream`]). The CPU oracle for the picture:
 //!    a feathered disc stamped per particle, which is the shape the GPU's
 //!    instanced quad has to agree with (docs/08 §1.6).
 //!

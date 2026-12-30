@@ -28,7 +28,6 @@ use crate::{
 pub struct Synthesis {
     session: Session,
     names: Rife,
-    identity: [u8; 32],
 }
 
 impl Synthesis {
@@ -56,20 +55,8 @@ impl Synthesis {
             return Err(MlError::PackUnreadable);
         };
         let names = names.clone();
-        let identity = store::identity(&installed.manifest);
         let session = Session::open(&installed.path, &names.file, Prefer::Platform)?;
-        Ok(Synthesis {
-            session,
-            names,
-            identity,
-        })
-    }
-
-    /// What this pack is, for the frame key every picture it paints is filed
-    /// under (§7). Two packs, or two versions of one, never share it.
-    #[must_use]
-    pub fn identity(&self) -> [u8; 32] {
-        self.identity
+        Ok(Synthesis { session, names })
     }
 
     /// Paint the frame `phi` of the way from `a` to `b`, both RGBA bytes at
@@ -124,8 +111,8 @@ impl Synthesis {
                 tensor::pack_u8(rgba, width, height, None)
             }
         };
-        let (first, grown_width, grown_height) = tensor::pad(&pack(a), width, height, 3, multiple);
-        let (second, ..) = tensor::pad(&pack(b), width, height, 3, multiple);
+        let (first, grown_width, grown_height) = tensor::pad(&pack(a), width, height, multiple);
+        let (second, ..) = tensor::pad(&pack(b), width, height, multiple);
         let shape = [1, 3, grown_height, grown_width];
         let step = [phi];
         let outputs = self.session.run(&[
@@ -141,11 +128,11 @@ impl Synthesis {
         if painted.len() < 3 * grown_width * grown_height || out_shape.len() != 4 {
             return Err(MlError::ShapeMismatch);
         }
-        let cropped = tensor::crop(painted, grown_width, grown_height, width, height, 3);
+        let cropped = tensor::crop(painted, grown_width, grown_height, width, height);
         Ok(if deep {
             tensor::unpack_u16(&cropped, pixels)
         } else {
-            tensor::unpack_u8(&cropped, width, height, None)
+            tensor::unpack_u8(&cropped, width, height)
         })
     }
 }
@@ -380,12 +367,6 @@ mod tests {
         store::with_dir(Some(root.path().to_path_buf()));
 
         let mut synthesis = Synthesis::open().expect("the pack would not open");
-        assert_eq!(
-            synthesis.identity(),
-            installed_identity().expect("the pack is installed"),
-            "the open pack and the key agree about which pack it is"
-        );
-
         let side = 256;
         let (first, second) = (square(60, side), square(68, side));
         let painted = synthesis

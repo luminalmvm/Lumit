@@ -438,7 +438,7 @@ impl FxEngine {
 
     /// The light the haze scatters towards the eye and how much of what is
     /// behind is left. `depth` is the scene's clip w less [`HazeOp::near`], as
-    /// [`crate::Compositor::composite_depth`] makes it.
+    /// [`crate::Compositor::composite_depth_joined`] makes it.
     /// `casters` and the models' `maps` cut the lights that cast shadows.
     pub fn haze_scatter(
         &self,

@@ -3,7 +3,7 @@ use crate::fx::cpu;
 pub const INVERSE_STEPS: usize = 10;
 const COVER_STEPS: usize = 24;
 const COVER_PROBES: usize = 8;
-pub const FAR_FOCUS_M: f32 = 1e9;
+pub(crate) const FAR_FOCUS_M: f32 = 1e9;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Coefficients {

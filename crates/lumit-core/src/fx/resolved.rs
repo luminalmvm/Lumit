@@ -272,30 +272,8 @@ pub fn resolve_stack(
 /// frame_lt` this is byte-identical to [`resolve_stack`], so an ordinary
 /// (non-temporal) render is unchanged — the two share one walk, differing only
 /// in which layer time each effect is handed.
-pub fn resolve_stack_temporal(
-    effects: &[EffectInstance],
-    sample_lt: f64,
-    frame_lt: f64,
-    diag_px: f32,
-    px_scale: f32,
-    markers: &MarkerContext,
-    context: Arc<ExpressionContext>,
-) -> ResolvedStack {
-    resolve_stack_temporal_named(
-        effects,
-        ResolvedDrivers::NONE,
-        sample_lt,
-        frame_lt,
-        diag_px,
-        px_scale,
-        markers,
-        context,
-    )
-    .1
-}
-
-/// [`resolve_stack_temporal`] with the id of the effect instance behind each
-/// op, 1:1 and in order with `ops`.
+///
+/// Each id is of the effect instance behind the op, 1:1 and in order with `ops`.
 ///
 /// **Why the ids matter.** The render-time indicator has to land a measured
 /// millisecond on the right row of the effect stack, and the mapping cannot be

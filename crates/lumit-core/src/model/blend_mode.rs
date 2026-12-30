@@ -36,17 +36,36 @@ impl BlendMode {
 
     /// Every mode's display name, in [`Self::ALL`]'s order, for a schema's Choice
     /// parameter.
-    pub const NAMES: &'static [&'static str] = &{
-        let mut names = [""; Self::ALL.len()];
-        let mut i = 0;
-        while i < names.len() {
-            names[i] = Self::ALL[i].name();
-            i += 1;
-        }
-        names
-    };
+    pub const NAMES: &'static [&'static str] = &[
+        "Normal",
+        "Darken",
+        "Multiply",
+        "Colour burn",
+        "Linear burn",
+        "Darker colour",
+        "Add",
+        "Lighten",
+        "Screen",
+        "Colour dodge",
+        "Lighter colour",
+        "Overlay",
+        "Soft light",
+        "Hard light",
+        "Linear light",
+        "Vivid light",
+        "Pin light",
+        "Hard mix",
+        "Difference",
+        "Exclusion",
+        "Subtract",
+        "Divide",
+        "Hue",
+        "Saturation",
+        "Colour",
+        "Luminosity",
+    ];
 
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             BlendMode::Normal => "Normal",
             BlendMode::Darken => "Darken",

@@ -31,15 +31,10 @@ mod pictures;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SvgLayers {
-    #[default]
     Parts,
     Paths,
-}
-
-pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
-    import_as(bytes, source, SvgLayers::Parts)
 }
 
 pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Imported, LottieError> {

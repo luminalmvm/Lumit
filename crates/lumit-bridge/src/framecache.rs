@@ -594,7 +594,7 @@ pub(crate) mod disk;
 /// hash needs the renderer's probe results, and hashing a few hundred frames is
 /// not work to do on the interface's thread, let alone per paint. So the bar
 /// leaves a note saying which composition and scale it is drawing ([`want`]) and
-/// reads whatever the worker last published for it ([`read`]).
+/// reads whatever the worker last published for it ([`read_packed`]).
 ///
 /// One frame is one **byte, in two nibbles**: where the picture is kept, and
 /// how big it is.
@@ -635,17 +635,6 @@ pub(crate) mod bar {
         (divisor << 4) | (storage & 0x0F)
     }
 
-    /// The storage state out of a strip byte. Its twin — the divisor — is
-    /// `byte >> 4`.
-    ///
-    /// Test-only: the strip crosses whole and the bar's painter splits it, so
-    /// neither half has a reader in Rust. It stays because the split is what
-    /// the packing is proved against.
-    #[cfg(test)]
-    pub(crate) const fn storage_of(byte: u8) -> u8 {
-        byte & 0x0F
-    }
-
     /// What the bar last asked to draw: composition, frame count and preview
     /// scale in thousandths.
     static WANTED: Mutex<Option<(uuid::Uuid, u64, u16)>> = Mutex::new(None);
@@ -677,27 +666,11 @@ pub(crate) mod bar {
         guard.truncate(SLOTS);
     }
 
-    /// The **storage states** for `comp` at `scale_q` — the low nibble of each
-    /// strip byte, `0`..=`4` — padded or trimmed to `frames`.
+    /// The whole strip for `comp` at `scale_q`, both nibbles per frame (see the
+    /// module docs), padded or trimmed to `frames`.
     ///
     /// All zeros when the worker has not published this composition at this
     /// scale yet — the honest answer, and one the next worker turn corrects.
-    ///
-    /// Test-only since both nibbles crossed the seam: the bar reads
-    /// [`read_packed`] and splits them itself, so nothing in the shipped
-    /// library still asks for the storage half alone. It stays because it is
-    /// what the masking is proved against.
-    #[cfg(test)]
-    pub(crate) fn read(comp: uuid::Uuid, frames: u64, scale_q: u16) -> Vec<u8> {
-        let mut out = read_packed(comp, frames, scale_q);
-        for byte in &mut out {
-            *byte = storage_of(*byte);
-        }
-        out
-    }
-
-    /// The whole strip for `comp` at `scale_q`, both nibbles per frame (see the
-    /// module docs), padded or trimmed to `frames`.
     pub(crate) fn read_packed(comp: uuid::Uuid, frames: u64, scale_q: u16) -> Vec<u8> {
         want(comp, frames, scale_q);
         let frames = frames as usize;
@@ -911,41 +884,45 @@ mod tests {
         let other = uuid::Uuid::now_v7();
         bar::publish(comp, 1000, vec![2, 2, 1, 4, 0]);
 
-        assert_eq!(bar::read(comp, 5, 1000), vec![2, 2, 1, 4, 0]);
+        assert_eq!(bar::read_packed(comp, 5, 1000), vec![2, 2, 1, 4, 0]);
         assert_eq!(
-            bar::read(comp, 3, 1000),
+            bar::read_packed(comp, 3, 1000),
             vec![2, 2, 1],
             "trimmed to the frames asked for"
         );
         assert_eq!(
-            bar::read(comp, 7, 1000),
+            bar::read_packed(comp, 7, 1000),
             vec![2, 2, 1, 4, 0, 0, 0],
             "and padded past what was published"
         );
         assert_eq!(
-            bar::read(comp, 5, 500),
+            bar::read_packed(comp, 5, 500),
             vec![0; 5],
             "another scale is not this strip"
         );
         assert_eq!(
-            bar::read(other, 5, 1000),
+            bar::read_packed(other, 5, 1000),
             vec![0; 5],
             "and neither is another composition"
         );
 
         bar::publish(other, 1000, vec![4, 4, 4]);
-        assert_eq!(bar::read(other, 3, 1000), vec![4, 4, 4]);
+        assert_eq!(bar::read_packed(other, 3, 1000), vec![4, 4, 4]);
         assert_eq!(
-            bar::read(comp, 5, 1000),
+            bar::read_packed(comp, 5, 1000),
             vec![2, 2, 1, 4, 0],
             "the first composition's strip is still there"
         );
 
         // Reading records what to compute next, so the worker follows the bar.
-        assert_eq!(bar::read(other, 4, 250).len(), 4);
+        assert_eq!(bar::read_packed(other, 4, 250).len(), 4);
         assert_eq!(bar::wanted(), Some((other, 4, 250)));
 
         bar::invalidate();
-        assert_eq!(bar::read(comp, 5, 1000), vec![0; 5], "cleared means blank");
+        assert_eq!(
+            bar::read_packed(comp, 5, 1000),
+            vec![0; 5],
+            "cleared means blank"
+        );
     }
 }

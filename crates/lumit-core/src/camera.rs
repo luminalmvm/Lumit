@@ -607,18 +607,8 @@ pub fn aperture_for_f_stop(f_stop: f64, zoom: f64) -> f64 {
     zoom / (10.0 * f_stop)
 }
 
-/// The circle of confusion's diameter on screen, comp pixels, for a layer at
-/// depth `d` in front of the eye. Zero for anything on the sharp plane, at or
-/// behind the eye, or with nothing to focus on.
-#[must_use]
-pub fn coc_px(dof: &crate::model::CameraDof, zoom: f64, d: f64) -> f64 {
-    if d <= 0.0 {
-        return 0.0;
-    }
-    coc_per_zoom(dof, zoom) * zoom * (d - dof.focus_distance).abs() / d
-}
-
-/// [`coc_px`] over zoom times how far off focus a point is over its distance.
+/// The circle of confusion's diameter on screen, comp pixels, over zoom times
+/// how far off focus a point is over its distance.
 /// After Effects draws it through a thin lens whose focal length is a tenth of
 /// the zoom, the same ten as [`f_stop`], and Blur Level scales that focal
 /// length rather than the blur. Zero when focused nearer than the lens itself,
@@ -1065,6 +1055,9 @@ mod tests {
 
     #[test]
     fn the_circle_of_confusion_is_zero_on_the_sharp_plane_and_grows_off_it() {
+        let coc_px = |dof: &crate::model::CameraDof, zoom: f64, d: f64| {
+            coc_per_zoom(dof, zoom) * zoom * (d - dof.focus_distance).abs() / d
+        };
         let dof = crate::model::CameraDof {
             focus_distance: 1000.0,
             aperture: 20.0,
@@ -1072,8 +1065,6 @@ mod tests {
         };
         assert_eq!(coc_px(&dof, 1000.0, 1000.0), 0.0);
         assert!(coc_px(&dof, 1000.0, 2000.0) > 0.0);
-        assert_eq!(coc_px(&dof, 1000.0, 0.0), 0.0);
-        assert_eq!(coc_px(&dof, 1000.0, -5.0), 0.0);
         // After Effects 2026's own blur, read off white squares in a
         // 1280 x 720 comp at zoom 1200, aperture 400: the half-width of its box
         // blur at each focus, Blur Level and depth.

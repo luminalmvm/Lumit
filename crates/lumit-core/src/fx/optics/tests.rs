@@ -6,7 +6,7 @@ use crate::expression::ExpressionContext;
 use crate::fx::drivers::ResolvedDrivers;
 use crate::fx::effects::{camera_sensor::CameraSensor, dof_pro::DofPro, lens_scatter::LensScatter};
 use crate::fx::markers::MarkerContext;
-use crate::fx::params::ResolvedStack;
+use crate::fx::params::{Params, ResolvedStack};
 use crate::fx::registry::EffectMetadata;
 use crate::fx::{builtins, cpu, film, lens_blur, lens_flare::iris, resolved};
 use crate::model::{EffectInstance, LayerKind};
@@ -48,7 +48,7 @@ fn scatter_spreads_only_unmasked_highlights_on_odd_frames() -> Result<(), &'stat
         effect.map_scale = 3.0;
         effect.map_rotation = 25.0;
         effect.map_quality = 1;
-        let p = effect.packed(w as u32, h as u32);
+        let p = effect.packed_in(Params::EMPTY, w as u32, h as u32);
         let mut frame = src.clone();
         scatter::apply(&mut frame, w as u32, h as u32, &p, &blocked);
         assert_eq!(frame, src);

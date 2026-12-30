@@ -29,36 +29,9 @@ impl Compositor {
     ///
     /// ponytail: track mattes and blend modes are not read here, so a layer
     /// a matte cuts away still has a distance. Read them if a scene needs it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn composite_depth(
-        &self,
-        ctx: &GpuContext,
-        width: u32,
-        height: u32,
-        runs: &[&[CompositeLayer<'_>]],
-        camera: Mat4,
-        metres_per_w: f32,
-        near: f32,
-        render_scale: f32,
-        under: Option<&wgpu::Texture>,
-    ) -> wgpu::Texture {
-        self.composite_depth_joined(
-            ctx,
-            width,
-            height,
-            runs,
-            camera,
-            metres_per_w,
-            near,
-            render_scale,
-            under,
-            &[],
-        )
-    }
-
-    /// As [`Self::composite_depth`], with `models`: a layer whose picture is
-    /// one of theirs is a model's, placed full frame, and lays down the
-    /// model's own depth at each pixel.
+    ///
+    /// A layer whose picture is one of `models` is a model's, placed full
+    /// frame, and lays down the model's own depth at each pixel.
     #[allow(clippy::too_many_arguments)]
     pub fn composite_depth_joined(
         &self,

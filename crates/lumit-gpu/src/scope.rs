@@ -184,17 +184,11 @@ fn colour_slot(rgb: [u8; 3]) -> [f32; 4] {
     ]
 }
 
-/// Pixel strides (x, y) that keep the sampled pixel count near [`MAX_SAMPLES`],
-/// scaling both axes by the same factor so coverage stays even — a copy of the
-/// CPU path's `strides`, so the GPU walks the identical sampled grid.
-pub fn strides(width: usize, height: usize) -> (usize, usize) {
-    let total = width.saturating_mul(height).max(1);
-    if total <= MAX_SAMPLES {
-        return (1, 1);
-    }
-    let factor = ((total as f64 / MAX_SAMPLES as f64).sqrt()).max(1.0);
-    let s = (factor.ceil() as usize).max(1);
-    (s, s)
+/// Pixel stride that keeps the sampled pixel count near [`MAX_SAMPLES`], the
+/// same on both axes so coverage stays even.
+fn stride(width: usize, height: usize) -> usize {
+    let total = width.saturating_mul(height);
+    (total as f64 / MAX_SAMPLES as f64).sqrt().ceil().max(1.0) as usize
 }
 
 pub struct ScopeEngine {
@@ -427,11 +421,9 @@ impl ScopeEngine {
         w: u32,
         h: u32,
     ) -> wgpu::Texture {
-        let (sx, sy) = strides(w as usize, h as usize);
-        let sx = sx.max(1) as u32;
-        let sy = sy.max(1) as u32;
-        let n_cols = w.div_ceil(sx).max(1);
-        let n_rows = h.div_ceil(sy).max(1);
+        let step = stride(w as usize, h as usize) as u32;
+        let n_cols = w.div_ceil(step).max(1);
+        let n_rows = h.div_ceil(step).max(1);
         let count_len = kind.count_len();
 
         let uniform = ScopeUniform {
@@ -439,8 +431,8 @@ impl ScopeEngine {
             grid: GRID,
             n_cols,
             n_rows,
-            sx,
-            sy,
+            sx: step,
+            sy: step,
             width: w,
             height: h,
             count_len,
@@ -650,7 +642,7 @@ mod tests {
 
     fn waveform_luma_counts(rgba: &[u8], w: usize, h: usize) -> Vec<u32> {
         let mut grid = vec![0u32; g() * g()];
-        let (sx, sy) = strides(w, h);
+        let step = stride(w, h);
         let (mut y, gg) = (0, g());
         while y < h {
             let mut x = 0;
@@ -659,9 +651,9 @@ mod tests {
                 let by = value_row(luma8(rgba[i], rgba[i + 1], rgba[i + 2]));
                 let bx = (x * gg / w).min(gg - 1);
                 grid[by * gg + bx] += 1;
-                x += sx;
+                x += step;
             }
-            y += sy;
+            y += step;
         }
         grid
     }

@@ -5,9 +5,7 @@
 //!
 //! **It is not an allocator.** It counts; it does not hand out bytes. A caller
 //! reserves and then allocates, and the ledger's honesty depends on the two
-//! agreeing — which is why `reserve_raster` exists, so the number reserved is
-//! computed by the same checked multiplication the allocation uses rather than
-//! by a second one that might round differently.
+//! agreeing.
 //!
 //! **It is not a promise that the memory exists.** A budget is a policy — 70% of
 //! the card, 60% of physical RAM — and the machine may still be short. What the
@@ -27,8 +25,6 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-
-use lumit_ingress::checked_raster_bytes;
 
 pub mod process;
 
@@ -64,21 +60,6 @@ pub enum BudgetError {
     /// free" tells somebody to lower the preview resolution.
     #[error("this needs {wanted} bytes of {} and {free} is free", tier.name())]
     Denied { tier: Tier, wanted: u64, free: u64 },
-
-    /// The sizes handed in did not multiply — a raster whose width times height
-    /// times depth does not fit in a `u64`, which is a number out of a file
-    /// rather than a picture.
-    #[error("the sizes do not make sense together")]
-    Overflow,
-}
-
-impl From<lumit_ingress::IngressError> for BudgetError {
-    fn from(_: lumit_ingress::IngressError) -> Self {
-        // Everything `checked_raster_bytes` can say is "these do not multiply";
-        // the byte and item ceilings are the reader's business, not the
-        // ledger's.
-        BudgetError::Overflow
-    }
 }
 
 /// What the ledger falls back to on a machine that **will not say** what it
@@ -441,30 +422,6 @@ impl Ledger {
         })
     }
 
-    /// [`Ledger::reserve`] for a raster, worked out by the same checked
-    /// multiplication the allocation will use.
-    ///
-    /// The pairing is the point: a caller that reserves `w * h * 4` and then
-    /// allocates `w * h * 8` has a ledger that lies, and a ledger that lies is
-    /// worse than none because it will confidently grant the frame that breaks
-    /// the machine.
-    ///
-    /// # Errors
-    ///
-    /// [`BudgetError::Overflow`] if the sizes do not multiply;
-    /// [`BudgetError::Denied`] if they do and there is no room.
-    pub fn reserve_raster(
-        self: &Arc<Self>,
-        tier: Tier,
-        width: u64,
-        height: u64,
-        channels: u64,
-        bytes_per_sample: u64,
-    ) -> Result<Reservation, BudgetError> {
-        let bytes = checked_raster_bytes(width, height, channels, bytes_per_sample)?;
-        self.reserve(tier, bytes)
-    }
-
     /// Take `bytes` if they fit, and answer `None` rather than an error if they
     /// do not — for the caller whose response to "no" is to do less rather than
     /// to stop.
@@ -804,20 +761,6 @@ mod tests {
             drop((one, two));
             assert_eq!(ledger.used(Tier::Vram), 0);
         }
-    }
-
-    #[test]
-    fn a_raster_is_reserved_by_the_arithmetic_that_will_allocate_it() {
-        let ledger = Ledger::with_budgets(1 << 30, 1 << 30);
-        let held = ledger.reserve_raster(Tier::Vram, 1920, 1080, 4, 2).unwrap();
-        assert_eq!(held.bytes(), 1920 * 1080 * 4 * 2);
-
-        assert_eq!(
-            ledger
-                .reserve_raster(Tier::Vram, u64::MAX, 2, 4, 4)
-                .unwrap_err(),
-            BudgetError::Overflow
-        );
     }
 
     #[test]

@@ -68,13 +68,6 @@ pub(crate) struct BundleObs {
     pub(crate) image: [f64; 2],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct BundleReport {
-    pub(crate) iterations: usize,
-    pub(crate) initial_mean_px: f64,
-    pub(crate) mean_px: f64,
-}
-
 /// Where `x` lands in `cam`'s image, together with the camera-frame vector the
 /// projection went through. `None` when the point is behind the camera.
 pub(crate) fn project_point(
@@ -313,16 +306,11 @@ pub(crate) fn bundle_adjust(
     // Asked once per iteration; `true` stops the loop where it stands. The
     // caller discards the half-adjusted model — see `solve_camera_cancellable`.
     cancel: &dyn Fn() -> bool,
-) -> BundleReport {
+) -> f64 {
     let width = layout_width(cams.len(), focals.len());
-    let (mut cost, initial_mean_px) = evaluate(cams, focals, points, obs, centre, huber_px);
-    let mut report = BundleReport {
-        iterations: 0,
-        initial_mean_px,
-        mean_px: initial_mean_px,
-    };
+    let (mut cost, mut mean_px) = evaluate(cams, focals, points, obs, centre, huber_px);
     if width == 0 || points.is_empty() || obs.is_empty() || !cost.is_finite() {
-        return report;
+        return mean_px;
     }
     let focal_base = cams.len().saturating_sub(1) * 6;
 
@@ -504,8 +492,7 @@ pub(crate) fn bundle_adjust(
                 points.copy_from_slice(&trial_points);
                 let relative = (cost - trial_cost) / cost.max(1e-300);
                 cost = trial_cost;
-                report.mean_px = trial_mean;
-                report.iterations += 1;
+                mean_px = trial_mean;
                 lambda = (lambda / 3.0).max(1e-12);
                 improved = relative > 1e-12;
                 break;
@@ -516,7 +503,7 @@ pub(crate) fn bundle_adjust(
             break;
         }
     }
-    report
+    mean_px
 }
 
 /// Refine one camera's pose against fixed 3D points — six unknowns, Gauss–
