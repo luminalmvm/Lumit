@@ -235,5 +235,5 @@ pub struct Particulate {
 /// the birth schedule and the layer's own timing, neither of which is a
 /// parameter, so neither is in the bag [`apply_cpu`](EffectDef::apply_cpu) is
 /// handed. The §1.6 oracle is [`points::closed::evaluate`] with
-/// [`points::raster::draw_discs`].
+/// [`points::raster::draw_stream`].
 pub struct ParticulateDef;

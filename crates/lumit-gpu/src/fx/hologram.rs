@@ -36,7 +36,7 @@ const ROW_WEAR: usize = 193;
 const FULL_PICTURES: u32 = 0b10_0010;
 
 /// One frame of Hologram. The rows mirror
-/// `lumit_core::fx::effects::hologram::HologramParams`.
+/// `lumit_core::fx::effects::holographic_foil::HolographicFoilParams`.
 #[derive(Debug, Clone, Copy)]
 pub struct HologramOp<'a> {
     pub rows: [[f32; 4]; HOLOGRAPHIC_FOIL_ROWS],
@@ -107,7 +107,7 @@ fn compute(
     })
 }
 
-fn pipeline_layout(
+pub(super) fn pipeline_layout(
     device: &wgpu::Device,
     label: &str,
     layout: &wgpu::BindGroupLayout,
@@ -306,20 +306,14 @@ impl Halver {
                 level(k - 1)
             };
             let output = level(k);
-            let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("fx-hologram-mip"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&input),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&output),
-                    },
+            let group = ctx.bind_group(
+                "fx-hologram-mip",
+                &self.layout,
+                [
+                    (0, wgpu::BindingResource::TextureView(&input)),
+                    (1, wgpu::BindingResource::TextureView(&output)),
                 ],
-            });
+            );
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("fx-hologram-mip"),
                 timestamp_writes: None,
@@ -444,25 +438,29 @@ impl FxEngine {
             (14, view(&centre)),
             (17, view(&bands)),
         ];
-        let mut entries = vec![
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: ubuf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 16,
-                resource: wgpu::BindingResource::Sampler(&fx.smooth),
-            },
-        ];
-        entries.extend(views.iter().map(|(binding, v)| wgpu::BindGroupEntry {
-            binding: *binding,
-            resource: wgpu::BindingResource::TextureView(v),
-        }));
-        let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-hologram"),
-            layout: &fx.layout,
-            entries: &entries,
-        });
+        let bind =
+            |label: &str, layout: &wgpu::BindGroupLayout, views: &[(u32, wgpu::TextureView)]| {
+                let mut entries = vec![
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: ubuf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 16,
+                        resource: wgpu::BindingResource::Sampler(&fx.smooth),
+                    },
+                ];
+                entries.extend(views.iter().map(|(binding, v)| wgpu::BindGroupEntry {
+                    binding: *binding,
+                    resource: wgpu::BindingResource::TextureView(v),
+                }));
+                ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(label),
+                    layout,
+                    entries: &entries,
+                })
+            };
+        let group = bind("fx-hologram", &fx.layout, &views);
         let mut enc = ctx.encoder("fx-hologram");
         let environment = view(op.environment.unwrap_or(src));
         let once = [
@@ -478,25 +476,7 @@ impl FxEngine {
             ),
         ];
         for ((layout, pipeline), views, [across, down]) in &once {
-            let mut entries = vec![
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: ubuf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 16,
-                    resource: wgpu::BindingResource::Sampler(&fx.smooth),
-                },
-            ];
-            entries.extend(views.iter().map(|(binding, v)| wgpu::BindGroupEntry {
-                binding: *binding,
-                resource: wgpu::BindingResource::TextureView(v),
-            }));
-            let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("fx-hologram-once"),
-                layout,
-                entries: &entries,
-            });
+            let group = bind("fx-hologram-once", layout, views);
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("fx-hologram-once"),
                 timestamp_writes: None,

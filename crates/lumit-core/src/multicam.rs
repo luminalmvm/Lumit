@@ -214,14 +214,10 @@ pub struct Shown {
 /// with no angle named, and on overflow.
 #[must_use]
 pub fn footage_at(doc: &Document, clip: &Clip, lt: Rational) -> Option<Shown> {
-    let at = clip.source_at(lt)?;
     match clip.source {
-        ClipSource::Footage(item) => Some(Shown {
-            item,
-            source_time: at,
-            streams: clip.audio_streams.clone(),
-        }),
+        ClipSource::Footage(_) => shown_by(clip, lt),
         ClipSource::Comp(_) => {
+            let at = clip.source_at(lt)?;
             let layer = angle_layer(doc, clip)?;
             let LayerKind::Sequence { clips } = &layer.kind else {
                 return None;
@@ -230,17 +226,21 @@ pub fn footage_at(doc: &Document, clip: &Clip, lt: Rational) -> Option<Shown> {
             let inner = clips
                 .iter()
                 .find(|c| c.place_start <= inner_lt && inner_lt < c.place_end())?;
-            let ClipSource::Footage(item) = inner.source else {
-                return None;
-            };
-            Some(Shown {
-                item,
-                source_time: inner.source_at(inner_lt)?,
-                streams: inner.audio_streams.clone(),
-            })
+            shown_by(inner, inner_lt)
         }
         ClipSource::Solid(_) | ClipSource::Adjustment => None,
     }
+}
+
+fn shown_by(clip: &Clip, lt: Rational) -> Option<Shown> {
+    let ClipSource::Footage(item) = clip.source else {
+        return None;
+    };
+    Some(Shown {
+        item,
+        source_time: clip.source_at(lt)?,
+        streams: clip.audio_streams.clone(),
+    })
 }
 
 /// What `clip` shows first: [`footage_at`] its start, or for a multicam clip
@@ -265,14 +265,7 @@ pub fn opens_on(doc: &Document, clip: &Clip) -> Option<Shown> {
         .iter()
         .filter(|c| c.place_start >= from && c.place_start < to)
         .min_by_key(|c| c.place_start)?;
-    let ClipSource::Footage(item) = inner.source else {
-        return None;
-    };
-    Some(Shown {
-        item,
-        source_time: inner.source_at(inner.place_start)?,
-        streams: inner.audio_streams.clone(),
-    })
+    shown_by(inner, inner.place_start)
 }
 
 pub fn heard_layers<'a>(doc: &'a Document, clip: &Clip) -> impl Iterator<Item = &'a Layer> {

@@ -279,18 +279,7 @@ fn read_layer_from<R: Read + Seek>(
 /// A 16 bit frame as the linear floats the compositor works in. A document's
 /// colour is sRGB encoded and its alpha is not.
 fn linear_f32(deep: &[u8], budget: &mut Budget) -> Result<Vec<u8>, MediaError> {
-    // The decode is a power for each sample, so it is worked out once for
-    // each value a sample can take.
-    let decode: Vec<f32> = (0..=u16::MAX)
-        .map(|v| {
-            let encoded = f32::from(v) / 65535.0;
-            if encoded <= 0.040_45 {
-                encoded / 12.92
-            } else {
-                ((encoded + 0.055) / 1.055).powf(2.4)
-            }
-        })
-        .collect();
+    let decode = crate::decode::depth::linear_table();
     let mut out = budget.vec_with_capacity::<u8>(deep.len() * 2)?;
     for (i, pair) in deep.chunks_exact(2).enumerate() {
         let v = u16::from_be_bytes([pair[0], pair[1]]);

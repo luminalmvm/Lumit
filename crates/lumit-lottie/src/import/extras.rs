@@ -31,9 +31,7 @@ pub(super) fn effects(
 ) -> Result<Vec<EffectInstance>, LottieError> {
     let mut out = Vec::new();
     for (n, e) in read::list(v, "ef").iter().enumerate() {
-        let name = text(e, "nm")
-            .filter(|n| !n.trim().is_empty())
-            .map_or_else(|| format!("Effect {}", n + 1), str::to_owned);
+        let name = read::named(e).map_or_else(|| format!("Effect {}", n + 1), str::to_owned);
         let here = path.property(&name);
         let values = read::list(e, "ef");
         let value = |i: usize| values.get(i).and_then(|p| p.get("v"));

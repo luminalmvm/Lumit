@@ -139,18 +139,4 @@ pub struct PhysicalLens {
     pub display: u32,
 }
 
-pub const LENS_ROWS: &[&str] = &[
-    "depth_of_field",
-    "lens_f_stop",
-    "lens_focus",
-    "disc_blades",
-    "disc_rotation",
-    "disc_roundness",
-    "disc_squeeze",
-    "disc_cat_eye",
-    "disc_rim",
-    "disc_rings",
-    "disc_fringe",
-    "disc_swirl",
-    "display",
-];
+pub const LENS_ROWS: &[&str] = &PhysicalLens::IDS;

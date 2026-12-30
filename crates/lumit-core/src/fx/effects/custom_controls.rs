@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{LazyLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -156,10 +156,7 @@ pub fn set_controls(inst: &mut EffectInstance, controls: &[Control]) {
 
 type RowCache = RwLock<HashMap<u64, &'static [ParamSchema]>>;
 
-fn cache() -> &'static RowCache {
-    static CACHE: OnceLock<RowCache> = OnceLock::new();
-    CACHE.get_or_init(|| RwLock::new(HashMap::new()))
-}
+static CACHE: LazyLock<RowCache> = LazyLock::new(RowCache::default);
 
 /// The rows a list of controls derives, built once per distinct list and kept
 /// until Lumit closes.
@@ -175,7 +172,7 @@ fn rows_of(inst: &EffectInstance) -> &'static [ParamSchema] {
     let mut hasher = DefaultHasher::new();
     list.hash(&mut hasher);
     let key = hasher.finish();
-    if let Ok(map) = cache().read() {
+    if let Ok(map) = CACHE.read() {
         if let Some(hit) = map.get(&key) {
             return hit;
         }
@@ -237,7 +234,7 @@ fn rows_of(inst: &EffectInstance) -> &'static [ParamSchema] {
         });
     }
     let built: &'static [ParamSchema] = Box::leak(rows.into_boxed_slice());
-    if let Ok(mut map) = cache().write() {
+    if let Ok(mut map) = CACHE.write() {
         map.insert(key, built);
     }
     built

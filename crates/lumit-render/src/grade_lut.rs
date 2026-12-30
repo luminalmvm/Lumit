@@ -24,7 +24,7 @@ use std::sync::Arc;
 use lumit_colour::bake::Artefact;
 use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::cpu::{blend_mix, blend_seam};
-use lumit_core::fx::effects::correction::combine::Run;
+use lumit_core::fx::effects::correction::{combine::Run, maths};
 use lumit_core::fx::effects::{lut::apply_cube_cpu, ocio::apply_table_cpu};
 use lumit_core::fx::markers::MarkerContext;
 use lumit_core::fx::params::Params;
@@ -66,13 +66,7 @@ impl CubeSpace {
     pub fn encode(self, x: f32) -> f32 {
         match self {
             Self::Video => x.signum() * x.abs().powf(1.0 / 2.4),
-            Self::Log => {
-                if x <= 0.007_812_5 {
-                    ACESCCT_A * x + ACESCCT_B
-                } else {
-                    (x.log2() + 9.72) / 17.52
-                }
-            }
+            Self::Log => maths::encode(x, 1),
             Self::Srgb => LutSpace::Srgb.from_linear([x; 3])[0],
         }
     }

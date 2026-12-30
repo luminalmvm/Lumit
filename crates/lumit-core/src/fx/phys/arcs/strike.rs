@@ -289,11 +289,6 @@ pub fn bolt(
     Some(out)
 }
 
-#[must_use]
-pub fn fresh(s: &ArcSettings, seed: u32, flash: i32) -> Option<std::sync::Arc<Vec<Segment>>> {
-    bolt(s, seed, flash, &|| false).map(std::sync::Arc::new)
-}
-
 fn forks(s: &ArcSettings, sl: u32, nd: f64, rough: f64, fw: f64, out: &mut Vec<Segment>) {
     let mains: Vec<Segment> = out
         .iter()

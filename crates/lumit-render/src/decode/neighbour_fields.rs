@@ -269,7 +269,7 @@ fn at_size(
     Leg::from_planes(&u, &v, &c, w, h)
 }
 
-fn grays(
+pub(super) fn grays(
     format: lumit_media::decode::PixelFormat,
     now: &[u8],
     then: &[u8],

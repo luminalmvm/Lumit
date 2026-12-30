@@ -20,6 +20,11 @@ fn lead(silence: Rational) -> Rational {
     quarter.min(Rational::new(3, 20).unwrap_or(Rational::ZERO))
 }
 
+fn gap(a: Rational, b: Rational) -> Rational {
+    let d = a.checked_sub(b).unwrap_or(Rational::ZERO);
+    d.max(d.checked_neg().unwrap_or(d))
+}
+
 fn blank(kind: TokenKind, start: Rational, end: Rational) -> Token {
     Token {
         kind,
@@ -117,14 +122,6 @@ pub(super) fn lay_out(
             // silence where there is one, so a word is never split from its
             // own clip.
             let centre = middle(from, h.start);
-            let distance = |e: &&Rational| {
-                let d = e.checked_sub(centre).unwrap_or(Rational::ZERO);
-                if d.is_negative() {
-                    d.checked_neg().unwrap_or(d)
-                } else {
-                    d
-                }
-            };
             let point = if same {
                 None
             } else {
@@ -134,7 +131,7 @@ pub(super) fn lay_out(
                     .get(lo..hi)
                     .unwrap_or_default()
                     .iter()
-                    .min_by_key(distance)
+                    .min_by_key(|e| gap(**e, centre))
                     .copied()
             };
             let b = edge(rate, point.unwrap_or(centre)).max(cursor);
@@ -329,17 +326,13 @@ pub(super) fn add_removed(doc: &Document, comp: &Composition, tokens: &mut Vec<T
         .collect();
     let mut placed: Vec<(usize, Token, (Rational, Rational))> = Vec::with_capacity(found.len());
     for (at, mut token, span) in found {
-        let distance = |e: &Rational| {
-            let d = e.checked_sub(at).unwrap_or(Rational::ZERO);
-            d.max(d.checked_neg().unwrap_or(d))
-        };
         let after = edges.partition_point(|e| *e < at);
         let below = after.checked_sub(1).and_then(|i| edges.get(i));
         let Some(e) = below
             .into_iter()
             .chain(edges.get(after))
             .copied()
-            .min_by_key(distance)
+            .min_by_key(|e| gap(*e, at))
         else {
             continue;
         };

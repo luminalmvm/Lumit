@@ -30,6 +30,7 @@ use crate::fx::effects::audio::dsp::{
     db::{db_of_gain, gain_of_db},
     envelope::GainReduction,
 };
+use crate::fx::effects::audio::modulation::{frame, put};
 use crate::fx::{
     audio_chain::AudioProcessor, audio_chain::AUDIO_CHANNELS, params::ParamId, registry::EffectDef,
     registry::EffectMetadata, schema::EffectSchema,
@@ -197,8 +198,7 @@ impl AudioProcessor for Gate {
             .zip(output.chunks_exact_mut(AUDIO_CHANNELS))
             .zip(levels)
         {
-            let l = came.first().copied().unwrap_or(0.0);
-            let r = came.get(1).copied().unwrap_or(l);
+            let (l, r) = frame(came);
 
             // The louder channel, so a stereo sound is gated as one thing
             // rather than half of it shutting on its own.
@@ -222,12 +222,7 @@ impl AudioProcessor for Gate {
                 ((level - threshold) * (ratio - 1.0)).max(range)
             };
             let gain = gain_of_db(st.reduction.process(want)) as f32;
-            if let Some(slot) = goes.first_mut() {
-                *slot = l * gain;
-            }
-            if let Some(slot) = goes.get_mut(1) {
-                *slot = r * gain;
-            }
+            put(goes, l * gain, r * gain);
         }
         true
     }

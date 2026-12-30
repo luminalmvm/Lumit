@@ -2658,7 +2658,7 @@ fn comp_walk(
         // This layer's effects (docs/08 §3.25): a Posterize time scoped to *this
         // layer* holds this layer's OWN effect stack on the coarse grid — its
         // effects sample the held time while the transform and source below stay
-        // live. Fed to resolve_stack_temporal as the *sample* time, so a
+        // live. Fed to resolve_stack_temporal_named as the *sample* time, so a
         // sample_temporally == false effect still holds at the true playhead
         // (§5); equal to `lt` when the stack has no this-layer Posterize.
         let effect_lt = lumit_core::fx::temporal::effect_time_on(layer, lt);

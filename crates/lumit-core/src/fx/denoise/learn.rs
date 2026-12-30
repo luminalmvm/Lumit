@@ -14,7 +14,7 @@
 //! frame, so never from a rebuild path.
 
 use super::atrous::{dilation, level_of, LEVELS};
-use super::space::{oetf, pixel_to_ycc, tone, CLEAR};
+use super::space::{oetf, picture_to_ycc, tone, CLEAR};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LearnIssue {
@@ -238,10 +238,7 @@ pub fn learn(rgba_linear: &[f32], w: u32, h: u32, sample: Option<[f32; 3]>) -> L
     if w < 8 || h < 8 || rgba_linear.len() != n * 4 {
         return unusable;
     }
-    let ycc: Vec<f32> = rgba_linear
-        .chunks_exact(4)
-        .flat_map(|p| pixel_to_ycc([p[0], p[1], p[2], p[3]]))
-        .collect();
+    let ycc = picture_to_ycc(rgba_linear);
     let clipped: Vec<bool> = rgba_linear
         .chunks_exact(4)
         .map(|p| {

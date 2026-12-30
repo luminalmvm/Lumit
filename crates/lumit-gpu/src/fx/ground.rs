@@ -43,7 +43,7 @@ struct GroundParams {
 
 impl FxEngine {
     /// `frame` with the ground drawn in where nothing in `depth` (clip w less
-    /// [`GroundOp::near`], as [`crate::Compositor::composite_depth`] makes it)
+    /// [`GroundOp::near`], as [`crate::Compositor::composite_depth_joined`] makes it)
     /// is nearer. Both textures are `w × h`.
     pub fn ground(
         &self,

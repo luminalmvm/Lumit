@@ -18,17 +18,7 @@ pub mod compressor;
 pub mod gate;
 pub mod limiter;
 
-use crate::fx::params::ParamId;
-
-/// What a row holds at this block's start, or `default` when the bake sent no
-/// number for it, which is what a saved instance older than the row looks
-/// like.
-fn row(values: &[(ParamId, f64)], id: ParamId, default: f64) -> f64 {
-    values
-        .iter()
-        .find(|(held, _)| *held == id)
-        .map_or(default, |(_, value)| *value)
-}
+use super::modulation::row;
 
 /// Milliseconds as whole frames at `rate`, which is how a time row becomes a
 /// delay line's length.

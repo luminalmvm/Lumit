@@ -90,11 +90,8 @@ pub(crate) fn still_input_key(
         return None;
     }
     let moves = !layer.masks.is_empty() || !layer.paint.is_empty() || !layer.own_colour_is_plain();
-    let lt = match moves {
-        true => lumit_core::time::layer_time(t_comp, layer.start_offset.0),
-        false => 0.0,
-    };
     let own = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+    let lt = if moves { own } else { 0.0 };
     // No text or shape is named here: their names live in the walk.
     let names = HashMap::new();
     fx_input_key(
