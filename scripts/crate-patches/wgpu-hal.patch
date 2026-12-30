@@ -662,7 +662,20 @@ diff --git a/src/vulkan/adapter.rs b/src/vulkan/adapter.rs
 index fd190fc..5c2e3ed 100644
 --- a/src/vulkan/adapter.rs
 +++ b/src/vulkan/adapter.rs
-@@ -1950,6 +1950,7 @@ impl super::Adapter {
+@@ -1547,7 +1547,11 @@ impl super::Instance {
+         let private_caps = super::PrivateCapabilities {
+             flip_y_requires_shift: phd_capabilities.device_api_version >= vk::API_VERSION_1_1
+                 || phd_capabilities.supports_extension(khr::maintenance1::NAME),
+-            imageless_framebuffers: match phd_features.imageless_framebuffer {
++            // AMD's driver writes a pass's pictures into the framebuffer as the
++            // pass begins, so two threads sharing one draw into each other's.
++            imageless_framebuffers: !phd_capabilities.driver.is_some_and(|driver| {
++                matches!(driver.driver_id, vk::DriverId::AMD_PROPRIETARY | vk::DriverId::AMD_OPEN_SOURCE)
++            }) && match phd_features.imageless_framebuffer {
+                 Some(features) => features.imageless_framebuffer == vk::TRUE,
+                 None => phd_features
+                     .imageless_framebuffer
+@@ -1950,6 +1954,7 @@ impl super::Adapter {
              family_index,
              queue_index,
              raw_queue,
@@ -670,7 +683,7 @@ index fd190fc..5c2e3ed 100644
              drop_guard,
              instance: Arc::clone(&self.instance),
              physical_device: self.raw,
-@@ -1963,6 +1964,7 @@ impl super::Adapter {
+@@ -1963,6 +1968,7 @@ impl super::Adapter {
              pipeline_cache_validation_key,
              vendor_id: self.phd_capabilities.properties.vendor_id,
              timestamp_period: self.phd_capabilities.properties.limits.timestamp_period,
@@ -678,7 +691,7 @@ index fd190fc..5c2e3ed 100644
              private_caps: self.private_caps.clone(),
              features,
              workarounds: self.workarounds,
-@@ -1972,6 +1974,9 @@ impl super::Adapter {
+@@ -1972,6 +1978,9 @@ impl super::Adapter {
                  self.private_caps.maximum_samplers,
              )),
              memory_allocations_counter: Default::default(),
@@ -688,7 +701,7 @@ index fd190fc..5c2e3ed 100644
          });
  
          let relay_semaphores = super::RelaySemaphores::new(&shared)?;
-@@ -2030,6 +2035,8 @@ impl super::Adapter {
+@@ -2030,6 +2039,8 @@ impl super::Adapter {
                      starting_free_list_chunk: suballocated_device_memory_block_size.start,
                      final_free_list_chunk: suballocated_device_memory_block_size.end,
                      initial_buddy_dedicated_size: suballocated_device_memory_block_size.start,
