@@ -64,9 +64,10 @@ In the Effect Controls panel:
 - **Invert**: keeps the background and cuts the subject away.
 - **Detail**: how much of the frame Robust Video Matting works at. Portrait is head and
   shoulders; Full body is a whole person at a distance.
-- **Frames**: which frames Analyse reads. **All frames** is the whole footage however the
-  layer is trimmed, **Layer in to out** is the frames between the layer's in and out
-  points, and **Work area** is the frames inside the composition's work area.
+- **Frames**: which frames Analyse reads. On a clip, **Clip in to out** is the default
+  and reads the source range the clip shows. On a layer, **Layer in to out** reads
+  between the layer's in and out points. **All frames** reads the whole footage and
+  is the default on a layer. **Work area** reads the frames inside the composition's work area.
   If the work area misses the clip, **Analyse** reads no frames. With no work area
   set, it reads the whole source.
   On a node graph box, **Layer in to out** is the whole composition.
