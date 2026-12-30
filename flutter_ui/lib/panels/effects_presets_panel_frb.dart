@@ -559,6 +559,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
     int depth = 0,
     String? library,
     int? count,
+    Widget? end,
   }) {
     final strip = HoverMark(
         builder: (context, lit) => GestureDetector(
@@ -594,6 +595,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
                           color: Color.lerp(_inLibrary ? t.textSecondary : t.textMuted, t.textPrimary, lit)),
                       overflow: TextOverflow.ellipsis),
                 ),
+                if (end != null)
+                  Padding(padding: const EdgeInsetsDirectional.only(end: 5), child: end),
                 if (count != null) Text('$count',style: t.small.copyWith(color:t.textMuted)),
               ],
             ),
@@ -645,6 +648,12 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
         }
 
         return [
+          if (key.startsWith(_PresetBrowser._modelsKey))
+            MenuRow(
+              key: const ValueKey('preset-models-refresh-folder'),
+              onPressed: () => run(_readModelsAgain),
+              child: Text(l10n.assetsRefresh),
+            ),
           if (_modelRoot(key) case final folder?) ...[
             MenuRow(
               key: const ValueKey('preset-models-reveal'),

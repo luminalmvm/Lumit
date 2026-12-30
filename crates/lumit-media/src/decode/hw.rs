@@ -27,7 +27,17 @@ pub(super) enum HwKind<'a> {
     Cuda,
 }
 
+const ON_VIDEO_HARDWARE: [ffi::AVCodecID; 4] = [
+    ffi::AV_CODEC_ID_H264,
+    ffi::AV_CODEC_ID_HEVC,
+    ffi::AV_CODEC_ID_AV1,
+    ffi::AV_CODEC_ID_VP9,
+];
+
 fn offers_vulkan(codec: &AVCodec) -> bool {
+    if !ON_VIDEO_HARDWARE.contains(&codec.id) {
+        return false;
+    }
     #[allow(clippy::unnecessary_cast)]
     let device_ctx = ffi::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32;
     (0..).map_while(|i| codec.hw_config(i)).any(|config| {

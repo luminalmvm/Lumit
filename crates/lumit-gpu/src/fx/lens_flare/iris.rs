@@ -5,6 +5,7 @@ use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 
 use super::tables::{float_atlas, FlareBand, GpuGlass, PackedReflectance, STAR_LEVELS};
+use crate::fx::hologram::pipeline_layout;
 use crate::fx::lens_blur::{bind_layout, Slot};
 use crate::GpuContext;
 
@@ -100,11 +101,7 @@ impl IrisFx {
             wgpu::ShaderStages::COMPUTE,
         );
         let compile = |layout: &wgpu::BindGroupLayout, entry: &str| {
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-lens-flare-iris-pl"),
-                bind_group_layouts: &[layout],
-                push_constant_ranges: &[],
-            });
+            let pl = pipeline_layout(device, "fx-lens-flare-iris-pl", layout);
             device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
@@ -204,20 +201,14 @@ impl IrisFx {
             }
             cpass.set_pipeline(&self.halve.1);
             for (level, pair) in (1u32..).zip(views.windows(2)) {
-                let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("fx-lens-flare-iris-halve"),
-                    layout: &self.halve.0,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 8,
-                            resource: wgpu::BindingResource::TextureView(&pair[0]),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 9,
-                            resource: wgpu::BindingResource::TextureView(&pair[1]),
-                        },
+                let group = ctx.bind_group(
+                    "fx-lens-flare-iris-halve",
+                    &self.halve.0,
+                    [
+                        (8, wgpu::BindingResource::TextureView(&pair[0])),
+                        (9, wgpu::BindingResource::TextureView(&pair[1])),
                     ],
-                });
+                );
                 let side = SIDE >> level;
                 cpass.set_bind_group(0, &group, &[]);
                 cpass.dispatch_workgroups(side.div_ceil(8), (side * FIELDS).div_ceil(8), 1);

@@ -115,11 +115,7 @@ pub(super) fn run_javascript(
         }
     };
     if context.current_depth >= MAXIMUM_DEPTH {
-        return Err(
-            "expressions nest more than a hundred deep — most likely two properties refer to \
-             each other"
-                .into(),
-        );
+        return Err(budget::TOO_DEEP.into());
     }
     script::run(&program.code, context, slot, vars)
 }

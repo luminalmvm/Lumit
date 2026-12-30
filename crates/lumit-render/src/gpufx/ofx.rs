@@ -21,37 +21,13 @@ type Tex = wgpu::Texture;
 /// that failed that is marked and not the effect everywhere it appears.
 static ERRORED: Mutex<BTreeMap<Uuid, String>> = Mutex::new(BTreeMap::new());
 
-/// Every op that failed, and why — newest wins for a given instance.
-///
-/// Empty on a session with no plugins, and on a session whose plugins all
-/// worked, which is what the frontend draws nothing for.
-#[must_use]
-pub fn errored_ops() -> Vec<(Uuid, String)> {
-    ERRORED
-        .lock()
-        .map(|table| {
-            table
-                .iter()
-                .map(|(id, why)| (*id, why.clone()))
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default()
-}
-
 /// Why this one op's last frame was a placeholder, if it was.
 ///
-/// The single-instance question, beside the whole-table one: the panel asks it
-/// once per effect card it draws, and cloning the table for each of those would
-/// be a copy per card per rebuild.
+/// The panel asks it once per effect card it draws, and cloning the table for
+/// each of those would be a copy per card per rebuild.
 #[must_use]
 pub fn error_of(instance: Uuid) -> Option<String> {
     ERRORED.lock().ok()?.get(&instance).cloned()
-}
-
-pub fn clear_errored(instance: Uuid) {
-    if let Ok(mut table) = ERRORED.lock() {
-        table.remove(&instance);
-    }
 }
 
 const SWITCHED_OFF: &str = "plugin_disabled";

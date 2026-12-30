@@ -1,9 +1,7 @@
-use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, FxEngine};
-use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,29 +69,9 @@ impl Kernel {
             ],
             wgpu::ShaderStages::COMPUTE,
         );
-        let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(working, include_str!("../fx_clone_cover.wgsl")).into(),
-            ),
-        });
-        let pipeline_layout = ctx
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[&layout],
-                push_constant_ranges: &[],
-            });
-        let pipeline = ctx
-            .device
-            .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                module: &module,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                cache: None,
-            });
+        let module = ctx.effect_shader(label, include_str!("../fx_clone_cover.wgsl"));
+        let pipeline_layout = ctx.effect_layout(label, &[&layout]);
+        let pipeline = ctx.compute_pipeline(label, Some(&pipeline_layout), &module, "main");
         Self {
             layout,
             pipeline,

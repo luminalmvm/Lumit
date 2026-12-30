@@ -30,6 +30,7 @@ pub(super) fn plan(
         magnified: 1.0,
         chain: &[],
         between: &[],
+        ahead: &[],
         filed: None,
         inputs: None,
         strips: ctx.strips + u8::from(film),

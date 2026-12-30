@@ -13,9 +13,8 @@
 //!   last save, or matching its own last autosave, is skipped. Otherwise an
 //!   editor left open overnight would rewrite the same five copies until the
 //!   real work was rotated off the end of them — the opposite of a safety net.
-//! - **A project with nowhere to write is skipped.** Autosaves live beside the
-//!   project file, so an unsaved project has no folder to put them in. The
-//!   crash journal is what covers that case (docs/10 §4).
+//! - **A project never saved is copied beside its crash journal**, since it has
+//!   no folder of its own, and the next start offers the copy back.
 //! - **No lock is held across the write.** The decision and the snapshot are
 //!   taken under the project's read guard, the guard is dropped, and only then
 //!   does anything touch the disk — the rule from docs/14 §5. A save is seconds of
@@ -176,10 +175,7 @@ pub(crate) fn sweep(keep: u32) {
 }
 
 pub(crate) fn sweep_one(id: Uuid, keep: u32) -> Option<PathBuf> {
-    let state = {
-        let projects = crate::api::state::PROJECTS.read().ok()?;
-        projects.get(&id).cloned()?
-    };
+    let state = crate::api::state::lookup::project(id).ok()?;
     let marked = lock(&LAST).get(&id).copied();
 
     // Under the guard: the decision, the path, and an `Arc` clone of the
@@ -190,7 +186,8 @@ pub(crate) fn sweep_one(id: Uuid, keep: u32) -> Option<PathBuf> {
         if revision == state.saved_revision || marked == Some(revision) {
             return None;
         }
-        let target = state.path.clone()?;
+        let journal = || state.journal.lock().ok()?.as_ref()?.start_file();
+        let target = state.path.clone().or_else(journal)?;
         (state.store.snapshot(), target, revision)
     };
 

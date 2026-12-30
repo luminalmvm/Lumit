@@ -76,16 +76,4 @@ pub struct PhysicalLayer {
     pub sweep_width: f32,
 }
 
-pub const LAYER_ROWS: &[&str] = &[
-    "physical_emitter_layer",
-    "density_placement",
-    "emitter_resolution",
-    "layer_reads",
-    "emit_threshold",
-    "emit_contrast",
-    "layer_colour",
-    "show_layer",
-    "wear_softness",
-    "sweep_from",
-    "sweep_width",
-];
+pub const LAYER_ROWS: &[&str] = &PhysicalLayer::IDS;

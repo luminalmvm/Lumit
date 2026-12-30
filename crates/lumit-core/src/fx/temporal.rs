@@ -418,7 +418,7 @@ pub fn precomp_shutter(
 /// plugin that registered at run time. A placeholder is not: it is a
 /// name this build does not understand, kept so the project round-trips, and it
 /// renders as identity.
-fn is_catalogued(e: &EffectInstance) -> bool {
+pub(super) fn is_catalogued(e: &EffectInstance) -> bool {
     matches!(
         e.effect.namespace,
         EffectNamespace::Builtin | EffectNamespace::Ofx | EffectNamespace::Lfx

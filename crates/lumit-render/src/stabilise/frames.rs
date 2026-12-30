@@ -61,47 +61,45 @@ pub fn start(
 ) -> Option<Feed> {
     let (head_tx, head_rx) = sync_channel::<Option<(Opened, Vec<(usize, usize)>)>>(1);
     let (tx, rx) = sync_channel::<Plane>(QUEUE);
-    let spawned = std::thread::Builder::new()
-        .name("lumit-stabilise-decode".into())
-        .spawn(move || {
-            let Some(mut frames) = open() else {
-                let _ = head_tx.send(None);
+    let spawned = crate::drawing_thread::start("lumit-stabilise-decode", move || {
+        let Some(mut frames) = open() else {
+            let _ = head_tx.send(None);
+            return;
+        };
+        let (clip, w, h, fps) = frames.info();
+        let (w, h) = (w as usize, h as usize);
+        if clip == 0 || w == 0 || h == 0 || !fps.is_finite() || fps <= 0.0 {
+            let _ = head_tx.send(None);
+            return;
+        }
+        let div = w.max(h).div_ceil(TRACK_EDGE).max(1);
+        let scale = frames.analysis_scale();
+        let to_layer = if scale > 0.0 { 1.0 / scale } else { 1.0 };
+        let opened = Opened {
+            clip,
+            width: w,
+            height: h,
+            fps,
+            to_layer,
+            div,
+        };
+        let ranges = ranges(&opened);
+        if head_tx.send(Some((opened, ranges.clone()))).is_err() {
+            return;
+        }
+        for n in ranges.into_iter().flat_map(|(first, last)| first..=last) {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            let Some(luma) = frames.luma(n) else {
                 return;
             };
-            let (clip, w, h, fps) = frames.info();
-            let (w, h) = (w as usize, h as usize);
-            if clip == 0 || w == 0 || h == 0 || !fps.is_finite() || fps <= 0.0 {
-                let _ = head_tx.send(None);
+            let luma = shrink(&luma, w, h, div);
+            if tx.send(Plane { n, luma }).is_err() {
                 return;
             }
-            let div = w.max(h).div_ceil(TRACK_EDGE).max(1);
-            let scale = frames.analysis_scale();
-            let to_layer = if scale > 0.0 { 1.0 / scale } else { 1.0 };
-            let opened = Opened {
-                clip,
-                width: w,
-                height: h,
-                fps,
-                to_layer,
-                div,
-            };
-            let ranges = ranges(&opened);
-            if head_tx.send(Some((opened, ranges.clone()))).is_err() {
-                return;
-            }
-            for n in ranges.into_iter().flat_map(|(first, last)| first..=last) {
-                if cancel.load(Ordering::Relaxed) {
-                    return;
-                }
-                let Some(luma) = frames.luma(n) else {
-                    return;
-                };
-                let luma = shrink(&luma, w, h, div);
-                if tx.send(Plane { n, luma }).is_err() {
-                    return;
-                }
-            }
-        });
+        }
+    });
     if spawned.is_err() {
         return None;
     }

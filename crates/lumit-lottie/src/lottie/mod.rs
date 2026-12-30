@@ -31,7 +31,7 @@ mod dotlottie;
 pub(crate) mod effects;
 mod layers;
 pub(crate) mod morph;
-mod shapes;
+pub(crate) mod shapes;
 mod text;
 pub(crate) mod value;
 

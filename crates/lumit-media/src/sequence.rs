@@ -233,19 +233,22 @@ fn numbered(file: &Path, fewer_digits: bool) -> Option<Run> {
 fn numbered_among(file: &Path, fewer_digits: bool, folder: &mut Folder) -> Option<Run> {
     let dir = file.parent()?;
     let name = file.file_name()?.to_str()?;
-    let ways = splits(name);
 
     // `image2` scans the whole path for its field, so any other `%` in it —
     // directory included — would be read as one.
-    if ways.is_empty() || dir.as_os_str().to_str()?.contains('%') || name.contains('%') {
+    if splits(name).is_empty() || dir.as_os_str().to_str()?.contains('%') || name.contains('%') {
         return None;
     }
+
+    let names = folder.names(dir)?;
+    let name = lumit_ingress::names::find(names.iter().map(String::as_str), name).unwrap_or(name);
+    let ways = splits(name);
 
     // Every neighbour that shares the prefix and the suffix, with its digits.
     // `%06d` does not name `frame7.png`, so a differently-padded name is a
     // different run, but `%01d` names `frame7.png` and `frame12.png` both.
     let mut numbers: Vec<HashSet<(u32, usize)>> = vec![HashSet::new(); ways.len()];
-    for other in folder.names(dir)? {
+    for other in names {
         for (way, numbers) in ways.iter().zip(&mut numbers) {
             let Some(p) = split_at(other, way.prefix.len()) else {
                 continue;
@@ -691,6 +694,19 @@ mod tests {
         write_run(dir.path(), "pad", 1, ".ppm", &[9]);
         let run = detect(&dir.path().join("pad11.ppm")).unwrap();
         assert_eq!((run.start, run.count), (8, 4));
+    }
+
+    #[test]
+    fn a_run_the_disk_spells_another_way_is_still_a_run() {
+        for (asked, disks) in [("\u{e9}", "e\u{301}"), ("e\u{301}", "\u{e9}")] {
+            let dir = tempfile::tempdir().unwrap();
+            for n in 1..=3 {
+                std::fs::write(dir.path().join(format!("{disks}_{n:04}.png")), b"x").unwrap();
+            }
+            let run = detect(&dir.path().join(format!("{asked}_0002.png"))).unwrap();
+            assert_eq!((run.start, run.count), (1, 3));
+            assert!(run.file_at(2).is_file());
+        }
     }
 
     #[test]

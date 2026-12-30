@@ -59,14 +59,17 @@ fn test_plugin() -> Option<PathBuf> {
     None
 }
 
+fn binary_in(root: &Path) -> PathBuf {
+    root.join("Test.ofx.bundle")
+        .join("Contents")
+        .join(BUNDLE_ARCH_DIR)
+        .join("test.ofx")
+}
+
 fn a_bundle_in(root: &Path) -> Option<PathBuf> {
     let source = test_plugin()?;
-    let dir = root
-        .join("Test.ofx.bundle")
-        .join("Contents")
-        .join(BUNDLE_ARCH_DIR);
-    std::fs::create_dir_all(&dir).ok()?;
-    let binary = dir.join("test.ofx");
+    let binary = binary_in(root);
+    std::fs::create_dir_all(binary.parent()?).ok()?;
     std::fs::copy(&source, &binary).ok()?;
     Some(binary)
 }
@@ -80,6 +83,10 @@ fn skipped(test: &str) {
 }
 
 fn a_broker(root: &Path, env: &[(&str, &str)]) -> Option<(Broker, u32)> {
+    a_broker_given(root, env, Duration::from_secs(2))
+}
+
+fn a_broker_given(root: &Path, env: &[(&str, &str)], warm_up: Duration) -> Option<(Broker, u32)> {
     let binary = a_bundle_in(root)?;
     let mut config = BrokerConfig::new(binary, FRAME);
     // The shipped deadlines are ten seconds and two (docs/12 §2.3). A test that
@@ -88,7 +95,7 @@ fn a_broker(root: &Path, env: &[(&str, &str)]) -> Option<(Broker, u32)> {
     // the mechanism, not a test hook.
     config.quirks.render_timeout = Duration::from_millis(400);
     config.quirks.control_timeout = Duration::from_secs(5);
-    config.quirks.warm_up_timeout = Duration::from_secs(2);
+    config.quirks.warm_up_timeout = warm_up;
     config.exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_lumit-ofx-broker")));
     config.env = env
         .iter()
@@ -557,6 +564,49 @@ fn a_parked_broker_wakes_for_its_next_frame_and_renders_as_before() {
 }
 
 #[test]
+fn a_parked_plugin_that_will_not_start_again_is_put_away_after_three_tries() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let Some((mut broker, plugin)) = a_broker(root.path(), &[]) else {
+        skipped("a_parked_plugin_that_will_not_start_again_is_put_away_after_three_tries");
+        return;
+    };
+    broker.park();
+    std::fs::remove_file(binary_in(root.path())).expect("the plugin's file is gone");
+
+    for tries in 1..=3 {
+        assert!(!broker.is_disabled());
+        let made = broker.create_instance(plugin, Context::Filter, ParamSnapshot::new());
+        assert!(made.is_err());
+        assert_eq!(broker.strikes(), tries);
+    }
+    assert!(broker.is_disabled());
+    assert_eq!(broker.restarts(), 0);
+}
+
+#[test]
+fn a_plugin_stuck_making_its_instances_again_is_waited_for_once() {
+    let root = tempfile::tempdir().expect("a temp dir");
+    let Some((mut broker, plugin)) = a_broker_given(root.path(), &[], Duration::from_secs(1))
+    else {
+        skipped("a_plugin_stuck_making_its_instances_again_is_waited_for_once");
+        return;
+    };
+    for _ in 0..3 {
+        broker
+            .create_instance(plugin, Context::Filter, ParamSnapshot::new())
+            .expect("an instance");
+    }
+    broker.park();
+    let mark = binary_in(root.path()).with_extension(lumit_ofx_testplug::hang::MAKE_MARK);
+    std::fs::write(mark, b"").expect("the plugin hangs from here on");
+
+    let made = broker.create_instance(plugin, Context::Filter, ParamSnapshot::new());
+    assert!(made.is_err());
+    assert_eq!((broker.strikes(), broker.restarts()), (1, 0));
+    assert!(broker.is_parked());
+}
+
+#[test]
 fn a_bundle_described_in_parts_says_what_one_process_says() {
     let Ok(root) = tempfile::tempdir() else {
         return;
@@ -565,12 +615,7 @@ fn a_bundle_described_in_parts_says_what_one_process_says() {
         skipped("a_bundle_described_in_parts_says_what_one_process_says");
         return;
     };
-    let binary = root
-        .path()
-        .join("Test.ofx.bundle")
-        .join("Contents")
-        .join(BUNDLE_ARCH_DIR)
-        .join("test.ofx");
+    let binary = binary_in(root.path());
     for (part, processes) in [(1, 1), (1, 3), (3, 2)] {
         let mut config = BrokerConfig::new(binary.clone(), FRAME);
         config.exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_lumit-ofx-broker")));

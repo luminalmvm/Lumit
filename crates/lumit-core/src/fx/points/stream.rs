@@ -6,6 +6,29 @@ use super::*;
 const RAND01_ATTR: u32 = 96;
 
 impl PointsStream {
+    pub(crate) fn still(
+        points: impl Iterator<Item = ([f32; 2], f32, f32)>,
+        [r, g, b, a]: [f32; 4],
+        projection: Projection,
+    ) -> Self {
+        let mut out = Self {
+            projection,
+            ..Self::default()
+        };
+        let colour = [r * a, g * a, b * a, a];
+        for (i, ([x, y], size, rotation)) in points.take(CAP_HARD as usize).enumerate() {
+            out.position.push([x, y, 0.0]);
+            out.speed.push([0.0; 3]);
+            out.age.push(0.0);
+            out.life.push(1.0);
+            out.size.push(size);
+            out.rotation.push(rotation);
+            out.colour.push(colour);
+            out.id.push(i as u64);
+        }
+        out
+    }
+
     /// The named column `name`, filled in for every point so it can be
     /// written, holding `width` numbers a point: 1, 2 or 4. A new one starts
     /// at 0, and one that was wider keeps nothing in the numbers it gives

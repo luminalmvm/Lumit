@@ -215,7 +215,7 @@ impl GroupPack {
         copies: &[Layer],
     ) -> Result<Op, OpError> {
         self.order.insert(self.position, &[precomp])?;
-        at_the_end(&mut self.order, copies)?;
+        self.order.append(copies);
         Ok(Op::SetGroupOrder {
             comp,
             order: Box::new(self.order),
@@ -292,7 +292,7 @@ impl Nested {
         inner.groups = self.groups.clone();
         let groups = self.groups.iter().map(|group| group.id).collect();
         let mut order = self.order.clone().keep_only(&groups, &self.layers)?;
-        at_the_end(&mut order, copies)?;
+        order.append(copies);
         order.apply(inner)
     }
 
@@ -317,24 +317,12 @@ impl Nested {
         copies: &[Layer],
     ) -> Result<Op, OpError> {
         self.order.insert(self.at, &[precomp])?;
-        at_the_end(&mut self.order, copies)?;
+        self.order.append(copies);
         Ok(Op::SetGroupOrder {
             comp,
             order: Box::new(self.order),
         })
     }
-}
-
-fn at_the_end(order: &mut GroupOrder, copies: &[Layer]) -> Result<(), OpError> {
-    let index = order.siblings(None).map_or(0, <[_]>::len);
-    let ids: Vec<_> = copies.iter().map(|copy| copy.id).collect();
-    order.insert(
-        GroupPosition {
-            parent: None,
-            index,
-        },
-        &ids,
-    )
 }
 
 fn worn(layer: &Layer) -> impl Iterator<Item = &EffectInstance> {

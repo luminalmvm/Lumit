@@ -108,6 +108,7 @@ impl Headless {
             host.main = Some(info.comp);
             return Ok((host, missing));
         }
+        crate::claim::remember(&path);
         let (mut doc, _) = lumit_project::open(&path)
             .map_err(|e| format!("{} could not be opened: {e}.", path.display()))?;
         let owner = lumit_project::pack::autosave_owner(&path);
@@ -545,6 +546,15 @@ impl Host for Headless {
             |e| ScriptError::Failed(format!("{} could not be saved: {e}.", target.display()));
         let (doc, _) =
             lumit_project::publication::snapshot(&self.store.snapshot(), dir).map_err(failed)?;
+        if self.path().as_ref() == Some(&target) {
+            if let Some(kept) = crate::claim::keep_other(&target).map_err(failed)? {
+                note!(
+                    "{} had changed. That version is kept as {}",
+                    target.display(),
+                    kept.display()
+                );
+            }
+        }
         let saved = if doc.packed.is_empty() {
             lumit_project::save(&doc, &target)
         } else {
@@ -559,6 +569,7 @@ impl Host for Headless {
             .map(|_| ())
         };
         saved.map_err(failed)?;
+        crate::claim::remember(&target);
         *self.path.borrow_mut() = Some(target.clone());
         self.saved.set(Some(revision));
         Ok(target)

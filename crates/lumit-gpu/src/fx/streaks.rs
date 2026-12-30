@@ -83,6 +83,9 @@ fn sweep(w: u32, h: u32, k: f32, most: u32, op: &RadialBlurOp) -> Option<Sweep> 
         ([edge, edge], [fw + 2.0 * edge, fh + 2.0 * edge])
     };
     let room = most as f32;
+    if count.max(far * span) > MOST_TAPS {
+        return None;
+    }
     if size[0] > room || size[1] > room || size[0] * size[1] > 3.0 * fw * fh {
         return None;
     }
@@ -200,9 +203,10 @@ impl FxEngine {
         let fx = self.sampled(ctx);
         let out = work_texture(ctx, w, h, "fx-radial-blur-out");
         let half = 0.5 * (w as f32).hypot(h as f32);
-        let k = op.amount_px / half.max(1e-6);
+        let amount_px = op.amount_px.min(WIDEST_PX);
+        let k = amount_px / half.max(1e-6);
         let room = ctx.device.limits().max_texture_dimension_2d;
-        let parts = (matte.is_none() && op.edge != MIRROR && op.amount_px > WIDE_SWEEP)
+        let parts = (matte.is_none() && op.edge != MIRROR && amount_px > WIDE_SWEEP)
             .then(|| sweep(w, h, k, room, op))
             .flatten();
         if let Some(Sweep { size, near, far }) = parts {

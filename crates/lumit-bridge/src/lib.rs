@@ -124,6 +124,7 @@ mod media;
 mod motion_path;
 mod name_ahead;
 mod names;
+mod never_saved;
 mod otio;
 mod outlines;
 mod packing;

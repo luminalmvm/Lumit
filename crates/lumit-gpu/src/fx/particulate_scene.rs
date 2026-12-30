@@ -3,7 +3,7 @@
 //! over clip w beside the picture for the compositor to join it with the 3D
 //! layers by (`fx_particulate_scene.wgsl`).
 
-use super::particulate::{scan_len, ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK, SCAN_HEAD};
+use super::particulate::{laid, scan_len, ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK, SCAN_HEAD};
 use super::{work_texture, FxEngine};
 use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
@@ -283,7 +283,8 @@ impl FxEngine {
             r: f64::from(view.fallback),
             ..wgpu::Color::TRANSPARENT
         };
-        let Some(pass) = self.particulate_prepare(ctx, src, w, h, sprite, op) else {
+        let each = laid(op, view.target, view.scale, Some((view.lens, view.k)));
+        let Some(pass) = self.particulate_prepare(ctx, src, (w, h), sprite, op, each) else {
             clear(&mut enc, &out_view, wgpu::Color::TRANSPARENT);
             clear(&mut enc, &inv_view, fallback);
             return (out, inv_w);
@@ -450,38 +451,53 @@ impl FxEngine {
             _ => &set.normal,
         };
         let depth_view = view_of(&depth);
+        drop(enc);
         for (pipeline, target, load, test) in [
             (colour, &out_view, wgpu::Color::TRANSPARENT, None),
             (&set.depth, &inv_view, fallback, Some(&depth_view)),
         ] {
-            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("fx-particulate-scene"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(load),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: test.map(|view| wgpu::RenderPassDepthStencilAttachment {
-                    view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: wgpu::StoreOp::Discard,
+            pass.lay(ctx, |enc, at, first| {
+                let clear = |colour| {
+                    if first {
+                        wgpu::LoadOp::Clear(colour)
+                    } else {
+                        wgpu::LoadOp::Load
+                    }
+                };
+                let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("fx-particulate-scene"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: target,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: clear(load),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: test.map(|view| {
+                        wgpu::RenderPassDepthStencilAttachment {
+                            view,
+                            depth_ops: Some(wgpu::Operations {
+                                load: if first {
+                                    wgpu::LoadOp::Clear(0.0)
+                                } else {
+                                    wgpu::LoadOp::Load
+                                },
+                                store: wgpu::StoreOp::Store,
+                            }),
+                            stencil_ops: None,
+                        }
                     }),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
+                    ..Default::default()
+                });
+                rp.set_pipeline(pipeline);
+                rp.set_bind_group(0, &pass.empty, &[]);
+                rp.set_bind_group(1, &pass.draw_bind, &[]);
+                rp.set_bind_group(2, &pass.empty, &[]);
+                rp.set_bind_group(3, &scene, &[]);
+                rp.draw_indirect(&pass.args, at);
             });
-            rp.set_pipeline(pipeline);
-            rp.set_bind_group(0, &pass.empty, &[]);
-            rp.set_bind_group(1, &pass.draw_bind, &[]);
-            rp.set_bind_group(2, &pass.empty, &[]);
-            rp.set_bind_group(3, &scene, &[]);
-            rp.draw_indirect(&pass.args, 0);
         }
-        drop(enc);
         (out, inv_w)
     }
 
@@ -496,7 +512,7 @@ impl FxEngine {
         op: &ParticulateOp<'_>,
         n: u32,
     ) -> Option<(u32, Vec<u32>)> {
-        let pass = self.particulate_prepare(ctx, src, w, h, None, op)?;
+        let pass = self.particulate_prepare(ctx, src, (w, h), None, op, 0.0)?;
         let (n, cap) = (u64::from(n.min(op.cap)), u64::from(op.cap));
         // (first word in the stream, words) for position, size, turn, colour
         // and id.

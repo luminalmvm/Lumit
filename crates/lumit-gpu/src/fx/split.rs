@@ -174,18 +174,6 @@ impl FxEngine {
         out
     }
 
-    pub fn chromatic_aberration(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        matte: Option<&wgpu::Texture>,
-        f: &ChromaticAberrationOp,
-    ) -> wgpu::Texture {
-        self.chromatic_aberration_in(ctx, src, w, h, matte, f, [0.0, 0.0, w as f32, h as f32])
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn chromatic_aberration_in(
         &self,

@@ -1128,7 +1128,7 @@ fn comp_walk(
             let lumit_core::model::LayerKind::Precomp { comp: nested_id } = &src.kind else {
                 return clip_source_draw(src, mode);
             };
-            if visited_path.contains(nested_id) {
+            if lumit_core::nesting::stops(&visited_path, nested_id) {
                 return None;
             }
             let nested = doc.comp(*nested_id)?;
@@ -2658,7 +2658,7 @@ fn comp_walk(
         // This layer's effects (docs/08 §3.25): a Posterize time scoped to *this
         // layer* holds this layer's OWN effect stack on the coarse grid — its
         // effects sample the held time while the transform and source below stay
-        // live. Fed to resolve_stack_temporal as the *sample* time, so a
+        // live. Fed to resolve_stack_temporal_named as the *sample* time, so a
         // sample_temporally == false effect still holds at the true playhead
         // (§5); equal to `lt` when the stack has no this-layer Posterize.
         let effect_lt = lumit_core::fx::temporal::effect_time_on(layer, lt);
@@ -3008,7 +3008,7 @@ fn comp_walk(
                         lumit_core::template::placed::for_clip(doc, comp, layer, clip, lt, t_comp);
                     let doc = placed.as_ref().unwrap_or(doc);
                     let nested = lumit_core::multicam::nested_for(doc, clip)
-                        .filter(|_| !visited.contains(&nested_id))?;
+                        .filter(|_| !lumit_core::nesting::stops(visited, &nested_id))?;
                     let forced = match then {
                         Some((_, Some(mb))) => {
                             Some(lumit_core::fx::temporal::motion_blur_forced(&nested, mb))
@@ -3199,7 +3199,7 @@ fn comp_walk(
             // Guarded so a Precomp acting as an adjustment falls
             // through to the adjustment arm below rather than drawing its comp.
             LayerKind::Precomp { comp: nested_id } if !adjusts => {
-                if visited.contains(nested_id) {
+                if lumit_core::nesting::stops(visited, nested_id) {
                     continue; // cycle guard
                 }
                 let lt = shown_lt;

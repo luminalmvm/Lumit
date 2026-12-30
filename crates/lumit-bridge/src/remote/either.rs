@@ -9,16 +9,7 @@ use crate::api::remote::{BridgeExportNewsKind, BridgeRemoteJob};
 
 impl Remote {
     pub(super) fn jobs(&self) -> Vec<BridgeRemoteJob> {
-        let account = self.account.lock().map(|a| a.clone()).unwrap_or_default();
-        let mut jobs: Vec<Job> = self.jobs.lock().map_or_else(
-            |_| Vec::new(),
-            |jobs| {
-                jobs.values()
-                    .filter(|j| j.account == account)
-                    .cloned()
-                    .collect()
-            },
-        );
+        let mut jobs = self.mine(|_| true);
         // Oldest first, as the export queue lists its own.
         jobs.sort_by(|a, b| a.created.cmp(&b.created).then(a.job.cmp(&b.job)));
         jobs.iter().map(|j| j.bridge(self.rate(j.job))).collect()

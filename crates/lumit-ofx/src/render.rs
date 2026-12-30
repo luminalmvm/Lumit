@@ -889,14 +889,10 @@ fn is_identity(
         keys::RENDER_WINDOW,
         PropValue::Int(request.bounds.as_array().to_vec()),
     );
-    if let Ok(field) = PropValue::string(values::IMAGE_FIELD_NONE) {
-        in_args.seed(keys::FIELD_TO_RENDER, field);
-    }
+    in_args.seed_string(keys::FIELD_TO_RENDER, values::IMAGE_FIELD_NONE);
 
     let mut seed = PropertySet::new();
-    if let Ok(empty) = PropValue::string("") {
-        seed.seed(keys::NAME, empty);
-    }
+    seed.seed_string(keys::NAME, "");
     seed.seed(keys::TIME, PropValue::double(request.time));
 
     let (status, answer) =
@@ -947,9 +943,7 @@ fn sequence_args(request: &RenderRequest, device: Option<&DeviceImages>) -> Prop
 fn render_args(request: &RenderRequest, device: Option<&DeviceImages>) -> PropertySet {
     let mut args = PropertySet::new();
     args.seed(keys::TIME, PropValue::double(request.time));
-    if let Ok(field) = PropValue::string(values::IMAGE_FIELD_NONE) {
-        args.seed(keys::FIELD_TO_RENDER, field);
-    }
+    args.seed_string(keys::FIELD_TO_RENDER, values::IMAGE_FIELD_NONE);
     args.seed(
         keys::RENDER_WINDOW,
         PropValue::Int(request.bounds.as_array().to_vec()),
