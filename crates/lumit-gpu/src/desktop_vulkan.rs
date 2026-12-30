@@ -16,6 +16,8 @@ unsafe impl vk::TaggedStructure for Vp9Features {
 unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for Vp9Features {}
 unsafe impl vk::ExtendsDeviceCreateInfo for Vp9Features {}
 
+const NVIDIA: u32 = 0x10de;
+
 #[derive(Clone)]
 pub struct VideoQueues {
     local_heap: Option<LocalHeap>,
@@ -27,6 +29,12 @@ pub struct VideoQueues {
     pub core_features: vk::PhysicalDeviceFeatures,
     pub media_features: media_features::MediaFeatures,
     pub presentation_queue: Option<u32>,
+}
+
+const AMD: u32 = 0x1002;
+
+fn vulkan_encoding(windows: bool, vendor: u32) -> bool {
+    !(windows && vendor == AMD)
 }
 
 pub(crate) fn open(
@@ -82,7 +90,8 @@ pub(crate) fn open(
                 instance.get_physical_device_features2(physical, &mut probe);
             }
             let mut encode_ops = vk::VideoCodecOperationFlagsKHR::empty();
-            if maintenance.video_maintenance1 == vk::TRUE
+            if vulkan_encoding(cfg!(windows), props.vendor_id)
+                && maintenance.video_maintenance1 == vk::TRUE
                 && supports(vk::KHR_VIDEO_QUEUE_NAME)
                 && supports(vk::KHR_VIDEO_ENCODE_QUEUE_NAME)
             {
@@ -128,8 +137,11 @@ pub(crate) fn open(
                 ),
             ];
             let mut operations = vk::VideoCodecOperationFlagsKHR::empty();
+            let misorders_references = |codec| {
+                props.vendor_id == NVIDIA && codec == vk::VideoCodecOperationFlagsKHR::DECODE_H264
+            };
             for (name, codec) in codecs {
-                if has_video && supports(name) {
+                if has_video && supports(name) && !misorders_references(codec) {
                     if !extensions.contains(&name) {
                         extensions.push(name);
                     }
@@ -390,5 +402,20 @@ impl crate::GpuContext {
             #[cfg(windows)]
             adapter: heap.adapter,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn amd_on_windows_never_encodes_through_vulkan() {
+        assert!(!vulkan_encoding(true, AMD));
+        assert!(vulkan_encoding(false, AMD));
+        for vendor in [0x10de, 0x8086] {
+            assert!(vulkan_encoding(true, vendor));
+            assert!(vulkan_encoding(false, vendor));
+        }
     }
 }

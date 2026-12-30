@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/preset_save.dart';
 import 'package:lumit_flutter/panels/transcript_windows.dart';
 import 'package:lumit_flutter/shell/dialog_frame.dart';
 import 'package:lumit_flutter/shell/number_dialog_frb.dart';
 import 'package:lumit_flutter/state/app_state.dart';
+import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:provider/provider.dart';
@@ -100,6 +102,32 @@ void main() {
     expect(find.byType(EditableText), findsNothing,
         reason: 'Escape closes the editor');
     expect(value, 55, reason: 'and the field keeps the value it had');
+  });
+
+  testWidgets('a preset with no name of its own takes a typed one',
+      (tester) async {
+    Future<String?>? asked;
+    await tester.pumpWidget(host(Builder(
+      builder: (context) => HouseButton(
+        onPressed: () =>
+            asked = askPresetName(context, Workspace(), ''),
+        child: const Text('Ask'),
+      ),
+    )));
+    await tester.tap(find.text('Ask'));
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus,
+        isTrue,
+        reason: 'the name is ready to type');
+    await tester.enterText(find.byType(EditableText), 'Embers');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('preset-save-ok')));
+    await tester.pumpAndSettle();
+    expect(await asked, 'Embers');
   });
 
   testWidgets('the slider brackets a drag with start and end', (tester) async {

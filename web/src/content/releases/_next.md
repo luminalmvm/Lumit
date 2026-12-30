@@ -225,4 +225,6 @@ section below, and when the release note is written the lines move into it.
 - Clips added by a script are now centred, with footage fitted to the composition. If your script scales them to fit, take that out.
 - A Precomp layer used as a picture in a 3D model's material no longer shows its guide layers there.
 - A see-through 3D material keeps the colours of its **Base colour layer** along soft edges, where they came out too dark.
+- A 3D model's material with no colour of its own, as in an OBJ without its `.mtl` file, is light grey, where it was black.
 - Pictures a 3D model names on a different network share are no longer loaded. Copy them beside the model to keep them.
+- An FBX model whose material lets no light through is solid, where it was drawn as clear glass. One that lets only some through is less clear.
