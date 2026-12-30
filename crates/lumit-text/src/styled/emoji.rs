@@ -378,7 +378,7 @@ impl Bitmap {
         opacity: f32,
     ) -> Option<[u32; 4]> {
         let map = super::columns::after(&self.units, &matrix);
-        let inverse = map.invert()?;
+        let inverse = super::columns::inverse(&map)?;
         let (mut l, mut t, mut r, mut b) = (w, h, 0, 0);
         for x in [0., self.width as f32] {
             for y in [0., self.height as f32] {
