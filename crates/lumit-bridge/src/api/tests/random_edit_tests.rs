@@ -243,7 +243,7 @@ impl Table {
             }
             6 => {
                 comp.cut_copy(some, linked).ok()?;
-                let to = Some(row).filter(|_| random.yes());
+                let to = random.yes().then_some(row);
                 match random.yes() {
                     true => ("paste", told(comp.cut_paste(at, to))),
                     false => ("ripple paste", told(comp.cut_ripple_paste(at, to))),
@@ -291,7 +291,7 @@ impl Table {
                 let insert = random.yes();
                 let from = random.frame(0, 3);
                 let done = comp.cut_place(
-                    Some(row).filter(|_| random.yes()),
+                    random.yes().then_some(row),
                     &self.footage,
                     rational(from, 1),
                     rational(from + random.frame(-1, 4), 1),
@@ -359,7 +359,7 @@ impl Table {
                     out_point: rational(at + random.frame(-2, 200), 30),
                     start_offset: rational(0, 1),
                 };
-                let span = Some(span).filter(|_| random.mostly());
+                let span = random.mostly().then_some(span);
                 ("work area", told(comp.set_work_area(span)))
             }
             (10, _) if random.below(4) == 0 => {
@@ -422,7 +422,7 @@ impl Table {
     ) -> Option<(String, Told)> {
         let layer = random.of(layers)?;
         let other = random.of(layers)?;
-        let to = Some(other.layer_id).filter(|_| random.mostly());
+        let to = random.mostly().then_some(other.layer_id);
         let (name, told) = match random.below(8) {
             0 | 1 => {
                 let (luma, inverted) = (random.yes(), random.yes());
@@ -446,7 +446,7 @@ impl Table {
             _ => {
                 let clip = random.of(clips)?;
                 let at = random.frame(-5, 400);
-                let onto = Some(other).filter(|_| random.mostly());
+                let onto = random.mostly().then_some(other);
                 let done = layer.move_clip(clip, onto, at, random.yes());
                 ("move clip", told(done))
             }
