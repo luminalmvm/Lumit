@@ -40,9 +40,31 @@ pub const REMOVE_BACKGROUND: &str = "remove_background";
 
 /// The **Frames** row's options, in index order, on every effect whose
 /// analysis reads a whole shot: Depth, Remove background, the Roto brush and
-/// the three trackers. **All frames** is the default, so a project made before
+/// the three trackers. **All frames** is the schema default, so a project made before
 /// the row existed reads exactly as it did.
 pub const FRAMES_OPTIONS: &[&str] = &["All frames", "Layer in to out", "Work area"];
+pub const CLIP_FRAMES_OPTIONS: &[&str] = &[FRAMES_OPTIONS[0], "Clip in to out", FRAMES_OPTIONS[2]];
+pub const CLIP_FRAMES_DEFAULT: u32 = 1;
+
+#[must_use]
+pub fn has_clip_frames(fx: &EffectInstance) -> bool {
+    use crate::fx::schema::ParamKind;
+    fx.effect.namespace == crate::model::EffectNamespace::Builtin
+        && crate::fx::builtins::schema(&fx.effect.match_name).is_some_and(|schema| {
+            schema.params.iter().any(|param| {
+                param.id == "frames"
+                    && matches!(param.kind, ParamKind::Choice { options, .. } if options == FRAMES_OPTIONS)
+            })
+        })
+}
+
+pub fn seed_clip_frames(fx: &mut EffectInstance) {
+    if has_clip_frames(fx) {
+        if let Some(row) = fx.params.iter_mut().find(|p| p.id == "frames") {
+            row.value = EffectValue::Choice(CLIP_FRAMES_DEFAULT);
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AnalysisSpan {
@@ -384,7 +406,7 @@ mod tests {
             secs(2).0,
         );
         let mut matte = instantiate(REMOVE_BACKGROUND).expect("declared");
-        set(&mut matte, "frames", EffectValue::Choice(1));
+        seed_clip_frames(&mut matte);
         clip.effects.push(matte.clone());
         clip.effects.push(fx.clone());
         layer.kind = crate::model::LayerKind::Sequence {
