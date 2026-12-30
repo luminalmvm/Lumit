@@ -1,5 +1,4 @@
 ---
-import Field from "../Field.astro";
 // Multi-edit, drawn. A project open on a laptop, three people in it, and a
 // phone following an export, all moving at once. Nothing here is a picture:
 // it is markup and CSS, one nine second loop, so it is sharp at any size and
@@ -14,7 +13,7 @@ const lanes = [
 ---
 
 <div class="theatre" aria-hidden="true">
-  <div class="aura"><Field ramp="pro" loop={22} phase={0.15} aspect={2.75} narrow={2} /></div>
+  <div class="aura"></div>
   <div class="win">
     <div class="bar">
       <span class="name">Luma Key</span>
@@ -79,18 +78,16 @@ const lanes = [
     font-size: 12px;
     line-height: 1;
   }
-  /* The gradient as a card behind the window, set off to the lower left so
-     the window stands in front of it and half off it. */
+  /* The light of the two keys, thrown on the wall behind the window. */
   .aura {
     position: absolute;
-    inset: 9% 6% 11% -8%;
+    inset: -16% -14% -12%;
     z-index: -1;
-    overflow: hidden;
-    border-radius: 22px;
-    box-shadow: var(--lift);
-  }
-  .aura :global(.field) {
-    --field-o: 1;
+    background:
+      radial-gradient(closest-side in oklab, var(--jade), color-mix(in oklab, var(--jade) 42%, transparent) 45%, transparent) 0 100% / 72% 92% no-repeat,
+      radial-gradient(closest-side in oklab, var(--sky), color-mix(in oklab, var(--sky) 42%, transparent) 45%, transparent) 100% 0 / 72% 92% no-repeat;
+    --jade: color-mix(in srgb, var(--key-jade) 44%, transparent);
+    --sky: color-mix(in srgb, var(--key-sky) 38%, transparent);
   }
   .win {
     border: 1px solid var(--color-line-2);
@@ -295,7 +292,7 @@ const lanes = [
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, var(--key-jade), var(--key-sky));
+    background: linear-gradient(90deg in oklab, var(--key-deep), var(--key-jade) 45%, var(--key-sky));
     transform-origin: left;
     scale: 1 1;
   }

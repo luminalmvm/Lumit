@@ -237,6 +237,27 @@ fn a_damaged_file_is_refused_without_a_panic() {
 }
 
 #[test]
+fn an_obj_sent_without_its_materials_isnt_black() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("alone.obj");
+    std::fs::write(
+        &path,
+        "mtllib gone.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Skin\nf 1 2 3\n",
+    )
+    .unwrap();
+    let scene = crate::read(
+        &path,
+        true,
+        lumit_ingress::Limits::MODEL,
+        dir.path(),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let used = scene.meshes[0].primitives[0].material;
+    assert!(used.is_none_or(|m| scene.materials[m].base_colour[0] > 0.5));
+}
+
+#[test]
 fn a_model_in_an_old_project_keeps_its_converted_copy() {
     if crate::blender::find().is_some() {
         eprintln!("there is a converter on this machine, nothing checked");
@@ -298,4 +319,80 @@ fn an_obj_wound_inside_out_still_shows() {
         let used = scene.meshes[0].primitives[0].material.unwrap();
         assert!(scene.materials[used].double_sided);
     }
+}
+
+#[test]
+fn an_fbx_that_lets_no_light_through_isnt_glass() {
+    let material = |shading: &str, values: &[&str], picture: bool| {
+        let values = values.join("\n\t\t\tP: ");
+        let picture = match picture {
+            true => "C: \"OP\",40,30, \"TransparentColor\"",
+            false => "",
+        };
+        let text = format!(
+            r#"; FBX 7.4.0 project file
+FBXHeaderExtension:  {{
+	FBXVersion: 7400
+}}
+Objects:  {{
+	Geometry: 10, "Geometry::Sheet", "Mesh" {{
+		Vertices: *9 {{
+			a: 0,0,0,1,0,0,0,1,0
+		}}
+		PolygonVertexIndex: *3 {{
+			a: 0,1,-3
+		}}
+		LayerElementMaterial: 0 {{
+			MappingInformationType: "AllSame"
+			ReferenceInformationType: "IndexToDirect"
+			Materials: *1 {{
+				a: 0
+			}}
+		}}
+	}}
+	Model: 20, "Model::Sheet", "Mesh" {{
+	}}
+	Material: 30, "Material::Shell", "" {{
+		ShadingModel: "{shading}"
+		Properties70:  {{
+			P: {values}
+		}}
+	}}
+	Texture: 40, "Texture::Mask", "" {{
+		FileName: "mask.png"
+		RelativeFilename: "mask.png"
+	}}
+}}
+Connections:  {{
+	C: "OO",20,0
+	C: "OO",10,20
+	C: "OO",30,20
+	{picture}
+}}
+"#
+        );
+        read("shell.fbx", text.as_bytes()).materials[0].transmission
+    };
+    let colour = |c: &str| format!(r#""TransparentColor", "Color", "", "A",{c}"#);
+    let factor = |f: &str| format!(r#""TransparencyFactor", "Number", "", "A",{f}"#);
+    let (black, white, full) = (colour("0,0,0"), colour("1,1,1"), factor("1"));
+    for shading in ["lambert", "phong", "unknown"] {
+        let of = |values: &[&str]| material(shading, values, false);
+        assert_eq!(of(&[&black, &full]), 0.0, "{shading}");
+        assert_eq!(of(&[&white, &full]), 1.0, "{shading}");
+        assert_eq!(of(&[&colour("0.25,0,0"), &full]), 0.25, "{shading}");
+        assert_eq!(of(&[&full]), 1.0, "{shading} with no colour");
+        assert_eq!(of(&[&black, &factor("0.5")]), 0.5, "{shading} in part");
+        assert_eq!(of(&[&black, &factor("0")]), 0.0, "{shading} with none");
+        let faint = r#""Opacity", "double", "Number", "",0.25"#;
+        assert_eq!(of(&[&black, &full, faint]), 0.75, "{shading} faint");
+        assert_eq!(material(shading, &[&black, &full], true), 1.0, "{shading}");
+    }
+    let max = [
+        r#""3dsMax|ClassIDa", "int", "Integer", "",1030429932"#,
+        r#""3dsMax|ClassIDb", "int", "Integer", "",3735928833"#,
+        r#""3dsMax|Parameters|transparency", "Float", "", "A",1"#,
+        r#""3dsMax|Parameters|trans_color", "ColorAndAlpha", "", "A",0,0,0,1"#,
+    ];
+    assert_eq!(material("unknown", &max, false), 1.0, "a tinted glass");
 }
