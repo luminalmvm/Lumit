@@ -409,7 +409,7 @@ fn a_long_chain_of_clip_paths_masks_or_patterns_is_refused() {
                 "<svg xmlns=\"http://www.w3.org/2000/svg\"><defs>{defs}</defs>\
                  <rect {square} {name}=\"url(#a0)\"/></svg>"
             );
-            import(svg.as_bytes(), Path::new("art.svg"))
+            import_as(svg.as_bytes(), Path::new("art.svg"), SvgLayers::Parts)
         };
         assert!(chain(15, "none").is_ok(), "{what}");
         assert!(chain(2, "url(#a0)").is_ok(), "{what} in a loop");
@@ -428,7 +428,7 @@ fn reuses_are_counted_from_the_first_shape_with_the_name() {
         "h1".repeat(50_000),
         "<use href=\"#a\"/>".repeat(700)
     );
-    let got = import(svg.as_bytes(), Path::new("art.svg"));
+    let got = import_as(svg.as_bytes(), Path::new("art.svg"), SvgLayers::Parts);
     assert!(matches!(got, Err(LottieError::TooLarge(_))));
 }
 
@@ -438,7 +438,7 @@ fn an_arc_too_large_to_draw_is_refused() {
         let svg = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 9 9\"><path d=\"{d}\"/></svg>"
         );
-        import(svg.as_bytes(), Path::new("art.svg"))
+        import_as(svg.as_bytes(), Path::new("art.svg"), SvgLayers::Parts)
     };
     for huge in [
         "M0 0A1e40 1e40 0 0 1 9 9",
