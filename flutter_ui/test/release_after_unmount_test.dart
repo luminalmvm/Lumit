@@ -52,16 +52,17 @@ void main() {
   testWidgets('a mark can go away while it is held down', (tester) async {
     final shown = ValueNotifier<Widget>(HoverMark(
       swells: true,
-      builder: (_, __) => const SizedBox(width: 40, height: 40),
+      builder: (_, __) =>
+          const SizedBox(width: 40, height: 40, child: Text('Close')),
     ));
     addTearDown(shown.dispose);
     await tester.pumpWidget(moving(shown));
     final mouse =
         await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
-    await mouse.moveTo(tester.getCenter(find.byType(HoverMark)));
+    await mouse.moveTo(tester.getCenter(find.text('Close')));
     await tester.pumpAndSettle();
-    await mouse.down(tester.getCenter(find.byType(HoverMark)));
+    await mouse.down(tester.getCenter(find.text('Close')));
     await tester.pump();
     shown.value = const SizedBox();
     await tester.pump();
