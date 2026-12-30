@@ -5,6 +5,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeTransformProp;
 import 'package:lumit_flutter/src/rust/api/project.dart';
 
 import '../state/comp_time.dart';
+import '../state/staged_edit.dart';
 import '../state/ui_state.dart' show LumitUiState;
 import '../widgets/controls/value_field.dart' show ValueScrub, shareKeysHeld;
 import 'animation_lanes.dart';
@@ -242,6 +243,13 @@ void fanEdit(
   PicksOn? picksOn,
   Set<String> pickedLayers = const {},
 }) {
+  void again(void Function() staged) => fanEdit(ui, project,
+      layerId: layerId,
+      typed: typed,
+      edit: staged,
+      path: path,
+      picksOn: picksOn,
+      pickedLayers: pickedLayers);
   BridgeLayerEntry? entryOf(String id) =>
       ui.model.layers.where((e) => _idOf(e) == id).firstOrNull;
   final source = entryOf(layerId);
@@ -269,9 +277,12 @@ void fanEdit(
       gesture!.picks[row] ??= picksOn?.call(row) ?? const {};
   if (path != null) picked(path);
 
-  asOneUndoStep(project, () {
-    edit();
-    final now = entryOf(layerId);
+  final staging = StagedEdit.armed;
+  void whole() {
+    StageFan.within(again, edit);
+    final now = staging
+        ? BridgeLayerEntry(layer: source.layer, info: source.layer.stagedInfo())
+        : entryOf(layerId);
     if (now == null) return;
     if (identical(now.info, source.info) && !typed) return;
     final rows = {
@@ -350,9 +361,29 @@ void fanEdit(
         }
       }
     }
-    if (edits.isEmpty) return;
-    gesture!.reached = true;
-    commitChannelEdits(edits, replace: true);
-    ui.model.refresh();
-  });
+    if (edits.isNotEmpty) {
+      gesture!.reached = true;
+      commitChannelEdits(edits, replace: true);
+    }
+    if (staging) {
+      if (scrub != null && !typed) _publish(ui, now, edits);
+    } else if (edits.isNotEmpty) {
+      ui.model.refresh();
+    }
+  }
+
+  staging ? whole() : asOneUndoStep(project, whole);
+}
+
+void _publish(LumitUiState ui, BridgeLayerEntry source,
+    Map<GraphChannel, BridgeScalar> edits) {
+  final live = {source.layer.internallayerId: source.info.transform};
+  for (final MapEntry(key: channel, :value) in withLinkedPartners(edits).entries) {
+    final prop = channel.prop;
+    if (prop == null || channel.clip != null) continue;
+    final id = channel.entry.layer.internallayerId;
+    live[id] =
+        writeScalar(live[id] ?? channel.entry.info.transform, prop, value);
+  }
+  ui.liveTransforms.value = live;
 }

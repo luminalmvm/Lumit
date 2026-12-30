@@ -345,7 +345,28 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey<String>('fx-colour-$id-colour')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('colour-picker-R')));
+    final red = find.byKey(const Key('colour-picker-R'));
+    final gesture = await tester.startGesture(tester.getCenter(red));
+    await tester.pump();
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(-6, 0));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    BridgeColour staged(LayerReference layer) => (layer
+            .stagedInfo()
+            .effects
+            .single
+            .values
+            .firstWhere((v) => v.id == 'colour')
+            .value as BridgeEffectValue_Colour)
+        .field0;
+    expect(keysOf(staged(a).r), hasLength(2));
+    expect(keysOf(staged(a).r).last.$2, lessThan(0.99));
+    expect(keysOf(staged(b).r), keysOf(staged(a).r));
+    expect(keysOf(colour(b).r), hasLength(1));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    await tester.tap(red);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(EditableText).first, '0');
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -393,5 +414,90 @@ void main() {
     expect(mark, findsNothing);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  });
+
+  double shown(LayerReference layer) =>
+      (layer.stagedInfo().transform.opacity as BridgeScalar_Static).field0;
+
+  Future<TestGesture> pull(WidgetTester tester, Finder well, double dx) async {
+    final gesture = await tester.startGesture(tester.getCenter(well));
+    await tester.pump();
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(Offset(dx / 10, 0));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    return gesture;
+  }
+
+  testWidgets('every layer moves while the drag is still held', (tester) async {
+    final layers = [
+      for (var i = 0; i < 3; i++) solid(const BridgeScalar.static_(20))
+    ];
+    await open(tester, layers, layers.last);
+    var gesture = await pull(tester, field, 40);
+    final by = shown(layers[2]) - 20;
+    expect(by, greaterThan(5));
+    expect(shown(layers[0]), closeTo(20 + by, 1e-6));
+    expect(ui.liveTransforms.value[layers[0].internallayerId]!.opacity,
+        BridgeScalar.static_(shown(layers[0])));
+    expect([for (final l in layers) still(l)], [20, 20, 20]);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect([for (final l in layers) still(l)], everyElement(closeTo(20 + by, 1e-6)));
+    expect(ui.liveTransforms.value, isEmpty);
+    state.project!.undo();
+    expect([for (final l in layers) still(l)], [20, 20, 20]);
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    gesture = await pull(tester, field, 40);
+    final whole = shown(layers[2]) - 20;
+    expect(whole, greaterThan(5));
+    expect(shown(layers[1]), closeTo(20 + whole / 2, 1e-6));
+    expect(shown(layers[0]), 20);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await gesture.up();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect([for (final l in layers) still(l)], [20, 20, 20]);
+    expect([for (final l in layers) shown(l)], [20, 20, 20]);
+    expect(ui.liveTransforms.value, isEmpty);
+  });
+
+  testWidgets('an effect drag shows on every layer while it is held',
+      (tester) async {
+    final a = solid(const BridgeScalar.static_(100));
+    final b = solid(const BridgeScalar.static_(100));
+    for (final layer in [a, b]) {
+      layer.addEffect(name: 'blur');
+    }
+    double radius(LayerReference layer) =>
+        ((layer.stagedInfo().effects.single.values
+                    .firstWhere((v) => v.id == 'radius')
+                    .value as BridgeEffectValue_Float)
+                .field0 as BridgeScalar_Static)
+            .field0;
+    ui.setSelection([a, b]);
+    ui.model.refresh();
+    await tester.pumpWidget(hostPanel(
+      child: const EffectControlsPanelFrb(),
+      state: state,
+      uiState: ui,
+      size: const Size(420, 700),
+    ));
+    await tester.pumpAndSettle();
+    final id = a.getEffects().single.id();
+    final was = radius(b);
+    final gesture = await pull(
+        tester, find.byKey(ValueKey<String>('fx-float-$id-radius')), 60);
+    expect(radius(a), greaterThan(was));
+    expect(radius(b), closeTo(radius(a), 1e-6));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(radius(b), closeTo(radius(a), 1e-6));
   });
 }

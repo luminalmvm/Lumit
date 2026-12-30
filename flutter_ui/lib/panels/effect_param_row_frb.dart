@@ -2453,8 +2453,11 @@ class EffectParamRowFrb extends StatelessWidget {
                 id: 'fx-$id-${param.id}',
                 reads: DropperReads.colour,
                 label: engineLabel(param.label),
-                onPreview: (sample) =>
-                    _setLive(valueOf(PickedColour(sample.r, sample.g, sample.b))),
+                onPreview: (sample) => ValueEditScope.through(
+                    context,
+                    true,
+                    () => _setLive(valueOf(
+                        PickedColour(sample.r, sample.g, sample.b)))),
                 onPick: (sample) =>
                     ValueEditScope.through(
                         context,

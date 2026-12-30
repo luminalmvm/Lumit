@@ -24,6 +24,7 @@ import 'animation_lanes.dart';
 // writing a static value over a curve would delete it — and says so instead.
 
 import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -749,6 +750,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// The swatch's and the expression box's staged edit, shown and heard on
   /// each change and written once when it is picked or committed.
   final PreviewThrottle _throttle = PreviewThrottle();
+  final StagedEdit _colours = StagedEdit();
 
 
   /// A linked row's ratio of each other axis to x, taken once per gesture.
@@ -916,6 +918,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   }
 
   void _preview(BridgeTransform value) {
+    if (StageFan.current != null) return;
     _throttle.request(() => (widget.artwork?.host ?? widget.comp)
         .renderFrameWithTransformPreview(
           occurrence: widget.artwork?.placement.occurrence,
@@ -937,6 +940,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// previewed at `staged`; without this the wireframe drawn from the document
   /// sits still until the drag is let go (see [LumitUiState.liveTransforms]).
   void _publishLive(BridgeTransform staged) {
+    if (StageFan.current != null) return;
     _ui.liveTransforms.value = {widget.placement?.id ?? widget.layer.internallayerId: staged};
   }
 
@@ -956,6 +960,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   @override
   void dispose() {
     _throttle.cancel();
+    _colours.cancel();
     // A drag cut short by the panel closing or the selection changing must not
     // leave the box frozen at a provisional value nothing will ever replace.
     // After the frame, not in it: dispose can run inside a build, and the
@@ -1386,6 +1391,15 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         scale: ColourScale.unit,
         max: 64,
         onPreview: (p) {
+          if (StageFan.current != null) {
+            _colours.tick(
+                context.read<LumitState>().project,
+                () => _setTransforms(
+                      props: [for (final axis in group.axes) axis.prop],
+                      values: values(p),
+                    ));
+            return;
+          }
           var staged = transform;
           for (final (i, v) in values(p).indexed) {
             staged = writeScalar(staged, group.axes[i].prop, v);
@@ -1399,7 +1413,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             props: [for (final axis in group.axes) axis.prop],
             values: values(p),
           );
-          _throttle.cancel();
+          _colours.cancel();
           widget.onChanged();
         },
       ),

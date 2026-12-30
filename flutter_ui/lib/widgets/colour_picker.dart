@@ -612,7 +612,8 @@ class ColourPickerTapState extends State<ColourPickerTap> {
       passes: widget.subject != null,
       onPreview: widget.onPreview == null
           ? null
-          : (p) => _at.onPreview!(_sent = p),
+          : (p) =>
+              _asOneEdit(context, () => _at.onPreview!(_sent = p)),
       onCommit: (p) => _asOneEdit(context, () => _at.onPicked(_sent = p)),
     );
     _turned = null;
