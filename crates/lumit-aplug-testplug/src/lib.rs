@@ -597,7 +597,7 @@ unsafe extern "C" fn plugin_process(
 
     if this.kind == Kind::Hang {
         match std::env::var(HANG_ENV).as_deref() {
-            Ok("slow") if block == 0 => std::thread::sleep(std::time::Duration::from_millis(300)),
+            Ok("slow") if block == 0 => std::thread::sleep(std::time::Duration::from_millis(1000)),
             Ok("1") => loop {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             },
