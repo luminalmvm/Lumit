@@ -9017,6 +9017,10 @@
   "@graphRenameLayer": {
     "description": "Graph editor, right-click on a row of the curve list: renames the layer the curve belongs to."
   },
+  "keyMenuEditValue": "Edit value…",
+  "@keyMenuEditValue": {
+    "description": "Right-click on a key: opens a small box to type the value of the selected keyframes. The ellipsis is part of the label."
+  },
   "keyMenuSelect": "Select keyframes",
   "@keyMenuSelect": {
     "description": "Timeline, right-click on a key: the submenu that selects more keyframes of the same property."

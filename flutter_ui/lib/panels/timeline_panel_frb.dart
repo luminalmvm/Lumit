@@ -3328,6 +3328,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         context,
         close: () => close(null),
         keyPrefix: 'tl-key-menu',
+        at: position,
         channels: () => _selectionChannels(ui),
         picked: _actionKeySelection,
         count: _selectedKeyCount,

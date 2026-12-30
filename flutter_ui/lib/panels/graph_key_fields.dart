@@ -45,6 +45,44 @@ Future<void> showKeyFieldsPopover({
       ),
     );
 
+Future<void> showKeyValuesPopover({
+  required BuildContext context,
+  required Offset position,
+  required List<({String label, double value, String? unit})> rows,
+  required void Function(int row, double value) onApply,
+}) {
+  final values = [for (final row in rows) row.value];
+  return showLumitPopup<void>(
+    context: context,
+    position: position,
+    builder: (close) => StatefulBuilder(
+      builder: (context, setState) => FloatSurface(
+        width: _keyFieldsWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, row) in rows.indexed)
+              keyFieldRow(ThemeScope.of(context).theme, row.label,
+                  'key-value-$i', values[i],
+                  min: -100000,
+                  max: 100000,
+                  decimals: 2,
+                  suffix: row.unit,
+                  autofocus: i == 0,
+                  submitted: () => close(null),
+                  set: (v) {
+                    if (v == values[i]) return;
+                    setState(() => values[i] = v);
+                    onApply(i, v);
+                  }),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _KeyFieldsPopover extends StatefulWidget {
   final double frame;
   final double value;

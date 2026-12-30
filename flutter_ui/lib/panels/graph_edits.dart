@@ -702,6 +702,64 @@ BridgeSideInterp sideWithInfluence(
           (percent / 100).clamp(minTangentReach, maxInfluence).toDouble(),
     ));
 
+Object channelRole(GraphChannel c) => (
+      c.prop,
+      c.effect?.name,
+      c.param?.id,
+      c.component,
+      c.animatorValue,
+      c.maskValue,
+      c.shapeValue,
+      c.retime,
+      c.property.runtimeType,
+    );
+
+List<({GraphChannel channel, double value})> pickedValues(
+    {required List<GraphChannel> channels, required Set<String> selectedKeys}) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
+  final out = <({GraphChannel channel, double value})>[];
+  for (final channel in channels) {
+    if (channel.isPath || channel.isWords || channel.retime) continue;
+    if (out.isNotEmpty && channel.path != out.first.channel.path) continue;
+    for (final (i, key) in channel.keys.indexed) {
+      if (!selectedKeys.contains('${channel.id}#$i')) continue;
+      out.add((channel: channel, value: key.value));
+      break;
+    }
+  }
+  return out;
+}
+
+void applyValueToSelection({
+  required List<GraphChannel> channels,
+  required Set<String> selectedKeys,
+  required Object role,
+  required double value,
+}) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
+  final edits = <GraphChannel, BridgeScalar>{};
+  for (final channel in channels) {
+    if (channelRole(channel) != role) continue;
+    final picked = [
+      for (var i = 0; i < channel.keys.length; i++)
+        selectedKeys.contains('${channel.id}#$i'),
+    ];
+    if (!picked.contains(true)) continue;
+    edits[channel] = BridgeScalar.keyframed([
+      for (final (i, key) in channel.keys.indexed)
+        picked[i]
+            ? BridgeKeyframe(
+                time: key.time,
+                value: channel.clampToBounds(value),
+                interpIn: key.interpIn,
+                interpOut: key.interpOut,
+              )
+            : key,
+    ]);
+  }
+  if (edits.isNotEmpty) commitChannelEdits(edits);
+}
+
 void applyInterpToSelection({
   required List<GraphChannel> channels,
   required Set<String> selectedKeys,

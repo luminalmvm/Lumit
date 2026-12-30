@@ -26,7 +26,8 @@ import 'timeline_bar_frb.dart';
 import 'timeline_outline_frb.dart';
 import 'timeline_key_block_frb.dart';
 import '../shell/keyframe_dialogs_frb.dart' show showKeyframeSpeedFrb;
-import 'graph_channels.dart' show GraphChannel;
+import 'graph_channels.dart' show GraphChannel, graphChannelUnit;
+import 'graph_key_fields.dart' show showKeyValuesPopover;
 import 'graph_clipboard.dart'
     show
         copySelectedEase,
@@ -1057,6 +1058,7 @@ List<Widget> keyMenuRows({
   required VoidCallback onEaseIn,
   required VoidCallback onEaseOut,
   required ValueChanged<TangentMode> onTangents,
+  VoidCallback? onValue,
   VoidCallback? onEase,
   required VoidCallback onSpeed,
   required bool canSpeed,
@@ -1123,6 +1125,7 @@ List<Widget> keyMenuRows({
       child: Text(l10n.keyMenuTangents),
     ),
     const MenuDivider(),
+    if (onValue != null) row('value', l10n.keyMenuEditValue, onValue),
     if (onEase != null) row('shape', l10n.keyMenuEase, onEase),
     row('speed', l10n.menuKeyframeSpeed, canSpeed ? onSpeed : null,
         action: 'keyframe.speed'),
@@ -1176,6 +1179,7 @@ List<Widget> channelKeyMenuRows(
   required double fps,
   required int fpsNum,
   required int fpsDen,
+  required Offset at,
   VoidCallback? onEase,
   VoidCallback? onSpeed,
   VoidCallback? onCopy,
@@ -1202,6 +1206,7 @@ List<Widget> channelKeyMenuRows(
 
   final now = channels();
   final keys = picked(now);
+  final values = pickedValues(channels: now, selectedKeys: keys);
   return keyMenuRows(
     close: close,
     keyPrefix: keyPrefix,
@@ -1212,6 +1217,27 @@ List<Widget> channelKeyMenuRows(
     onEaseOut: () => interp(easyEase, inSide: false),
     onTangents: (mode) => edit((c, keys) => applyTangentModeToSelection(
         channels: c, selectedKeys: keys, mode: mode)),
+    onValue: values.isEmpty
+        ? null
+        : () => showKeyValuesPopover(
+              context: context,
+              position: at,
+              rows: [
+                for (final (:channel, :value) in values)
+                  (
+                    label: channel.label,
+                    value: value,
+                    unit: graphChannelUnit(channel),
+                  ),
+              ],
+              onApply: (i, value) => edit((c, keys) => asOneUndoStep(
+                  project,
+                  () => applyValueToSelection(
+                      channels: c,
+                      selectedKeys: keys,
+                      role: channelRole(values[i].channel),
+                      value: value))),
+            ),
     onEase: onEase,
     onSpeed: onSpeed ??
         () async {

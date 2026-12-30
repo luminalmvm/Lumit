@@ -219,4 +219,25 @@ void main() {
     expect(held(), [false, false, false, false]);
     expect(keys(), hasLength(4));
   });
+
+  testWidgets('Edit value writes one number on every picked key', (tester) async {
+    await open(tester);
+    await tester.tap(keyAt(0));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tap(keyAt(3));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    await tester.tap(keyAt(3), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tl-key-menu-value')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).last, '33');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(keys(), [(300, 33.0), (600, 50.0), (900, 10.0), (1500, 33.0)]);
+    expect(find.byKey(const ValueKey('key-value-0')), findsNothing);
+    state.project!.undo();
+    expect(keys(), [(300, 10.0), (600, 50.0), (900, 10.0), (1500, 80.0)]);
+  });
 }
