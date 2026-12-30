@@ -10,7 +10,7 @@
 // whole document written on a timer — opening one loses whatever happened after
 // it. The journal is the edits themselves, replayed onto the saved file, so it
 // recovers everything up to the moment things stopped. That is the whole reason
-// *Restore all changes* is the default, and the tooltips carry the difference
+// *Restore Changes* is the default, and the tooltips carry the difference
 // for anyone who wants it in words.
 
 import 'dart:async';

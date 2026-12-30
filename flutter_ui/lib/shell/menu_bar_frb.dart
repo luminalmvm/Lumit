@@ -3714,7 +3714,7 @@ Future<void> saveProjectFrb(
     // The work is still in the document and the journal; say so calmly and let
     // the user pick somewhere writable.
     app.postNotice(
-        pack ? l10n.couldNotPackProject : l10n.couldNotSaveProject,
+        pack ? l10n.couldNotPackProject : l10n.saveFailed,
         error: true,
         sticky: true,
         slot: _saveFailed);

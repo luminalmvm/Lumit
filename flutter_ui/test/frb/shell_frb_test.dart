@@ -582,7 +582,7 @@ void main() {
     /// Each button is its own answer, and the close mark is none of
     /// them — the shape changed, what the dialogue can answer did not.
     ///
-    /// *Restore all changes* is driven here, with the real turns its replay
+    /// *Restore Changes* is driven here, with the real turns its replay
     /// needs. Opening an autosave is not: it goes through `state.openProject`,
     /// whose future never completes in a widget test's fake-async zone.
     testWidgets('each button is its own answer', (tester) async {
