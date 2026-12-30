@@ -501,6 +501,7 @@ fn material(
         },
         alpha_cutoff: defaults.alpha_cutoff,
         double_sided: m.features.double_sided.enabled,
+        pixelated: false,
         soft_turns: false,
         unlit: m.features.unlit.enabled,
         transmission: real(&p.transmission_factor, 0.0),

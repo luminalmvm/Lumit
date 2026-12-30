@@ -297,6 +297,7 @@ impl GpuModel {
                     uv,
                     bound,
                     readings,
+                    pixelated: m.pixelated,
                 };
                 let (group, uses) = kept.group(ctx, fx, m, ([None; 4], true), None, None);
                 (

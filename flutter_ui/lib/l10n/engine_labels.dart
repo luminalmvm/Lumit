@@ -2939,6 +2939,7 @@ Map<String, String> get _built => {
       "Opacity layer": l10n.fxOpacityLayer,
       "Normal strength": l10n.fxNormalStrength,
       "Transmission": l10n.fxTransmission,
+      "Pixelated": l10n.fxPixelated,
       "IOR": l10n.fxIor,
       "Coat": l10n.fxCoat,
       "Coat roughness": l10n.fxCoatRoughness,

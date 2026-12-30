@@ -248,6 +248,7 @@ pub struct Material {
     pub alpha_mode: AlphaMode,
     pub alpha_cutoff: f32,
     pub double_sided: bool,
+    pub pixelated: bool,
     pub unlit: bool,
     /// Widen its highlights where the surface turns faster than a pixel can
     /// show, as a thin bevel does, so a mirror finish doesn't sparkle.
@@ -277,6 +278,7 @@ impl Default for Material {
             alpha_mode: AlphaMode::Opaque,
             alpha_cutoff: 0.5,
             double_sided: false,
+            pixelated: false,
             unlit: false,
             soft_turns: false,
             transmission: 0.0,

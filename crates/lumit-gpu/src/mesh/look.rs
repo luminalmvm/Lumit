@@ -92,6 +92,7 @@ pub(super) struct Kept {
     pub(super) uv: [[f32; 4]; 10],
     pub(super) bound: Vec<wgpu::TextureView>,
     pub(super) readings: [super::samplers::Reading; 5],
+    pub(super) pixelated: bool,
 }
 
 impl Kept {
@@ -269,10 +270,19 @@ impl MeshFx {
             );
             slot.blends = m.alpha_mode == AlphaMode::Blend;
             slot.double = m.double_sided;
+            let mut readings = kept.readings;
+            if m.pixelated != kept.pixelated {
+                let filter = match m.pixelated {
+                    true => wgpu::FilterMode::Nearest,
+                    false => wgpu::FilterMode::Linear,
+                };
+                readings.iter_mut().for_each(|r| r.2 = filter);
+            }
             // A projected picture never wraps.
             if look.projector.is_some() && look.pictures[0].is_some() {
-                let mut readings = kept.readings;
                 readings[0] = super::samplers::PLATE;
+            }
+            if readings != kept.readings {
                 slot.samplers = self.samplers.group(&ctx.device, readings);
             }
         }

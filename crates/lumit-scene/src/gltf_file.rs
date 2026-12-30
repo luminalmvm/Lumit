@@ -441,6 +441,8 @@ fn material(m: gltf::Material) -> Material {
         },
         alpha_cutoff: m.alpha_cutoff().unwrap_or(defaults.alpha_cutoff),
         double_sided: m.double_sided(),
+        pixelated: (pbr.base_color_texture())
+            .is_some_and(|t| t.texture().sampler().mag_filter() == Some(MagFilter::Nearest)),
         soft_turns: false,
         unlit: m.unlit(),
         transmission: m.transmission().map_or(0.0, |t| t.transmission_factor()),
