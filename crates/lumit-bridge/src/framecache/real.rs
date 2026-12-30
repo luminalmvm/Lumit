@@ -180,7 +180,11 @@ fn keep_within(renderer: &mut HeadlessRenderer, held: u64, critical: bool, now: 
             shed_card(renderer, owed.min(frames));
         }
     }
-    let room = (over == 0 && !critical).then(|| limit.saturating_sub(most));
+    let room = if critical {
+        0
+    } else {
+        limit.saturating_sub(most)
+    };
     for tier in tiers {
         ledger.leave_caches(*tier, room);
     }
@@ -436,7 +440,7 @@ mod mac_tests {
         keep_within(&mut renderer, limit / 2, true, now);
         assert!(kept(&renderer) <= left.div_ceil(2) + 2);
         for tier in [Tier::Ram, Tier::Vram] {
-            renderer.ledger().leave_caches(tier, Some(u64::MAX));
+            renderer.ledger().leave_caches(tier, u64::MAX);
         }
     }
 }
