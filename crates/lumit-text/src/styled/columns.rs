@@ -89,6 +89,21 @@ pub(super) fn after(a: &Transform, b: &Transform) -> Transform {
     )
 }
 
+pub(super) fn inverse(m: &Transform) -> Option<Transform> {
+    let det = m.xx * m.yy - m.xy * m.yx;
+    let s = det.recip();
+    (det != 0.0 && s.is_finite()).then(|| {
+        Transform::new(
+            m.yy * s,
+            -m.xy * s,
+            -m.yx * s,
+            m.xx * s,
+            (m.yx * m.y - m.yy * m.x) * s,
+            (m.xy * m.x - m.xx * m.y) * s,
+        )
+    })
+}
+
 pub(super) fn across_px(laid: &Laid, margin: f32) -> f32 {
     if laid.glyphs.is_empty() {
         return (laid.height.ceil() + laid.pad_top + laid.pad_bottom + 2.0 * margin).max(1.0);
