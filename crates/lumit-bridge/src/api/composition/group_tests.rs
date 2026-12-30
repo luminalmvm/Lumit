@@ -406,6 +406,34 @@ fn a_selection_switch_is_one_step_and_a_locked_sibling_sits_out() {
     );
 }
 
+#[test]
+fn a_group_switch_passes_over_the_locked_layers_in_it() {
+    let (project, comp, layers) = comp_with_four();
+    let all = ids(&layers);
+    let group = comp
+        .group_layers(all[0..3].to_vec(), "Set".into())
+        .expect("grouped");
+    layers[1]
+        .set_switch(BridgeLayerSwitch::Locked, true)
+        .expect("lock one");
+
+    comp.set_group_switch(group, BridgeGroupSwitch::Visible, false)
+        .expect("the others turn off");
+    let switches = |i: usize| comp.get_model().expect("model").layers[i].info.switches.clone();
+    assert!(!switches(0).visible && switches(1).visible && !switches(2).visible);
+    project.undo().expect("undo");
+    assert!(switches(0).visible && switches(2).visible);
+
+    comp.set_group_switch(group, BridgeGroupSwitch::Locked, true)
+        .expect("all locked");
+    comp.set_group_switch(group, BridgeGroupSwitch::Visible, false)
+        .expect("nothing left to turn off");
+    assert!((0..3).all(|i| switches(i).visible && switches(i).locked));
+    comp.set_group_switch(group, BridgeGroupSwitch::Locked, false)
+        .expect("all unlocked");
+    assert!((0..3).all(|i| !switches(i).locked));
+}
+
 /// Dragging one selected bar slides the whole selection as one step, and
 /// the earliest bar hitting comp zero stops the set with its shape intact
 /// — the same wall the group bar's drag has.

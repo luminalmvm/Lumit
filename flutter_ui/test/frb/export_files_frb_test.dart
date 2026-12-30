@@ -171,9 +171,9 @@ void main() {
     check('a closed Export panel no longer hears the keyboard', (tester) async {
       await tester.pumpWidget(const SizedBox());
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      final heard = await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      expect(tester.takeException(), isNull);
+      expect(heard, isFalse);
     });
 
     check('files are added, named and taken away', (tester) async {

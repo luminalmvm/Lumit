@@ -124,7 +124,9 @@ void main() {
       final p = await open(tester);
       await tester.tap(find.byKey(const ValueKey<String>('vector-follow')));
       await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      p.uiState.playheadFrame.value = 6;
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('vector-close')));
       await tester.pumpAndSettle();
       expect(find.text(l10n.vectorTitle), findsNothing);
       p.uiState.playheadFrame.value = 12;
