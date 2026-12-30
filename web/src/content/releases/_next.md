@@ -22,6 +22,7 @@ section below, and when the release note is written the lines move into it.
 - Steep fades and crossfades can sound slightly different as Lumit now follows the curve at every sample.
 - The export window no longer has **Disk cache**, which never changed an export. Presets saved with it still open.
 - Audio level and Beat trigger now hear a single layer or clip before the master fader. If you've adjusted the master, the animation can change. This comp still follows the master.
+- A camera in a project last saved before Lumit 0.4 is back where it was, where it opened too close.
 - The camera's depth of field blurs a small 3D layer as far as a large one at the same distance, where it stopped at about the layer's own size, so a small layer well out of focus is softer.
 - Depth of field pro keeps an out-of-focus point where it is. Away from the middle of the frame its blur landed farther out, by up to about half the blur.
 - A text layer with no Style named is drawn in its family's Regular, as the Text panel already showed it, where some families drew in another face such as Medium.

@@ -162,13 +162,10 @@ fn a_project_this_lumit_cannot_read_is_not_moved() {
 /// the way forward, by the migrations a file of that schema is opened
 /// through. Here a camera's position was the point it looked at, and
 /// comes out as the eye, its zoom behind that point.
-///
-/// The camera sits in a top-level `comps`, which is where those
-/// migrations look for one and where their own tests put theirs.
 #[test]
 fn a_snapshot_at_an_older_schema_is_migrated_as_a_file_is() {
     use lumit_core::anim::Property;
-    use lumit_core::model::TransformGroup;
+    use lumit_core::model::{LayerKind, TransformGroup};
     stand();
     let transform = TransformGroup {
         position_x: Property::fixed(960.0),
@@ -176,14 +173,16 @@ fn a_snapshot_at_an_older_schema_is_migrated_as_a_file_is() {
         position_z: Property::fixed(0.0),
         ..TransformGroup::default()
     };
-    let camera = serde_json::json!({
-        "kind": { "Camera": { "zoom": Property::fixed(1000.0) } },
-        "transform": transform,
-    });
-    let mut document = Document::new();
-    let comps = serde_json::json!([{ "layers": [camera] }]);
-    document.extra.insert("comps".into(), comps);
-    let store = Arc::new(DocumentStore::new(document));
+    let zoom = Property::fixed(1000.0);
+    let kind = serde_json::json!({ "Camera": { "zoom": zoom } });
+    let kind: LayerKind = serde_json::from_value(kind).unwrap();
+    let length = lumit_core::time::Rational::new(30, 1).unwrap();
+    let camera = lumit_core::edits::base_layer("Camera".into(), kind, length, transform);
+    let store = Arc::new(DocumentStore::new(Document::new()));
+    let comp = comp(&store, "Main");
+    let layer = Box::new(camera);
+    let index = 0;
+    store.commit(Op::AddLayer { comp, index, layer }).unwrap();
     let invite = Invite::online(random().unwrap(), None);
     let a = share_as(store, seat(&invite, "A", OLD, true), quiet()).unwrap();
     let id = a.access().0;
@@ -196,13 +195,16 @@ fn a_snapshot_at_an_older_schema_is_migrated_as_a_file_is() {
     assert_eq!(made["version"], VERSION);
     assert_eq!(made["schema"], SCHEMA_VERSION);
     let (document, _) = join_as(host()).unwrap();
-    let layer = &document.extra["comps"][0]["layers"][0];
-    let eye: TransformGroup = serde_json::from_value(layer["transform"].clone()).unwrap();
-    assert!((eye.position_z.value_at(0.0) + 1000.0).abs() < 1e-9);
-    let aim = layer["kind"]["Camera"]["options"]["point_of_interest"].clone();
-    let aim: [Property; 3] = serde_json::from_value(aim).unwrap();
-    assert_eq!(aim[0].value_at(0.0), 960.0);
-    assert_eq!(aim[2].value_at(0.0), 0.0);
+    let ProjectItem::Composition(comp) = &document.items[0] else {
+        panic!("a composition");
+    };
+    let camera = &comp.layers[0];
+    let LayerKind::Camera { options, .. } = &camera.kind else {
+        panic!("a camera");
+    };
+    assert!((camera.transform.position_z.value_at(0.0) + 1000.0).abs() < 1e-9);
+    assert_eq!(options.point_of_interest[0].value_at(0.0), 960.0);
+    assert_eq!(options.point_of_interest[2].value_at(0.0), 0.0);
 }
 
 #[test]
