@@ -30,6 +30,17 @@ pub enum FlowError {
     NoRoom,
 }
 
+pub(crate) fn refused(ctx: &GpuContext, faults: [Option<wgpu::Error>; 2]) -> Result<(), FlowError> {
+    let faults = || faults.iter().flatten();
+    if faults().any(|e| matches!(e, wgpu::Error::OutOfMemory { .. })) {
+        ctx.starve();
+        return Err(FlowError::NoRoom);
+    }
+    faults()
+        .next()
+        .map_or(Ok(()), |e| Err(FlowError::Pipeline(e.to_string())))
+}
+
 /// One uniform block per pyramid level (matches `Params` in dis.wgsl).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -929,9 +940,7 @@ impl GpuFlow {
             dir_binds,
         };
         let faults = [(); 2].map(|()| pollster::block_on(self.ctx.device.pop_error_scope()));
-        if let Some(e) = faults.into_iter().flatten().next() {
-            return Err(FlowError::Pipeline(e.to_string()));
-        }
+        refused(&self.ctx, faults)?;
         Ok(plan)
     }
 }

@@ -413,6 +413,7 @@ pub fn first_viewer_frame() -> Option<Opening> {
 pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
     let mut features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
         | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+        | wgpu::Features::INDIRECT_FIRST_INSTANCE
         | wgpu::Features::FLOAT32_FILTERABLE;
     if !adapter
         .get_texture_format_features(wgpu::TextureFormat::Rgba32Float)

@@ -15893,6 +15893,7 @@ fn a_readback_inside_a_batch_waits_for_what_is_still_batched() {
     );
 }
 
+mod cut_draws;
 mod scratch;
 
 /// Mood lighting's kernel against its CPU oracle (docs/08 §3.98, §1.6).

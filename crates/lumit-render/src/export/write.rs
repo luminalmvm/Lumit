@@ -474,6 +474,7 @@ pub(super) fn frames(
             drawing.set(src);
             renderer.watch_faults();
             let over_before = renderer.frames_over_budget();
+            let starved_before = renderer.frames_starved();
             let _ = crate::gpufx::ofx::take_missed();
             let drawn =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| render(renderer, src)));
@@ -483,7 +484,9 @@ pub(super) fn frames(
             let over = (renderer.frames_over_budget() != over_before)
                 .then(|| renderer.over_budget())
                 .flatten();
-            let fault = renderer.faults();
+            let starved = renderer.frames_starved() != starved_before;
+            let fault = (renderer.faults())
+                .or_else(|| starved.then(|| Fault::Starved("Not enough memory left".into())));
             let frame = match drawn {
                 Err(panic) if fault.is_none() => std::panic::resume_unwind(panic),
                 drawn => drawn.unwrap_or_else(|_| Err("it stopped partway".into())),

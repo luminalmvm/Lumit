@@ -701,3 +701,25 @@ fn engine_interpolates_on_any_backend() {
     assert_eq!(cpu.backend(), "dis-cpu");
     assert_eq!(cpu.interpolate_at(&a, &b, w, h, 0.5, &set).len(), mid.len());
 }
+
+#[test]
+fn a_card_with_no_room_is_asked_again() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        return;
+    };
+    let full = || wgpu::Error::OutOfMemory {
+        source: "no room".into(),
+    };
+    let wrong = || wgpu::Error::Validation {
+        source: "wrong".into(),
+        description: "wrong".into(),
+    };
+    let before = ctx.starved();
+    assert!(gpu::refused(&ctx, [None, None]).is_ok());
+    let answer = gpu::refused(&ctx, [Some(wrong()), None]);
+    assert!(matches!(answer, Err(gpu::FlowError::Pipeline(_))));
+    assert_eq!(ctx.starved(), before);
+    let answer = gpu::refused(&ctx, [Some(wrong()), Some(full())]);
+    assert!(matches!(answer, Err(gpu::FlowError::NoRoom)));
+    assert!(ctx.starved() > before);
+}

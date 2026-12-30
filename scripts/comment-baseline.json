@@ -1061,7 +1061,7 @@
   "crates/lumit-gpu/src/fx/light_leak.rs": 6,
   "crates/lumit-gpu/src/fx/lighting.rs": 98,
   "crates/lumit-gpu/src/fx/mod.rs": 279,
-  "crates/lumit-gpu/src/fx/particulate.rs": 166,
+  "crates/lumit-gpu/src/fx/particulate.rs": 161,
   "crates/lumit-gpu/src/fx/particulate_params.rs": 9,
   "crates/lumit-gpu/src/fx/particulate_scene.rs": 38,
   "crates/lumit-gpu/src/fx/particulate_sim.rs": 46,

@@ -512,9 +512,7 @@ impl crate::gpu::GpuFlow {
         });
         let made = self.settle_frames(between, &frames, ((w, h), at), depth, set);
         let faults = [(); 2].map(|()| pollster::block_on(ctx.device.pop_error_scope()));
-        if let Some(e) = faults.into_iter().flatten().next() {
-            return Err(FlowError::Pipeline(e.to_string()));
-        }
+        crate::gpu::refused(ctx, faults)?;
         Ok(Pair {
             size: (w as u32, h as u32),
             depth,

@@ -453,6 +453,23 @@ pub fn hard_range(kind: &ParamKind) -> (Option<f64>, Option<f64>) {
     }
 }
 
+const MOST: f64 = 1e9;
+const MOST_LIGHT: f64 = 65_504.0;
+
+fn finite(v: f64, most: f64) -> f64 {
+    if v.is_nan() {
+        return 0.0;
+    }
+    v.clamp(-most, most)
+}
+
+fn near_hard_range(p: &ParamSchema, v: f64) -> f64 {
+    match hard_range(&p.kind) {
+        (Some(lo), Some(hi)) if hi > lo => finite(v, MOST).clamp(lo - (hi - lo), hi + (hi - lo)),
+        _ => v,
+    }
+}
+
 pub(crate) fn within_hard_range(p: &ParamSchema, v: f64) -> f64 {
     let (lo, hi) = hard_range(&p.kind);
     if p.unit == Unit::Degrees && lo == Some(-3600.0) && hi == Some(3600.0) && v.is_finite() {
@@ -578,12 +595,16 @@ pub(super) fn resolve_into_arena(
         let own = || {
             let (v, written) = float_of(p.id)?;
             let held = written && matches!(node, NodeRef::Effect(_));
-            Some(if held { within_hard_range(p, v) } else { v })
+            Some(match (held, node) {
+                (true, _) => within_hard_range(p, v),
+                (false, NodeRef::Effect(_)) => near_hard_range(p, v),
+                _ => v,
+            })
         };
         // A number the instance does not carry reads its declared default: a
         // project saved before the parameter existed simply renders.
         let spatial = |v: f64| -> f32 {
-            let v = v as f32;
+            let v = finite(v, MOST) as f32;
             match p.unit {
                 Unit::PctDiag => v / 100.0 * diag_px,
                 Unit::Px => v * px_scale,
@@ -614,7 +635,7 @@ pub(super) fn resolve_into_arena(
             ParamKind::Int { default, .. } => Value::Int(
                 driven_num
                     .or_else(own)
-                    .map_or(default as i32, |v| v.round() as i32),
+                    .map_or(default as i32, |v| finite(v, MOST).round() as i32),
             ),
             ParamKind::Bool { default } => Value::Bool(
                 from_lens
@@ -642,11 +663,13 @@ pub(super) fn resolve_into_arena(
                 // a wire of any other type was refused at commit, and a stale
                 // one falls through to the stored keyframes rather than
                 // painting a number.
-                Some(Value::Colour(c)) => Value::Colour(c),
+                Some(Value::Colour(c)) => {
+                    Value::Colour(c.map(|c| finite(f64::from(c), MOST_LIGHT) as f32))
+                }
                 _ => Value::Colour(
                     e.colour_in(p.id, lt, &context)
                         .unwrap_or(default)
-                        .map(|c| c as f32),
+                        .map(|c| finite(c, MOST_LIGHT) as f32),
                 ),
             },
             ParamKind::Seed => Value::Int(
@@ -738,6 +761,12 @@ pub(super) fn resolve_into_arena(
             markers,
             context,
         },
-        &mut |id, value| bags.push(id, value),
+        &mut |id, value| {
+            let value = match value {
+                Value::Float(v) => Value::Float(finite(f64::from(v), MOST) as f32),
+                other => other,
+            };
+            bags.push(id, value);
+        },
     );
 }

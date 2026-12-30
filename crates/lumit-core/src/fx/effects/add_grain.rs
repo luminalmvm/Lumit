@@ -133,18 +133,19 @@ impl AddGrain {
     #[must_use]
     pub fn packed(self, tick: i32) -> cpu::grain::AddGrainParams {
         let amount = self.intensity.max(0.0) / 100.0 * 0.1;
+        let most = |v: f32| v.min(1e6);
         cpu::grain::AddGrainParams {
             amplitude: [
-                amount * self.red.max(0.0) / 100.0,
-                amount * self.green.max(0.0) / 100.0,
-                amount * self.blue.max(0.0) / 100.0,
+                most(amount * self.red.max(0.0) / 100.0),
+                most(amount * self.green.max(0.0) / 100.0),
+                most(amount * self.blue.max(0.0) / 100.0),
             ],
             inv_size: 1.0 / self.size.max(0.1),
             softness: (self.softness / 100.0).clamp(0.0, 1.0),
             tonal: [
-                self.shadows.max(0.0) / 100.0,
-                self.midtones.max(0.0) / 100.0,
-                self.highlights.max(0.0) / 100.0,
+                most(self.shadows.max(0.0) / 100.0),
+                most(self.midtones.max(0.0) / 100.0),
+                most(self.highlights.max(0.0) / 100.0),
             ],
             monochrome: self.monochrome,
             display: self.grain_on == 1,

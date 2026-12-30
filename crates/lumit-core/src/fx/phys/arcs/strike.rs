@@ -366,7 +366,7 @@ fn forks(s: &ArcSettings, sl: u32, nd: f64, rough: f64, fw: f64, out: &mut Vec<S
             .collect();
         let mut qi = 0usize;
         let (mut p, mut d, mut trav) = (fk.pos, fk.dir, 0.0f64);
-        while trav < fk.len {
+        while trav < fk.len && attrs.len() < MAX_SEGMENTS {
             let step = next(&mut st) + 0.5;
             let g = gauss3(&mut st);
             let kink = if next(&mut st) < 0.1 { 0.7 } else { 0.28 };

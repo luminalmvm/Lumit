@@ -6,6 +6,7 @@ use crate::pipeline_cache::DevicePipelines as _;
 
 use crate::GpuContext;
 
+use super::gaussian::WIDEST_PX;
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, work_texture_as, FxEngine};
 
@@ -257,7 +258,7 @@ impl FxEngine {
         let (lw, lh) = (w.div_ceil(8), h.div_ceil(8));
         let diag = op.frame[0].hypot(op.frame[1]);
         let k = diag / 1000.0;
-        let sigma = op.spread * diag / 32.0;
+        let sigma = (op.spread * diag / 32.0).min(WIDEST_PX);
         let ubuf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {

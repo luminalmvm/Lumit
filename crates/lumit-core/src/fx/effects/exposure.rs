@@ -42,7 +42,7 @@ impl Exposure {
     /// §1.6 tolerance, but they are not obliged to agree in the last bit.
     pub fn packed(self) -> (f32, f32) {
         (
-            2f64.powf(f64::from(self.stops)) as f32,
+            2f64.powf(f64::from(self.stops.min(64.0))) as f32,
             (self.mix / 100.0).clamp(0.0, 1.0),
         )
     }
