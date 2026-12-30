@@ -1151,12 +1151,11 @@ class _EffectRow extends StatelessWidget {
                     // asks for a re-prepare — the switched-off list is part
                     // of the mix signature, and the rebake is what actually
                     // silences it (AP5).
-                    if (audio) {
-                      Provider.of<LumitUiState>(context, listen: false)
-                          .selectedComp
-                          ?.audioPrepare();
-                    }
+                    final ui =
+                        Provider.of<LumitUiState>(context, listen: false);
+                    if (audio) ui.selectedComp?.audioPrepare();
                     effectSchema.forget();
+                    ui.model.reread();
                     onCatalogueChanged();
                   },
                   child: MenuLabel(l10n.switchPluginOff),

@@ -740,7 +740,7 @@ class _ExportFilesState extends State<ExportFiles> {
           text: value.text.replaceRange(from, to, word),
           selection: TextSelection.collapsed(offset: from + word.length));
     }
-    _nameFocus.requestFocus();
+    focusAtCaret(_nameFocus, _name);
   }
 
   Widget _nameField(LumitTheme t, ExportFile file) => TextFieldTapRegion(
