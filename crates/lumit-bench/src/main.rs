@@ -66,114 +66,48 @@ fn main() -> ExitCode {
     }
 }
 
+fn print(m: Measurement) {
+    println!(
+        "{}",
+        serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
+    );
+}
+
 fn run() -> Result<(), String> {
     let harness = Harness::new(&media_dir())?;
 
     // Printed as each lands: B11 alone is a thousand-odd frames, so a run that
     // said nothing until the end would look hung.
-    let mut results = Vec::new();
-    let measured = harness.all(&mut |m: Measurement| {
-        println!(
-            "{}",
-            serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-        );
-    });
-    results.extend(measured?);
+    let mut results = harness.all(&mut print)?;
 
     let long = lumit_bench::long::LongHarness::new(&media_dir())?;
-    results.extend(long.all(&mut |m: Measurement| {
-        println!(
-            "{}",
-            serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-        );
-    })?);
+    results.extend(long.all(&mut print)?);
 
     let sound = lumit_bench::long_sound::SoundHarness::new(&media_dir())?;
-    results.extend(sound.all(&mut |m: Measurement| {
-        println!(
-            "{}",
-            serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-        );
-    })?);
+    results.extend(sound.all(&mut print)?);
 
-    results.extend(lumit_bench::scenarios::particulate::budgets(
-        &mut |m: Measurement| {
-            println!(
-                "{}",
-                serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-            );
-        },
-    )?);
+    results.extend(lumit_bench::scenarios::particulate::budgets(&mut print)?);
 
-    results.extend(lumit_bench::scenarios::puppet::budgets(
-        &mut |m: Measurement| {
-            println!(
-                "{}",
-                serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-            );
-        },
-    )?);
+    results.extend(lumit_bench::scenarios::puppet::budgets(&mut print)?);
 
-    results.extend(lumit_bench::models::budgets(&mut |m: Measurement| {
-        println!(
-            "{}",
-            serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-        );
-    })?);
+    results.extend(lumit_bench::models::budgets(&mut print)?);
 
-    results.extend(lumit_bench::extruded::budgets(&mut |m: Measurement| {
-        println!(
-            "{}",
-            serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-        );
-    })?);
+    results.extend(lumit_bench::extruded::budgets(&mut print)?);
 
-    results.extend(lumit_bench::scene_points::budgets(
-        &mut |m: Measurement| {
-            println!(
-                "{}",
-                serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-            );
-        },
-    )?);
+    results.extend(lumit_bench::scene_points::budgets(&mut print)?);
 
-    results.extend(lumit_bench::sim_step::budgets(&mut |m: Measurement| {
-        println!(
-            "{}",
-            serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-        );
-    })?);
+    results.extend(lumit_bench::sim_step::budgets(&mut print)?);
 
-    results.extend(lumit_bench::phys_walk::budgets(&mut |m: Measurement| {
-        println!(
-            "{}",
-            serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-        );
-    })?);
+    results.extend(lumit_bench::phys_walk::budgets(&mut print)?);
 
-    results.extend(lumit_bench::smoke_step::budgets(&mut |m: Measurement| {
-        println!(
-            "{}",
-            serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-        );
-    })?);
+    results.extend(lumit_bench::smoke_step::budgets(&mut print)?);
 
     results.extend(lumit_bench::denoise_play::budgets(
         &media_dir(),
-        &mut |m: Measurement| {
-            println!(
-                "{}",
-                serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-            );
-        },
+        &mut print,
     )?);
 
-    results.extend(lumit_bench::lens::budgets(&mut |m: Measurement| {
-        println!(
-            "{}",
-            serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
-        );
-    })?);
+    results.extend(lumit_bench::lens::budgets(&mut print)?);
 
     let out = out_path();
     let banked = Baseline::from_results(&results);

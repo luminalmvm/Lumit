@@ -54,7 +54,7 @@ use super::lights::{pad_to_dir, radial_axes, rig_of, Light, Rig, STUDIO};
 use super::memo::{self, Memo};
 use super::motion::{column, frame, Motion};
 use super::spectra::{
-    bins, equal_terms, fluorescent_terms, led_terms, planck_factor, projection, speck_tint, Term,
+    bins, fluorescent_terms, led_terms, lobe_terms, planck_factor, projection, speck_tint, Term,
     Tint, FLUORESCENT, LED_SPECTRUM, SPECTRA,
 };
 use super::{surface, table, HolographicFoil, BLOCKS, GLITTER, SHATTER, SPARKLE, VORTEX};
@@ -109,9 +109,9 @@ static SPECTRAL: Memo = memo::memo();
 static TABLES: Memo = memo::memo();
 static RENORMALISED: Memo = memo::memo();
 
-type Blocks = [[f32; 4]; BLOCKS];
+pub(crate) type Blocks = [[f32; 4]; BLOCKS];
 
-fn put(b: &mut [[f32; 4]], row: usize, v: [f64; 4]) {
+pub(crate) fn put(b: &mut [[f32; 4]], row: usize, v: [f64; 4]) {
     if let Some(r) = b.get_mut(row) {
         *r = v.map(|x| x as f32);
     }
@@ -341,7 +341,7 @@ fn put_spectra(b: &mut [[f32; 4]], tint: Tint) {
         }
         (first, next - first)
     };
-    let lobes = write_terms(b, &mut equal_terms());
+    let lobes = write_terms(b, &mut lobe_terms(1.0));
     let led = write_terms(b, &mut led_terms());
     let tube = write_terms(b, &mut fluorescent_terms(tint));
     for s in 0..SPECTRA {

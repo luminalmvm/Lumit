@@ -36,6 +36,7 @@ use crate::mask::MaskPolyline;
 use lumit_fx_macros::Effect;
 
 use super::clone_to_points::CloneToPoints;
+use super::vary_points::group;
 
 pub mod card;
 pub mod cover;
@@ -56,20 +57,6 @@ pub const DEFORM_BOOLEAN: u32 = 1;
 pub const DEFORM_ROUND: u32 = 2;
 
 pub const BOOLEAN_LAYER: &str = "boolean_layer";
-
-const fn group(
-    label: &'static str,
-    params: &'static [&'static str],
-    visible_when: Option<(&'static str, &'static [u32])>,
-) -> ParamGroup {
-    ParamGroup {
-        label,
-        params,
-        collapsed: false,
-        visible_when,
-        visible_when_lens_elements: None,
-    }
-}
 
 pub const DEFORMER_GROUPS: &[ParamGroup] = &[
     group(
@@ -335,27 +322,6 @@ pub fn shape_copies(
         out.push(ShapeCopy { contours, opacity });
     }
     out
-}
-
-/// Coverage of `contours` filled by winding, each point taken to `p * k +
-/// offset` in a `w`×`h` raster, laid over `into` at `opacity`: the next copy
-/// goes over what is there, as a stamp does.
-pub fn cover(
-    into: &mut [f32],
-    w: u32,
-    h: u32,
-    contours: &[Vec<[f32; 2]>],
-    k: f32,
-    offset: [f32; 2],
-    opacity: f32,
-) {
-    let contours = Cow::Borrowed(contours);
-    let one = Laid {
-        contours,
-        offset,
-        opacity,
-    };
-    lay(into, w, h, &[one], k);
 }
 
 /// The box round everything with any alpha, `[x0, y0, x1, y1]` in raster px.
@@ -667,7 +633,12 @@ impl CloneDeformer {
 fn outline_cover(reads: &Reads<'_>, w: u32, h: u32, k: f32, grow: [f32; 2]) -> Vec<f32> {
     let mut c = vec![0.0; (w * h) as usize];
     if let Some(result) = reads.result {
-        cover(&mut c, w, h, result, k, grow, 1.0);
+        let one = Laid {
+            contours: Cow::Borrowed(result),
+            offset: grow,
+            opacity: 1.0,
+        };
+        lay(&mut c, w, h, &[one], k);
     }
     c
 }

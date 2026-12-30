@@ -5,6 +5,8 @@
 //! carried on past 0 and 1 (mirrored below, the power curve above), so a float
 //! plate comes back exactly as it went in wherever nothing was removed.
 
+use crate::fx::effects::correction::maths::{rgb_of, ycc};
+
 /// Linear to sRGB-encoded, carried past 0 and 1.
 #[must_use]
 pub fn oetf(x: f32) -> f32 {
@@ -30,20 +32,6 @@ pub fn eotf(v: f32) -> f32 {
     }
 }
 
-#[must_use]
-pub fn to_ycc([r, g, b]: [f32; 3]) -> [f32; 3] {
-    let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    [y, (b - y) / 1.8556, (r - y) / 1.5748]
-}
-
-#[must_use]
-pub fn from_ycc([y, cb, cr]: [f32; 3]) -> [f32; 3] {
-    let r = y + 1.5748 * cr;
-    let b = y + 1.8556 * cb;
-    let g = (y - 0.2126 * r - 0.0722 * b) / 0.7152;
-    [r, g, b]
-}
-
 /// Below this alpha a pixel is left as it is rather than divided.
 pub const CLEAR: f32 = 1e-6;
 
@@ -52,14 +40,14 @@ pub const CLEAR: f32 = 1e-6;
 pub fn pixel_to_ycc(px: [f32; 4]) -> [f32; 4] {
     let a = px[3];
     let k = if a > CLEAR { 1.0 / a } else { 1.0 };
-    let [y, cb, cr] = to_ycc([oetf(px[0] * k), oetf(px[1] * k), oetf(px[2] * k)]);
+    let [y, cb, cr] = ycc([oetf(px[0] * k), oetf(px[1] * k), oetf(px[2] * k)]);
     [y, cb, cr, a]
 }
 
 /// A Y'CbCr colour back to straight linear RGB.
 #[must_use]
 pub fn ycc_to_linear(ycc: [f32; 3]) -> [f32; 3] {
-    let [r, g, b] = from_ycc(ycc);
+    let [r, g, b] = rgb_of(ycc);
     [eotf(r), eotf(g), eotf(b)]
 }
 

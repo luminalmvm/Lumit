@@ -18,7 +18,7 @@ use lumit_core::mask::{BezierPath, PathKeyframe, Vertex};
 use lumit_core::model::LinearColour;
 use lumit_core::shape::colour;
 use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
-use lumit_core::shape::geometry::Affine;
+use lumit_core::shape::geometry::{segment_at, Affine};
 use lumit_core::shape::gradient::toward;
 use lumit_core::shape::modifier::{
     ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Trim,
@@ -30,7 +30,7 @@ use crate::capture::Property;
 use crate::report::{ItemPath, Outcome, Reason};
 
 use super::fx_colour::affine;
-use super::props::{child, display_name, from_node, match_name_of, starting_value};
+use super::props::{child, display_name, from_node, group, match_name_of, starting_value};
 use super::shape_paths::{ellipse, rect, star, Bake, Op};
 use super::{linear_colour, Conv};
 
@@ -41,7 +41,7 @@ pub(super) fn contents(
     path: &ItemPath,
     props: &[Property],
 ) -> Vec<ShapeEntry> {
-    let root = child(props, "ADBE Root Vectors Group").map_or(&[][..], Property::children);
+    let root = group(props, "ADBE Root Vectors Group");
     let mut items = walk(conv, path, root, &[], &[]).items;
     items.reverse();
     entries(items)
@@ -281,11 +281,9 @@ fn walk(
         let make = match match_name_of(node) {
             "ADBE Vector Group" => {
                 let mut inner = chain.to_vec();
-                let transform =
-                    child(props, "ADBE Vector Transform Group").map_or(&[][..], Property::children);
+                let transform = group(props, "ADBE Vector Transform Group");
                 inner.insert(0, xf(conv, &here, transform));
-                let contents =
-                    child(props, "ADBE Vectors Group").map_or(&[][..], Property::children);
+                let contents = group(props, "ADBE Vectors Group");
                 let mut walked = walk(conv, &here, contents, &inner, &below(at));
                 let opacity = one(conv, &here, transform, "ADBE Vector Group Opacity", 100.0);
                 for art in &mut walked.items {
@@ -516,7 +514,7 @@ fn dashes(
     path: &ItemPath,
     props: &[Property],
 ) -> (Vec<LumProperty>, LumProperty) {
-    let list = child(props, "ADBE Vector Stroke Dashes").map_or(&[][..], Property::children);
+    let list = group(props, "ADBE Vector Stroke Dashes");
     let name = |kind: &str, n: u32| format!("ADBE Vector Stroke {kind} {n}");
     let ten = |name: String| {
         child(list, &name).is_some_and(|p| !keyed(list, &name) && starting_value(p).0 == Some(10.0))
@@ -537,16 +535,10 @@ fn dashes(
 }
 
 fn area(art: &Art) -> f64 {
-    let v = &art.item.path.vertices;
-    (0..v.len())
+    let path = &art.item.path;
+    (0..path.vertices.len())
         .map(|i| {
-            let (a, b) = (&v[i], &v[(i + 1) % v.len()]);
-            let ring = [
-                a.pos,
-                (a.pos.0 + a.tan_out.0, a.pos.1 + a.tan_out.1),
-                (b.pos.0 + b.tan_in.0, b.pos.1 + b.tan_in.1),
-                b.pos,
-            ];
+            let ring = segment_at(path, i);
             ring.windows(2)
                 .map(|p| p[0].0 * p[1].1 - p[1].0 * p[0].1)
                 .sum::<f64>()
@@ -714,8 +706,7 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn, chain: &[Xf]) -> O
 }
 
 fn repeat(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Repeater {
-    let transform =
-        child(props, "ADBE Vector Repeater Transform").map_or(&[][..], Property::children);
+    let transform = group(props, "ADBE Vector Repeater Transform");
     chosen(conv, path, props, "ADBE Vector Repeater Order", "Composite");
     let grown = child(transform, "ADBE Vector Repeater Scale").and_then(super::props::first_value);
     let axis = |i| grown.and_then(|value| super::props::axis_of(value, i));
@@ -951,12 +942,9 @@ fn placed(drawn: &Drawn, mut path: BezierPath, t: f64) -> BezierPath {
         }
     }
     if drawn.reversed {
-        path.vertices.reverse();
+        path = lumit_core::shape::morph::reversed(&path);
         if path.closed && !path.vertices.is_empty() {
             path.vertices.rotate_right(1);
-        }
-        for v in &mut path.vertices {
-            std::mem::swap(&mut v.tan_in, &mut v.tan_out);
         }
     }
     path
@@ -1027,7 +1015,7 @@ fn xf(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Xf {
 }
 
 /// One number, at After Effects' own default where the file leaves it out.
-fn one(
+pub(super) fn one(
     conv: &mut Conv<'_>,
     path: &ItemPath,
     props: &[Property],
@@ -1103,7 +1091,7 @@ fn baked_axis(
     from_node(conv, path, &still, axis, default)
 }
 
-fn still_value(props: &[Property], name: &str, default: f64) -> f64 {
+pub(super) fn still_value(props: &[Property], name: &str, default: f64) -> f64 {
     child(props, name)
         .and_then(|node| starting_value(node).0)
         .unwrap_or(default)

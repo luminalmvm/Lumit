@@ -7,7 +7,7 @@
 //! round them. A comp with no model that casts never makes any.
 
 use super::setup::uniform_entry;
-use super::{DrawUniform, FrameUniform, MeshFx, DEPTH};
+use super::{DrawUniform, FrameUniform, MeshFx, DEPTH, VERTEX_BUFFER};
 use crate::fx::cloud::shade::CloudShades;
 use crate::fx::environment;
 use crate::fx::lighting::{
@@ -351,21 +351,13 @@ impl MeshFx {
                 ],
                 push_constant_ranges: &[],
             });
-            let attributes = wgpu::vertex_attr_array![
-                0 => Float32x3, 1 => Float32x3, 2 => Float32x4,
-                3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
-            ];
             device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mesh-shadow"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &self.shader,
                     entry_point: Some("vs_shadow"),
-                    buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<super::Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attributes,
-                    }],
+                    buffers: &[VERTEX_BUFFER],
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {

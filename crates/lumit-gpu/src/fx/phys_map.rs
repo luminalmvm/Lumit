@@ -1,6 +1,7 @@
 use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
+use super::lens_blur::{bind_layout, Slot};
 use crate::GpuContext;
 
 pub const MAP_SIDE: u32 = 256;
@@ -101,89 +102,40 @@ impl PhysMap {
             ),
         });
         let format = ctx.working();
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty,
-            count: None,
-        };
-        let uniform = wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
-        let picture = wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("fx-phys-map"),
-            entries: &[
-                entry(0, uniform),
-                entry(1, picture),
-                entry(
-                    2,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: false },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
+        let layout = bind_layout(
+            device,
+            "fx-phys-map",
+            &[(0, Slot::Uniform), (1, Slot::Tex), (2, Slot::StorageRw)],
+            wgpu::ShaderStages::COMPUTE,
+        );
+        let draw_layout = bind_layout(
+            device,
+            "fx-phys-layer",
+            &[
+                (3, Slot::Uniform),
+                (4, Slot::Tex),
+                (5, Slot::Tex),
+                (6, Slot::Store(format)),
             ],
-        });
-        let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("fx-phys-layer"),
-            entries: &[
-                entry(3, uniform),
-                entry(4, picture),
-                entry(5, picture),
-                entry(
-                    6,
-                    wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                ),
+            wgpu::ShaderStages::COMPUTE,
+        );
+        let stack_layout = bind_layout(
+            device,
+            "fx-phys-stack",
+            &[
+                (7, Slot::Uniform),
+                (8, Slot::Tex),
+                (9, Slot::Tex),
+                (10, Slot::Tex),
+                (11, Slot::Tex),
+                (12, Slot::Store(format)),
+                (13, Slot::Store(wgpu::TextureFormat::R32Float)),
+                (14, Slot::Tex),
+                (15, Slot::Tex),
+                (16, Slot::Store(wgpu::TextureFormat::R32Float)),
             ],
-        });
-        let stack_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("fx-phys-stack"),
-            entries: &[
-                entry(7, uniform),
-                entry(8, picture),
-                entry(9, picture),
-                entry(10, picture),
-                entry(11, picture),
-                entry(
-                    12,
-                    wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                ),
-                entry(
-                    13,
-                    wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: wgpu::TextureFormat::R32Float,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                ),
-                entry(14, picture),
-                entry(15, picture),
-                entry(
-                    16,
-                    wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: wgpu::TextureFormat::R32Float,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                ),
-            ],
-        });
+            wgpu::ShaderStages::COMPUTE,
+        );
         let pipeline = |entry: &'static str, layout: &wgpu::BindGroupLayout| {
             super::phys_pipes::compile(device, &module, &[layout], entry).wait()
         };

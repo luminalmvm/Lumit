@@ -12,9 +12,10 @@
 //! one layer wobble differently (different ids); the same Wiggle wobbles
 //! identically in the preview and in the export.
 
+use super::siceliot::{VALUE_OUT, VALUE_PORT};
 use crate::fx::{
     noise, params::Value, registry::DriverCx, registry::EffectDef, registry::EffectMetadata,
-    registry::Signature, schema::EffectSchema, schema::Port, schema::PortType,
+    registry::Signature, schema::EffectSchema,
 };
 use lumit_fx_macros::Effect;
 
@@ -42,8 +43,6 @@ pub struct Wiggle {
     pub frequency: f32,
 }
 
-pub const VALUE_PORT: &str = "value";
-
 pub struct WiggleDef;
 
 impl EffectDef for WiggleDef {
@@ -58,12 +57,7 @@ impl EffectDef for WiggleDef {
     fn signature(&self) -> Signature {
         Signature::Data {
             inputs: &[],
-            outputs: &[Port {
-                id: VALUE_PORT,
-                label: "Value",
-                ty: PortType::Number,
-                three_d: false,
-            }],
+            outputs: VALUE_OUT,
         }
     }
 

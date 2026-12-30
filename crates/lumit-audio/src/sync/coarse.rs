@@ -292,7 +292,7 @@ fn prefix_squares(x: &[f32]) -> Vec<f64> {
 }
 
 /// The median of `x`, reordering it. Nought when empty.
-fn median(x: &mut [f32]) -> f32 {
+pub(super) fn median(x: &mut [f32]) -> f32 {
     if x.is_empty() {
         return 0.0;
     }

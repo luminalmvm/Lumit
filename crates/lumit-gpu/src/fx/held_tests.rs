@@ -1,5 +1,5 @@
 use super::common::*;
-use super::tests::{corpus, worst_diff, worst_f16_ulp};
+use super::tests::{accumulated, corpus, worst_diff, worst_f16_ulp};
 use lumit_core::fx::cpu;
 
 const W: u32 = 64;
@@ -147,9 +147,7 @@ fn a_black_matte_keeps_the_frame_whichever_end_of_the_shutter_it_is_at() {
     };
     let frames = [0.25, 0.5, 0.75].map(flat);
     for (anchor, want) in [(0.0, 0.25), (0.5, 0.5), (1.0, 0.75)] {
-        let out = ctx
-            .fx()
-            .accumulate_with_shutter(&ctx, &frames, &flat(0.0), W, H, anchor);
+        let out = accumulated(ctx.fx(), &ctx, &frames, &flat(0.0), (W, H), anchor);
         let px = readback_linear_f32(&ctx, &out, W, H).unwrap();
         assert!((px[0] - want).abs() < 2e-3, "anchor {anchor}: {}", px[0]);
         assert!(

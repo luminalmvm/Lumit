@@ -1,6 +1,6 @@
 use super::{DecodedFrame, PixelFormat};
 
-fn linear_table() -> &'static [f32] {
+pub(crate) fn linear_table() -> &'static [f32] {
     static TABLE: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
         (0..=u16::MAX)

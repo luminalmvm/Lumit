@@ -13,7 +13,7 @@
 
 use crate::fx::cpu;
 use crate::fx::effects::vary_points::{
-    APPLY_GROUP_WHEN, APPLY_THRESHOLD_WHEN, POINTS_IN, POINTS_OUT,
+    group, APPLY_GROUP_WHEN, APPLY_THRESHOLD_WHEN, POINTS_IN, POINTS_OUT,
 };
 use crate::fx::noise::perlin3;
 use crate::fx::points::PointsStream;
@@ -125,20 +125,6 @@ const VORTEX: u32 = 1;
 const PULL: u32 = 2;
 const WIND: u32 = 3;
 const COMBINED: u32 = 4;
-
-const fn group(
-    label: &'static str,
-    params: &'static [&'static str],
-    visible_when: Option<(&'static str, &'static [u32])>,
-) -> ParamGroup {
-    ParamGroup {
-        label,
-        params,
-        collapsed: false,
-        visible_when,
-        visible_when_lens_elements: None,
-    }
-}
 
 pub const FLOW_GROUPS: &[ParamGroup] = &[
     group("Field", &["field", "speed"], None),

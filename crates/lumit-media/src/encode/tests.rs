@@ -84,7 +84,7 @@ fn hevc_round_trips_through_our_own_probe() {
         &Metadata::new(),
     )
     .unwrap();
-    eprintln!("hevc ladder picked: {}", enc.encoder_name());
+    eprintln!("hevc ladder picked: {}", enc.encoder_label());
     let rgba = vec![90u8; 320 * 240 * 4];
     for _ in 0..30 {
         enc.write_rgba(&rgba).unwrap();

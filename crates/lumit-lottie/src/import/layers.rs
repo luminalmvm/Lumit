@@ -130,8 +130,8 @@ pub(super) fn comp(
         let own = std::iter::once(b.layer);
         for mut layer in b.above.into_iter().chain(own).chain(b.below) {
             if let Some(&(x, y)) = layer.parent.and_then(|p| origins.get(&p)) {
-                shift(&mut layer.transform.position_x, x);
-                shift(&mut layer.transform.position_y, y);
+                shapes::affine(&mut layer.transform.position_x, 1.0, x);
+                shapes::affine(&mut layer.transform.position_y, 1.0, y);
             }
             out.push(layer);
         }
@@ -186,9 +186,7 @@ fn layer(
     by_ind: &BTreeMap<i64, Uuid>,
     matte: bool,
 ) -> Result<Built, LottieError> {
-    let name = text(v, "nm")
-        .filter(|n| !n.trim().is_empty())
-        .map_or_else(|| format!("Layer {}", n + 1), str::to_owned);
+    let name = read::named(v).map_or_else(|| format!("Layer {}", n + 1), str::to_owned);
     let path = comp.layer(&name);
     cx.layers = cx.layers.saturating_add(1);
 
@@ -279,8 +277,8 @@ fn layer(
         transform.orient = lumit_core::orient::Orient::AlongPath;
     }
     if let Some((x, y)) = origin {
-        shift(&mut transform.anchor_x, x);
-        shift(&mut transform.anchor_y, y);
+        shapes::affine(&mut transform.anchor_x, 1.0, x);
+        shapes::affine(&mut transform.anchor_y, 1.0, y);
         for mask in &mut masks {
             let keyed = mask.path_keys.iter_mut().map(|k| &mut k.path);
             for vertex in std::iter::once(&mut mask.path)
@@ -415,8 +413,8 @@ fn place_split(split: Split, owner: &Layer, parent: Uuid, out: &mut Vec<Layer>) 
     // The children sit in the Shape layer's space, whose zero moved.
     if let Some((x, y)) = origin {
         for layer in inner.iter_mut().filter(|l| l.parent == Some(art_id)) {
-            shift(&mut layer.transform.position_x, x);
-            shift(&mut layer.transform.position_y, y);
+            shapes::affine(&mut layer.transform.position_x, 1.0, x);
+            shapes::affine(&mut layer.transform.position_y, 1.0, y);
         }
     }
     inner.insert(over, art);
@@ -493,10 +491,7 @@ fn precomp(cx: &mut Cx<'_>, id: &str, size: (u32, u32)) -> Result<Option<Uuid>, 
         .iter()
         .filter_map(|l| num(l.get("op")))
         .fold(0.0, f64::max);
-    let name = text(asset, "nm")
-        .filter(|n| !n.trim().is_empty())
-        .unwrap_or(id)
-        .to_owned();
+    let name = read::named(asset).unwrap_or(id).to_owned();
     cx.comps.insert(id.to_owned(), None);
     // The precomp's layers set their own starts; the placing layer's comes
     // back for the rest of its properties.
@@ -591,9 +586,7 @@ fn masks(cx: &mut Cx<'_>, path: &ItemPath, v: &Value) -> Result<Vec<Mask>, Lotti
     }
     let mut out = Vec::new();
     for (n, m) in read::list(v, "masksProperties").iter().enumerate() {
-        let name = text(m, "nm")
-            .filter(|n| !n.trim().is_empty())
-            .map_or_else(|| format!("Mask {}", n + 1), str::to_owned);
+        let name = read::named(m).map_or_else(|| format!("Mask {}", n + 1), str::to_owned);
         let here = path.property(&name);
         let mode = match text(m, "mode") {
             Some("n") => MaskMode::None,
@@ -665,17 +658,4 @@ fn blend(code: i64) -> BlendMode {
 pub(super) fn linear(c: [f64; 3]) -> LinearColour {
     let [r, g, b] = c.map(|v| crate::colour::srgb_decode(v) as f32);
     LinearColour([r, g, b, 1.0])
-}
-
-pub(super) fn shift(p: &mut Property, by: f64) {
-    match &mut p.animation {
-        Animation::Static(v) => *v += by,
-        Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value += by),
-        Animation::Layered(_) => {
-            if let Some(next) = lumit_core::anim::remapped(&p.animation, 1.0, by) {
-                p.animation = next;
-            }
-        }
-        Animation::Expression(_) => {}
-    }
 }

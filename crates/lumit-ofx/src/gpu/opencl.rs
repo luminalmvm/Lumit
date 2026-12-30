@@ -12,7 +12,7 @@ use std::ffi::{c_char, c_void};
 
 use libloading::Library;
 
-use super::cuda::symbol;
+use super::cuda::{check, symbol};
 
 pub type ClInt = i32;
 pub type ClUint = u32;
@@ -167,14 +167,6 @@ impl Api {
     }
 }
 
-fn check(what: &str, code: ClInt) -> Result<(), String> {
-    if code == 0 {
-        Ok(())
-    } else {
-        Err(format!("OpenCL {what} failed ({code})"))
-    }
-}
-
 pub(crate) struct OpenCl {
     api: Api,
     context: ClHandle,
@@ -305,7 +297,7 @@ impl OpenCl {
                 &raw mut code,
             )
         };
-        check("allocation", code)?;
+        check("OpenCL allocation", code)?;
         if buffer.is_null() {
             return Err("OpenCL gave no buffer".to_owned());
         }
@@ -315,7 +307,7 @@ impl OpenCl {
     pub(crate) fn upload(&self, at: usize, bytes: &[u8]) -> Result<(), String> {
         // SAFETY: a blocking write into a buffer this value made at least
         // this long.
-        check("upload", unsafe {
+        check("OpenCL upload", unsafe {
             (self.api.enqueue_write_buffer)(
                 self.queue,
                 at as ClHandle,
@@ -332,7 +324,7 @@ impl OpenCl {
 
     pub(crate) fn download(&self, at: usize, into: &mut [u8]) -> Result<(), String> {
         // SAFETY: a blocking read into a host block exactly this long.
-        check("download", unsafe {
+        check("OpenCL download", unsafe {
             (self.api.enqueue_read_buffer)(
                 self.queue,
                 at as ClHandle,
@@ -354,7 +346,7 @@ impl OpenCl {
 
     pub(crate) fn finish(&self) -> Result<(), String> {
         // SAFETY: this value's own queue.
-        check("render", unsafe { (self.api.finish)(self.queue) })
+        check("OpenCL render", unsafe { (self.api.finish)(self.queue) })
     }
 }
 

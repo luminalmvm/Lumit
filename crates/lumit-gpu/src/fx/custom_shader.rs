@@ -186,14 +186,6 @@ impl CustomShaderPipelines {
                 entries: &entries,
             });
         entries.extend((0..LFX_PASS_SLOTS).map(|i| texture(7 + i)));
-        let pipeline_layout_of = |layout: &wgpu::BindGroupLayout, label: &str| {
-            ctx.device
-                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some(label),
-                    bind_group_layouts: &[layout],
-                    push_constant_ranges: &[],
-                })
-        };
         let mut lfx_passes = |format| {
             entries[2].ty = wgpu::BindingType::StorageTexture {
                 access: wgpu::StorageTextureAccess::WriteOnly,
@@ -208,7 +200,7 @@ impl CustomShaderPipelines {
                 });
             LfxPasses {
                 format,
-                pipeline_layout: pipeline_layout_of(&layout, "fx-lfx-pl"),
+                pipeline_layout: ctx.effect_layout("fx-lfx-pl", &[&layout]),
                 layout,
                 cache: PipelineCache::default(),
             }
@@ -235,7 +227,7 @@ impl CustomShaderPipelines {
             view_formats: &[],
         });
         Self {
-            pipeline_layout: pipeline_layout_of(&layout, "fx-custom-shader-pl"),
+            pipeline_layout: ctx.effect_layout("fx-custom-shader-pl", &[&layout]),
             layout,
             cache: Mutex::new(Vec::new()),
             last_good: Mutex::new(Vec::new()),

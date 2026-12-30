@@ -3,6 +3,7 @@ use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use super::engine::{deferred, Pipeline};
+use super::lens_blur::{bind_layout, Slot};
 use super::FxEngine;
 use crate::GpuContext;
 
@@ -56,26 +57,6 @@ pub(super) struct Sampled {
     pub(super) datamosh: Kernel,
 }
 
-fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty,
-        count: None,
-    }
-}
-
-fn picture(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
-    entry(
-        binding,
-        wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-    )
-}
-
 #[cfg(any(
     test,
     target_os = "macos",
@@ -124,36 +105,20 @@ impl Sampled {
             deep => deep,
         };
         let layout = |format| {
-            ctx.device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("fx-sampled"),
-                    entries: &[
-                        picture(0, true),
-                        picture(1, false),
-                        entry(
-                            2,
-                            wgpu::BindingType::StorageTexture {
-                                access: wgpu::StorageTextureAccess::WriteOnly,
-                                format,
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                            },
-                        ),
-                        entry(
-                            3,
-                            wgpu::BindingType::Buffer {
-                                ty: wgpu::BufferBindingType::Uniform,
-                                has_dynamic_offset: false,
-                                min_binding_size: None,
-                            },
-                        ),
-                        picture(4, true),
-                        entry(
-                            5,
-                            wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        ),
-                        picture(6, true),
-                    ],
-                })
+            bind_layout(
+                &ctx.device,
+                "fx-sampled",
+                &[
+                    (0, Slot::Filtered),
+                    (1, Slot::Tex),
+                    (2, Slot::Store(format)),
+                    (3, Slot::Uniform),
+                    (4, Slot::Filtered),
+                    (5, Slot::Smooth),
+                    (6, Slot::Filtered),
+                ],
+                wgpu::ShaderStages::COMPUTE,
+            )
         };
         let layouts = [layout(working), layout(aside)];
         let pipes = layouts
