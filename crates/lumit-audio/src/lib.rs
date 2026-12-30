@@ -33,7 +33,7 @@ pub mod block;
 #[cfg(not(target_arch = "wasm32"))]
 mod device;
 pub mod duck;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod follow;
 mod held;
 pub mod limiter;

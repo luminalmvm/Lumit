@@ -252,6 +252,7 @@ pub(super) fn clock_for(timeline: bool) -> (f64, bool, bool) {
         _ => return (0.0, false, false),
     };
     if lost {
+        st.device_changes = st.device_changes.saturating_add(1);
         reopen(&mut st);
         return (0.0, false, false);
     }
