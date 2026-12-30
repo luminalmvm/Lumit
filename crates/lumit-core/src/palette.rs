@@ -14,6 +14,7 @@ use crate::model::{
     Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, LinearColour,
     ProjectItem, Swatch, TextDocument,
 };
+use crate::nesting::MOST_NESTED;
 use crate::sequence::ClipSource;
 use crate::shape::{colour, modifier, ShapeItem};
 
@@ -46,6 +47,7 @@ pub fn of_composition(doc: &Document, comp: Uuid, t: f64) -> Vec<[f32; 3]> {
         colours: Vec::new(),
         met: HashSet::new(),
         comps: HashSet::new(),
+        within: 0,
     };
     found.item(comp, t);
     found.colours
@@ -56,6 +58,7 @@ struct Found<'a> {
     colours: Vec<[f32; 3]>,
     met: HashSet<[u8; 3]>,
     comps: HashSet<Uuid>,
+    within: usize,
 }
 
 impl Found<'_> {
@@ -78,7 +81,13 @@ impl Found<'_> {
     fn item(&mut self, id: Uuid, t: f64) {
         match self.doc.item(id) {
             Some(ProjectItem::Solid(solid)) => self.linear(solid.colour),
-            Some(ProjectItem::Composition(comp)) if self.comps.insert(id) => self.comp(comp, t),
+            Some(ProjectItem::Composition(comp))
+                if self.within < MOST_NESTED && self.comps.insert(id) =>
+            {
+                self.within += 1;
+                self.comp(comp, t);
+                self.within -= 1;
+            }
             _ => {}
         }
     }

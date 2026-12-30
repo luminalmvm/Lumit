@@ -184,7 +184,10 @@ enum Save {
 pub extern "C" fn lumit_cli_main() -> i32 {
     // A panic has already been told on standard error, and is a failure
     // like any other. It must not unwind into the launcher.
-    std::panic::catch_unwind(main).unwrap_or(1)
+    std::panic::catch_unwind(|| lumit_render::drawing_thread::within(main))
+        .ok()
+        .flatten()
+        .unwrap_or(1)
 }
 
 fn main() -> i32 {

@@ -43,7 +43,6 @@ use crate::{
     api::{
         effect::BridgeRational,
         footage::FootageReference,
-        state::PROJECTS,
         transcript::{
             BridgeLanguage, BridgeSpeaker, BridgeSpeechGroup, BridgeSpeechModel, BridgeSpeechReady,
             BridgeTranscribeEvent, BridgeTranscribeOptions, BridgeTranscribeOutcome,
@@ -63,15 +62,13 @@ const BLOCK: usize = 1 << 15;
 const REPORT_EVERY: f64 = 0.2;
 
 fn document(project: Uuid) -> Result<Arc<Document>, BridgeError> {
-    let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-    let state = projects.get(&project).ok_or(BridgeError::InvalidProject)?;
+    let state = crate::api::state::lookup::project(project)?;
     let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
     Ok(state.store.snapshot())
 }
 
 fn commit(project: Uuid, op: Op) -> Result<(), BridgeError> {
-    let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-    let state = projects.get(&project).ok_or(BridgeError::InvalidProject)?;
+    let state = crate::api::state::lookup::project(project)?;
     let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
     state.store.commit(op).map_err(BridgeError::OpError)?;
     Ok(())

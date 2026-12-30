@@ -635,7 +635,9 @@ pub(super) fn walk(
                 jobs.push(job);
             }
             LayerKind::Precomp { comp: nested_id } => {
-                if visited.contains(nested_id) || (only_drawn && faded_out(layer, lt)) {
+                if lumit_core::nesting::stops(visited, nested_id)
+                    || (only_drawn && faded_out(layer, lt))
+                {
                     continue;
                 }
                 if let Some(nested) = doc.comp(*nested_id) {

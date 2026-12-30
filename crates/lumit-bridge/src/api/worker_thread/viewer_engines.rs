@@ -166,9 +166,7 @@ pub(super) fn schedule(
     if let Some((current, mailbox)) = owner.as_mut() {
         if *current != id && ProjectReference::new(*current).state().is_ok() {
             drop(owner);
-            let _ = std::thread::Builder::new()
-                .name("lumit-viewer".into())
-                .spawn(move || session.run());
+            let _ = lumit_render::drawing_thread::start("lumit-viewer", move || session.run());
             return;
         }
         match mailbox.try_send(session) {
@@ -180,14 +178,12 @@ pub(super) fn schedule(
         }
     }
     let (tx, rx) = sync_channel::<Session>(1);
-    match std::thread::Builder::new()
-        .name("lumit-viewer".into())
-        .spawn(move || {
-            session.run();
-            while let Ok(next) = rx.recv() {
-                next.run()
-            }
-        }) {
+    match lumit_render::drawing_thread::start("lumit-viewer", move || {
+        session.run();
+        while let Ok(next) = rx.recv() {
+            next.run()
+        }
+    }) {
         Ok(_) => *owner = Some((id, tx)),
         Err(why) => note!("Could not start the Viewer: {why}"),
     }

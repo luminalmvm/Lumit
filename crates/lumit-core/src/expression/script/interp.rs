@@ -247,6 +247,9 @@ impl<'a> Interp<'a> {
     }
 
     fn step(&mut self) -> Res<()> {
+        if budget::too_deep() {
+            return fail(budget::TOO_DEEP);
+        }
         self.spend(1)
     }
 

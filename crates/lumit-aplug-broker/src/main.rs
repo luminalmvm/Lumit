@@ -134,6 +134,7 @@ fn run(module_path: PathBuf, pipe_name: &str) -> Result<(), String> {
         editors: BTreeSet::new(),
         notified: BTreeSet::new(),
         feedback: Vec::new(),
+        leaving: Vec::new(),
     };
     session.serve(receiver)
 }
@@ -159,6 +160,7 @@ struct Session {
     editors: BTreeSet<InstanceId>,
     notified: BTreeSet<InstanceId>,
     feedback: Vec<InstanceId>,
+    leaving: Vec<(InstanceId, bool)>,
 }
 
 enum EditorResult {
@@ -250,7 +252,7 @@ impl Session {
                         Err(why) => EditorResult::Failed(why.to_string()),
                     }
                 }
-                EditorCommand::Poll | EditorCommand::Close => {
+                EditorCommand::Poll | EditorCommand::Opening | EditorCommand::Close => {
                     let (visible, origin) =
                         plugin.detach_editor(matches!(command, EditorCommand::Close));
                     EditorResult::Read { visible, origin }

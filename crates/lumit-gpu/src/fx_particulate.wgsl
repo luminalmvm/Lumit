@@ -998,7 +998,8 @@ fn pt_geo(ii: u32, head: vec2<f32>, tail: vec2<f32>, size: f32) -> Geo {
     g.tail = tail;
     // The host Mix, folded into the source's coverage. For a premultiplied
     // `over` that is the dissolve exactly, so no second pass runs.
-    g.colour = vec4<f32>(rg.x, rg.y, ba.x, ba.y) * dp.mix;
+    let most = vec4<f32>(65504.0);
+    g.colour = clamp(vec4<f32>(rg.x, rg.y, ba.x, ba.y), -most, most) * dp.mix;
     g.geom = vec4<f32>(radius, edge, size, rot);
     g.stretch = stretch;
     g.centre = centre;

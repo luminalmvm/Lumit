@@ -505,9 +505,7 @@ pub(crate) fn start(media: Uuid, work: impl FnOnce(&AtomicBool) + Send + 'static
         held.running = Some((media, Arc::clone(&cancel)));
         held.progress.insert(media, Progress::Queued);
     }
-    let spawned = std::thread::Builder::new()
-        .name("lumit-track".into())
-        .spawn(move || work(&cancel));
+    let spawned = crate::drawing_thread::start("lumit-track", move || work(&cancel));
     if spawned.is_err() {
         // The slot was claimed above and nothing will ever release it, so it is
         // released here — otherwise one failed spawn would answer `Busy` for the
