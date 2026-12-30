@@ -52,6 +52,7 @@ mod paint_tests;
 mod path_key_clipboard_tests;
 #[cfg(feature = "media")]
 mod placed_video_tests;
+mod random_edit_tests;
 mod template_tests;
 mod texture_tests;
 mod transcript_tests;
@@ -2126,6 +2127,27 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     plain
         .set_audio_routes(Some(bus.layer_id), Vec::new())
         .expect("routed");
+    let commit = |op| {
+        let state = project.state().expect("state");
+        let state = state.read().expect("read");
+        state.store.commit(op).expect("committed");
+    };
+    let (of, picture) = (comp.id, solid.layer_id);
+    commit(lumit_core::ops::Op::SetLayerDuck {
+        comp: of,
+        layer: picture,
+        duck: Some(lumit_core::mixer::Duck::behind(plain.layer_id)),
+    });
+    commit(lumit_core::ops::Op::SetLayerParent {
+        comp: of,
+        layer: picture,
+        parent: Some(row.layer_id),
+    });
+    commit(lumit_core::ops::Op::SetLayerParent {
+        comp: of,
+        layer: plain.layer_id,
+        parent: Some(picture),
+    });
 
     // What the two rows held before the pack, off the document itself.
     let snapshot = || {
@@ -2169,6 +2191,9 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
 
     let doc = snapshot();
     let scene = doc.comp(comp.id).expect("the scene");
+    let picture = &scene.layers[1];
+    assert_eq!(picture.duck.map(|d| d.behind), Some(packed.layer_id));
+    assert_eq!(picture.parent, None, "the row it followed is in the mix");
     let nested = |layer: &Layer| match layer.kind {
         LayerKind::Precomp { comp } => comp,
         _ => panic!("a Precomp layer"),
@@ -2181,6 +2206,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     // The mix comp: one Precomp layer per row, in the order the rows stood
     // in, each carrying its row's name, clock, gain, label and switches.
     let mix = doc.comp(nested(&scene.layers[0])).expect("the mix comp");
+    assert!(mix.layers.iter().all(|l| l.parent.is_none()));
     assert_eq!(mix.layers.len(), 3);
     assert_eq!(mix.layers[2], scene_bus);
     assert_eq!(mix.layers[1].audio_routes.output, Some(mix.layers[2].id));
