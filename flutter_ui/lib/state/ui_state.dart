@@ -25,6 +25,7 @@ import '../src/rust/api/layer/property_edit.dart';
 import 'property_changes.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart'
     show ApplyEasing, EasingCurve;
+import 'package:lumit_flutter/panels/effect_commands.dart' show isAudioPlugin;
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
     show effectLabelOf;
 import 'package:lumit_flutter/panels/fx_section.dart' show FxSelection;
@@ -651,7 +652,7 @@ class LumitUiState extends ChangeNotifier {
     // asking for a rebuild in the middle of a build.
     scheduleMicrotask(() {
       if (_addonsDone) return;
-      model.refresh();
+      model.reread();
       solveLanded.value++;
       requestFrame();
       // The sound too: a mix already loaded was made without the model, and
@@ -1523,6 +1524,9 @@ class LumitUiState extends ChangeNotifier {
       playheadFrame.value = from;
     }
     if (settle) _settleBeside();
+    if (model.heldLayers.any((l) => l.info.effects.any(isAudioPlugin))) {
+      model.reread();
+    }
   }
 
   /// The views still showing the run's pictures are asked for again.
@@ -3748,7 +3752,7 @@ class LumitUiState extends ChangeNotifier {
       ..playing = () => playing.value || sourcePlaying.value;
     extensions = ExtensionService(this.workspace);
     extensions.onPluginsFound = () {
-      model.refresh();
+      model.reread();
       notifyListeners();
       requestFrame();
       _soundAgain();
