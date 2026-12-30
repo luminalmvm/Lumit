@@ -264,6 +264,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// What the reset arrow does in place of writing the declared default: a
   /// 3D model's material row goes back to its file's value.
   final VoidCallback? onReset;
+  final VoidCallback? onEditTexture;
 
   /// The group this row came out of, drawn before its name on a **flat
   /// sheet**: the dope sheet lists `Glow · Intensity`, where the
@@ -359,6 +360,7 @@ class EffectParamRowFrb extends StatelessWidget {
     this.onLabelTap,
     this.graphColour,
     this.onReset,
+    this.onEditTexture,
     this.asTick = false,
     this.twoColumn = false,
     this.siblings = const {},
@@ -1768,7 +1770,24 @@ class EffectParamRowFrb extends StatelessWidget {
       case BridgeParamKind_Layer():
         if (value case BridgeEffectValue_Layer(:final field0)
             when ownerLayers.isNotEmpty) {
-          return _layerPicker(context, id, field0);
+          final picker = _layerPicker(context, id, field0);
+          if (onEditTexture == null) return picker;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: picker),
+              const SizedBox(width: 6),
+              LumitTooltip(
+                message: l10n.editTexture,
+                child: HouseButton(
+                  key: ValueKey<String>('fx-edit-texture-$id'),
+                  small: true,
+                  onPressed: enabled ? onEditTexture : null,
+                  child: Text(l10n.editTextureShort, softWrap: false),
+                ),
+              ),
+            ],
+          );
         }
         return Text('—', style: t.small);
 
