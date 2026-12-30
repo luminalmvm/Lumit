@@ -310,6 +310,11 @@ pub(super) fn precompose_ops(
         inner_layers.push(copy);
     }
 
+    let inside = inner_layers.iter().map(|l| l.id).collect();
+    for layer in &mut inner_layers {
+        super::layers::link_only(layer, &inside);
+    }
+
     let mut inner = Composition {
         graph: None,
         master_volume_db: 0.0,
