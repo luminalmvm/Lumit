@@ -61,53 +61,45 @@ fn after_grade(stack: &[EffectInstance]) -> usize {
         .map_or(stack.len(), |i| i + 1)
 }
 
-#[must_use]
-pub fn users(doc: &Document, id: Uuid) -> Vec<Shot> {
-    let mut out = Vec::new();
-    let uses = |stack: &[EffectInstance]| stack.iter().any(|e| refers(e, id));
-    for comp in doc.items.iter().filter_map(|i| match i {
+pub(super) fn stacks(doc: &Document) -> impl Iterator<Item = (Shot, &[EffectInstance])> {
+    let comps = doc.items.iter().filter_map(|i| match i {
         ProjectItem::Composition(c) => Some(c),
         _ => None,
-    }) {
-        for layer in &comp.layers {
-            let shot = |clip| Shot {
+    });
+    comps.flat_map(|comp| {
+        comp.layers.iter().flat_map(move |layer| {
+            let shot = move |clip| Shot {
                 comp: comp.id,
                 layer: layer.id,
                 clip,
             };
-            if uses(&layer.effects) {
-                out.push(shot(None));
-            }
-            if let LayerKind::Sequence { clips } = &layer.kind {
-                for c in clips.iter().filter(|c| uses(&c.effects)) {
-                    out.push(shot(Some(c.id)));
-                }
-            }
-        }
-    }
-    out
+            let clips = match &layer.kind {
+                LayerKind::Sequence { clips } => clips.as_slice(),
+                _ => &[],
+            };
+            let clips = clips
+                .iter()
+                .map(move |c| (shot(Some(c.id)), c.effects.as_slice()));
+            std::iter::once((shot(None), layer.effects.as_slice())).chain(clips)
+        })
+    })
+}
+
+#[must_use]
+pub fn users(doc: &Document, id: Uuid) -> Vec<Shot> {
+    stacks(doc)
+        .filter(|(_, stack)| stack.iter().any(|e| refers(e, id)))
+        .map(|(shot, _)| shot)
+        .collect()
 }
 
 #[must_use]
 pub fn references(doc: &Document, id: Uuid) -> Vec<Uuid> {
-    let mut out = Vec::new();
-    let mut take = |stack: &[EffectInstance]| {
-        out.extend(stack.iter().filter(|e| refers(e, id)).map(|e| e.id));
-    };
-    for comp in doc.items.iter().filter_map(|i| match i {
-        ProjectItem::Composition(c) => Some(c),
-        _ => None,
-    }) {
-        for layer in &comp.layers {
-            take(&layer.effects);
-            if let LayerKind::Sequence { clips } = &layer.kind {
-                for c in clips {
-                    take(&c.effects);
-                }
-            }
-        }
-    }
-    out
+    stacks(doc)
+        .flat_map(|(_, stack)| stack)
+        .filter(|e| refers(e, id))
+        .map(|e| e.id)
+        .collect()
 }
 
 /// Share node `node` of shot `from` with `shots`: the node moves into a new

@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::geometry::shoelace;
 use super::raster::Pressed;
 use crate::anim::{Animation, Property};
 use crate::paint::{is_static_full, is_static_zero};
@@ -507,12 +508,7 @@ fn arc_steps(r: f64, sweep: f64) -> usize {
 }
 
 fn wound(mut polygon: Vec<Point>) -> Vec<Point> {
-    let mut area = 0.0;
-    for i in 0..polygon.len() {
-        let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
-        area += a.0 * b.1 - b.0 * a.1;
-    }
-    if area < 0.0 {
+    if shoelace(&polygon) < 0.0 {
         polygon.reverse();
     }
     polygon

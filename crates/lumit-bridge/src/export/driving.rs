@@ -424,6 +424,7 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
                 ..item.facts.clone()
             },
             kept: !matches!(item.source, Source::Finished),
+            clock: finished::clock(item),
             held: item.paused,
             armed: item.armed,
             activity: activity::read(&guard, item),

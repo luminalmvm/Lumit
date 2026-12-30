@@ -2585,6 +2585,7 @@ pub fn stored_camera_pose_lt(layer: &Layer, lt: f64) -> Option<CameraPose> {
 
 impl Composition {
     pub const START_TIMECODE_KEY: &'static str = "start_timecode";
+    pub const TRIMMED_KEY: &'static str = "trimmed";
 
     /// **Start timecode**: the time the comp's first frame reads in the
     /// Timeline and the Viewer, zero unless set (AE: Start Timecode). Only what
@@ -2605,6 +2606,22 @@ impl Composition {
             self.extra.remove(Self::START_TIMECODE_KEY);
         } else if let Ok(v) = serde_json::to_value(start) {
             self.extra.insert(Self::START_TIMECODE_KEY.to_owned(), v);
+        }
+    }
+
+    #[must_use]
+    pub fn trimmed(&self) -> CompTime {
+        self.extra
+            .get(Self::TRIMMED_KEY)
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or(CompTime::ZERO)
+    }
+
+    pub fn set_trimmed(&mut self, trimmed: CompTime) {
+        if trimmed == CompTime::ZERO {
+            self.extra.remove(Self::TRIMMED_KEY);
+        } else if let Ok(v) = serde_json::to_value(trimmed) {
+            self.extra.insert(Self::TRIMMED_KEY.to_owned(), v);
         }
     }
 

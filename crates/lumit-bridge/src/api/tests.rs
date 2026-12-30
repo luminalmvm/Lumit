@@ -8284,7 +8284,7 @@ fn pressing_a_plugins_button_writes_what_it_did_into_the_document() {
     // plugin's own sentence.
     assert!(crate::api::track::press_plugin_now(&target, effect, "nothing", 0).is_err());
     assert!(lumit_render::gpufx::ofx::error_of(effect).is_some());
-    lumit_render::gpufx::ofx::clear_errored(effect);
+    lumit_render::gpufx::ofx::note(effect, None);
 
     let at = |n, d| Rational::new(n, d).expect("a time");
     let row = comp.add_sequence_layer(None).expect("a row");
@@ -8665,8 +8665,8 @@ fn a_plugin_that_fails_a_frame_badges_its_layer_and_the_next_frame_clears_it() {
         "a key is never shown to a person as a sentence"
     );
 
-    lumit_render::gpufx::ofx::clear_errored(instance.id);
-    lumit_render::gpufx::ofx::clear_errored(off.id);
+    lumit_render::gpufx::ofx::note(instance.id, None);
+    lumit_render::gpufx::ofx::note(off.id, None);
 }
 
 // ---------------------------------------------------------------------------

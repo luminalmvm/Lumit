@@ -333,11 +333,16 @@ class ExportSession extends ChangeNotifier {
     return true;
   }
 
+  int _since(BridgeExportQueueItem item) =>
+      item.facts.clock == null || item.comp != _ui.selectedComp?.internalid
+          ? 0
+          : _ui.model.trimmed - item.facts.clock!.trimmed;
+
   (int, int) rangeOf(BridgeExportQueueItem item) {
     if (page case final page? when page.row == item.id) return page.range;
     final start = item.activity?.first ?? item.rangeStartFrame;
     final end = item.activity?.end ?? item.rangeEndFrame;
-    if (start >= 0 && end > start) return (start, end);
+    if (start >= 0 && end > start) return rangeBy((start, end), -_since(item));
     final area = _ui.model.heldWorkArea;
     return (area.start, area.end);
   }
@@ -401,10 +406,11 @@ class ExportSession extends ChangeNotifier {
   void trim(BridgeExportQueueItem item, int start, int end) {
     final spec = exportQueueSpec(id: item.id);
     if (spec == null) return;
+    final (first, last) = rangeBy((start, end), _since(item));
     try {
       exportQueueUpdate(
           id: item.id,
-          spec: exportSpecOver(spec: spec, first: start, end: end),
+          spec: exportSpecOver(spec: spec, first: first, end: last),
           path: item.path);
       if (page case final page? when page.row == item.id) page.take(start, end);
     } catch (_) {

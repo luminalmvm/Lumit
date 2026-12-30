@@ -103,11 +103,7 @@ pub(crate) fn raise_timer_resolution() {}
 #[cfg(windows)]
 pub(crate) fn opt_out_of_power_throttling() {
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-    use windows::Win32::System::Threading::{
-        GetCurrentProcess, ProcessPowerThrottling, SetProcessInformation,
-        PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-        PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
-    };
+    use windows::Win32::System::Threading;
     let mut power = SYSTEM_POWER_STATUS::default();
     // SAFETY: a zeroed, correctly sized struct the call fills; the result is
     // checked before it is read. Flag 1 is Battery saver.
@@ -116,10 +112,20 @@ pub(crate) fn opt_out_of_power_throttling() {
     }
     // The mask names what this process decides; a state of 0 for each says
     // "not throttled".
+    let mask = Threading::PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+        | Threading::PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+    decide_power_throttling(mask);
+}
+
+#[cfg(windows)]
+fn decide_power_throttling(mask: u32) {
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, ProcessPowerThrottling, SetProcessInformation,
+        PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_STATE,
+    };
     let state = PROCESS_POWER_THROTTLING_STATE {
         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED
-            | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+        ControlMask: mask,
         StateMask: 0,
     };
     // SAFETY: the pseudo-handle of this process and a correctly sized,
@@ -278,25 +284,8 @@ fn throttle_allowed(in_front: bool, busy: impl FnOnce() -> bool) -> bool {
 
 #[cfg(windows)]
 fn hand_power_throttling_back() {
-    use windows::Win32::System::Threading::{
-        GetCurrentProcess, ProcessPowerThrottling, SetProcessInformation,
-        PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_STATE,
-    };
     // An empty control mask: this process decides nothing, the system does.
-    let state = PROCESS_POWER_THROTTLING_STATE {
-        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-        ControlMask: 0,
-        StateMask: 0,
-    };
-    // SAFETY: as in `opt_out_of_power_throttling`.
-    unsafe {
-        let _ = SetProcessInformation(
-            GetCurrentProcess(),
-            ProcessPowerThrottling,
-            std::ptr::from_ref(&state).cast(),
-            u32::try_from(std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>()).unwrap_or(0),
-        );
-    }
+    decide_power_throttling(0);
 }
 
 #[cfg(not(windows))]

@@ -967,6 +967,20 @@ impl GpuContext {
             })
     }
 
+    pub(crate) fn bind_group<const N: usize>(
+        &self,
+        label: &str,
+        layout: &wgpu::BindGroupLayout,
+        bound: [(u32, wgpu::BindingResource<'_>); N],
+    ) -> wgpu::BindGroup {
+        let entries = bound.map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout,
+            entries: &entries,
+        })
+    }
+
     fn compute_pipeline(
         &self,
         label: &str,

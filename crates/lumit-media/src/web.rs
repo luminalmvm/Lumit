@@ -12,7 +12,6 @@ pub mod sound;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use crate::decode::DecodedFrame;
 use crate::encode::gif::{GifEncoder, GifOptions};
@@ -42,9 +41,8 @@ struct Held {
     probe: MediaProbe,
     fingerprint: Fingerprint,
     index: FrameIndex,
-    /// Each audio stream at the file's own rate, interleaved stereo.
-    sound: Vec<Option<(u32, Arc<[f32]>)>>,
-    resampled: HashMap<(u32, u32), Arc<[f32]>>,
+    /// Each audio stream's own rate and length in frames.
+    sound: Vec<Option<(u32, u64)>>,
 }
 
 thread_local! {
@@ -77,22 +75,20 @@ pub fn register(path: PathBuf, opened: Opened) {
         fingerprint,
         index,
         sound: Vec::new(),
-        resampled: HashMap::new(),
     };
     lumit_ingress::files::hold(&path);
     HELD.with(|files| files.borrow_mut().insert(path, held));
 }
 
-/// Audio stream `stream` of file `path`: interleaved stereo at `rate`.
-pub fn register_sound(path: &Path, stream: u32, rate: u32, samples: Vec<f32>) {
+/// `frames` of stereo at `rate`, kept by the page.
+pub fn register_sound(path: &Path, stream: u32, rate: u32, frames: u64) {
     HELD.with(|files| {
         if let Some(held) = files.borrow_mut().get_mut(path) {
             let stream = stream as usize;
             if held.sound.len() <= stream {
                 held.sound.resize(stream + 1, None);
             }
-            held.sound[stream] = Some((rate, samples.into()));
-            held.resampled.clear();
+            held.sound[stream] = Some((rate, frames));
         }
     });
 }
@@ -120,29 +116,11 @@ pub(crate) fn index(path: &Path) -> Option<FrameIndex> {
     .flatten()
 }
 
-fn sound(path: &Path, stream: u32) -> Option<(u32, Arc<[f32]>)> {
+fn sound(path: &Path, stream: u32) -> Option<(u32, u64)> {
     with(path, |held| {
-        held.sound.get(stream as usize).cloned().flatten()
+        held.sound.get(stream as usize).copied().flatten()
     })
     .flatten()
-}
-
-pub(crate) fn sound_at(path: &Path, stream: u32, rate: u32) -> Option<Arc<[f32]>> {
-    let (from, samples) = sound(path, stream)?;
-    if from == rate || from == 0 || rate == 0 {
-        return Some(samples);
-    }
-    let kept = with(path, |held| held.resampled.get(&(stream, rate)).cloned());
-    if let Some(kept) = kept.flatten() {
-        return Some(kept);
-    }
-    let made: Arc<[f32]> = crate::audio::resample::stereo(&samples, from, rate).into();
-    HELD.with(|files| {
-        if let Some(held) = files.borrow_mut().get_mut(path) {
-            held.resampled.insert((stream, rate), Arc::clone(&made));
-        }
-    });
-    Some(made)
 }
 
 impl ImageSequenceEncoder {

@@ -6,6 +6,7 @@
 //! volumetric walk draws the result, lit by the comp's lights, cut off by what is
 //! in front of it. The layer's own picture never shows.
 
+use super::when;
 use crate::fx::schema::{EnabledCond, EnabledWhen, ParamGroup};
 use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
@@ -130,10 +131,6 @@ const GROUPS: &[ParamGroup] = &[
         ],
     ),
 ];
-
-const fn when(param: &'static str, on: &'static str, cond: EnabledCond) -> EnabledWhen {
-    EnabledWhen { param, on, cond }
-}
 
 /// A row only a walk reads, so it greys with Simulate off and on a volume file.
 const fn walk_row(param: &'static str) -> EnabledWhen {

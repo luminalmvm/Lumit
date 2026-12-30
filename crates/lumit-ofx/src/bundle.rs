@@ -233,14 +233,11 @@ impl Bundle {
     /// records its status in [`PluginRef::load_status`] and is skipped from
     /// then on; the rest of the bundle carries on.
     pub fn load(&mut self) {
-        self.load_with(&crate::quirks::QuirksTable::shipped());
-    }
-
-    pub fn load_with(&mut self, quirks: &crate::quirks::QuirksTable) {
         if self.loaded {
             return;
         }
         self.loaded = true;
+        let quirks = crate::quirks::QuirksTable::shipped();
         // Each compatibility alias receives an immutable host/property pair.
         // A later bundle can never change what an already-loaded plugin sees.
         let presented = self.plugins.iter().find_map(|plugin| {

@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     expression::ExpressionContext,
     graph::NodeRef,
-    model::{EffectInstance, EffectNamespace, EffectValue},
+    model::{EffectInstance, EffectValue},
 };
 use uuid::Uuid;
 
@@ -272,30 +272,8 @@ pub fn resolve_stack(
 /// frame_lt` this is byte-identical to [`resolve_stack`], so an ordinary
 /// (non-temporal) render is unchanged — the two share one walk, differing only
 /// in which layer time each effect is handed.
-pub fn resolve_stack_temporal(
-    effects: &[EffectInstance],
-    sample_lt: f64,
-    frame_lt: f64,
-    diag_px: f32,
-    px_scale: f32,
-    markers: &MarkerContext,
-    context: Arc<ExpressionContext>,
-) -> ResolvedStack {
-    resolve_stack_temporal_named(
-        effects,
-        ResolvedDrivers::NONE,
-        sample_lt,
-        frame_lt,
-        diag_px,
-        px_scale,
-        markers,
-        context,
-    )
-    .1
-}
-
-/// [`resolve_stack_temporal`] with the id of the effect instance behind each
-/// op, 1:1 and in order with `ops`.
+///
+/// Each id is of the effect instance behind the op, 1:1 and in order with `ops`.
 ///
 /// **Why the ids matter.** The render-time indicator has to land a measured
 /// millisecond on the right row of the effect stack, and the mapping cannot be
@@ -310,23 +288,7 @@ pub fn resolve_stack_temporal(
 /// anything packs into a uniform. [`ResolvedDrivers::NONE`] is
 /// every layer that has never opened the Graph panel.
 #[allow(clippy::too_many_arguments)]
-pub fn resolve_stack_temporal_named(
-    effects: &[EffectInstance],
-    drivers: &ResolvedDrivers,
-    sample_lt: f64,
-    frame_lt: f64,
-    diag_px: f32,
-    px_scale: f32,
-    markers: &MarkerContext,
-    context: Arc<ExpressionContext>,
-) -> (Vec<Uuid>, ResolvedStack) {
-    resolve_effects_temporal_named(
-        effects, drivers, sample_lt, frame_lt, diag_px, px_scale, markers, context,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn resolve_effects_temporal_named<'a>(
+pub fn resolve_stack_temporal_named<'a>(
     effects: impl IntoIterator<Item = &'a EffectInstance>,
     drivers: &ResolvedDrivers,
     sample_lt: f64,
@@ -343,13 +305,10 @@ pub fn resolve_effects_temporal_named<'a>(
     // either way. A Placeholder is excluded by name: it is a name this build
     // does not know, and asking the catalogue for it would be asking whether
     // some unrelated effect happens to share it.
-    for e in effects.into_iter().filter(|e| {
-        e.enabled
-            && matches!(
-                e.effect.namespace,
-                EffectNamespace::Builtin | EffectNamespace::Ofx | EffectNamespace::Lfx
-            )
-    }) {
+    for e in effects
+        .into_iter()
+        .filter(|e| e.enabled && super::temporal::is_catalogued(e))
+    {
         let lt = if e.sample_temporally {
             sample_lt
         } else {

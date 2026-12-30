@@ -79,6 +79,7 @@ pub(super) fn collect_graph_jobs(
                 layer: None,
                 t,
                 between: ctx.between,
+                ahead: ctx.ahead,
             };
             nested_graph_jobs(ctx, &host, inst, t, moments, jobs, visited);
             continue;
@@ -146,6 +147,7 @@ pub(super) fn collect_graph_jobs(
                         flow: None,
                         temporal: Vec::new(),
                         flow_neighbours: Vec::new(),
+                        share: 1.0,
                         slate: true,
                         shutter: Vec::new(),
                         shutter_flow: None,
@@ -160,6 +162,17 @@ pub(super) fn collect_graph_jobs(
                     lumit_core::pixels::frame_pick(t, fps, src_frames, false, None);
                 let mut shutter = Vec::new();
                 let comp_dt = comp.frame_seconds();
+                let measured = moments
+                    .iter()
+                    .filter(|&&m| ctx.ahead.contains(&Moment::plain(m)));
+                for &tau in measured.filter(|&&m| !moments::has(ctx.between, m)) {
+                    let (source_frame, blend) = ahead::between(t, tau, (fps, src_frames));
+                    shutter.push(crate::decode::ShutterSample {
+                        offset: moments::moment_offset(tau, t, comp_dt),
+                        source_frame,
+                        blend,
+                    });
+                }
                 let read = moments.iter().map(|&tau| {
                     (
                         moments::moment_offset(tau, t, comp_dt),
@@ -183,6 +196,7 @@ pub(super) fn collect_graph_jobs(
                     flow: None,
                     temporal: Vec::new(),
                     flow_neighbours: Vec::new(),
+                    share: 1.0,
                     slate: false,
                     shutter,
                     shutter_flow: None,
@@ -217,6 +231,7 @@ pub(super) fn nested_graph_jobs(
     };
     let ctx = &PlanContext {
         between: host.between,
+        ahead: host.ahead,
         filed: None,
         inputs: None,
         ..*ctx

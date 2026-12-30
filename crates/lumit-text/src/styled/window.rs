@@ -444,10 +444,17 @@ impl Drawn<'_> {
             None => lay(block, &face),
         };
         respace(&mut laid, &face, xforms, block);
-        let draw =
-            |laid: &Laid, run: &Run<'_>| draw::<I, N>(block, &face, laid, run, xforms, self.window);
+        let draw = |laid: &Laid, run: &Run<'_>, window: &Window| {
+            draw::<I, N>(block, &face, laid, run, xforms, window)
+        };
         if let Some((path, offset)) = along {
-            return draw(&laid, &Run::Along { path, offset });
+            let corner = self.window.corner;
+            let window = Window {
+                corner: (corner.0 - f64::from(grow[0]), corner.1 - f64::from(grow[1])),
+                ..*self.window
+            };
+            let run = Run::Along { path, offset };
+            return draw(&laid, &run, &window);
         }
         let margin = if xforms.is_empty() {
             0.0
@@ -467,6 +474,6 @@ impl Drawn<'_> {
         #[allow(clippy::cast_precision_loss)]
         let across = (laid.raster_size(margin).1 + top + bottom) as f32;
         let turn = columns::turn_of(&laid, across);
-        draw(&laid, &Run::Straight { origin, turn })
+        draw(&laid, &Run::Straight { origin, turn }, self.window)
     }
 }
