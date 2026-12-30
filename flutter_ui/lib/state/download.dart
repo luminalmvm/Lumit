@@ -83,16 +83,22 @@ void discardDownload(File into) {
 }
 
 Future<HttpClientResponse> _ask(HttpClient client, Uri url,
-    {String? range}) async {
-  final request = await client.getUrl(url);
-  request.headers.set(HttpHeaders.userAgentHeader, 'Lumit');
-  request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-  if (range != null) request.headers.set(HttpHeaders.rangeHeader, range);
-  return request.close();
+    {String? range, Duration stalled = _stalled}) {
+  Future<HttpClientResponse> answer() async {
+    final request = await client.getUrl(url);
+    request.headers.set(HttpHeaders.userAgentHeader, 'Lumit');
+    request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+    if (range != null) request.headers.set(HttpHeaders.rangeHeader, range);
+    return request.close();
+  }
+
+  return answer().timeout(stalled,
+      onTimeout: () => throw HttpException(l10n.updateIncomplete, uri: url));
 }
 
-Stream<List<int>> _body(HttpClientResponse response, Uri url) =>
-    response.timeout(_stalled, onTimeout: (sink) {
+Stream<List<int>> _body(HttpClientResponse response, Uri url,
+        [Duration stalled = _stalled]) =>
+    response.timeout(stalled, onTimeout: (sink) {
       sink.addError(HttpException(l10n.updateIncomplete, uri: url));
       sink.close();
     });
@@ -110,13 +116,14 @@ Future<void> downloadAsset(
   required void Function(int received, int total) onProgress,
   required bool Function() cancelled,
   Duration pause = const Duration(seconds: 2),
+  Duration stalled = _stalled,
 }) async {
   var arrived = false;
   var fruitless = 0;
   for (var tries = 1;; tries++) {
     final had = await downloadedBytes(into);
     try {
-      return await _download(url, into,
+      return await _download(url, into, stalled,
           onProgress: onProgress, cancelled: cancelled);
     } on IOException catch (e) {
       if (e is FileSystemException || cancelled()) rethrow;
@@ -134,7 +141,8 @@ Future<void> downloadAsset(
 
 Future<void> _download(
   Uri url,
-  File into, {
+  File into,
+  Duration stalled, {
   required void Function(int received, int total) onProgress,
   required bool Function() cancelled,
 }) async {
@@ -143,13 +151,13 @@ Future<void> _download(
   try {
     var received = await downloadedBytes(into);
     var response = await _ask(client, url,
-        range: received > 0 ? 'bytes=$received-' : null);
+        range: received > 0 ? 'bytes=$received-' : null, stalled: stalled);
     if (received > 0) {
       final range = response.headers.value(HttpHeaders.contentRangeHeader);
       final same = response.headers.value(HttpHeaders.etagHeader) ==
           _tagOf(into).readAsStringSync();
       if (same && response.statusCode == 416 && range == 'bytes */$received') {
-        await response.drain<void>();
+        await response.listen(null).cancel();
         onProgress(received, received);
         return;
       }
@@ -159,13 +167,13 @@ Future<void> _download(
         received = 0;
         if (response.statusCode != 200) {
           await response.listen(null).cancel();
-          response = await _ask(client, url);
+          response = await _ask(client, url, stalled: stalled);
         }
       }
     }
     if (received == 0) {
       if (response.statusCode != 200) {
-        await response.drain<void>();
+        await response.listen(null).cancel();
         throw HttpException(
             l10n.updateDownloadAnswered('${response.statusCode}'),
             uri: url);
@@ -180,7 +188,7 @@ Future<void> _download(
     final length = response.contentLength;
     final total = length < 0 ? length : received + length;
     sink = into.openWrite(mode: FileMode.append);
-    await for (final chunk in _body(response, url)) {
+    await for (final chunk in _body(response, url, stalled)) {
       if (cancelled()) break;
       sink.add(chunk);
       received += chunk.length;

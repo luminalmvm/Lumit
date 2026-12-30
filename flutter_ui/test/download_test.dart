@@ -13,6 +13,8 @@ void main() {
   int? hangUpAfter;
   var cuts = 1;
   var down = false;
+  var silent = false;
+  void Function()? afterCut;
   final asked = <String?>[];
   final ports = <int>{};
 
@@ -25,6 +27,8 @@ void main() {
     hangUpAfter = null;
     cuts = 1;
     down = false;
+    silent = false;
+    afterCut = null;
     asked.clear();
     ports.clear();
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -33,6 +37,7 @@ void main() {
       final range = request.headers.value('range');
       asked.add(range);
       ports.add(request.connectionInfo!.remotePort);
+      if (silent) return;
       if (down) {
         response.statusCode = 503;
         await response.close();
@@ -66,6 +71,7 @@ void main() {
       final socket = await response.detachSocket();
       socket.add(body.sublist(from, from + stop));
       await socket.close();
+      afterCut?.call();
     });
   });
   tearDown(() async {
@@ -80,7 +86,8 @@ void main() {
     await downloadAsset(url(), into,
         onProgress: (received, total) => said.add((received, total)),
         cancelled: () => false,
-        pause: Duration.zero);
+        pause: const Duration(milliseconds: 20),
+        stalled: const Duration(milliseconds: 500));
     return said;
   }
 
@@ -106,6 +113,42 @@ void main() {
     expect(asked, hasLength(6));
     expect(asked.skip(1), everyElement(startsWith('bytes=')));
     expect(said.last, (body.length, body.length));
+    expect(into.readAsBytesSync(), body);
+  });
+
+  test('one cut off for good stops after three tries', () async {
+    hangUpAfter = 30000;
+    afterCut = () => down = true;
+    await expectLater(fetch(), throwsA(isA<HttpException>()));
+    expect(asked.length, inInclusiveRange(4, 7));
+  });
+
+  test('so does one whose server stops answering', () async {
+    hangUpAfter = 30000;
+    afterCut = () => silent = true;
+    await expectLater(fetch(), throwsA(isA<HttpException>()));
+    expect(asked, hasLength(4));
+  });
+
+  test('a file replaced between two tries is not joined to the old part',
+      () async {
+    hangUpAfter = 80000;
+    afterCut = () {
+      tag = '"two"';
+      body = List.generate(150000, (i) => i * 3 % 251);
+    };
+    await fetch();
+    expect(asked, hasLength(3));
+    expect(asked.last, isNull);
+    expect(into.readAsBytesSync(), body);
+  });
+
+  test('a server that sends the whole file again is not joined on either',
+      () async {
+    hangUpAfter = 80000;
+    afterCut = () => ranges = false;
+    await fetch();
+    expect(asked, hasLength(2));
     expect(into.readAsBytesSync(), body);
   });
 
