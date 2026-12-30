@@ -75,6 +75,7 @@ section below, and when the release note is written the lines move into it.
 - Blurred shapes, glows, Clone deformer and the camera's depth of field draw faster, most of all on a Mac.
 - Halftone averages the picture under each cell and its marks join as they grow, so it flickers less. Dark areas and very small cells can look darker.
 - Voronoi, Stripes, Woodgrain, Wave pattern, Bend, Sphere, Cylinder and the gradient textures have smooth edges, where they were jagged.
+- Scanlines and Stripes put their lines in the same place on every graphics card. On AMD graphics some lines move by one pixel.
 - Lighting's long shadows are smooth. Inner shadow at a large Size reaches in from every edge of a layer that fills the frame, where it missed the top and bottom.
 - Hatch, Contours and DisplaceX draw properly in an 8-bit project, where their lines and edges broke up.
 - Glass, and DisplaceX with Map softness, draw smoothly at strong settings in a 16-bit project, where fine detail broke up.

@@ -10,6 +10,26 @@ class AppDelegate: FlutterAppDelegate {
     return true
   }
 
+  private var dartAnswersQuits = false
+  private var quitQuestionUp = false
+  private var quitAnswered = false
+
+  func quitQuestion(up: Bool) {
+    dartAnswersQuits = true
+    quitQuestionUp = up
+    quitAnswered = !up
+  }
+
+  override func applicationShouldTerminate(_ sender: NSApplication)
+    -> NSApplication.TerminateReply
+  {
+    if quitQuestionUp { return .terminateCancel }
+    quitAnswered = false
+    let reply = super.applicationShouldTerminate(sender)
+    quitQuestionUp = dartAnswersQuits && reply == .terminateCancel && !quitAnswered
+    return reply
+  }
+
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
     return true
   }

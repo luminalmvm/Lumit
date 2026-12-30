@@ -72,7 +72,8 @@ fn scanlines(@builtin(global_invocation_id) gid: vec3<u32>) {
                 at = row / p.span + p.top;
                 nudge = 1e-4;
             }
-            let cell = (at + p.roll_px) / period + nudge;
+            let turns = (at + p.roll_px) / period;
+            let cell = turns + max(nudge, abs(turns) * 5e-7);
             // WGSL's % is truncated (can be negative), so the parity is its size.
             let odd = abs(i32(floor(cell)) % 2) != 0;
             if ((cell - floor(cell) < 0.5) != (p.interlace == 1u && odd)) {
