@@ -2498,6 +2498,7 @@ dependencies = [
  "lumit-scene",
  "serde",
  "serde_json",
+ "tempfile",
  "uuid",
  "wgpu",
 ]
