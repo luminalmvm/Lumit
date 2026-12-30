@@ -1678,9 +1678,11 @@ fn held_slow(index: u32) -> Slow {
 }
 
 @compute @workgroup_size(8, 8)
-fn holographic_foil(@builtin(global_invocation_id) gid: vec3<u32>,
-                    @builtin(workgroup_id) group: vec3<u32>,
+fn holographic_foil(@builtin(global_invocation_id) here: vec3<u32>,
+                    @builtin(workgroup_id) block: vec3<u32>,
                     @builtin(local_invocation_index) index: u32) {
+    let gid = here + vec3<u32>(0u, p.flags.y * 8u, 0u);
+    let group = block + vec3<u32>(0u, p.flags.y, 0u);
     if (SHARES) {
         if (index == 0u) {
             atomicStore(&seen, 0u);

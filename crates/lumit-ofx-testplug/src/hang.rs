@@ -1,14 +1,24 @@
 use std::time::Duration;
 
-pub const MARK: &str = "hang";
+use lumit_ofx::status::{OfxStatus, Status};
 
-fn marked() -> bool {
-    let binary = std::env::args_os().nth(1).map(std::path::PathBuf::from);
-    binary.is_some_and(|binary| binary.with_extension(MARK).exists())
+pub const MARK: &str = "hang";
+pub const MAKE_MARK: &str = "hang-make";
+
+fn wait_while_marked(mark: &str) {
+    let Some(binary) = std::env::args_os().nth(1).map(std::path::PathBuf::from) else {
+        return;
+    };
+    while binary.with_extension(mark).exists() {
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 pub(crate) fn describe() {
-    while marked() {
-        std::thread::sleep(Duration::from_millis(200));
-    }
+    wait_while_marked(MARK);
+}
+
+pub(crate) fn make() -> OfxStatus {
+    wait_while_marked(MAKE_MARK);
+    Status::Ok.code()
 }

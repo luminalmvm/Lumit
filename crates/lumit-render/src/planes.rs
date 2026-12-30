@@ -622,9 +622,7 @@ pub fn request(mut job: PlaneJob) -> Requested {
     }
     // Claimed just above, so this job and no other may give it back.
     job.owns_slot = true;
-    let spawned = std::thread::Builder::new()
-        .name("lumit-planes".into())
-        .spawn(move || run(job, &cancel));
+    let spawned = crate::drawing_thread::start("lumit-planes", move || run(job, &cancel));
     if spawned.is_err() {
         // The slot was claimed above and nothing would ever release it.
         finish(instance, None, true);

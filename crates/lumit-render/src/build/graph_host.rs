@@ -241,7 +241,7 @@ impl Applied<'_> {
         let doc = lower.doc;
         let mut path = self.path.to_vec();
         let inner = lumit_core::fx::effects::node_graph::comp_of(e)
-            .filter(|id| !path.contains(id))
+            .filter(|id| !lumit_core::nesting::stops(&path, id))
             .and_then(|id| doc.comp(id))
             .and_then(|c| c.graph.as_ref().map(|g| (c, g)));
         let Some((inner_comp, graph)) = inner else {

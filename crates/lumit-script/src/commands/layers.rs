@@ -47,20 +47,6 @@ pub(super) struct AddArgs {
     audio_only: Option<bool>,
 }
 
-pub(super) fn holds(doc: &Document, comp: &Composition, id: Uuid, seen: &mut Vec<Uuid>) -> bool {
-    edits::nested_comps(doc, comp).into_iter().any(|inner| {
-        if inner == id {
-            return true;
-        }
-        if seen.contains(&inner) {
-            return false;
-        }
-        seen.push(inner);
-        doc.comp(inner)
-            .is_some_and(|inner| holds(doc, inner, id, seen))
-    })
-}
-
 struct Addition {
     comp: Uuid,
     id: Uuid,

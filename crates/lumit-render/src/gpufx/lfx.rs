@@ -88,12 +88,16 @@ fn compiled(key: u64, program: &lumit_core::fx::shader::ShaderProgram) -> Option
     why
 }
 
-/// Strike every LFX shader this device was running when it was lost, in
+/// Strike every LFX effect's and Custom shader's program this device was running when it was lost, in
 /// frames that never finished: one of them may be why. Called when a lost
 /// device is noticed.
 pub fn strike_in_flight(ctx: &GpuContext) {
     for key in ctx.take_in_flight() {
-        lfx::strike(key);
+        if lfx::built(key).is_some() {
+            lfx::strike(key);
+        } else {
+            lumit_core::fx::shader::strike(key);
+        }
     }
 }
 

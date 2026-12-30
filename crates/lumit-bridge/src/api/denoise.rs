@@ -439,24 +439,22 @@ fn press_sound(
     if !begin(key, Asked::Learn) {
         return Err(BridgeError::AnalysisBusy);
     }
-    std::thread::Builder::new()
-        .name("noise learn".to_owned())
-        .spawn(move || {
-            let learned = learn_sound(&layer, effect, frame);
-            let busy = end(key, Asked::Learn);
-            set_status(key, |s| {
-                s.busy = busy;
-                s.failure = u32::from(learned.is_err());
-                if learned.is_ok() {
-                    s.generation = next_generation();
-                }
-            });
-        })
-        .map_err(|_| {
-            let busy = end(key, Asked::Learn);
-            set_status(key, |s| s.busy = busy);
-            BridgeError::AnalysisBusy
-        })?;
+    lumit_render::drawing_thread::start("noise learn", move || {
+        let learned = learn_sound(&layer, effect, frame);
+        let busy = end(key, Asked::Learn);
+        set_status(key, |s| {
+            s.busy = busy;
+            s.failure = u32::from(learned.is_err());
+            if learned.is_ok() {
+                s.generation = next_generation();
+            }
+        });
+    })
+    .map_err(|_| {
+        let busy = end(key, Asked::Learn);
+        set_status(key, |s| s.busy = busy);
+        BridgeError::AnalysisBusy
+    })?;
     Ok(())
 }
 

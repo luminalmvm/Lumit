@@ -302,8 +302,8 @@ impl<'a> Walk<'a> {
                 return;
             }
         }
-        if let Some((comp, graph)) =
-            applied(self.docs.doc, inst).filter(|(comp, _)| !scope.path.contains(&comp.id))
+        if let Some((comp, graph)) = applied(self.docs.doc, inst)
+            .filter(|(comp, _)| !crate::nesting::stops(&scope.path, &comp.id))
         {
             let driven = scope.projection.drivers.edges.iter().any(|e| {
                 matches!(&e.to, crate::graph::InputRef::Param {

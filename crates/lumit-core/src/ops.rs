@@ -990,6 +990,8 @@ pub enum Op {
     SetCompStart {
         comp: Uuid,
         start: CompTime,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trimmed: Option<CompTime>,
     },
     SetCompMulticam {
         comp: Uuid,
@@ -1213,7 +1215,8 @@ fn work_area_within(
     work_area: Option<(CompTime, CompTime)>,
     duration: Duration,
 ) -> Option<(CompTime, CompTime)> {
-    let within = |t: CompTime| t.clamp(CompTime::ZERO, CompTime(duration.0));
+    let end = CompTime(duration.0).max(CompTime::ZERO);
+    let within = |t: CompTime| t.clamp(CompTime::ZERO, end);
     work_area
         .map(|(a, b)| (within(a), within(b)))
         .filter(|(a, b)| b > a)
@@ -2630,7 +2633,11 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
         // document: the batch's inverse is exact and its all-or-nothing
         // rollback is the one already written, so a command that reshapes a
         // whole comp adds no new way for the document to go wrong.
-        Op::SetCompStart { comp, start } => comp_presentation::set_start(doc, *comp, *start),
+        Op::SetCompStart {
+            comp,
+            start,
+            trimmed,
+        } => comp_presentation::set_start(doc, *comp, *start, *trimmed),
         Op::SetCompMulticam { comp, multicam } => crate::multicam::set_mark(doc, *comp, multicam),
         Op::SetCompTemplate { comp, template } => {
             crate::template::set_template(doc, *comp, template)
@@ -2886,3 +2893,7 @@ pub fn unretimed_span(
 
 #[cfg(test)]
 mod span_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod work_area_tests;

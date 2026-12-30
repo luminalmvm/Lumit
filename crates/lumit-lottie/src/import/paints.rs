@@ -300,7 +300,7 @@ impl Ramp {
     }
 
     fn of(flat: &[f64], count: usize) -> Ramp {
-        let split = (count * 4).min(flat.len());
+        let split = count.saturating_mul(4).min(flat.len());
         let (c, a) = flat.split_at(split);
         let mut colours: Vec<(f64, [f64; 3])> = c
             .chunks_exact(4)

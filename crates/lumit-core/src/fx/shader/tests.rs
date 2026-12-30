@@ -399,3 +399,14 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     };
     assert_eq!(slider, (1.0, 32.0));
 }
+
+#[test]
+fn a_shader_is_switched_off_after_losing_the_card_twice() {
+    let hash = 0x5151_0000_dead_beef;
+    assert!(!switched_off(hash));
+    strike(hash);
+    assert!(!switched_off(hash));
+    strike(hash);
+    assert!(switched_off(hash));
+    assert!(!switched_off(hash + 1));
+}

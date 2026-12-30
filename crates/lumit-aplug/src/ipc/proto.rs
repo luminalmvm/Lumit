@@ -24,7 +24,7 @@ use crate::transport::Transport;
 
 /// The version both sides must agree on. Bump it whenever a message changes
 /// shape: an old broker beside a new host is a mismatch, not a crash.
-pub const PROTOCOL_VERSION: u32 = 14;
+pub const PROTOCOL_VERSION: u32 = 15;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct EditorPlacement {
@@ -168,6 +168,7 @@ pub enum EditorCommand {
     },
     Poll,
     Close,
+    Opening,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -221,4 +222,5 @@ pub enum BrokerMessage {
         request: u64,
         result: Result<EditorStatus, String>,
     },
+    Busy,
 }

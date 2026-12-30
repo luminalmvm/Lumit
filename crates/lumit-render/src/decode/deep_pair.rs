@@ -16,6 +16,29 @@ pub(super) fn matching(
     }
 }
 
+pub(super) fn fitted(p: FramePixels, like: &FramePixels) -> Option<FramePixels> {
+    let (from, to) = ((p.width, p.height), (like.width, like.height));
+    let rgba = if from == to {
+        p.rgba
+    } else {
+        let whole = (to.0, to.1, 0, 0);
+        Arc::new(crate::overlap::resized(
+            &p.rgba,
+            p.format,
+            (from, to),
+            whole,
+        ))
+    };
+    Some(FramePixels {
+        width: to.0,
+        height: to.1,
+        rgba: matching(rgba, p.format, like.format)?,
+        format: like.format,
+        frame: p.frame,
+        item: p.item,
+    })
+}
+
 pub(super) fn blend(a: &FramePixels, b: &FramePixels, w: f32) -> Arc<Vec<u8>> {
     let blend = match a.format {
         PixelFormat::Srgb8 => lumit_core::pixels::blend_rgba,

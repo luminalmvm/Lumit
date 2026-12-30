@@ -720,6 +720,7 @@ mod graph_time;
 mod keep_width;
 mod matrix;
 mod motion;
+mod nested_comps;
 mod particles;
 mod playback;
 mod scene;
