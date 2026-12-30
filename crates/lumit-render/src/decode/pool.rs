@@ -1,6 +1,8 @@
 use super::*;
 use lumit_media::decode::PixelFormat;
 
+type Moment = (Arc<Vec<u8>>, u32, u32, PixelFormat);
+
 impl OpenDecoders {
     #[must_use]
     pub fn len(&self) -> usize {
@@ -542,7 +544,7 @@ fn decode_comp(
 ) -> Result<CompFrame, String> {
     let decode_started = web_time::Instant::now();
     let mut layers = Vec::with_capacity(jobs.len());
-    let mut moments: HashMap<u128, (Arc<Vec<u8>>, u32, u32, PixelFormat)> = HashMap::new();
+    let mut moments: HashMap<u128, Moment> = HashMap::new();
     for (i, job) in jobs.iter().enumerate() {
         let job = job.borrow();
         let stood_in = lumit_media::stand_ins();
