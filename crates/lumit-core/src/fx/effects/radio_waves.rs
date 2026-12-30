@@ -188,7 +188,7 @@ impl RadioWaves {
         let frequency = self.frequency.max(0.01);
         let time = self.time.max(0.0);
         let lifespan = self.lifespan.max(0.02);
-        let alive = (lifespan * frequency).ceil() as i32 + 1;
+        let alive = ((lifespan * frequency).ceil() as i32).saturating_add(1);
         cpu::RadioWavesParams {
             centre: [self.centre_x, self.centre_y],
             vertex: a,

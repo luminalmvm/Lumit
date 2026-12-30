@@ -1347,7 +1347,7 @@ impl MaskPolyline {
     /// The edge `s` px along the path lands on, and how far along that edge it
     /// sits (0..=1). Callers have already ruled out the empty polyline.
     fn edge_at(&self, s: f32) -> (usize, f32) {
-        let s = s.clamp(0.0, self.length());
+        let s = s.clamp(0.0, self.length().max(0.0));
         // The last index whose arc is <= s: `partition_point` counts the
         // entries strictly below, so subtracting one lands on it, and the
         // final point can never be the *start* of an edge.

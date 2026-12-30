@@ -12,6 +12,7 @@ mod denoise_preview_export;
 mod depth_points;
 mod device_loss;
 mod effect_examples;
+mod effect_limits;
 mod effect_room;
 mod every_shadow;
 mod export_planes;
