@@ -92,32 +92,17 @@ String rotoStatusSentence(BridgeRotoStatus? status) {
   }
 }
 
-/// How far the matte reaches, and whether that is the whole shot.
-///
-/// A **cancelled** run says exactly the same thing as a finished one, because
-/// it is the same kind of answer: the frames it got to are correct and are
-/// kept, and the honest reading is how far it got — never "stopped", which
-/// would suggest there was nothing to show.
 String _span(BridgeRotoStatus status) {
   final first = status.firstFrame;
   final last = status.lastFrame;
   if (first == null || last == null) return l10n.rotoNoMatte;
   final covered = last - first + 1;
-  return covered >= status.clipFrames
+  final span = covered >= status.clipFrames
       ? l10n.rotoSpanWhole(covered)
       : l10n.rotoSpanPartial(first, last);
-}
-
-/// How many source frames the matte covers — the accent half of the span bar.
-///
-/// Zero before anything is propagated, which draws the bar entirely in the
-/// surface tone: an honest "none of this shot is cut yet" rather than no bar at
-/// all.
-int rotoCoveredFrames(BridgeRotoStatus status) {
-  final first = status.firstFrame;
-  final last = status.lastFrame;
-  if (first == null || last == null || status.baseFrame == null) return 0;
-  return (last - first + 1).clamp(0, status.clipFrames);
+  return status.stage == BridgeRotoStage.cancelled
+      ? l10n.rotoStoppedSpan(span)
+      : l10n.rotoMatteReady(span);
 }
 
 class RotoDisplayFrb extends StatefulWidget {
@@ -269,11 +254,13 @@ class _RotoDisplayFrbState extends State<RotoDisplayFrb>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (status != null && status.clipFrames > 0)
+          if (status != null &&
+              status.stage == BridgeRotoStage.solving &&
+              status.total > 0)
             TrackSpanBar(
               key: const ValueKey('fx-roto-span'),
-              analysed: rotoCoveredFrames(status),
-              total: status.clipFrames,
+              analysed: status.done,
+              total: status.total,
             ),
           Row(
             children: [

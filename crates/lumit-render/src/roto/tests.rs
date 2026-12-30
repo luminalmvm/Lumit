@@ -447,6 +447,11 @@ fn a_cancel_keeps_the_prefix_it_finished() {
     assert!(run.matte(2).is_some(), "the finished frame was kept");
     assert!(run.matte(3).is_none(), "nothing was invented past it");
     assert!(run.is_partial());
+    let instance = Uuid::now_v7();
+    finish(instance, Some(Progress::Done));
+    cancel(instance);
+    assert_eq!(progress(instance), Some(Progress::Done));
+    clear();
 }
 
 #[test]

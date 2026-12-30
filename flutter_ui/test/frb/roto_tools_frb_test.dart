@@ -15,6 +15,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/camera_track_display_frb.dart'
+    show TrackSpanBar;
 import 'package:lumit_flutter/panels/roto_display_frb.dart';
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_layer_map.dart';
@@ -374,6 +376,8 @@ void main() {
   group('The Roto brush status row (frb)', () {
     BridgeRotoStatus status({
       BridgeRotoStage stage = BridgeRotoStage.done,
+      int done = 0,
+      int total = 0,
       int? first,
       int? last,
       int clipFrames = 0,
@@ -385,8 +389,8 @@ void main() {
     }) =>
         BridgeRotoStatus(
           stage: stage,
-          done: 0,
-          total: 0,
+          done: done,
+          total: total,
           reused: 0,
           firstFrame: first,
           lastFrame: last,
@@ -423,6 +427,36 @@ void main() {
       ));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('propagation counts the requested frames until the matte lands',
+        (tester) async {
+      final w = withBrush();
+      const bar = ValueKey('fx-roto-span');
+      await mountRow(
+        tester,
+        w,
+        status(stage: BridgeRotoStage.solving, done: 3, total: 10),
+      );
+      final reading = tester.widget<TrackSpanBar>(find.byKey(bar));
+      expect(reading.analysed, 3);
+      expect(reading.total, 10);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await mountRow(
+        tester,
+        w,
+        status(first: 20, last: 29, base: 24, clipFrames: 8000),
+      );
+      expect(find.byKey(bar), findsNothing);
+      final stopped = status(
+        stage: BridgeRotoStage.cancelled,
+        first: 20,
+        last: 29,
+        base: 24,
+        clipFrames: 8000,
+      );
+      final line = find.byKey(const ValueKey('fx-roto-status'));
+      expect(tester.widget<Text>(line).data, isNot(rotoStatusSentence(stopped)));
+    });
 
     testWidgets('a missing model says so and offers the Addons page',
         (tester) async {

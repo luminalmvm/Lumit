@@ -2737,6 +2737,24 @@
       }
     }
   },
+  "rotoMatteReady": "Matte ready · {span}",
+  "@rotoMatteReady": {
+    "description": "Roto brush has finished. The span gives the source frames with a matte.",
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
+  "rotoStoppedSpan": "Stopped · {span} kept",
+  "@rotoStoppedSpan": {
+    "description": "Roto brush was cancelled. The span names the frames that kept their matte.",
+    "placeholders": {
+      "span": {
+        "type": "String"
+      }
+    }
+  },
   "rotoSpanPartial": "Frames {first} to {last}",
   "@rotoSpanPartial": {
     "description": "Roto brush status line: the matte covers part of the clip, and outside that span the effect does nothing. Both numbers are source frame indices.",
