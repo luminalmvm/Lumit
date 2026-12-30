@@ -33296,6 +33296,23 @@
       }
     }
   },
+  "findModelPictures": "Find pictures",
+  "@findModelPictures": {
+    "description": "Effect controls: tooltip of the button on the Materials heading of a 3D model. Looks beside the model's file for pictures named after its materials and puts them on."
+  },
+  "modelPicturesFound": "{count, plural, =0{No pictures found for this model.} =1{1 picture found.} other{{count} pictures found.}}",
+  "@modelPicturesFound": {
+    "description": "Status line after Find pictures on a 3D model: how many picture files were found beside it.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "modelPicturesFailed": "The model's pictures could not be looked for.",
+  "@modelPicturesFailed": {
+    "description": "Status line when Find pictures on a 3D model fails."
+  },
   "editTextureFolder": "{model} textures",
   "@editTextureFolder": {
     "description": "Name of the Project panel folder that holds what Edit texture makes for one 3D model.",

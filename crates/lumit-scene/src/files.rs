@@ -18,6 +18,8 @@ pub(crate) struct Reader<'a> {
     pub budget: Budget,
     pub cancel: &'a AtomicBool,
     pub missing: Vec<String>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub seek: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -29,6 +31,7 @@ impl<'a> Reader<'a> {
             budget,
             cancel,
             missing: Vec::new(),
+            seek: false,
         }
     }
 

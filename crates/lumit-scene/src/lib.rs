@@ -15,6 +15,8 @@ use std::sync::atomic::AtomicBool;
 use lumit_ingress::{Budget, Limits};
 
 mod abc_file;
+#[cfg(not(target_arch = "wasm32"))]
+mod by_name;
 mod curves;
 mod dae_file;
 mod faces;
@@ -531,12 +533,30 @@ pub fn read_here(
     read_native(path, limits, cancel)
 }
 
-fn read_native(
+pub fn read_seeking_pictures(
     path: &FilePath,
     limits: Limits,
     cancel: &AtomicBool,
 ) -> Result<ModelScene, SceneError> {
     let mut r = files::Reader::new(path, Budget::new(limits), cancel);
+    r.seek = true;
+    let scene = read_by(r)?;
+    Ok(ModelScene {
+        ours: opens_either_way(path),
+        ..scene
+    })
+}
+
+fn read_native(
+    path: &FilePath,
+    limits: Limits,
+    cancel: &AtomicBool,
+) -> Result<ModelScene, SceneError> {
+    read_by(files::Reader::new(path, Budget::new(limits), cancel))
+}
+
+fn read_by(mut r: files::Reader) -> Result<ModelScene, SceneError> {
+    let path = r.path;
     // Both parsers are other people's code, and the gltf crate's panic fixes
     // aren't released yet, so a panic in either is a file that won't open.
     let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -592,6 +612,24 @@ pub fn dependants(path: &FilePath) -> Vec<PathBuf> {
         found
     }));
     found.unwrap_or_default()
+}
+
+pub fn pictures_sought(path: &FilePath) -> Vec<PathBuf> {
+    let seek = || match extension(path).as_str() {
+        #[cfg(not(target_arch = "wasm32"))]
+        "fbx" | "obj" => {
+            let cancel = AtomicBool::new(false);
+            let budget = Budget::new(Limits::MODEL);
+            let mut r = files::Reader::new(path, budget, &cancel);
+            r.seek = true;
+            fbx_file::pictures_sought(&mut r)
+        }
+        _ => Vec::new(),
+    };
+    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(seek));
+    let mut found = found.unwrap_or_default();
+    found.retain(|file| usable(path, file));
+    found
 }
 
 fn usable(model: &FilePath, file: &FilePath) -> bool {

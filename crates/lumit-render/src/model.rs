@@ -63,7 +63,7 @@ const KEPT_BYTES: usize = 2 << 30;
 /// A file by its path, the stamp it had when it was read and the Blender
 /// choices made by then, so a model saved over is read again, and so is one
 /// that wanted a Blender once one is picked.
-type Key = (PathBuf, u64, Option<SystemTime>, u64, bool);
+type Key = (PathBuf, u64, Option<SystemTime>, u64, bool, u32);
 
 /// A read that failed is kept too, so a broken file isn't read every frame.
 struct Kept(Option<Arc<ModelScene>>);
@@ -382,8 +382,12 @@ fn key_of(doc: &Document, item: Uuid) -> Option<Key> {
 fn key_of_file(f: &FootageItem) -> Option<Key> {
     let path = PathBuf::from(f.media.on_disk());
     let (len, at) = MediaSource::file(&path).stamp_now()?;
-    let ours = f.interpretation.read_by_lumit;
-    Some((path, len, Some(at), lumit_scene::blender::choices(), ours))
+    let (ours, sought) = (
+        f.interpretation.read_by_lumit,
+        f.interpretation.pictures_sought,
+    );
+    let choices = lumit_scene::blender::choices();
+    Some((path, len, Some(at), choices, ours, sought))
 }
 
 /// What reading `key` came to, `None` when it hasn't been read. A file saved
@@ -679,7 +683,16 @@ pub fn scene_hit(
 fn read_and_keep(key: Key) -> Option<Arc<ModelScene>> {
     let stop = STOP.with(|s| s.borrow().clone()).unwrap_or_default();
     let cache = converted_dir();
-    let read = lumit_scene::read(&key.0, key.4, lumit_ingress::Limits::MODEL, &cache, &stop);
+    let limits = lumit_ingress::Limits::MODEL;
+    let plain = || lumit_scene::read(&key.0, key.4, limits, &cache, &stop);
+    let read = match key.5 {
+        0 => plain(),
+        _ => match lumit_scene::read_seeking_pictures(&key.0, limits, &stop) {
+            Err(lumit_scene::SceneError::Cancelled) => return None,
+            Err(_) => plain(),
+            read => read,
+        },
+    };
     // A read stopped part way says nothing about the file, so it isn't kept.
     if matches!(read, Err(lumit_scene::SceneError::Cancelled)) {
         return None;
@@ -825,6 +838,7 @@ mod tests {
             None,
             lumit_scene::blender::choices(),
             false,
+            0,
         );
         KEPT.lock()
             .unwrap()

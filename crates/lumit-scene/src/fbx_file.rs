@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use ufbx::{
@@ -5,6 +6,7 @@ use ufbx::{
     MaterialMap, ProgressCb, ProgressResult,
 };
 
+use crate::by_name::{dress, metal_rough, stood_in, Pictures, Set};
 use crate::files::{find, obj_libraries, Reader, VERTEX_BYTES};
 use crate::{
     AlphaMode, Camera, Channel, Clip, Image, Interpolation, Light, LightKind, Material, Mesh,
@@ -168,14 +170,12 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
         .map(|m| material(&root, m, &id))
         .collect();
 
+    let near = Pictures::near(r);
+    let sets = near.sets(&wanting(&root, &r.dir, &near));
     for t in &root.textures {
         r.check()?;
         let bytes = if t.content.is_empty() {
-            let file = [&t.absolute_filename, &t.relative_filename, &t.filename]
-                .into_iter()
-                .filter(|n| !n.is_empty())
-                .find_map(|n| find(&r.dir, n));
-            match file {
+            match file_of(t, &r.dir, &near) {
                 Some(f) => Some(r.read_file(&f)?),
                 None => {
                     let named = [&t.relative_filename, &t.filename]
@@ -211,6 +211,8 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
     }
     pack_metal_rough(r, &root, &mut scene, &id)?;
     pack_opacity(r, &root, &mut scene, &id)?;
+    r.missing.retain(|name| !stood_in(&sets, name));
+    dress(r, &mut scene, sets)?;
     slope_bumps(r, &mut scene)?;
 
     scene.cameras = root
@@ -341,7 +343,28 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
     Ok(scene)
 }
 
-pub(crate) fn dependants(r: &mut Reader) -> Vec<std::path::PathBuf> {
+pub(crate) fn pictures_sought(r: &mut Reader) -> Vec<PathBuf> {
+    r.seek = true;
+    let Ok(root) = load(r, true) else {
+        return Vec::new();
+    };
+    let near = Pictures::near(r);
+    let sets = near.sets(&wanting(&root, &r.dir, &near));
+    let lost = root.textures.iter().filter(|t| t.content.is_empty());
+    let lost = lost.filter(|t| {
+        let names = [&t.absolute_filename, &t.relative_filename, &t.filename];
+        let mut names = names.into_iter().filter(|n| !n.is_empty()).peekable();
+        names.peek().is_some() && !names.any(|n| find(&r.dir, n).is_some())
+    });
+    let lost = lost.filter_map(|t| file_of(t, &r.dir, &near));
+    let mut found: Vec<_> = lost.collect();
+    found.extend(sets.into_iter().flat_map(Set::files));
+    found.sort();
+    found.dedup();
+    found
+}
+
+pub(crate) fn dependants(r: &mut Reader) -> Vec<PathBuf> {
     let mut found = Vec::new();
     if is_obj(r) {
         if let Ok(obj) = r.read_file(r.path) {
@@ -349,15 +372,36 @@ pub(crate) fn dependants(r: &mut Reader) -> Vec<std::path::PathBuf> {
         }
     }
     if let Ok(root) = load(r, true) {
-        for t in &root.textures {
-            let file = [&t.absolute_filename, &t.relative_filename, &t.filename]
-                .into_iter()
-                .filter(|n| !n.is_empty())
-                .find_map(|n| find(&r.dir, n));
-            found.extend(file);
-        }
+        let near = Pictures::near(r);
+        let files = root.textures.iter();
+        found.extend(files.filter_map(|t| file_of(t, &r.dir, &near)));
     }
     found
+}
+
+fn file_of(t: &ufbx::Texture, dir: &Path, near: &Pictures) -> Option<PathBuf> {
+    let names = [&t.absolute_filename, &t.relative_filename, &t.filename];
+    let names = names.into_iter().filter(|n| !n.is_empty());
+    let found = names.clone().find_map(|n| find(dir, n));
+    found.or_else(|| names.into_iter().find_map(|n| near.same_name(n)))
+}
+
+fn wanting(root: &ufbx::Scene, dir: &Path, near: &Pictures) -> Vec<(String, bool)> {
+    let there = |t: &ufbx::Texture| {
+        let files = std::iter::once(t).chain(t.file_textures.iter().map(|t| &**t));
+        let mut files = files.filter(|t| t.has_file);
+        files.any(|t| !t.content.is_empty() || file_of(t, dir, near).is_some())
+    };
+    let materials = root.materials.iter();
+    let named = materials.map(|m| {
+        let mut maps = m.textures.iter().peekable();
+        let bare = maps.peek().is_none();
+        (
+            m.element.name.to_string(),
+            bare || maps.any(|t| !there(&t.texture)),
+        )
+    });
+    named.collect()
 }
 
 fn is_obj(r: &Reader) -> bool {
@@ -677,30 +721,12 @@ fn pack_metal_rough(
     for (m, out) in root.materials.iter().zip(scene.materials.iter_mut()) {
         let named = [&m.pbr.metalness, &m.pbr.roughness].map(|map| texture_of(root, map, id));
         let [metal, rough] = named.map(|t| scene.textures.get(t?.texture)?.image.as_ref());
-        let Some((w, h)) = metal
-            .or(rough)
-            .map(|i| (i.width as usize, i.height as usize))
-        else {
+        let Some(both) = metal_rough(r, metal, rough)? else {
             continue;
         };
-        r.take(w * h * 4)?;
-        // Each picture's red at the same place, white where there's none.
-        let at = |i: Option<&Image>, x: usize, y: usize| {
-            i.map_or(255, |i| {
-                let (iw, ih) = (i.width as usize, i.height as usize);
-                i.rgba8[(y * ih / h * iw + x * iw / w) * 4]
-            })
-        };
-        let rgba8 = (0..h)
-            .flat_map(|y| (0..w).flat_map(move |x| [0, at(rough, x, y), at(metal, x, y), 255]))
-            .collect();
         packed.push(Texture {
             name: format!("{} metal-rough", out.name),
-            image: Some(Image {
-                width: w as u32,
-                height: h as u32,
-                rgba8,
-            }),
+            image: Some(both),
             ..Texture::default()
         });
         out.metallic_roughness_texture = Some(TextureRef {

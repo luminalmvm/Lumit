@@ -8,6 +8,7 @@ use crate::pose::pose;
 use crate::{ModelScene, SceneError};
 
 mod alembic;
+mod by_name;
 mod collada;
 mod usd;
 

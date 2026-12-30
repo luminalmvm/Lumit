@@ -417,6 +417,32 @@ impl LayerReference {
         })
     }
 
+    pub fn find_pictures(&self) -> Result<u32, BridgeError> {
+        let (doc, layer) = (self.document()?, self.item()?);
+        let LayerKind::Model { item, .. } = layer.kind else {
+            return Err(BridgeError::InvalidLayer);
+        };
+        let Some(lumit_core::model::ProjectItem::Footage(file)) = doc.item(item) else {
+            return Err(BridgeError::InvalidItem);
+        };
+        let found = lumit_scene::pictures_sought(std::path::Path::new(file.media.on_disk()));
+        if found.is_empty() {
+            return Ok(0);
+        }
+        let mut interpretation = file.interpretation.clone();
+        interpretation.pictures_sought = interpretation.pictures_sought.saturating_add(1);
+        let op = lumit_core::ops::Op::SetFootageInterpretation {
+            id: item,
+            interpretation: Box::new(interpretation),
+        };
+        let project = self.project()?;
+        let state = project.write().map_err(|_| BridgeError::WriteFailed)?;
+        if !(state.store.commit_if_current(&doc, op)).map_err(BridgeError::OpError)? {
+            return Err(BridgeError::StaleEdit);
+        }
+        Ok(u32::try_from(found.len()).unwrap_or(u32::MAX))
+    }
+
     /// A Model layer's material rows as staged copies, one for each material
     /// in its file, in the file's order. Empty until the file has been read,
     /// and on any other kind of layer.

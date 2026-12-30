@@ -242,7 +242,12 @@ impl Stamper<'_> {
                     true => format!("#ours{}", lumit_scene::READS_AS),
                     false => String::new(),
                 };
-                return Some((format!("model#{path}#{stamp:?}#{chosen}{ours}"), frame));
+                let sought = match f.interpretation.pictures_sought {
+                    0 => String::new(),
+                    n => format!("#sought{n}"),
+                };
+                let name = format!("model#{path}#{stamp:?}#{chosen}{ours}{sought}");
+                return Some((name, frame));
             }
         }
         // The same proxy resolution point the decode planner goes through

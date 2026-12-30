@@ -264,6 +264,15 @@ on the layer, never in the file. **Textures** off leaves out the file's base col
 metal-rough pictures. **Base colour layer**, **Emission layer**, **Opacity layer** and
 **Normal layer** each take a layer of the comp as the picture on the model's own uvs. A
 Normal layer is read as a normal map saved to a PNG would be.
+
+Some FBX and OBJ files don't say which pictures they use, and arrive plain. The link button on
+the **Materials** heading in Effect controls, **Find pictures**, looks for them beside the
+model by the names of its materials: `Cabin_BaseColor.png`, `Cabin_Normal.png` and
+`Cabin_Roughness.png` go on the material **Cabin**. With one material and one set of pictures
+there, it takes those whatever they are named. A picture that shares a word with just one
+material goes on that one, as `tyre3.png` does on `obj_tyre0`. A picture the file already shows is kept.
+Lumit only looks when asked, so that importing stays quick. Undo takes the pictures off again.
+
 **Edit** beside Base colour layer, or **Edit texture** on a material's menu, opens its
 picture as a composition to work in. The first time, it makes that composition with the
 file's picture at the bottom, or a solid in the Base colour where there is none, and sets it

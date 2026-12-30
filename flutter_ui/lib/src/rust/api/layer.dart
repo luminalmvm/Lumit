@@ -3930,6 +3930,11 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceFadeOut(
           that: this, seconds: seconds, shape: shape);
 
+  Future<int> findPictures() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceFindPictures(
+        that: this,
+      );
+
   /// Whether the model engine is painting this layer, and what stands in its
   /// way when it is not.
   ///

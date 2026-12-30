@@ -180,6 +180,8 @@ pub struct Interpretation {
     pub render_pass: Option<String>,
     #[serde(skip_serializing_if = "is_default")]
     pub read_by_lumit: bool,
+    #[serde(skip_serializing_if = "is_default")]
+    pub pictures_sought: u32,
     /// Unknown fields from newer Lumit versions, preserved on load/save.
     #[serde(flatten, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -232,6 +234,7 @@ mod tests {
             preserve_rgb: true,
             render_pass: Some("Depth".into()),
             read_by_lumit: true,
+            pictures_sought: 2,
             extra: serde_json::Map::new(),
         };
         let text = serde_json::to_string(&set).unwrap();

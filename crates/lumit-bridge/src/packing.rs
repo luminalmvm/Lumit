@@ -206,6 +206,11 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
         // A 3D model travels with its .bin, pictures and .mtl.
         let mut files: Vec<PathBuf> = if lumit_scene::is_model(&first) {
             let mut rest = lumit_scene::dependants(&first);
+            if f.interpretation.pictures_sought > 0 {
+                rest.extend(lumit_scene::pictures_sought(&first));
+                rest.sort();
+                rest.dedup();
+            }
             if let Some(dir) = first.parent().filter(|dir| read_out(doc, dir)) {
                 rest.retain(|file| lumit_scene::below(dir, file));
             }
