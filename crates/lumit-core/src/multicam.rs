@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::group::retime::{moment_shown, GroupClocks};
 use crate::model::{AudioStreams, Composition, Document, EffectInstance, Layer, LayerKind};
-use crate::sequence::{clip_gain, Clip, ClipSource, Fade};
+use crate::sequence::{clip_gain, list::Clips, Clip, ClipSource, Fade};
 use crate::time::{CompTime, Rational};
 
 /// What marks a composition as a multicam comp: the angles a multicam clip of
@@ -168,6 +168,28 @@ pub fn nested_for<'a>(doc: &'a Document, clip: &Clip) -> Option<Cow<'a, Composit
     Some(match clip.angle {
         Some(angle) => Cow::Owned(seen_through(comp, angle)),
         None => crate::sequence::nested::placed(clip, comp),
+    })
+}
+
+#[must_use]
+pub fn shot_changes(doc: &Document, clips: &Clips, a: f64, b: f64) -> bool {
+    use crate::sequence::Shown;
+    let ids = |lt: f64| match crate::sequence::shown_at(clips, lt) {
+        Shown::Nothing => [None, None],
+        Shown::One { clip, .. } => [Some(clip.id), None],
+        Shown::Two {
+            outgoing, incoming, ..
+        } => [Some(outgoing.id), Some(incoming.id)],
+    };
+    ids(a) != ids(b)
+        || crate::sequence::active_clip(clips, a).is_some_and(|clip| cut_inside(doc, clip, a, b))
+}
+
+#[must_use]
+pub fn cut_inside(doc: &Document, clip: &Clip, a: f64, b: f64) -> bool {
+    nested_for(doc, clip).is_some_and(|nested| {
+        let at = |lt| clip.nested_time(&nested, lt);
+        crate::fx::temporal::cut_between(&nested.layers, at(a), at(b))
     })
 }
 
