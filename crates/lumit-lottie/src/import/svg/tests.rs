@@ -445,3 +445,27 @@ fn reuses_are_counted_from_the_first_shape_with_the_name() {
     let got = import(svg.as_bytes(), Path::new("art.svg"));
     assert!(matches!(got, Err(LottieError::TooLarge(_))));
 }
+
+#[test]
+fn an_arc_too_large_to_draw_is_refused() {
+    let art = |d: &str| {
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 9 9\"><path d=\"{d}\"/></svg>"
+        );
+        import(svg.as_bytes(), Path::new("art.svg"))
+    };
+    for huge in [
+        "M0 0A1e40 1e40 0 0 1 9 9",
+        "M0 0A5 5 0 0 1 1e40 9",
+        "M-1e40 0a5 5 0 0 1 9 9",
+    ] {
+        assert!(matches!(art(huge), Err(LottieError::TooLarge(_))), "{huge}");
+    }
+    for fair in [
+        "M0 0A5 5 0 0 1 9 9",
+        "M0 0A1e6 1e6 0 0 1 9 9",
+        "M0 0A0 5 0 0 1 9 9z",
+    ] {
+        assert!(art(fair).is_ok(), "{fair}");
+    }
+}

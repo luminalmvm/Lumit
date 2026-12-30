@@ -25,6 +25,7 @@ use clips::{clip_masks, inside_all, Clips};
 use paths::{path_entries, path_shapes, shape_label};
 use pictures::{picture_layer, pictures, Picture};
 
+mod arcs;
 mod clips;
 mod links;
 mod paint;
@@ -104,6 +105,7 @@ fn build(
         None => first,
     };
     take_reuses(&doc, &mut budget)?;
+    arcs::take_arcs(&doc, &mut budget)?;
     links::refuse_long_chains(&doc)?;
     let tree = usvg::Tree::from_xmltree(&doc, &options).map_err(|_| LottieError::NotSvg)?;
     let labels = Labels::of(&doc);

@@ -2702,6 +2702,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "svgtypes",
  "thiserror 2.0.18",
  "usvg",
  "uuid",
