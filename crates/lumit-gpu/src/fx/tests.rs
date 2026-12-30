@@ -7475,7 +7475,7 @@ fn wgsl_fractal_types_match_the_cpu_oracle() {
     for base in [1u32, 9, 27] {
         cases.push((base, 0, 1.5));
     }
-    let middle = (50.0f32, 16.0f32, 12.0f32);
+    let middle = (55.0f32, 16.0f32, 12.0f32);
     let mut cases: Vec<_> = cases.into_iter().map(|c| (c, 12.0f32, middle)).collect();
     for (base, kind) in [
         (0u32, 8u32),
