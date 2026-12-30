@@ -95,6 +95,7 @@ import 'ease_popover.dart';
 import 'easing_curve.dart';
 import 'key_block.dart';
 import 'easing_editor.dart';
+import 'fan_edit.dart';
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
 import 'graph_lens_guides.dart' show GraphLensSwitch;
@@ -1692,7 +1693,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   void _selectOnEdit(String path) {
     if (path.contains('/lane/')) _ui!.animationTargets.focus(path);
     if (!_graph && _keysPickedOn(path).isNotEmpty) {
-      final members = _sharedPaths[path] ?? [path];
+      final members = {...?_sharedPaths[path], path, ..._pickedMatesOf(path)};
       _laneKeySelection.removeWhere((id) => !members.any((part) => id.startsWith('$part#')));
       _publishLaneKeys();
       if (_selectedProperties.any((p) => !members.contains(p))) {
@@ -1729,6 +1730,36 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     }
     setState(() {});
   }
+
+  List<String> _pickedMatesOf(String path) {
+    if (_laneKeySelection.isEmpty) return const [];
+    final layers = _ui!.model.layers;
+    BridgeLayerEntry? owner(String row) {
+      final id = layerIdOfPath(row);
+      return layers.where((e) => '${e.layer.internallayerId}' == id).firstOrNull;
+    }
+
+    final from = owner(path);
+    if (from == null) return const [];
+    return [
+      for (final row in {
+        for (final id in _laneKeySelection)
+          if (id.lastIndexOf('#') case final hash when hash > 0)
+            id.substring(0, hash),
+      })
+        if (owner(row) case final to?
+            when to != from && samePropertyOn(from, path, to).contains(row))
+          row,
+    ];
+  }
+
+  Set<String> _layersWithKeysOn(String path) =>
+      _graph || _keysPickedOn(path).isEmpty
+          ? const {}
+          : {
+              for (final row in [path, ..._pickedMatesOf(path)])
+                layerIdOfPath(row)!,
+            };
 
   Set<int> _keysPickedOn(String path) {
     final channels = _channelsFor(context.read<LumitUiState>(), [path]);
@@ -5634,7 +5665,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                       },
                                       child: SingleChildScrollView(
                                           controller: _vOutline,
-                                          child: Outline(
+                                          child: FanScope(
+                                            layersWithKeysOn: _layersWithKeysOn,
+                                            child: Outline(
                                             comp: comp,
                                             rows: rows,
                                             stack: ui.model.heldLayers,
@@ -5668,7 +5701,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                               _publishRowSelection();
                                             },
                                             onChanged: ui.model.refresh,
-                                          ),
+                                          )),
                                         )))),
                               )),
                             ),

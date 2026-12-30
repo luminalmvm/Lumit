@@ -94,6 +94,7 @@ import '../state/preview_throttle.dart';
 import 'lens_window.dart';
 import 'lfx_interface_panel.dart';
 import 'shader_editor.dart';
+import 'fan_edit.dart';
 import 'fx_key_strip.dart';
 import 'audio_controls.dart';
 import 'fx_section.dart';
@@ -2004,6 +2005,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   },
                   onCancel: () => _restoreBox?.call(),
                   onSelect: (_, rows) => _boxSelect(ui, layer, rows),
+                  child: ValueEditScope(
+                  run: (typed, edit) => fanEdit(
+                      ui, context.read<LumitState>().project,
+                      layerId: '${layer.internallayerId}', typed: typed, edit: edit),
                   child: ListView(
                   controller: _scroll,
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -2017,8 +2022,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                           _effects.clipInputs = null;
                           return const SizedBox.shrink();
                         }
-                        return _copyCard(
-                            context, ui, comp, copies, ui.model.refresh);
+                        return ValueEditScope(
+                            run: (_, edit) => edit(),
+                            child: _copyCard(
+                                context, ui, comp, copies, ui.model.refresh));
                       },
                     ),
                     // Source (a text layer's words, a solid's colour) and Retime
@@ -2168,6 +2175,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                               layersRead: layersRead, style: true),
                     ],
                   ]),
+                ),
                 ),
                 ),
               ),

@@ -1038,9 +1038,12 @@ Widget fxTwoColumnRow({
   // A value edit on a row with keys picked in the strip moves them all.
   final picks = FxKeyStripScope.maybeOf(context);
   if (lane is FxKeyLane && picks != null && picks.width > 0) {
+    final around = context.getInheritedWidgetOfExactType<ValueEditScope>();
     control = ValueEditScope(
-      run: (typed, edit) =>
-          editPickedKeys(picks.pickedOn(lane.rowKey), typed, edit),
+      run: (typed, edit) {
+        void keys() => editPickedKeys(picks.pickedOn(lane.rowKey), typed, edit);
+        around == null ? keys() : around.run(typed, keys);
+      },
       child: control,
     );
   }

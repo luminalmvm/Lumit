@@ -1,0 +1,336 @@
+import 'package:flutter/services.dart' show HardwareKeyboard;
+import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart';
+
+import '../state/comp_time.dart';
+import '../state/os_keys.dart';
+import '../state/ui_state.dart' show LumitUiState;
+import '../widgets/controls/value_field.dart' show ValueScrub;
+import 'animation_lanes.dart';
+import 'graph_channels.dart';
+import 'graph_edits.dart';
+import 'graph_maths.dart' show keysWithKeyOnCurve;
+import 'keyframe_controls_frb.dart';
+import 'layer_fold_frb.dart';
+import 'transform_rows_frb.dart';
+class FanScope extends InheritedWidget {
+  final Set<String> Function(String path) layersWithKeysOn;
+
+  const FanScope(
+      {super.key, required this.layersWithKeysOn, required super.child});
+
+  @override
+  bool updateShouldNotify(FanScope old) => false;
+}
+
+typedef PicksOn = Set<int> Function(String path);
+
+List<TransformGroup> _groupsOf(BridgeLayerEntry entry) => transformGroups(
+      threeD: entry.info.switches.threeD,
+      modes: entry.info.axisModes,
+      kind: entry.info.kind,
+      twoNode: entry.info.camera?.twoNode ?? false,
+      light: entry.info.light,
+      material: entry.info.material,
+      ownColour: entry.info.transform.ownColour != null,
+    );
+
+String _idOf(BridgeLayerEntry entry) => '${entry.layer.internallayerId}';
+List<String> samePropertyOn(
+    BridgeLayerEntry from, String path, BridgeLayerEntry to) {
+  final here = _idOf(from), there = _idOf(to);
+  if (!isUnderPath(here, path)) return const [];
+  final rest = path.substring(here.length + 1);
+  final parts = rest.split('/');
+  switch (parts) {
+    case ['transform', _]:
+      final group = _groupsOf(from)
+          .where((g) => transformGroupPath(here, g) == path)
+          .firstOrNull;
+      if (group == null) return const [];
+      final props = {for (final axis in group.axes) axis.prop};
+      return [
+        for (final g in _groupsOf(to))
+          if (g.axes.any((axis) => props.contains(axis.prop)))
+            transformGroupPath(there, g),
+      ];
+    case [final list && ('effects' || 'styles'), final id, final param]:
+      final styles = list == 'styles';
+      final mine = styles ? from.info.styles : from.info.effects;
+      final at = mine.indexWhere((fx) => '${fx.id}' == id);
+      if (at < 0) return const [];
+      final name = mine[at].name;
+      final nth = mine.take(at).where((fx) => fx.name == name).length;
+      final match = (styles ? to.info.styles : to.info.effects)
+          .where((fx) => fx.name == name)
+          .elementAtOrNull(nth);
+      if (match == null) return const [];
+      return [
+        '${styles ? stylePath(there, '${match.id}') : effectPath(there, '${match.id}')}/$param'
+      ];
+    case ['audio', 'volume' || 'pan'] || ['animators', _, ...]:
+      return ['$there/$rest'];
+    default:
+      return const [];
+  }
+}
+
+Set<String> _changedRows(BridgeLayerEntry was, BridgeLayerEntry now) {
+  final id = _idOf(now);
+  final out = <String>{};
+  if (was.info.transform != now.info.transform) {
+    for (final group in _groupsOf(now)) {
+      if (group.axes.any((axis) =>
+          read(was.info.transform, axis.prop) !=
+          read(now.info.transform, axis.prop))) {
+        out.add(transformGroupPath(id, group));
+      }
+    }
+  }
+  void effects(List<BridgeEffectInstanceInfo> before,
+      List<BridgeEffectInstanceInfo> after, String Function(String) head) {
+    for (final fx in after) {
+      final old = before.where((e) => e.id == fx.id).firstOrNull;
+      if (old == null || old.values == fx.values) continue;
+      final held = {for (final v in old.values) v.id: v.value};
+      for (final v in fx.values) {
+        if (held[v.id] != v.value) out.add('${head('${fx.id}')}/${v.id}');
+      }
+    }
+  }
+
+  effects(was.info.effects, now.info.effects, (fx) => effectPath(id, fx));
+  effects(was.info.styles, now.info.styles, (fx) => stylePath(id, fx));
+  if (was.info.volumeDb != now.info.volumeDb) out.add('${audioPath(id)}/volume');
+  if (was.info.pan != now.info.pan) out.add('${audioPath(id)}/pan');
+  return out;
+}
+
+bool _sameRole(GraphChannel a, GraphChannel b) =>
+    a.prop == b.prop &&
+    a.param?.id == b.param?.id &&
+    a.component == b.component &&
+    a.animatorValue == b.animatorValue &&
+    a.property.runtimeType == b.property.runtimeType;
+
+double _held(GraphChannel channel, double value) {
+  if (channel.prop case final prop?) {
+    for (final group in _groupsOf(channel.entry)) {
+      for (final axis in group.axes) {
+        if (axis.prop == prop) return value.clamp(axis.min, axis.max);
+      }
+    }
+  }
+  return channel.clampToBounds(value);
+}
+
+BridgeScalar _curveOf(GraphChannel channel) =>
+    (channel.unfilled ?? channel.scalar).baseCurve;
+BridgeScalar? followedScalar({
+  required GraphChannel was,
+  required GraphChannel now,
+  required GraphChannel other,
+  required int frame,
+  required bool typed,
+  bool typedSame = false,
+  double share = 1,
+  Set<int> pickedHere = const {},
+  Set<int> pickedThere = const {},
+}) {
+  final before = _curveOf(was), after = _curveOf(now), theirs = _curveOf(other);
+  if ([before, after, theirs].any((s) => s is BridgeScalar_Expression)) {
+    return null;
+  }
+  double at(GraphChannel channel, BridgeScalar scalar) =>
+      sampledScalar(scalar, timeOfFrame(channel.on, frame));
+  final keysBefore = keysOfScalar(before) ?? const [];
+  final keysAfter = keysOfScalar(after) ?? const [];
+  final keysThere = keysOfScalar(theirs) ?? const [];
+  final value = at(now, after);
+  final by = value - at(was, before);
+  final held = at(other, theirs);
+  final moved = by != 0 || typedSame;
+  double next(double from) =>
+      _held(other, typed ? value : from + by * share);
+
+  if (keysBefore.isNotEmpty && keysAfter.isEmpty) {
+    return keysThere.isEmpty ? null : BridgeScalar.static_(held);
+  }
+  if (keysBefore.isEmpty && keysAfter.isNotEmpty && keysThere.isEmpty) {
+    return withKeys(
+        theirs,
+        [
+          BridgeKeyframe(
+            time: other.on.timeOfFrame(frame: frame),
+            value: moved ? next(held) : held,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          )
+        ],
+        held);
+  }
+  final onBefore = keysOnFrame(was.on, keysBefore, frame);
+  final onAfter = keysOnFrame(now.on, keysAfter, frame);
+  final onThere = keysOnFrame(other.on, keysThere, frame);
+  if (onBefore.isNotEmpty && onAfter.isEmpty) {
+    if (onThere.isEmpty) return null;
+    return withKeys(theirs, [
+      for (final (i, key) in keysThere.indexed)
+        if (!onThere.contains(i)) key,
+    ], held);
+  }
+  if (!moved) {
+    return onBefore.isEmpty &&
+            onAfter.isNotEmpty &&
+            keysBefore.isNotEmpty &&
+            keysThere.isNotEmpty &&
+            onThere.isEmpty
+        ? withKeys(
+            theirs,
+            keysWithKeyOnCurve(keysThere, other.on.timeOfFrame(frame: frame)),
+            held)
+        : null;
+  }
+  if (pickedThere.isNotEmpty && onBefore.any(pickedHere.contains)) {
+    return withKeys(theirs, [
+      for (final (i, key) in keysThere.indexed)
+        pickedThere.contains(i)
+            ? BridgeKeyframe(
+                time: key.time,
+                value: next(key.value),
+                interpIn: key.interpIn,
+                interpOut: key.interpOut)
+            : key,
+    ], held);
+  }
+  return scalarWithValueAt(theirs, next(held), other.on, frame);
+}
+
+class _Gesture {
+  final Object? scrub;
+  final Map<String, BridgeLayerEntry> start;
+  final Map<String, Set<int>> picks = {};
+  bool reached = false;
+  _Gesture(this.scrub, this.start);
+}
+
+_Gesture? _gesture;
+void fanEdit(
+  LumitUiState ui,
+  ProjectReference? project, {
+  required String layerId,
+  required bool typed,
+  required void Function() edit,
+  String? path,
+  PicksOn? picksOn,
+  Set<String> pickedLayers = const {},
+}) {
+  BridgeLayerEntry? entryOf(String id) =>
+      ui.model.layers.where((e) => _idOf(e) == id).firstOrNull;
+  final source = entryOf(layerId);
+  final selected = [for (final id in ui.selectionInClickOrder) '$id'];
+  final others = <String>{
+    if (selected.contains(layerId)) ...selected,
+    if (pickedLayers.contains(layerId)) ...pickedLayers,
+  }..remove(layerId);
+  if (source == null || others.isEmpty) return edit();
+
+  final scrub = ValueScrub.current;
+  var gesture = _gesture;
+  if (scrub == null || gesture == null || !identical(gesture.scrub, scrub)) {
+    gesture = _Gesture(scrub, {
+      for (final entry in ui.model.layers)
+        if (_idOf(entry) == layerId || others.contains(_idOf(entry)))
+          if (!entry.info.switches.locked) _idOf(entry): entry,
+    });
+    _gesture = scrub == null ? null : gesture;
+  }
+  final start = gesture.start;
+  final startOfSource = start[layerId];
+  if (startOfSource == null || start.length < 2) return edit();
+  Set<int> picked(String row) =>
+      gesture!.picks[row] ??= picksOn?.call(row) ?? const {};
+  if (path != null) picked(path);
+
+  asOneUndoStep(project, () {
+    edit();
+    final now = entryOf(layerId);
+    if (now == null) return;
+    if (identical(now.info, source.info) && !typed) return;
+    final rows = {
+      ..._changedRows(startOfSource, now),
+      if (path != null) path,
+    };
+    final scope = ui.propertyScope;
+    List<GraphChannel> channels(Iterable<BridgeLayerEntry> entries, List<String> paths) =>
+        graphChannels(
+            layers: [...entries], comp: ui.selectedComp, selected: paths, scope: scope);
+
+    final order = [
+      for (final id in selected)
+        if (start.containsKey(id)) id,
+    ];
+    final spread = !typed &&
+        ctrlHeld() &&
+        HardwareKeyboard.instance.isAltPressed &&
+        order.length > 1;
+    double shareOf(String id) {
+      final at = order.indexOf(id);
+      return !spread || at < 0 ? 1 : at / (order.length - 1);
+    }
+
+    final edits = <GraphChannel, BridgeScalar>{};
+    for (final row in rows) {
+      final before = channels([startOfSource], [row]);
+      final after = channels([now], [row]);
+      if (before.length != after.length || after.isEmpty) continue;
+      final alone = typed &&
+          path == row &&
+          after.length == 1 &&
+          _curveOf(before.single) == _curveOf(after.single);
+      final pickedHere = picked(row);
+      if (shareOf(layerId) != 1) {
+        for (final (i, channel) in after.indexed) {
+          final next = followedScalar(
+              was: before[i], now: channel, other: before[i], frame: ui.playheadFrame.value,
+              typed: false, share: shareOf(layerId),
+              pickedHere: pickedHere, pickedThere: pickedHere);
+          if (next != null && next != _curveOf(channel)) edits[channel] = next;
+        }
+      }
+      for (final id in start.keys) {
+        if (id == layerId) continue;
+        final live = entryOf(id);
+        if (live == null) continue;
+        for (final target in samePropertyOn(startOfSource, row, start[id]!)) {
+          final was = channels([start[id]!], [target]);
+          final current = channels([live], [target]);
+          if (was.length != current.length) continue;
+          for (final (i, other) in was.indexed) {
+            for (final (j, channel) in after.indexed) {
+              if (!_sameRole(channel, other) &&
+                  other.linkedPartner != channel.prop) {
+                continue;
+              }
+              final next = followedScalar(
+                  was: before[j], now: channel, other: other, frame: ui.playheadFrame.value,
+                  typed: typed, typedSame: alone, share: shareOf(id),
+                  pickedHere: pickedHere, pickedThere: picked(target));
+              final settled = next ??
+                  (scrub != null && gesture!.reached ? _curveOf(other) : null);
+              if (settled == null) continue;
+              if (settled != _curveOf(current[i])) edits[current[i]] = settled;
+              if (next != null) break;
+            }
+          }
+        }
+      }
+    }
+    if (edits.isEmpty) return;
+    gesture!.reached = true;
+    commitChannelEdits(edits, replace: true);
+    ui.model.refresh();
+  });
+}

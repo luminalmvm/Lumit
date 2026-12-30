@@ -36,6 +36,7 @@ import '../state/effect_target.dart';
 import 'effect_controls_panel_frb.dart' show showAddEffectMenu;
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
+import 'fan_edit.dart';
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
 import 'timeline_metrics_frb.dart' show dimmedRowOpacity, TimelineProperty;
@@ -324,6 +325,22 @@ class FoldRow extends StatelessWidget {
     this.artwork,
   });
 
+  void _fan(BuildContext context, bool typed, VoidCallback edit) {
+    void keys() => editPickedKeys(keysPickedOn!(path), typed, edit);
+    final picks = context.getInheritedWidgetOfExactType<FanScope>();
+    if (picks == null || artwork != null) return keys();
+    fanEdit(
+      context.read<LumitUiState>(),
+      context.read<LumitState>().project,
+      layerId: '${layer.internallayerId}',
+      typed: typed,
+      path: path,
+      picksOn: keysPickedOn,
+      pickedLayers: picks.layersWithKeysOn(path),
+      edit: keys,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Just inside the layer's twirl, then one step per level, so a parameter
@@ -378,8 +395,7 @@ class FoldRow extends StatelessWidget {
                   child: keysPickedOn == null
                       ? _control(context)
                       : ValueEditScope(
-                          run: (typed, edit) =>
-                              editPickedKeys(keysPickedOn!(path), typed, edit),
+                          run: (typed, edit) => _fan(context, typed, edit),
                           child: _control(context),
                         ),
                 ),

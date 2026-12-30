@@ -38,14 +38,14 @@ const List<double> scrubLadder = [10, 1, 0.1, 0.01];
 
 /// How much a scrub tick is worth right now, sampled inside the drag handler on
 /// every update, so pressing or releasing a modifier mid-drag takes effect at
-/// once. Where two are held: `Shift` first, then `Alt`, then `Ctrl`.
+/// once. `Shift` wins, and `Ctrl+Alt` is the plain step.
 double scrubFactor() => HardwareKeyboard.instance.isShiftPressed
     ? 10
-    : HardwareKeyboard.instance.isAltPressed
-        ? 0.01
-        : ctrlHeld()
-            ? 0.1
-            : 1;
+    : switch ((HardwareKeyboard.instance.isAltPressed, ctrlHeld())) {
+        (true, true) || (false, false) => 1,
+        (true, false) => 0.01,
+        (false, true) => 0.1,
+      };
 
 /// The floating **sensitivity ladder** shown while a value scrub runs: all four
 /// rungs at once, the one in force boxed.
@@ -157,10 +157,19 @@ bool tookSetExpression() {
       DateTime.now().difference(at) < const Duration(seconds: 1);
 }
 
+abstract final class ValueScrub {
+  static Object? current;
+}
+
 /// Sees every edit the value wells under it make, and whether each was typed
 /// (or reset, or pasted) or dragged. The Timeline puts one round each property
 /// row, so an edit on a row with several picked keys can move them all.
 class ValueEditScope extends InheritedWidget {
+  static void through(BuildContext context, bool typed, VoidCallback edit) {
+    final scope = context.getInheritedWidgetOfExactType<ValueEditScope>();
+    scope == null ? edit() : scope.run(typed, edit);
+  }
+
   final void Function(bool typed, VoidCallback edit) run;
 
   const ValueEditScope({super.key, required this.run, required super.child});
@@ -363,6 +372,7 @@ class _DragValueFieldState extends State<DragValueField>
   /// The project while a drag holds an undo group open. A row that writes on
   /// every tick would otherwise leave one undo step per tick.
   ProjectReference? _group;
+  Object? _scrub;
   final StagedEdit _staged = StagedEdit();
 
   num get _shown => widget.onChangeLive == null
@@ -397,6 +407,8 @@ class _DragValueFieldState extends State<DragValueField>
   }
 
   void _closeGroup() {
+    if (identical(ValueScrub.current, _scrub)) ValueScrub.current = null;
+    _scrub = null;
     final group = _group;
     _group = null;
     try {
@@ -688,10 +700,8 @@ class _DragValueFieldState extends State<DragValueField>
     return widget.suffix == null ? s : '$s${widget.suffix}';
   }
 
-  void _edit(bool typed, VoidCallback edit) {
-    final scope = context.getInheritedWidgetOfExactType<ValueEditScope>();
-    scope == null ? edit() : scope.run(typed, edit);
-  }
+  void _edit(bool typed, VoidCallback edit) =>
+      ValueEditScope.through(context, typed, edit);
 
   num? _read(String text) {
     final raw = text.replaceAll((widget.suffix ?? '').trim(), '').trim();
@@ -1336,6 +1346,7 @@ class _DragValueFieldState extends State<DragValueField>
           // Null in a bare widget test, where there is no history to group.
           _group = Provider.of<LumitState?>(context, listen: false)?.project
             ?..beginUndoGroup();
+          ValueScrub.current = _scrub = Object();
           _dragWord = _now?.onPicked;
           _dragFrom = widget.value;
           _escape.begin(_cancelDrag);

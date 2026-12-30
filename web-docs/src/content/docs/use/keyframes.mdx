@@ -32,6 +32,24 @@ already there. `Alt+Shift+P`, `S`, `R`, `T` and `A` do the same to Position, Sca
 Rotation, Opacity and Anchor point on the selected layers, and open those rows in the
 Timeline.
 
+## Edit several layers at once
+
+With several layers selected, an edit to a property on one of them reaches the same property
+on the others, in the Timeline and in Effect controls.
+
+- Dragging a number changes each layer by the same amount. Typing one gives every layer that
+  number.
+- The stopwatch and **Add keyframe** follow the row you click. Each layer's new keyframe holds
+  that layer's own value.
+- Hold `Ctrl+Alt` (`Cmd+Option` on macOS) while dragging to share the change out in the order
+  the layers were selected. The first stays as it is, the last takes all of it.
+- An effect's settings pair up by kind and order, and a layer without the effect is skipped.
+  Locked layers are left alone.
+- Keyframes of one property selected on several layers move together too: put the playhead on
+  one of them and drag or type its value.
+
+The whole gesture is one undo step.
+
 ## The controls on a row
 
 <Shot file="keyframes-row-controls.webp" caption="Transform rows, with Position animated: its stopwatch lit and its three keyframe buttons showing." />
