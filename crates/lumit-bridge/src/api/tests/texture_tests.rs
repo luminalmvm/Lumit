@@ -215,3 +215,54 @@ fn a_material_with_its_textures_off_starts_from_its_colour() {
     let folder = new[0].parent().expect("a folder");
     std::fs::remove_dir_all(folder).expect("cleaned up");
 }
+
+#[test]
+fn a_chosen_picture_goes_on_its_material_and_covers_the_last_one() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let m = Modelled::of(Some(&dir.path().join("poster.lum")), &wall(dir.path()));
+    for n in 1..=3u8 {
+        let pixels = [40 * n, 200, 40, 255].repeat(64 * 32);
+        let picture = crate::render::png_of(&pixels, 64, 32).expect("a png");
+        std::fs::write(dir.path().join(format!("skin_{n:04}.png")), picture).expect("written");
+    }
+    let choose = |n: u8| {
+        let names = crate::api::model_texture::BridgeTextureNames {
+            folder: "Wall textures".into(),
+            comp: "bare texture".into(),
+            picture: "bare picture".into(),
+            lines: "bare lines".into(),
+        };
+        let path = dir.path().join(format!("skin_{n:04}.png"));
+        let materials = m.model.get_materials().expect("materials");
+        (m.model).choose_texture(&materials[1], path.to_string_lossy().into_owned(), names)
+    };
+    let before = m.doc();
+    if !cfg!(feature = "media") {
+        assert!(choose(2).is_err());
+        return;
+    }
+    choose(2).expect("chosen");
+    let texture = m.edit(1).id();
+    let shown = || {
+        let doc = m.doc();
+        let layers = &doc.comp(texture).expect("the texture").layers;
+        let top = layers.iter().find(|l| !l.switches.guide).expect("a layer");
+        let LayerKind::Footage { item } = top.kind else {
+            panic!("not a picture");
+        };
+        match doc.item(item) {
+            Some(ProjectItem::Footage(f)) => (f.name.clone(), f.sequence.is_some(), layers.len()),
+            _ => panic!("no file"),
+        }
+    };
+    assert_eq!(shown(), ("skin_0002.png".into(), false, 2));
+    choose(3).expect("chosen again");
+    assert_eq!(shown(), ("skin_0003.png".into(), false, 3));
+
+    m.project.undo().expect("undone");
+    assert_eq!(shown(), ("skin_0002.png".into(), false, 2));
+    m.project.undo().expect("undone");
+    assert_eq!(m.doc().items.len(), before.items.len());
+    assert!(choose(9).is_err(), "a file that isn't there");
+    assert_eq!(m.doc().items.len(), before.items.len());
+}

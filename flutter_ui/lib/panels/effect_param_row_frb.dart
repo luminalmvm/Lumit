@@ -265,6 +265,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// 3D model's material row goes back to its file's value.
   final VoidCallback? onReset;
   final VoidCallback? onEditTexture;
+  final VoidCallback? onChooseTexture;
 
   /// The group this row came out of, drawn before its name on a **flat
   /// sheet**: the dope sheet lists `Glow · Intensity`, where the
@@ -361,6 +362,7 @@ class EffectParamRowFrb extends StatelessWidget {
     this.graphColour,
     this.onReset,
     this.onEditTexture,
+    this.onChooseTexture,
     this.asTick = false,
     this.twoColumn = false,
     this.siblings = const {},
@@ -1784,6 +1786,18 @@ class EffectParamRowFrb extends StatelessWidget {
                   small: true,
                   onPressed: enabled ? onEditTexture : null,
                   child: Text(l10n.editTextureShort, softWrap: false),
+                ),
+              ),
+              LumitTooltip(
+                message: l10n.chooseTexture,
+                child: HouseButton(
+                  key: ValueKey<String>('fx-choose-texture-$id'),
+                  small: true,
+                  frameless: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  onPressed: enabled ? onChooseTexture : null,
+                  child: LumitIcon(LumitIcons.still,
+                      size: 12, colour: t.textMuted),
                 ),
               ),
             ],

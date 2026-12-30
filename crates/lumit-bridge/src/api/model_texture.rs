@@ -47,6 +47,65 @@ impl LayerReference {
         if let Some(comp) = self.texture_comp(id)? {
             return Ok(CompositionReference::new(self.project_id(), comp));
         }
+        self.make_texture(id, names, None)
+    }
+
+    pub fn choose_texture(
+        &self,
+        material: &BridgeEffectInstance,
+        path: String,
+        names: BridgeTextureNames,
+    ) -> Result<(), BridgeError> {
+        let _making = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
+        let id = material.id();
+        let size = size_of(Path::new(&path)).ok_or(BridgeError::MediaPathUnresolved)?;
+        let project_dir = self.project_dir()?;
+        let chosen = (file_at(project_dir.as_deref(), Path::new(&path))?, size);
+        match self.texture_comp(id)? {
+            Some(comp) => self.cover_texture(comp, chosen, names.folder),
+            None => self.make_texture(id, names, Some(chosen)).map(|_| ()),
+        }
+    }
+
+    #[frb(ignore)]
+    fn cover_texture(
+        &self,
+        comp: Uuid,
+        chosen: Picture,
+        folder: String,
+    ) -> Result<(), BridgeError> {
+        let doc = self.document()?;
+        let inner = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
+        let LayerKind::Model { item, .. } = self.item()?.kind else {
+            return Err(BridgeError::InvalidLayer);
+        };
+        let (file, natural) = chosen;
+        let kind = LayerKind::Footage { item: file.id };
+        let layer = filling(inner, &file.name, kind, natural);
+        let index = (inner.layers.iter())
+            .position(|l| !l.switches.guide)
+            .unwrap_or(inner.layers.len());
+        let (id, at) = (file.id, doc.items.len());
+        let mut ops = vec![Op::AddItem {
+            index: at,
+            item: Box::new(ProjectItem::Footage(file)),
+        }];
+        filed(&doc, &mut ops, at + 1, folder, item, &[id]);
+        ops.push(Op::AddLayer {
+            comp,
+            index,
+            layer: Box::new(layer),
+        });
+        self.commit(Op::Batch { ops })
+    }
+
+    #[frb(ignore)]
+    fn make_texture(
+        &self,
+        id: Uuid,
+        names: BridgeTextureNames,
+        chosen: Option<Picture>,
+    ) -> Result<CompositionReference, BridgeError> {
         let (doc, layer) = (self.document()?, self.item()?);
         let LayerKind::Model { item, .. } = &layer.kind else {
             return Err(BridgeError::InvalidLayer);
@@ -59,7 +118,8 @@ impl LayerReference {
         let rows = self.material_rows(&doc, id)?;
         let shown = !matches!(rows.param("textures"), Some(EffectValue::Bool(false)));
         let picture = picture_of(&scene, index).filter(|_| shown);
-        let (width, height) = comp_size(picture.as_deref());
+        let own = picture.as_deref().map(|p| (p.width, p.height));
+        let (width, height) = comp_size(chosen.as_ref().map(|c| c.1).or(own));
         let lines = lumit_scene::uv_lines::uv_lines(&scene, index, width, height)
             .ok_or(BridgeError::NoTextureCoordinates)?;
 
@@ -69,20 +129,29 @@ impl LayerReference {
                 .map_err(|_| BridgeError::WriteFailed)?;
             let path = free_path(&folder, name).map_err(|_| BridgeError::WriteFailed)?;
             files::write_whole(&path, &bytes).map_err(|_| BridgeError::WriteFailed)?;
-            let file = ProjectReference::footage_from_disk(&path.to_string_lossy())?;
             let file = FootageItem {
                 name: name.to_owned(),
-                sequence: None,
-                media: crate::api::footage::media_ref_at(project_dir.as_deref(), &path),
-                ..file
+                ..file_at(project_dir.as_deref(), &path)?
             };
             Ok((file, (image.width, image.height)))
         };
-        let made = Made {
-            size: (width, height),
-            picture: (picture.as_deref())
+        let tinted = picture.is_some();
+        let solid = (scene.materials.get(index)).is_some_and(|m| m.alpha_mode == AlphaMode::Opaque);
+        let picture = match chosen {
+            Some((mut file, size)) => {
+                if solid {
+                    file.interpretation.alpha = lumit_core::interpretation::AlphaMode::Ignore;
+                }
+                Some((file, size))
+            }
+            None => (picture.as_deref())
                 .map(|p| written(p, &names.picture))
                 .transpose()?,
+        };
+        let made = Made {
+            size: (width, height),
+            picture,
+            tinted,
             guide: written(&lines, &names.lines)?,
             name: names.comp,
             folder: names.folder,
@@ -117,6 +186,14 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
+    fn project_dir(&self) -> Result<Option<PathBuf>, BridgeError> {
+        let project = self.project()?;
+        let project = project.read().map_err(|_| BridgeError::ReadFailed)?;
+        let dir = project.path.as_deref().and_then(Path::parent);
+        Ok(dir.map(Path::to_path_buf))
+    }
+
+    #[frb(ignore)]
     fn textures_folder(&self, doc: &Document) -> Result<(Option<PathBuf>, PathBuf), BridgeError> {
         let project = self.project()?;
         let saved = (project.read().map_err(|_| BridgeError::ReadFailed)?)
@@ -146,7 +223,7 @@ impl LayerReference {
         let rows = self.material_rows(&doc, material)?;
         let plain = match rows.param("base_colour") {
             Some(EffectValue::Colour(c))
-                if made.picture.is_none() && !c.iter().any(Property::is_animated) =>
+                if !made.tinted && !c.iter().any(Property::is_animated) =>
             {
                 Some([&c[0], &c[1], &c[2]].map(|p| p.value_at(0.0) as f32))
             }
@@ -188,10 +265,41 @@ type Picture = (FootageItem, (u32, u32));
 struct Made {
     size: (u32, u32),
     picture: Option<Picture>,
+    tinted: bool,
     guide: Picture,
     name: String,
     folder: String,
     beside: Uuid,
+}
+
+fn file_at(project_dir: Option<&Path>, path: &Path) -> Result<FootageItem, BridgeError> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    Ok(FootageItem {
+        name: name.into_owned(),
+        sequence: None,
+        media: crate::api::footage::media_ref_at(project_dir, path),
+        ..ProjectReference::footage_from_disk(&path.to_string_lossy())?
+    })
+}
+
+#[cfg(feature = "media")]
+fn size_of(path: &Path) -> Option<(u32, u32)> {
+    let probe = crate::probe::ensure_probed(lumit_media::sequence::MediaSource::file(path))?;
+    let video = probe.video.as_ref()?;
+    (video.width > 0 && video.height > 0).then_some((video.width, video.height))
+}
+
+#[cfg(not(feature = "media"))]
+fn size_of(_: &Path) -> Option<(u32, u32)> {
+    None
+}
+
+fn filling(comp: &Composition, name: &str, kind: LayerKind, natural: (u32, u32)) -> Layer {
+    let (w, h) = (f64::from(natural.0), f64::from(natural.1));
+    let mut transform = centred_transform(w, h, comp.width, comp.height);
+    transform.scale_x = Property::fixed(100.0 * f64::from(comp.width) / w);
+    transform.scale_y = Property::fixed(100.0 * f64::from(comp.height) / h);
+    base_layer(name.to_owned(), kind, comp.duration.0, transform)
 }
 
 fn free_path(folder: &Path, name: &str) -> std::io::Result<PathBuf> {
@@ -300,13 +408,13 @@ fn enlarged(width: u32, height: u32) -> u32 {
     times.min(LARGEST_COMP / long).max(1)
 }
 
-fn comp_size(picture: Option<&Image>) -> (u32, u32) {
-    let Some(p) = picture else {
+fn comp_size(picture: Option<(u32, u32)>) -> (u32, u32) {
+    let Some((width, height)) = picture else {
         return (PLAIN_EDGE, PLAIN_EDGE);
     };
-    let times = enlarged(p.width, p.height);
+    let times = enlarged(width, height);
     let edge = |v: u32| (v * times).clamp(SMALLEST_COMP, LARGEST_COMP);
-    (edge(p.width), edge(p.height))
+    (edge(width), edge(height))
 }
 
 fn texture_ops(
@@ -353,13 +461,8 @@ fn texture_ops(
         });
         index += 1;
     };
-    let (w, h) = (f64::from(width), f64::from(height));
     let placed = |name: &str, kind: LayerKind, natural: (u32, u32)| -> Layer {
-        let natural = (f64::from(natural.0), f64::from(natural.1));
-        let mut transform = centred_transform(natural.0, natural.1, width, height);
-        transform.scale_x = Property::fixed(100.0 * w / natural.0);
-        transform.scale_y = Property::fixed(100.0 * h / natural.1);
-        base_layer(name.to_owned(), kind, inner.duration.0, transform)
+        filling(&inner, name, kind, natural)
     };
     let bottom = match made.picture {
         Some((file, natural)) => {

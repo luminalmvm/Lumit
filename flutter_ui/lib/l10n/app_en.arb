@@ -33296,6 +33296,10 @@
       }
     }
   },
+  "chooseTexture": "Choose picture",
+  "@chooseTexture": {
+    "description": "A 3D model material's menu, and the tooltip of the small button beside Edit in Effect controls: picks a picture file to put on the material."
+  },
   "editTextureFolder": "{model} textures",
   "@editTextureFolder": {
     "description": "Name of the Project panel folder that holds what Edit texture makes for one 3D model.",

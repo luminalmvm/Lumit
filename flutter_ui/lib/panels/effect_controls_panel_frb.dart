@@ -3750,6 +3750,9 @@ class _EffectSection extends StatelessWidget {
               ? _paramRows(named, base, id, values,
                   onEditTexture: material && _onModelLayer(context)
                       ? () => _commands.editTexture(context)
+                      : null,
+                  onChooseTexture: material && _onModelLayer(context)
+                      ? () => _commands.chooseTexture(context)
                       : null)
               : _systemRows(named, base, id, values)),
       ],
@@ -3886,7 +3889,8 @@ class _EffectSection extends StatelessWidget {
   ///   (with the position dropper for the declared %-of-frame pairs).
   List<Widget> _paramRows(ShareRows? named, String base, UuidValue id,
       Map<String, BridgeEffectValue> values,
-      {Set<String> hide = const {}, VoidCallback? onEditTexture}) {
+      {Set<String> hide = const {}, VoidCallback? onEditTexture,
+      VoidCallback? onChooseTexture}) {
     Widget marked(String param, String? other, Widget row) => named == null
         ? row
         : named.row('$base/$param', row,
@@ -4039,6 +4043,8 @@ class _EffectSection extends StatelessWidget {
         onReset: material ? () => _resetMaterialRow(param.id) : null,
         onEditTexture:
             param.id == 'base_colour_layer' ? onEditTexture : null,
+        onChooseTexture:
+            param.id == 'base_colour_layer' ? onChooseTexture : null,
         rowPath: base.isEmpty ? _rowPathBase(id) == null ? null : '${_rowPathBase(id)}/${param.id}' : '$base/${param.id}',
       ));
     }
