@@ -115,6 +115,19 @@ fn a_full_card_refusing_filled_buffers_stops_nothing() {
 #[test]
 fn a_lost_renderer_comes_back_on_the_windows_device() {
     use lumit_gpu::desktop_device::{window_draws, DesktopDevice};
+    const ALONE: &str = "LUMIT_WINDOW_DEVICE_TEST";
+    if std::env::var_os(ALONE).is_none() {
+        let name = "lost_card::a_lost_renderer_comes_back_on_the_windows_device";
+        let alone = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&alone.stdout);
+        let passed = alone.status.success() && said.contains("1 passed");
+        assert!(passed, "{said}{}", String::from_utf8_lossy(&alone.stderr));
+        return;
+    }
     let Ok(_window) = DesktopDevice::open(None) else {
         lumit_gpu::no_adapter();
         return;
