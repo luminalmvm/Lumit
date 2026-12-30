@@ -228,3 +228,4 @@ section below, and when the release note is written the lines move into it.
 - A 3D model's material with no colour of its own, as in an OBJ without its `.mtl` file, is light grey, where it was black.
 - Pictures a 3D model names on a different network share are no longer loaded. Copy them beside the model to keep them.
 - An FBX model whose material lets no light through is solid, where it was drawn as clear glass. One that lets only some through is less clear.
+- Scanlines and Stripes put their lines in the same place on every graphics card. On AMD graphics some lines move by one pixel.

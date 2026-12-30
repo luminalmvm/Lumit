@@ -16364,6 +16364,7 @@ fn the_matte_says_where_the_pixel_sort_spans_are() {
 }
 
 mod depth_of_field;
+mod scanlines_rows;
 
 mod turbiniu;
 mod widest;
