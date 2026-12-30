@@ -58,6 +58,7 @@ pub fn cause(error: &str) -> String {
     if let Some(code) = os_error(error) {
         return format!("os_{code}");
     }
+    let error = &without_path(error);
     let known = CAUSES
         .iter()
         .find(|(_, said)| said.iter().any(|said| error.contains(said)));
@@ -67,6 +68,14 @@ pub fn cause(error: &str) -> String {
         None => "other",
     }
     .into()
+}
+
+fn without_path(error: &str) -> String {
+    let Some((before, path)) = error.split_once(['/', '\\']) else {
+        return error.into();
+    };
+    let after = path.split_once(": ").map_or("", |(_, after)| after);
+    format!("{before} {after}")
 }
 
 fn os_error(error: &str) -> Option<u32> {

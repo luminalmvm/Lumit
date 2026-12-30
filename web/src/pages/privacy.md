@@ -3,7 +3,7 @@ layout: ../layouts/Prose.astro
 title: Privacy
 kicker: The small print
 description: What information Lumit stores.
-updated: 13 December 2026
+updated: 30 December 2026
 ---
 
 This page covers the items that interact with our system: anonymous telemetry, a Lumit
