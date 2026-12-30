@@ -2,6 +2,7 @@ mod cinematic_bars;
 mod correction;
 mod crop;
 mod custom_shader;
+mod faults;
 mod fit;
 mod flicker;
 mod holographic_foil;
