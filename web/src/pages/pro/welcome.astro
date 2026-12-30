@@ -2,15 +2,51 @@
 import Base from "../../layouts/Base.astro";
 ---
 
-<Base title="You have Lumit Pro" description="Thank you for using Lumit Pro.">
-  <section class="pt-14 pb-24 sm:pt-20 sm:pb-32">
+<Base title="You have Lumit Pro" description="Thank you for using Lumit Pro." glow={false}>
+  <section class="relative isolate -mt-16 overflow-hidden pt-44 pb-28 sm:pt-56 sm:pb-40">
+    <div class="band" data-light="band" aria-hidden="true"></div>
     <div class="wrap">
-      <div class="sec-rule"><p class="kicker pl-3">Lumit Pro</p></div>
+      <p class="lockup" aria-hidden="true">
+        <img src="/lumit-wordmark.svg" alt="" height="30" />
+        <span class="pro-badge">PRO</span>
+      </p>
       <h1 class="sec-title mt-7">Thank you. You now have Lumit Pro.</h1>
       <div class="optical-start mt-9 flex flex-wrap gap-3">
-        <a class="btn btn-pro" href="https://docs.lumitlab.com/use/projects/">Sharing a project</a>
+        <a class="btn btn-lit" href="https://docs.lumitlab.com/use/projects/" data-light="edge" data-face="#15191b">Sharing a project</a>
         <a class="btn btn-ghost" href="/pro">What is in Pro</a>
       </div>
     </div>
   </section>
 </Base>
+
+<style>
+  .lockup {
+    display: flex;
+    align-items: center;
+    /* The wordmark's file has room either side of the mark. */
+    margin: 0 0 0 -20px;
+  }
+  .lockup img {
+    display: block;
+    height: 30px;
+    width: auto;
+  }
+  /* The band from the Pro window in Lumit, across the top of the page. */
+  .band {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: -1;
+    height: 320px;
+    background: linear-gradient(95deg in oklab, var(--key-deep), var(--key-jade) 60%, var(--key-sky));
+    -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0.5), transparent 80%);
+    mask-image: linear-gradient(rgb(0 0 0 / 0.5), transparent 80%);
+  }
+  .band:global(.is-lit) {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+</style>
+
+<script>
+  import "../../scripts/light";
+</script>
