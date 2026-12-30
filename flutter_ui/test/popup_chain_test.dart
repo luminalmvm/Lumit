@@ -60,10 +60,10 @@ void main() {
 
   tearDown(closeLumitPopups);
 
-  testWidgets('a popup whose panel has gone shuts instead of being built again',
+  testWidgets('a menu carries on when the row it opened from has gone',
       (tester) async {
-    final panel = ValueNotifier<bool>(true);
-    addTearDown(panel.dispose);
+    final row = ValueNotifier<bool>(true);
+    addTearDown(row.dispose);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(Directionality(
       textDirection: TextDirection.ltr,
@@ -74,32 +74,51 @@ void main() {
         child: Overlay(initialEntries: [
           OverlayEntry(
             builder: (_) => ValueListenableBuilder<bool>(
-              valueListenable: panel,
+              valueListenable: row,
               builder: (_, on, __) => on
-                  ? const SizedBox(key: ValueKey('panel'))
+                  ? const SizedBox(key: ValueKey('row'))
                   : const SizedBox(),
             ),
           ),
         ]),
       ),
     ));
-    final from = tester.element(find.byKey(const ValueKey('panel')));
-    showLumitPopup<void>(
+    final from = tester.element(find.byKey(const ValueKey('row')));
+    final chosen = <String>[];
+    showLumitPopup<String>(
       context: from,
       position: Offset.zero,
-      builder: (close) =>
-          SizedBox(width: ThemeScope.of(from).theme.tokens.rSm, height: 10),
-    );
+      builder: (close) => SizedBox(
+        width: 100 + ThemeScope.of(from).theme.tokens.rSm,
+        child: Builder(
+          builder: (item) => HouseButton(
+            onPressed: () => showLumitPopup<String>(
+              context: item,
+              position: const Offset(120, 0),
+              builder: (_) => HouseButton(
+                onPressed: () => close('chosen'),
+                child: const Text('Choose'),
+              ),
+            ),
+            child: const Text('More'),
+          ),
+        ),
+      ),
+    ).then((v) => chosen.add(v ?? 'nothing'));
     await tester.pump();
-    expect(lumitPopupOpen, isTrue);
 
-    panel.value = false;
+    row.value = false;
     await tester.pump();
     expect(from.mounted, isFalse);
     tester.view.physicalSize = const Size(900, 700);
     await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('More'));
     await tester.pump();
     expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Choose'));
+    await tester.pump();
+    expect(chosen, ['chosen']);
     expect(lumitPopupOpen, isFalse);
   });
 

@@ -310,9 +310,11 @@ Future<T?> showLumitPopup<T>({
     _popupEscapeRelease = EscapeLadder.register(EscapeRung.popup, _popupEscape);
   }
 
-  Widget leave() {
-    SchedulerBinding.instance.addPostFrameCallback((_) => close(null));
-    return const SizedBox.shrink();
+  Widget? built;
+  Widget content() {
+    final last = built;
+    if (last != null && !context.mounted) return last;
+    return built = builder(close);
   }
 
   entry = OverlayEntry(
@@ -320,7 +322,7 @@ Future<T?> showLumitPopup<T>({
     // actually has, and the two disagree wherever a MediaQuery has been
     // overridden.
     builder: (_) => LayoutBuilder(
-      builder: (_, constraints) => !context.mounted ? leave() : Stack(
+      builder: (context, constraints) => Stack(
         children: [
           Positioned.fill(
             // Translucent lets hover through to the menu bar and to the menu
@@ -354,7 +356,7 @@ Future<T?> showLumitPopup<T>({
                       child: ValueListenableBuilder<bool>(
                         valueListenable: flipped,
                         child: RepaintBoundary(
-                            key: ghost, child: builder(close)),
+                            key: ghost, child: content()),
                         builder: (_, up, child) => _PopupEntrance(
                           flyout: depth > 0,
                           still: takesOver,
