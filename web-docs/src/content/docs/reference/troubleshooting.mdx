@@ -101,10 +101,10 @@ The Flatpak reads the home folder and anything mounted under `/media`, `/run/med
 
 ## Importing video freezes the computer
 
-On Windows or Linux, turn off **Settings ▸ Preview and cache ▸ Hardware video decoding**
-and open the project again.
-
-On Windows, Lumit uses its usual decoder when Vulkan Video is unavailable or safe graphics mode is active.
+Set **Settings ▸ Preview and cache ▸ Video decoder** to **Software** and open the
+project again. If that fixes the problem, you can try another hardware decoder.
+On Windows, for example, try **Direct3D 11**. Choose **Automatic** to restore the
+default.
 
 ## There is no sound
 

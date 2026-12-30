@@ -226,7 +226,7 @@ mod tests {
         let index = lumit_media::index::load_or_build_index(&path, None)?;
         let open = |card| lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), card);
         let (mut reference, mut reader) = (open(false)?, open(true)?);
-        let mut resident = VulkanVideoDecoder::open(&path, index.clone(), &device.reference()).ok();
+        let mut resident = VulkanVideoDecoder::open(&path, index.clone(), &device).ok();
         let mut converter = VulkanColour::default();
         let colour = lumit_gpu::ColourEngine::new(&ctx);
         for n in 0..index.frame_count() {
@@ -274,7 +274,7 @@ mod tests {
         assert!(reader.is_hardware(), "CPU readers should decode on Vulkan");
         let cpu_small = reference.frame_rgba(frame, Some(96))?;
         assert!(small.rgba == cpu_small.rgba);
-        let mut decoder = VulkanVideoDecoder::open(&path, index, &device.reference())?;
+        let mut decoder = VulkanVideoDecoder::open(&path, index, &device)?;
         let mut converter = VulkanColour::default();
         let rgba = converter.rgba(decoder.frame(frame)?)?;
         assert_eq!(rgba.pts(), pts);

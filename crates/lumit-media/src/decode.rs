@@ -23,7 +23,7 @@ use crate::undated::Count;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::MediaError;
 #[cfg(not(target_arch = "wasm32"))]
-use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVPacket};
+use rsmpeg::avcodec::AVCodecContext;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::avformat::AVFormatContextInput;
 #[cfg(not(target_arch = "wasm32"))]
@@ -33,8 +33,11 @@ use rsmpeg::ffi;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::UnsafeDerefMut;
 
+pub mod backend;
 #[cfg(not(target_arch = "wasm32"))]
 mod damaged;
+#[cfg(not(target_arch = "wasm32"))]
+use backend::Decoder;
 #[cfg(not(target_arch = "wasm32"))]
 mod fields;
 #[cfg(not(target_arch = "wasm32"))]
@@ -137,7 +140,9 @@ pub struct VideoDecoder {
     /// rate index names the same picture for several frames running, and the
     /// decoder has already moved past it by the second ask.
     last: Option<(i64, AVFrame)>,
-    reference_packet: Option<AVPacket>,
+    mode: Decoder,
+    backend: Decoder,
+    report_video: bool,
     /// How many times this decoder has had to seek. Exposed by [`Self::seeks`]
     /// because seeking is the difference between realtime playback and a
     /// slideshow, and "did that need a seek?" is a far steadier thing to assert
@@ -148,9 +153,6 @@ pub struct VideoDecoder {
     /// logic are identical either way.
     hardware: bool,
     keep_surface: bool,
-    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-    _media_device: Option<vulkan::renderer_device::MediaDevice>,
-    /// What this reads, for the software decoder that checks a device.
     src: MediaSource,
     /// The last frames copied back from the graphics card, filled again once
     /// nothing else holds them.
@@ -173,51 +175,6 @@ pub struct VideoDecoder {
 /// How far either way a file of a run that won't read looks for one that does.
 #[cfg(not(target_arch = "wasm32"))]
 const FILL_REACH: usize = 30;
-
-#[cfg(not(target_arch = "wasm32"))]
-fn open_codec_ctx(
-    codec: &AVCodec,
-    par: &rsmpeg::avcodec::AVCodecParameters,
-    device: Option<hw::HwKind<'_>>,
-    single_frame: bool,
-) -> Result<(AVCodecContext, Option<std::sync::Arc<hw::Shared>>), MediaError> {
-    let mut ctx = AVCodecContext::new(codec);
-    ctx.apply_codecpar(par)?;
-    let inline_video = cfg!(all(
-        feature = "desktop-vulkan",
-        any(windows, target_os = "linux")
-    )) && matches!(
-        device,
-        Some(hw::HwKind::Vulkan(_) | hw::HwKind::Readback(Some(_)))
-    ) && matches!(par.codec_id, ffi::AV_CODEC_ID_HEVC | ffi::AV_CODEC_ID_H264);
-    let several =
-        !single_frame && !inline_video && crate::undated::threads_keep_its_colour(par.codec_id);
-    let shared = match device {
-        Some(kind) => hw::attach(codec, par, &mut ctx, kind)?,
-        None => None,
-    };
-    // A platform decoder keeps its own pictures in flight, so threads only add to them.
-    let platform = shared.is_some();
-    // Frame threading reads beyond the requested timestamp before libavcodec
-    // returns it. The video engine schedules references itself, and a
-    // single-frame reference check has no use for that lead.
-    // SAFETY: this context is owned, not yet opened, and only its thread
-    // count is written.
-    #[allow(unsafe_code)]
-    unsafe {
-        ctx.deref_mut().thread_count = if several && !platform {
-            thread_cap(par.width, par.height)
-        } else {
-            1
-        };
-    }
-    if ctx.hw_device_ctx.is_null() && par.codec_id == ffi::AV_CODEC_ID_HEVC {
-        crate::alpha::ask_for_it(&mut ctx);
-    }
-    ctx.open(None)
-        .inspect_err(|_| hw::retire(shared.as_deref()))?;
-    Ok((ctx, shared))
-}
 
 /// How many decode threads a frame this size may have, or 0 to leave it to
 /// libav (a thread a core, up to its own ceiling of sixteen).
@@ -246,20 +203,6 @@ fn thread_cap(width: i32, height: i32) -> i32 {
     }
 }
 
-/// Whether a decoder may use the graphics card's video unit. An application
-/// setting, so the engine holds the live choice with no store behind it.
-static HARDWARE_DECODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
-/// Allow or refuse hardware decode for every decoder opened from here on. One
-/// already open carries on the way it started.
-pub fn set_hardware_decode(allow: bool) {
-    HARDWARE_DECODE.store(allow, std::sync::atomic::Ordering::Relaxed);
-}
-
-pub fn hardware_decode_enabled() -> bool {
-    HARDWARE_DECODE.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 static HARDWARE_REPORT: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
 
 /// Send hardware decode's diagnostic lines to `sink`. The bridge sets it, so
@@ -271,58 +214,27 @@ pub fn report_hardware_to(sink: fn(&str)) {
 #[cfg(not(target_arch = "wasm32"))]
 impl VideoDecoder {
     pub fn open(src: impl Into<MediaSource>, index: FrameIndex) -> Result<Self, MediaError> {
-        Self::open_with(src, index, hardware_decode_enabled())
+        Self::open_with(src, index, true)
     }
 
-    /// As [`Self::open`], with hardware decode refusable. What the hw/sw
-    /// agreement test pins its ground truth with.
     pub fn open_with(
         src: impl Into<MediaSource>,
         index: FrameIndex,
         allow_hardware: bool,
     ) -> Result<Self, MediaError> {
-        Self::open_platform_reader(src, index, allow_hardware, None).map(|(reader, _)| reader)
-    }
-
-    fn open_platform_reader(
-        src: impl Into<MediaSource>,
-        index: FrameIndex,
-        allow_hardware: bool,
-        width: Option<u32>,
-    ) -> Result<(Self, bool), MediaError> {
-        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        if let Some(device) = allow_hardware
-            .then(vulkan::renderer_device::MediaDevice::for_cpu_reader)
-            .flatten()
-        {
-            let reference = device.reference();
-            let kind = Some(hw::HwKind::Readback(Some(&reference)));
-            let (mut reader, reduced) = Self::open_reader(src, index, kind, width, false)?;
-            reader._media_device = Some(device);
-            return Ok((reader, reduced));
-        }
-        Self::open_reader(
-            src,
-            index,
-            allow_hardware.then_some(hw::HwKind::Readback(None)),
-            width,
-            false,
-        )
-    }
-
-    #[cfg(any(windows, target_os = "linux", test))]
-    fn open_on(
-        src: impl Into<MediaSource>,
-        index: FrameIndex,
-        device: Option<hw::HwKind<'_>>,
-    ) -> Result<Self, MediaError> {
-        Self::open_reader(src, index, device, None, false).map(|(reader, _)| reader)
+        let mode = if allow_hardware {
+            backend::preference()
+        } else {
+            Decoder::Software
+        };
+        Self::open_reader(src, index, mode, None, None, false).map(|(reader, _)| reader)
     }
 
     fn open_reader(
         src: impl Into<MediaSource>,
         index: FrameIndex,
-        device: Option<hw::HwKind<'_>>,
+        mode: Decoder,
+        surface: Option<hw::Vulkan>,
         thumbnail_width: Option<u32>,
         single_frame: bool,
     ) -> Result<(Self, bool), MediaError> {
@@ -344,13 +256,14 @@ impl VideoDecoder {
                 )
             })
             .ok_or(MediaError::NoStreams)?;
-        let keep_surface = matches!(device, Some(hw::HwKind::Vulkan(_)));
+        let keep_surface = surface.is_some();
         if alpha && keep_surface {
             return Err(MediaError::Ffmpeg(
                 "the card reads no alpha kept beside the picture".into(),
             ));
         }
-        let device = device.filter(|_| !alpha);
+        let requested = mode;
+        let mode = if alpha { Decoder::Software } else { mode };
         let coded = (
             u32::try_from(par.width).unwrap_or(0),
             u32::try_from(par.height).unwrap_or(0),
@@ -366,36 +279,30 @@ impl VideoDecoder {
         let run = src.run().map(|(run, _)| (run, src.path.clone()));
         let small = thumbnail_width
             .filter(|_| {
-                matches!(device, Some(hw::HwKind::Readback(None)))
+                mode.allows(Decoder::Nvdec)
                     && src.interpret.is_plain()
                     && own.is_none()
                     && run.is_none()
             })
             .and_then(|width| thumbnail::reduced_decoder(&par, time_base, width));
         let reduced = small.is_some();
-        let (decoder, shared) = match small {
-            Some(decoder) => (decoder, None),
+        let (decoder, shared, backend) = match small {
+            Some(decoder) => (decoder, None, Decoder::Nvdec),
             None => {
                 let codec =
                     codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-                let alternate = match device {
-                    Some(hw::HwKind::Vulkan(_) | hw::HwKind::Readback(Some(_))) => {
-                        hw::vulkan_decoder(&codec)
-                    }
-                    _ => None,
-                };
-                let preferred = alternate.as_ref().unwrap_or(&codec);
-                match open_codec_ctx(preferred, &par, device, single_frame) {
-                    Err(_) if !keep_surface && device.is_some() => {
-                        let platform = matches!(device, Some(hw::HwKind::Readback(Some(_))))
-                            .then_some(hw::HwKind::Readback(None));
-                        open_codec_ctx(&codec, &par, platform, single_frame)
-                            .or_else(|_| open_codec_ctx(&codec, &par, None, single_frame))?
-                    }
-                    result => result?,
-                }
+                hw::open(
+                    &codec,
+                    &par,
+                    mode,
+                    Decoder::Automatic,
+                    surface,
+                    single_frame,
+                )?
             }
         };
+        let report_video =
+            index.frame_count() > 1 && run.is_none() && !crate::sequence::is_still(&src.path);
         let undated = crate::undated::is_undated(&input, par.codec_id);
         let seek_lead = crate::undated::seek_lead(&input, &par, index.median_delta);
         Ok((
@@ -414,12 +321,12 @@ impl VideoDecoder {
                 index,
                 next_sequential: Some(0),
                 last: None,
-                reference_packet: None,
+                mode: requested,
+                backend,
+                report_video,
                 seeks: 0,
                 hardware: false,
                 keep_surface,
-                #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-                _media_device: None,
                 own,
                 turns,
                 stored: own.unwrap_or(coded),
@@ -430,6 +337,10 @@ impl VideoDecoder {
             },
             reduced,
         ))
+    }
+
+    pub fn uses_current_preference(&self) -> bool {
+        self.mode == backend::preference()
     }
 
     pub fn frame_count(&self) -> usize {
@@ -624,16 +535,8 @@ impl VideoDecoder {
         }
     }
 
-    /// [`Self::decode_exact_once`], tried once more in software when it fails
-    /// on the graphics card. A file that is itself broken fails the same way
-    /// in software, and that error is the one returned.
     fn decode_exact(&mut self, n: usize) -> Result<AVFrame, MediaError> {
-        match self.decode_exact_once(n) {
-            Err(e) if !self.keep_surface && !self.decoder.hw_device_ctx.is_null() => {
-                self.again_in_software(n, e)
-            }
-            done => done,
-        }
+        self.decode_exact_until(n, || false)
     }
 
     /// Decode exactly frame `n` and hand back the picture both taps convert
@@ -687,12 +590,12 @@ impl VideoDecoder {
         if self.run.is_some() && self.decoder.codec_id == ffi::AV_CODEC_ID_PNG {
             if need_seek {
                 if self.decoder.thread_count > 1 {
-                    self.reopen(None, true)?;
+                    self.reopen(Decoder::Software, Decoder::Automatic, true)?;
                 }
                 self.resume_threads_at = n.checked_add(8);
             } else if self.resume_threads_at == Some(n) {
                 self.resume_threads_at = None;
-                self.reopen(None, false)?;
+                self.reopen(Decoder::Software, Decoder::Automatic, false)?;
                 restart = true;
             }
         }
@@ -702,7 +605,6 @@ impl VideoDecoder {
                 return Ok(None);
             }
             self.decoder.flush_buffers();
-            self.reference_packet = None;
             self.next_sequential = Some(key);
             self.seeks += 1;
             self.damage.sought();
@@ -713,10 +615,10 @@ impl VideoDecoder {
         let from = self.next_sequential.filter(|_| self.undated);
         let mut arriving = Count::new(&self.index, from, may_be_leftover);
         loop {
-            let frame = match self.next_decoded_frame(want_pts, interrupted) {
+            let frame = match self.next_decoded_frame(want_pts, interrupted, &mut walk.skipped) {
                 Ok(frame) => frame,
                 Err(MediaError::Interrupted) => return Err(MediaError::Interrupted),
-                Err(_) if self.stop_passing_over() => return Ok(None),
+                Err(_) if walk.skipped && self.stop_passing_over() => return Ok(None),
                 Err(e) => return self.past_damage(n, key, walk, Err(e)),
             };
             let leftover = std::mem::take(&mut may_be_leftover);
@@ -731,7 +633,10 @@ impl VideoDecoder {
             }
             if pts == want_pts {
                 self.next_sequential = Some(n + 1);
-                let frame = self.handed_out(n, frame)?;
+                let frame = self.handed_out(frame)?;
+                if self.report_video {
+                    self.backend.record();
+                }
                 self.last = Some((want_pts, frame.clone()));
                 self.damage.stood_in = false;
                 return Ok(Some(frame));
@@ -741,7 +646,7 @@ impl VideoDecoder {
                     walk.dropped = Some((pts, frame));
                     continue;
                 }
-                if self.stop_passing_over() {
+                if walk.skipped && self.stop_passing_over() {
                     return Ok(None);
                 }
                 return self.past_damage(n, key, walk, Ok((pts, frame)));
@@ -761,17 +666,18 @@ impl VideoDecoder {
     }
 
     /// Don't decode a picture nobody will see that no other is built from.
-    fn pass_over(&mut self, pts: i64, want_pts: i64) {
-        let unseen = pts != ffi::AV_NOPTS_VALUE && pts < want_pts;
+    fn pass_over(&mut self, pts: i64, want_pts: i64) -> bool {
+        let unseen = self.passes_over && pts != ffi::AV_NOPTS_VALUE && pts < want_pts;
         // SAFETY: a plain field write. libav hands it to its threads with each packet.
         #[allow(unsafe_code)]
         unsafe {
-            self.decoder.deref_mut().skip_frame = if unseen && self.passes_over {
+            self.decoder.deref_mut().skip_frame = if unseen {
                 ffi::AVDISCARD_NONREF
             } else {
                 ffi::AVDISCARD_DEFAULT
             };
         }
+        unseen
     }
 }
 

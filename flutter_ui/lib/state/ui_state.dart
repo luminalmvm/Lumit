@@ -95,7 +95,7 @@ import 'package:lumit_flutter/src/rust/api/shell.dart'
         setDiscordStatus,
         setDragResolutionLimit,
         setFullResDragPreviews,
-        setHardwareDecode,
+        setVideoDecoder,
         setLargestPicture,
         setWireframeDrags;
 import 'package:lumit_flutter/src/rust/api/shell.dart' as shell
@@ -3785,7 +3785,7 @@ class LumitUiState extends ChangeNotifier {
     setWireframeDrags(on_: perf.wireframeDrags);
     shell.setDecodeAtShownSize(on_: perf.decodeAtShownSize);
     followCapsLock();
-    setHardwareDecode(on_: perf.hardwareDecode);
+    setVideoDecoder(mode: perf.videoDecoder);
     final largest = perf.largestPicture;
     if (largest != null) setLargestPicture(side: largest);
     pushDiscordStatus();

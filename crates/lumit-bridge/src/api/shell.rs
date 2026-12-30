@@ -138,18 +138,62 @@ pub fn set_decode_at_shown_size(on: bool) {
     crate::realtime::set_decode_at_shown_size(on);
 }
 
-/// Let footage be decoded by the graphics card's video unit, or keep it on the
-/// processor.
-///
-/// On is quicker. Off is the way out on a machine whose graphics driver
-/// misbehaves with it. It reaches footage opened from here on, so a project
-/// already open wants reopening. Held the way the drag setting above is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BridgeVideoDecoder {
+    Automatic,
+    Vulkan,
+    Nvdec,
+    Direct3d11,
+    Vaapi,
+    VideoToolbox,
+    Software,
+}
+
+impl BridgeVideoDecoder {
+    const ALL: [Self; 7] = [
+        Self::Automatic,
+        Self::Vulkan,
+        Self::Nvdec,
+        Self::Direct3d11,
+        Self::Vaapi,
+        Self::VideoToolbox,
+        Self::Software,
+    ];
+
+    fn decoder(self) -> lumit_media::decode::backend::Decoder {
+        use lumit_media::decode::backend::Decoder;
+        match self {
+            Self::Automatic => Decoder::Automatic,
+            Self::Vulkan => Decoder::Vulkan,
+            Self::Nvdec => Decoder::Nvdec,
+            Self::Direct3d11 => Decoder::Direct3d11,
+            Self::Vaapi => Decoder::Vaapi,
+            Self::VideoToolbox => Decoder::VideoToolbox,
+            Self::Software => Decoder::Software,
+        }
+    }
+}
+
 #[frb(sync)]
-pub fn set_hardware_decode(on: bool) {
-    #[cfg(feature = "media")]
-    lumit_media::decode::set_hardware_decode(on);
-    #[cfg(not(feature = "media"))]
-    let _ = on;
+pub fn video_decoder_options() -> Vec<BridgeVideoDecoder> {
+    let vendor = lumit_gpu::adapter_ids().map(|(vendor, _)| vendor);
+    BridgeVideoDecoder::ALL
+        .into_iter()
+        .filter(|d| d.decoder().available(vendor))
+        .collect()
+}
+
+#[frb(sync)]
+pub fn active_video_decoders() -> Vec<BridgeVideoDecoder> {
+    BridgeVideoDecoder::ALL
+        .into_iter()
+        .filter(|d| d.decoder().active())
+        .collect()
+}
+
+#[frb(sync)]
+pub fn set_video_decoder(mode: BridgeVideoDecoder) {
+    lumit_media::decode::backend::select(mode.decoder());
 }
 
 /// The widest and tallest picture the renderer makes, in pixels. Held to what
