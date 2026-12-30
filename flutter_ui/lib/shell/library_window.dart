@@ -800,6 +800,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
             },
             child: Stack(
               children: [
+                const Positioned.fill(child: AbsorbPointer()),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

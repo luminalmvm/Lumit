@@ -2125,6 +2125,11 @@ class CompositionReference {
         that: this,
       );
 
+  Future<List<(double, double)>> dropSizes(
+          {required List<ItemReference> items, required List<String> paths}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceDropSizes(
+          that: this, items: items, paths: paths);
+
   /// **Duplicate**: a copy of this comp under a free name ("Scene copy"),
   /// filed beside it, keeping everything it holds: layers, node graph,
   /// positions, markers and work area.

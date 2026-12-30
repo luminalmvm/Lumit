@@ -20,6 +20,7 @@ import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/file_drop.dart';
 import '../widgets/twirl_sweep.dart';
 import 'fx_section.dart' show FxRenameField;
 import 'grade_actions.dart' show shortClock;
@@ -293,6 +294,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   Future<void> _fromPictures(DropDoneDetails drop) async {
     setState(() => _dropping = false);
     if (_taking || !_inLibrary && _app.project == null) return;
+    if (!dropLandsOn(context, drop.globalPosition)) return;
     for (final path in await droppedPaths(drop.files)) {
       if (!mounted) return;
       final file = path.split(RegExp(r'[/\\]')).last;
