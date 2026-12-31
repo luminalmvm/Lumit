@@ -19,7 +19,7 @@ import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'export_queue_frb.dart' show clockTime, fileSize;
-import 'export_queue_rows.dart' show exportHaltedWhy;
+import 'export_queue_rows.dart' show exportErrorWords, exportHaltedWhy;
 
 class PausedExportButton extends StatelessWidget {
   const PausedExportButton({super.key, required this.folded});
@@ -296,7 +296,7 @@ class ExportControls extends StatelessWidget {
         ? last.path
         : halted
         ? exportHaltedWhy(last)
-        : (last.state as BridgeExportQueueState_Failed).error;
+        : exportErrorWords((last.state as BridgeExportQueueState_Failed).error);
     return _layout(
         Column(
             crossAxisAlignment: CrossAxisAlignment.start,

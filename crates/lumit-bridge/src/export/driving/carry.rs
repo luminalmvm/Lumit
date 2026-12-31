@@ -160,15 +160,18 @@ pub(super) fn look_again() {
         let mut run = slot().lock().unwrap_or_else(|p| p.into_inner());
         let left = run.queue.iter_mut().find(|item| item.id == id);
         if let Some(item) = left.filter(|item| looked_for(item)) {
-            item.tries.folders.clear();
+            item.tries.folders.retain(|folder| away(folder));
             changed();
         }
     }
 }
 
+fn away(folder: &Path) -> bool {
+    !folder.parent().is_some_and(Path::exists)
+}
+
 impl Tries {
     pub(super) fn keep_out_of_reach(&mut self) {
-        let away = |folder: &PathBuf| !folder.parent().is_some_and(Path::exists);
         self.folders.retain(|f| f.exists() || away(f));
     }
 }
@@ -194,7 +197,7 @@ impl Before {
         let folder = self.tries.folders.last()?;
         let moved = finish_moving(folder, Path::new(&self.path), self.tries.over);
         if let Some(Err(why)) = moved {
-            return Some((ItemState::Failed(why), facts::now()));
+            return (!away(folder)).then(|| (ItemState::Failed(why), facts::now()));
         }
         let last = std::fs::metadata(frame_file(&self.path, &self.spec.codec, frames)).ok()?;
         let ended = last.modified().ok()?.duration_since(std::time::UNIX_EPOCH);

@@ -826,6 +826,9 @@ pub fn start_from(
         .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
         let _ = tx.send(match result {
             Ok(()) => ExportEvent::Done(out_path),
+            #[cfg(not(target_arch = "wasm32"))]
+            Err(message) => ExportEvent::Failed(resume::why(&out_path, message)),
+            #[cfg(target_arch = "wasm32")]
             Err(message) => ExportEvent::Failed(message),
         });
     });

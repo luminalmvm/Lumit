@@ -50,9 +50,10 @@ For a tutorial, see [Cutting out a subject](/tutorials/roto-brush/).
 ## What each control does
 
 - **Propagate**: carries the matte outward from the base frame. Only one propagation
-  runs at a time.
+  runs at a time. The progress bar counts frames in the requested range.
+  When the bar disappears, **Matte ready** shows which source frames have a matte.
 - **Cancel**: stops the job and keeps the frames already solved; a later Propagate
-  resumes from them.
+  resumes from them. **Stopped** shows the frames kept after cancellation.
 - **Seed from**: what the base frame's matte starts from. On **Strokes**, the scribbles
   alone. On **Segment**, a tap with the Roto brush tool on the base frame is a prompt a
   segmentation model reads; **Alt** makes the tap a negative one, and a drag still lays a

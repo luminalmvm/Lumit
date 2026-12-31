@@ -805,7 +805,9 @@ pub fn cancel(instance: Uuid) {
             return;
         }
     }
-    held.progress.insert(instance, Progress::Cancelled);
+    if held.progress.get(&instance) != Some(&Progress::Done) {
+        held.progress.insert(instance, Progress::Cancelled);
+    }
 }
 
 /// Record a refusal [`request`] answered without ever spawning a thread, so the
