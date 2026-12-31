@@ -232,6 +232,23 @@ mod tests {
     }
 
     #[test]
+    fn a_tiny_clip_reads_as_it_does_on_the_processor() -> Result<(), Box<dyn std::error::Error>> {
+        for (size, encoder) in [
+            ("320x240", "libx264"),
+            ("48x48", "libx264"),
+            ("32x128", "libx264"),
+            ("64x16", "libx265"),
+        ] {
+            agrees_with_the_processor(
+                "tiny.mp4",
+                &format!("testsrc2=s={size}:r=30"),
+                format!("-frames:v 12 -c:v {encoder} -pix_fmt yuv420p").split(' '),
+            )?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn prores_plays_where_the_card_refuses_its_shaders() -> Result<(), Box<dyn std::error::Error>> {
         let clear = "4 -vf format=rgba,colorchannelmixer=ar=0.5:aa=0 -pix_fmt yuva444p10le";
         for format in ["2 -pix_fmt yuv422p10le", clear] {
