@@ -307,12 +307,11 @@ class _Swatch extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: () async {
         final box = context.findRenderObject()! as RenderBox;
-        final origin = box.localToGlobal(Offset.zero);
         // Live: the editor's own preview repaints as the colour changes, so
         // the theme is judged on the interface rather than in a swatch.
         await showColourPicker(
           context: context,
-          position: origin + Offset(0, box.size.height + 4),
+          position: box.localToGlobal(Offset(0, box.size.height + 4)),
           initial: PickedColour.of(colour),
           // A theme colour is a display colour: eight bits a channel, and a
           // hex is the same value said another way.

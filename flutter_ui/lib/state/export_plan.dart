@@ -666,11 +666,18 @@ class ExportList extends ChangeNotifier {
         return template.isEmpty ? exportNameComp : template;
       }();
 
+  String get _projectPath {
+    try {
+      return app.project?.path() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   List<(String, String)> wordsOf(ExportFile file) {
     final of = groupOf(file);
     final spec = file.draft?.spec;
-    final path = app.project?.path() ?? '';
-    final project = path.split(RegExp(r'[/\\]')).last;
+    final project = _projectPath.split(RegExp(r'[/\\]')).last;
     final (width, height) =
         spec == null ? (of.width, of.height) : of.sizeOf(spec);
     final preset = spec?.preset ?? '';
