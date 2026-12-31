@@ -6,16 +6,21 @@ import 'package:flutter/widgets.dart';
 
 import '../../theme/motion.dart';
 import '../dashed_outline.dart';
+import '../drag_out.dart';
+import '../window_drag.dart';
 import 'base.dart';
 import 'motion.dart';
+import 'reveal.dart';
 
 int _landings = 0;
 int _quiet = -1;
 
-class LiftDraggable<T extends Object> extends StatelessWidget {
+class LiftDraggable<T extends Object> extends StatefulWidget {
   final T data;
   final Widget feedback;
   final Widget child;
+  final bool clickable;
+  final VoidCallback? onDragStarted;
   final DragUpdateCallback? onDragUpdate;
   final VoidCallback? onDragEnd;
 
@@ -24,43 +29,97 @@ class LiftDraggable<T extends Object> extends StatelessWidget {
     required this.data,
     required this.feedback,
     required this.child,
+    this.clickable = false,
+    this.onDragStarted,
     this.onDragUpdate,
     this.onDragEnd,
   });
 
   @override
-  Widget build(BuildContext context) => Draggable<T>(
-        data: data,
-        dragAnchorStrategy: pointerDragAnchorStrategy,
-        feedback: _Carried(child: feedback),
-        onDragUpdate: onDragUpdate,
-        onDragEnd: (details) => _end(context, details),
-        child: child,
-      );
+  State<LiftDraggable<T>> createState() => _LiftDraggableState<T>();
+}
 
-  void _end(BuildContext context, DraggableDetails details) {
-    onDragEnd?.call();
+class _LiftDraggableState<T extends Object> extends State<LiftDraggable<T>> {
+  final _away = ValueNotifier(false);
+  WindowDrag? _flight;
+
+  Drag _start(Drag drag, Offset at) {
+    final locate = context.getInheritedWidgetOfExactType<WindowDrags>()?.locate;
+    final binding = WidgetsBinding.instance;
+    if (locate == null || binding is! DragHitTesting) return drag;
+    return _flight = WindowDrag(drag, View.of(context).viewId, locate,
+        _Carried(child: widget.feedback), _away, binding, at);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final across = WindowDrags.of(context)?.locate != null;
+    final feedback = _Carried(child: widget.feedback);
+    if (!across && !widget.clickable) {
+      return Draggable<T>(
+        data: widget.data,
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        feedback: feedback,
+        onDragStarted: widget.onDragStarted,
+        onDragUpdate: widget.onDragUpdate,
+        onDragEnd: _end,
+        child: widget.child,
+      );
+    }
+    return _LiftDrag<T>(
+      data: widget.data,
+      clickable: widget.clickable,
+      start: _start,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: ValueListenableBuilder<bool>(
+        valueListenable: _away,
+        child: feedback,
+        builder: (_, away, child) => away ? const SizedBox.shrink() : child!,
+      ),
+      onDragStarted: widget.onDragStarted,
+      onDragUpdate: (details) {
+        if (_away.value) {
+          dragOut.start();
+        } else {
+          widget.onDragUpdate?.call(_flight?.original ?? details);
+        }
+      },
+      onDragEnd: _end,
+      child: widget.child,
+    );
+  }
+
+  void _end(DraggableDetails details) {
+    final flight = _flight;
+    _flight = null;
+    widget.onDragEnd?.call();
     if (details.wasAccepted) _landings++;
-    if (!context.mounted) return;
+    if (!mounted) return;
     final scope = context.getInheritedWidgetOfExactType<ThemeScope>();
-    final overlay = Overlay.maybeOf(context);
-    final ground = overlay?.context.findRenderObject();
+    final remote = flight?.remote;
+    final overlay = remote != null && details.wasAccepted
+        ? remote.overlay : Overlay.maybeOf(context);
+    if (overlay == null || !overlay.mounted) return;
+    final ground = overlay.context.findRenderObject();
     final home = context.findRenderObject();
     if (scope == null ||
         !scope.motion.carries ||
-        overlay == null ||
         ground is! RenderBox ||
         home is! RenderBox ||
         !home.attached) {
       return;
     }
+    final feedback = widget.feedback;
+    final from = ground.globalToLocal(!details.wasAccepted && flight != null
+        ? flight.position : details.offset);
+    final back = details.wasAccepted
+        ? null
+        : home.localToGlobal(Offset.zero, ancestor: ground);
     late final OverlayEntry entry;
     entry = OverlayEntry(
       builder: (_) => _Landing(
-        from: ground.globalToLocal(details.offset),
-        home: details.wasAccepted
-            ? null
-            : home.localToGlobal(Offset.zero, ancestor: ground),
+        from: from,
+        home: back,
         spec: details.wasAccepted ? scope.motion.settle : scope.motion.tie,
         ring: scope.theme.m.drop,
         landing: _landings,
@@ -70,6 +129,54 @@ class LiftDraggable<T extends Object> extends StatelessWidget {
     );
     overlay.insert(entry);
   }
+}
+
+class _LiftDrag<T extends Object> extends Draggable<T> {
+  final Drag Function(Drag, Offset) start;
+  final bool clickable;
+  const _LiftDrag({
+    required this.start,
+    required this.clickable,
+    required super.child,
+    required super.feedback,
+    super.data,
+    super.dragAnchorStrategy,
+    super.onDragStarted,
+    super.onDragUpdate,
+    super.onDragEnd,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer(
+          GestureMultiDragStartCallback onStart) {
+    final recognizer = clickable
+        ? _ButtonDragRecognizer()
+        : ImmediateMultiDragGestureRecognizer(allowedButtonsFilter: allowedButtonsFilter);
+    return recognizer..onStart = (at) {
+      final drag = onStart(at);
+      return drag == null ? null : start(drag, at);
+    };
+  }
+}
+
+class _ButtonDragRecognizer extends ImmediateMultiDragGestureRecognizer {
+  @override
+  MultiDragPointerState createNewPointerState(PointerDownEvent event) =>
+      event.kind == PointerDeviceKind.mouse
+          ? _ButtonPress(event.position, event.kind, gestureSettings)
+          : super.createNewPointerState(event);
+}
+
+class _ButtonPress extends MultiDragPointerState {
+  _ButtonPress(super.initialPosition, super.kind, super.gestureSettings);
+
+  @override
+  void checkForResolutionAfterMove() {
+    if (pendingDelta!.distance > 6) resolve(GestureDisposition.accepted);
+  }
+
+  @override
+  void accepted(GestureMultiDragStartCallback starter) => starter(initialPosition);
 }
 
 class _Carried extends StatefulWidget {
@@ -211,17 +318,16 @@ class _LandingState extends State<_Landing>
           top: at.dy,
           child: IgnorePointer(
             child: home != null
-                ? Opacity(
-                    opacity: 1 -
-                        Curves.easeIn
-                            .transform(((_run.value - 0.5) * 2).clamp(0, 1)),
-                    child: child,
+                ? EdgeReveal(
+                    progress: 1 - Curves.easeIn.transform(((_run.value - 0.5) * 2).clamp(0, 1)),
+                    edge: Alignment.centerLeft,
+                    child: child!,
                   )
                 : CustomPaint(
                     painter: _PuffPainter(
                         _run.value, widget.ring, widget.landing),
-                    child: Opacity(
-                      opacity: 1 - Curves.easeOut.transform(_run.value),
+                    child: EdgeReveal(
+                      progress: 1 - Curves.easeOut.transform(_run.value),
                       child: Transform.scale(
                         scale: 1 - 0.14 * travel.value,
                         alignment: Alignment.topLeft,

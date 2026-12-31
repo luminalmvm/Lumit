@@ -12,8 +12,7 @@
 //! speed out; the in side is the same from the other corner. Nothing is
 //! approximated, and a key written by [`crate::keys`] reads back as it was.
 //!
-//! A position whose motion path curves (`to` and `ti` on its keys) has no
-//! equal in Lumit, which animates each axis on its own, so it is sampled a
+//! A position whose motion path curves (`to` and `ti` on its keys) is sampled a
 //! frame at a time along the path and fitted back into straight keys per
 //! axis ([`crate::fit::linear`]), close enough that no frame moves.
 //!
@@ -292,34 +291,13 @@ pub(super) fn path_keys(keys: &[PathKey], clock: &Clock) -> Vec<PathKeyframe> {
             })
             .collect(),
     };
-    let at = times(&track, clock);
-    let mut out: Vec<PathKeyframe> = keys
-        .iter()
-        .zip(&at)
-        .map(|((_, path, ..), time)| PathKeyframe {
-            time: *time,
+    keys.iter()
+        .zip(keyframes(&track, 0, clock, 0.0))
+        .map(|((_, path, ..), key)| PathKeyframe {
+            time: key.time,
             path: path.clone(),
-            interp_in: SideInterp::Linear,
-            interp_out: SideInterp::Linear,
+            interp_in: key.interp_in,
+            interp_out: key.interp_out,
         })
-        .collect();
-    for n in 0..out.len().saturating_sub(1) {
-        let (Some((_, _, hold, o, i)), Some(t0), Some(t1)) =
-            (keys.get(n), at.get(n), at.get(n + 1))
-        else {
-            continue;
-        };
-        let (a, b) = if *hold {
-            (SideInterp::Hold, SideInterp::Linear)
-        } else {
-            sides(*o, *i, t1.to_f64() - t0.to_f64(), 1.0)
-        };
-        if let Some(k) = out.get_mut(n) {
-            k.interp_out = a;
-        }
-        if let Some(k) = out.get_mut(n + 1) {
-            k.interp_in = b;
-        }
-    }
-    out
+        .collect()
 }

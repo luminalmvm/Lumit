@@ -29,6 +29,8 @@ pub fn default_keymap() -> Keymap {
         row(Global, "J", "playback.shuttle.reverse"),
         row(Global, "K", "playback.shuttle.pause"),
         row(Global, "L", "playback.shuttle.forward"),
+        row(Global, "Shift+J", "playback.shuttle.fine.reverse"),
+        row(Global, "Shift+L", "playback.shuttle.fine.forward"),
         // Stepping a frame is `Mod`+arrow, not the bare arrow. The
         // bare arrows used to do it, which meant the app-wide transport owned
         // the two keys every list, field and canvas wants for moving *within*
@@ -73,24 +75,17 @@ pub fn default_keymap() -> Keymap {
         row(Global, "B", "workarea.set.start"),
         row(Global, "N", "workarea.set.end"),
         row(Global, "*", "marker.add"),
-        // `Shift+M` is the second way in. Premiere and Vegas both drop a
-        // marker on `M`, which is the habit the owner arrives with — but `M`
-        // reveals Masks in the Timeline and that is After Effects' oldest
-        // reflex, so the letter stays where it is and the marker takes Shift.
-        // Two chords for one action is not a clash; `*` still works.
+        // `M` reveals Masks in the Timeline, so the marker takes Shift.
         row(Global, "Shift+M", "marker.add"),
         row(Global, "Delete", "edit.delete.selection"),
         row(Global, "Backspace", "edit.delete.selection"),
-        // Cut, copy and paste had menu rows and no chords at all: the
-        // three keys everyone's fingers reach for first did nothing to a
-        // selected layer. Global, because what they act on is whatever is
-        // selected — keyframes in the Timeline, else an effect, else the layer.
+        // Global, because what they act on is whatever is selected —
+        // keyframes in the Timeline, else an effect, else the layer.
         row(Global, "Mod+X", "edit.cut"),
         row(Global, "Mod+C", "edit.copy"),
         row(Global, "Mod+V", "edit.paste"),
         row(Global, "Mod+Shift+P", "palette.open"),
-        // The FX console: Video Copilot's own chord, and the one the
-        // owner asked for.
+        // The FX console: Video Copilot's own chord.
         row(Global, "Mod+Space", "console.open"),
         row(Global, "Tab", "comp.flowchart"),
         row(Global, "Mod+M", "export.queue.add"),
@@ -111,7 +106,7 @@ pub fn default_keymap() -> Keymap {
         row(Global, "Mod+Shift+S", "file.save.as"),
         row(Global, "Mod+Alt+S", "file.save.version"),
         row(Global, "Mod+I", "file.import"),
-        row(Global, "Mod+Alt+M", "file.export"),
+        row(Global, "Mod+Alt+M", "export.again"),
         row(Global, "Mod+Alt+Shift+M", "comp.frame.save"),
         row(Global, "Mod+Shift+M", "file.export.vector"),
         row(Global, "Alt+M", "export.remote"),
@@ -125,15 +120,12 @@ pub fn default_keymap() -> Keymap {
         row(Global, "`", "panel.maximise"),
         row(Global, "Shift+F3", "graph.toggle"),
         // Retime is app-wide, not Timeline-scoped: the shell runs it whatever
-        // panel is fronted, and Composition ▸ Enable Retime carries the same
-        // command. Mod+Alt+T is After Effects' own Time Remap chord, and it is
-        // also one Windows cannot steal — the briefly-shipped Alt+Shift+T was
-        // a misremembering, and it collided with the Windows input-language
-        // switch anyway. One chord, like every other action; anyone who wants
-        // a second can bind it.
+        // panel is fronted. Mod+Alt+T is After Effects' own Time Remap chord;
+        // Alt+Shift+T collided with the Windows input-language switch.
         row(Global, "Mod+Alt+T", "layer.retime.enable"),
         row(Global, "Mod+Shift+R", "layer.retime.hold"),
         row(Global, "Mod+Alt+R", "layer.retime.ramp"),
+        row(Global, "Mod+Alt+Shift+R", "layer.retime.speed"),
         // Layer ▸ New. After Effects' own chords, so the rows read the way
         // anyone arriving from there expects. Spot and Area lights have no
         // chord there and ship without one here.
@@ -188,7 +180,6 @@ pub fn default_keymap() -> Keymap {
         row(Tools, "H", "tool.hand"),
         row(Tools, "Z", "tool.zoom"),
         row(Tools, "Y", "tool.anchor"),
-        row(Tools, "C", "tool.razor"),
         row(Tools, "Q", "tool.shape"),
         row(Tools, "G", "tool.pen"),
         // The rest of the toolbar. After Effects' own chords wherever
@@ -217,13 +208,7 @@ pub fn default_keymap() -> Keymap {
         row(Timeline, "M", "reveal.masks"),
         row(Timeline, "U", "reveal.animated"),
         row(Timeline, "Shift+U", "reveal.changed"),
-        // `L` opens a layer's Audio group; a second `L` adds its waveform lane,
-        // a third shuts the layer again. It shadows the J/K/L shuttle
-        // inside the Timeline and nowhere else — the panel where you reach for
-        // a layer's sound is the panel where you are least often shuttling.
-        // `Shift+L` keeps the After Effects habit pointed at the same cycle.
-        row(Timeline, "L", "reveal.audio"),
-        row(Timeline, "Shift+L", "reveal.audio"),
+        row(Timeline, "Alt+Shift+L", "reveal.audio"),
         row(Timeline, "[", "layer.move.in"),
         row(Timeline, "]", "layer.move.out"),
         row(Timeline, "Alt+[", "layer.trim.in"),
@@ -231,12 +216,6 @@ pub fn default_keymap() -> Keymap {
         row(Timeline, "Mod+Shift+D", "layer.split"),
         row(Timeline, "Mod+D", "layer.duplicate"),
         row(Timeline, "Mod+Shift+C", "layer.precompose"),
-        // Ctrl+G folds the selected run into a group and Ctrl+Shift+G takes the
-        // fold away — the chord every editor with groups in it uses,
-        // and free in Lumit: `G` alone is the pen in the Tools context, which
-        // is a different context and an unmodified key. It sits beside
-        // Pre-compose deliberately: the two are the light fold and the heavy
-        // one, and they belong under the same finger.
         row(Timeline, "Mod+G", "layer.group"),
         row(Timeline, "Mod+Shift+G", "layer.ungroup"),
         row(Timeline, "=", "timeline.zoom.in"),
@@ -246,9 +225,6 @@ pub fn default_keymap() -> Keymap {
         row(Timeline, "Mod+Alt+`", "timeline.collapse.all"),
         row(Timeline, "Mod+Alt+Shift+`", "timeline.expand.all"),
         row(Timeline, "Enter", "layer.rename"),
-        // Enter renames the selected thing wherever one is selected:
-        // the item in the Project panel, the effect in Effect controls — the
-        // same key the Timeline has always used for its layers.
         row(Project, "Enter", "item.rename"),
         row(Project, "Mod+D", "item.duplicate"),
         row(Project, "ArrowUp", "item.select.prev"),
@@ -275,11 +251,13 @@ pub fn default_keymap() -> Keymap {
         row(Graph, "Shift+F9", "graph.ease.in"),
         row(Graph, "Mod+Shift+F9", "graph.ease.out"),
         row(Graph, "Alt+R", "graph.reverse"),
+        row(Graph, "Alt+F", "graph.flip"),
         row(Graph, "F", "graph.fit"),
         row(Graph, "Shift+F", "graph.frame.all"),
         row(Nodes, "F", "nodes.frame.selected"),
         row(Nodes, "Shift+F", "nodes.frame.all"),
         row(Nodes, "Mod+D", "effect.duplicate"),
+        row(Viewer, "Mod+D", "layer.duplicate"),
         row(Viewer, "Shift+/", "viewer.zoom.fit"),
         row(Viewer, "Mod+=", "viewer.zoom.in"),
         row(Viewer, "Mod+-", "viewer.zoom.out"),
@@ -303,6 +281,7 @@ pub fn default_keymap() -> Keymap {
         row(Viewer, "Mod+Alt+P", "viewer.preview.always"),
         row(Viewer, "Mod+Shift+H", "viewer.controls.toggle"),
         row(Viewer, "Mod+Shift+'", "viewer.snap.grid.toggle"),
+        row(Viewer, "Alt+V", "viewer.points.sweep"),
         // Escape goes back to the last 3D view, as in After Effects, and
         // only when nothing else on screen wanted it.
         row(Viewer, "Escape", "viewer.3d.last"),
@@ -344,11 +323,12 @@ pub fn default_keymap() -> Keymap {
         // letters editors already have under their fingers. Each shadows an
         // app-wide key inside the Cut timeline alone.
         row(Cut, "V", "cut.tool.select"),
-        row(Cut, "C", "cut.tool.razor"),
+        row(Cut, "C", "cut.playhead.cursor"),
+        row(Cut, "Mod+Shift+V", "cut.paste.ripple"),
         row(Cut, "B", "cut.tool.ripple"),
         row(Cut, "N", "cut.tool.roll"),
         row(Cut, "Y", "cut.tool.slip"),
-        row(Cut, "U", "cut.tool.slide"),
+        row(Cut, "Shift+Y", "cut.tool.slide"),
         row(Cut, "Q", "cut.trim.start.ripple"),
         row(Cut, "W", "cut.trim.end.ripple"),
         row(Cut, "Alt+Q", "cut.trim.start"),
@@ -365,7 +345,7 @@ pub fn default_keymap() -> Keymap {
         row(Cut, "Alt+ArrowDown", "cut.nudge.down"),
         row(Cut, "D", "cut.select.at.playhead"),
         row(Cut, "S", "cut.snap.toggle"),
-        row(Cut, "Shift+L", "cut.linked.toggle"),
+        row(Cut, "Mod+Shift+U", "cut.linked.toggle"),
         // The three switches Vegas has. Its own keys for the first two are
         // taken app-wide here, so they sit on those in the Vegas preset.
         row(Cut, "Shift+B", "cut.ripple.toggle"),
@@ -374,17 +354,18 @@ pub fn default_keymap() -> Keymap {
         row(Cut, "Shift+E", "cut.speed.toggle"),
         row(Cut, "Shift+V", "cut.envelope.volume"),
         row(Cut, "Shift+P", "cut.envelope.pan"),
-        // Vegas's own keys for takes and regions, free in every context live
+        // Vegas's own keys for takes, free in every context live
         // here. Minimising the tracks has none: Vegas puts it on the grave key,
         // which maximises the panel here.
         row(Cut, "T", "cut.take.next"),
         row(Cut, "Shift+T", "cut.take.prev"),
-        row(Cut, "R", "marker.add.region"),
         row(Cut, "Mod+Alt+V", "cut.paste.attributes"),
+        row(Timeline, "Mod+Alt+V", "cut.paste.attributes"),
+        row(Effects, "Mod+Alt+V", "cut.paste.attributes"),
         row(Cut, "Mod+G", "cut.group"),
         row(Cut, "Mod+Shift+G", "cut.ungroup"),
         row(Cut, ";", "cut.lift"),
-        row(Cut, "'", "cut.extract"),
+        row(Cut, "'", "cut.delete.ripple"),
         row(Cut, "F", "cut.match.frame"),
         // Ctrl+D duplicates in every workspace; the default transition sits
         // one modifier along.
@@ -397,6 +378,8 @@ pub fn default_keymap() -> Keymap {
         row(Cut, "=", "timeline.zoom.in"),
         row(Cut, "-", "timeline.zoom.out"),
         row(Cut, "\\", "timeline.zoom.fit"),
+        row(Cut, "ArrowLeft", "playback.frame.prev"),
+        row(Cut, "ArrowRight", "playback.frame.next"),
         row(Cut, "ArrowUp", "edit.point.prev"),
         row(Cut, "ArrowDown", "edit.point.next"),
         // --- Transcript panel ---
@@ -497,9 +480,7 @@ pub fn default_keymap() -> Keymap {
         }
     }
     // Numbered markers: `Shift+N` drops marker *N* at the playhead and
-    // the bare digit jumps back to it — After Effects' own pairing. The pairing
-    // is the point: the key that sets a cue is the key that returns to it, with
-    // the modifier as the only difference.
+    // the bare digit jumps back to it — After Effects' own pairing.
     for d in 0..=9u8 {
         if let Some(b) = row(Global, &format!("Shift+{d}"), &format!("marker.add.{d}")) {
             bindings.push(b);
@@ -517,6 +498,12 @@ pub fn default_keymap() -> Keymap {
 }
 
 const UNBOUND: &[(KeyContext, &str)] = &[
+    (KeyContext::Viewer, "viewer.guides.toggle"),
+    (KeyContext::Cut, "cut.paste.lastAttributes"),
+    (KeyContext::Timeline, "cut.paste.lastAttributes"),
+    (KeyContext::Effects, "cut.paste.lastAttributes"),
+    (KeyContext::Cut, "cut.tool.razor"),
+    (KeyContext::Tools, "tool.razor"),
     (KeyContext::Viewer, "viewer.look.final"),
     (KeyContext::Viewer, "viewer.look.shaded"),
     (KeyContext::Viewer, "viewer.look.wireframe"),
@@ -525,46 +512,86 @@ const UNBOUND: &[(KeyContext, &str)] = &[
     (KeyContext::Viewer, "viewer.look.faces"),
     (KeyContext::Panels, "panel.float"),
     (KeyContext::Panels, "panel.dock"),
+    (KeyContext::Global, "file.export"),
     (KeyContext::Global, "layer.stabilise"),
     (KeyContext::Global, "portfolio.open"),
     (KeyContext::Global, "playback.stop"),
+    (KeyContext::Global, "playback.loop.toggle"),
+    (KeyContext::Global, "library.open"),
+    (KeyContext::Global, "layer.new.particles"),
+    (KeyContext::Global, "layer.new.smoke"),
+    (KeyContext::Global, "layer.new.cloud"),
+    (KeyContext::Global, "layer.new.card"),
+    (KeyContext::Global, "layer.project.from.camera"),
+    (KeyContext::Cut, "cut.tracks.minimise"),
+    (KeyContext::Timeline, "reveal.volume"),
+    (KeyContext::Viewer, "viewer.new.viewport"),
+    (KeyContext::Viewer, "viewer.3d.camera.new"),
+    (KeyContext::Viewer, "viewer.3d.camera.move"),
+    (KeyContext::Viewer, "viewer.3d.place"),
 ];
 
-/// Defaults that were later given another key: Ctrl+D added the default
-/// transition in Cut before it became Duplicate.
-const RETIRED: &[(KeyContext, &str, &str)] =
-    &[(KeyContext::Cut, "Mod+D", "cut.transition.default")];
+/// Defaults that were later given another key, and what the key does now.
+const RETIRED: &[(KeyContext, &str, &str, &str)] = &[
+    (
+        KeyContext::Cut,
+        "Mod+D",
+        "cut.transition.default",
+        "cut.duplicate",
+    ),
+    (
+        KeyContext::Global,
+        "Mod+Alt+M",
+        "file.export",
+        "export.again",
+    ),
+];
 
 /// A **stored** keymap laid over the shipped defaults: the file's chord
 /// wins for every action it names, and an action it never heard of — one added
 /// to Lumit after that file was written — keeps its default binding.
 ///
-/// **The bug this exists for.** A stored keymap used to replace the map whole,
-/// so the first release to add an action left it unbound for everybody who had
-/// ever saved a keymap: their app simply did not have the key. It was found
-/// when `Ctrl+C` did nothing in a build whose tests all passed — the tests
-/// start from the defaults, and only a real session has a stored file.
-///
 /// An action the user deliberately unbound stays unbound: that is what
-/// [`Keymap::unbound`] records, and why it had to exist.
+/// [`Keymap::unbound`] records.
 #[must_use]
 pub fn with_new_defaults(stored: Keymap) -> Keymap {
     let mut out = stored;
+    let no_shuttle = (KeyContext::Global, "playback.shuttle.forward".into());
+    if out.unbound.contains(&no_shuttle) {
+        for id in [
+            "playback.shuttle.fine.reverse",
+            "playback.shuttle.fine.forward",
+        ] {
+            let fine = (KeyContext::Global, ActionId::from(id));
+            if out.binding_for(fine.0, &fine.1).is_none() && !out.unbound.contains(&fine) {
+                out.unbound.push(fine);
+            }
+        }
+    }
+    let retired =
+        |action: &ActionId| matches!(action.0.as_str(), "cut.extract" | "cut.region.ripple_cut");
+    let muted = out
+        .unbound
+        .iter()
+        .any(|(c, a)| *c == KeyContext::Cut && a.0 == "cut.delete.ripple");
+    if !muted {
+        for binding in &mut out.bindings {
+            if binding.context == KeyContext::Cut && binding.action.0 == "cut.extract" {
+                binding.action = "cut.delete.ripple".into();
+            }
+        }
+    }
+    out.bindings.retain(|b| !retired(&b.action));
+    out.unbound.retain(|(_, a)| !retired(a));
     // A default that has since moved, as the file still has it. Left in, it
     // sits ahead of the new default for the same key and wins the press.
-    // Only a file that has never heard of Duplicate: one that holds it, bound
-    // or unbound, moved Ctrl+D on purpose.
-    let heard = out
-        .bindings
-        .iter()
-        .any(|b| b.context == KeyContext::Cut && b.action.0 == "cut.duplicate")
-        || out
-            .unbound
-            .iter()
-            .any(|(c, a)| *c == KeyContext::Cut && a.0 == "cut.duplicate");
-    for (context, chord, action) in RETIRED {
+    // Only a file that has never heard of the new action: one that holds it,
+    // bound or unbound, moved the key on purpose.
+    for (context, chord, action, now) in RETIRED {
+        let heard = (out.bindings.iter()).any(|b| b.context == *context && b.action.0 == *now)
+            || (out.unbound.iter()).any(|(c, a)| c == context && a.0 == *now);
         if heard {
-            break;
+            continue;
         }
         if let Ok(chord) = chord.parse::<Chord>() {
             out.bindings
@@ -572,8 +599,14 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
         }
     }
     for (context, action) in UNBOUND {
-        let known = out.bindings.iter().any(|b| b.action.0 == *action)
-            || out.unbound.iter().any(|(_, a)| a.0 == *action);
+        let known = out
+            .bindings
+            .iter()
+            .any(|b| b.context == *context && b.action.0 == *action)
+            || out
+                .unbound
+                .iter()
+                .any(|(c, a)| c == context && a.0 == *action);
         if !known {
             out.unbound.push((*context, (*action).into()));
         }
@@ -592,21 +625,62 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
                 .iter()
                 .any(|(c, a)| *c == binding.context && *a == binding.action);
         if !known {
-            out.bindings.push(binding);
+            if matches!(
+                binding.action.0.as_str(),
+                "cut.playhead.cursor"
+                    | "cut.paste.attributes"
+                    | "cut.paste.ripple"
+                    | "playback.shuttle.fine.reverse"
+                    | "playback.shuttle.fine.forward"
+                    | "export.again"
+            ) && out
+                .bindings
+                .iter()
+                .any(|b| b.context == binding.context && b.chord == binding.chord)
+            {
+                out.unbound.push((binding.context, binding.action));
+            } else {
+                out.bindings.push(binding);
+            }
         }
     }
     out
 }
 
+#[must_use]
+pub fn earlier_keymap() -> Keymap {
+    let mut km = default_keymap();
+    for (context, action, chords) in [
+        (KeyContext::Tools, "tool.razor", &["C"][..]),
+        (KeyContext::Timeline, "reveal.audio", &["L", "Shift+L"]),
+        (KeyContext::Cut, "cut.playhead.cursor", &[]),
+        (KeyContext::Cut, "cut.tool.razor", &["C"]),
+        (KeyContext::Cut, "cut.tool.slide", &["U"]),
+        (KeyContext::Cut, "cut.linked.toggle", &["Shift+L"]),
+        (KeyContext::Cut, "marker.add.region", &["R"]),
+    ] {
+        let action = ActionId::from(action);
+        km.bindings
+            .retain(|b| !(b.context == context && b.action == action));
+        km.unbound.retain(|(c, a)| !(*c == context && *a == action));
+        if chords.is_empty() {
+            km.unbound.push((context, action.clone()));
+        }
+        km.bindings.extend(
+            (chords.iter().filter_map(|chord| chord.parse().ok())).map(|chord| Binding {
+                context,
+                chord,
+                action: action.clone(),
+            }),
+        );
+    }
+    km
+}
+
 /// The "After Effects" muscle-memory preset (docs/07 §15).
 ///
-/// Starts from the shipped default — which already follows After Effects
-/// wherever the two agree: the V/H/Z/Y/Q/G/W tool letters, the P/S/R/T/A/E/M/U
-/// reveals, `[` / `]` and Alt+`[` / Alt+`]` for layer in/out and trims,
-/// Home/End and the Page keys, Space transport, I/O to the layer's in/out
-/// point, B/N for the work area, Mod+D duplicate, Mod+Shift+D split,
-/// Mod+Shift+C precompose, the F9 eases, and Mod+Alt+T for Retime — and
-/// re-points the places where the default deviates from AE:
+/// Starts from the shipped default and re-points the places where the default
+/// deviates from AE:
 ///
 /// - **J / K** go to the previous / next keyframe, app-wide (AE's habit), and
 ///   the Vegas-style J/K/L shuttle is dropped — AE has no shuttle, and freeing
@@ -615,22 +689,27 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
 /// - **C** selects the camera tool and **Shift+C** the razor: AE's `C` cycles
 ///   its camera tools, and the razor — which AE does not have as a tool —
 ///   takes the modified key the two swapped.
-///
-/// Every binding re-points an action id the app already ships; the preset
-/// adds no new actions and no user-facing strings of its own.
 #[must_use]
 pub fn after_effects_preset() -> Keymap {
     let mut km = default_keymap();
     // AE has no J/K/L shuttle; the letters go back to their AE meanings. Unbound
     // by action, so the stored file remembers it and a restart doesn't put the
     // shuttle back.
-    for direction in ["reverse", "pause", "forward"] {
+    for direction in [
+        "reverse",
+        "pause",
+        "forward",
+        "fine.reverse",
+        "fine.forward",
+    ] {
         let action = ActionId(format!("playback.shuttle.{direction}"));
         km.unbind_action(KeyContext::Global, &action);
     }
     // `bind`, not `rebind_action`, for the keyframe pair: `,` / `.` stay as a
     // second way in, exactly as the default keeps `*` beside `Shift+M`.
     let extra = [
+        (KeyContext::Timeline, "L", "reveal.audio"),
+        (KeyContext::Timeline, "Shift+L", "reveal.audio"),
         (KeyContext::Global, "J", "keyframe.prev"),
         (KeyContext::Global, "K", "keyframe.next"),
     ];
@@ -682,23 +761,14 @@ pub fn after_effects_preset() -> Keymap {
 ///   speed lines on the clips, Vegas's chord for its envelopes.
 /// - **V** and **P** show and hide a track's volume and pan envelopes, and
 ///   the select tool moves to **Shift+V**. Vegas's own Ctrl+D duplicates here.
-/// - **Mod+Shift+V** pastes a clip's attributes. Takes and regions agree already.
+/// - Ripple paste, takes and regions share the standard Cut bindings.
 /// - The wheel zooms time with no key held, and Ctrl with it scrolls the
 ///   tracks.
 /// - **G** groups the picked clips and **U** takes them out of their group.
-///   Slide keeps no key, as Vegas slides with Ctrl+Alt held.
 /// - **M** adds a marker, anywhere.
 /// - **Enter** stops playback in place. Stopped, it is each panel's own again.
-/// - **Mod+Q**, **Mod+Shift+Q** and **Mod+Alt+Shift+Q** add an empty Audio,
-///   Sequence or Adjustment layer, anywhere. Not on a Mac, where Cmd+Q quits
-///   and Cmd+Shift+Q logs out before Lumit hears either.
-///
-/// In the Timeline, **S** splits the layer, **I** and **O** set the work
-/// area as they do in the Cut timeline, Up and Down zoom, and `L` shuttles
-/// as it does everywhere else. Scale, Masks and Audio are revealed with
-/// Shift held instead.
-///
-/// Every binding re-points an action id the app already ships.
+/// - **Mod+Q**, **Mod+Shift+Q** and **Mod+Alt+Shift+Q** are not bound on a
+///   Mac, where Cmd+Q quits and Cmd+Shift+Q logs out before Lumit hears either.
 #[must_use]
 pub fn vegas_preset() -> Keymap {
     use KeyContext::{Cut, Global, Timeline};
@@ -730,7 +800,6 @@ pub fn vegas_preset() -> Keymap {
         (Cut, "V", "cut.envelope.volume"),
         (Cut, "P", "cut.envelope.pan"),
         (Cut, "Shift+V", "cut.tool.select"),
-        (Cut, "Mod+Shift+V", "cut.paste.attributes"),
         (Cut, "Q", "playback.loop.toggle"),
         (Cut, "G", "cut.group"),
         (Cut, "U", "cut.ungroup"),
@@ -739,7 +808,6 @@ pub fn vegas_preset() -> Keymap {
         (Timeline, "Shift+M", "reveal.masks"),
         (Timeline, "Shift+S", "reveal.scale"),
         (Timeline, "S", "layer.split"),
-        (Timeline, "Shift+L", "reveal.audio"),
         (Timeline, "I", "workarea.set.start"),
         (Timeline, "O", "workarea.set.end"),
         (Timeline, "ArrowUp", "timeline.zoom.in"),

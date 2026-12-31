@@ -52,7 +52,7 @@ pub struct PluginRef {
     pub identifier: String,
     pub version: (u32, u32),
     pub api: String,
-    pub api_version: c_int,
+    pub installed_at: PathBuf,
     pub load_status: Option<Status>,
     /// The plugin's own struct, inside the loaded library. Valid only while
     /// the owning [`Bundle`] holds the library open.
@@ -200,7 +200,7 @@ impl Bundle {
                     identifier,
                     version: (plugin.plugin_version_major, plugin.plugin_version_minor),
                     api,
-                    api_version: plugin.api_version,
+                    installed_at: installed_at(&path).to_path_buf(),
                     load_status: None,
                     raw,
                 });
@@ -233,14 +233,11 @@ impl Bundle {
     /// records its status in [`PluginRef::load_status`] and is skipped from
     /// then on; the rest of the bundle carries on.
     pub fn load(&mut self) {
-        self.load_with(&crate::quirks::QuirksTable::shipped());
-    }
-
-    pub fn load_with(&mut self, quirks: &crate::quirks::QuirksTable) {
         if self.loaded {
             return;
         }
         self.loaded = true;
+        let quirks = crate::quirks::QuirksTable::shipped();
         // Each compatibility alias receives an immutable host/property pair.
         // A later bundle can never change what an already-loaded plugin sees.
         let presented = self.plugins.iter().find_map(|plugin| {
@@ -365,12 +362,8 @@ pub fn search_paths() -> Vec<PathBuf> {
 
 /// How far below a search path a bundle is looked for.
 ///
-/// **Not nought, which is what this used to be.** The OFX plugin path is
-/// searched *recursively*, and vendors rely on it: Red Giant Universe installs
-/// into `OFX/Plugins/Red Giant Universe/`, Magic Bullet into
-/// `OFX/Plugins/Magic Bullet Suite/`, and Boris and Sapphire do the same. A
-/// scan that read only the top of the folder found none of them — a machine
-/// with a hundred plugins on it offered nothing at all.
+/// The OFX plugin path is searched *recursively*, and vendors rely on it: Red
+/// Giant Universe installs into `OFX/Plugins/Red Giant Universe/`.
 ///
 /// Four levels is more than any installer uses and is also the floor under a
 /// folder that contains itself: this walk follows directories, and a symbolic
@@ -395,17 +388,27 @@ pub fn scan_dir(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
+fn installed_at(binary: &Path) -> &Path {
+    binary
+        .ancestors()
+        .find(|dir| is_bundle(dir))
+        .unwrap_or(binary)
+}
+
 fn is_bundle(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with(".ofx.bundle"))
+        .is_some_and(|name| name.to_ascii_lowercase().ends_with(".ofx.bundle"))
 }
 
 fn binaries_of(bundle: &Path, found: &mut Vec<PathBuf>) {
     let binaries = bundle.join("Contents").join(BUNDLE_ARCH_DIR);
     for binary in std::fs::read_dir(binaries).into_iter().flatten().flatten() {
         let path = binary.path();
-        if path.extension().and_then(|ext| ext.to_str()) == Some("ofx") {
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ofx"))
+        {
             found.push(path);
         }
     }
@@ -427,12 +430,4 @@ fn collect_bundles(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
             collect_bundles(&bundle, depth + 1, found);
         }
     }
-}
-
-#[must_use]
-pub fn discover() -> Vec<PathBuf> {
-    search_paths()
-        .iter()
-        .flat_map(|dir| scan_dir(dir))
-        .collect()
 }

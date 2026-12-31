@@ -129,6 +129,13 @@ pub enum BridgeLiveEvent {
     Alert {
         message: String,
     },
+    Capture {
+        request: u32,
+    },
+}
+
+pub fn answer_live_capture(request: u32, png: Option<Vec<u8>>) {
+    crate::live::captured(request, png);
 }
 
 /// Let other programs on this computer drive Lumit: listen on a local

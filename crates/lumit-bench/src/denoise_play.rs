@@ -13,12 +13,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::comp::{add_footage, layer, rat};
+use crate::lens::FULL;
 use crate::scenarios::{elapsed_ms, p95, Measurement};
 use lumit_core::anim::Property;
 use lumit_core::model::{Composition, Document, EffectValue, LayerKind, LinearColour, ProjectItem};
 use lumit_core::time::{Duration, FrameRate};
 use lumit_render::headless::HeadlessRenderer;
-use lumit_render::plan::Quality;
 use uuid::Uuid;
 
 const PLAY: u64 = 60;
@@ -69,21 +69,14 @@ pub fn budgets(
     doc.items.push(ProjectItem::Composition(comp.into()));
     let doc = Arc::new(doc);
     let mut r = HeadlessRenderer::new()?;
-    let full = Quality {
-        draft: false,
-        auto_res: false,
-        display_scale: 1.0,
-        divisor: 1,
-        shown_size: false,
-    };
     // Far from the frames played, so nothing it decodes or measures is reused.
-    r.render_prepared(&doc, comp_id, 400, full, false, true)?;
+    r.render_prepared(&doc, comp_id, 400, FULL, false, true)?;
     r.settle_gpu();
     let count = crate::scenarios::span_scaled(PLAY);
     let mut each = Vec::new();
     for f in 0..count {
         let t = Instant::now();
-        r.render_prepared(&doc, comp_id, f, full, false, true)?;
+        r.render_prepared(&doc, comp_id, f, FULL, false, true)?;
         r.settle_gpu();
         each.push(elapsed_ms(t));
     }

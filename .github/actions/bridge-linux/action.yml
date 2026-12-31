@@ -46,7 +46,9 @@ runs:
         fi
         ls -lh target/bridge.tar.zst target/debug/liblumit_bridge.so
         echo "LUMIT_PREBUILT_BRIDGE=$PWD/target/debug/liblumit_bridge.so" >> "$GITHUB_ENV"
+    # Two jobs of one run can build it at once, and one upload loses.
     - if: steps.built.outputs.hit != 'true'
+      continue-on-error: true
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: bridge-${{ runner.os }}-${{ inputs.engine }}

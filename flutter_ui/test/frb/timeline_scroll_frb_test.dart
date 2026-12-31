@@ -16,7 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show TimelineRuler;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/timeline_lane_area_frb.dart';
+
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 
 import 'frb_test_support.dart';
 
@@ -185,6 +186,107 @@ void main() {
           reason: 'dragging right takes the view back in time');
       expect(verticalPositions(tester).any((p) => p.pixels > 0), isTrue,
           reason: 'and dragging up takes it down the stack');
+    });
+
+    for (final grouped in [false, true]) {
+    testWidgets(
+        'a layer held at the edge scrolls the stack and lands there'
+        '${grouped ? ' beside a group' : ''}', (tester) async {
+      final p = withManyLayers();
+      if (grouped) {
+        final comp = p.uiState.selectedComp!;
+        comp.moveGroupEntries(
+            entries: [comp.getLayers()[5].internallayerId],
+            target: comp.createLayerGroup(name: 'Group'),
+            drop: BridgeGroupDrop.inside);
+        p.uiState.model.refresh();
+      }
+      await mount(tester, p);
+      final first = p.uiState.selectedComp!.getLayers().first.internallayerId;
+      final view = verticalPositions(tester).first;
+      final from =
+          tester.getCenter(find.byKey(ValueKey<String>('tl-name-$first')));
+      final box = tester
+          .stateList<ScrollableState>(find.byType(Scrollable))
+          .firstWhere((s) => s.position == view)
+          .context
+          .findRenderObject()! as RenderBox;
+      final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+      final pointer =
+          TestPointer(4, PointerDeviceKind.mouse, null, kPrimaryButton);
+      await tester.sendEventToBinding(pointer.down(from));
+      for (var y = from.dy; y < bottom; y += 10) {
+        await tester.sendEventToBinding(pointer.move(Offset(from.dx, y)));
+        await tester.pump();
+      }
+      for (var i = 0; i < 200 && view.pixels < view.maxScrollExtent; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(view.pixels, view.maxScrollExtent,
+          reason: 'the stack scrolled under the layer');
+      await tester.sendEventToBinding(pointer.up());
+      await tester.pumpAndSettle();
+      final order = [
+        for (final l in p.uiState.selectedComp!.getLayers()) l.internallayerId
+      ];
+      expect(order.indexOf(first), greaterThanOrEqualTo(order.length - 3));
+    });
+    }
+
+    testWidgets('a reveal key scrolls to what it opens when it is out of view',
+        (tester) async {
+      final p = withManyLayers();
+      await mount(tester, p);
+      final layers = [for (final e in p.uiState.model.layers) e.layer];
+      final view = verticalPositions(tester).first;
+      final row = view.maxScrollExtent + view.viewportDimension;
+      final pitch = row / layers.length;
+      Finder name(int i) => find
+          .byKey(ValueKey<String>('tl-name-${layers[i].internallayerId}'))
+          .hitTestable();
+      Future<void> press(int i, LogicalKeyboardKey key, double from) async {
+        p.uiState.setSelection([layers[i]]);
+        await tester.pumpAndSettle();
+        view.jumpTo(from);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      await press(1, LogicalKeyboardKey.keyP, 0);
+      expect(find.text('Position').hitTestable(), findsOneWidget);
+      expect(view.pixels, 0, reason: 'it was in view already');
+      await press(1, LogicalKeyboardKey.keyP, 0);
+
+      await press(25, LogicalKeyboardKey.keyP, 0);
+      expect(name(25), findsOneWidget, reason: 'the layer was below');
+      expect(find.text('Position').hitTestable(), findsOneWidget);
+      final down = view.pixels;
+      expect(down, closeTo(28 * pitch - view.viewportDimension, 1));
+
+      await press(25, LogicalKeyboardKey.keyP, down);
+      expect(find.text('Position'), findsNothing);
+      expect(view.pixels, down, reason: 'shutting it leaves the view alone');
+
+      final edge = 21 * pitch - view.viewportDimension;
+      await press(20, LogicalKeyboardKey.keyS, edge);
+      expect(find.text('Scale').hitTestable(), findsOneWidget,
+          reason: 'the layer was at the bottom edge');
+      expect(view.pixels, closeTo(edge + 2 * pitch, 1));
+
+      await press(2, LogicalKeyboardKey.keyT, down);
+      expect(name(2), findsOneWidget, reason: 'the layer was above');
+      expect(find.text('Opacity').hitTestable(), findsOneWidget);
+      expect(view.pixels, closeTo(pitch, 1));
+
+      p.uiState.setSelection([layers[2], layers[25]]);
+      await tester.pumpAndSettle();
+      view.jumpTo(down);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pumpAndSettle();
+      expect(view.pixels, closeTo(pitch, 1),
+          reason: 'the first of several, with none of them in full view');
     });
   });
 }

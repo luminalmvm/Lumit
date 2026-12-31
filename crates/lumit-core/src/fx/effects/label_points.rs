@@ -428,7 +428,7 @@ fn random_text(text: &str, seed: u32, id: u64) -> String {
         let attr = TEXT_ATTR
             .wrapping_add(token.wrapping_mul(1_000))
             .wrapping_add(k);
-        crate::fx::points::draw(seed, id, attr)
+        crate::fx::points::closed::draw(seed, id, attr)
     };
     let pick = |n: usize, u: f32| {
         #[allow(
@@ -515,6 +515,13 @@ impl LabelPoints {
     /// The layer's time, seconds, which the scrambling text and the flashing
     /// colour step by.
     pub const DERIVED_TIME: ParamId = ParamId::new("derived.time");
+
+    #[must_use]
+    pub fn paced(p: Params<'_>) -> Self {
+        let mut own = Self::read(p);
+        own.scramble_rate = crate::fx::drivers::pace::pace(p, own.scramble_rate);
+        own
+    }
 
     #[must_use]
     pub fn time_of(p: Params<'_>) -> f64 {
@@ -618,9 +625,10 @@ impl LabelPoints {
         let scale_column = column_of("label_scale");
         let step_column = column_of("text_step");
         let rotation_column = column_of("label_rotation");
-        chosen
-            .iter()
-            .skip(chosen.len().saturating_sub(most))
+        use rayon::prelude::*;
+        chosen[chosen.len().saturating_sub(most)..]
+            .par_iter()
+            .with_min_len(64)
             .map(|&i| {
                 let seen = stream.projected(i);
                 let id = stream.id.get(i).copied().unwrap_or(0);
@@ -636,14 +644,21 @@ impl LabelPoints {
                     if !text.contains('{') {
                         return text.to_owned();
                     }
-                    let filled = text
-                        .replace("{index}", &i.to_string())
-                        .replace("{id}", &id.to_string())
-                        .replace("{number}", &number(stream.index_of(i), decimals))
-                        .replace("{x}", &number(seen[0], decimals))
-                        .replace("{y}", &number(seen[1], decimals))
-                        .replace("{size}", &number(get(&stream.size, i), decimals))
-                        .replace("{age}", &number(get(&stream.age, i), decimals));
+                    let tokens: [(&str, &dyn Fn() -> String); 7] = [
+                        ("{index}", &|| i.to_string()),
+                        ("{id}", &|| id.to_string()),
+                        ("{number}", &|| number(stream.index_of(i), decimals)),
+                        ("{x}", &|| number(seen[0], decimals)),
+                        ("{y}", &|| number(seen[1], decimals)),
+                        ("{size}", &|| number(get(&stream.size, i), decimals)),
+                        ("{age}", &|| number(get(&stream.age, i), decimals)),
+                    ];
+                    let mut filled = std::borrow::Cow::Borrowed(text);
+                    for (token, value) in tokens {
+                        if filled.contains(token) {
+                            filled = filled.replace(token, &value()).into();
+                        }
+                    }
                     random_text(&filled, seed, id)
                 };
                 let mut text = String::new();
@@ -706,12 +721,12 @@ impl LabelPoints {
         // shows something other than the resting text.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let step = if self.scramble_rate > 0.0 {
-            (lt * f64::from(self.scramble_rate)).floor().max(0.0) as u32 + 1
+            crate::time::ticks(lt, f64::from(self.scramble_rate)).max(0.0) as u32 + 1
         } else {
             1
         };
         let seed = rest ^ step.wrapping_mul(0x9e37_79b9);
-        let roll = crate::fx::points::draw(seed, id, TINT_ATTR);
+        let roll = crate::fx::points::closed::draw(seed, id, TINT_ATTR);
         let tint = match self.flash_colour {
             1 => Some(Tint::Replace(hsv(roll * 360.0, 1.0, 1.0))),
             2 => Some(Tint::Replace(if roll < 0.5 {
@@ -757,6 +772,7 @@ impl EffectDef for LabelPointsDef {
         push(LabelPoints::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
         #[allow(clippy::cast_possible_truncation)]
         push(LabelPoints::DERIVED_TIME, Value::Float(cx.lt as f32));
+        crate::fx::drivers::pace::push_pace(cx, "scramble_rate", push);
     }
 }
 

@@ -73,12 +73,12 @@ mkdir -p Sort.ofx.bundle/Contents/Linux-x86-64
 gcc -O2 -shared -fPIC sort.c -o Sort.ofx.bundle/Contents/Linux-x86-64/Sort.ofx
 ```
 
-**2. Install the folder** from **Settings ▸ Addons ▸ Extensions ▸ Install from a folder**.
-The install window says **Run its own code on this computer**.
+**2. [Make a package](/make/share/#making-one) and double-click it.** The install window
+says **Run its own code on this computer**.
 
 <Shot file="ofx-plugins-install.webp" caption="The install window for Sort, with Run its own code on this computer under It can." eager/>
 
-**3. Drag Sort from [Effects & presets](/panels/effects-presets/) onto a layer.** It is
+**3. Drag Sort from [Effects](/panels/effects-presets/) onto a layer.** It is
 under the plugin's own **Stylise** heading. Effect controls shows **Direction**,
 **Threshold** and **Reverse**.
 
@@ -93,10 +93,9 @@ An effect with `ofx` in place of `shader` is an OFX plugin. The other fields are
 | `plugin` | The plugin's OFX identifier, as its describe gives it, with no spaces and at most 256 characters. A project saves the effect as `ofx:<plugin>`. |
 | `interface` | Optional. An interface page, as for an LFX effect. |
 
-An entry with both `shader` and `ofx`, or neither, is refused. **Make a package** refuses a
-bundle with no library for the computer it runs on. A package can hold the libraries for
-all three systems, in `Contents/Win64`, `Contents/MacOS` and `Contents/Linux-x86-64`. Two
-effects can name one bundle.
+An entry with both `shader` and `ofx`, or neither, is refused. A package can hold the
+libraries for all three systems, in `Contents/Win64`, `Contents/MacOS` and
+`Contents/Linux-x86-64`. Two effects can name one bundle.
 
 Lumit lists a plugin under the label and grouping the plugin declares, and offers every
 plugin the bundle holds. `name` is what the install window shows.
@@ -161,10 +160,10 @@ follow.
 ### When it fails
 
 Each bundle runs in a process of its own. The scan ends it, and it starts again when one of
-the bundle's plugins is first applied or drawn. A render that fails, crashes or runs past
-its time limit, 10 seconds by default, is a strike, and the frame comes back as it went in.
-After three in a row every plugin in the bundle is switched off until Lumit restarts. A
-plugin has two minutes to describe itself, and two for the first frame in a fresh process.
+the bundle's plugins is first applied or drawn. When a render fails, crashes or runs past
+its time limit, 10 seconds by default, the frame comes back as it went in. After three
+crashes or timeouts in a row every plugin in the bundle is switched off until Lumit
+restarts. A plugin has two minutes to describe itself, and two for the first frame in a fresh process.
 
 A process can hold 2 GB through the Memory suite, and an allocation past that is refused. A
 bundle has at most 1,024 instances at once.

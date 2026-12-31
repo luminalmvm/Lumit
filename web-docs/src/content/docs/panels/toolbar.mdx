@@ -1,6 +1,6 @@
 ---
 title: The toolbar
-description: Every tool, its shortcut, and whether it works yet.
+description: Every tool, its shortcut and what it does.
 sidebar:
   order: 1
 ---
@@ -28,7 +28,7 @@ gives its shortcut as it is bound now.
 | **Zoom** | `Z` | Zoom the Viewer. |
 | **Rotation** | `W` | Rotate the selected layer. |
 | **Anchor point** | `Y` | Move the anchor point without moving the layer. |
-| **Razor** | `C` | Split a layer or a clip within a [Sequence layer](/use/sequence-layers/). |
+| **Razor** | | Split a layer or a clip within a [Sequence layer](/use/sequence-layers/). |
 | **Shape** | `Q` | Rectangle, Rounded rectangle, Ellipse, Polygon, Star. Creates a mask or shape layer. |
 | **3D shape** | `Shift+D` | Cube, Sphere, Cylinder, Cone, Torus, Plane, Pyramid. A click in the Viewer adds the [3D shape](/use/layers/#3d-shapes) there. |
 | **Pen** | `G` | Draw a bezier path. Click the first point to close it, or press `Enter` to leave it open. Creates a mask or shape layer. Add vertex, Delete vertex, Convert vertex and Mask feather edit a finished path. |
@@ -54,14 +54,14 @@ ticked, **Reset tool options** where the tool has options, and **Change shortcut
 
 | Tool | In the Viewer |
 | --- | --- |
-| **Selection** | `Shift` adds to the selection, keeps a move to one axis and a scale in proportion. The arrow keys nudge a pixel, ten with `Shift`. `Ctrl` suspends snapping. `Alt` moves a 3D layer across the view. `Ctrl+Alt` on a path point converts it. See [the Viewer](/panels/viewer/#in-the-picture). |
+| **Selection** | `Shift` adds to the selection, keeps a move to one axis and a scale in proportion. The arrow keys nudge a pixel, ten with `Shift`. `Ctrl` suspends snapping. `Alt` moves a 3D layer across the view. `Ctrl+Alt` on a path point converts it. `Alt+V` selects path points and nothing else. See [the Viewer](/panels/viewer/#in-the-picture). |
 | **Hand** | A drag pans. |
 | **Zoom** | A click zooms in, `Alt` zooms out, and a dragged box becomes the view. |
 | **Rotation** | A drag anywhere turns the selected layers, each about its own anchor point. `Shift` turns in 45° steps. `Shift`-click adds to the selection. |
 | **Anchor point** | A click or a drag places the anchor point. `Shift` keeps a drag to one axis. `Ctrl` snaps to the layer's corners, edge midpoints and centre. `Shift`-click adds to the selection. |
 | **Razor** | Nothing in the Viewer. Click a layer in the Timeline to cut it there. `Shift` cuts every layer at that frame. |
-| **Shape** | `Shift` keeps the width and height equal. `Alt` draws a mask on a selected shape layer. |
-| **Pen** | A drag pulls out a point's handles, and `Alt` pulls out one only. `Shift` holds a new point or a handle to a horizontal, vertical or 45° line. `Backspace` or `Ctrl+Z` removes the last point. `Esc` or `Enter` ends the path and leaves it open. With a **Path** row selected in the Timeline it draws no new path: a click on that path's line adds a point, and `Alt` on a point converts it. |
+| **Shape** | `Shift` keeps the width and height equal. `Alt` during the drag grows the shape on every side from where the drag began, and `Alt`+`Shift` does both. `Alt` held before the drag draws a mask on a selected shape layer. |
+| **Pen** | A drag pulls out a point's handles, and `Alt` pulls out one only. `Shift` holds a new point or a handle to a horizontal, vertical or 45° line. `Backspace`, `Delete` or `Ctrl+Z` removes the last point. `Esc` or `Enter` ends the path and leaves it open. With a **Path** row selected in the Timeline it draws no new path: a click on that path's line adds a point, a click on either end of an open path carries it on, and `Alt` on a point converts it. |
 | **Add vertex** | A click on a path's line adds a point there. |
 | **Delete vertex** | A click on a point removes it. |
 | **Convert vertex** | A click on a point switches it between corner and smooth. A drag on a point pulls out a pair of handles, and a drag on a handle moves that handle alone. |
@@ -84,11 +84,8 @@ The camera tools move the active camera whatever is selected. In a fixed or cust
 
 With a **layer selected**, these draw a [mask](/use/masks/) on the layer. With **nothing
 selected**, they create a [shape layer](/use/shapes/) at the top of the composition. With a
-**shape layer selected**, they add a shape to it, and `Alt` draws a mask on it instead.
-
-:::note[Not yet built]
-Vertical text is not built, and is left off the toolbar.
-:::
+**shape layer selected**, they add a shape to it, and `Alt` held before you draw makes a mask on
+it instead.
 
 ## Tool options
 
@@ -121,7 +118,9 @@ shipped, and does nothing with the toolbar on the left.
 - With a Shape tool or the Pen, click the word **Fill** or **Stroke** to choose **Solid
   colour** or **None**. A well set to None wears a red slash.
 - With shape layers selected, **Fill**, **Stroke** and **Width** show and set those layers'
-  shapes, and the tool's own are left as they were. The Selection tool does not show them.
+  shapes, and the tool's own are left as they were. `Alt`-click **Fill** or **Stroke** to step the shapes
+  through Flat, Linear, Radial and Angle, then Along the path for **Stroke**. The Selection
+  tool does not show them.
   See [Fills and strokes](/use/shapes/#fills-and-strokes).
 - **Hardness** runs from 0%, a brush that fades from its centre, to 100%, a hard edge.
 - **Pressure** lets a stylus's pressure widen the mark.

@@ -5,18 +5,17 @@ use std::collections::HashMap;
 use super::*;
 
 #[derive(Default)]
-pub(super) struct ArenaPool {
+pub(super) struct ArenaPool<'a> {
+    settled: Option<&'a Settled>,
     pub(super) arenas: Vec<ResolvedStack>,
     answered: HashMap<(Uuid, ParamId, u64), Option<Value>>,
-    #[cfg(test)]
-    pub(super) allocations: usize,
-    #[cfg(test)]
-    pub(super) reuses: usize,
-    #[cfg(test)]
-    pub(super) high_water: usize,
 }
 
 impl Eval<'_> {
+    pub(super) fn settled(&self) -> Option<&Settled> {
+        self.arenas.borrow().settled
+    }
+
     pub(super) fn output(&self, node: Uuid, port: &str, t: f64, depth: u32) -> Option<Value> {
         let key = (node, ParamId::new(port), t.to_bits());
         if let Some(known) = self.arenas.borrow().answered.get(&key) {
@@ -32,24 +31,47 @@ impl Eval<'_> {
     }
 }
 
-impl ArenaPool {
-    #[cfg(test)]
-    pub(super) fn checked_out(&mut self, reused: bool) {
-        if reused {
-            self.reuses += 1;
-        } else {
-            self.allocations += 1;
+pub(crate) struct Settled {
+    t: f64,
+    bags: Vec<(Uuid, ResolvedStack)>,
+}
+
+impl Settled {
+    pub(crate) fn new(graph: &LayerGraph, t: f64, context: &Arc<ExpressionContext>) -> Self {
+        let bags = graph.nodes.iter().filter_map(|inst| {
+            let def = super::super::catalogue::BUILTIN_DEFS.get(&inst.effect.match_name)?;
+            let mut bag = ResolvedStack::new();
+            resolve_into_arena(
+                def,
+                inst,
+                NodeRef::Driver(inst.id),
+                t,
+                0.0,
+                1.0,
+                &MarkerContext::NONE,
+                &mut bag,
+                Arc::clone(context),
+                ResolvedDrivers::NONE,
+            );
+            Some((inst.id, bag))
+        });
+        Self {
+            t,
+            bags: bags.collect(),
         }
     }
 
-    #[cfg(not(test))]
-    pub(super) fn checked_out(&mut self, _reused: bool) {}
-
-    #[cfg(test)]
-    pub(super) fn returned(&mut self) {
-        self.high_water = self.high_water.max(self.arenas.len());
+    pub(super) fn bag(&self, node: Uuid, t: f64) -> Option<&ResolvedStack> {
+        let (_, bag) = self.bags.iter().find(|(id, _)| *id == node)?;
+        (self.t.to_bits() == t.to_bits()).then_some(bag)
     }
+}
 
-    #[cfg(not(test))]
-    pub(super) fn returned(&mut self) {}
+impl<'a> ArenaPool<'a> {
+    pub(super) fn over(settled: Option<&'a Settled>) -> Self {
+        Self {
+            settled,
+            ..Self::default()
+        }
+    }
 }

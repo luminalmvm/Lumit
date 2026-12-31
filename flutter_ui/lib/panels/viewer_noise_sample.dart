@@ -25,6 +25,7 @@ import 'package:lumit_flutter/src/rust/api/denoise.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -33,6 +34,7 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart' show sampledExpression, timeOfFrame;
 import '../state/dock.dart' show Panel;
 import '../widgets/controls.dart' show ThemeScope, dragDevices;
+import '../widgets/drag_escape.dart';
 import 'effect_param_row_frb.dart' show scalarValueAt;
 import 'layer_fold_frb.dart' show effectPath;
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -106,6 +108,7 @@ class ViewerNoiseSample extends StatefulWidget {
 }
 
 class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
+  final DragEscape _escape = DragEscape();
   _Square? _held;
   _Grip _grip = _Grip.move;
   Offset _patch = Offset.zero;
@@ -122,6 +125,12 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
   _Grip? _hoverGrip;
 
   LumitUiState get _ui => widget.uiState;
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Positioned.fill(
@@ -141,6 +150,7 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
             // effect was switched off) takes the drag with it: its detector
             // left the tree, so no end or cancel ever arrives.
             if (_held != null && !squares.any((s) => s.key == _held!.key)) {
+              _escape.end();
               _held = null;
               _centre = null;
               _side = null;
@@ -281,6 +291,7 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
     if (rows.fixed) return;
     final landing = _landing[rows.key];
     final s = landing == null ? rows : rows.at(landing.$1, landing.$2);
+    _escape.begin(_drop);
     setState(() {
       _held = s;
       _grip = grip;
@@ -318,6 +329,7 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
   }
 
   Future<void> _end() async {
+    _escape.end();
     final s = _held;
     final centre = _centre, side = _side;
     setState(() {
@@ -341,6 +353,11 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
   }
 
   void _cancel() {
+    _escape.end();
+    _drop();
+  }
+
+  void _drop() {
     if (_held == null) return;
     setState(() {
       _held = null;
@@ -354,7 +371,6 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
     final rows = _ui.selectedProperties.value;
     if (picked.isEmpty && rows.isEmpty) return const [];
     final owner = _ui.selectedEffectsLayer?.internallayerId;
-    final frame = _ui.playheadFrame.value;
     late final boxes = {for (final b in widget.boxes()) b.id: b};
     final out = <_Square>[];
     for (final entry in _ui.model.layers) {
@@ -371,6 +387,8 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
         // A layer that is not on the picture has nowhere to put a square.
         final box = boxes[layerId];
         if (box == null || box.bounds.isEmpty) continue;
+        final frame = _ui.playheadFrame.value;
+        final comp = onClock(widget.comp, entry.layer);
         BridgeScalar? held(String id) =>
             switch (fx.values.where((v) => v.id == id).firstOrNull?.value) {
               BridgeEffectValue_Float(:final field0) => field0,
@@ -379,10 +397,10 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
         double? at(String id) {
           final s = held(id);
           return s is BridgeScalar_Expression
-              ? sampledExpression(s, timeOfFrame(widget.comp, frame),
+              ? sampledExpression(s, timeOfFrame(comp, frame),
                   entry.layer, _ui.model.heldRevision,
                   row: BridgeExpressionRow.effect(effect: fx.id, param: id))
-              : scalarValueAt(s, widget.comp, frame);
+              : scalarValueAt(s, comp, frame);
         }
 
         final x = at(sampleX), y = at(sampleY), side = at(sampleSize);

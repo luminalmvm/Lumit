@@ -5,11 +5,13 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import '../lib.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `analysis_range`, `boundary_of`, `comp_source`, `job_of`, `layer_source`, `media_rate`, `press`, `prompt_of`, `read`, `read`, `roto_block_mut`, `roto_block`, `solve_frame`, `source_frame_at`, `status_of`, `stroke_of`
+// These functions are ignored because they are not marked as `pub`: `analysis_range`, `boundary_of`, `comp_source`, `job_of`, `layer_source`, `media_rate`, `press`, `prompt_of`, `read`, `read`, `roto_block_mut`, `roto_block`, `solve_frame`, `source_frame_at`, `source_of`, `status_of`, `stroke_of`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The Roto brush `effect` on `layer`, as its status row draws it.
@@ -60,11 +62,10 @@ int rotoSourceFrame({required LayerReference layer, required int frame}) =>
 /// Empty — no run, outside the propagated span, the cache folder deleted — is
 /// the passthrough's honest answer and never a fault.
 ///
-/// ponytail: a full-plane scan per frame change (~2 ms at 1080p) emitting
-/// stride-thinned edge *pixels* rather than a traced contour, so a hairline edge
-/// draws as dots rather than as a line. The upgrade is a contour traced once and
-/// filed with the run. Observable trigger: the boundary reading as dotted at
-/// ordinary magnification, or a scrub with the overlay up dropping frames.
+/// ponytail: a full-plane scan per frame change (~2 ms at 1080p) emitting edge
+/// *pixels*, which the overlay joins, rather than a traced contour. The upgrade
+/// is a contour traced once and filed with the run. Observable trigger: a scrub
+/// with the overlay up dropping frames.
 Float32List rotoBoundary({required UuidValue effect, required int frame}) =>
     BridgeLib.instance.api
         .crateApiRotoRotoBoundary(effect: effect, frame: frame);

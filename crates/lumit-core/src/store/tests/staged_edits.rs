@@ -6,6 +6,7 @@ fn volume(comp: Uuid, layer: Uuid, db: f64) -> Op {
         comp,
         layer,
         animation: Animation::Static(db),
+        slot: None,
     }
 }
 
@@ -42,7 +43,18 @@ fn a_staged_edit_never_reaches_the_document_its_history_or_anyone_listening() {
     let steps = store.journal_ops().len();
 
     tick(&store, &[volume(comp, layer, -6.0)]);
-    tick(&store, &[volume(comp, layer, -9.0)]);
+    for levels in [&[-7.0][..], &[-8.0, -9.0]] {
+        store.stage_arm();
+        let mut edit = store.begin_edit();
+        for level in levels {
+            edit = edit
+                .stage(volume(comp, layer, *level))
+                .expect("valid volume");
+        }
+        assert!(store.commit_edit(edit).is_some());
+        store.stage_disarm();
+        assert_eq!(store.revision(), revision);
+    }
 
     assert_eq!(
         volume_of(&staged(&store), comp, layer),
@@ -116,6 +128,7 @@ fn an_edit_from_another_thread_mid_gesture_is_committed_and_kept() {
                 comp,
                 layer,
                 animation: Animation::Static(0.5),
+                slot: None,
             })
             .expect("a background edit lands")
     })
@@ -162,4 +175,68 @@ fn a_staged_move_in_time_holds_the_sound_and_a_level_change_does_not() {
     assert!(!store.stage_holds_sound());
     store.stage_end();
     assert!(!store.stage_holds_sound());
+}
+
+#[test]
+fn an_edit_lands_over_a_file_relinked_since_it_began_and_not_over_another_edit() {
+    let (store, comp, layer) = doc_with_layer();
+    let id = Uuid::now_v7();
+    let media = |path: &str| MediaRef {
+        relative_path: path.into(),
+        absolute_path: format!("/media/{path}"),
+        fingerprint: None,
+        extra: serde_json::Map::new(),
+    };
+    store
+        .commit(Op::AddItem {
+            index: 0,
+            item: Box::new(ProjectItem::Footage(FootageItem {
+                sequence: None,
+                id,
+                name: "shot".into(),
+                media: media("lost.mp4"),
+                extra: serde_json::Map::new(),
+                colour_space: None,
+                source_layer: None,
+                interpretation: Default::default(),
+            })),
+        })
+        .expect("footage goes in");
+    let relink = |path: &str| {
+        store
+            .commit_apart(Op::SetMediaRef {
+                id,
+                media: Box::new(media(path)),
+            })
+            .expect("a relink lands")
+    };
+    let level = |db: f64| {
+        store
+            .begin_edit()
+            .stage(volume(comp, layer, db))
+            .expect("valid volume")
+    };
+
+    let edit = level(-6.0);
+    relink("found.mp4");
+    let (doc, revision) = store.commit_edit(edit).expect("the edit lands");
+    assert_eq!(revision, store.revision());
+    assert_eq!(volume_of(&doc, comp, layer), Animation::Static(-6.0));
+    let base = store.snapshot();
+    let relinked = relink("again.mp4");
+    assert_eq!(volume_of(&relinked, comp, layer), Animation::Static(-6.0));
+    assert!(store
+        .commit_if_current(&base, volume(comp, layer, -9.0))
+        .expect("valid volume"));
+    let now = store.snapshot();
+    assert!(matches!(&now.items[0], ProjectItem::Footage(f) if f.media == media("again.mp4")));
+    assert_eq!(volume_of(&now, comp, layer), Animation::Static(-9.0));
+
+    let late = level(-12.0);
+    store.commit(volume(comp, layer, -3.0)).expect("an edit");
+    assert!(store.commit_edit(late).is_none());
+    assert_eq!(
+        volume_of(&store.snapshot(), comp, layer),
+        Animation::Static(-3.0)
+    );
 }

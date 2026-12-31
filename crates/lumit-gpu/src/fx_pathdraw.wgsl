@@ -38,7 +38,8 @@ struct Params {
     count: u32,             // how many pieces are real
     style: u32,             // 0 on original, 1 on transparent, 2 reveal original
     matte_on: f32,          // 1 = the matte scales Opacity per pixel
-    _pad1: u32,
+    origin_x: f32,
+    origin_y: f32,
     // (ax, ay, bx, by) in raster pixels.
     segs: array<vec4<f32>, 512>,
     // Four pieces' distances-along to an element; index i is arcs[i/4][i%4].
@@ -75,9 +76,9 @@ fn warp(pt: vec2<f32>) -> vec2<f32> {
     if (p.wiggle_amp <= 0.0) {
         return pt;
     }
-    let q = pt * p.wiggle_freq;
-    let wx = nc_value3(p.seed, 0u, q.x, q.y, p.wiggle_tick, 0) * 2.0 - 1.0;
-    let wy = nc_value3(p.seed, 1u, q.x, q.y, p.wiggle_tick, 0) * 2.0 - 1.0;
+    let q = (pt - vec2<f32>(p.origin_x, p.origin_y)) * p.wiggle_freq;
+    let wx = nc_value3(p.seed, 0u, q.x, q.y, p.wiggle_tick, 0);
+    let wy = nc_value3(p.seed, 1u, q.x, q.y, p.wiggle_tick, 0);
     return pt + vec2<f32>(wx, wy) * p.wiggle_amp;
 }
 

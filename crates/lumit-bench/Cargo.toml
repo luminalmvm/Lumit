@@ -6,9 +6,8 @@ license = "GPL-3.0-only"
 # Never goes to crates.io: these crates are the application, and they
 # reference each other by path (docs/05-ARCHITECTURE.md).
 publish = false
-# Two binaries live here now - the harness itself and `ofx-bench` - so a bare
-# `cargo run -p lumit-bench` has to be told which one it means. It means this
-# one; docs/13-PERFORMANCE-RULES.md §7.3 and the CI gate both call it that way.
+# A bare `cargo run -p lumit-bench` has to be told which binary it means:
+# docs/13-PERFORMANCE-RULES.md §7.3 and the CI gate both call it that way.
 default-run = "lumit-bench"
 
 # The headless performance harness (docs/13-PERFORMANCE-RULES.md §7.3).
@@ -21,12 +20,14 @@ default-run = "lumit-bench"
 # The long cut's sound scenarios mix a plan and fill its blocks the way the
 # engine's own two threads do, and summarise a file's peaks.
 lumit-audio = { path = "../lumit-audio" }
+lumit-budget = { path = "../lumit-budget" }
 lumit-core = { path = "../lumit-core" }
 # The sound file a long cut's mix reads from.
 lumit-media = { path = "../lumit-media" }
 # The per-effect scenarios (B12-B14) time one pass rather than a whole comp, so
 # they build a texture and a context themselves; `no_adapter()` is also the
 # polite-skip convention the GPU oracles use.
+lumit-extensions = { path = "../lumit-extensions" }
 lumit-gpu = { path = "../lumit-gpu" }
 # The long-form scenarios commit edits the way the application does, into the
 # crash journal, and the journal is this crate's.
@@ -38,6 +39,10 @@ glam = "0.29"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = "1"
+wgpu = "24"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

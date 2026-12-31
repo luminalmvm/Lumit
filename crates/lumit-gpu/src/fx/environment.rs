@@ -10,6 +10,8 @@
 //! is with the shader, `environment.wgsl`.
 
 use crate::fx::FxEngine;
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use std::sync::{Arc, Mutex};
 use wgpu::util::DeviceExt;
@@ -236,7 +238,7 @@ pub(crate) struct EnvironmentFx {
 }
 
 impl EnvironmentFx {
-    fn new(device: &wgpu::Device) -> Self {
+    pub(super) fn new(device: &wgpu::Device) -> Self {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -300,7 +302,7 @@ impl EnvironmentFx {
                 filtering(9),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("environment"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
@@ -316,7 +318,7 @@ impl EnvironmentFx {
                 bind_group_layouts: &[layout],
                 push_constant_ranges: &[],
             });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,
@@ -499,7 +501,7 @@ impl EnvironmentFx {
 }
 
 impl FxEngine {
-    fn environment_fx(&self, ctx: &GpuContext) -> &EnvironmentFx {
+    pub(super) fn environment_fx(&self, ctx: &GpuContext) -> &EnvironmentFx {
         self.environment
             .get_or_init(|| EnvironmentFx::new(&ctx.device))
     }
@@ -560,7 +562,9 @@ impl FxEngine {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let column = |c: [f32; 3]| [c[0], c[1], c[2], 0.0];

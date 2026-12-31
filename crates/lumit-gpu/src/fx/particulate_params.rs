@@ -101,12 +101,16 @@ pub(super) struct ParticulateParams {
     pub(super) tile_scale: u32,
     /// Whether `curves` carries a colour ramp after its two tables.
     pub(super) ramp: u32,
-    pub(super) _pad: u32,
+    pub(super) pile: u32,
 
     pub(super) sprite_time: u32,
     pub(super) sprite_count: u32,
     pub(super) sprite_cols: u32,
     pub(super) sprite_rate: f32,
+    pub(super) part_x: i32,
+    pub(super) part_y: i32,
+    pub(super) part_w: u32,
+    pub(super) part_h: u32,
 }
 
 impl ParticulateParams {
@@ -195,11 +199,15 @@ impl ParticulateParams {
             scan_len: scan_len(cap, w, h),
             tile_scale: tile_scale(w, h),
             ramp: u32::from(op.curves.len() > 2 * super::colour::CURVE_TABLE),
-            _pad: 0,
+            pile: 0,
             sprite_time: op.sprite_frames.time,
             sprite_count: op.sprite_frames.count,
             sprite_cols: op.sprite_frames.cols(),
             sprite_rate: op.sprite_frames.rate,
+            part_x: 0,
+            part_y: 0,
+            part_w: 0,
+            part_h: 0,
         }
     }
 }

@@ -308,7 +308,6 @@ const assets = [
     background: var(--c);
   }
 
-  /* The same choice as the stack, as three names. */
   .pick {
     display: inline-flex;
     margin-top: 26px;
@@ -387,9 +386,6 @@ const assets = [
   import { eachPage, until } from "../scripts/page";
 
   eachPage((signal) => {
-    // Picking a ground, from the stack or from its name: that layer comes to
-    // the front, the other two keep their order behind it, and the files under
-    // the names become that ground's.
     for (const asset of document.querySelectorAll<HTMLElement>("[data-asset]")) {
       const layers = [...asset.querySelectorAll<HTMLButtonElement>("[data-ground]")];
       const names = [...asset.querySelectorAll<HTMLButtonElement>("[data-pick]")];

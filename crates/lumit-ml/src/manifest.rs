@@ -58,6 +58,7 @@ pub enum Kind {
     /// ONNX Runtime and its provider libraries. Exactly one may be installed.
     Runtime,
     Model,
+    Program,
 }
 
 /// What a pack does. This is what Lumit's code binds to; the architecture is
@@ -70,6 +71,8 @@ pub enum Task {
     Matte,
     Segmentation,
     Speech,
+    Alignment,
+    Diarization,
     Voice,
 }
 
@@ -81,6 +84,8 @@ impl fmt::Display for Task {
             Task::Matte => "matte",
             Task::Segmentation => "segmentation",
             Task::Speech => "speech",
+            Task::Diarization => "diarization",
+            Task::Alignment => "alignment",
             Task::Voice => "voice",
         })
     }
@@ -96,6 +101,7 @@ pub enum Unpack {
     /// out of it.
     #[serde(rename = "tar.gz")]
     TarGz,
+    Folder,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +129,32 @@ pub struct Platform {
     /// Unpacked in the order written, so a later entry may overwrite an
     /// earlier one deliberately.
     pub downloads: Vec<Download>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cuda: Option<Acceleration>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub runs: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Acceleration {
+    pub downloads: Vec<Download>,
+    pub installed_bytes: u64,
+    pub licence_url: String,
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+impl Platform {
+    pub(crate) fn active(&self) -> impl Iterator<Item = &Download> {
+        self.downloads.iter().chain(
+            self.cuda
+                .iter()
+                .filter(|c| c.enabled)
+                .flat_map(|c| &c.downloads),
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -368,10 +400,6 @@ pub struct Whisper {
     /// sound counts as speech.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vad: Option<String>,
-    /// A speaker model, which turns a second of a voice into a fingerprint.
-    /// Without it nobody is told apart.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub voices: Option<String>,
     /// The log-mel spectrogram, `[1, mels, 3000]`.
     pub features: String,
     /// What the encoder hands the decoder, `[1, 1500, width]`.
@@ -401,10 +429,6 @@ pub struct Whisper {
     pub vad_output: String,
     /// Silero's state out, fed back on the next chunk.
     pub vad_state_out: String,
-    /// The speaker model's filterbank in, `[1, frames, 80]`.
-    pub voices_input: String,
-    /// The speaker model's fingerprint out, `[1, width]`.
-    pub voices_output: String,
 }
 
 impl Default for Whisper {
@@ -417,7 +441,6 @@ impl Default for Whisper {
             config: "config.json".into(),
             translates: true,
             vad: None,
-            voices: None,
             features: "input_features".into(),
             hidden: "last_hidden_state".into(),
             input_ids: "input_ids".into(),
@@ -432,8 +455,23 @@ impl Default for Whisper {
             vad_rate: "sr".into(),
             vad_output: "output".into(),
             vad_state_out: "stateN".into(),
-            voices_input: "x".into(),
-            voices_output: "embedding".into(),
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CohereWeights {
+    #[default]
+    Q4,
+    Int8,
+}
+
+impl CohereWeights {
+    pub(crate) fn graphs(self) -> [&'static str; 2] {
+        match self {
+            Self::Q4 => ["encoder_model_q4.onnx", "decoder_model_merged_q4.onnx"],
+            Self::Int8 => ["encoder_model_int8.onnx", "decoder_model_merged_int8.onnx"],
         }
     }
 }
@@ -455,6 +493,19 @@ pub enum Arch {
     Sam2(Sam2),
     /// Speech, Whisper. Boxed, because it names far more than the others.
     Whisper(Box<Whisper>),
+    Cohere {
+        nano: bool,
+        #[serde(default)]
+        weights: CohereWeights,
+    },
+    GigaAm,
+    Parakeet,
+    Nemotron,
+    Diarization,
+    QwenLarge,
+    QwenSmall,
+    QwenAlign,
+    OmniAlign,
     DeepFilter(deep_filter::DeepFilter),
 }
 
@@ -468,8 +519,15 @@ impl Arch {
             Arch::DepthAnything(_) | Arch::DepthAnything3(_) | Arch::DepthPro(_) => Task::Depth,
             Arch::Rvm(_) | Arch::Birefnet(_) => Task::Matte,
             Arch::Sam2(_) => Task::Segmentation,
-            Arch::Whisper(_) => Task::Speech,
+            Arch::Whisper(_)
+            | Arch::Cohere { .. }
+            | Arch::GigaAm
+            | Arch::Parakeet
+            | Arch::QwenLarge
+            | Arch::QwenSmall => Task::Speech,
+            Arch::Diarization => Task::Diarization,
             Arch::DeepFilter(_) => Task::Voice,
+            Arch::Nemotron | Arch::QwenAlign | Arch::OmniAlign => Task::Alignment,
         }
     }
 
@@ -483,6 +541,57 @@ impl Arch {
             Arch::Rvm(m) => vec![m.file.as_str()],
             Arch::Birefnet(m) => vec![m.file.as_str()],
             Arch::Sam2(m) => vec![m.encoder.as_str(), m.decoder.as_str()],
+            Arch::Diarization => vec![
+                "diarization.onnx",
+                "eres2net.onnx",
+                "sr-corrnet.onnx",
+                "features.bin",
+            ],
+            Arch::Nemotron => crate::speech::nemotron::FILES.to_vec(),
+            Arch::Cohere { nano, weights } => {
+                let mut files = weights.graphs().to_vec();
+                files.extend(match weights {
+                    CohereWeights::Q4 => [
+                        "encoder_model_q4.onnx_data",
+                        "decoder_model_merged_q4.onnx_data",
+                    ],
+                    CohereWeights::Int8 => [
+                        "encoder_model_int8.onnx_data",
+                        "decoder_model_merged_int8.onnx_data",
+                    ],
+                });
+                files.extend(["tokenizer.json", "alignment_tokenizer.json"]);
+                if !nano {
+                    files.push("encoder_model_q4.onnx_data_1");
+                }
+                files
+            }
+            Arch::GigaAm => vec![
+                "v4_ctc.fp16.onnx",
+                "v4_ctc_vocab.txt",
+                "v4_ctc_e2e_vocab.txt",
+                "vad.onnx",
+            ],
+            Arch::OmniAlign => vec!["alignment.onnx", "vocab.json"],
+            Arch::QwenAlign => vec![
+                "encoder.onnx",
+                "decoder.onnx",
+                "pieces.json",
+                "boundary.onnx",
+            ],
+            Arch::QwenLarge | Arch::QwenSmall => vec![
+                "encoder.onnx",
+                "decoder.onnx",
+                "pieces.json",
+                "silero_vad.onnx",
+            ],
+            Arch::Parakeet => vec![
+                "encoder-model.int8.onnx",
+                "decoder_joint-model.int8.onnx",
+                "nemo128.onnx",
+                "vocab.txt",
+                "silero_vad.onnx",
+            ],
             Arch::Whisper(m) => [
                 Some(&m.encoder),
                 Some(&m.decoder),
@@ -490,7 +599,6 @@ impl Arch {
                 Some(&m.generation),
                 Some(&m.config),
                 m.vad.as_ref(),
-                m.voices.as_ref(),
             ]
             .into_iter()
             .flatten()
@@ -551,9 +659,8 @@ impl Manifest {
 
     #[must_use]
     pub fn download_size(&self) -> u64 {
-        self.platform().map_or(0, |platform| {
-            platform.downloads.iter().map(|d| d.size).sum()
-        })
+        self.platform()
+            .map_or(0, |platform| platform.active().map(|d| d.size).sum())
     }
 
     /// What the addon folder should hold once installed, with the size of
@@ -565,7 +672,7 @@ impl Manifest {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for download in &platform.downloads {
+        for download in platform.active() {
             match download.unpack {
                 Unpack::File => out.push((download.dest.clone(), Some(download.size))),
                 Unpack::Zip | Unpack::TarGz => out.extend(
@@ -574,6 +681,7 @@ impl Manifest {
                         .values()
                         .map(|dest| (dest.clone(), None::<u64>)),
                 ),
+                Unpack::Folder => out.push((platform.runs.clone(), None)),
             }
         }
         out
@@ -637,6 +745,44 @@ pub fn parse(text: &str) -> Result<Manifest, MlError> {
         for download in &platform.downloads {
             check_download(download)?;
         }
+        let whole = matches!(&platform.downloads[..], [one] if one.unpack == Unpack::Folder);
+        let folders = platform
+            .downloads
+            .iter()
+            .any(|d| d.unpack == Unpack::Folder);
+        let runs = platform.runs.split('/').all(is_plain_name);
+        if match manifest.kind {
+            Kind::Program => !(whole && runs),
+            _ => folders || !platform.runs.is_empty(),
+        } {
+            return Err(MlError::Invalid(format!(
+                "the {key} block does not say what the addon runs"
+            )));
+        }
+        if let Some(cuda) = &platform.cuda {
+            if manifest.kind != Kind::Runtime
+                || manifest.id != crate::runtime::RUNTIME_ID
+                || !matches!(key.as_str(), "windows-x86_64" | "linux-x86_64")
+                || cuda.downloads.is_empty()
+                || cuda.installed_bytes == 0
+                || !cuda.licence_url.starts_with("https://")
+            {
+                return Err(MlError::Invalid("cuda".into()));
+            }
+            let mut names = std::collections::BTreeSet::new();
+            for download in platform.downloads.iter().chain(&cuda.downloads) {
+                check_download(download)?;
+                for name in download
+                    .entries
+                    .values()
+                    .chain(std::iter::once(&download.dest).filter(|s| !s.is_empty()))
+                {
+                    if !names.insert(name.to_ascii_lowercase()) {
+                        return Err(MlError::Invalid(name.clone()));
+                    }
+                }
+            }
+        }
     }
     if manifest.platform().is_none() {
         return Err(MlError::Invalid(
@@ -645,8 +791,8 @@ pub fn parse(text: &str) -> Result<Manifest, MlError> {
     }
 
     match (manifest.kind, &manifest.model) {
-        (Kind::Runtime, Some(_)) => {
-            return Err(MlError::Invalid("the runtime carries no model".into()))
+        (Kind::Runtime | Kind::Program, Some(_)) => {
+            return Err(MlError::Invalid("only a model pack carries a model".into()))
         }
         (Kind::Model, None) => {
             return Err(MlError::Invalid("a model pack needs a model block".into()))
@@ -659,6 +805,15 @@ pub fn parse(text: &str) -> Result<Manifest, MlError> {
                     model.arch.task()
                 )));
             }
+            if matches!(
+                model.arch,
+                Arch::Cohere {
+                    nano: false,
+                    weights: CohereWeights::Int8
+                }
+            ) {
+                return Err(MlError::Invalid("INT8 requires Cohere Nano".into()));
+            }
             for file in model.arch.files() {
                 if !is_plain_name(file) {
                     return Err(MlError::Invalid(format!(
@@ -667,7 +822,7 @@ pub fn parse(text: &str) -> Result<Manifest, MlError> {
                 }
             }
         }
-        (Kind::Runtime, None) => {}
+        (Kind::Runtime | Kind::Program, None) => {}
     }
 
     Ok(manifest)
@@ -685,6 +840,7 @@ fn check_download(download: &Download) -> Result<(), MlError> {
         return Err(MlError::Invalid("a download with no size".into()));
     }
     match download.unpack {
+        Unpack::Folder => {}
         Unpack::File => {
             if !is_plain_name(&download.dest) {
                 return Err(MlError::Invalid(format!(

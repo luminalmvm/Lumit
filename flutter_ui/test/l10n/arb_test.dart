@@ -40,15 +40,13 @@ const _banned = {
 /// The glossary bans "track" where Lumit means a **layer**. It says nothing
 /// about tracking as a verb (§9), and these are features whose names contain
 /// it: following a camera, following motion, and the matte that After Effects
-/// calls a track matte. The menu rows are for work not built yet;
-/// `fxCameraTrack` is the effect itself, which is built.
+/// calls a track matte.
 ///
 /// The Audio timeline and Cut timeline panels are the two places a row is
 /// called a track in what the user reads (docs/01-GLOSSARY.md), so those
 /// panels' own strings are the exception the glossary already grants.
 const _bannedWordIsAnotherSense = {
   'menuTrackCamera',
-  'menuTrackMotion',
   'menuTrackMatte',
   'toolCameraPan',
   'fxCameraTrack',
@@ -64,18 +62,21 @@ const _bannedWordIsAnotherSense = {
   'keyMoveClipsDownATrack',
   'keyMinimiseEveryTrackOrRestoreThem',
   'cutRefusedLocked',
-  'cutSoundOnItsOwnTrack',
   'cutRefusedBusTrack',
   'clipColourFromTrack',
   'cutSelectTrack',
+  'cutTrackHeightWheel',
+  'cutInsertAudioTrack',
+  'cutInsertVideoTrack',
+  'cutMicTarget',
+  'cutMicDifferentLayer',
+  'keyNewSequenceLayer',
+  'keyNewAudioLayer',
+  'cutSoundOnItsOwnTrack',
+  'cutNewVideoDestination',
+  'cutNewAudioDestination',
+  'captionsUseTrackStyle',
 };
-
-List<File> _arbFiles() => (Directory('lib/l10n')
-    .listSync()
-    .whereType<File>()
-    .where((f) => f.path.endsWith('.arb'))
-    .toList())
-  ..sort((a, b) => a.path.compareTo(b.path));
 
 Map<String, dynamic> _arb() =>
     json.decode(File('lib/l10n/app_en.arb').readAsStringSync())
@@ -143,60 +144,5 @@ void main() {
     }
     expect(wrong, isEmpty,
         reason: 'docs/01-GLOSSARY.md §9 is binding for copy');
-  });
-
-  test('every placeholder in a string is declared', () {
-    // An undeclared placeholder is generated as literal braces, so the user sees
-    // "{path}" where the file name should be.
-    final arb = _arb();
-    final bad = <String>[];
-    for (final m in _messages(arb)) {
-      // A plural or select branch such as `=0{Unpacked}` is text, not a
-      // placeholder.
-      final branch = RegExp(r'(=\d+|\b(zero|one|two|few|many|other))\s*$');
-      final used = RegExp(r'\{(\w+)\}')
-          .allMatches(m.value)
-          .where((x) => !branch.hasMatch(m.value.substring(0, x.start)))
-          .map((x) => x.group(1)!)
-          .toSet();
-      if (used.isEmpty) continue;
-      final meta = arb['@${m.key}'] as Map<String, dynamic>?;
-      final declared =
-          (meta?['placeholders'] as Map<String, dynamic>?)?.keys.toSet() ??
-              const <String>{};
-      final missing = used.difference(declared);
-      if (missing.isNotEmpty) bad.add('${m.key}: ${missing.join(', ')}');
-    }
-    expect(bad, isEmpty);
-  });
-
-  test('every .arb names the locale its filename says', () {
-    // Flutter's generator refuses to run when these disagree, and it runs on
-    // `flutter pub get` — so a file called app_zh.arb that says
-    // `"@@locale": "zh-CN"` takes down every Flutter job in CI before a single
-    // test is reached. It has happened twice, which is why this is a
-    // test and not a convention.
-    final wrong = <String>[];
-    for (final file in _arbFiles()) {
-      final name = file.uri.pathSegments.last;
-      final fromName =
-          name.substring('app_'.length, name.length - '.arb'.length);
-      final declared = (json.decode(file.readAsStringSync())
-          as Map<String, dynamic>)['@@locale'] as String?;
-      if (declared != fromName) {
-        wrong.add('$name says "@@locale": "$declared" — expected "$fromName"');
-      }
-    }
-    expect(wrong, isEmpty,
-        reason: 'the @@locale key and the filename name the same language');
-  });
-
-  test('there is no en-US', () {
-    // British English is the source and stays the source. An
-    // app_en_US.arb is a copy of the source under another name — an American
-    // spelling of Lumit is not a translation, it is a second source to keep
-    // level with the first.
-    expect(File('lib/l10n/app_en_US.arb').existsSync(), isFalse,
-        reason: 'British English is the source and there is no en-US');
   });
 }

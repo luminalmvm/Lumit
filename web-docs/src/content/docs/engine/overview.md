@@ -34,9 +34,8 @@ Each OpenFX plugin bundle and each audio plugin file runs in a process of its ow
 
 ## GPU first
 
-The rendering pipeline works on the GPU, using D3D12, Vulkan, or Metal depending on 
-your platform. Where no graphics card answers, Lumit draws on the processor through the
-system's software rasteriser, where it has one.
+Lumit renders on the GPU using Vulkan on Windows and Linux and Metal on macOS.
+On Windows and Linux the desktop interface and renderer share a Vulkan device.
 
 ## Related
 

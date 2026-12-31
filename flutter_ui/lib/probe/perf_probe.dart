@@ -62,16 +62,9 @@ class CountingBridgeHandler extends BaseHandler {
 /// `[t0, t1)` (micros on [developer.Timeline.now]'s clock, which is the clock
 /// [FrameTiming] stamps carry).
 ///
-/// The probe's fps is counted over these and only these. Counting whatever
-/// landed in the bucket instead — as the probe once did — mixes in
-/// frames from the settle either side of the gesture, misses whatever the
-/// engine's timings batch (flushed up to a second late) had not delivered
-/// when the bucket closed, and divides by a wall clock that includes the
-/// 300 ms tail, reading every gesture ~15% slow. The window also makes the
-/// per-frame vsync gaps computable, which is what told the scroll story:
-/// frames track wheel notches one for one, and the "missing" frames were
-/// notches grinding against the scroll extent's stops, where drawing nothing
-/// is correct.
+/// The probe's fps is counted over these and only these: frames from the settle
+/// either side of the gesture must not mix in, and the engine flushes its
+/// timings batch up to a second late.
 List<FrameTiming> framesWithin(List<FrameTiming> frames, int t0, int t1) => [
       for (final f in frames)
         if (f.timestampInMicroseconds(dart_ui.FramePhase.vsyncStart) >= t0 &&

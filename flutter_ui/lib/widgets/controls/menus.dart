@@ -18,24 +18,80 @@ import 'popups.dart';
 import 'text_field.dart' show composingInField;
 
 /// The tick column of a menu row: the set's checkmark where the row is on, and
-/// an empty slot of the same width where it is not, so a menu's names line up
-/// whether anything in it is ticked or nothing is.
+/// an empty slot of the same width where it is not, so the names line up. The
+/// only row in its group that can be ticked has no slot until it is on.
 ///
-/// The mark is a glyph, not the character `✓`: a character is drawn by
-/// whichever font has it, at whatever weight that font gives it, and sat beside
-/// the set's own marks at three different weights across three menus. The glyph
-/// takes the row's text colour like any other — [MenuRow] puts `bodyPrimary` on
-/// its children — and `colour` is for the one caller that draws a row disabled
-/// and needs the tick to go with it.
-Widget menuTick(bool on, {Color? colour}) => SizedBox(
-      width: 16,
-      child: on
-          ? LumitIcon(LumitIcons.tick,
-              colour: colour, semanticLabel: l10n.menuRowTicked)
-          : null,
-    );
+/// The mark is a glyph, not the character `✓`, whose weight is the font's.
+/// It takes the row's text colour, and [colour] is for a disabled row.
+class MenuTick extends StatelessWidget {
+  const MenuTick(this.on, {this.colour, super.key});
+
+  final bool on;
+  final Color? colour;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: on || FloatSurface._tickColumn(context) != false ? 16 : 0,
+        child: on
+            ? LumitIcon(LumitIcons.tick,
+                colour: colour, semanticLabel: l10n.menuRowTicked)
+            : null,
+      );
+}
+
+/// Whether any group in [menu] has two rows or more that can be ticked, which
+/// is when every name in it starts after a tick column. Null where the rows
+/// can't be read from here, as in a list that builds itself.
+bool? sharesTickColumn(Widget menu) {
+  var inGroup = 0;
+  var shares = false;
+  var read = false;
+  void visit(Widget? w) {
+    switch (w) {
+      case MenuDivider():
+        inGroup = 0;
+      case MenuRow(:final child) || SubmenuRow(:final child):
+        read = true;
+        final toggles = switch (child) {
+          MenuLabel(:final ticked) => ticked != null,
+          Row(:final children) => children.any((c) => c is MenuTick),
+          _ => false,
+        };
+        if (toggles && ++inGroup > 1) shares = true;
+      case Flex(:final children):
+        children.forEach(visit);
+      case SingleChildRenderObjectWidget(:final child) ||
+            SingleChildScrollView(:final child):
+        visit(child);
+      case LumitTooltip(:final child):
+        visit(child);
+      default:
+    }
+  }
+
+  visit(menu);
+  return read ? shares : null;
+}
 
 const double menuChordWidth = 150;
+
+const double menuRowInset = 8;
+
+class MenuHeading extends StatelessWidget {
+  const MenuHeading(this.text, {this.top = 6, super.key});
+
+  final String text;
+  final double top;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(menuRowInset, top, menuRowInset, 2),
+      child: Text(text, style: t.small.copyWith(color: t.textMuted)),
+    );
+  }
+}
 
 class MenuDivider extends StatelessWidget {
   const MenuDivider({super.key});
@@ -54,8 +110,8 @@ class MenuDivider extends StatelessWidget {
 /// A menu row's contents: the name and, on the right, the chord it answers to
 /// in the live keymap, so a right-click menu teaches shortcuts as the menu bar
 /// does. [action] is a keymap action id. An unbound action draws no chord.
-/// [ticked] adds the tick column: pass true or false on a toggle, and false on
-/// its neighbours in a menu that has toggles, so the names line up.
+/// [ticked] is for a row that can be ticked, and null on any other: the menu
+/// lines the names up itself (see [MenuTick]).
 class MenuLabel extends StatelessWidget {
   const MenuLabel(this.text,
       {this.action, this.ticked, this.enabled = true, super.key});
@@ -78,7 +134,8 @@ class MenuLabel extends StatelessWidget {
             .chordFor(act);
     return Row(
       children: [
-        if (ticked != null) menuTick(ticked!, colour: colour),
+        if (ticked != null || FloatSurface._tickColumn(context) == true)
+          MenuTick(ticked ?? false, colour: colour),
         Expanded(
           child: Text(text,
               style: colour == null ? null : t.body.copyWith(color: colour),
@@ -112,6 +169,8 @@ class MenuRow extends StatefulWidget {
   /// pass over it.
   final bool enabled;
 
+  final bool stops;
+
   /// **An option row leaves the menu open**, the way a checkbox row does — for
   /// the menus whose rows change the picture in front of you: the preview
   /// resolution, the playback mode. Flipping between them is comparing them,
@@ -140,6 +199,7 @@ class MenuRow extends StatefulWidget {
     required this.onPressed,
     this.selected = false,
     this.enabled = true,
+    this.stops = false,
     this.hoverId,
     this.onEnter,
   }) : option = false;
@@ -152,7 +212,8 @@ class MenuRow extends StatefulWidget {
     this.enabled = true,
     this.hoverId,
     this.onEnter,
-  }) : option = true;
+  })  : option = true,
+        stops = false;
 
   @override
   State<MenuRow> createState() => _MenuRowState();
@@ -168,6 +229,8 @@ class _MenuRowState extends State<MenuRow> {
       _surface?._lit ?? (_alone ??= ValueNotifier<Object?>(null));
 
   Object get _id => widget.hoverId ?? this;
+
+  bool get _keepsLit => _surface?.widget.fromField ?? false;
 
   @override
   void didChangeDependencies() {
@@ -207,9 +270,10 @@ class _MenuRowState extends State<MenuRow> {
     final t = scope.theme;
     final surface = _surface;
     final enabled = widget.enabled;
+    final lights = enabled || widget.stops;
     return MouseRegion(
       onEnter: (e) {
-        _lights.value = enabled ? _id : null;
+        if (lights || !_keepsLit) _lights.value = lights ? _id : null;
         // Tell the surface which row the pointer is on, so a submenu that is
         // out can take itself back when the pointer moves to another row. The
         // surface may *hold* the report briefly while the pointer is inside an
@@ -220,7 +284,7 @@ class _MenuRowState extends State<MenuRow> {
       },
       onHover: (e) => surface?._hoverMoved(_id, e.position),
       onExit: (_) {
-        if (_lights.value == _id) _lights.value = null;
+        if (_lights.value == _id && !_keepsLit) _lights.value = null;
       },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -228,9 +292,10 @@ class _MenuRowState extends State<MenuRow> {
         child: ValueListenableBuilder<Object?>(
           valueListenable: _lights,
           builder: (context, lit, _) {
-            final on = enabled && lit == _id;
+            final on = lights && lit == _id;
             return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: const EdgeInsets.symmetric(
+                  horizontal: menuRowInset, vertical: 4),
               decoration: t.m.rowBox(
                 context,
                 {
@@ -243,7 +308,12 @@ class _MenuRowState extends State<MenuRow> {
               ),
               child: DefaultTextStyle(
                 style: !enabled
-                    ? t.body.copyWith(color: t.textDisabled)
+                    ? t.body.copyWith(
+                        color: !lights
+                            ? t.textDisabled
+                            : on
+                                ? t.textSecondary
+                                : t.textMuted)
                     : on || widget.selected
                         ? t.bodyPrimary
                         : t.body,
@@ -256,6 +326,25 @@ class _MenuRowState extends State<MenuRow> {
     );
   }
 }
+
+Widget commandRow(
+  String text,
+  VoidCallback? pick,
+  VoidCallback close, {
+  String? id,
+  String? action,
+  bool? ticked,
+}) =>
+    MenuRow(
+      key: id == null ? null : ValueKey<String>(id),
+      enabled: pick != null,
+      onPressed: () {
+        close();
+        pick?.call();
+      },
+      child: MenuLabel(text,
+          action: action, ticked: ticked, enabled: pick != null),
+    );
 
 /// Whether an open menu is answering the key being pressed. The arrows and
 /// Enter belong to the menu while one is up, so a panel behind it does not
@@ -271,6 +360,8 @@ final Set<LogicalKeyboardKey> _menuKeys = {
   LogicalKeyboardKey.arrowRight,
   LogicalKeyboardKey.enter,
   LogicalKeyboardKey.numpadEnter,
+  LogicalKeyboardKey.home,
+  LogicalKeyboardKey.end,
 };
 
 /// The floating popup surface every menu and dropdown shares: the overlay
@@ -295,10 +386,21 @@ class FloatSurface extends StatefulWidget {
   /// colour it takes.
   final bool shadow;
 
+  /// Overrides what [sharesTickColumn] reads from [child].
+  final bool? tickColumn;
+
+  final Object? lit;
+  final bool fromField;
+  final ValueChanged<Object>? onLit;
+
   const FloatSurface({
     super.key,
     required this.child,
     this.width,
+    this.tickColumn,
+    this.lit,
+    this.fromField = false,
+    this.onLit,
     this.onLeaveAfterOption,
     this.shadow = true,
   });
@@ -313,6 +415,10 @@ class FloatSurface extends StatefulWidget {
   static ValueNotifier<Object?>? litRow(BuildContext context) =>
       _of(context)?._lit;
 
+  static bool? _tickColumn(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_MenuHoverScope>()
+      ?.tickColumn;
+
   static _FloatSurfaceState? _of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_MenuHoverScope>()?.state;
 
@@ -325,7 +431,17 @@ class _FloatSurfaceState extends State<FloatSurface> {
 
   /// The row that is lit. Unlike [_hovered] it is never held back, and the
   /// pointer leaving a row puts it out.
-  final _lit = ValueNotifier<Object?>(null);
+  late final _lit = ValueNotifier<Object?>(widget.lit);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.lit == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _rows.where((r) => r._id == widget.lit).firstOrNull;
+      if (row != null) Scrollable.ensureVisible(row.context, alignment: 0.5);
+    });
+  }
 
   // --- The keys ------------------------------------------------------------
   //
@@ -377,34 +493,47 @@ class _FloatSurfaceState extends State<FloatSurface> {
   /// as in the search picker, and the rest are the box's.
   static bool _typing() {
     final focused = FocusManager.instance.primaryFocus?.context;
-    return focused != null &&
-        (focused.widget is EditableText ||
-            focused.findAncestorWidgetOfExactType<EditableText>() != null);
+    if (focused == null) return false;
+    final widget = focused.widget;
+    final box = widget is EditableText
+        ? widget
+        : focused.findAncestorWidgetOfExactType<EditableText>();
+    if (box == null) return false;
+    final menu = focused.findAncestorStateOfType<_FloatSurfaceState>();
+    return box.controller.text.isNotEmpty || !_up.contains(menu);
+  }
+
+  bool _light(_MenuRowState row, bool down) {
+    _lit.value = row._id;
+    widget.onLit?.call(row._id);
+    Scrollable.ensureVisible(
+      row.context,
+      alignmentPolicy: down
+          ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+          : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    );
+    return true;
   }
 
   bool _key(LogicalKeyboardKey key) {
     final rows = [
       for (final r in _rows)
-        if (r.widget.enabled && r._top != null) r
+        if ((r.widget.enabled || r.widget.stops) && r._top != null) r
     ]..sort((a, b) => a._top!.compareTo(b._top!));
     if (rows.isEmpty) return false;
     final at = rows.indexWhere((r) => r._id == _lit.value);
     if (key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.arrowUp) {
       final down = key == LogicalKeyboardKey.arrowDown;
-      final next = rows[at < 0
-          ? (down ? 0 : rows.length - 1)
-          : (at + (down ? 1 : -1)) % rows.length];
-      _lit.value = next._id;
-      Scrollable.ensureVisible(
-        next.context,
-        alignmentPolicy: down
-            ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
-            : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-      );
-      return true;
+      return _light(
+          rows[at < 0
+              ? (down ? 0 : rows.length - 1)
+              : (at + (down ? 1 : -1)) % rows.length],
+          down);
     }
-    if (_typing()) return false;
+    if (!widget.fromField && _typing()) return false;
+    if (key == LogicalKeyboardKey.home) return _light(rows.first, false);
+    if (key == LogicalKeyboardKey.end) return _light(rows.last, true);
     if (key == LogicalKeyboardKey.arrowLeft) return closeLumitFlyout(context);
     if (at < 0) return false;
     final row = rows[at];
@@ -424,7 +553,7 @@ class _FloatSurfaceState extends State<FloatSurface> {
     }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      row._press();
+      if (row.widget.enabled) row._press();
       return true;
     }
     return false;
@@ -635,6 +764,7 @@ class _FloatSurfaceState extends State<FloatSurface> {
     return _MenuHoverScope(
       hovered: _hovered,
       state: this,
+      tickColumn: widget.tickColumn ?? sharesTickColumn(widget.child),
       child: widget.onLeaveAfterOption == null
           ? surface
           : MouseRegion(
@@ -693,16 +823,18 @@ class _SafeTrianglePainter extends CustomPainter {
 class _MenuHoverScope extends InheritedWidget {
   final ValueNotifier<Object?> hovered;
   final _FloatSurfaceState state;
+  final bool? tickColumn;
 
   const _MenuHoverScope({
     required this.hovered,
     required this.state,
+    required this.tickColumn,
     required super.child,
   });
 
   // The notifier itself never changes; the rows listen to it directly.
   @override
-  bool updateShouldNotify(_MenuHoverScope old) => false;
+  bool updateShouldNotify(_MenuHoverScope old) => old.tickColumn != tickColumn;
 }
 
 /// A menu row that opens a submenu beside it.

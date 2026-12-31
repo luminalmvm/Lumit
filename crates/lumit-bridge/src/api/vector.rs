@@ -27,6 +27,7 @@ use crate::api::import::{
 use crate::api::layer::LayerReference;
 use crate::api::project::ProjectReference;
 use crate::api::BridgeError;
+use crate::frb_generated::StreamSink;
 use crate::vector_host::{self, Remembered, Saved, PREVIEW_EPOCH};
 
 /// How a comp goes out as a vector file.
@@ -282,8 +283,10 @@ pub fn is_lottie_file(path: String) -> bool {
     if ext != "json" {
         return false;
     }
-    let Ok(json) = lumit_ingress::read_capped(path, lumit_lottie::import::LIMITS.bytes) else {
-        return false;
+    let json = match lumit_ingress::read_capped(path, lumit_lottie::import::LIMITS.bytes) {
+        Ok(json) => json,
+        Err(lumit_ingress::IngressError::FileTooLarge { .. }) => return true,
+        Err(_) => return false,
     };
     let json = json.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&json);
     if json.trim_ascii_start().first() != Some(&b'{') {
@@ -329,7 +332,7 @@ pub fn is_lottie_file(path: String) -> bool {
     found.iter().all(|&f| f)
 }
 
-/// What a Lottie import made, and what didn't come across as it was.
+/// What a Lottie or SVG import made, and what didn't come across as it was.
 #[frb(non_opaque)]
 pub struct BridgeLottieImport {
     pub comp: CompositionReference,
@@ -342,12 +345,53 @@ impl ProjectReference {
     /// are written beside the file, in a folder named after it.
     pub fn import_lottie(&self, path: String) -> Result<BridgeLottieImport, BridgeError> {
         let source = PathBuf::from(&path);
-        let bytes = lumit_ingress::read_capped(&source, lumit_lottie::import::LIMITS.bytes)
-            .map_err(|e| match e {
-                lumit_ingress::IngressError::Io { .. } => BridgeError::ReadFailed,
-                e => failed(e.into()),
-            })?;
+        let bytes = read_vector(&source)?;
         let imported = lumit_lottie::import::import(&bytes, &source).map_err(failed)?;
+        self.add_imported(imported)
+    }
+
+    pub fn import_svg(
+        &self,
+        path: String,
+        per_path: bool,
+    ) -> Result<BridgeLottieImport, BridgeError> {
+        use lumit_lottie::import::svg::import_as;
+        let source = PathBuf::from(&path);
+        let bytes = read_vector(&source)?;
+        let imported = import_as(&bytes, &source, layers_of(per_path)).map_err(failed)?;
+        self.add_imported(imported)
+    }
+
+    pub fn import_eps(
+        &self,
+        path: String,
+        per_path: bool,
+        on_progress: Option<StreamSink<f64>>,
+    ) -> Result<Option<BridgeLottieImport>, BridgeError> {
+        use lumit_lottie::import::eps::import_as;
+        crate::packing::begin();
+        let source = PathBuf::from(&path);
+        let bytes = read_vector(&source)?;
+        let mut progress = crate::packing::progress(|fraction| {
+            if let Some(sink) = &on_progress {
+                let _ = sink.add(fraction);
+            }
+        });
+        let made = import_as(&bytes, &source, layers_of(per_path), &mut |k| {
+            progress((k * 1000.0) as u64, 1000)
+        });
+        match made {
+            Err(lumit_lottie::LottieError::Cancelled) => Ok(None),
+            Err(e) => Err(failed(e)),
+            Ok(imported) => self.add_imported(imported).map(Some),
+        }
+    }
+
+    #[frb(ignore)]
+    fn add_imported(
+        &self,
+        imported: lumit_lottie::import::Imported,
+    ) -> Result<BridgeLottieImport, BridgeError> {
         for (file, data) in &imported.files {
             // The same picture from an earlier import of the same file is
             // left as it is.
@@ -406,6 +450,22 @@ impl ProjectReference {
             },
         })
     }
+}
+
+fn layers_of(per_path: bool) -> lumit_lottie::import::svg::SvgLayers {
+    use lumit_lottie::import::svg::SvgLayers;
+    if per_path {
+        SvgLayers::Paths
+    } else {
+        SvgLayers::Parts
+    }
+}
+
+fn read_vector(source: &Path) -> Result<Vec<u8>, BridgeError> {
+    lumit_ingress::read_capped(source, lumit_lottie::import::LIMITS.bytes).map_err(|e| match e {
+        lumit_ingress::IngressError::Io { .. } => BridgeError::ReadFailed,
+        e => failed(e.into()),
+    })
 }
 
 /// An export's or an import's failure, as the window shows it.

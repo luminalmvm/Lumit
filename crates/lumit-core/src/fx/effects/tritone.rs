@@ -46,8 +46,6 @@ pub struct Tritone {
 }
 
 impl Tritone {
-    /// The three stops and the mix (docs/impl/effect-registry.md §2.4). The
-    /// alphas are dropped here rather than in either kernel.
     #[must_use]
     pub fn packed(self) -> cpu::TritoneParams {
         cpu::TritoneParams {
@@ -68,5 +66,9 @@ impl EffectDef for TritoneDef {
 
     fn apply_cpu(&self, rgba: &mut [f32], _w: u32, _h: u32, p: Params<'_>) {
         cpu::tritone(rgba, &Tritone::read(p).packed());
+    }
+
+    fn stays_on_art(&self) -> bool {
+        true
     }
 }

@@ -74,7 +74,6 @@ const COUNTED: f32 = 2.5;
 
 const MOUTH_HZ: f64 = 2_000.0;
 
-/// The shortest repair and the least widening for mouth clicks, in ms.
 const MOUTH_LONGEST_MS: f64 = 3.0;
 const MOUTH_WIDEN_MS: f64 = 0.25;
 

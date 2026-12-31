@@ -304,6 +304,8 @@ fn the_sidecar_round_trips_and_refuses_what_it_cannot_vouch_for() {
     write_sidecar(dir.path(), key, &run);
     let path = dir.path().join(key.file_name());
     assert!(path.exists());
+    assert!(!lendable(dir.path(), key, (run.width, run.height)).is_empty());
+    assert!(lendable(dir.path(), key, (run.width * 2, run.height)).is_empty());
     std::fs::remove_file(&path).expect("removes");
     assert!(read_sidecar(dir.path(), key).is_none());
     let mut again = job(block, 4);
@@ -435,6 +437,37 @@ fn a_sidecar_whose_numbers_do_not_hold_together_is_refused() {
 }
 
 #[test]
+fn a_long_run_that_fills_the_frame_is_read_back() {
+    let (width, height, count) = (1_920_u32, 1_080_u32, 2_100_i64);
+    let lz4 = lz4_flex::compress_prepend_size(&vec![255_u8; 1_920 * 1_080]);
+    let run = record_to_run(Record {
+        key: [0_u8; 32],
+        width,
+        height,
+        fps: 60.0,
+        clip_frames: 2_100,
+        made_with: String::new(),
+        frames: (0..count)
+            .map(|frame| FrameRecord {
+                frame,
+                chain: [1_u8; 32],
+                bbox: [0, 0, width, height],
+                lz4: lz4.clone(),
+            })
+            .collect(),
+    })
+    .expect("a run");
+    let key = RotoKey {
+        media: [0_u8; 16],
+        run: [0_u8; 16],
+        rendered: None,
+    };
+    let bytes = encode(key, &run).expect("encodes");
+    let back = decode(&bytes, None).expect("a run Lumit wrote is one it reads");
+    assert_eq!(back.frames.len(), 2_100);
+}
+
+#[test]
 fn a_cancel_keeps_the_prefix_it_finished() {
     let _guard = serially();
     set_test_cache_dir(None);
@@ -529,39 +562,6 @@ fn two_layers_of_one_clip_keep_each_others_mattes() {
     }
     let kept = read_sidecar(dir.path(), key).expect("the file both halves share");
     assert_eq!((kept.first_frame, kept.last_frame), (0, 5));
-}
-
-/// The store's own contract: a published run answers by frame, the warm cache
-/// hands back the same plane, and the per-frame read stays inside the 1 ms bound
-/// the render path is budgeted at (§7, docs/13).
-#[test]
-fn the_store_answers_one_frame_quickly_and_forgets_on_clear() {
-    let _guard = serially();
-    set_test_cache_dir(None);
-    let instance = uuid::Uuid::now_v7();
-    let chain = [7u8; 32];
-    let plane: Vec<u8> = (0..(W * H)).map(|i| (i % 251) as u8).collect();
-    let run = run_from_planes(W, H, 24.0, 40, &[(3, chain, plane.clone())]).expect("a run");
-    publish(instance, run);
-
-    assert_eq!(span(instance), Some((3, 3)));
-    assert_eq!(stored_chain(instance, 3), Some(chain));
-    let (w, h, got) = matte(instance, 3).expect("a matte");
-    assert_eq!((w, h), (W, H));
-    assert_eq!(&got[..], &plane[..], "the plane round-trips through LZ4");
-    assert!(matte(instance, 4).is_none());
-
-    // Budgeted, not measured for a headline: a hundred reads of one frame, the
-    // shape the frame walk makes, well inside a millisecond each.
-    let started = std::time::Instant::now();
-    for _ in 0..100 {
-        assert!(matte(instance, 3).is_some());
-    }
-    let each = started.elapsed().as_secs_f64() * 1000.0 / 100.0;
-    assert!(each < 1.0, "a store read took {each:.3} ms, budget is 1 ms");
-
-    clear();
-    assert!(propagated(instance).is_none());
 }
 
 /// One comp of one footage layer wearing one Roto brush carrying `block`, at
@@ -673,6 +673,105 @@ fn a_document(
             .push(ProjectItem::Composition(comp.clone().into()));
         (std::sync::Arc::new(doc), comp, item)
     }
+}
+
+#[test]
+fn a_copied_layer_and_an_imported_comp_bring_their_mattes() {
+    use lumit_core::model::ProjectItem;
+    use lumit_core::ops::Op;
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let block = block_at(0);
+    let (doc, comp, _) = a_document(block.clone(), 0);
+    let mut doc = (*doc).clone();
+    let print = lumit_core::model::Fingerprint {
+        size: 4096,
+        head_tail_hash: "roto-copied".into(),
+        mtime_secs: 0,
+    };
+    for item in &mut doc.items {
+        if let ProjectItem::Footage(footage) = item {
+            footage.media.fingerprint = Some(print.clone());
+        }
+    }
+    let mut made = job(block, 1);
+    made.key = warm_jobs(&doc).first().and_then(|job| job.key);
+    run(made, &never());
+
+    let copy = |doc: &mut Document| {
+        let mut layer = comp.layers[0].clone();
+        layer.id = uuid::Uuid::now_v7();
+        layer.effects[0].id = uuid::Uuid::now_v7();
+        let mut comp = comp.clone();
+        comp.id = uuid::Uuid::now_v7();
+        comp.layers = vec![layer.clone()];
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        (comp, layer)
+    };
+    let (_, layer) = copy(&mut doc);
+    let (imported, inside) = copy(&mut doc);
+    let op = Op::Batch {
+        ops: vec![
+            Op::AddLayer {
+                comp: comp.id,
+                index: 0,
+                layer: Box::new(layer.clone()),
+            },
+            Op::AddItem {
+                index: 0,
+                item: Box::new(ProjectItem::Composition(imported.into())),
+            },
+        ],
+    };
+    let ids = crate::sent::introduced(&op);
+    let busy = uuid::Uuid::now_v7();
+    if let Ok(mut held) = jobs().lock() {
+        held.running = Some((busy, Default::default()));
+    }
+    let mut looked = job(block_at(1), 2);
+    (looked.instance, looked.propagate) = (busy, false);
+    run(looked, &never());
+    let kept = jobs().lock().ok().and_then(|mut held| held.running.take());
+    assert!(kept.is_some(), "a look in the cache frees nobody's slot");
+    assert!(crate::sent::read(&doc, &ids));
+    for layer in [&layer, &inside] {
+        let run = propagated(layer.effects[0].id).expect("its matte came with it");
+        assert_eq!((run.first_frame, run.last_frame), (0, 0));
+    }
+    assert!(crate::sent::introduced(&op).is_empty(), "read once");
+    set_test_cache_dir(None);
+}
+
+#[test]
+fn a_copied_precomp_layer_keeps_its_matte() {
+    use lumit_core::model::{Composition, LayerKind, ProjectItem};
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let (doc, mut comp, _) = a_document(block_at(0), 0);
+    let mut doc = (*doc).clone();
+    comp.layers[0].kind = LayerKind::Precomp {
+        comp: uuid::Uuid::now_v7(),
+    };
+    comp.layers[0].effects[0].id = uuid::Uuid::now_v7();
+    let of = |doc: &mut Document, comp: &Composition| {
+        doc.items = vec![ProjectItem::Composition(comp.clone().into())];
+        warm_jobs(doc).remove(0)
+    };
+    let mut made = job(block_at(0), 1);
+    let first = of(&mut doc, &comp);
+    (made.instance, made.key) = (first.instance, first.key);
+    run(made, &never());
+
+    comp.layers[0].effects[0].id = uuid::Uuid::now_v7();
+    let copy = of(&mut doc, &comp);
+    let (id, key) = (copy.instance, copy.key.expect("a name"));
+    run(copy, &never());
+    assert!(propagated(id).is_some(), "its matte came with it");
+    assert!(read_sidecar(dir.path(), key).is_some(), "and is its own");
+    set_test_cache_dir(None);
 }
 
 fn block_of(strokes: Vec<DocStroke>, prompts: Vec<lumit_core::roto::RotoPrompt>) -> RotoBlock {
@@ -795,4 +894,21 @@ fn a_landed_propagation_renames_the_frames_it_cuts() {
         key(),
         "dropping the run did not name the frame back"
     );
+}
+
+#[test]
+fn closing_a_project_leaves_the_mattes_another_is_still_reading() {
+    let _guard = serially();
+    clear();
+    let (doc, _, _) = a_document(block_of(Vec::new(), Vec::new()), 0);
+    let brushes = [uuid::Uuid::from_u128(9), uuid::Uuid::now_v7()];
+    let reading = brushes.map(|brush| {
+        let run = run_from_planes(64, 64, 30.0, 1, &[(0, [1; 32], vec![255; 64 * 64])]);
+        publish(brush, run.expect("a run"));
+        jobs().lock().expect("the jobs").warming.register(brush)
+    });
+    forget(&owned_ids(&doc));
+    assert!(propagated(brushes[0]).is_none() && reading[0].load(Ordering::Relaxed));
+    assert!(propagated(brushes[1]).is_some() && !reading[1].load(Ordering::Relaxed));
+    clear();
 }

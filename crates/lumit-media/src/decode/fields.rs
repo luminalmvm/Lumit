@@ -43,6 +43,10 @@ fn plane_rows(format: i32, width: i32, height: i32) -> Option<Vec<(usize, usize)
         .collect()
 }
 
+pub(super) fn top_row_first(frame: &AVFrame) -> Option<AVFrame> {
+    rows_from(frame, frame.height, |row| (frame, row))
+}
+
 /// A new frame of `height` rows in `like`'s format, row `r` of every plane
 /// copied from the frame and the row `from(r)` names. Every frame it names
 /// must be `like`'s size and format. A row past the end of a plane is its
@@ -71,9 +75,12 @@ fn rows_from<'a>(
             let at = at.min(source_rows.saturating_sub(1));
             let (from_ptr, from_stride) = (*src.data.get(plane)?, *src.linesize.get(plane)?);
             let (to_ptr, to_stride) = (*out.data.get(plane)?, *out.linesize.get(plane)?);
-            let from_stride = usize::try_from(from_stride).ok()?;
+            let from_stride = isize::try_from(from_stride).ok()?;
             let to_stride = usize::try_from(to_stride).ok()?;
-            if from_ptr.is_null() || to_ptr.is_null() || from_stride < *bytes || to_stride < *bytes
+            if from_ptr.is_null()
+                || to_ptr.is_null()
+                || from_stride.unsigned_abs() < *bytes
+                || to_stride < *bytes
             {
                 return None;
             }
@@ -85,7 +92,7 @@ fn rows_from<'a>(
             #[allow(unsafe_code)]
             unsafe {
                 std::ptr::copy_nonoverlapping(
-                    from_ptr.add(at * from_stride),
+                    from_ptr.offset(isize::try_from(at).ok()? * from_stride),
                     to_ptr.add(r * to_stride),
                     *bytes,
                 );

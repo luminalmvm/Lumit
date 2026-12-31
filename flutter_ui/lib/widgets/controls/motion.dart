@@ -20,10 +20,11 @@ import '../../icons/icon_style.dart';
 import '../../icons/lumit_icon.dart';
 import '../../theme/motion.dart';
 import 'base.dart';
+import 'reveal.dart';
 
 export '../../icons/glyph_pairs.dart' show glyphFor;
 
-/// Plays [child] in once, when it is first put on screen: a fade, and with it
+/// Plays [child] in once, when it is first put on screen: an edge reveal, with
 /// a short travel from [rise] and a growth from [scale] where those are given.
 ///
 /// In plain terms, this is how a menu, a dialogue or a tooltip arrives. It
@@ -31,7 +32,7 @@ export '../../icons/glyph_pairs.dart' show glyphFor;
 /// widget away, which is immediate: what the user dismissed is gone when they
 /// dismissed it, and nothing waits on an animation to finish.
 ///
-/// **The child answers the pointer from its first frame.** The fade and the
+/// **The child answers the pointer from its first frame.** The reveal and the
 /// transform are paint only, so a menu can be clicked while it is still
 /// arriving.
 ///
@@ -50,10 +51,10 @@ class Entrance extends StatefulWidget {
 
   final Alignment alignment;
 
-  /// Whether the child only fades. Fixed by the call site rather than worked
+  /// Whether this is the dimming behind a surface. Fixed by the call site rather than worked
   /// out from [rise] and [scale], which change with the animation level: the
   /// tree built here must not change shape under a child that is on screen.
-  final bool fadeOnly;
+  final bool scrim;
 
   final double blur;
 
@@ -78,15 +79,15 @@ class Entrance extends StatefulWidget {
     this.alignment = Alignment.center,
     this.leads = false,
     required this.child,
-  })  : fadeOnly = false,
+  })  : scrim = false,
         blur = 0,
         follows = false;
 
-  const Entrance.fade({super.key, required this.spec, required this.child})
+  const Entrance.scrim({super.key, required this.spec, required this.child})
       : rise = 0,
         scale = 1,
         alignment = Alignment.center,
-        fadeOnly = true,
+        scrim = true,
         blur = 0,
         follows = false,
         leads = false;
@@ -107,7 +108,7 @@ class Entrance extends StatefulWidget {
     required this.child,
   })  : scale = 1,
         alignment = Alignment.center,
-        fadeOnly = false,
+        scrim = false,
         follows = true,
         leads = false;
 
@@ -165,14 +166,20 @@ class _EntranceState extends State<Entrance>
             ? _controller ?? kAlwaysCompleteAnimation
             : kAlwaysCompleteAnimation,
         child: FadeTransition(
-          opacity: _fade,
-          child: widget.fadeOnly
+          opacity: widget.scrim ? _fade : _fade.drive(Tween(begin: 0.9, end: 1.0)),
+          child: widget.scrim
               ? widget.child
               : AnimatedBuilder(
                   animation: _travel,
                   child: widget.child,
                   builder: (context, child) {
                     final left = 1 - _travel.value;
+                    child = EdgeReveal(
+                      progress: widget.scale == 1 && widget.rise == 0
+                          ? _travel.value : (_travel.value * 2).clamp(0.0, 1.0),
+                      edge: widget.alignment.y > 0 ? Alignment.bottomCenter : Alignment.topCenter,
+                      child: child!,
+                    );
                     if (widget.follows) {
                       final sigma = widget.blur * left;
                       return ImageFiltered(
@@ -199,6 +206,7 @@ class _EntranceState extends State<Entrance>
                         ..translateByDouble(0, widget.rise * left, 0, 1)
                         ..scaleByDouble(scale, scale, 1, 1),
                       alignment: widget.alignment,
+                      transformHitTests: false,
                       child: child,
                     );
                   },
@@ -253,9 +261,12 @@ class _HoverFillState extends State<HoverFill> {
       if (_over) WidgetState.hovered,
       if (widget.selected) WidgetState.selected,
     });
+    final step = widget.selected || _over
+        ? scope.motion.mark
+        : scope.motion.rowTrail;
     final fill = AnimatedContainer(
-      duration: _over ? Duration.zero : scope.motion.rowTrail.duration,
-      curve: scope.motion.rowTrail.curve,
+      duration: step.duration,
+      curve: step.curve,
       decoration: box.copyWith(
         borderRadius: widget.radius ??
             (inset > 0 ? BorderRadius.circular(m.rSm) : null),
@@ -280,11 +291,9 @@ class _HoverFillState extends State<HoverFill> {
 /// kept apart from any one widget so a scrollbar's thumb and a mark move
 /// alike.
 ///
-/// In plain terms: [light] runs from 0 to 1 as the pointer arrives and back as
-/// it leaves, and whatever holds it mixes its lit colour in by that much. Every
-/// animation level keeps the light, because it is what says a thing can be
-/// pressed, and with motion off it is simply there. [swell] is the growing
-/// that goes with it, which only Full plays.
+/// [light] runs from 0 to 1. Every animation level keeps it, because it is what
+/// says a thing can be pressed. [swell] is the growing that goes with it, which
+/// only Full plays.
 ///
 /// Nothing is made until the pointer first arrives, so a Timeline full of
 /// switches nobody has pointed at holds no controllers.
@@ -295,6 +304,7 @@ class HoverGlow {
   AnimationController? _swell;
   bool _over = false;
   bool _held = false;
+  bool _gone = false;
 
   HoverGlow(this._vsync, this._onChange);
 
@@ -306,7 +316,7 @@ class HoverGlow {
   /// Note where the pointer is. Only what is given changes. A null [motion]
   /// is a tree with no theme scope, where nothing is drawn lit anyway.
   void mark(Motion? motion, {bool? over, bool? held, bool snaps = false}) {
-    if (motion == null) return;
+    if (motion == null || _gone) return;
     final was = _over || _held;
     final wasHeld = _held;
     _over = over ?? _over;
@@ -331,7 +341,11 @@ class HoverGlow {
   /// again, so a thing that swelled under the pointer gives under the finger.
   void press(Motion? motion, {required bool down}) {
     final swell = _swell;
-    if (motion == null || swell == null || motion.swell.isStill || !_over) {
+    if (motion == null ||
+        swell == null ||
+        motion.swell.isStill ||
+        !_over ||
+        _gone) {
       return;
     }
     if (down) {
@@ -371,6 +385,7 @@ class HoverGlow {
   }
 
   void dispose() {
+    _gone = true;
     _light?.dispose();
     _swell?.dispose();
   }
@@ -379,10 +394,8 @@ class HoverGlow {
 /// Says a thing can be pressed: it lights under the pointer and takes the
 /// click cursor, and where [swells] is set it grows a little as well.
 ///
-/// In plain terms, a glyph or a readout that does something looks like a
-/// label until the pointer finds it. This wraps one. [builder] is handed how
-/// lit it is, 0 to 1, and mixes its own brighter colour in by that much (see
-/// [HoverGlow]). The growing is paint only, so nothing beside it moves.
+/// [builder] is handed how lit it is, 0 to 1 (see [HoverGlow]). The growing is
+/// paint only, so nothing beside it moves.
 ///
 /// Swelling is for a mark that stands alone and opens something: a tag, a
 /// close mark, a swatch. A column of switches or a list of names only lights,
@@ -476,13 +489,6 @@ class _HoverMarkState extends State<HoverMark> with TickerProviderStateMixin {
   }
 }
 
-/// What a twirl opens, coming up into place as it is opened.
-///
-/// In plain terms: the rows under a heading used to be there the instant the
-/// triangle was pressed. They now arrive the way a settings page does, a
-/// short rise and a fade. Only on being opened while on screen: a panel full
-/// of open sections that comes forward is simply there, as it always was.
-/// Shutting is immediate, as every leaving is.
 class OpenReveal extends StatefulWidget {
   final bool open;
   final Widget child;
@@ -494,34 +500,55 @@ class OpenReveal extends StatefulWidget {
 }
 
 class _OpenRevealState extends State<OpenReveal> {
-  int _opened = 0;
+  Widget? _outgoing;
 
   @override
-  void didUpdateWidget(OpenReveal old) {
-    super.didUpdateWidget(old);
-    if (widget.open && !old.open) _opened++;
+  void didUpdateWidget(OpenReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.open) {
+      _outgoing = null;
+    } else if (oldWidget.open) {
+      _outgoing = oldWidget.child;
+    }
+  }
+
+  void _finishClose() {
+    if (!widget.open && _outgoing != null) {
+      setState(() => _outgoing = null);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.open) return const SizedBox.shrink();
-    final motion = ThemeScope.of(context).motion;
-    return Entrance(
-      key: ValueKey<int>(_opened),
-      spec: _opened == 0 ? MotionSpec.still : motion.reveal,
-      rise: motion.revealRise,
-      child: widget.child,
+    final spec = ThemeScope.of(context).motion.reveal;
+    if (spec.isStill) _outgoing = null;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: widget.open ? 1.0 : 0.0),
+      duration: spec.duration,
+      curve: spec.curve,
+      onEnd: spec.isStill || widget.open ? null : _finishClose,
+      child: widget.open ? widget.child : _outgoing,
+      builder: (_, amount, body) => amount == 0
+          ? const SizedBox.shrink()
+          : IgnorePointer(
+              ignoring: !widget.open,
+              child: ExcludeFocus(
+                excluding: !widget.open,
+                child: ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: amount,
+                    widthFactor: 1,
+                    child: body,
+                  ),
+                ),
+              ),
+            ),
     );
   }
 }
 
 /// A twirl's triangle, turned a quarter as it opens or shuts.
-///
-/// In plain terms: the little triangle beside a layer or an effect points
-/// right when shut and down when open. The set draws those as two glyphs, one
-/// a quarter turn of the other, so swapping them cut from one to the other.
-/// This draws the new glyph a quarter turn back and lets it come round, which
-/// reads as the one triangle turning.
 ///
 /// [child] is the glyph for the state [open] says, exactly as the caller drew
 /// it before. At rest nothing is rotated, so the glyph sits on the same pixels
@@ -725,23 +752,20 @@ class _GhostState extends State<_Ghost> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => Positioned.fill(
         child: IgnorePointer(
-          child: FadeTransition(
-            opacity: ReverseAnimation(_gone),
-            child: Stack(
-              children: [
-                if (widget.scrim case final scrim?)
-                  Positioned.fill(child: ColoredBox(color: scrim)),
-                Positioned.fromRect(
-                  rect: widget.rect,
-                  child: ScaleTransition(
-                    scale: Tween<double>(begin: 1, end: widget.scale)
-                        .animate(_gone),
-                    alignment: widget.alignment,
-                    child: RawImage(image: widget.image, fit: BoxFit.fill),
-                  ),
-                ),
-              ],
-            ),
+          child: Stack(
+            children: [
+              if (widget.scrim case final scrim?)
+                Positioned.fill(child: FadeTransition(
+                  opacity: ReverseAnimation(_gone), child: ColoredBox(color: scrim))),
+              Positioned.fromRect(
+                rect: widget.rect,
+                child: revealSwap(ScaleTransition(
+                  scale: Tween<double>(begin: 1, end: widget.scale).animate(_gone),
+                  alignment: widget.alignment,
+                  child: RawImage(image: widget.image, fit: BoxFit.fill),
+                ), ReverseAnimation(_gone)),
+              ),
+            ],
           ),
         ),
       );
@@ -783,9 +807,11 @@ class _SlideTrayState extends State<SlideTray>
   RenderBox? _target;
   Rect? _from;
   Rect? _shown;
+  bool _live = true;
 
   void _aim(RenderBox? box) {
-    if (identical(box, _target)) return;
+    if (!mounted || identical(box, _target)) return;
+    if (box != null && !_live) return;
     _target = box;
     final shown = _shown;
     if (box != null && shown != null && !_spec.isStill) {
@@ -815,6 +841,18 @@ class _SlideTrayState extends State<SlideTray>
     return _shown = from == null || t >= 1
         ? rest
         : Rect.lerp(from, rest, _spec.curve.transform(t));
+  }
+
+  @override
+  void deactivate() {
+    _live = false;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _live = true;
   }
 
   @override
@@ -865,48 +903,58 @@ class SlideTarget extends SingleChildRenderObjectWidget {
 
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderSlideTarget()
-    ..tray = context.getInheritedWidgetOfExactType<_SlideScope>()?.tray
+    ..tray = context.dependOnInheritedWidgetOfExactType<_SlideScope>()?.tray
     ..active = active;
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
     (renderObject as _RenderSlideTarget)
-      ..tray = context.getInheritedWidgetOfExactType<_SlideScope>()?.tray
+      ..tray = context.dependOnInheritedWidgetOfExactType<_SlideScope>()?.tray
       ..active = active;
   }
 }
 
 class _RenderSlideTarget extends RenderProxyBox {
-  _SlideTrayState? tray;
+  _SlideTrayState? _tray;
   bool _active = false;
+
+  set tray(_SlideTrayState? to) {
+    if (identical(to, _tray)) return;
+    _leave();
+    _tray = to;
+    if (_active) to?._aim(this);
+  }
 
   set active(bool on) {
     if (on == _active) return;
     _active = on;
     if (on) {
-      tray?._aim(this);
-    } else if (identical(tray?._target, this)) {
-      tray?._aim(null);
+      _tray?._aim(this);
+    } else {
+      _leave();
     }
+  }
+
+  void _leave() {
+    if (identical(_tray?._target, this)) _tray?._aim(null);
   }
 
   @override
   void detach() {
-    if (identical(tray?._target, this)) tray?._aim(null);
+    _leave();
     super.detach();
   }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    if (_active) tray?._aim(this);
+    if (_active) _tray?._aim(this);
   }
 }
 
 class GlyphSwap extends StatefulWidget {
-  final Object glyph;
+  final String glyph;
   final Widget child;
-  final String? drawn;
   final double size;
   final Color? colour;
 
@@ -914,7 +962,6 @@ class GlyphSwap extends StatefulWidget {
     super.key,
     required this.glyph,
     required this.child,
-    this.drawn,
     this.size = 16,
     this.colour,
   });
@@ -928,7 +975,6 @@ class _GlyphSwapState extends State<GlyphSwap>
   AnimationController? _run;
   CurvedAnimation? _arrive;
   Widget? _was;
-  double _small = 1;
   GlyphMorph? _morph;
   String? _from;
   Color? _fromColour;
@@ -954,8 +1000,8 @@ class _GlyphSwapState extends State<GlyphSwap>
     if (old.glyph == widget.glyph) return;
     final scope = ThemeScope.of(context);
     final motion = scope.motion;
-    final before = old.drawn, after = widget.drawn;
-    if (!motion.glyph.isStill && before != null && after != null) {
+    final before = old.glyph, after = widget.glyph;
+    if (!motion.glyph.isStill) {
       final run = _controller();
       final running = _morph;
       if (running != null && run.isAnimating && _from == after) {
@@ -982,12 +1028,11 @@ class _GlyphSwapState extends State<GlyphSwap>
       }
     }
     _morph = null;
-    if (motion.swap.isStill) {
+    if (motion.swap.isStill || !motion.carries) {
       _was = null;
       return;
     }
     _was = old.child;
-    _small = motion.popScale < 1 ? 0.6 : 1;
     final run = _controller();
     _arrive ??= CurvedAnimation(parent: run, curve: Curves.easeOut);
     run
@@ -1019,28 +1064,16 @@ class _GlyphSwapState extends State<GlyphSwap>
     final arrive = _arrive;
     final was = _was;
     if (arrive == null || was == null) return widget.child;
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        FadeTransition(
-          opacity: arrive,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: _small, end: 1).animate(arrive),
-            child: widget.child,
-          ),
-        ),
-        Positioned.fill(
-          child: Center(
-            child: FadeTransition(
-              opacity: ReverseAnimation(arrive),
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 1, end: _small).animate(arrive),
-                child: was,
-              ),
-            ),
-          ),
-        ),
-      ],
+    return AnimatedBuilder(
+      animation: arrive,
+      child: widget.child,
+      builder: (_, child) => Stack(alignment: Alignment.center, children: [
+        Transform.scale(scale: (2 * arrive.value - 1).clamp(0.0, 1.0), child: child),
+        if (arrive.value < 0.5)
+          Positioned.fill(child: IgnorePointer(child: Center(
+            child: Transform.scale(scale: 1 - 2 * arrive.value, child: was),
+          ))),
+      ]),
     );
   }
 }
@@ -1089,7 +1122,6 @@ class ToggleGlyph extends StatelessWidget {
     final drawn = on == null ? glyph : glyphFor(glyph, on: on!);
     return GlyphSwap(
       glyph: drawn,
-      drawn: drawn,
       size: size,
       colour: colour,
       child: LumitIcon(drawn,
@@ -1103,14 +1135,12 @@ bool loops(BuildContext context) =>
     !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
 
 class Shimmer extends StatefulWidget {
-  final bool on;
   final Color base;
   final Color highlight;
   final Widget child;
 
   const Shimmer({
     super.key,
-    this.on = true,
     required this.base,
     required this.highlight,
     required this.child,
@@ -1132,7 +1162,7 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final spec = ThemeScope.of(context).motion.loop;
-    if (!widget.on || !loops(context)) {
+    if (!loops(context)) {
       _run?.stop();
       return widget.child;
     }

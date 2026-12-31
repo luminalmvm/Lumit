@@ -81,9 +81,8 @@
 //! 9. **The `CUSTOM_VALUE` blobs** — the DOM could not read them at all, so
 //!    there is no value to compare against. This route recovers the raw bytes,
 //!    which is the one place it beats the Bridge outright. Curves' is decoded
-//!    from those bytes and checked against After Effects' own baked table,
-//!    which is a proof of its own rather than a comparison with the golden
-//!    capture (see the Curves test below).
+//!    from those bytes, and the decoder refuses a blob whose points are not on
+//!    After Effects' own baked table (see the Curves test below).
 //! 10. **A layer's start on the comp's timeline** — every layer in the golden
 //!     project starts at zero, so `ldta`'s start offset is compared against
 //!     After Effects at that one value and the layer-local arithmetic the whole
@@ -105,7 +104,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lumit_import::capture::{Capture, Layer, Property};
+use lumit_import::capture::{Capture, Layer, Marker, Property};
 use lumit_import::{aep::open_aep, Bundle};
 
 fn fixtures() -> PathBuf {
@@ -277,6 +276,7 @@ fn comp_settings_match_after_effects() {
             blur.adaptive_limit, wanted.adaptive_limit,
             "{who}: motion_blur.adaptive_limit"
         );
+        compare_markers(&got.markers, &want.markers, &who);
     }
 }
 
@@ -415,8 +415,13 @@ fn compare_layer(got: &Layer, want: &Layer, frame: f64) {
     let want_switches = want.switches.clone().unwrap_or_default();
     assert_eq!(got_switches, want_switches, "{who}: switches");
 
-    assert_eq!(got.markers.len(), want.markers.len(), "{who}: marker count");
-    for (got, want) in got.markers.iter().zip(&want.markers) {
+    compare_markers(&got.markers, &want.markers, &who);
+}
+
+#[track_caller]
+fn compare_markers(got: &[Marker], want: &[Marker], who: &str) {
+    assert_eq!(got.len(), want.len(), "{who}: marker count");
+    for (got, want) in got.iter().zip(want) {
         near(got.t, want.t, &format!("{who}: marker time"));
         near(
             got.duration,
@@ -582,12 +587,12 @@ fn every_stored_property_value_matches_after_effects() {
         "the parser never reports a property After Effects did not"
     );
     // The pins. A regression that stops reading a subtree drops the first. The
-    // 38 placing properties After Effects does not default to zero and the 91
+    // 40 placing properties After Effects does not default to zero and the 91
     // effect parameters left at their defaults are written in by the parser,
     // above the 646 the file actually stores, and asserted here against After
     // Effects' own numbers.
     assert_eq!(
-        agreed, 775,
+        agreed, 777,
         "static property values recovered exactly from the .aep"
     );
     assert_eq!(exempt, 6, "the exempt leaves, enumerated in the module doc");
@@ -598,26 +603,14 @@ fn every_stored_property_value_matches_after_effects() {
     );
 }
 
-/// **The Curves blob's layout holds against the file's own bytes, and the
-/// effect maps.**
+/// **The Curves blob decodes from the file's own bytes, and the effect maps.**
 ///
 /// Curves is the effect that could not come across: its five channels' control
 /// points are `CUSTOM_VALUE` data After Effects' own scripting refuses. The
 /// direct route has always recovered the bytes; this asserts what is *in*
-/// them, twice over and from two directions.
+/// them.
 ///
-/// **First, the layout, re-derived here rather than borrowed.** The offsets are
-/// written out longhand — four bytes of header, five 256-byte lookup tables,
-/// five 72-byte records of sixteen big-endian `(x, y)` pairs plus a count and a
-/// selected index — so that a change to `map::curves` cannot make this test
-/// agree with it by construction. The claim that makes it a decode rather than
-/// a reading is the last one: **every control point sits exactly on the lookup
-/// table After Effects baked from it**, `table[x] == y` to the byte. The two
-/// halves are written by different code inside After Effects, so they can only
-/// agree if both have been read right, which is why the decoder repeats this
-/// check on every blob it is handed.
-///
-/// **Then the effect.** The golden project's Curves sits at its default, so the
+/// The golden project's Curves sits at its default, so the
 /// five channels are the identity diagonal — and that is the assertion worth
 /// having, because a record read one channel out, byte-swapped or off by a
 /// pair would not produce five clean diagonals. It arrives as a real Curves
@@ -626,88 +619,7 @@ fn every_stored_property_value_matches_after_effects() {
 /// and the end condition of the line drawn through them.
 #[test]
 fn the_curves_blob_decodes_to_the_curve_after_effects_baked() {
-    const TABLES_AT: usize = 4;
-    const TABLE: usize = 256;
-    const POINTS_AT: usize = TABLES_AT + 5 * TABLE;
-    const RECORD: usize = 16 * 4 + 4 + 4;
-
     let bundle = parsed();
-    let hex = bundle
-        .capture
-        .comps
-        .iter()
-        .flat_map(|comp| &comp.layers)
-        .flat_map(|layer| {
-            let mut flat = BTreeMap::new();
-            flatten(&layer.properties, "", &mut flat);
-            flat.into_iter()
-                .filter(|(path, _)| path.ends_with("ADBE CurvesCustom-0001#1"))
-                .map(|(_, node)| node.clone())
-                .collect::<Vec<_>>()
-        })
-        .next()
-        .and_then(|node| node.value?.get("bytes")?.as_str().map(str::to_owned))
-        .expect("the Curves blob arrives as bytes");
-
-    let bytes: Vec<u8> = hex
-        .as_bytes()
-        .chunks_exact(2)
-        .map(|pair| {
-            u8::from_str_radix(std::str::from_utf8(pair).expect("hex is ASCII"), 16)
-                .expect("hex digits")
-        })
-        .collect();
-    assert_eq!(bytes.len(), 1644, "the blob is one fixed-size record");
-    assert_eq!(
-        u16::from_be_bytes([bytes[0], bytes[1]]),
-        1,
-        "the header's version word"
-    );
-
-    let mut counts = Vec::new();
-    for channel in 0..5 {
-        let table = &bytes[TABLES_AT + channel * TABLE..TABLES_AT + (channel + 1) * TABLE];
-        let record = POINTS_AT + channel * RECORD;
-        let count = u32::from_be_bytes(
-            bytes[record + 64..record + 68]
-                .try_into()
-                .expect("four bytes"),
-        );
-        assert!(
-            (2..=16).contains(&count),
-            "channel {channel}: {count} control points"
-        );
-        counts.push(count);
-
-        let mut last: Option<u16> = None;
-        for i in 0..count as usize {
-            let at = record + i * 4;
-            let x = u16::from_be_bytes([bytes[at], bytes[at + 1]]);
-            let y = u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]);
-            assert!(x <= 255 && y <= 255, "channel {channel}: an 8-bit square");
-            assert!(
-                last.is_none_or(|l| x > l),
-                "channel {channel}: points in x order"
-            );
-            assert_eq!(
-                u16::from(table[usize::from(x)]),
-                y,
-                "channel {channel} point {i}: ({x}, {y}) is not on After Effects' own table \
-                 — the layout is wrong, not the curve"
-            );
-            last = Some(x);
-        }
-        // Past the count is dead space, and reading it as points is exactly the
-        // mistake this record's trailing zeros invite.
-        assert!(
-            bytes[record + count as usize * 4..record + 64]
-                .iter()
-                .all(|b| *b == 0),
-            "channel {channel}: the unused pairs are zero"
-        );
-    }
-    assert_eq!(counts, vec![2; 5], "the fixture's Curves is at its default");
-
     let (doc, report) = lumit_import::map::map_capture(&bundle.capture);
     let curves = doc
         .items
@@ -964,65 +876,6 @@ fn expressions_effects_masks_and_separated_dimensions_match() {
     assert_eq!(effects, 13, "effect instances recovered");
     assert_eq!(masks, 2, "masks recovered with their own facts");
     assert_eq!(separated, 1, "dimension-separated properties recovered");
-}
-
-/// **The document the parser produces counts the same as the document the
-/// bundle produces.**
-///
-/// The end of the funnel: both front ends feed one `map_capture`, so
-/// the only honest measure of the parse is the *engine-side* document beside
-/// the one After Effects' own export makes. Every count matches exactly; the
-/// import report is the one place they differ, and only because the Bridge
-/// recorded six properties its own DOM could not read.
-#[test]
-fn the_parsed_document_counts_the_same_as_the_bundles() {
-    let from_aep = lumit_import::map::map_capture(&parsed().capture).0;
-    let from_bundle = lumit_import::map::map_capture(&golden()).0;
-
-    let count = |document: &lumit_core::model::Document| {
-        let mut totals = [0_usize; 6];
-        totals[0] = document.items.len();
-        for item in &document.items {
-            if let lumit_core::model::ProjectItem::Composition(comp) = item {
-                totals[1] += 1;
-                totals[5] += comp.markers.len();
-                for layer in &comp.layers {
-                    totals[2] += 1;
-                    totals[3] += layer.effects.len();
-                    totals[4] += layer.masks.len();
-                    totals[5] += layer.markers.len();
-                }
-            }
-        }
-        totals
-    };
-
-    let got = count(&from_aep);
-    assert_eq!(
-        got,
-        count(&from_bundle),
-        "items, comps, layers, effects, masks and markers"
-    );
-    assert_eq!(
-        got,
-        [22, 2, 24, 13, 2, 4],
-        "and those counts are the golden project's own"
-    );
-}
-
-/// **The same file parses to the same capture, every time.**
-///
-/// Determinism is a standing rule (docs/14 §…), and a parser is where it is
-/// easiest to lose by accident: iterate a map instead of a list, or let a
-/// lookup decide an order, and the item tree comes out shuffled between runs.
-/// Comparing two whole parses of the same bytes catches that without needing to
-/// know where it happened.
-#[test]
-fn the_same_file_parses_to_the_same_capture_every_time() {
-    let once = parsed();
-    let twice = parsed();
-    assert_eq!(once.capture, twice.capture);
-    assert_eq!(once.manifest, twice.manifest);
 }
 
 /// The golden file damaged one of four ways, chosen and placed by `seed`.

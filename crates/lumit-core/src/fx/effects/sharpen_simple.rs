@@ -22,8 +22,6 @@ use lumit_fx_macros::Effect;
     roi = PaddedPx(16.0),
     // §2.2: sharpening premultiplied haloes matte edges.
     premultiplied = false,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Amount per pixel: white sharpens by the full Amount, black \
@@ -42,8 +40,7 @@ pub struct SharpenSimple {
     ///
     /// Deliberately **not** spatial. It is a kernel *stride* in raster pixels
     /// rather than a length at comp size, so it does not follow the preview
-    /// raster — which is exactly what the old `rescale_px` said when it skipped
-    /// this field, and a migration changes no behaviour.
+    /// raster.
     #[slider(min = 1.0, max = 8.0, default = 1.0, hard_min = 1.0, unit = Raw)]
     pub radius: f32,
 

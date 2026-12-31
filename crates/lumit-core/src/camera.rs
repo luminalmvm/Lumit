@@ -13,17 +13,17 @@ use crate::model::CameraPose;
 /// A 3×3 matrix, row-major: `m[row][col]`.
 pub type Mat3 = [[f64; 3]; 3];
 
-fn rot_x(deg: f64) -> Mat3 {
+pub(crate) fn rot_x(deg: f64) -> Mat3 {
     let (s, c) = deg.to_radians().sin_cos();
     [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]]
 }
 
-fn rot_y(deg: f64) -> Mat3 {
+pub(crate) fn rot_y(deg: f64) -> Mat3 {
     let (s, c) = deg.to_radians().sin_cos();
     [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]]
 }
 
-fn rot_z(deg: f64) -> Mat3 {
+pub(crate) fn rot_z(deg: f64) -> Mat3 {
     let (s, c) = deg.to_radians().sin_cos();
     [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]
 }
@@ -72,6 +72,14 @@ pub fn rotation_ae(deg: (f64, f64, f64)) -> Mat3 {
     mul(&mul(&rot_x(deg.0), &rot_y(deg.1)), &rot_z(deg.2))
 }
 
+fn rotation_in(deg: (f64, f64, f64), ae_order: bool) -> Mat3 {
+    if ae_order {
+        rotation_ae(deg)
+    } else {
+        rotation(deg)
+    }
+}
+
 /// The `(x, y, z)` angles in degrees of a matrix built as `Rx · Ry · Rz`.
 ///
 /// `M[0][2] = sin y`, `M[1][2] = -sin x cos y`, `M[2][2] = cos x cos y`,
@@ -107,11 +115,7 @@ pub fn oriented(
     if orientation == (0.0, 0.0, 0.0) && !ae_order {
         return rotation;
     }
-    let rows = if ae_order {
-        rotation_ae(rotation)
-    } else {
-        self::rotation(rotation)
-    };
+    let rows = rotation_in(rotation, ae_order);
     nearest_turn(euler_yxz(&mul(&rotation_ae(orientation), &rows)), rotation)
 }
 
@@ -146,11 +150,7 @@ pub fn reoriented(
     ae_order: bool,
     near: (f64, f64, f64),
 ) -> (f64, f64, f64) {
-    let r = if ae_order {
-        rotation_ae(rotation)
-    } else {
-        self::rotation(rotation)
-    };
+    let r = rotation_in(rotation, ae_order);
     let back = [0, 1, 2].map(|row| [0, 1, 2].map(|c| r[c][row]));
     nearest_xyz(euler_xyz(&mul(&self::rotation(turn), &back)), near)
 }
@@ -181,11 +181,7 @@ pub fn reordered(
     if from_ae == to_ae {
         return rows;
     }
-    let m = if from_ae {
-        rotation_ae(rows)
-    } else {
-        rotation(rows)
-    };
+    let m = rotation_in(rows, from_ae);
     if to_ae {
         nearest_xyz(euler_xyz(&m), near)
     } else {
@@ -349,23 +345,17 @@ pub fn orientation_between(a: (f64, f64, f64), b: (f64, f64, f64), u: f64) -> (f
 /// turn is `(x + 180, 180 - y, z + 180)`.
 fn nearest_xyz(one: (f64, f64, f64), near: (f64, f64, f64)) -> (f64, f64, f64) {
     let other = (one.0 + 180.0, 180.0 - one.1, one.2 + 180.0);
-    let wind = |a: f64, n: f64| a - ((a - n) / 360.0).round() * 360.0;
-    let wound = |v: (f64, f64, f64)| (wind(v.0, near.0), wind(v.1, near.1), wind(v.2, near.2));
-    let gap = |v: (f64, f64, f64)| {
-        (v.0 - near.0).powi(2) + (v.1 - near.1).powi(2) + (v.2 - near.2).powi(2)
-    };
-    let (one, other) = (wound(one), wound(other));
-    if gap(other) < gap(one) {
-        other
-    } else {
-        one
-    }
+    nearer(one, other, near)
 }
 
 /// `one`, or the other way of writing the same turn in Lumit's order,
 /// whichever is nearer `near` once both are wound on by whole turns.
 fn nearest_turn(one: (f64, f64, f64), near: (f64, f64, f64)) -> (f64, f64, f64) {
     let other = (180.0 - one.0, one.1 + 180.0, one.2 + 180.0);
+    nearer(one, other, near)
+}
+
+fn nearer(one: (f64, f64, f64), other: (f64, f64, f64), near: (f64, f64, f64)) -> (f64, f64, f64) {
     let wound = |v: (f64, f64, f64)| {
         let wind = |a: f64, n: f64| a - ((a - n) / 360.0).round() * 360.0;
         (wind(v.0, near.0), wind(v.1, near.1), wind(v.2, near.2))
@@ -444,8 +434,6 @@ pub struct Eye {
     pub point_of_interest: Option<(f64, f64, f64)>,
 }
 
-/// How a camera or a light is read in a parent's space, which has no turn
-/// of its own to give it when the parent is stretched.
 impl Place {
     /// A turn made in this space, as the comp sees it. A camera has no scale,
     /// so a stretched space is squared up, forward first: the camera still
@@ -619,18 +607,8 @@ pub fn aperture_for_f_stop(f_stop: f64, zoom: f64) -> f64 {
     zoom / (10.0 * f_stop)
 }
 
-/// The circle of confusion's diameter on screen, comp pixels, for a layer at
-/// depth `d` in front of the eye. Zero for anything on the sharp plane, at or
-/// behind the eye, or with nothing to focus on.
-#[must_use]
-pub fn coc_px(dof: &crate::model::CameraDof, zoom: f64, d: f64) -> f64 {
-    if d <= 0.0 {
-        return 0.0;
-    }
-    coc_per_zoom(dof, zoom) * zoom * (d - dof.focus_distance).abs() / d
-}
-
-/// [`coc_px`] over zoom times how far off focus a point is over its distance.
+/// The circle of confusion's diameter on screen, comp pixels, over zoom times
+/// how far off focus a point is over its distance.
 /// After Effects draws it through a thin lens whose focal length is a tenth of
 /// the zoom, the same ten as [`f_stop`], and Blur Level scales that focal
 /// length rather than the blur. Zero when focused nearer than the lens itself,
@@ -1077,6 +1055,9 @@ mod tests {
 
     #[test]
     fn the_circle_of_confusion_is_zero_on_the_sharp_plane_and_grows_off_it() {
+        let coc_px = |dof: &crate::model::CameraDof, zoom: f64, d: f64| {
+            coc_per_zoom(dof, zoom) * zoom * (d - dof.focus_distance).abs() / d
+        };
         let dof = crate::model::CameraDof {
             focus_distance: 1000.0,
             aperture: 20.0,
@@ -1084,8 +1065,6 @@ mod tests {
         };
         assert_eq!(coc_px(&dof, 1000.0, 1000.0), 0.0);
         assert!(coc_px(&dof, 1000.0, 2000.0) > 0.0);
-        assert_eq!(coc_px(&dof, 1000.0, 0.0), 0.0);
-        assert_eq!(coc_px(&dof, 1000.0, -5.0), 0.0);
         // After Effects 2026's own blur, read off white squares in a
         // 1280 x 720 comp at zoom 1200, aperture 400: the half-width of its box
         // blur at each focus, Blur Level and depth.

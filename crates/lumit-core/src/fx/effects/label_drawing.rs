@@ -204,30 +204,65 @@ pub fn composite(placed: &[Placed<'_>], origin: [i64; 2], size: [i64; 2]) -> Vec
             {
                 let d = l.drawing;
                 let (dw, dh) = (d.width as i64, d.height as i64);
-                let texel = |x: i64, y: i64| -> [f32; 4] {
-                    if (0..dw).contains(&x) && (0..dh).contains(&y) {
-                        d.px[(y * dw + x) as usize]
-                    } else {
-                        [0.0; 4]
-                    }
+                let line = |y: i64| match (0..dh).contains(&y) {
+                    true => d.px.get((y * dw) as usize..((y + 1) * dw) as usize),
+                    false => None,
+                };
+                let texel = |line: Option<&[[f32; 4]]>, x: i64| -> [f32; 4] {
+                    let at = usize::try_from(x).ok();
+                    at.and_then(|x| line?.get(x)).copied().unwrap_or([0.0; 4])
+                };
+                let across = l.bounds[0].max(x0)..l.bounds[2].min(x0 + bw);
+                let flat = l.sin == 0.0 && l.cos == 1.0;
+                let place = |x: i64, dy: f32| {
+                    let dx = x as f32 + 0.5 - l.at[0];
+                    let u = (dx * l.cos + dy * l.sin) / l.shrink[0] + l.anchor[0] - 0.5;
+                    let v = (-dx * l.sin + dy * l.cos) / l.shrink[1] + l.anchor[1] - 0.5;
+                    let within = u > -1.0 && v > -1.0 && u < dw as f32 && v < dh as f32;
+                    within.then_some((u, v))
+                };
+                let columns: Vec<Option<(i64, f32)>> = match flat {
+                    true => (across.clone())
+                        .map(|x| {
+                            let dx = x as f32 + 0.5 - l.at[0];
+                            let u = dx / l.shrink[0] + l.anchor[0] - 0.5;
+                            let within = u > -1.0 && u < dw as f32;
+                            within.then(|| (u.floor() as i64, u - u.floor()))
+                        })
+                        .collect(),
+                    false => Vec::new(),
                 };
                 for y in l.bounds[1].max(top)..l.bounds[3].min(bottom) {
-                    for x in l.bounds[0].max(x0)..l.bounds[2].min(x0 + bw) {
-                        let (dx, dy) = (x as f32 + 0.5 - l.at[0], y as f32 + 0.5 - l.at[1]);
-                        let u = (dx * l.cos + dy * l.sin) / l.shrink[0] + l.anchor[0] - 0.5;
-                        let v = (-dx * l.sin + dy * l.cos) / l.shrink[1] + l.anchor[1] - 0.5;
-                        if u <= -1.0 || v <= -1.0 || u >= dw as f32 || v >= dh as f32 {
+                    let dy = y as f32 + 0.5 - l.at[1];
+                    let level = dy / l.shrink[1] + l.anchor[1] - 0.5;
+                    if flat && !(level > -1.0 && level < dh as f32) {
+                        continue;
+                    }
+                    let (level, down) = (level.floor() as i64, level - level.floor());
+                    let level_lines = [line(level), line(level + 1)];
+                    for (i, x) in across.clone().enumerate() {
+                        let (iu, tu, tv, [upper, lower]) = if flat {
+                            let Some((iu, tu)) = columns.get(i).copied().flatten() else {
+                                continue;
+                            };
+                            (iu, tu, down, level_lines)
+                        } else {
+                            let Some((u, v)) = place(x, dy) else {
+                                continue;
+                            };
+                            let iv = v.floor() as i64;
+                            let lines = [line(iv), line(iv + 1)];
+                            (u.floor() as i64, u - u.floor(), v - v.floor(), lines)
+                        };
+                        let (a, b, c, e) = (
+                            texel(upper, iu),
+                            texel(upper, iu + 1),
+                            texel(lower, iu),
+                            texel(lower, iu + 1),
+                        );
+                        if a[3] == 0.0 && b[3] == 0.0 && c[3] == 0.0 && e[3] == 0.0 {
                             continue;
                         }
-                        let (fu, fv) = (u.floor(), v.floor());
-                        let (tu, tv) = (u - fu, v - fv);
-                        let (iu, iv) = (fu as i64, fv as i64);
-                        let (a, b, c, e) = (
-                            texel(iu, iv),
-                            texel(iu + 1, iv),
-                            texel(iu, iv + 1),
-                            texel(iu + 1, iv + 1),
-                        );
                         let s: [f32; 4] = std::array::from_fn(|n| {
                             let upper = a[n] + (b[n] - a[n]) * tu;
                             let lower = c[n] + (e[n] - c[n]) * tu;

@@ -31,7 +31,7 @@ pub const MATCH_NAMES: [&str; 5] = [
 
 pub const VALUE_PORT: &str = "value";
 
-const VALUE_OUT: &[Port] = &[Port::new(VALUE_PORT, "Value", PortType::Number)];
+pub(super) const VALUE_OUT: &[Port] = &[Port::new(VALUE_PORT, "Value", PortType::Number)];
 
 /// The dice Random rolls, kept off the numbers Clone index and the points
 /// effects use.
@@ -137,7 +137,7 @@ impl EffectDef for StaggerDef {
 pub fn stagger(p: &Stagger, norm: f32) -> f32 {
     let mut t = if p.reverse { 1.0 - norm } else { norm };
     t += p.offset / 100.0;
-    t = if p.looped {
+    t = if p.looped && !(0.0..=1.0).contains(&t) {
         t - t.floor()
     } else {
         t.clamp(0.0, 1.0)
@@ -228,8 +228,17 @@ impl EffectDef for RandomDef {
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        super::pace::push_pace(cx, "rate", push);
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
-        let p = Random::read(cx.params);
+        let mut p = Random::read(cx.params);
+        p.rate = super::pace::pace(cx.params, p.rate);
         let (index, _) = copy(cx);
         push(VALUE_PORT, Value::Float(random(&p, index, cx.lt)));
     }
@@ -239,11 +248,11 @@ impl EffectDef for RandomDef {
 pub fn random(p: &Random, index: u32, lt: f64) -> f32 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let step = if p.rate > 0.0 {
-        (lt * f64::from(p.rate)).floor().max(0.0) as u32
+        crate::time::ticks(lt, f64::from(p.rate)).max(0.0) as u32
     } else {
         0
     };
-    let u = points::draw(p.seed, u64::from(index), RANDOM_ATTR.wrapping_add(step));
+    let u = points::closed::draw(p.seed, u64::from(index), RANDOM_ATTR.wrapping_add(step));
     // Bias as a power: 0 is even, +100 crowds towards Maximum, -100 towards
     // Minimum, each by a factor of four.
     let shaped = u.powf(2f32.powf(-p.bias / 50.0));
@@ -356,8 +365,17 @@ impl EffectDef for OscillatorDef {
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        super::pace::push_pace(cx, "frequency", push);
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
-        let p = Oscillator::read(cx.params);
+        let mut p = Oscillator::read(cx.params);
+        p.frequency = super::pace::pace(cx.params, p.frequency);
         let (index, _) = copy(cx);
         push(
             VALUE_PORT,
@@ -490,8 +508,17 @@ impl EffectDef for ValueNoiseDef {
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        super::pace::push_pace(cx, "frequency", push);
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
-        let p = ValueNoise::read(cx.params);
+        let mut p = ValueNoise::read(cx.params);
+        p.frequency = super::pace::pace(cx.params, p.frequency);
         let (index, _) = copy(cx);
         push(
             VALUE_PORT,
@@ -610,16 +637,23 @@ impl EffectDef for TimeNodeDef {
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        super::pace::push_pace(cx, "speed", push);
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
+        let mut p = TimeNode::read(cx.params);
+        p.speed = super::pace::pace(cx.params, p.speed);
         let ctx = cx.context;
         let fps = ctx
             .comp
             .and_then(|id| ctx.document.comp(id))
             .map_or(0.0, |c| c.frame_rate.fps());
-        push(
-            VALUE_PORT,
-            Value::Float(time_value(&TimeNode::read(cx.params), cx.lt, fps)),
-        );
+        push(VALUE_PORT, Value::Float(time_value(&p, cx.lt, fps)));
     }
 }
 
@@ -672,6 +706,7 @@ mod tests {
         assert!((stagger(&r, 0.0) - 50.0).abs() < 1e-3);
         let mut l = s;
         l.looped = true;
+        assert!((stagger(&l, 1.0) - 50.0).abs() < 1e-3);
         l.offset = 50.0;
         assert!(
             (stagger(&l, 0.75) - 20.0).abs() < 0.5,

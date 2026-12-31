@@ -25,15 +25,22 @@ class TranscriptFind extends ChangeNotifier {
   List<(int, int)> results = const [];
   int current = -1;
 
-  Set<int> foundTokens = const {};
+  Map<int, List<TranscriptMatchPart>> foundTokens = const {};
 
   /// The fillers Keep passed over, by [TranscriptToken.identity], which
   /// outlives the token indices an edit shifts.
   final Set<Object> kept = {};
 
-  int speaker = 0;
+  String? speaker;
+
+  int speakerIndex(TranscriptModel model) =>
+      model.speakers.indexWhere((s) => s.id == speaker);
 
   bool replaceOpen = false;
+  bool matchCase = false;
+  bool whole = false;
+  TranscriptSelection? scope;
+  List<({int first, int until, int start, int end})> hits = const [];
 
   void toggleReplace() {
     replaceOpen = !replaceOpen;
@@ -45,12 +52,21 @@ class TranscriptFind extends ChangeNotifier {
   /// gone.
   Object? _currentKey;
   int? _currentStart;
+  int? _currentOffset;
 
   void _hold(TranscriptModel model) {
     if (current < 0) return;
     final t = model.tokens[results[current].$1];
     _currentKey = t.identity;
     _currentStart = t.startFrame;
+    _currentOffset = mode == TranscriptFindMode.search ? hits[current].start : null;
+  }
+
+  void passCurrent(TranscriptModel model) {
+    final range = currentRange;
+    if (range == null) return;
+    _currentKey = null;
+    _currentStart = model.tokens[range.$2 - 1].endFrame;
   }
 
   bool get isOpen => mode != null;
@@ -67,6 +83,7 @@ class TranscriptFind extends ChangeNotifier {
   }
 
   void close() {
+    scope = null;
     mode = null;
     results = const [];
     foundTokens = const {};
@@ -80,8 +97,18 @@ class TranscriptFind extends ChangeNotifier {
   void refresh(TranscriptModel model, InterfaceSettings s) {
     final m = mode;
     if (m == null) return;
+    if (m == TranscriptFindMode.search) {
+      hits = model
+          .matches(query.text, matchCase: matchCase, whole: whole)
+          .where((hit) =>
+              scope == null ||
+              scope!.ranges.any((r) => r.$1 <= hit.first && r.$2 >= hit.until))
+          .toList();
+    }
     results = switch (m) {
-      TranscriptFindMode.search => model.find(query.text),
+      TranscriptFindMode.search => [
+          for (final hit in hits) (hit.first, hit.until)
+        ],
       TranscriptFindMode.fillers => [
           for (final i in model.fillers(
             hesitations: s.transcriptHesitations,
@@ -93,28 +120,48 @@ class TranscriptFind extends ChangeNotifier {
             if (!kept.contains(model.tokens[i].identity)) (i, i + 1),
         ],
       TranscriptFindMode.pauses => [
-          for (final i in model.pauses(s.transcriptLongerThanMs)) (i, i + 1),
+          for (final i in model.pauses(s.transcriptLongerThanMs))
+            if (!kept.contains(model.tokens[i].identity)) (i, i + 1),
         ],
-      TranscriptFindMode.speakers => _runs(model.saidBy(speaker)),
+      TranscriptFindMode.speakers => _runs(model.saidBy(speakerIndex(model))),
     };
     if (results.isEmpty) {
       current = -1;
     } else if (_currentStart case final start?) {
-      current = results
-          .indexWhere((r) => model.tokens[r.$1].identity == _currentKey);
+      int away(int i) =>
+          (model.tokens[results[i].$1].startFrame - start).abs();
+      bool same(int i) =>
+          _currentOffset == null || hits[i].start == _currentOffset;
+      current = -1;
+      for (final (i, r) in results.indexed) {
+        if (model.tokens[r.$1].identity != _currentKey) continue;
+        if (current < 0 ||
+            (same(i) && !same(current)) ||
+            (same(i) == same(current) && away(i) < away(current))) {
+          current = i;
+        }
+      }
       if (current < 0) {
         current = results
             .indexWhere((r) => model.tokens[r.$1].startFrame >= start);
-        if (current < 0) current = results.length - 1;
+        if (current < 0) current = _currentKey == null ? 0 : results.length - 1;
       }
     } else {
       current = current.clamp(-1, results.length - 1);
     }
     _hold(model);
-    foundTokens = {
-      for (final (a, b) in results)
-        for (var i = a; i < b; i++) i,
-    };
+    foundTokens = {};
+    for (final (result, (a, b)) in results.indexed) {
+      final match = m == TranscriptFindMode.search ? hits[result] : null;
+      for (var i = a; i < b; i++) {
+        if (match != null && !model.tokens[i].isWord) continue;
+        (foundTokens[i] ??= []).add((
+          result: result,
+          start: i == a ? match?.start ?? 0 : 0,
+          end: i == b - 1 ? match?.end : null,
+        ));
+      }
+    }
     notifyListeners();
   }
 
@@ -130,7 +177,6 @@ class TranscriptFind extends ChangeNotifier {
   (int, int)? get currentRange =>
       current >= 0 && current < results.length ? results[current] : null;
 
-  int? get foundCurrentToken => currentRange?.$1;
 
   static List<(int, int)> _runs(List<int> tokens) {
     final runs = <(int, int)>[];
@@ -154,6 +200,7 @@ class TranscriptFind extends ChangeNotifier {
 }
 
 class TranscriptFindActions {
+  final VoidCallback? scope;
   final VoidCallback previous;
   final VoidCallback next;
   final VoidCallback close;
@@ -173,6 +220,7 @@ class TranscriptFindActions {
   final ValueChanged<int> setSpeaker;
 
   const TranscriptFindActions({
+    this.scope,
     required this.previous,
     required this.next,
     required this.close,
@@ -252,7 +300,19 @@ class TranscriptFindBar extends StatelessWidget {
         ]);
     final controls = <Widget>[
       ...switch (mode) {
-        TranscriptFindMode.search => const <Widget>[],
+        TranscriptFindMode.search => [
+            button('transcript-match-case', l10n.captionsMatchCase, () {
+              find.matchCase = !find.matchCase;
+              find.refresh(model, settings);
+            }, on: find.matchCase),
+            button('transcript-whole', l10n.captionsWholeWord, () {
+              find.whole = !find.whole;
+              find.refresh(model, settings);
+            }, on: find.whole),
+            if (actions.scope != null)
+              button('transcript-scope', l10n.speechScope, actions.scope,
+                  on: find.scope != null),
+          ],
         TranscriptFindMode.fillers => [
             for (final (kind, label, key) in [
               (TranscriptFiller.hesitation, l10n.transcriptHesitations,
@@ -280,11 +340,11 @@ class TranscriptFindBar extends StatelessWidget {
         TranscriptFindMode.pauses => [
             labelled(
                 l10n.transcriptLongerThan,
-                _seconds('transcript-longer-than',
+                transcriptSeconds('transcript-longer-than',
                     settings.transcriptLongerThanMs, actions.setLongerThanMs)),
             labelled(
                 l10n.transcriptShortenTo,
-                _seconds('transcript-shorten-to',
+                transcriptSeconds('transcript-shorten-to',
                     settings.transcriptShortenToMs, actions.setShortenToMs)),
           ],
         TranscriptFindMode.speakers => [
@@ -292,13 +352,11 @@ class TranscriptFindBar extends StatelessWidget {
               width: 140,
               child: BareDropdown<int>(
                 key: const ValueKey('transcript-speaker-pick'),
-                value: model.speakers.isEmpty
-                    ? 0
-                    : find.speaker.clamp(0, model.speakers.length - 1),
+                value: find.speakerIndex(model),
                 options: model.speakers.isEmpty
                     ? const [0]
                     : [for (var i = 0; i < model.speakers.length; i++) i],
-                label: (i) => i < model.speakers.length
+                label: (i) => i >= 0 && i < model.speakers.length
                     ? model.speakers[i].name
                     : '',
                 dense: true,
@@ -463,18 +521,21 @@ class TranscriptFindBar extends StatelessWidget {
         skipTight: settings.transcriptSkipTight,
       )
       .length;
-
-  Widget _seconds(String key, int ms, ValueChanged<int> set) => SizedBox(
-        width: 64,
-        child: DragValueField(
-          key: ValueKey<String>(key),
-          value: ms / 1000,
-          min: 0.1,
-          max: 10,
-          speed: 0.01,
-          decimals: 1,
-          suffix: ' s',
-          onChanged: (v) => set((v * 1000).round()),
-        ),
-      );
 }
+
+Widget transcriptSeconds(String key, int ms, ValueChanged<int> set,
+        {bool stageLive = true}) =>
+    SizedBox(
+      width: 80,
+      child: DragValueField(
+        key: ValueKey<String>(key),
+        value: ms / 1000,
+        min: 0,
+        max: 10,
+        speed: 0.01,
+        decimals: 3,
+        reading: TranscriptLayout.pauseText,
+        stageLive: stageLive,
+        onChanged: (v) => set((v * 1000).round()),
+      ),
+    );

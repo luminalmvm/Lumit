@@ -1,20 +1,12 @@
 // The colour picker's eyedropper: a colour lifted off anything in the window
 // by its pixels on screen.
 //
-// **In plain terms.** Press the pipette in a colour picker and the pointer
-// becomes a crosshair over the whole of Lumit: the Viewer, a swatch in a panel,
-// a thumbnail, the picker itself. A little tag beside the pointer shows the
-// colour under it. A click takes that colour; a right-click or Escape puts the
-// pipette away and changes nothing.
-//
-// **Why the screen and not the engine.** The Viewer's own dropper (an effect
-// colour row's, state/dropper.dart) reads the composition through the engine,
-// and only over the Viewer. A picker is often open where that one cannot
-// reach: over a dialogue such as New Solid, or wanting a colour that is only
-// on a panel. Reading the window's own picture works everywhere a colour can
-// be seen, and what it reads is exactly the colour seen.
+// It reads the window and not the engine because a picker is often open where
+// the Viewer's own dropper (state/dropper.dart) cannot reach: over a dialogue
+// such as New Solid, or wanting a colour that is only on a panel.
 
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
@@ -76,6 +68,188 @@ Future<Color?> pickColourOnScreen(BuildContext context) {
   entry = OverlayEntry(builder: (_) => _ScreenDropper(onDone: finish));
   overlay.insert(entry);
   return completer.future;
+}
+
+typedef _WindowPicture = ({
+  ByteData bytes,
+  int width,
+  int height,
+  Offset Function(Offset global) pixel,
+});
+
+Future<_WindowPicture?> _readWindow(double pixelRatio) async {
+  final boundary = windowPictureKey.currentContext?.findRenderObject();
+  if (boundary is! RenderRepaintBoundary || !boundary.hasSize) return null;
+  ui.Image? image;
+  try {
+    image = await boundary.toImage(pixelRatio: pixelRatio);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (bytes == null) return null;
+    return (
+      bytes: bytes,
+      width: image.width,
+      height: image.height,
+      pixel: (global) => boundary.globalToLocal(global) * pixelRatio,
+    );
+  } catch (_) {
+    return null;
+  } finally {
+    image?.dispose();
+  }
+}
+
+List<Color> _coloursAlong(_WindowPicture picture, Offset from, Offset to) {
+  const count = 65;
+  final a = picture.pixel(from), b = picture.pixel(to);
+  return [
+    for (var i = 0; i < count; i++)
+      () {
+        final at = Offset.lerp(a, b, i / (count - 1))!;
+        final sum = [0, 0, 0];
+        for (var dy = -1; dy <= 1; dy++) {
+          for (var dx = -1; dx <= 1; dx++) {
+            final x = (at.dx.floor() + dx).clamp(0, picture.width - 1);
+            final y = (at.dy.floor() + dy).clamp(0, picture.height - 1);
+            for (var c = 0; c < 3; c++) {
+              sum[c] +=
+                  picture.bytes.getUint8((y * picture.width + x) * 4 + c);
+            }
+          }
+        }
+        return documentColour((sum[0] / 9).round(), (sum[1] / 9).round(),
+            (sum[2] / 9).round(), 0xff);
+      }(),
+  ];
+}
+
+Future<bool> pickLineOnScreen(BuildContext context,
+    {required ValueChanged<List<Color>> onLine}) {
+  final overlay = Overlay.of(context);
+  final completer = Completer<bool>();
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _LineDropper(
+      onLine: onLine,
+      onDone: (taken) {
+        if (completer.isCompleted) return;
+        completer.complete(taken);
+        entry.remove();
+      },
+    ),
+  );
+  overlay.insert(entry);
+  return completer.future;
+}
+
+class _LineDropper extends StatefulWidget {
+  final ValueChanged<List<Color>> onLine;
+  final ValueChanged<bool> onDone;
+  const _LineDropper({required this.onLine, required this.onDone});
+
+  @override
+  State<_LineDropper> createState() => _LineDropperState();
+}
+
+class _LineDropperState extends State<_LineDropper> {
+  Offset? _from, _to;
+  bool _lifted = false;
+  _WindowPicture? _picture;
+  VoidCallback? _escapeRelease;
+
+  @override
+  void initState() {
+    super.initState();
+    _escapeRelease = EscapeLadder.register(EscapeRung.gesture, () {
+      widget.onDone(false);
+      return true;
+    });
+  }
+
+  @override
+  void dispose() {
+    _escapeRelease?.call();
+    super.dispose();
+  }
+
+  bool get _drawn => switch ((_from, _to)) {
+        (final from?, final to?) => (to - from).distance >= 4,
+        _ => false,
+      };
+
+  Future<void> _press(PointerDownEvent e) async {
+    if (_from != null) return;
+    if (e.buttons == kSecondaryMouseButton) return widget.onDone(false);
+    setState(() => _from = e.position);
+    final picture = await _readWindow(View.of(context).devicePixelRatio);
+    if (!mounted) return;
+    if (picture == null) return widget.onDone(false);
+    _picture = picture;
+    _read();
+  }
+
+  void _read() {
+    final picture = _picture;
+    if (picture == null) return;
+    if (_drawn) widget.onLine(_coloursAlong(picture, _from!, _to!));
+    if (_lifted) widget.onDone(_drawn);
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        cursor: SystemMouseCursors.precise,
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: _press,
+          onPointerMove: (e) {
+            if (_from == null || !mounted) return;
+            setState(() => _to = e.position);
+            _read();
+          },
+          onPointerUp: (_) {
+            if (_from == null) return;
+            _lifted = true;
+            _read();
+          },
+          onPointerCancel: (_) => widget.onDone(false),
+          child: CustomPaint(
+            size: Size.infinite,
+            painter: _LinePainter(
+              _drawn ? overlayLocal(context, _from!) : null,
+              _drawn ? overlayLocal(context, _to!) : null,
+            ),
+          ),
+        ),
+      );
+}
+
+class _LinePainter extends CustomPainter {
+  final Offset? from, to;
+  const _LinePainter(this.from, this.to);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if ((from, to) case (final from?, final to?)) {
+      paintLitLine(canvas, from, to);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LinePainter old) => old.from != from || old.to != to;
+}
+
+void paintLitLine(Canvas canvas, Offset from, Offset to) {
+  for (final (colour, width) in [
+    (documentColour(0, 0, 0, 0xaa), 3.5),
+    (documentColour(0xff, 0xff, 0xff, 0xff), 1.5),
+  ]) {
+    canvas.drawLine(
+        from,
+        to,
+        Paint()
+          ..color = colour
+          ..strokeWidth = width
+          ..strokeCap = StrokeCap.round);
+  }
 }
 
 class _ScreenDropper extends StatefulWidget {
@@ -142,6 +316,7 @@ class _ScreenDropperState extends State<_ScreenDropper> {
     final t = ThemeScope.of(context).theme;
     final at = _at;
     final colour = _under;
+    final room = MediaQuery.sizeOf(context);
     return Stack(
       children: [
         Positioned.fill(
@@ -168,8 +343,12 @@ class _ScreenDropperState extends State<_ScreenDropper> {
         // never covers the pixel being read.
         if (at != null && colour != null)
           Positioned(
-            left: at.dx + 18,
-            top: at.dy + 18,
+            left: at.dx + 120 < room.width ? at.dx + 18 : null,
+            right:
+                at.dx + 120 < room.width ? null : room.width - at.dx + 18,
+            top: at.dy + 60 < room.height ? at.dy + 18 : null,
+            bottom:
+                at.dy + 60 < room.height ? null : room.height - at.dy + 18,
             child: IgnorePointer(
               child: Container(
                 padding: const EdgeInsets.all(4),

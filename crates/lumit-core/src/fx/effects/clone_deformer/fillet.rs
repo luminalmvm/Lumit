@@ -7,10 +7,9 @@
 /// corner, and a curve drawn in short pieces are real sides and stay.
 ///
 /// First, the points between two real corners go when the side barely turns at
-/// each and all of them sit within a pixel of the straight line from corner to
-/// corner: a cut that only grazes a side leaves such points there, and as
-/// corners of their own they held the real corners beside them to half their
-/// sides, so a shape rounded fully one frame and barely the next.
+/// each: a cut that only grazes a side leaves such points there, and as corners
+/// of their own they held the real corners beside them to half their sides, so
+/// a shape rounded fully one frame and barely the next.
 ///
 /// "60° or more" allows a hair under, so an equilateral triangle's corners do
 /// not fall either side of it from one frame to the next.
@@ -157,7 +156,13 @@ pub fn filleted(contour: &[[f32; 2]], radius: f32) -> Vec<[f32; 2]> {
     if contour.len() < 3 || radius <= 0.0 {
         return contour.to_vec();
     }
-    let contour = &without_nicks(contour, radius);
+    let apart = |a: &[f32; 2], b: &[f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-3;
+    let mut whole = contour.to_vec();
+    whole.dedup_by(|a, b| !apart(a, b));
+    while whole.len() > 3 && !apart(&whole[0], &whole[whole.len() - 1]) {
+        whole.pop();
+    }
+    let contour = &without_nicks(&whole, radius);
     let n = contour.len();
     if n < 3 {
         return contour.clone();
@@ -182,8 +187,6 @@ pub fn filleted(contour: &[[f32; 2]], radius: f32) -> Vec<[f32; 2]> {
             out.push(p);
             continue;
         }
-        // The radius is how far along each side the arc starts, as Cavalry's
-        // Bevel takes it: a wide corner rounds broadly, a sharp one tightly.
         let reach = radius.min(la.min(lb) * 0.5);
         let r = reach * half.tan();
         let bis = [ua[0] + ub[0], ua[1] + ub[1]];

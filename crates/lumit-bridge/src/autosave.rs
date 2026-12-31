@@ -3,11 +3,9 @@
 //!
 //! # In plain terms
 //!
-//! `lumit_project::autosave` knows *how* to write a spare copy of a project;
-//! nothing until now knew *when*. This is the when. One thread wakes up every
-//! so often, looks at every open project, and writes a copy of the ones that
-//! have actually changed — so a crash costs at most the interval, and a session
-//! spent reading a project costs nothing at all.
+//! One thread wakes up every so often, looks at every open project, and writes
+//! a copy of the ones that have actually changed — so a crash costs at most the
+//! interval.
 //!
 //! Three rules it keeps, and they are the whole design:
 //!
@@ -15,13 +13,11 @@
 //!   last save, or matching its own last autosave, is skipped. Otherwise an
 //!   editor left open overnight would rewrite the same five copies until the
 //!   real work was rotated off the end of them — the opposite of a safety net.
-//! - **A project with nowhere to write is skipped.** Autosaves live beside the
-//!   project file, so an unsaved project has no folder to put them in. The
-//!   crash journal is what covers that case (docs/10 §4).
+//! - **A project never saved is copied beside its crash journal**, since it has
+//!   no folder of its own, and the next start offers the copy back.
 //! - **No lock is held across the write.** The decision and the snapshot are
 //!   taken under the project's read guard, the guard is dropped, and only then
-//!   does anything touch the disk — the rule from docs/14 §5, and the shape
-//!   `measure_document` was corrected into (9d96a24f). A save is seconds of
+//!   does anything touch the disk — the rule from docs/14 §5. A save is seconds of
 //!   serialising and an fsync; a read guard held across it is the interface
 //!   frozen, because a Rust `RwLock` turns new readers away once a writer is
 //!   waiting.
@@ -64,6 +60,13 @@ static SCHEDULE: LazyLock<Mutex<Schedule>> = LazyLock::new(|| {
 /// released before one is taken (the lock order in `api/state.rs`).
 static LAST: LazyLock<Mutex<BTreeMap<Uuid, u64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
+static UNWRITTEN: LazyLock<Mutex<BTreeMap<Uuid, Option<String>>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+pub(crate) fn unwritten(id: Uuid) -> Option<String> {
+    lock(&UNWRITTEN).get_mut(&id)?.take()
+}
+
 static THREAD: Once = Once::new();
 
 /// A poisoned leaf mutex is not a reason to stop autosaving: the data behind
@@ -94,8 +97,6 @@ fn schedule_every(every: Duration, keep: u32) {
     THREAD.call_once(|| {
         #[cfg(target_arch = "wasm32")]
         crate::turns::start(page_turn());
-        // Named, because a thread that appears in a debugger as `<unnamed>` is
-        // a thread somebody has to identify by what it is doing.
         #[cfg(not(target_arch = "wasm32"))]
         let _ = std::thread::Builder::new()
             .name("lumit-autosave".into())
@@ -156,28 +157,25 @@ fn now() -> (Duration, u32) {
 
 /// One round: every open project considered, the moved ones written.
 ///
-/// Returns what was written, which is what the tests read. The registry guard
-/// is taken, copied out and dropped before any project's own lock — the lock
-/// order rule in `api/state.rs`.
-pub(crate) fn sweep(keep: u32) -> Vec<PathBuf> {
+/// The registry guard is taken, copied out and dropped before any project's
+/// own lock — the lock order rule in `api/state.rs`.
+pub(crate) fn sweep(keep: u32) {
     let open: Vec<Uuid> = match crate::api::state::PROJECTS.read() {
         Ok(projects) => projects.keys().copied().collect(),
-        Err(_) => return Vec::new(),
+        Err(_) => return,
     };
     // A closed project's mark is dead weight; without this a process that
     // opened projects all day would carry a revision for every one of them.
     lock(&LAST).retain(|id, _| open.contains(id));
+    lock(&UNWRITTEN).retain(|id, _| open.contains(id));
 
-    open.into_iter()
-        .filter_map(|id| sweep_one(id, keep))
-        .collect()
+    for id in open {
+        sweep_one(id, keep);
+    }
 }
 
 pub(crate) fn sweep_one(id: Uuid, keep: u32) -> Option<PathBuf> {
-    let state = {
-        let projects = crate::api::state::PROJECTS.read().ok()?;
-        projects.get(&id).cloned()?
-    };
+    let state = crate::api::state::lookup::project(id).ok()?;
     let marked = lock(&LAST).get(&id).copied();
 
     // Under the guard: the decision, the path, and an `Arc` clone of the
@@ -188,14 +186,21 @@ pub(crate) fn sweep_one(id: Uuid, keep: u32) -> Option<PathBuf> {
         if revision == state.saved_revision || marked == Some(revision) {
             return None;
         }
-        let target = state.path.clone()?;
+        let journal = || state.journal.lock().ok()?.as_ref()?.start_file();
+        let target = state.path.clone().or_else(journal)?;
         (state.store.snapshot(), target, revision)
     };
 
     // Everything from here is outside the lock.
     let dir = target.parent().unwrap_or(Path::new(""));
     let document = lumit_project::rebase_for_save(&document, dir);
-    let written = lumit_project::autosave(&document, &target, keep.max(1) as usize).ok()?;
+    let Ok(written) = lumit_project::autosave(&document, &target, keep.max(1) as usize) else {
+        lock(&UNWRITTEN)
+            .entry(id)
+            .or_insert_with(|| Some(dir.to_string_lossy().into_owned()));
+        return None;
+    };
+    lock(&UNWRITTEN).remove(&id);
     lock(&LAST).insert(id, revision);
     Some(written)
 }
@@ -247,6 +252,14 @@ mod tests {
             None,
             "and it is not copied twice for the same edit"
         );
+
+        std::fs::remove_dir_all(dir.join("autosaves")).expect("removed");
+        std::fs::write(dir.join("autosaves"), b"").expect("in the way");
+        project.new_composition("More".into(), None).expect("comp");
+        assert_eq!(sweep_one(project.id, 3), None);
+        assert_eq!(sweep_one(project.id, 3), None);
+        assert_eq!(unwritten(project.id).as_deref(), dir.to_str());
+        assert_eq!(unwritten(project.id), None, "said once");
 
         project.close().expect("closed");
         std::fs::remove_dir_all(&dir).ok();

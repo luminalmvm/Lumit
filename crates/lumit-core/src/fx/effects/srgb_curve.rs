@@ -78,6 +78,10 @@ impl EffectDef for SrgbCurveDef {
             }
         }
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]

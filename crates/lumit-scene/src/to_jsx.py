@@ -16,6 +16,7 @@
 # more details.
 
 import datetime
+import json
 import os
 import sys
 from math import degrees, floor
@@ -56,7 +57,7 @@ def get_active_cam_for_each_frame(scene, start, end):
         for marker in markers:
             if marker.camera:
                 sorted_markers.append([marker.frame, marker])
-        sorted_markers = sorted(sorted_markers)
+        sorted_markers = sorted(sorted_markers, key=lambda m: m[0])
 
         if sorted_markers:
             for frame in range(start, end + 1):
@@ -86,25 +87,23 @@ def convert_name(name):
 
 
 def convert_transform_matrix(matrix, width, height, aspect,
-                             x_rot_correction=False, ae_size=100.0):
-    scale_mat = Matrix.Scale(width, 4)
-
+                             x_rot_correction=False):
     b_loc = matrix.to_translation()
     b_rot = matrix.to_euler('ZYX')
     b_scale = matrix.to_scale()
 
-    x = (b_loc.x * 100.0 / aspect + width / 2.0) * ae_size / 100.0
-    y = (-b_loc.z * 100.0 + height / 2.0) * ae_size / 100.0
-    z = (b_loc.y * 100.0) * ae_size / 100.0
+    x = (b_loc.x * 100.0 / aspect + width / 2.0) * 100.0 / 100.0
+    y = (-b_loc.z * 100.0 + height / 2.0) * 100.0 / 100.0
+    z = (b_loc.y * 100.0) * 100.0 / 100.0
 
     rx =  degrees(b_rot.x)
     ry = -degrees(b_rot.y)
     rz = -degrees(b_rot.z)
     if x_rot_correction:
         rx -= 90.0
-    sx = b_scale.x * ae_size
-    sy = b_scale.y * ae_size
-    sz = b_scale.z * ae_size
+    sx = b_scale.x * 100.0
+    sy = b_scale.y * 100.0
+    sz = b_scale.z * 100.0
 
     return x, y, z, rx, ry, rz, sx, sy, sz
 
@@ -131,7 +130,6 @@ out = sys.argv[sys.argv.index("--") + 1]
 data = get_comp_data(bpy.context)
 scn = data['scn']
 width, height, aspect = data['width'], data['height'], data['aspect']
-ae_size = 100.0
 cams = data['active_cam_frames']
 active_cam_name = ''
 if cams:
@@ -152,7 +150,7 @@ def put(kind, name, prop, value):
 
 def place(kind, name, ob):
     t = convert_transform_matrix(ob.matrix_world.copy(), width, height,
-                                 aspect, True, ae_size)
+                                 aspect, True)
     put(kind, name, 'position', '[%f,%f,%f],' % (t[0], t[1], t[2]))
     put(kind, name, 'orientation', '[%f,%f,%f],' % (t[3], t[4], t[5]))
     return t
@@ -197,7 +195,7 @@ for cam in set(cams) | set(o for o in scn.objects if o.type == 'CAMERA'):
                 matrix = Matrix.Translation(cam.matrix_basis.copy()
                                             @ track.bundle)
                 t = convert_transform_matrix(matrix, width, height, aspect,
-                                             False, ae_size)
+                                             False)
                 put('bundles', name_ae, 'position',
                     '[%f,%f,%f],' % (t[0], t[1], t[2]))
 
@@ -239,6 +237,49 @@ def write_props(f, name, props):
             f.write('%s.property("%s").setValue(%s);\n'
                     % (name, prop, values[-1]))
     f.write('\n')
+
+
+def curves(owner):
+    anim = owner.animation_data
+    if not anim or not anim.action or anim.drivers or anim.nla_tracks:
+        return []
+    action = anim.action
+    if hasattr(action, 'fcurves'):
+        return action.fcurves
+    if len(action.layers) != 1 or len(action.layers[0].strips) != 1 or not anim.action_slot:
+        return []
+    strip = action.layers[0].strips[0]
+    bag = strip.channelbag(anim.action_slot) if hasattr(strip, 'channelbag') else None
+    return bag.fcurves if bag else []
+
+
+def write_curves(f, name, ob):
+    if ob.parent or ob.constraints:
+        return
+    channels = {}
+    for curve in curves(ob):
+        if curve.data_path == 'location':
+            channels[curve] = [('x', 100 / aspect, width / 2), ('z', 100, 0),
+                               ('y', -100, height / 2)][curve.array_index]
+        if curve.data_path == 'rotation_euler' and ob.rotation_mode == 'ZYX':
+            channels[curve] = [('rx', degrees(1), -90), ('ry', -degrees(1), 0),
+                               ('rz', -degrees(1), 0)][curve.array_index]
+    for curve in curves(ob.data):
+        if curve.data_path == 'lens' and ob.data.lens:
+            channels[curve] = ('zoom', convert_lens(ob, width, height, aspect) / ob.data.lens, 0)
+    for curve, (axis, scale, offset) in channels.items():
+        keys = curve.keyframe_points
+        if curve.mute or curve.modifiers or len(keys) < 2:
+            continue
+        if any(k.interpolation != 'BEZIER' for k in list(keys)[:-1]):
+            continue
+        if any(k.co.x != round(k.co.x) for k in keys):
+            continue
+        points = [[int(k.co.x) - data['start'], k.co.y * scale + offset,
+                   k.co.x - k.handle_left.x, (k.co.y - k.handle_left.y) * scale,
+                   k.handle_right.x - k.co.x, (k.handle_right.y - k.co.y) * scale]
+                  for k in keys]
+        f.write('var lumitCurve = %s;\n' % json.dumps([name, axis, points]))
 
 
 with open(out, 'w', encoding='utf-8') as f:
@@ -293,6 +334,13 @@ with open(out, 'w', encoding='utf-8') as f:
                 % (name, name))
         f.write('%s.autoOrient = AutoOrientType.NO_AUTO_ORIENT;\n' % name)
         write_props(f, name, props)
+        if name == active_cam_name and len(cams) == 1:
+            write_curves(f, name, cams[0])
+        elif name != active_cam_name:
+            for ob in others:
+                if convert_name(ob.name) == name:
+                    write_curves(f, name, ob)
+                    break
     f.write('\n')
     f.write('\n}else{alert ("Exit Import Blender animation data \\nNo Comp name has been chosen","EXIT")};')
     f.write("}\n\n\n")

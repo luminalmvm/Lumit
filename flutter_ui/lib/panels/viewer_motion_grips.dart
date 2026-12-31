@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../widgets/controls.dart' show dragDevices;
 import 'viewer_menus.dart';
 
 typedef MotionGripHooks = ({
@@ -23,6 +24,7 @@ class ViewerMotionGrips extends StatelessWidget {
       child: _GripHit(
         claims: (at) => menus.motionGrip?.claims(at) ?? false,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           dragStartBehavior: DragStartBehavior.down,
           onPanStart: (d) => menus.motionGrip?.start(d.localPosition),

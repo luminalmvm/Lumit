@@ -134,6 +134,7 @@ String reviewErrorText(String code) => switch (code) {
       'too_many_comments' => l10n.reviewErrorComments,
       'export_refused' => l10n.reviewErrorExportRefused,
       'export_failed' => l10n.reviewErrorExportFailed,
+      'other_account' => l10n.reviewErrorOtherAccount,
       _ => cloudErrorText(CloudError(code)),
     };
 
@@ -232,7 +233,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
   (int, int) get _span =>
       _workArea ? (_area.start, _area.end) : (0, _frames);
 
-  void _create(Review? into) {
+  Future<void> _create(Review? into) async {
     final comp = widget.comp;
     if (comp == null) return;
     final (start, end) = _span;
@@ -240,28 +241,30 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
     final portfolio = _portfolio && into == null ? widget.ui.portfolio : null;
     final reviews = _reviews;
     final app = widget.app;
-    unawaited(_reviews.send(
+    final (name, edge, comments) = (_name, _edge, _comments);
+    final note = into == null ? '' : _note.text;
+    if (app.relinking && !await app.settleRelinks()) return;
+    await reviews.send(
       comp,
       into: into,
       title: title.isEmpty
-          ? _name
+          ? name
           : title.substring(0, math.min(title.length, 120)),
-      edge: _edge,
+      edge: edge,
       start: start,
       end: end,
-      comments: _comments,
-      note: into == null ? '' : _note.text,
-      project: widget.app.project?.path() ?? '',
-    ).then((_) async {
-      final landed = reviews.sending;
-      if (portfolio == null || landed?.stage != SendStage.done) return;
-      if (landed?.review case final review?) {
-        final why = await portfolio.add(review.id);
-        app.postNotice(
-            why == null ? l10n.portfolioSentOnIt : portfolioErrorText(why),
-            error: why != null);
-      }
-    }));
+      comments: comments,
+      note: note,
+      project: app.project?.path() ?? '',
+    );
+    final landed = reviews.sending;
+    if (portfolio == null || landed?.stage != SendStage.done) return;
+    if (landed?.review case final review?) {
+      final why = await portfolio.add(review.id);
+      app.postNotice(
+          why == null ? l10n.portfolioSentOnIt : portfolioErrorText(why),
+          error: why != null);
+    }
   }
 
   @override
@@ -418,7 +421,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
                   options: [if (!_area.whole) true, false],
                   label: (work) => work
                       ? l10n.exportSpanWorkArea(
-                          '${_area.start}', '${_area.end}')
+                          '${_area.start}', '${_area.end - 1}')
                       : l10n.exportSpanWholeComp,
                   onChanged: (work) => setState(() => _workArea = work),
                 ),
@@ -545,6 +548,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AnimatedSwitcher(
+            transitionBuilder: revealSwap,
             duration: ThemeScope.of(context).motion.swap.duration,
             reverseDuration: Duration.zero,
             child: Text(
@@ -569,7 +573,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
           const SizedBox(height: 20),
           HouseProgressBar(
             fraction: send.total <= 0 ? 0 : send.done / send.total,
-            fill: proSweep,
+            pro: true,
           ),
           const SizedBox(height: 22),
           Center(
@@ -638,7 +642,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
               child: reviewLinkWell(t, review.url,
                   centred: true,
                   standIn: _copied ? l10n.reviewCopiedToClipboard : null,
-                  fade: scope.motion.swap.duration),
+                  swapDuration: scope.motion.swap.duration),
             ),
           ),
           const SizedBox(height: 18),
@@ -660,18 +664,19 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
 }
 
 /// A link's address, in mono, in a well of its own. [standIn] takes the
-/// address's place for a moment, fading over [fade].
+/// address's place for a moment, revealed over [swapDuration].
 Widget reviewLinkWell(LumitTheme t, String url,
         {bool centred = false,
         String? standIn,
-        Duration fade = Duration.zero}) =>
+        Duration swapDuration = Duration.zero}) =>
     Container(
       height: 26,
       alignment: centred ? Alignment.center : Alignment.centerLeft,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: t.m.wellFace(),
       child: AnimatedSwitcher(
-        duration: fade,
+        transitionBuilder: revealSwap,
+        duration: swapDuration,
         reverseDuration: Duration.zero,
         child: standIn == null
             ? Text(

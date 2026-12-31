@@ -3,7 +3,8 @@ use crate::model::{Behind, ModelDraw};
 use crate::realise::Realiser;
 use glam::{Mat4, Vec3};
 use lumit_gpu::composite::{order::cut_by_depth, Cut};
-use lumit_gpu::fx::lighting::{LightingShadows, ShadowCasters};
+use lumit_gpu::fx::lighting::{casters::ShadowCasters, LightingShadows};
+use lumit_gpu::fx::phys_map::OwnLight;
 use lumit_gpu::mesh::display::Shading;
 use lumit_gpu::mesh::projector::{Projector, ProjectorDepth};
 use lumit_gpu::mesh::shadow::{MapCaster, ShadowMaps};
@@ -53,12 +54,20 @@ impl Realiser<'_> {
         };
         let wire = display.shading == Shading::Wireframe;
         let (mut depths, mut looks) = (Vec::new(), Vec::new());
+        let baked = l.material.unlit || (l.lights.is_empty() && environment.is_none());
         for k in m.looks.iter().filter(|_| !wire) {
-            let made = self.look(k, (width, height), &mut depths, &looks);
+            let mut made = self.look(k, (width, height), &mut depths, &looks);
+            if let Some(filmed) = k.film.as_ref().and_then(|f| self.film_look(k, f, baked)) {
+                (made.material, made.pictures) = filmed;
+            }
             looks.push(made);
         }
         let projected = projects(m);
         let own_maps = m.own_maps.lock().ok().and_then(|own| own.clone());
+        let own_maps = own_maps.map(|own| {
+            let clouds = maps.and_then(ShadowMaps::cloud_shades);
+            ShadowMaps::joined(own, clouds.cloned())
+        });
         let maps = own_maps.as_ref().map_or(maps, Option::as_ref);
         let view = ModelView {
             comp: (width, height),
@@ -120,7 +129,7 @@ impl Realiser<'_> {
             .filter(|l| l.material.casts_shadows != LightingShadows::Off && l.opacity > 0.0)
             .filter_map(|l| match &l.source {
                 DrawSource::Model(m) => Some(MapCaster {
-                    scene: &m.scene,
+                    scene: m.casts.as_ref().unwrap_or(&m.scene),
                     model_to_comp: to_comp(m),
                     pose: m.poses.get(m.poses.len() / 2),
                 }),
@@ -334,6 +343,19 @@ pub(crate) fn to_comp(m: &ModelDraw) -> Mat4 {
     Mat4::from_cols_array_2d(&m.placement) * Mat4::from_cols_array_2d(&m.model_to_comp)
 }
 
+pub(crate) fn corners(l: &CompLayerDraw) -> Option<[[f32; 3]; 8]> {
+    let DrawSource::Model(m) = &l.source else {
+        return None;
+    };
+    let bounds = m.poses.first().map_or(m.scene.bounds, |p| p.bounds);
+    let ends = [bounds.min, bounds.max].map(Vec3::from);
+    Some(std::array::from_fn(|k| {
+        let at = |bit: usize| ends[(k >> bit) & 1];
+        let p = Vec3::new(at(0).x, at(1).y, at(2).z);
+        to_comp(m).transform_point3(p).to_array()
+    }))
+}
+
 pub(crate) fn middle(l: &CompLayerDraw) -> Option<Vec3> {
     let DrawSource::Model(m) = &l.source else {
         return None;
@@ -350,11 +372,11 @@ pub(crate) fn middle(l: &CompLayerDraw) -> Option<Vec3> {
 pub(crate) fn joined(
     ctx: &lumit_gpu::GpuContext,
     pictures: &mut [wgpu::Texture],
-    depths: Vec<(usize, wgpu::Texture, bool)>,
+    depths: Vec<(usize, wgpu::Texture, (bool, Option<OwnLight>))>,
 ) -> Vec<ModelPicture> {
     depths
         .into_iter()
-        .filter_map(|(i, depth, holdout)| {
+        .filter_map(|(i, depth, (holdout, veil))| {
             let colour = pictures.get_mut(i)?;
             if (colour.width(), colour.height()) != (depth.width(), depth.height()) {
                 *colour =
@@ -364,6 +386,7 @@ pub(crate) fn joined(
                 colour: colour.clone(),
                 depth,
                 holdout,
+                veil,
             })
         })
         .collect()

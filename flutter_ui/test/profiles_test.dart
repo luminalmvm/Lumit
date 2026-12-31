@@ -4,10 +4,15 @@ import 'dart:convert';
 import 'dart:io' hide Platform;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/easing_curve.dart';
 import 'package:lumit_flutter/state/account.dart';
+import 'package:lumit_flutter/panels/gradient_ramp.dart';
+import 'package:lumit_flutter/state/custom_easings.dart';
+import 'package:lumit_flutter/state/saved_gradients.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/profiles.dart';
 import 'package:lumit_flutter/state/secret_store.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/custom_theme.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -71,6 +76,39 @@ class _ToServer extends HttpOverrides {
 }
 
 void main() {
+  test('a list that will not read is kept beside the one written over it', () {
+    final workspace = _workspace('damaged');
+    final settings = File(Workspace.storeOverride!);
+    settings.parent.createSync(recursive: true);
+    File at(String name) =>
+        File('${settings.parent.path}${Platform.pathSeparator}$name');
+    const kept = ['workspace.json', 'profiles.json', 'easings.json', 'gradients.json'];
+    for (final name in kept) {
+      at(name).writeAsStringSync('$name {"ends": here,}');
+    }
+    workspace
+      ..load()
+      ..save();
+    final profiles =
+        ProfilesState(workspace, AccountState(), afterApply: () {});
+    addTearDown(profiles.dispose);
+    CustomEasings.reload();
+    CustomEasings.add('Mine', easingPresets.first.curve);
+    SavedGradients.add(GradientRamp.fromText('#fff #000')!);
+    for (final name in kept) {
+      expect(jsonDecode(at(name).readAsStringSync()), isNotNull);
+      expect(at('$name.bad').readAsStringSync(), startsWith(name));
+    }
+    final told = <String>[];
+    onUnread = told.add;
+    expect(told.toSet(), {
+      l10n.settingsReset,
+      l10n.profilesReset,
+      l10n.easingsReset,
+      l10n.gradientsReset,
+    });
+  });
+
   test('a profile comes back as it was left, and the machine stays put',
       () async {
     final w = _workspace('profiles-switch');
@@ -88,12 +126,14 @@ void main() {
     w.setScheme(LumitColorScheme.light);
     w.setAutosave(3, 5);
     w.setAudioDevice('speakers');
+    w.interface.uiScale = 1.5;
 
     await profiles.switchTo(mine);
     expect(w.colorScheme, LumitColorScheme.darkBlue);
     expect(w.autosaveMinutes, 7);
     expect(w.shareName, 'Mack');
     expect(w.audioDevice, 'speakers');
+    expect(w.interface.uiScale, 1.5);
 
     await profiles.switchTo(theirs);
     expect(w.colorScheme, LumitColorScheme.light);
@@ -199,17 +239,17 @@ void main() {
     expect(w.activeUserWorkspace, 'Mine');
     change(Panel.notes);
     w.applyWorkspacePreset(WorkspacePreset.edit);
-    change(Panel.text);
+    change(Panel.easing);
 
     await profiles.switchTo(mine);
     expect(w.activeUserWorkspace, 'Mine');
     expect(shown(Panel.notes), isTrue);
     w.applyWorkspacePreset(WorkspacePreset.edit);
-    expect((shown(Panel.align), shown(Panel.text)), (false, true));
+    expect((shown(Panel.align), shown(Panel.easing)), (false, true));
 
     await profiles.switchTo(theirs);
     expect(w.activePreset, WorkspacePreset.edit);
-    expect(shown(Panel.text), isFalse);
+    expect(shown(Panel.easing), isFalse);
     w.applyUserWorkspace('Mine');
     expect(shown(Panel.notes), isFalse);
   });
@@ -272,6 +312,44 @@ void main() {
     final home = profiles.homeOf(added)!;
     await profiles.remove(added);
     expect(Directory(home).existsSync(), isFalse);
+  });
+
+  test('a gradient kept on each of two machines stands on both', () {
+    _workspace('gradient-merge');
+    SavedGradients.reload();
+    GradientRamp ramp(String text) => GradientRamp.fromText(text)!;
+    final file = SavedGradients.storeFile();
+    SavedGradients.add(ramp('#f00 #00f'));
+    final base = file.readAsStringSync();
+    SavedGradients.add(ramp('#0f0 #00f'));
+    final here = file.readAsStringSync();
+    file.writeAsStringSync(base);
+    SavedGradients.add(ramp('#fff #000'));
+    final merged = mergeSettings({'gradients': base}, {'gradients': here},
+        {'gradients': file.readAsStringSync()}) as Map<String, dynamic>;
+    file.writeAsStringSync(merged['gradients'] as String);
+    SavedGradients.reload();
+    expect(SavedGradients.all, hasLength(3));
+  });
+
+  test('a profile with nothing kept takes nothing from the last one',
+      () async {
+    final w = _workspace('library-empty');
+    SavedGradients.reload();
+    CustomEasings.reload();
+    final profiles = ProfilesState(w, AccountState(), afterApply: () {});
+    addTearDown(profiles.dispose);
+    final mine = profiles.current..hadPro = true;
+    final theirs = profiles.add('Client desk');
+    await profiles.switchTo(theirs);
+    SavedGradients.add(GradientRamp.fromText('#f00 #00f')!);
+    CustomEasings.add('Theirs', easingPresets.first.curve);
+    await profiles.switchTo(mine);
+    expect(SavedGradients.all, isEmpty);
+    expect(CustomEasings.all, isEmpty);
+    await profiles.switchTo(theirs);
+    expect(SavedGradients.all, hasLength(1));
+    expect(CustomEasings.all, hasLength(1));
   });
 
   test('edits on two machines merge setting by setting', () {

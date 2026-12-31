@@ -2,11 +2,7 @@
 //! expensive, correct motion blur — the whole scene below is rendered several
 //! times at in-between moments and the finished frames averaged.
 //!
-//! **In plain terms.** Like Posterize time, this effect draws nothing itself. It
-//! changes *what time the layers below it render at*, which the frame walk shared
-//! by the preview and the export decides ([`crate::fx::temporal::stack_accumulation_mb`]
-//! reads the instance directly). So it declares its controls, and declares that
-//! it has no image operation.
+//! Like Posterize time, this effect draws nothing itself.
 
 use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
 use lumit_fx_macros::Effect;
@@ -38,10 +34,9 @@ use lumit_fx_macros::Effect;
 )]
 pub struct AccumulationMb {
     /// Sub-frame renders of the scene below across the open shutter (≥ 2 to
-    /// blur). The schema has no integer kind for this row's history, so it is a
-    /// Float (as Echo's Echoes and flow Motion blur's Samples are); the detector
-    /// rounds and clamps. Heavy — each sample is a full comp re-render — so a
-    /// tasteful default of 8.
+    /// blur). [`stack_accumulation_mb`](crate::fx::temporal::stack_accumulation_mb)
+    /// reads the instance directly, and rounds and clamps. Heavy — each sample is a full comp
+    /// re-render — so a tasteful default of 8.
     #[slider(min = 2.0, max = 32.0, default = 8.0, hard_min = 2.0, hard_max = 64.0, unit = Raw)]
     pub samples: f32,
 
@@ -59,8 +54,7 @@ pub struct AccumulationMb {
     pub shutter_angle: f32,
 
     /// Degrees: where the open interval sits relative to the frame time. -90
-    /// centres the samples on the frame (pairing with a 180 angle to open a
-    /// quarter-frame either side).
+    /// centres the samples on the frame.
     #[slider(
         min = -360.0,
         max = 360.0,
@@ -72,10 +66,7 @@ pub struct AccumulationMb {
     pub shutter_phase: f32,
 
     /// Force per-layer motion blur on every layer during the sub-frame
-    /// sample renders — the shutter above stands in for the comp master and each
-    /// layer's own switch, without mutating the comp. So one effect blurs every
-    /// moving layer without toggling each one; each accumulation sample is itself
-    /// transform-smeared, smoothing the result at lower sample counts.
+    /// sample renders.
     #[toggle(label = "Force on all layers", default = false)]
     pub force_all: bool,
 
@@ -100,8 +91,7 @@ impl EffectDef for AccumulationMbDef {
     }
 
     /// Orchestration only — it re-renders the scene below, it does not draw a
-    /// pass of its own. The resolve step pushes no op for it at all, which is
-    /// exactly what the old `resolve_one` returning `None` meant.
+    /// pass of its own.
     fn is_image_op(&self) -> bool {
         false
     }

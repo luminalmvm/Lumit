@@ -67,8 +67,6 @@ pub const BUILT_IN: &[(&str, &str)] = &[
     ("Subtle", include_str!("presets/subtle-wet-glass.flare")),
 ];
 
-pub const GROUPS: &[&str] = &["Natural", "Cinema", "Sci-fi", "Stage", "Sun", "Subtle"];
-
 /// What a fresh Sprite flare draws: the first built-in flare, or a glow with
 /// a train of ghosts when there are none.
 pub fn default_design() -> Design {

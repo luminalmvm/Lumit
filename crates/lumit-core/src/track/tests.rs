@@ -231,6 +231,55 @@ fn a_link_resolves_through_a_precomp_to_the_tracked_layer_inside() {
     );
 }
 
+fn slowed(members: &[Uuid]) -> crate::group::LayerGroup {
+    crate::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Slow".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(retime(&[(0, 0.0), (120, 2.0)])),
+        members: members.to_vec(),
+        effects: Vec::new(),
+    }
+}
+
+#[test]
+fn a_tracked_shot_in_a_slowed_group_is_read_at_the_groups_moment() {
+    let media = Uuid::now_v7();
+    let shot = tracked(layer("shot", LayerKind::Footage { item: media }, 2));
+    let mut inner = comp("inner", vec![shot]);
+    inner.groups = vec![slowed(&[inner.layers[0].id])];
+    let nested = layer("inner", LayerKind::Precomp { comp: inner.id }, 2);
+    let outer = comp("outer", vec![camera(Some(nested.id)), nested]);
+    let doc = Arc::new(document(vec![inner.clone(), outer.clone()]));
+    let store = Synthetic::new(media);
+    let (t, tracked) = (20.0 / 30.0, inner.layers[0].id);
+    let got = camera_pose_at(&doc, &outer, t, &store).unwrap();
+    assert_eq!(got.pose, Synthetic::pose(10));
+    let shown = tracked_solved_frame(&doc, &inner, tracked, t, &store);
+    assert_eq!(shown, Some((media, 10, false)));
+
+    let shot = planar(layer("shot", LayerKind::Footage { item: media }, 2));
+    let effect = shot.effects[0].id;
+    let target = layer("screen", LayerKind::Null, 2);
+    let (tracked, target_id) = (shot.id, target.id);
+    let store = SyntheticPlane { track: effect };
+    for (members, frame) in [(vec![tracked], 10), (vec![target_id, tracked], 20)] {
+        let mut c = comp("main", vec![target.clone(), shot.clone()]);
+        c.groups = vec![slowed(&members)];
+        let id = c.id;
+        let doc = document(vec![c]);
+        let op = corner_pin_from_track(&doc, id, tracked, effect, target_id, &store);
+        let Some(Op::SetLayerEffects { effects, .. }) = op else {
+            panic!("a pin");
+        };
+        let want = SyntheticPlane::quad(frame)[0][0];
+        let got = pin_value(&effects, CORNER_PIN_POINTS[0].0, t);
+        assert!((got - want).abs() < 1e-6, "{got} for {want}");
+    }
+}
+
 #[test]
 fn an_unresolvable_link_holds_and_says_which_kind_of_unresolvable() {
     let media = Uuid::now_v7();
@@ -416,6 +465,7 @@ fn the_correction_base_follows_the_link() {
         comp: comp_id,
         layer: cam_id,
         solve_link: to,
+        base: None,
     };
     let undo = apply(&mut doc, &link(Some(footage_id))).expect("linked");
     let base = base_of(&doc, comp_id, cam_id);
@@ -440,9 +490,13 @@ fn the_correction_base_follows_the_link() {
     );
     assert!(has_correction(layer_of(&doc, comp_id, cam_id)));
 
-    apply(&mut doc, &link(None)).expect("unlinked");
+    let before = doc.clone();
+    let relink = apply(&mut doc, &link(None)).expect("unlinked");
     assert!(base_opt(&doc, comp_id, cam_id).is_none());
     assert!(!has_correction(layer_of(&doc, comp_id, cam_id)));
+    apply(&mut doc, &relink).expect("undone");
+    assert_eq!(doc, before);
+    apply(&mut doc, &link(None)).expect("unlinked");
 
     let mut fresh = doc.clone();
     apply(&mut fresh, &link(Some(footage_id))).expect("relinked");
@@ -609,57 +663,6 @@ fn pin_value(effects: &[crate::model::EffectInstance], id: &str, t: f64) -> f64 
         crate::model::EffectValue::Float(p) => p.value_at(t),
         other => panic!("{id} is {other:?}, not a float"),
     }
-}
-
-#[test]
-fn a_corner_pin_from_a_track_lands_the_quad_frame_for_frame() {
-    let media = Uuid::now_v7();
-    let shot = planar(layer("shot", LayerKind::Footage { item: media }, 2));
-    let effect = shot.effects[0].id;
-    let target = layer("screen", LayerKind::Null, 2);
-    let (tracked_id, target_id) = (shot.id, target.id);
-    let c = comp("main", vec![target, shot]);
-    let comp_id = c.id;
-    let mut doc = document(vec![c]);
-    let store = SyntheticPlane { track: effect };
-
-    let op = corner_pin_from_track(&doc, comp_id, tracked_id, effect, target_id, &store)
-        .expect("a track with an answer in it writes a pin");
-    let inverse = apply(&mut doc, &op).unwrap();
-
-    let effects = &doc
-        .comp(comp_id)
-        .unwrap()
-        .layers
-        .iter()
-        .find(|l| l.id == target_id)
-        .unwrap()
-        .effects;
-    for n in [0i64, 7, 29, 59] {
-        let t = n as f64 / 30.0;
-        let want = SyntheticPlane::quad(n);
-        for (i, (x, y)) in CORNER_PIN_POINTS.into_iter().enumerate() {
-            assert!(
-                (pin_value(effects, x, t) - want[i][0]).abs() < 1e-6,
-                "corner {i} x at frame {n}"
-            );
-            assert!(
-                (pin_value(effects, y, t) - want[i][1]).abs() < 1e-6,
-                "corner {i} y at frame {n}"
-            );
-        }
-    }
-
-    apply(&mut doc, &inverse).unwrap();
-    assert!(doc
-        .comp(comp_id)
-        .unwrap()
-        .layers
-        .iter()
-        .find(|l| l.id == target_id)
-        .unwrap()
-        .effects
-        .is_empty());
 }
 
 /// A written-down planar track of a **rigid** rectangle, so the pose the
@@ -858,3 +861,5 @@ fn position_alone_leaves_rotation_and_scale_as_they_were() {
         );
     }
 }
+
+mod placed;

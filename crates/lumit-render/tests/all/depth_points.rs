@@ -555,3 +555,78 @@ fn a_moving_camera_shows_the_depth_or_carries_the_shot() {
         "the named camera's parent is in the name"
     );
 }
+
+#[test]
+fn a_letter_past_the_edge_leaves_the_others_in_place() {
+    use lumit_core::model::{LayerKind, TextDocument};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let noise = lumit_core::fx::builtins::instantiate("tint").expect("a built-in");
+    let mut animator = lumit_core::text::TextAnimator::new("Out");
+    animator.position_x = Property::fixed(-90.0);
+    animator.selector.end = Property::fixed(50.0);
+    let document = TextDocument {
+        text: "II".into(),
+        expression: None,
+        keys: None,
+        number: None,
+        size: 160.0,
+        fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
+        path: None,
+        path_offset: Property::zero(),
+        animators: vec![animator],
+        style: Box::default(),
+        paragraph: Default::default(),
+        captions: None,
+        extra: serde_json::Map::new(),
+    };
+    let mut ink = |points: bool| {
+        let s = scene(&noise, points, 1.0, false, true, 0.0);
+        let mut doc = Arc::unwrap_or_clone(s.doc);
+        let layer = doc.comp_mut(s.comp).expect("the comp").layers.last_mut();
+        let layer = layer.expect("the layer");
+        layer.kind = LayerKind::Text {
+            document: document.clone(),
+        };
+        layer.effects.remove(0);
+        layer.transform.anchor_x = Property::fixed(40.0);
+        layer.transform.anchor_y = Property::fixed(90.0);
+        let s = Scene {
+            doc: Arc::new(doc),
+            comp: s.comp,
+        };
+        let shot = render(&mut r, &s);
+        let lit = |x: &u32| (0..H).any(|y| shot[((y * W + x) * 4) as usize] > 128);
+        let xs: Vec<u32> = (0..W).filter(lit).collect();
+        (*xs.first().expect("letters"), *xs.last().expect("letters"))
+    };
+    let (flat, points) = (ink(false), ink(true));
+    assert!(
+        flat.0.abs_diff(points.0) <= 1 && flat.1.abs_diff(points.1) <= 1,
+        "{flat:?} {points:?}"
+    );
+}
+
+#[test]
+fn density_covers_as_much_at_half_size() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let noise = lumit_core::fx::builtins::instantiate("tint").expect("a built-in");
+    let s = scene(&noise, true, 2.0, false, true, 0.0);
+    let mut doc = Arc::unwrap_or_clone(s.doc);
+    let layers = &mut doc.comp_mut(s.comp).expect("the comp").layers;
+    let fx = layers[2].effects.last_mut().expect("Depth points");
+    set(fx, "density", float(10.0));
+    let doc = Arc::new(doc);
+    let mut lit = |scale: f32| {
+        let shot = r.render_rgba(&doc, s.comp, 0, scale).expect("a frame").0;
+        let light = |p: &[u8]| (f64::from(p[0]) / 255.0).powf(2.2);
+        shot.chunks_exact(4).map(light).sum::<f64>() * 4.0 / shot.len() as f64
+    };
+    let (full, half) = (lit(1.0), lit(0.5));
+    assert!((full - half).abs() < 0.15 * full, "{full} {half}");
+}

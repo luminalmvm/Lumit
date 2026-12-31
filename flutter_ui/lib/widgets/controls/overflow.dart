@@ -138,7 +138,7 @@ class _FoldingRowState extends State<FoldingRow> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (ticks) menuTick(item.selected),
+                    if (ticks) MenuTick(item.selected),
                     SizedBox(width: iconSize, child: item.icon),
                     const SizedBox(width: 8),
                     Text(

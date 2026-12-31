@@ -8,15 +8,18 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
-# Deliberately nothing but the error derive. Every crate that reads a file a
-# stranger could have written depends on this one, including the two that
-# depend on nothing else (`lumit-media`, `lumit-roto`), so a dependency added
-# here is a dependency added to all of them.
+# Deliberately nothing but the error derive and the comparison of file names.
+# Every crate that reads a file a stranger could have written depends on this
+# one, so a dependency added here is a dependency added to all of them.
 thiserror = "2"
+unicode-normalization = "0.1"
 
 # The browser build's clock, for when a file in its store was written.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

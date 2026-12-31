@@ -15,20 +15,16 @@
 //! handed the identical numbers, so there is no second generator to disagree
 //! with the first.
 
-use crate::fx::noise::{fractal, hash01, FractalField};
+use crate::fx::bolt::{bolt_points, MAX_POINTS, STEPS};
+use crate::fx::noise::hash01;
 use crate::fx::{
     cpu, params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
 };
 use lumit_fx_macros::Effect;
 
-/// Steps in a main bolt, and in one of the several bolts the multi-bolt types
-/// draw. Chosen so the worst case — five Omni bolts plus a full complement of
-/// forks — fits [`cpu::LIGHTNING_SEGMENTS`] with room to spare.
-const STEPS: usize = 24;
 const MULTI_STEPS: usize = 16;
 const FORK_STEPS: usize = 6;
 const MAX_FORKS: usize = 12;
-const MAX_POINTS: usize = STEPS + 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
@@ -46,7 +42,7 @@ const MAX_POINTS: usize = STEPS + 1;
     // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
-        "scales the bolt's opacity per pixel: white draws the core and glow in          full, grey faintly, black nothing at all",
+        "scales the bolt's opacity per pixel: white draws the core and glow in full, grey faintly, black nothing at all",
     ),
 )]
 pub struct Lightning {
@@ -54,7 +50,6 @@ pub struct Lightning {
     #[slider(label = "Origin x", min = 0.0, max = 3840.0, default = 300.0, unit = Px)]
     pub origin_x: f32,
 
-    /// px@comp; see [`origin_x`](Self::origin_x).
     #[slider(label = "Origin y", min = 0.0, max = 2160.0, default = 900.0, unit = Px)]
     pub origin_y: f32,
 
@@ -63,7 +58,6 @@ pub struct Lightning {
     #[slider(label = "Direction x", min = 0.0, max = 3840.0, default = 1620.0, unit = Px)]
     pub direction_x: f32,
 
-    /// px@comp; see [`direction_x`](Self::direction_x).
     #[slider(label = "Direction y", min = 0.0, max = 2160.0, default = 200.0, unit = Px)]
     pub direction_y: f32,
 
@@ -118,7 +112,6 @@ pub struct Lightning {
     )]
     pub decay: f32,
 
-    /// The bright filament's half-width, px@comp (§2.3).
     #[slider(
         label = "Core radius",
         min = 0.0,
@@ -133,7 +126,6 @@ pub struct Lightning {
     #[colour(label = "Core colour", default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
     pub core_colour: [f32; 4],
 
-    /// How far the halo reaches, px@comp.
     #[slider(
         label = "Glow radius",
         min = 0.0,
@@ -147,7 +139,6 @@ pub struct Lightning {
     #[colour(label = "Glow colour", default = [0.25, 0.45, 1.0, 1.0], max = 4.0)]
     pub glow_colour: [f32; 4],
 
-    /// How strong the halo is, per cent.
     #[slider(
         label = "Glow opacity",
         min = 0.0,
@@ -174,53 +165,6 @@ pub struct Lightning {
         unit = Percent
     )]
     pub mix: f32,
-}
-
-/// One bolt's points: a straight run from `a` to `b`, pushed sideways by the
-/// shared noise core.
-///
-/// `pinned` is the difference between AE's Direction and its Strike — the
-/// envelope is `t` for a far end that wanders free, and `sin(πt)` for a bolt
-/// that lands exactly on its target. The noise is **turbulent** (the core's
-/// `|n|` fold), which is what puts creases in the line rather than curves.
-fn bolt_points(
-    a: [f32; 2],
-    b: [f32; 2],
-    steps: usize,
-    seed: u32,
-    amp: f32,
-    z: f32,
-    pinned: bool,
-) -> [[f32; 2]; MAX_POINTS] {
-    let dx = b[0] - a[0];
-    let dy = b[1] - a[1];
-    let len = (dx * dx + dy * dy).sqrt().max(1e-3);
-    let nx = -dy / len;
-    let ny = dx / len;
-    let field = FractalField {
-        seed,
-        octaves: 4,
-        gain: 0.55,
-        lacunarity: 2.0,
-        perlin: false,
-        turbulent: true,
-        cycle: 0,
-    };
-    let amp_px = amp * len;
-    let mut out = [[0.0f32; 2]; MAX_POINTS];
-    let steps = steps.min(STEPS);
-    for (i, p) in out.iter_mut().enumerate().take(steps + 1) {
-        let t = i as f32 / steps as f32;
-        let env = if pinned {
-            (std::f32::consts::PI * t).sin()
-        } else {
-            t
-        };
-        let w = fractal(&field, t * 6.0, 0.0, z);
-        let o = amp_px * w * env;
-        *p = [a[0] + dx * t + nx * o, a[1] + dy * t + ny * o];
-    }
-    out
 }
 
 struct Bolt<'a> {

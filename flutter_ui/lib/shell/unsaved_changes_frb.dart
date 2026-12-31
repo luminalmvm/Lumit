@@ -20,6 +20,7 @@ import 'dialog_frame.dart';
 import 'menu_bar_frb.dart' show saveProjectFrb;
 import 'question_window.dart';
 import 'recovery_dialog_frb.dart';
+import 'same_palette_dialog.dart';
 import 'settings_account.dart' show askBefore;
 import 'tour_frb.dart' show onlyTourDemo;
 
@@ -32,6 +33,8 @@ void installUnsavedQuestion(BuildContext context) {
   final ui = context.read<LumitUiState>();
   app.askUnsaved = () async =>
       onlyTourDemo(app) || await askUnsavedChangesFrb(context, app, ui);
+  app.askSamePalette = (name) async =>
+      context.mounted ? await askSamePalette(context, name) : null;
   // Quitting stops an export, so closing in the middle of one asks first.
   // Quit in the tray can come with no window up, so it is shown first.
   app.askQuitExporting = () async {
@@ -41,7 +44,7 @@ void installUnsavedQuestion(BuildContext context) {
         .where((j) => !j.sent && !remoteEnded(j.stage))
         .firstOrNull;
     if (job != null) {
-      if (ui.workspace.keepRunning) await showWindow();
+      await showWindow();
       if (!context.mounted) return true;
       final keep = await showLumitModal<bool>(
         context: context,
@@ -65,21 +68,26 @@ void installUnsavedQuestion(BuildContext context) {
       return false;
     }
     if (exportPoll() is! BridgeExportState_Running) return true;
-    if (ui.workspace.keepRunning) await showWindow();
+    await showWindow();
     if (!context.mounted) return true;
-    if (!await askBefore(context, l10n.exportQuitAsk, l10n.exportQuit)) {
-      return false;
-    }
+    return askBefore(context, l10n.exportQuitAsk, l10n.exportQuit);
+  };
+  app.stopExporting = () async {
+    if (exportPoll() is! BridgeExportState_Running) return;
+    exportQueueStopAfter();
     exportCancel();
     final until = DateTime.now().add(const Duration(seconds: 5));
     while (exportPoll() is BridgeExportState_Running &&
         DateTime.now().isBefore(until)) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
-    return true;
   };
-  app.offerRecovery = (path) => showRecoveryDialogFrb(
-      context: context, state: app, projectPath: path, crashed: true);
+  app.offerRecovery = (path, {neverSaved = false}) => showRecoveryDialogFrb(
+      context: context,
+      state: app,
+      projectPath: path,
+      crashed: true,
+      neverSaved: neverSaved);
 }
 
 /// Ask, and answer whether the project may go.

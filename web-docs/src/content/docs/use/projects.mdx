@@ -22,7 +22,9 @@ computer.
 ## Save and open
 
 - **File ▸ Save**, `Ctrl+S` by default, saves the project. A project that has never been
-  saved asks where.
+  saved asks where. If another computer has saved the file since you opened it, that
+  version is kept beside yours, as `name 2.lum`, and a notice names it. A project from
+  another version of Lumit can be kept the same way, as `name (Lumit 0.12.1).lum`.
 - **File ▸ Save as…**, `Ctrl+Shift+S`, saves to a new path. If already saved, it creates a
   new copy at the location.
 - **File ▸ Revert to saved…** throws away every change since the last save, after asking.
@@ -57,6 +59,14 @@ Lumit refuses to open:
   pixels in all.
 - A project that another Lumit window has open. That window comes forward.
 
+A title or shape made directly on a clip stays editable in the project. Its contents
+stay with that clip when you bring the composition into another project. Project,
+scripts and the Resolve preview list show the compositions you created. Saving
+leaves out private artwork after you remove its last use. Compositions you keep
+in the Project panel stay in the file, even if the timeline does not use them.
+Undo and local recovery can still restore deleted artwork. Older project versions
+and backups keep their original contents.
+
 ## Packed projects
 
 A packed project carries its footage inside the `.lum` file. It opens on a machine that has
@@ -82,7 +92,8 @@ A file that has changed on disk since it was packed is packed again on the next 
 
 :::note
 Proxies and the files effects read, such as a LUT, are packed with the footage, and so is
-the OCIO config with the look-up tables in its folder. Autosave copies hold the document
+the OCIO config with the look-up tables in its folder. A 3D model is packed with its
+pictures, its materials and the data in its own folder. Autosave copies hold the document
 only, and an autosave reads its footage from the project file it was written beside.
 :::
 
@@ -273,7 +284,7 @@ along it is.
 
 ### Exporting without the originals
 
-The export dialogue shows **Missing footage** when the composition uses footage the
+The Export page shows **Missing footage** when the composition uses footage the
 computer has no original of.
 
 | Choice | What happens |
@@ -474,8 +485,10 @@ is written.
 
 The interval and how many copies are kept are both under Settings, on the Autosave page:
 every 5 minutes and 5 copies by default. Turning the interval to zero switches the timer
-off. A project that has not changed since its last save or autosave writes nothing, and a
-project that has never been saved has no autosaves.
+off. A project that has not changed since its last save or autosave writes nothing. The
+copies of a project that has never been saved are kept with Lumit's own files, and go once
+it is saved or closed. A notice says when a copy cannot be written, as in a folder you may
+only read.
 
 ## Crash recovery
 
@@ -485,22 +498,25 @@ asks again later. The dialogue has three choices:
 
 | Choice | Recovers |
 | --- | --- |
-| **Restore all changes** | Everything up to the moment things stopped. |
+| **Restore Changes** | Everything up to the moment things stopped. |
 | **Restore latest autosave** | The project as it was at the last autosave. Absent while there is no autosave. |
-| **Don't restore changes** | Nothing. The project stays as it was opened. |
+| **Resume without changes** | Nothing. The project stays as it was opened. |
 
 The command is live once the project has been saved to a file, and does nothing while
-there is no autosave beside it. After a crash, an answer other than **Restore all
-changes** throws the recorded edits away.
+there is no autosave beside it. After a crash, an answer other than **Restore
+Changes** throws the recorded edits away.
 
-**Restore all changes** shows a card while the edits are put back, with **Cancel**. A
-cancelled restore keeps the edits and asks again. Closing the dialogue after a crash
-counts as **Don't restore changes**.
+**Restore Changes** shows a card while the edits are put back, with **Cancel**. A
+cancelled restore keeps the edits and asks again. After a crash in a saved project, closing
+the dialogue counts as **Resume without changes**.
 
 **Restore latest autosave** opens the autosave itself. Saving it asks where to, starting
 from the project's own folder and name. If it cannot be opened, the dialogue asks again.
 
-A project that has never been saved is not recovered after a crash.
+After a crash in a project that has never been saved, Lumit asks the next time it opens.
+Closing the dialogue keeps the work, and Lumit asks again at the next start. The restored
+project still has no file, so save it to keep it. The browser build does not recover a
+project that has never been saved.
 
 ## Project settings
 

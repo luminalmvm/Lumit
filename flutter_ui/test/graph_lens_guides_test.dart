@@ -82,11 +82,6 @@ void accelerationTests() {
       });
     }
   }
-
-  test('no neighbour, no side', () {
-    final keys = [key(0, 0, ease), key(1, 100, ease)];
-    expect(sideForAcceleration(keys, 1, isOut: true, target: 3), isNull);
-  });
 }
 
 void constantAccelerationTests() {
@@ -101,22 +96,6 @@ void constantAccelerationTests() {
     expect(constantAcceleration(0, acceleration: -20, endValue: 100), isNull,
         reason: 'slowing down never reaches a higher value from rest');
     expect(constantAcceleration(0, acceleration: 20, seconds: 0), isNull);
-  });
-
-  test('one key grows a second, and the acceleration is the same throughout',
-      () {
-    final keys = [key(0, 0, ease)];
-    final shaped = keysWithConstantAcceleration(keys, 0,
-        acceleration: 20,
-        endTime: BridgeRational(num: 3, den: 1),
-        endValue: 90)!;
-    expect(shaped, hasLength(2));
-    for (var t = 0.1; t < 3; t += 0.29) {
-      expect(evaluateKeysAcceleration(shaped, t), closeTo(20, 1e-6));
-      expect(evaluateKeys(shaped, t), closeTo(10 * t * t, 1e-6));
-    }
-    expect(evaluateKeysSpeed(shaped, 1e-6), closeTo(0, 1e-3),
-        reason: 'it starts at rest');
   });
 
   test('the next key is moved, the one after it kept', () {

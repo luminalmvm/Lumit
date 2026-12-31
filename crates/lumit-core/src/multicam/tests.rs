@@ -10,7 +10,9 @@ fn s(n: i64) -> Rational {
 fn angle(name: &str, clips: Vec<Clip>, audio_only: bool) -> Layer {
     let mut layer = base_layer(
         name.into(),
-        LayerKind::Sequence { clips },
+        LayerKind::Sequence {
+            clips: clips.into(),
+        },
         s(60),
         centred_transform(1920.0, 1080.0, 1920, 1080),
     );
@@ -112,6 +114,7 @@ fn footage_at_follows_the_angle_through_every_offset() {
     inner.fade_in.seconds = s(1);
     let mut cam = angle("Cam", vec![inner], false);
     cam.start_offset = crate::time::CompTime(s(1));
+    cam.volume_db = crate::anim::Property::fixed(-6.0);
     let mut mc = comp(vec![cam.clone()]);
     mc.set_multicam(Some(&Multicam::default()));
     let id = mc.id;
@@ -156,6 +159,7 @@ fn footage_at_follows_the_angle_through_every_offset() {
     assert_eq!(flat[0].effects[0].effect.match_name, "blur");
     assert!(flat[0].effects[0].enabled);
     assert_eq!(flat[0].fade_in.seconds, s(1));
+    assert_eq!(flat[0].gain_db.value_at(0.0), -6.0);
 
     let own = Clip::new(ClipSource::Footage(file), s(5), s(15), s(0), s(10));
     let cut = comp(vec![angle("Picture 1", vec![own.clone()], false)]);
@@ -165,4 +169,41 @@ fn footage_at_follows_the_angle_through_every_offset() {
     let slowed = own.stretched(s(0), s(20)).unwrap();
     let cut = comp(vec![angle("Picture 1", vec![slowed], false)]);
     assert!(under(&doc, &cut, s(2)).is_none());
+}
+
+#[test]
+fn a_flattened_clip_is_held_on_the_picture_its_angle_was() {
+    use crate::anim::Property;
+    use crate::fx::effects::stabilise::MATCH_NAME;
+    use crate::model::EffectValue;
+    use crate::stabilise::span::held_at;
+    for at in [0.0, 3.0] {
+        let mut shot = Clip::new(
+            ClipSource::Footage(Uuid::now_v7()),
+            s(0),
+            s(60),
+            s(0),
+            s(60),
+        );
+        let mut steady = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
+        let row = steady.params.iter_mut().find(|p| p.id == "reference");
+        row.unwrap().value = EffectValue::Float(Property::fixed(at));
+        shot.effects = vec![steady];
+        let a = angle("A", vec![shot], false);
+        let mut mc = comp(vec![a.clone()]);
+        mc.set_multicam(Some(&Multicam::default()));
+        let mut clip = Clip::new(ClipSource::Comp(mc.id), s(10), s(20), s(5), s(10));
+        clip.angle = Some(a.id);
+        let mut doc = Document::new();
+        doc.items.push(ProjectItem::Composition(mc.into()));
+        for clip in [clip.clone(), clip.stretched(s(5), s(10)).unwrap()] {
+            let piece = flattened(&doc, &clip).unwrap().remove(0);
+            let Some(EffectValue::Float(p)) = piece.effects[0].param("reference") else {
+                panic!("a reference");
+            };
+            let held = held_at(&piece, p.value_at(0.0));
+            let was = if at == 0.0 { 10.0 } else { at };
+            assert!((held - was).abs() < 1e-5, "{held} for {was}");
+        }
+    }
 }

@@ -1,6 +1,21 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AudioChannelLayout {
+    Mono,
+    #[default]
+    Stereo,
+}
+
+impl AudioChannelLayout {
+    #[must_use]
+    pub fn is_stereo(&self) -> bool {
+        *self == Self::Stereo
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AutomationMode {
@@ -16,6 +31,19 @@ pub enum AutomationMode {
     /// A move shifts the keys already there by the change, rather than
     /// replacing them.
     Trim,
+}
+
+impl crate::model::Composition {
+    #[must_use]
+    pub fn master_level(&self) -> crate::anim::Property {
+        self.master_keys.clone().map_or_else(
+            || crate::anim::Property::fixed(self.master_volume_db),
+            |animation| crate::anim::Property {
+                animation,
+                extra: serde_json::Map::new(),
+            },
+        )
+    }
 }
 
 impl AutomationMode {

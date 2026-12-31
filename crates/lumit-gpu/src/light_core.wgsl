@@ -4,9 +4,11 @@
 
 const INV_TWO_PI: f32 = 0.15915494;
 
+override AREA: bool = true;
+
 struct Light {
     // Four corners of the emitting rectangle in comp pixels. c0.w = 1 for a
-    // light from before it had rows; the other three w are unused.
+    // light from before it had rows, c3.w the layer's own caster, from one.
     c0: vec4<f32>,
     c1: vec4<f32>,
     c2: vec4<f32>,
@@ -20,7 +22,7 @@ struct Light {
     // z = radius px, w = cos of the feather's inner angle.
     flags: vec4<f32>,
     // x = shadow darkness 0..1, y = the widest soft edge on a caster px, z =
-    // which casters can shade this layer, one bit each, w = how far that
+    // which casters can shade this layer, one bit each, or its bins, w = how far that
     // edge can stretch on a caster turned from the light.
     shadow: vec4<f32>,
 };
@@ -171,7 +173,7 @@ fn irradiance(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
         return 0.0;
     }
     var e: f32;
-    if (u32(l.flags.x + 0.5) == 1u) {
+    if (AREA && u32(l.flags.x + 0.5) == 1u) {
         e = rect_form_factor(pos, n, l);
     } else {
         let dir = normalise(to_light);

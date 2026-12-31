@@ -11,8 +11,9 @@ use crate::{
 
 pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
     let bytes = r.read_file(r.path)?;
-    let gltf::Gltf { document, mut blob } =
-        gltf::Gltf::from_slice(&bytes).map_err(|e| r.fail(e))?;
+    let gltf::Gltf { document, mut blob } = gltf::Gltf::from_slice(&bytes)
+        .or_else(|e| without_pointers(&bytes).ok_or(e))
+        .map_err(|e| r.fail(e))?;
     drop(bytes);
 
     let mut buffers = Vec::new();
@@ -57,62 +58,20 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
             let morph_targets = reader
                 .read_morph_targets()
                 .map(|(pos, nor, tan)| MorphTarget {
-                    positions: fit(pos.map(Iterator::collect).unwrap_or_default(), n),
-                    normals: fit(nor.map(Iterator::collect).unwrap_or_default(), n),
-                    tangents: fit(tan.map(Iterator::collect).unwrap_or_default(), n),
+                    positions: fit(pos, n),
+                    normals: fit(nor, n),
+                    tangents: fit(tan, n),
                     ..MorphTarget::default()
                 })
                 .collect();
             primitives.push(Primitive {
-                normals: fit(
-                    reader
-                        .read_normals()
-                        .map(Iterator::collect)
-                        .unwrap_or_default(),
-                    n,
-                ),
-                tangents: fit(
-                    reader
-                        .read_tangents()
-                        .map(Iterator::collect)
-                        .unwrap_or_default(),
-                    n,
-                ),
-                uv0: fit(
-                    reader
-                        .read_tex_coords(0)
-                        .map(|t| t.into_f32().collect())
-                        .unwrap_or_default(),
-                    n,
-                ),
-                uv1: fit(
-                    reader
-                        .read_tex_coords(1)
-                        .map(|t| t.into_f32().collect())
-                        .unwrap_or_default(),
-                    n,
-                ),
-                colours: fit(
-                    reader
-                        .read_colors(0)
-                        .map(|c| c.into_rgba_f32().collect())
-                        .unwrap_or_default(),
-                    n,
-                ),
-                joints: fit(
-                    reader
-                        .read_joints(0)
-                        .map(|j| j.into_u16().collect())
-                        .unwrap_or_default(),
-                    n,
-                ),
-                weights: fit(
-                    reader
-                        .read_weights(0)
-                        .map(|w| w.into_f32().collect())
-                        .unwrap_or_default(),
-                    n,
-                ),
+                normals: fit(reader.read_normals(), n),
+                tangents: fit(reader.read_tangents(), n),
+                uv0: fit(reader.read_tex_coords(0).map(|t| t.into_f32()), n),
+                uv1: fit(reader.read_tex_coords(1).map(|t| t.into_f32()), n),
+                colours: fit(reader.read_colors(0).map(|c| c.into_rgba_f32()), n),
+                joints: fit(reader.read_joints(0).map(|j| j.into_u16()), n),
+                weights: fit(reader.read_weights(0).map(|w| w.into_f32()), n),
                 morph_targets,
                 positions,
                 indices,
@@ -130,22 +89,15 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
 
     for t in document.textures() {
         r.check()?;
-        let (file, bytes) = match t.source().source() {
+        let bytes = match t.source().source() {
             gltf::image::Source::View { view, .. } => {
                 let start = view.offset();
-                let bytes = buffers
+                buffers
                     .get(view.buffer().index())
                     .and_then(|b| b.get(start..start.saturating_add(view.length())))
-                    .map(<[u8]>::to_vec);
-                (None, bytes)
+                    .map(<[u8]>::to_vec)
             }
-            gltf::image::Source::Uri { uri, .. } if uri.starts_with("data:") => {
-                (None, r.fetch(uri)?)
-            }
-            gltf::image::Source::Uri { uri, .. } => {
-                let file = crate::files::find(&r.dir, &crate::files::unescape(uri));
-                (file, r.fetch(uri)?)
-            }
+            gltf::image::Source::Uri { uri, .. } => r.fetch(uri)?,
         };
         let name = match t.source().source() {
             gltf::image::Source::Uri { uri, .. } if !uri.starts_with("data:") => uri,
@@ -162,7 +114,6 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                 .or(t.source().name())
                 .unwrap_or_default()
                 .to_string(),
-            file,
             image,
             wrap_u: wrap(sampler.wrap_s()),
             wrap_v: wrap(sampler.wrap_t()),
@@ -218,14 +169,10 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
             gltf::camera::Projection::Perspective(p) => Camera {
                 name: c.name().unwrap_or_default().to_string(),
                 projection: Projection::Perspective { yfov: p.yfov() },
-                znear: p.znear(),
-                zfar: p.zfar(),
             },
             gltf::camera::Projection::Orthographic(o) => Camera {
                 name: c.name().unwrap_or_default().to_string(),
                 projection: Projection::Orthographic { ymag: o.ymag() },
-                znear: o.znear(),
-                zfar: Some(o.zfar()),
             },
         })
         .collect();
@@ -249,7 +196,6 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                 kind,
                 colour: l.color(),
                 intensity: l.intensity(),
-                range: l.range(),
                 inner_cone,
                 outer_cone,
             }
@@ -258,18 +204,12 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
 
     for skin in document.skins() {
         let joints: Vec<usize> = skin.joints().map(|j| j.index()).collect();
-        let identity = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-            [0.0, 0.0, 0.0, 1.0],
-        ];
         let mut inverse_bind: Vec<_> = skin
             .reader(data)
             .read_inverse_bind_matrices()
             .map(Iterator::collect)
             .unwrap_or_default();
-        inverse_bind.resize(joints.len(), identity);
+        inverse_bind.resize(joints.len(), glam::Mat4::IDENTITY.to_cols_array_2d());
         scene.skins.push(Skin {
             joints,
             inverse_bind,
@@ -401,7 +341,8 @@ fn triangles(mode: Mode, raw: &[u32]) -> Option<Vec<u32>> {
 }
 
 /// An attribute as long as the positions, or none at all.
-fn fit<T>(v: Vec<T>, n: usize) -> Vec<T> {
+fn fit<T>(v: Option<impl Iterator<Item = T>>, n: usize) -> Vec<T> {
+    let v: Vec<T> = v.map(Iterator::collect).unwrap_or_default();
     if v.len() == n {
         v
     } else {
@@ -433,16 +374,14 @@ fn material(m: gltf::Material) -> Material {
         metallic: pbr.metallic_factor(),
         roughness: pbr.roughness_factor(),
         metallic_roughness_texture: pbr.metallic_roughness_texture().map(|t| info(&t)),
-        normal_texture: m.normal_texture().map(|t| TextureRef {
-            texture: t.texture().index(),
-            uv_set: t.tex_coord(),
-            transform: transform_json(t.extension_value("KHR_texture_transform")),
+        normal_texture: m.normal_texture().map(|t| {
+            let moved = t.extension_value("KHR_texture_transform");
+            moved_info(t.texture().index(), t.tex_coord(), moved)
         }),
         normal_scale: m.normal_texture().map_or(1.0, |t| t.scale()),
-        occlusion_texture: m.occlusion_texture().map(|t| TextureRef {
-            texture: t.texture().index(),
-            uv_set: t.tex_coord(),
-            transform: transform_json(t.extension_value("KHR_texture_transform")),
+        occlusion_texture: m.occlusion_texture().map(|t| {
+            let moved = t.extension_value("KHR_texture_transform");
+            moved_info(t.texture().index(), t.tex_coord(), moved)
         }),
         occlusion_strength: m.occlusion_texture().map_or(1.0, |t| t.strength()),
         emissive: m.emissive_factor(),
@@ -482,8 +421,37 @@ fn info(t: &gltf::texture::Info) -> TextureRef {
     }
 }
 
+fn without_pointers(bytes: &[u8]) -> Option<gltf::Gltf> {
+    use serde_json::{from_slice, from_value, Value};
+    let (json, blob) = match bytes.starts_with(b"glTF") {
+        true => {
+            let glb = gltf::Glb::from_slice(bytes).ok()?;
+            (glb.json, glb.bin.map(|b| b.into_owned()))
+        }
+        false => (bytes.into(), None),
+    };
+    let mut root: Value = from_slice(&json).ok()?;
+    for clip in root.get_mut("animations")?.as_array_mut()? {
+        clip.get_mut("channels")?.as_array_mut()?.retain(|c| {
+            let target = &c["target"];
+            target["node"].is_u64() && target["path"] != "pointer"
+        });
+    }
+    let document = gltf::Document::from_json(from_value(root).ok()?).ok()?;
+    Some(gltf::Gltf { document, blob })
+}
+
 /// KHR_texture_transform on the normal and occlusion slots, which the gltf
 /// crate only hands over as JSON.
+fn moved_info(texture: usize, set: u32, moved: Option<&serde_json::Value>) -> TextureRef {
+    let own = moved.and_then(|v| v.get("texCoord")?.as_u64());
+    TextureRef {
+        texture,
+        uv_set: own.map_or(set, |n| n as u32),
+        transform: transform_json(moved),
+    }
+}
+
 fn transform_json(value: Option<&serde_json::Value>) -> Option<UvTransform> {
     let value = value?;
     let pair = |key: &str, default: [f32; 2]| {
@@ -521,6 +489,6 @@ pub(crate) fn dependants(r: &mut Reader) -> Vec<std::path::PathBuf> {
     buffers
         .chain(images)
         .filter(|uri| !uri.starts_with("data:"))
-        .filter_map(|uri| crate::files::find(&r.dir, &crate::files::unescape(uri)))
+        .filter_map(|uri| crate::files::find(&r.dir, &lumit_ingress::unescape(uri)))
         .collect()
 }

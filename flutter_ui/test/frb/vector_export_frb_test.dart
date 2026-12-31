@@ -1,4 +1,8 @@
 
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
@@ -65,6 +69,122 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(frame(), isNot(0),
           reason: 'play moves the frame, which is the player\'s own clock');
+    });
+
+    testWidgets('a typed rate is still there when the window opens again',
+        (tester) async {
+      await open(tester);
+      final box = find.byKey(const ValueKey<String>('vector-rate'));
+      Finder reads(String text) => find.descendant(
+          of: box, matching: find.text(text, findRichText: true));
+      expect(reads(l10n.sourceTextRateComp), findsOneWidget);
+      await tester.tapAt(tester.getTopLeft(box) + const Offset(12, 10),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.enterText(
+          find.descendant(of: box, matching: find.byType(EditableText)), '15');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('vector-summary')),
+          kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(reads('15'), findsOneWidget);
+
+      final dir = Directory.systemTemp.createTempSync('lumit-vector');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/logo.json');
+      await tester.enterText(
+          find.descendant(
+              of: find.byKey(const ValueKey<String>('vector-path')),
+              matching: find.byType(EditableText)),
+          file.path);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('vector-export')));
+      await settleFrb(tester, until: file.existsSync);
+
+      await tester.tap(find.byKey(const ValueKey<String>('vector-close')));
+      await tester.pump();
+      expect(box, findsNothing);
+      await tester.tap(find.byKey(const ValueKey<String>('open')));
+      await tester.pump();
+      expect(reads('15'), findsOneWidget);
+      expect(reads(l10n.sourceTextRateComp), findsNothing);
+    });
+
+    testWidgets('the window closes with its project', (tester) async {
+      final p = await open(tester);
+      p.state.newProject();
+      await settleFrb(tester);
+      expect(find.text(l10n.vectorTitle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a closed window no longer follows the playhead',
+        (tester) async {
+      final p = await open(tester);
+      await tester.tap(find.byKey(const ValueKey<String>('vector-follow')));
+      await tester.pump();
+      p.uiState.playheadFrame.value = 6;
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('vector-close')));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.vectorTitle), findsNothing);
+      p.uiState.playheadFrame.value = 12;
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the window closes with its composition', (tester) async {
+      final p = await open(tester);
+      p.state.project!.getItems().first.delete();
+      await settleFrb(tester,
+          until: () => find.text(l10n.vectorTitle).evaluate().isEmpty);
+      expect(find.text(l10n.vectorTitle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a name typed without an ending gets one', (tester) async {
+      await open(tester);
+      final field = find.descendant(
+          of: find.byKey(const ValueKey<String>('vector-path')),
+          matching: find.byType(EditableText));
+      await tester.enterText(field, '/films/logo.v2');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(tester.widget<EditableText>(field).controller.text,
+          '/films/logo.v2.json');
+    });
+
+    testWidgets('a file already there is asked about', (tester) async {
+      await open(tester);
+      final dir = Directory.systemTemp.createTempSync('lumit-vector');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/logo.json')..writeAsStringSync('mine');
+      await tester.enterText(
+          find.descendant(
+              of: find.byKey(const ValueKey<String>('vector-path')),
+              matching: find.byType(EditableText)),
+          file.path);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+
+      Future<void> export(String? answer) async {
+        await tester.tap(find.byKey(const ValueKey<String>('vector-export')));
+        await tester.pump();
+        expect(file.readAsStringSync(), 'mine');
+        expect(find.text(l10n.exportOverwriteQuestion('logo.json')),
+            answer == null ? findsNothing : findsOneWidget);
+        if (answer == null) return;
+        tester.takeException();
+        await tester.tap(find.text(answer));
+        await tester.pump();
+      }
+
+      await export(l10n.exportKeepBoth);
+      final beside = File('${dir.path}/logo_2.json');
+      await settleFrb(tester, until: beside.existsSync);
+      expect(beside.existsSync(), isTrue);
+      expect(file.readAsStringSync(), 'mine');
+      await export(null);
     });
 
     testWidgets('a place selects its layer', (tester) async {

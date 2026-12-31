@@ -236,10 +236,11 @@ pub enum BridgeShareEvent {
     /// For a machine that can only look at a project kept online
     /// ([`BridgeShareOnline::look`]): something the person made on it has
     /// just been taken back, as everything made there is. Without a word
-    /// here that reads as a fault. It comes at the start of a run of such
-    /// edits and not again until they have stopped for two seconds, so
-    /// dragging something says it once.
+    /// here that reads as a fault. It comes once for a run of such edits,
+    /// until they have stopped for two seconds.
     LookOnly,
+    /// Edits too large to share, taken back.
+    Dropped { what: Vec<BridgeShareDropped> },
     /// For a project kept online: the invite that can only look is now on
     /// or off ([`BridgeShareOnline::look_on`]). It comes to every machine
     /// in the project when the host turns it, and once on joining a
@@ -1173,6 +1174,9 @@ fn events_for(
                 versions: versions(apart),
             },
             Event::LookOnly => BridgeShareEvent::LookOnly,
+            Event::Dropped(what) => BridgeShareEvent::Dropped {
+                what: what.into_iter().map(dropped).collect(),
+            },
             Event::LookInvite(look_on) => BridgeShareEvent::LookInvite { look_on },
             Event::TooLarge(too_large) => BridgeShareEvent::TooLarge { too_large },
         };
@@ -1818,11 +1822,10 @@ impl ProjectReference {
     /// against them, to be opened as copies. Each is a project of its own,
     /// and opening it joins nothing. Empty when there are none.
     ///
-    /// There are two at most. The first return that holds or drops
-    /// anything writes one, and it is left alone from then: it alone has
-    /// what that return dropped. Each such return after it writes the
-    /// other, over the one before. So the list is the latest return and
-    /// the earliest the person has not dealt with. A file is written
+    /// There are ten at most. Each return that holds or drops anything
+    /// writes one, and it is left alone from then: it alone has what that
+    /// return dropped. Once there are ten, each such return after writes
+    /// over the one before. A file is written
     /// before its `Back` is said, and they stay, across Lumit closing,
     /// until [`Self::share_return_copy_forget`]. They are in Lumit's own
     /// folder, so each wants saving somewhere else. Footage packed into
@@ -1902,9 +1905,9 @@ impl ProjectReference {
                 let sharing = Sharing::Online(member);
                 // The host's file is a copy like anyone's from here.
                 note_copy(store.snapshot().id, file.as_deref());
-                carry(self.id, store, sink, &sharing);
-                if let Ok(mut shared) = SHARED.lock() {
-                    shared.insert(self.id, sharing);
+                if self.state().is_ok() {
+                    carry(self.id, store, sink, &sharing);
+                    SHARED.lock().map(|mut s| s.insert(self.id, sharing)).ok();
                 }
                 BridgeOnlineStarted::Online { link }
             }
@@ -2248,38 +2251,31 @@ impl ProjectReference {
     /// holds this against what the server has (`GET
     /// /v1/online/<id>/footage`) to see what to give and what to fetch.
     /// Empty when the project is not kept online.
-    #[frb(sync)]
     pub fn online_footage(&self) -> Result<Vec<BridgeOnlineFootage>, BridgeError> {
         use crate::footage::Here;
         let online = |sharing: &Sharing| matches!(sharing, Sharing::Online(_));
         if with_sharing(self.id, online) != Some(true) {
             return Ok(Vec::new());
         }
-        let doc = {
-            let state = self.state()?;
-            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
-            state.store.snapshot()
-        };
+        let doc = self.item_snapshot()?;
+        let used = doc.used_items();
         let footage = doc.items.iter().filter_map(|item| match item {
-            lumit_core::model::ProjectItem::Footage(footage) => Some(footage),
+            lumit_core::model::ProjectItem::Footage(f) if f.sequence.is_none() => Some(f),
             _ => None,
         });
         Ok(footage
             .map(|footage| {
-                let (here, bytes) = match crate::footage::here(footage) {
-                    Here::Original(path) => {
-                        let bytes = std::fs::metadata(path).map_or(0, |file| file.len());
-                        (BridgeFootageHere::Original, bytes)
-                    }
-                    Here::StandIn(_) => (BridgeFootageHere::StandIn, 0),
-                    Here::Missing => (BridgeFootageHere::Missing, 0),
+                let (here, bytes) = match crate::footage::sized_here(footage) {
+                    (Here::Original(_), bytes) => (BridgeFootageHere::Original, bytes),
+                    (Here::StandIn(_), _) => (BridgeFootageHere::StandIn, 0),
+                    (Here::Missing, _) => (BridgeFootageHere::Missing, 0),
                 };
                 BridgeOnlineFootage {
                     item: FootageReference::new(self.id, footage.id),
                     name: footage.name.clone(),
                     key: crate::footage::key(footage),
                     here,
-                    used: doc.item_is_used(footage.id),
+                    used: used.contains(&footage.id),
                     bytes,
                 }
             })

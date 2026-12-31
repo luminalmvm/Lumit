@@ -57,13 +57,11 @@ impl Track {
         let mut kept = vec![0];
         for i in 1..values.len().saturating_sub(1) {
             let a = kept[kept.len() - 1];
-            let share = (time_of(i) - time_of(a)) / (time_of(i + 1) - time_of(a));
-            let line = values[a] + (values[i + 1] - values[a]) * share;
             let span_holds = (a + 1..=i).all(|j| {
                 let share = (time_of(j) - time_of(a)) / (time_of(i + 1) - time_of(a));
                 (values[a] + (values[i + 1] - values[a]) * share - values[j]).abs() < 1e-3
             });
-            if (line - values[i]).abs() >= 1e-3 || !span_holds {
+            if !span_holds {
                 kept.push(i);
             }
         }
@@ -115,13 +113,11 @@ pub fn layers_from_model(
     if nodes.is_empty() {
         return Vec::new();
     }
-    let tracks = follow(doc, comp, layer, settings, &scene, &nodes);
     let size = (comp.width as f32, comp.height as f32);
-    let to_layer = crate::model::model_to_comp(settings, &scene.bounds, size);
-    let scale = Mat4::from_cols_array_2d(&to_layer)
-        .x_axis
-        .truncate()
-        .length();
+    let to_layer =
+        Mat4::from_cols_array_2d(&crate::model::model_to_comp(settings, &scene.bounds, size));
+    let tracks = follow(doc, comp, layer, settings, &scene, &nodes, to_layer);
+    let scale = to_layer.x_axis.truncate().length();
     nodes
         .iter()
         .zip(&tracks)
@@ -158,11 +154,10 @@ fn follow(
     settings: &ModelSettings,
     scene: &ModelScene,
     nodes: &[usize],
+    to_layer: Mat4,
 ) -> Vec<Track> {
-    let size = (comp.width as f32, comp.height as f32);
-    let to_layer =
-        Mat4::from_cols_array_2d(&crate::model::model_to_comp(settings, &scene.bounds, size));
     let rate = comp.frame_rate;
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let first = rate.frame_at(
         layer
             .in_point
@@ -173,20 +168,29 @@ fn follow(
             .out_point
             .min(lumit_core::time::CompTime(comp.duration.0)),
     );
+    let (first, last) = match clocks.groups(layer.id).is_empty() {
+        true => (first, last),
+        false => (
+            0,
+            rate.frame_at(lumit_core::time::CompTime(comp.duration.0)),
+        ),
+    };
     let mut tracks: Vec<Track> = nodes.iter().map(|_| Track::default()).collect();
     for frame in first..last.max(first + 1).min(first + MOST_FRAMES) {
         let Ok(time) = rate.time_of_frame(frame) else {
             continue;
         };
         let t = time.0.to_f64();
+        let own = clocks.comp_time(layer.id, t);
         let context = Arc::new(ExpressionContext {
             layer: Some(layer.id),
+            comp_time: own,
             ..(*lumit_core::model::comp_context(doc, comp, t)).clone()
         });
         let place = crate::placement::world_placement(comp, layer, t, Arc::clone(&context));
         let place = Mat4::from_cols_array_2d(&place) * to_layer;
-        let pose = crate::model_motion::pose_at(comp, layer, settings, scene, t, &context);
-        let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+        let pose = crate::model_motion::pose_at(comp, layer, settings, scene, own, &context);
+        let lt = lumit_core::time::layer_time(own, layer.start_offset.0);
         let clip = crate::model_motion::clip_of(settings, scene);
         let moment =
             clip.and_then(|c| crate::model_motion::take_moment(layer, settings, c, lt, &context));

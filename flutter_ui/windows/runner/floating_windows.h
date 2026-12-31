@@ -25,9 +25,6 @@ using Tell = std::function<void(const char* method, HWND window)>;
 // floating window is.
 bool IsFloating(HWND window);
 
-// Whether there is a floating window open, shown or not.
-bool Any();
-
 // Make |window| one of Lumit's: owned by |main|, without the system's title
 // bar when |own_title|, above other programs' windows when |on_top|, and
 // watched for moves. A |quiet| one gives the keyboard back to |main| once it

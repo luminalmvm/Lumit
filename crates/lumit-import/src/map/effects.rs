@@ -12,11 +12,10 @@
 //! parameters as real animatable Lumit properties, and is never silently
 //! dropped or guessed at.
 //!
-//! [`claim`] is the seam between the two: it asks each half of the mapping
-//! table (`fx_colour`, then `fx_distort`) in turn, and a match
-//! name neither claims takes the placeholder road. That fall-through is the
-//! rule rather than a gap — docs/11 §5 is explicit that an unmapped match name
-//! becomes a placeholder and **never the closest guess**.
+//! [`claim`] is the seam between the two: a match name it does not claim takes
+//! the placeholder road. That fall-through is the rule rather than a gap —
+//! docs/11 §5 is explicit that an unmapped match name becomes a placeholder and
+//! **never the closest guess**.
 //!
 //! **A third-party effect is the one exception** (docs/11 §5). Somebody
 //! else's plug-in has internals nobody here can re-implement, so it never maps
@@ -75,8 +74,7 @@ fn claim(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effect
         return Some(controls);
     }
     // The vendor's own plug-in comes first. It can't fire on a row with no
-    // `ofx` identifier, so Adobe's own effects reach the two halves below
-    // exactly as they always have.
+    // `ofx` identifier.
     if let Some(row) = super::table::table().row(match_name_of(node)) {
         if let Some(mapped) = direct(conv, path, node, row) {
             return Some(mapped);
@@ -163,7 +161,12 @@ fn pseudo(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effec
             (Some("float"), _) => ControlKind::Number,
             (Some("colour"), _) => ControlKind::Colour,
             (Some("point" | "point3"), _) => {
-                for (axis, suffix) in ["x", "y"].into_iter().enumerate() {
+                let axes = if leaf.value_type.as_deref() == Some("point3") {
+                    &["x", "y", "z"][..]
+                } else {
+                    &["x", "y"][..]
+                };
+                for (axis, suffix) in axes.iter().enumerate() {
                     let value = from_node(conv, &here, leaf, axis, 0.0);
                     controls.push(Control {
                         id: format!("{id}_{suffix}"),
@@ -180,23 +183,31 @@ fn pseudo(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effec
             }
             _ => continue,
         };
-        let value = match kind {
-            ControlKind::Colour => EffectValue::Colour([
-                from_node(conv, &here, leaf, 0, 0.0),
-                from_node(conv, &here, leaf, 1, 0.0),
-                from_node(conv, &here, leaf, 2, 0.0),
-                from_node(conv, &here, leaf, 3, 1.0),
-            ]),
-            ControlKind::Checkbox => {
-                EffectValue::Bool(from_node(conv, &here, leaf, 0, 0.0).value_at(0.0) != 0.0)
+        let still = |conv: &mut Conv<'_>| {
+            let (value, moves) = super::props::starting_value(leaf);
+            if moves {
+                conv.report.row(
+                    here.clone(),
+                    Outcome::Adjusted,
+                    Reason::EffectParamApproximated {
+                        effect: here.property.clone().unwrap_or_default(),
+                        param: label.clone(),
+                        imported_as: super::props::STARTS_ON.to_string(),
+                    },
+                );
             }
+            value
+        };
+        let value = match kind {
+            ControlKind::Colour => EffectValue::Colour(super::fx_colour::lanes(conv, &here, leaf)),
+            ControlKind::Checkbox => EffectValue::Bool(still(conv).unwrap_or(0.0) != 0.0),
             ControlKind::Number | ControlKind::Angle => {
                 EffectValue::Float(from_node(conv, &here, leaf, 0, 0.0))
             }
             // After Effects counts a dropdown's options from 1.
-            ControlKind::Menu => EffectValue::Choice(
-                (from_node(conv, &here, leaf, 0, 1.0).value_at(0.0) - 1.0).max(0.0) as u32,
-            ),
+            ControlKind::Menu => {
+                EffectValue::Choice((still(conv).unwrap_or(1.0) - 1.0).max(0.0) as u32)
+            }
         };
         let default = match &value {
             EffectValue::Float(p) => [p.value_at(0.0), 0.0, 0.0, 0.0],
@@ -234,7 +245,7 @@ fn pseudo(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effec
     Some(inst)
 }
 
-fn flatten<'a>(nodes: &'a [Property], out: &mut Vec<&'a Property>) {
+pub(super) fn flatten<'a>(nodes: &'a [Property], out: &mut Vec<&'a Property>) {
     for node in nodes {
         if node.group.is_some() {
             flatten(node.children(), out);
@@ -246,14 +257,6 @@ fn flatten<'a>(nodes: &'a [Property], out: &mut Vec<&'a Property>) {
 
 /// **The vendor's own OFX build of this same plug-in, if it is installed**
 /// (docs/11 §5).
-///
-/// The match rule is equality: the row lists the plug-in identifiers this After
-/// Effects effect *is*, and one of them either answers in the catalogue this
-/// session or does not. Nothing here compares labels or looks for a
-/// resemblance — two products with similar names are two products, and a
-/// resemblance mapped to a render is somebody else's picture with our name on
-/// it. An identifier the table has wrong therefore matches nothing, and the
-/// effect becomes a placeholder, exactly as on a machine without the plug-in.
 fn direct(
     conv: &mut Conv<'_>,
     path: &ItemPath,
@@ -452,16 +455,12 @@ fn dissolve_curve(percent: f64) -> f64 {
 /// mapped and its ease is kept, because an ease describes the shape of the
 /// move and the move is still the same one.
 ///
-/// What that costs is worth saying out loud, and the report says it: the curve
-/// has a corner at 50 %, and between two keys Lumit draws the line through the
-/// *mapped* values rather than the curve through the interpolated ones. Those
-/// differ wherever a segment crosses 50 %. Resampling to make them agree would
-/// invent keyframes the user never set, on a property they will want to edit —
-/// so the honest answer is the one that keeps their keys and names the
-/// approximation, rather than the one that hides it under keys of ours.
+/// The curve has a corner at 50 %, so the line between two mapped keys differs
+/// from it wherever a segment crosses 50 %. Resampling to make them agree would
+/// invent keyframes the user never set, on a property they will want to edit.
 fn curved(conv: &mut Conv<'_>, here: &ItemPath, effect: &str, p: LumProperty) -> LumProperty {
     let keyed = matches!(p.animation, Animation::Keyframed(_));
-    let (p, _) = super::fx_colour::map_values(p, dissolve_curve);
+    let p = super::fx_colour::map_values(p, dissolve_curve);
     conv.report.row(
         here.clone(),
         Outcome::Adjusted,
@@ -585,15 +584,13 @@ fn collect(
             // this branch is the only place an unreadable non-numeric leaf
             // would otherwise go unmentioned.
             //
-            // **A group is not a parameter**, though, and that exception is
-            // load-bearing rather than tidy-minded: an effect's topic headings
-            // and its declared-empty slots are unreadable in exactly the sense
-            // that there was never anything to read, and a plug-in-heavy
-            // project has thousands of them (one real project: 1,907 of them
-            // against 509 rows worth reading). A report nobody can scroll
-            // through says nothing at all (docs/11 §9), and none of those rows
-            // named a single thing the user lost.
-            if node.unreadable.is_some() && node.value_type.as_deref() != Some("group") {
+            // **A group is not a parameter**, though: an effect's topic
+            // headings and its declared-empty slots never had anything to
+            // read, and a plug-in-heavy project has thousands of them
+            // (docs/11 §9).
+            let value = node.value.as_ref().filter(|v| within(v, MOST_LEVELS));
+            let unread = node.unreadable.is_some() && node.value_type.as_deref() != Some("group");
+            if unread || value.is_some() != node.value.is_some() {
                 conv.report.row(
                     path.property(display_name(node, &id)),
                     Outcome::Skipped,
@@ -606,10 +603,24 @@ fn collect(
                 "match_name": id,
                 "name": node.name,
                 "value_type": node.value_type,
-                "value": node.value,
+                "value": value,
                 "expression": node.expression,
                 "unreadable": node.unreadable,
             }));
         }
+    }
+}
+
+const MOST_LEVELS: usize = 64;
+
+fn within(value: &serde_json::Value, levels: usize) -> bool {
+    match value {
+        serde_json::Value::Array(inside) => {
+            levels > 0 && inside.iter().all(|value| within(value, levels - 1))
+        }
+        serde_json::Value::Object(inside) => {
+            levels > 0 && inside.values().all(|value| within(value, levels - 1))
+        }
+        _ => true,
     }
 }

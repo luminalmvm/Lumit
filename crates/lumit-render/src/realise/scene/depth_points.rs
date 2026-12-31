@@ -4,7 +4,7 @@
 //! depth. The frame it draws into and how it joins the 3D layers are
 //! Particulate's in the scene.
 
-use super::{Joined, FRAMES, PENDING};
+use super::{join, FRAMES};
 use crate::fxops::LayerInput;
 use glam::{DMat4, DVec3};
 use lumit_core::fx::effects::depth_points::{self, DepthPoints};
@@ -12,6 +12,7 @@ use lumit_core::fx::params::ResolvedFx;
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{Composition, Document, Layer};
 use lumit_core::planes::{PlaneTask, DEPTH_POINTS};
+use lumit_gpu::fx::phys_map::OwnLight;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -29,6 +30,7 @@ pub(super) fn rays(
     layer: &Layer,
     t: f64,
     source_frame: i64,
+    origin: (f32, f32),
 ) -> Option<Rays> {
     let e = layer
         .effects
@@ -43,7 +45,9 @@ pub(super) fn rays(
         inputs: None,
     });
     let place = crate::placement::world_placement(comp, layer, t, context);
-    let mut place = glam::Mat4::from_cols_array_2d(&place).as_dmat4();
+    let lifted = DVec3::new(-f64::from(origin.0), -f64::from(origin.1), 0.0);
+    let mut place =
+        glam::Mat4::from_cols_array_2d(&place).as_dmat4() * DMat4::from_translation(lifted);
     let named = e.layer_ref("camera");
     let source = depth_points::source(doc, comp, layer, named, t);
     let slide = source.slide;
@@ -124,6 +128,8 @@ pub(crate) fn draw<'a>(
     // the gap between its neighbours. Its size arrives in raster pixels.
     let scale = across.cross(down).length().sqrt();
     let half = 0.5 * f64::from(p.point_size).max(1.0) * scale;
+    let raster = f64::from(p.point_size);
+    let overlap = ((raster / s).max(1.0) / raster.max(1.0)).powi(2).max(1.0) as f32;
     let (cw, ch) = frame.comp;
     let rows = lumit_core::camera::projection(&frame.camera, f64::from(cw), f64::from(ch));
     let seen =
@@ -160,7 +166,7 @@ pub(crate) fn draw<'a>(
             render_scale: r,
             half: half as f32,
             amount: p.amount / 100.0,
-            density: p.density / 100.0,
+            density: 1.0 - (1.0 - p.density / 100.0).max(0.0).powf(overlap),
             invert: p.invert,
             steady,
             lens,
@@ -169,11 +175,6 @@ pub(crate) fn draw<'a>(
     );
     (*out_w, *out_h) = (colour.width(), colour.height());
     *tex = colour;
-    PENDING.with(|pending| {
-        *pending.borrow_mut() = Some(Joined {
-            depth: inv_w,
-            middle: middle.as_vec3(),
-        });
-    });
+    join(inv_w, middle.as_vec3(), None, OwnLight::None);
     None
 }

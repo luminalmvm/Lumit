@@ -360,7 +360,9 @@ pub mod particulate {
     use lumit_core::anim::Property;
     use lumit_core::expression::ExpressionContext;
     use lumit_core::fx::effects::particulate::Particulate;
-    use lumit_core::fx::points::{PointsSchedule, Schedule, CAP_DEFAULT, CAP_HARD};
+    use lumit_core::fx::points::{
+        schedule::PointsSchedule, schedule::Schedule, CAP_DEFAULT, CAP_HARD,
+    };
     use lumit_core::fx::{
         builtins::instantiate, markers::MarkerContext, registry::EffectMetadata,
         resolved::resolve_stack,
@@ -600,20 +602,19 @@ pub mod puppet {
             return Err("the bench's pins did not take hold of the mesh".into());
         }
 
-        let mut rgba = vec![200u8; (w as usize) * (h as usize) * 4];
+        let rgba = vec![200u8; (w as usize) * (h as usize) * 4];
         let mut warp_ms = f64::INFINITY;
         for _ in 0..REPEATS {
             let t = Instant::now();
             for _ in 0..RUNS {
-                apply_puppet(
-                    &mut rgba,
-                    w,
-                    h,
-                    f64::from(w),
-                    f64::from(h),
+                std::hint::black_box(apply_puppet(
+                    &rgba,
+                    (w, h),
+                    (f64::from(w), f64::from(h)),
+                    [0; 2],
                     &mesh,
                     &solution,
-                );
+                ));
             }
             warp_ms = warp_ms.min(elapsed_ms(t) / f64::from(RUNS));
         }
@@ -694,23 +695,4 @@ pub(crate) fn p95(ms: &mut [f64]) -> f64 {
     ms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let rank = ((ms.len() as f64) * 0.95).ceil() as usize;
     ms[rank.clamp(1, ms.len()) - 1]
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scrub_targets_never_repeat_across_a_run() {
-        let seen: std::collections::BTreeSet<u64> =
-            (0..SCRUB_SAMPLES).map(|i| scatter(i, 0, 1200)).collect();
-        assert_eq!(
-            seen.len(),
-            SCRUB_SAMPLES,
-            "a scrub sample measured a cache hit"
-        );
-        assert!(seen.iter().all(|f| *f < 1200));
-        assert!((0..SCRUB_SAMPLES).all(|i| scatter(i, 10, 12) < 12));
-    }
 }

@@ -21,17 +21,19 @@
 //! Runs on the caller's thread, a bridge worker or the command line's.
 
 mod assets;
+pub mod eps;
 mod extras;
 mod keys;
 mod layers;
 mod paints;
 mod read;
 mod shapes;
+pub mod svg;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lumit_core::model::{Folder, ProjectItem};
+use lumit_core::model::{Composition, Folder, ProjectItem};
 use lumit_import::report::{ItemPath, Outcome, Reason, ReportRow};
 use lumit_ingress::{Budget, IngressError, Limits};
 use serde_json::Value;
@@ -89,10 +91,7 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| String::from("Lottie"));
     let beside = source.parent().map(Path::to_path_buf).unwrap_or_default();
-    let name = read::text(&root, "nm")
-        .filter(|n| !n.trim().is_empty())
-        .unwrap_or(&stem)
-        .to_owned();
+    let name = read::named(&root).unwrap_or(&stem).to_owned();
 
     let mut report = Vec::new();
     let clock = match read::num(root.get("fr")).and_then(Clock::of) {
@@ -107,6 +106,13 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
         }
     };
 
+    let own = read::list(&root, "assets")
+        .iter()
+        .flat_map(|a| read::list(a, "layers"));
+    let end = layers.iter().chain(own).fold(0.0, |end: f64, l| {
+        let at = |key| read::num(l.get(key)).unwrap_or(0.0);
+        end.max(at("op") - at("st").min(0.0))
+    });
     let mut cx = Cx {
         clock,
         budget,
@@ -129,6 +135,9 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
             })
             .collect(),
         images: BTreeMap::new(),
+        sizes: BTreeMap::new(),
+        fitted: BTreeMap::new(),
+        end,
         comps: BTreeMap::new(),
         made: Vec::new(),
         files: Vec::new(),
@@ -150,19 +159,8 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
     main.markers = layers::markers(&cx, read::list(&root, "markers"));
     let main_id = main.id;
 
-    let mut items = vec![ProjectItem::Composition(main.into())];
-    let children: Vec<Uuid> = cx.made.iter().map(ProjectItem::id).collect();
-    items.append(&mut cx.made);
-    if !children.is_empty() {
-        items.push(ProjectItem::Folder(Folder {
-            id: Uuid::now_v7(),
-            name: stem,
-            children,
-            extra: serde_json::Map::new(),
-        }));
-    }
     Ok(Imported {
-        items,
+        items: filed(main, cx.made, stem),
         main: main_id,
         files: cx.files,
         report: cx.report,
@@ -170,8 +168,25 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
     })
 }
 
+fn filed(main: Composition, mut made: Vec<ProjectItem>, folder: String) -> Vec<ProjectItem> {
+    let mut items = vec![ProjectItem::Composition(main.into())];
+    let children: Vec<Uuid> = made.iter().map(ProjectItem::id).collect();
+    items.append(&mut made);
+    if !children.is_empty() {
+        items.push(ProjectItem::Folder(Folder {
+            id: Uuid::now_v7(),
+            name: folder,
+            children,
+            extra: serde_json::Map::new(),
+        }));
+    }
+    items
+}
+
+const LARGEST: f64 = 16384.0;
+
 fn dimension(v: Option<&Value>) -> u32 {
-    read::num(v).map_or(512, |n| n.round().clamp(1.0, 16384.0) as u32)
+    read::num(v).map_or(512, |n| n.round().clamp(1.0, LARGEST) as u32)
 }
 
 fn id_text(v: &Value) -> Option<String> {
@@ -192,6 +207,9 @@ struct Cx<'a> {
     assets: BTreeMap<String, &'a Value>,
     fonts: BTreeMap<String, (String, String)>,
     images: BTreeMap<String, Uuid>,
+    sizes: BTreeMap<Uuid, (f64, f64)>,
+    fitted: BTreeMap<String, Uuid>,
+    end: f64,
     /// Precomp assets already made into comps; `None` while one is being made,
     /// so a precomp that places itself is caught.
     comps: BTreeMap<String, Option<Uuid>>,

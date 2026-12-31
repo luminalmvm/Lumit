@@ -7,7 +7,7 @@ import '../api.dart';
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `journal_file`, `memory_takes`
+// These functions are ignored because they are not marked as `pub`: `journal_file`, `memory_takes`, `restore_from`, `restore_left`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// What this build can truthfully say about itself at load time.
@@ -43,9 +43,8 @@ BridgePlaybackTier resetRealtime() =>
 void setFullResDragPreviews({required bool fullRes}) => BridgeLib.instance.api
     .crateApiShellSetFullResDragPreviews(fullRes: fullRes);
 
-/// The **Adaptive resolution limit** (Settings → Performance): how coarse a
-/// drag may go when its frames come slower than 50 ms. 0 is Auto (down to an
-/// eighth); 2, 4, 8 or 16 cap it there. Held as the drag setting above is.
+/// The **Adaptive resolution limit** for scrubbing, edits and adaptive playback.
+/// Zero is Auto, one disables reductions and 2, 4, 8 or 16 cap the divisor.
 void setDragResolutionLimit({required int divisor}) => BridgeLib.instance.api
     .crateApiShellSetDragResolutionLimit(divisor: divisor);
 
@@ -126,9 +125,8 @@ void setDiscordStatus({required bool show_, String? project, String? comp}) =>
 /// change. The timer itself is the engine's, because the document is.
 ///
 /// Nothing is written for a project that has not moved since its last save or
-/// its own last autosave, and nothing is written for one that has never been
-/// saved: the copies live beside the project file, and the crash journal is
-/// what covers a project with no file yet.
+/// its own last autosave. One that has never been saved is copied beside its
+/// crash journal.
 void setAutosave({required int minutes, required int keep}) =>
     BridgeLib.instance.api
         .crateApiShellSetAutosave(minutes: minutes, keep: keep);
@@ -140,6 +138,12 @@ void setAutosave({required int minutes, required int keep}) =>
 /// function — the recovery dialogue runs before anything is loaded.
 List<BridgeAutosave> listAutosaves({required String project}) =>
     BridgeLib.instance.api.crateApiShellListAutosaves(project: project);
+
+Future<String?> neverSavedLeft() =>
+    BridgeLib.instance.api.crateApiShellNeverSavedLeft();
+
+Future<void> discardNeverSaved() =>
+    BridgeLib.instance.api.crateApiShellDiscardNeverSaved();
 
 /// Show a finished file in the desktop's own file manager.
 ///

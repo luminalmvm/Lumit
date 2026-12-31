@@ -8,7 +8,8 @@
 // linux/runner/my_application.cc). This file says what Settings asked for and
 // answers the runner.
 
-import 'dart:ui' show AppExitType;
+import 'dart:async';
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -82,10 +83,39 @@ Future<void> closeWindow() async {
   }
 }
 
+Future<AppExitResponse> answerQuit(
+    Future<AppExitResponse> Function() ask) async {
+  _quitQuestion(up: true);
+  var answer = AppExitResponse.exit;
+  try {
+    return answer = await ask();
+  } finally {
+    if (answer == AppExitResponse.exit) {
+      await _quitQuestion(up: false);
+    } else {
+      Timer.run(() => _quitQuestion(up: false));
+    }
+  }
+}
+
+Future<void> listenForQuit() => _quitQuestion(up: false);
+
+Future<void> _quitQuestion({required bool up}) async {
+  if (defaultTargetPlatform != TargetPlatform.macOS) return;
+  try {
+    await _channel.invokeMethod<void>('quitQuestion', up);
+  } on MissingPluginException {
+    return;
+  }
+}
+
 /// Answer the runner. [hidden] runs when the window has been closed into the
 /// tray. Quit in the tray is an ordinary quit, so the unsaved work question
-/// is asked the way closing the window asks it.
-void listenToRunner({required VoidCallback hidden}) {
+/// is asked the way closing the window asks it. [reopen] is asked for the
+/// open project's path when the graphics driver was reset and the runner is
+/// about to start Lumit again.
+void listenToRunner(
+    {required VoidCallback hidden, required String? Function() reopen}) {
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'quit':
@@ -93,6 +123,8 @@ void listenToRunner({required VoidCallback hidden}) {
             .exitApplication(AppExitType.cancelable);
       case 'hidden':
         hidden();
+      case 'reopen':
+        return reopen();
       case 'backdrop':
         WindowBackdrop.refresh();
       case 'chrome':

@@ -1,34 +1,9 @@
 // The painting tools over the picture: brush, eraser and clone stamp
 // (docs/07 §2.3.4).
 //
-// **In plain terms.** With a painting tool in hand, dragging over the picture
-// leaves a mark on the **selected layer**. The brush lays down the toolbar's
-// fill colour; the eraser rubs the layer through to transparent; the clone stamp
-// copies from somewhere else on the same layer, which is how a boom or a
-// blemish gets painted out. The ring on the pointer is the size of the mark
-// before you make it.
-//
-// **What is stored is the gesture, not the pixels.** A stroke crosses the bridge
-// as the path the pointer took in the layer's own coordinates, plus its colour,
-// width, hardness and opacity — so it is re-stamped at whatever resolution the
-// frame is being rendered at, and every setting stays changeable afterwards. The
-// engine's side of this is `lumit_core::paint`.
-//
-// **A stylus presses.** On a pen tablet each point also carries how hard it was
-// pressed, and the brush's "pressure controls size" toggle decides whether that
-// widens the mark. With a mouse — or with the toggle off — every point
-// is a full press, which the engine stores as no pressures at all, so nothing
-// about the stroke changes.
-//
-// **One drag is one stroke is one undo step.** The stroke is drawn on the
-// overlay while the pointer is down and committed once on release, exactly as
-// the type tool commits a document once. `Escape` abandons a stroke in flight;
-// `Backspace` takes the last committed one back.
-//
-// **The clone stamp needs a source first.** `Alt`-click sets the point copied
-// *from*, marked on the picture; painting then copies from that offset. Without
-// one, the tool says so instead of stamping nothing — After Effects' rule and
-// the same honesty every other unbuilt path here follows.
+// **What is stored is the gesture, not the pixels**, so it is re-stamped at
+// whatever resolution the frame is being rendered at. The engine's side of this
+// is `lumit_core::paint`.
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
@@ -189,7 +164,11 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
 
   /// The clone stamp's source, in the *layer's* coordinates, so it stays put on
   /// the picture while the view is panned or zoomed.
-  Offset? _cloneSource;
+  (UuidValue, Offset)? _cloneFrom;
+  Offset? get _cloneSource {
+    final from = _cloneFrom;
+    return from == null || from.$1 != _target?.id ? null : from.$2;
+  }
 
   @override
   void initState() {
@@ -214,6 +193,12 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     _escapeRelease?.call();
     _escapeRelease = null;
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(ViewerPaintLayer old) {
+    super.didUpdateWidget(old);
+    if (!widget.active || widget.tool != old.tool) _clearStroke();
   }
 
   bool get _isClone => widget.tool == ToolMode.cloneStamp;
@@ -241,7 +226,8 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
       return false;
     }
     try {
-      box.layer.deleteLastStroke();
+      if (box.placement != null && box.toolOwner.getPaint().isEmpty) return false;
+      box.edit(widget.uiState, (layer) => layer.deleteLastStroke());
       widget.onChanged();
       return true;
     } catch (_) {
@@ -287,7 +273,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
                 Positioned.fill(
                   child: CustomPaint(
                     painter: _StrokePainter(
-                      stroke: _stroke,
+                      stroke: List.of(_stroke),
                       width: tools.brushSize * scale,
                       colour: colourOf(tools.fill,
                           opacity: tools.brushOpacity / 100),
@@ -329,7 +315,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     }
     if (_isClone && HardwareKeyboard.instance.isAltPressed) {
       final at = box.map.layerOf(details.localPosition);
-      setState(() => _cloneSource = at);
+      setState(() => _cloneFrom = (box.id, at));
       widget.state.postNotice(l10n.cloneSourceSet);
       return;
     }
@@ -350,6 +336,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
+    if (_stroke.isEmpty) return;
     setState(() {
       _stroke.add(details.localPosition);
       _pressures.add(_pressure);
@@ -390,13 +377,10 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
           return BridgeStrokePoint(
             x: layer.dx,
             y: layer.dy,
-            pressure: tools.brushPressureSize && i < pressures.length
-                ? pressures[i]
-                : 1.0,
+            pressure: tools.brushPressureSize ? pressures[i] : 1.0,
           );
         }(),
     ];
-    if (points.isEmpty) return;
 
     // The clone's offset is from the point being painted to the point copied
     // from, so the whole stroke keeps the relationship the first dab set — the
@@ -411,8 +395,8 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     try {
       // Numbered by what the layer already carries, so the Timeline reads
       // "Brush 1, Brush 2" rather than a column of identical names.
-      final number = box.layer.getPaint().length + 1;
-      box.layer.addStroke(
+      final number = box.toolOwner.getPaint().length + 1;
+      box.edit(widget.uiState, (layer) => layer.addStroke(
         stroke: BridgeStroke(
           id: UuidValue.fromString(const Uuid().v4()),
           name: '${widget.tool.label} $number',
@@ -433,7 +417,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
           cloneOffsetX: offsetX,
           cloneOffsetY: offsetY,
         ),
-      );
+      ));
       widget.onChanged();
     } catch (_) {
       // The layer went away mid-stroke, or the stroke had nothing in it after
@@ -442,16 +426,14 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   }
 
   void _sayNoLayer() => widget.state.postNotice(
-        l10n.selectALayerToPaint,
+        whyNotDrawnOn(widget.uiState) ?? l10n.selectALayerToPaint,
       );
 }
 
 /// The stroke being drawn, and the clone stamp's source mark.
 ///
-/// Drawn here rather than previewed through the engine: a stroke is a gesture
-/// that has not happened yet, and the preview path patches *values* into a copy
-/// of the document, not lists. The polyline is drawn the width the brush is, so
-/// what you see under the pointer is the mark you are about to make.
+/// Drawn here rather than previewed through the engine: the preview path
+/// patches *values* into a copy of the document, not lists.
 class _StrokePainter extends CustomPainter {
   final List<Offset> stroke;
   final double width;

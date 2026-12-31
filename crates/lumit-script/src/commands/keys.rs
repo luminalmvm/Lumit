@@ -3,7 +3,7 @@ use lumit_core::anim::{Animation, Keyframe, Property, SideInterp, TangentMode};
 use lumit_core::edits;
 use lumit_core::expression::{script::Language, script::Slot};
 use lumit_core::markers::{Marker, MarkerEdit, MarkerKind};
-use lumit_core::model::{LayerKind, TransformProp};
+use lumit_core::model::{Layer, LayerKind, TransformProp};
 use lumit_core::ops::Op;
 use lumit_core::time::{CompTime, FrameRate, Rational};
 use serde::Deserialize;
@@ -76,6 +76,7 @@ pub(super) const PROPERTIES: &[(&str, &[TransformProp])] = &[
 /// comp's clock, or an expression.
 pub(super) fn animation_json(property: &Property, offset: Rational) -> Value {
     match &property.animation {
+        Animation::Layered(stack) => json!({"stack": stack, "offset": exact(offset)}),
         Animation::Static(value) => json!(value),
         Animation::Keyframed(keys) => keys
             .iter()
@@ -110,6 +111,7 @@ fn side_json(side: SideInterp) -> Value {
             "direction": ease.direction,
             "amplitude": ease.amplitude,
             "period": ease.period,
+            "damping": ease.damping,
         }),
     }
 }
@@ -174,14 +176,18 @@ pub(super) struct Dynamic {
     direction: EaseDirection,
     amplitude: Option<f64>,
     period: Option<f64>,
+    damping: Option<f64>,
 }
 
 impl Side {
-    /// This side on value `axis` of a key, through the mapping importing an
-    /// After Effects project uses.
+    /// This side on value `axis` of a key, with the reach the app's own
+    /// keyframes have, 0.1 to 1000 per cent.
     pub(super) fn on(&self, axis: usize) -> SideInterp {
-        let eased = |e: Option<&Ease>| {
-            lumit_core::anim::ae_ease(e.and_then(|e| e.speed), e.and_then(|e| e.influence))
+        use lumit_core::anim::{MAX_INFLUENCE, MIN_INFLUENCE};
+        let eased = |e: Option<&Ease>| SideInterp::Bezier {
+            speed: e.and_then(|e| e.speed).unwrap_or(0.0),
+            influence: (e.and_then(|e| e.influence).unwrap_or(100.0 / 3.0) / 100.0)
+                .clamp(MIN_INFLUENCE, MAX_INFLUENCE),
         };
         match self {
             Side::Named(Named::Linear) => SideInterp::Linear,
@@ -194,6 +200,7 @@ impl Side {
                 SideInterp::Dynamic(DynamicEase {
                     amplitude: d.amplitude.unwrap_or(ease.amplitude),
                     period: d.period.unwrap_or(ease.period),
+                    damping: d.damping.unwrap_or(ease.damping),
                     ..ease
                 })
             }
@@ -301,10 +308,16 @@ pub(super) fn underneath(property: &Property) -> f64 {
 /// `held` driven by JavaScript expression `text`. A property with several
 /// values is a channel each in Lumit, so each is told all of `values` and
 /// which of them it is, as importing an After Effects expression does.
-pub(super) fn expressed(held: &Property, text: &str, values: &[f64], axis: usize) -> Property {
+pub(super) fn expressed(
+    held: &Property,
+    text: &str,
+    values: &[f64],
+    axis: usize,
+    shared: &mut Option<u32>,
+) -> Property {
     let mut next = held.clone();
     next.set_animation(Animation::Expression(text.to_owned()));
-    let seed = Slot::read(&next.extra).seed;
+    let seed = *shared.get_or_insert(Slot::read(&next.extra).seed);
     Slot::new(values, axis, seed)
         .in_language(Language::JavaScript)
         .write(&mut next.extra);
@@ -316,6 +329,49 @@ pub(super) fn layer_keys(host: &dyn Host, a: KeysArgs) -> Result<Value, ScriptEr
     let doc = store.snapshot();
     let comp = find_comp(&doc, &a.comp)?;
     let layer = find_layer(comp, &a.layer)?;
+    if a.property == "retime" {
+        if matches!(layer.kind, LayerKind::Sequence { .. }) {
+            return Err(bad("Each clip on a Sequence layer has its own Retime."));
+        }
+        let offset = layer.start_offset.0;
+        let mut retime = match &layer.retime {
+            Some(p) => p.clone(),
+            None => {
+                let local = |t: CompTime| {
+                    t.0.checked_sub(offset)
+                        .map_err(|_| bad("That time is out of range."))
+                };
+                Layer::identity_retime(local(layer.in_point)?, local(layer.out_point)?)
+            }
+        };
+        match (a.value, a.keys, a.expression) {
+            (Some(Values::One(v)), None, None) => retime.set_animation(Animation::Static(v)),
+            (None, Some(keys), None) => {
+                let keys = defaulted(keys, host.new_key_side());
+                let animation = keyed(keys, comp.frame_rate, offset, |v| match v {
+                    Values::One(_) => Ok(1),
+                    _ => Err(bad("Retime takes one number in seconds.")),
+                })?
+                .pop()
+                .ok_or_else(|| bad("Give at least one Retime key."))?;
+                retime.set_animation(animation);
+            }
+            (None, None, Some(text)) => {
+                retime.set_animation(Animation::Expression(text));
+                retime.set_expression_language(Language::JavaScript);
+            }
+            _ => return Err(bad("Give a value in seconds, keys or an expression.")),
+        }
+        commit(
+            store,
+            vec![Op::SetRetimeProperty {
+                comp: comp.id,
+                layer: layer.id,
+                retime: Some(retime),
+            }],
+        )?;
+        return layer_now(store, comp.id, layer.id);
+    }
     let channels = PROPERTIES
         .iter()
         .find(|(name, _)| *name == a.property)
@@ -336,6 +392,7 @@ pub(super) fn layer_keys(host: &dyn Host, a: KeysArgs) -> Result<Value, ScriptEr
         }
     };
 
+    let language = a.expression.is_some().then_some(Language::JavaScript);
     let animations: Vec<Animation> = match (a.value, a.keys, a.expression) {
         (Some(value), None, None) => {
             axes(&value)?;
@@ -354,19 +411,7 @@ pub(super) fn layer_keys(host: &dyn Host, a: KeysArgs) -> Result<Value, ScriptEr
             } else {
                 channels.len()
             };
-            let mut ops = Vec::new();
-            for channel in channels.iter().take(used) {
-                ops.extend(edits::transform_ops(
-                    comp.id,
-                    layer,
-                    *channel,
-                    Animation::Expression(text.clone()),
-                    Some(Language::JavaScript),
-                ));
-            }
-            let id = layer.id;
-            commit(store, ops)?;
-            return layer_now(store, comp.id, id);
+            vec![Animation::Expression(text); used]
         }
         _ => return Err(bad("Give a value, keys or an expression.")),
     };
@@ -374,7 +419,7 @@ pub(super) fn layer_keys(host: &dyn Host, a: KeysArgs) -> Result<Value, ScriptEr
     let mut ops = Vec::new();
     for (channel, animation) in channels.iter().zip(animations) {
         ops.extend(edits::transform_ops(
-            comp.id, layer, *channel, animation, None,
+            comp.id, layer, *channel, animation, language,
         ));
     }
     let id = layer.id;

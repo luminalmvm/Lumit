@@ -8,14 +8,6 @@
 // the same thing without the flyout, and pressing it again steps through the
 // group.
 //
-// **What it does not do.** It arms a tool; it does not perform one. The armed
-// tool is one value on [ToolsState] that panels read — today the Viewer changes
-// its cursor from it and nothing else, because the drawing, painting and puppet
-// behaviours are not built. That is deliberate: the whole tool set is specified
-// (docs/07 §1.7) and shipping the strip with the unbuilt ones missing would
-// leave no place to put them and no way to see what is coming. A tool that
-// changes nothing yet says so in its tooltip.
-//
 // The right-hand end carries what the shell has nowhere else to put: the
 // workspace strip §1.4 asks for.
 //
@@ -28,14 +20,8 @@
 // room for a number field or six words, and a strip kept above the dock for
 // those two alone would add a row to the column the rail already adds. Every
 // key, flyout and chord stays in one widget tree.
-//
-// **The magnet is back**. It sat here once, was taken off when nothing
-// in the application read it — a toggle that changes nothing is worse
-// than a missing one — and returns now that the Viewer's layer drags reach for
-// the guides and the grid with it. Docs/07 §4.5 puts the switch that governs a
-// gesture on the toolbar; the Viewer's own guides menu shows the same switch
-// under its own name.
 
+import 'export_controls.dart';
 import 'dart:math' show max, min;
 
 import 'package:flutter/rendering.dart';
@@ -49,10 +35,12 @@ import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../main.dart';
 import '../panels/shape_target.dart';
+import '../widgets/alt_click.dart';
 import '../panels/viewer_paint.dart' show brushShapeLabel;
 import '../state/dock.dart';
 import '../state/settings.dart' show ToolBarPosition;
 import '../state/tools.dart';
+import '../state/workspace.dart' show WorkspaceTab;
 import '../theme/motion.dart';
 import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
@@ -62,6 +50,7 @@ import '../widgets/controls.dart';
 import 'menu_bar_frb.dart'
     show MenuEntry, showMenuEntries, workspaceEntryRows, workspaceRows;
 import 'settings_window_frb.dart' show SettingsPage, showSettingsWindowFrb;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// How tall the strip is, and how wide and tall one tool button is.
 ///
@@ -300,6 +289,7 @@ class LumitTopLineWorkspacesFrb extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         _gap(t.tokens.roomed),
+        PausedExportButton(folded: folded),
         _workspaces(t, folded: folded),
         const SizedBox(width: 6),
       ],
@@ -906,7 +896,7 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
         }
         final shape = shownShape(targets.first);
         Widget live() => _row(ui, targets,
-            paintOfShape(shape, widget.tools.paintOf(widget.group), targets.first.layer, comp,
+            paintOfShape(shape, widget.tools.paintOf(widget.group), targets.first.layer, onClock(comp, targets.first.layer),
                 ui.playheadFrame.value));
         final moves = [
           for (final colour in [shape.fill, shape.stroke])
@@ -952,6 +942,10 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
           label: l10n.toolFill,
           colour: paint.fill,
           resetTo: ToolColour.white,
+          onAltClick: target == null || !paint.fillOn
+              ? null
+              : () => _commit(ui, targets,
+                  nextGradientEdit(shownShape(target), outline: false)),
           onPicked: (colour) => target == null
               ? tools.setPaint(group, fill: colour)
               : _commit(ui, targets, fillColourEdit(colour)),
@@ -969,6 +963,10 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
           label: l10n.toolStroke,
           colour: paint.stroke,
           resetTo: ToolColour.black,
+          onAltClick: target == null || !paint.strokeOn
+              ? null
+              : () => _commit(ui, targets,
+                  nextGradientEdit(shownShape(target), outline: true)),
           onPicked: (colour) => target == null
               ? tools.setPaint(group, stroke: colour)
               : _commit(ui, targets, strokeColourEdit(colour)),
@@ -1049,7 +1047,7 @@ class _Number extends StatelessWidget {
                 max: max,
                 suffix: suffix,
                 onChanged: (v) => onChanged(v.toDouble()),
-                stageLive: live == null,
+                stageLive: false,
                 onChangeLive: live == null ? null : (v) => live(v.toDouble()),
                 onDragCancel: onDragCancel,
               ),
@@ -1061,7 +1059,7 @@ class _Number extends StatelessWidget {
   }
 }
 
-/// A colour well that opens the picker. [onPicked] null draws it inert.
+/// A colour well that opens the picker.
 ///
 /// With [onToggle] the label is a control of its own: a click
 /// on it picks Solid colour or None, as After Effects' Fill and Stroke labels
@@ -1069,7 +1067,7 @@ class _Number extends StatelessWidget {
 class _Swatch extends StatelessWidget {
   final String label;
   final ToolColour colour;
-  final ValueChanged<ToolColour>? onPicked;
+  final ValueChanged<ToolColour> onPicked;
   final bool on;
   final ValueChanged<bool>? onToggle;
 
@@ -1077,8 +1075,10 @@ class _Swatch extends StatelessWidget {
   final VoidCallback? onClosed;
 
   final ToolColour resetTo;
+  final VoidCallback? onAltClick;
 
   const _Swatch({
+    this.onAltClick,
     required this.label,
     required this.colour,
     required this.onPicked,
@@ -1111,7 +1111,7 @@ class _Swatch extends StatelessWidget {
           return;
         }
         written = true;
-        onPicked!(ToolColour(picked.r, picked.g, picked.b));
+        onPicked(ToolColour(picked.r, picked.g, picked.b));
         onToggle?.call(true);
       },
     );
@@ -1179,7 +1179,6 @@ class _Swatch extends StatelessWidget {
             well(lit),
           ],
         );
-    if (onPicked == null) return row(0);
     final picker = LumitTooltip(
       message: l10n.tipSwatchColour(label),
       child: HoverMark(
@@ -1190,8 +1189,10 @@ class _Swatch extends StatelessWidget {
             current: PickedColour(colour.r, colour.g, colour.b),
             resetTo: PickedColour(resetTo.r, resetTo.g, resetTo.b),
             linear: true,
-            onPicked: (picked) =>
-                onPicked!(ToolColour(picked.r, picked.g, picked.b)),
+            onPicked: (picked) {
+              onPicked(ToolColour(picked.r, picked.g, picked.b));
+              onToggle?.call(true);
+            },
           ),
           onTapUp: (details) => _pick(context, details.globalPosition),
           child: split ? well(lit) : row(lit),
@@ -1199,11 +1200,12 @@ class _Swatch extends StatelessWidget {
       ),
     );
     if (!split) return picker;
+    final kinds = AltClick(onAltClick: onAltClick, child: picker);
     return Row(
       children: [
         _label(t),
         const SizedBox(width: 5),
-        picker,
+        kinds,
       ],
     );
   }
@@ -1490,11 +1492,18 @@ class _Inked extends StatelessWidget {
   final _Slide slide;
   final Color ink;
   final Widget child;
+  final bool keeps;
 
-  const _Inked({required this.slide, required this.ink, required this.child});
+  const _Inked(
+      {required this.slide,
+      required this.ink,
+      required this.child,
+      this.keeps = false});
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => keeps
+      ? child
+      : AnimatedBuilder(
         animation: slide,
         child: child,
         builder: (context, face) => ShaderMask(
@@ -1730,6 +1739,7 @@ class _ToolButtonState extends State<_ToolButton> {
                 _Inked(
                   slide: _StripScope.of(context).slide,
                   ink: t.textPrimary,
+                  keeps: iconKeepsColours(member.icon, t),
                   child: Stack(
                     children: [
                       Center(
@@ -1919,46 +1929,33 @@ class _WorkspaceStrip extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     final ui = context.watch<LumitUiState>();
     final app = context.read<LumitState>();
-    final active = ui.workspace.activePreset;
+    final workspace = ui.workspace;
     final moved = _moved(ui);
     final row = SlideTray(
       chip: t.m.currentBox(context, const {WidgetState.selected}),
       child: Row(
-      key: const ValueKey('workspace-strip'),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final (i, preset) in WorkspacePreset.values.indexed)
-          _StripEntry(
-            key: ValueKey<String>('workspace-${preset.name}'),
-            label: preset.title,
-            slot: i + 1,
-            active: preset == active,
-            moved: preset == active && moved,
-            onPressed: () => ui.workspace.applyWorkspacePreset(preset),
-            onMenu: (context, at) => showMenuEntries(
-                context,
-                at,
-                workspaceEntryRows(context, app, ui,
-                    preset: preset, slot: i + 1)),
-          ),
-        // The user's own, after the presets and in the same order the chords
-        // count (docs/07 §1.4). Drawn by exactly the same rules — a workspace
-        // somebody saved is a workspace, not a lesser kind of one.
-        for (final (i, saved) in ui.workspace.userWorkspaces.indexed)
-          _StripEntry(
-            key: ValueKey<String>('workspace-user-${saved.name}'),
-            label: saved.name,
-            slot: WorkspacePreset.values.length + i + 1,
-            active: saved.name == ui.workspace.activeUserWorkspace,
-            onPressed: () => ui.workspace.applyUserWorkspace(saved.name),
-            onMenu: (context, at) => showMenuEntries(
-                context,
-                at,
-                workspaceEntryRows(context, app, ui,
-                    user: saved.name,
-                    slot: WorkspacePreset.values.length + i + 1)),
-          ),
-      ],
+        key: const ValueKey('workspace-strip'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (i, tab) in workspace.workspaceTabs.indexed)
+            _WorkspaceDrag(
+              key: ValueKey<String>('workspace-${tab.id}'),
+              tab: tab,
+              index: i,
+              child: _StripEntry(
+                label: tab.title,
+                slot: i + 1,
+                active: workspace.isActiveTab(tab),
+                moved: workspace.isActiveTab(tab) && moved,
+                onPressed: () => workspace.openWorkspace(tab),
+                onMenu: (context, at) => showMenuEntries(
+                    context,
+                    at,
+                    workspaceEntryRows(context, app, ui,
+                        preset: tab.preset, user: tab.user, slot: i + 1)),
+              ),
+            ),
+        ],
       ),
     );
     if (t.tokens.roomed) return row;
@@ -1966,6 +1963,60 @@ class _WorkspaceStrip extends StatelessWidget {
       key: const ValueKey('workspace-track'),
       padding: const EdgeInsets.all(3),
       child: row,
+    );
+  }
+}
+
+typedef _WorkspaceCarry = ({WorkspaceTab tab, int index});
+
+class _WorkspaceDrag extends StatelessWidget {
+  final WorkspaceTab tab;
+  final int index;
+  final Widget child;
+
+  const _WorkspaceDrag({
+    super.key,
+    required this.tab,
+    required this.index,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final workspace = context.read<LumitUiState>().workspace;
+    return DragTarget<_WorkspaceCarry>(
+      onWillAcceptWithDetails: (d) => d.data.tab.id != tab.id,
+      onAcceptWithDetails: (d) => workspace.moveWorkspace(d.data.tab, tab),
+      builder: (context, incoming, rejected) {
+        final from = incoming.firstOrNull?.index;
+        final mark = BorderSide(color: t.m.drop, width: 2);
+        return DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            border: from == null
+                ? null
+                : BorderDirectional(
+                    start: from > index ? mark : BorderSide.none,
+                    end: from < index ? mark : BorderSide.none,
+                  ),
+          ),
+          child: LiftDraggable<_WorkspaceCarry>(
+            data: (tab: tab, index: index),
+            feedback: Container(
+              constraints: const BoxConstraints(maxWidth: 160),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: t.m.sunk,
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
+              ),
+              child: Text(tab.title, style: t.body, maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ),
+            child: child,
+          ),
+        );
+      },
     );
   }
 }
@@ -1986,12 +2037,7 @@ class _WorkspaceFold extends StatelessWidget {
     final app = context.read<LumitState>();
     final preset = ui.workspace.activePreset;
     final user = ui.workspace.activeUserWorkspace;
-    final at = ui.workspace.userWorkspaces.indexWhere((w) => w.name == user);
-    final slot = preset != null
-        ? preset.index + 1
-        : at < 0
-            ? null
-            : WorkspacePreset.values.length + at + 1;
+    final slot = ui.workspace.activeWorkspaceSlot;
     final face = _StripEntry(
       key: const ValueKey('workspace-strip-fold'),
       label: preset?.title ?? user ?? l10n.menuWorkspace,
@@ -2023,11 +2069,6 @@ class _WorkspaceFold extends StatelessWidget {
 ///
 /// Studio: words, the one in force on a fill. Lantern: the one in force is
 /// a raised chip in the pill tray.
-///
-/// The padding is what fits the name into the strip, and the strip is 14px
-/// shorter than it was: at 12 above and below, 24px of padding in a
-/// 30px band left the words with five and they were squeezed out of sight,
-/// leaving a button that could be pressed and not read.
 class _StripEntry extends StatelessWidget {
   final String label;
 
@@ -2108,6 +2149,9 @@ class _StripEntry extends StatelessWidget {
       ThemeShape.studio => HouseButton(
           frameless: true,
           current: active,
+          // The padding is what fits the name into the 30px strip: 12 above and
+          // below squeezed the words out of sight, leaving a button that could
+          // be pressed and not read.
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           onPressed: onPressed,
           child:
@@ -2122,7 +2166,7 @@ class _StripEntry extends StatelessWidget {
       child: GestureDetector(
         onSecondaryTapUp: (d) => onMenu(context, d.globalPosition),
         child: Stack(children: [
-          button,
+          Semantics(button: true, selected: active, child: button),
           if (moved)
             PositionedDirectional(
               top: 2,

@@ -1,49 +1,44 @@
+import 'animation_lane_controls.dart';
+import 'animation_lanes.dart';
 // The rows for what a layer is *made of*, above its Transform.
 //
-// A text layer gets its words, size and fill; a solid gets the asset's colour
-// and size. Which rows appear is decided by asking the layer, so a footage
-// layer simply has none. A camera's Zoom used to sit here and is now a Camera
-// options row in the Transform group, where it can be keyed.
-//
-// **The solid row says who else it affects, and means it.** A solid is an asset
-// in the Project panel, not a per-layer setting, so recolouring one recolours
-// every layer drawing it. That is the useful behaviour — one edit repaints every
-// backdrop — but it is a surprise if the row does not say so, which is why it
-// does.
+// A text layer gets its words and size; a solid gets its size, and a solid clip
+// its colour too, for that layer or clip alone. Which rows appear is decided by
+// asking the layer, so a footage layer simply has none.
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
-import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/expressions.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
-import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:lumit_flutter/src/rust/api/text_keys.dart';
-import 'package:lumit_flutter/widgets/autofill.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
-import '../icons/lumit_icon.dart';
-import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../shell/comp_settings_frb.dart' show RateField;
 import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
+import 'clip_artwork_binding.dart';
+import 'content_expression.dart';
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
+import 'layer_fold_frb.dart' show ClipSourceField, picksFrames, textSourcePath;
 import 'keyframe_controls_frb.dart';
 
 class SourceRowsFrb extends StatefulWidget {
   final LayerReference layer;
+  final BridgeLayerInfo info;
   final VoidCallback onChanged;
 
   /// The comp, for the Text row's keys.
   final CompositionReference comp;
+  final ClipArtworkBinding? artwork;
 
   /// Whether the section is twirled open, and how to toggle it — held by the
   /// panel so the open set survives a rebuild of these rows.
@@ -53,14 +48,16 @@ class SourceRowsFrb extends StatefulWidget {
   const SourceRowsFrb({
     super.key,
     required this.layer,
+    required this.info,
     required this.onChanged,
     required this.comp,
+    this.artwork,
     required this.open,
     required this.onToggle,
-    this.sizeAndFill = true,
+    this.size = true,
   });
 
-  final bool sizeAndFill;
+  final bool size;
 
   @override
   State<SourceRowsFrb> createState() => _SourceRowsFrbState();
@@ -68,16 +65,44 @@ class SourceRowsFrb extends StatefulWidget {
 
 class _SourceRowsFrbState extends State<SourceRowsFrb> {
   TextEditingController? _text;
-  TextEditingController? _expression;
   TextEditingController? _prefix;
   TextEditingController? _suffix;
-  String? _fault;
-  String? _faultOf;
+  ValueListenable<int> get _playhead => widget.artwork?.playhead ??
+      context.read<LumitUiState>().playheadFrame;
+
+  void _seek(int frame) {
+    final artwork = widget.artwork;
+    if (artwork == null) {
+      context.read<LumitUiState>().scrubTo(frame);
+    } else {
+      artwork.seek(frame);
+    }
+  }
+
+  void _edit(void Function(LayerReference) write) {
+    final artwork = widget.artwork;
+    if (artwork == null) {
+      write(widget.layer);
+    } else {
+      artwork.edit(write);
+    }
+    widget.onChanged();
+  }
+
+  Widget? _keyLane(String key, List<BridgeScalar> scalars,
+      ValueChanged<List<BridgeScalar>> write) => widget.artwork == null
+      ? FxKeyLane(rowKey: key, scalars: scalars, onWrite: write)
+      : widget.artwork!.lane(key, scalars, write);
+  final FocusNode _textFocus = FocusNode();
+  final FocusNode _prefixFocus = FocusNode();
+  final FocusNode _suffixFocus = FocusNode();
 
   @override
   void dispose() {
+    _textFocus.dispose();
+    _prefixFocus.dispose();
+    _suffixFocus.dispose();
     _text?.dispose();
-    _expression?.dispose();
     _prefix?.dispose();
     _suffix?.dispose();
     super.dispose();
@@ -86,13 +111,14 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final text = widget.layer.getText();
-    final solid = _solidOf(widget.layer);
-
+    final info = widget.info;
     final rows = <Widget>[
-      if (text != null) ..._textRows(t, text),
-      if (solid != null) ..._solidRows(t, solid),
-      ..._retimeRows(t),
+      if (info.kind == BridgeLayerKind.precomp) ..._cameraRows(t),
+        if (info.textSource case final text? when !info.captionRow) ..._textRows(t, text),
+      if (info.solidSource case final definition?)
+        _solidSizeRow(context, t, definition, (next) =>
+            _edit((layer) => layer.setSolidSettings(definition: next, allLayers: false))),
+      if (widget.artwork == null) ..._retimeRows(t),
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
 
@@ -106,39 +132,11 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     );
   }
 
-  SolidReference? _solidOf(LayerReference layer) {
-    final item = layer.getSourceItem();
-    return item is ItemReference_Solid ? item.field0 : null;
-  }
-
   List<Widget> _textRows(LumitTheme t, BridgeTextDocument document) {
-    final expression = document.expression ?? '';
-    if (_expression == null ||
-        (_expression!.text != expression && !_expression!.selection.isValid)) {
-      _expression?.dispose();
-      _expression = ExpressionTextEditingController(text: expression);
-    }
-    final asked = '${widget.layer.internallayerId}/$expression';
-    if (asked != _faultOf) {
-      _faultOf = asked;
-      _fault = expression.trim().isEmpty
-          ? null
-          : textExpressionFault(
-              expression: expression,
-              time: timeOfFrame(
-                  widget.comp,
-                  Provider.of<LumitUiState>(context, listen: false)
-                      .playheadFrame
-                      .value),
-              layer: widget.layer);
-    }
-    final fault = _fault;
-
     void write({
       String? body,
       String? expression,
       double? size,
-      BridgeColourRgba? fill,
       // Sentinel-free: the path is a nullable value whose "clear me" is null,
       // so clearing it is asked for by passing `clearPath` rather than by a
       // null nobody can tell from "leave it alone".
@@ -148,20 +146,22 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       BridgeTextKeys? keys,
       BridgeTextNumber? number,
     }) {
-      widget.layer.setText(
+      _edit((layer) => layer.setText(
         document: BridgeTextDocument(
           // Keyed words and a number leave `text` alone, as an expression does.
           text: body ??
-              (document.keys == null && document.number == null
+              (document.keys == null &&
+                      document.number == null &&
+                      _textFocus.hasFocus
                   ? _text!.text
                   : document.text),
           // An empty box is no expression at all, which the engine settles —
           // so emptying the field simply hands the layer back to its words.
-          expression: expression ?? _expression!.text,
+          expression: expression ?? document.expression,
           keys: keys ?? document.keys,
           number: number ?? document.number,
           size: size ?? document.size,
-          fill: fill ?? document.fill,
+          fill: document.fill,
           path: clearPath ? null : (path ?? document.path),
           pathOffset: pathOffset ?? document.pathOffset,
           // Carried through untouched: the animators are edited on their own
@@ -172,8 +172,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           style: document.style,
           paragraph: document.paragraph,
         ),
-      );
-      widget.onChanged();
+      ));
     }
 
     final offset = document.pathOffset;
@@ -184,7 +183,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         t,
         l10n.sourceTextContent,
         SizedBox(
-          width: _cellWidth + 40,
+          width: choiceCellWidth,
           child: BareDropdown<bool>(
             key: const ValueKey('src-text-content'),
             value: number != null,
@@ -192,15 +191,13 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             label: (on) => on ? l10n.sourceTextNumber : l10n.sourceText,
             onChanged: (on) {
               if (on == (number != null)) return;
-              if (on) {
-                widget.layer.startTextNumber(
-                    frame: Provider.of<LumitUiState>(context, listen: false)
-                        .playheadFrame
-                        .value);
-              } else {
-                widget.layer.stopTextNumber();
-              }
-              widget.onChanged();
+              _edit((layer) {
+                if (on) {
+                  layer.startTextNumber(frame: _playhead.value);
+                } else {
+                  layer.stopTextNumber();
+                }
+              });
             },
           ),
         ),
@@ -216,33 +213,21 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       _row(
         t,
         l10n.fxExpression,
-        SizedBox(
-          child: HouseTextField(
-            key: const ValueKey('src-text-expression'),
-            controller: _expression!,
-            width: double.infinity,
-            style: t.mono,
-            submitOnLostFocus: true,
-            leading: fault == null
-                ? null
-                : LumitTooltip(
-                    message: fault,
-                    maxWidth: 360,
-                    child: LumitIcon(LumitIcons.missing,
-                        size: 12, colour: t.error),
-                  ),
-            leadingInteractive: fault != null,
-            autofill: ExpressionAutofillGenerator(),
-            onSubmitted: (value) => write(expression: value),
-          ),
+        ContentExpression(
+          key: const ValueKey('src-text-expression'),
+          artwork: widget.artwork,
+          comp: widget.comp,
+          layer: widget.layer,
+          expression: document.expression,
+          onChanged: widget.onChanged,
         ),
       ),
-      if (widget.sizeAndFill)
+      if (widget.size)
       _row(
         t,
         l10n.size,
         SizedBox(
-          width: _cellWidth,
+          width: valueCellWidth,
           child: DragValueField(
             key: const ValueKey('src-text-size'),
             value: document.size,
@@ -251,17 +236,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             decimals: 1,
             onChanged: (v) => write(size: v.toDouble()),
           ),
-        ),
-      ),
-      if (widget.sizeAndFill)
-      _row(
-        t,
-        l10n.toolFill,
-        _swatch(
-          t,
-          keyName: 'src-text-fill',
-          colour: document.fill,
-          onPicked: (c) => write(fill: c),
         ),
       ),
       // **Text on a path**: the words run along one of the layer's own
@@ -275,14 +249,14 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         t,
         l10n.sourceTextPath,
         SizedBox(
-          width: _cellWidth + 60,
+          width: choiceCellWidth,
           child: BareLazyDropdown<UuidValue?>(
             key: const ValueKey('src-text-path'),
             value: document.path,
             label: _pathLabel(document.path),
             options: () => [
               (null, l10n.sourceTextPathNone),
-              for (final m in widget.layer.getMasks()) (m.id, m.name),
+              for (final m in widget.info.masks) (m.id, m.name),
             ],
             onChanged: (picked) =>
                 write(path: picked, clearPath: picked == null),
@@ -297,7 +271,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           l10n.sourceTextPathOffset,
           offset is BridgeScalar_Static
               ? SizedBox(
-                  width: _cellWidth,
+                  width: valueCellWidth,
                   child: DragValueField(
                     key: const ValueKey('src-text-path-offset'),
                     value: offset.field0,
@@ -319,8 +293,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   /// a lane, and keyed words show what the engine has at the playhead.
   Widget _textRow(LumitTheme t, BridgeTextDocument document,
       void Function({String? body, BridgeTextKeys? keys}) write) {
-    final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+    final playhead = _playhead;
     final keys = document.keys;
     // An expression writes the words, so there is nothing to key.
     final keyable = (document.expression ?? '').trim().isEmpty;
@@ -353,13 +326,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         return;
       }
       if (keys == null && keyed) {
-        widget.layer.startTextKeys(frame: playhead.value);
+        _edit((layer) => layer.startTextKeys(frame: playhead.value));
       } else if (keys != null) {
-        widget.layer.stopTextKeys(frame: playhead.value);
+        _edit((layer) => layer.stopTextKeys(frame: playhead.value));
       } else {
         return;
       }
-      widget.onChanged();
     }
 
     Widget at(int frame) {
@@ -368,7 +340,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       // Rebuilt only when the words changed underneath us, otherwise typing
       // would fight the rebuild its own commit triggers.
       if (_text == null ||
-          (_text!.text != shown && !_text!.selection.isValid)) {
+          (_text!.text != shown && !_textFocus.hasFocus)) {
         _text?.dispose();
         _text = TextEditingController(text: shown);
       }
@@ -379,22 +351,26 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                 scalars: scalars,
                 onWrite: writeKeys,
                 comp: widget.comp,
-                onSeek: (f) => playhead.value = f,
-                rowKey: 'src-text',
+                onSeek: _seek,
+                playheadOverride: widget.artwork?.playhead,
+                steps: widget.artwork?.canSeek ?? true,
+                rowKey: widget.artwork?.keyOf('src-text') ?? 'src-text',
                 fixedColumns: true,
               )
             : null,
         lane: keyable
-            ? FxKeyLane(rowKey: 'src-text', scalars: scalars, onWrite: writeKeys)
+            ? _keyLane('src-text', scalars, writeKeys)
             : null,
         name: Text(t.propertyCase(l10n.sourceText),
             style: t.body, overflow: TextOverflow.ellipsis),
         control: SizedBox(
-          width: _cellWidth + 60,
+          width: choiceCellWidth,
           child: HouseTextField(
             key: const ValueKey('src-text'),
             controller: _text!,
-            width: _cellWidth + 60,
+            focusNode: _textFocus,
+            width: choiceCellWidth,
+            keepsLines: true,
             submitOnLostFocus: true,
             onSubmitted: (value) {
               if (keys == null) {
@@ -402,8 +378,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                 return write(body: value);
               }
               if (value == widget.layer.textAt(frame: playhead.value)) return;
-              widget.layer.setTextKeyAt(frame: playhead.value, text: value);
-              widget.onChanged();
+              _edit((layer) => layer.setTextKeyAt(frame: playhead.value, text: value));
             },
           ),
         ),
@@ -426,6 +401,8 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       String? prefix,
       String? suffix,
       bool? separator,
+      BridgeNumberFormat? format,
+      (int, int)? rate,
     }) =>
         write(
           number: BridgeTextNumber(
@@ -434,13 +411,18 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             prefix: prefix ?? number.prefix,
             suffix: suffix ?? number.suffix,
             separator: separator ?? number.separator,
+            format: format ?? number.format,
+            rateNum: rate?.$1 ?? number.rateNum,
+            rateDen: rate?.$2 ?? number.rateDen,
           ),
         );
-    _prefix = _held(_prefix, number.prefix);
-    _suffix = _held(_suffix, number.suffix);
-    final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+    final clock = number.format == BridgeNumberFormat.timecode;
+    final own = context.read<LumitUiState>().model.fpsExact;
+    _prefix = _held(_prefix, _prefixFocus, number.prefix);
+    _suffix = _held(_suffix, _suffixFocus, number.suffix);
+    final playhead = _playhead;
     final scalars = [number.value];
+    final path = '${textSourcePath(widget.layer.internallayerId.toString())}/words';
     void writeValue(List<BridgeScalar> next) => put(value: next.first);
 
     Widget valueAt(int frame) => fxTwoColumnRow(
@@ -449,19 +431,20 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             scalars: scalars,
             onWrite: writeValue,
             comp: widget.comp,
-            onSeek: (f) => playhead.value = f,
-            rowKey: 'src-number-value',
+            onSeek: _seek,
+            playheadOverride: widget.artwork?.playhead,
+            steps: widget.artwork?.canSeek ?? true,
+            rowKey: widget.artwork?.keyOf('src-number-value') ?? 'src-number-value',
             fixedColumns: true,
           ),
-          lane: FxKeyLane(
-              rowKey: 'src-number-value', scalars: scalars, onWrite: writeValue),
+          lane: _keyLane('src-number-value', scalars, writeValue),
           name: Text(t.propertyCase(l10n.sourceTextValue),
               style: t.body, overflow: TextOverflow.ellipsis),
           control: SizedBox(
-            width: _cellWidth,
+            width: valueCellWidth,
             child: DragValueField(
               key: const ValueKey('src-number-value'),
-              value: switch (number.value) {
+              value: switch (number.value.baseCurve) {
                 BridgeScalar_Static(:final field0) => field0,
                 final s => sampledScalar(s, timeOfFrame(widget.comp, frame)),
               },
@@ -476,18 +459,58 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         );
 
     return [
-      if (number.value is BridgeScalar_Static)
-        valueAt(playhead.value)
-      else
-        ValueListenableBuilder<int>(
-          valueListenable: playhead,
-          builder: (context, frame, _) => valueAt(frame),
+      effectAnimationRows(context,number.value is BridgeScalar_Static ? valueAt(playhead.value)
+        : ValueListenableBuilder<int>(valueListenable:playhead,builder:(context, frame, _) => valueAt(frame)),
+        widget.artwork?.placement.propertyPath(path) ?? path,widget.comp,
+        [widget.artwork?.placement.onProgrammeClock(number.value) ?? number.value],_seek,widget.onChanged),
+      _row(
+        t,
+        l10n.sourceTextFormat,
+        SizedBox(
+          width: choiceCellWidth,
+          child: BareDropdown<BridgeNumberFormat>(
+            key: const ValueKey('src-number-format'),
+            value: number.format,
+            options: BridgeNumberFormat.values,
+            label: (f) => switch (f) {
+              BridgeNumberFormat.number => l10n.sourceTextNumber,
+              BridgeNumberFormat.timecode => l10n.sourceTextTimecode,
+            },
+            onChanged: (f) => put(format: f),
+          ),
         ),
+      ),
+      if (clock)
+        _row(
+          t,
+          l10n.sourceTextRate,
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: choiceCellWidth),
+              child: RateField(
+                key: const ValueKey('src-number-rate'),
+                rate: number.rateNum == 0
+                    ? own
+                    : (number.rateNum, number.rateDen),
+                word: ValueChoice.word(
+                  l10n.sourceTextRateComp,
+                  value: own.$1 / own.$2,
+                  chosen: number.rateNum == 0,
+                  onPicked: () => put(rate: (0, 0)),
+                ),
+                onChanged: (r) => put(rate: r),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(l10n.unitFps, style: t.caption.copyWith(color: t.textMuted)),
+          ]),
+        ),
+      if (!clock)
       _row(
         t,
         l10n.sourceTextDecimals,
         SizedBox(
-          width: _cellWidth,
+          width: valueCellWidth,
           child: DragValueField(
             key: const ValueKey('src-number-decimals'),
             value: number.decimals,
@@ -503,9 +526,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         HouseTextField(
           key: const ValueKey('src-number-prefix'),
           controller: _prefix!,
-          width: _cellWidth + 60,
+          focusNode: _prefixFocus,
+          width: choiceCellWidth,
           submitOnLostFocus: true,
-          onSubmitted: (value) => put(prefix: value),
+          onSubmitted: (value) {
+            if (value != number.prefix) put(prefix: value);
+          },
         ),
       ),
       _row(
@@ -514,16 +540,20 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         HouseTextField(
           key: const ValueKey('src-number-suffix'),
           controller: _suffix!,
-          width: _cellWidth + 60,
+          focusNode: _suffixFocus,
+          width: choiceCellWidth,
           submitOnLostFocus: true,
-          onSubmitted: (value) => put(suffix: value),
+          onSubmitted: (value) {
+            if (value != number.suffix) put(suffix: value);
+          },
         ),
       ),
+      if (!clock)
       _row(
         t,
         l10n.sourceTextSeparator,
         SizedBox(
-          width: _cellWidth,
+          width: valueCellWidth,
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             child: HouseCheckbox(
@@ -537,8 +567,9 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     ];
   }
 
-  TextEditingController _held(TextEditingController? held, String text) {
-    if (held != null && (held.text == text || held.selection.isValid)) {
+  TextEditingController _held(
+      TextEditingController? held, FocusNode focus, String text) {
+    if (held != null && (held.text == text || focus.hasFocus)) {
       return held;
     }
     held?.dispose();
@@ -551,80 +582,17 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   /// the same thing.
   String _pathLabel(UuidValue? id) {
     if (id == null) return l10n.sourceTextPathNone;
-    for (final m in widget.layer.getMasks()) {
+    for (final m in widget.info.masks) {
       if (m.id == id) return m.name;
     }
     return l10n.missingMask;
   }
 
-  List<Widget> _solidRows(LumitTheme t, SolidReference solid) {
-    final definition = solid.getDefinition();
-
-    void write({BridgeColourRgba? colour, int? width, int? height}) {
-      solid.setDefinition(
-        definition: BridgeSolidDef(
-          name: definition.name,
-          colour: colour ?? definition.colour,
-          width: width ?? definition.width,
-          height: height ?? definition.height,
-        ),
-      );
-      widget.onChanged();
-    }
-
-    return [
-      _row(
-        t,
-        l10n.sourceSolidColour,
-        _swatch(
-          t,
-          keyName: 'src-solid-colour',
-          colour: definition.colour,
-          onPicked: (c) => write(colour: c),
-        ),
-      ),
-      _row(
-        t,
-        l10n.sourceSolidSize,
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(child: SizedBox(
-              width: _cellWidth,
-              child: DragValueField(
-                key: const ValueKey('src-solid-width'),
-                value: definition.width,
-                min: 1,
-                max: 16384,
-                onChanged: (v) => write(width: v.toInt()),
-              ),
-            )),
-            const SizedBox(width: 6),
-            Flexible(child: SizedBox(
-              width: _cellWidth,
-              child: DragValueField(
-                key: const ValueKey('src-solid-height'),
-                value: definition.height,
-                min: 1,
-                max: 16384,
-                onChanged: (v) => write(height: v.toInt()),
-              ),
-            )),
-          ],
-        ),
-      ),
-    ];
-  }
-
   /// How in-between frames are made — the one retiming-adjacent control that
   /// belongs on a card rather than in a graph.
   ///
-  /// This card used to carry a whole second retiming system beside it: an
-  /// enable switch, a constant speed and a reverse gate, writing a segment
-  /// store that rivalled the Retime property. An earlier change deleted it.
-  /// Retiming is **Ctrl+Alt+T** and the Retime graph now, which is the only
-  /// place a ramp was ever editable anyway; what is left here was never part
-  /// of the map (docs/04 §10) and applies whether or not the layer is retimed.
+  /// It is no part of the map (docs/04 §10) and applies whether or not the
+  /// layer is retimed.
   ///
   /// Shown on footage only. Every layer *has* the setting — it is a plain
   /// field with a default, and the engine asks any layer for it — but a layer
@@ -633,25 +601,23 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   /// card on screen at all, so an offer here would give an adjustment layer a
   /// source card describing a source it does not have.
   ///
-  /// **Flow is not one of the choices here.** It used to be a third
-  /// entry in this dropdown, which made it look like a peer of Nearest and
-  /// Blend — a small setting you pick and forget. It is not: it carries eight
-  /// parameters of its own and is the most expensive thing a layer can ask for.
-  /// It is the Flow switch in the layer's switch cluster instead, which reveals
-  /// the Flow group. Choosing Nearest or Blend here turns it off, since
-  /// they are the same setting underneath.
+  /// **Flow is not one of the choices here.** It carries parameters of its own
+  /// and is the most expensive thing a layer can ask for, so it is the Flow
+  /// switch in the layer's switch cluster instead, which reveals the Flow
+  /// group. Choosing Nearest or Blend here turns it off, since they are the
+  /// same setting underneath.
   List<Widget> _retimeRows(LumitTheme t) {
-    if (widget.layer.getKind() != BridgeLayerKind.footage) return const [];
+    if (!picksFrames(widget.info)) return const [];
     // Flow has its own switch; a layer that is on it shows Nearest here, which
     // is what it falls back to whenever flow cannot help.
     const choices = [BridgeRetimeInterp.nearest, BridgeRetimeInterp.blend];
-    final live = widget.layer.getInterpolation();
+    final live = widget.info.interpolation ?? BridgeRetimeInterp.nearest;
     return [
       _row(
         t,
         l10n.sourceInBetweenFrames,
         SizedBox(
-          width: _cellWidth + 40,
+          width: choiceCellWidth,
           child: BareDropdown<BridgeRetimeInterp>(
             key: const ValueKey('src-retime-interp'),
             value: choices.contains(live) ? live : BridgeRetimeInterp.nearest,
@@ -671,77 +637,166 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     ];
   }
 
-  Widget _swatch(
-    LumitTheme t, {
-    required String keyName,
-    required BridgeColourRgba colour,
-    required ValueChanged<BridgeColourRgba> onPicked,
-  }) {
-    // Kept in linear light, drawn as the Viewer shows it.
-    final exact = PickedColour(colour.r, colour.g, colour.b);
-    final shown = exact.onScreen.clipped;
-    void pick(PickedColour picked) => onPicked(
-        BridgeColourRgba(r: picked.r, g: picked.g, b: picked.b, a: colour.a));
-
-    return SizedBox(
-      width: _cellWidth,
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: GestureDetector(
-          key: ValueKey<String>(keyName),
-          behavior: HitTestBehavior.opaque,
-          onTap: () async {
-            final box = context.findRenderObject();
-            if (box is! RenderBox) return;
-            await showColourPicker(
-              context: context,
-              position: box.localToGlobal(Offset(0, box.size.height + 4)),
-              initial: exact,
-              // A solid's colour is chosen as a display colour, so its
-              // channels read 0–255: the colour as the Viewer shows it.
-              scale: ColourScale.bytes,
-              linear: true,
-              // It applies as it is chosen — there is no cheaper preview of a
-              // solid than the solid itself.
-              onCommit: pick,
-            );
-          },
-          onSecondaryTapUp: (details) => showColourWellMenu(
-            context,
-            details.globalPosition,
-            current: PickedColour(colour.r, colour.g, colour.b),
-            onPicked: pick,
-            linear: true,
-          ),
-          child: HoverMark(
-            swells: true,
-            builder: (_, lit) => Container(
-              width: 28,
-              height: 18,
-              decoration: BoxDecoration(
-                color: shown,
-                borderRadius: BorderRadius.circular(t.tokens.rSm),
-                border: Border.all(
-                    color:
-                        Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
-              ),
-            ),
+  List<Widget> _cameraRows(LumitTheme t) {
+    final camera = widget.info.precompCamera;
+    if (camera == null) return const [];
+    final layer = widget.layer;
+    return [
+      _row(
+        t,
+        l10n.sourcePrecompCamera,
+        SizedBox(
+          width: choiceCellWidth,
+          child: BareLazyDropdown<UuidValue?>(
+            key: const ValueKey('src-precomp-camera'),
+            value: camera.id,
+            label: camera.id == null
+                ? l10n.sourcePrecompCameraActive
+                : camera.name,
+            options: () => [
+              (null, l10n.sourcePrecompCameraActive),
+              for (final c in layer.precompCameras()) (c.id, c.name),
+            ],
+            onChanged: (picked) {
+              if (!mounted || widget.layer != layer || picked == camera.id) {
+                return;
+              }
+              layer.setPrecompCamera(camera: picked);
+              widget.onChanged();
+            },
           ),
         ),
       ),
-    );
+    ];
   }
 
-  Widget _row(LumitTheme t, String label, Widget control) => fxTwoColumnRow(
-        context: context,
-        // A source row is not a keyable property, so its name is plain text —
-        // there is no curve for the graph editor to aim at.
-        name: Text(t.propertyCase(label),
-            style: t.body, overflow: TextOverflow.ellipsis),
-        control: control,
+  Widget _row(LumitTheme t, String label, Widget control) =>
+      _sourceRow(context, t, label, control);
+}
+
+class SolidSourceSection extends StatelessWidget {
+  final LayerReference layer;
+  final BridgeClip clip;
+  final String scope;
+  final VoidCallback onChanged;
+  final bool open;
+  final VoidCallback onToggle;
+
+  const SolidSourceSection({
+    super.key,
+    required this.layer,
+    required this.clip,
+    required this.scope,
+    required this.onChanged,
+    required this.open,
+    required this.onToggle,
+  });
+
+  @override
+  Widget build(BuildContext context) => FxSection(
+        title: l10n.sourceSection,
+        scope: scope,
+        open: open,
+        onToggle: onToggle,
+        rows: _clipSolidRows(context, layer, clip, onChanged),
       );
 }
 
-/// Matches the Effect controls panel's own cell width, so the two sections'
-/// values line up down the panel.
-const double _cellWidth = 78;
+Widget clipSourceControl(BuildContext context, CompositionReference comp,
+    LayerReference layer, BridgeClip clip, ClipSourceField field, VoidCallback onChanged,
+    {bool locked = false}) {
+  if (field == ClipSourceField.coverage) {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: HouseButton(
+        small: true,
+        onPressed: locked ? null : () {
+          if (comp.editArtworkLayer(layer: layer.internallayerId, clip: clip.id) != null) {
+            onChanged();
+          }
+        },
+        child: Text(l10n.enableAdjustmentCoverage),
+      ),
+    );
+  }
+  return _clipSolidRows(context, layer, clip, onChanged)[
+      field == ClipSourceField.colour ? 0 : 1];
+}
+
+BridgeSolidDef _solidWith(BridgeSolidDef d,
+        {BridgeColourRgba? colour, int? width, int? height}) =>
+    BridgeSolidDef(
+        name: d.name,
+        colour: colour ?? d.colour,
+        width: width ?? d.width,
+        height: height ?? d.height);
+
+List<Widget> _clipSolidRows(BuildContext context, LayerReference layer,
+    BridgeClip clip, VoidCallback onChanged) {
+  final t = ThemeScope.of(context).theme;
+  final definition = clip.solid!;
+  void write(BridgeSolidDef next) {
+    layer.setSolidSettings(definition: next, allLayers: false, clip: clip.id);
+    onChanged();
+  }
+
+  final colour = PickedColour(
+      definition.colour.r, definition.colour.g, definition.colour.b);
+  return [
+    _sourceRow(
+      context,
+      t,
+      l10n.transformColour,
+      ColourSwatchButton(
+        key: const ValueKey('src-solid-colour'),
+        linear: true,
+        colour: colour.clipped,
+        initial: colour,
+        onPicked: (c) => write(_solidWith(definition,
+            colour: BridgeColourRgba(
+                r: c.r, g: c.g, b: c.b, a: definition.colour.a))),
+      ),
+    ),
+    _solidSizeRow(context, t, definition, write),
+  ];
+}
+
+Widget _solidSizeRow(BuildContext context, LumitTheme t,
+    BridgeSolidDef definition, ValueChanged<BridgeSolidDef> write) {
+  Widget side(String key, int value, BridgeSolidDef Function(int) next) =>
+      Flexible(
+          child: SizedBox(
+        width: valueCellWidth,
+        child: DragValueField(
+          key: ValueKey<String>(key),
+          value: value,
+          min: 1,
+          max: 16384,
+          onChanged: (v) => write(next(v.toInt())),
+        ),
+      ));
+  return _sourceRow(
+    context,
+    t,
+    l10n.sourceSolidSize,
+    Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        side('src-solid-width', definition.width,
+            (v) => _solidWith(definition, width: v)),
+        const SizedBox(width: 6),
+        side('src-solid-height', definition.height,
+            (v) => _solidWith(definition, height: v)),
+      ],
+    ),
+  );
+}
+
+Widget _sourceRow(BuildContext context, LumitTheme t, String label, Widget control) => fxTwoColumnRow(
+      context: context,
+      // A source row is not a keyable property, so its name is plain text —
+      // there is no curve for the graph editor to aim at.
+      name: Text(t.propertyCase(label),
+          style: t.body, overflow: TextOverflow.ellipsis),
+      control: control,
+    );

@@ -20,6 +20,7 @@ use std::fmt::Write;
 
 use lumit_core::anim::{Animation, Property};
 use lumit_core::model::Layer;
+use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
 use lumit_core::shape::modifier::{self, Lowered, ModifierKind, ShapeEntry, ShapeModifier};
 use lumit_core::shape::ShapeItem;
 
@@ -28,22 +29,13 @@ use super::paths::PathValue;
 use super::{Scope, Svg};
 use crate::check::{arg, Place};
 use crate::fit::tolerance;
+use crate::lottie::shapes::{mitre_limit, runs};
+use crate::ramp::Ramp;
 use crate::LottieError;
 
 const MAX_BAKE_BYTES: usize = 2 * 1024 * 1024;
 
 impl Svg<'_> {
-    pub(super) fn shape_layer(
-        &mut self,
-        scope: &Scope<'_>,
-        layer: &Layer,
-        contents: &[ShapeEntry],
-        place: &Place,
-        out: &mut String,
-    ) -> Result<(), LottieError> {
-        self.shape_entries(scope, layer, contents, place, None, out)
-    }
-
     /// `contents` drawn in list order, which is the order Lumit paints them
     /// in. `fill`, when given, is the display colour every fill takes
     /// instead of its own (a tinted letter).
@@ -97,6 +89,18 @@ impl Svg<'_> {
                     Vec::new(),
                 );
             }
+            let rounded = item
+                .stroke_ends
+                .as_deref()
+                .is_some_and(StrokeEnds::rounds_corners);
+            if rounded && item.stroke_shown().is_some() {
+                self.report.left_out(
+                    &at,
+                    "cap_roundness",
+                    String::from("Cap roundness is left out"),
+                    Vec::new(),
+                );
+            }
             let element = self.run_element(scope, layer, members, &others, &at, fill)?;
             if element.is_empty() {
                 continue;
@@ -128,14 +132,17 @@ impl Svg<'_> {
         let mut extra = String::new();
         let mut animations = String::new();
         let mut evenodd = false;
-        let path = if members.len() == 1 && others.is_empty() {
-            self.path_value(
+        let own = |svg: &Self| {
+            svg.path_value(
                 scope,
                 layer,
                 &item.path_keys,
                 &item.path,
                 item.primitive.as_ref(),
             )
+        };
+        let path = if members.len() == 1 && others.is_empty() {
+            own(self)
         } else if xor && others.is_empty() {
             // Xor is even-odd across the contours: exact, curves and all.
             evenodd = true;
@@ -153,13 +160,7 @@ impl Svg<'_> {
                     .map_or(item.path.closed, |k| k.path.closed);
                 self.dash_trim(scope, layer, trim, closed, &mut extra, &mut animations);
             }
-            self.path_value(
-                scope,
-                layer,
-                &item.path_keys,
-                &item.path,
-                item.primitive.as_ref(),
-            )
+            own(self)
         } else {
             for m in others
                 .iter()
@@ -185,21 +186,9 @@ impl Svg<'_> {
                 Some(path) => path,
                 None => {
                     for m in others {
-                        let label = m.kind.label();
-                        self.report.left_out(
-                            place,
-                            "modifier_animated",
-                            format!("{label} is left out"),
-                            vec![arg("label", label)],
-                        );
+                        crate::ramp::left_out(&mut self.report, place, m.kind.label());
                     }
-                    self.path_value(
-                        scope,
-                        layer,
-                        &item.path_keys,
-                        &item.path,
-                        item.primitive.as_ref(),
-                    )
+                    own(self)
                 }
             }
         };
@@ -208,7 +197,7 @@ impl Svg<'_> {
         if evenodd {
             tag.push_str(" fill-rule=\"evenodd\"");
         }
-        self.paint(scope, layer, item, fill, &mut tag, &mut animations);
+        self.paint(scope, layer, item, place, fill, &mut tag, &mut animations);
         tag.push_str(&extra);
         if animations.is_empty() {
             tag.push_str("/>");
@@ -246,36 +235,33 @@ impl Svg<'_> {
         PathValue::Steps(steps)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn paint(
         &mut self,
         scope: &Scope<'_>,
         layer: &Layer,
         item: &ShapeItem,
+        place: &Place,
         tint: Option<&Value>,
         tag: &mut String,
         animations: &mut String,
     ) {
         let opacity = self
             .value(scope, layer, &[&item.opacity], &[tolerance::PERCENT])
-            .map(|_, v| v.clamp(0.0, 100.0) / 100.0);
-        let hex = |v: &[f64]| {
-            crate::colour::hex([
-                v.first().copied().unwrap_or(0.0),
-                v.get(1).copied().unwrap_or(0.0),
-                v.get(2).copied().unwrap_or(0.0),
-            ])
-        };
+            .bent(&self.span.grid, 1e-4, |v| v.clamp(0.0, 100.0) / 100.0);
+        let hex = crate::colour::hex_of;
+        let fill = Ramp::fill(self.doc, scope.comp, item, &mut self.report, place);
         match item.fill_shown() {
             None => tag.push_str(" fill=\"none\""),
-            Some(_) if item.gradient != 0 => {
-                let id = self.gradient(scope, layer, item);
+            Some(_) if fill.is_some() => {
+                let id = fill.map_or_else(String::new, |r| self.gradient(scope, layer, &r));
                 let _ = write!(tag, " fill=\"url(#{id})\"");
                 self.opacity_attr("fill-opacity", &opacity, tag, animations);
             }
             Some(ch) => {
                 let colour = match tint {
                     Some(t) => t.clone(),
-                    None => self.colour(scope, layer, [&ch[0], &ch[1], &ch[2]]),
+                    None => self.colour(scope, layer, ch),
                 };
                 self.attr(tag, "fill", &colour, &hex);
                 self.animate(animations, "fill", &colour, &[tolerance::CHANNEL; 3], &hex);
@@ -286,20 +272,31 @@ impl Svg<'_> {
         let Some(ch) = item.stroke_shown() else {
             return;
         };
-        let width = self.value(scope, layer, &[&item.stroke_width], &[tolerance::PIXELS]);
+        let width = self
+            .value(scope, layer, &[&item.stroke_width], &[tolerance::PIXELS])
+            .bent(&self.span.grid, tolerance::PIXELS, |v| v.max(0.0));
         if matches!(&width, Value::Still(w) if w.first().is_none_or(|w| *w <= 0.0)) {
             return;
         }
-        let colour = self.colour(scope, layer, [&ch[0], &ch[1], &ch[2]]);
-        self.attr(tag, "stroke", &colour, &hex);
-        self.animate(
-            animations,
-            "stroke",
-            &colour,
-            &[tolerance::CHANNEL; 3],
-            &hex,
-        );
-        let px = |v: &[f64]| self.px(v.first().copied().unwrap_or(0.0).max(0.0));
+        let alpha = match Ramp::outline(self.doc, scope.comp, item, &mut self.report, place) {
+            Some(ramp) => {
+                let id = self.gradient(scope, layer, &ramp);
+                let _ = write!(tag, " stroke=\"url(#{id})\"");
+                opacity
+            }
+            None => {
+                let filled = item.fill.as_ref().is_some_and(|fill| fill == ch);
+                let colour = match tint.filter(|_| filled) {
+                    Some(t) => t.clone(),
+                    None => self.colour(scope, layer, ch),
+                };
+                let tol = [tolerance::CHANNEL; 3];
+                self.attr(tag, "stroke", &colour, &hex);
+                self.animate(animations, "stroke", &colour, &tol, &hex);
+                self.times(scope, layer, &ch[3], &opacity)
+            }
+        };
+        let px = |v: &[f64]| self.px(v.first().copied().unwrap_or(0.0));
         self.attr(tag, "stroke-width", &width, &px);
         self.animate(
             animations,
@@ -308,21 +305,25 @@ impl Svg<'_> {
             &[tolerance::PIXELS],
             &px,
         );
-        let alpha = self.times(scope, layer, &ch[3], &opacity);
         self.opacity_attr("stroke-opacity", &alpha, tag, animations);
-        tag.push_str(" stroke-linejoin=\"round\" stroke-linecap=\"round\"");
+        let ends = item.stroke_ends.as_deref();
+        tag.push_str(&line_ends(ends));
+        if let Some(limit) = mitre_limit(ends) {
+            let limit = self.value(scope, layer, &[limit], &[tolerance::PERCENT]);
+            let ratio = |v: &[f64]| self.px(v.first().copied().unwrap_or(MITRE_LIMIT).max(1.0));
+            self.attr(tag, "stroke-miterlimit", &limit, &ratio);
+            let tol = [tolerance::PERCENT];
+            self.animate(animations, "stroke-miterlimit", &limit, &tol, &ratio);
+        }
         if !item.dashes.is_empty() {
             let mut props: Vec<&Property> = item.dashes.iter().collect();
             if props.len() % 2 == 1 {
                 props.extend(item.dashes.iter());
             }
-            let pattern = self.value(scope, layer, &props, &vec![tolerance::PIXELS; props.len()]);
-            let list = |v: &[f64]| {
-                v.iter()
-                    .map(|d| self.px(d.max(0.0)))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            };
+            let pattern = self
+                .value(scope, layer, &props, &vec![tolerance::PIXELS; props.len()])
+                .bent(&self.span.grid, tolerance::PIXELS, |v| v.max(0.0));
+            let list = |v: &[f64]| v.iter().map(|d| self.px(*d)).collect::<Vec<_>>().join(",");
             let n = props.len();
             self.attr(tag, "stroke-dasharray", &pattern, &list);
             self.animate(
@@ -355,24 +356,10 @@ impl Svg<'_> {
         opacity: &Value,
     ) -> Value {
         let alpha = self.value(scope, layer, &[alpha], &[1e-4]);
-        match (&alpha, opacity) {
-            (Value::Still(a), Value::Still(o)) => Value::Still(vec![
-                a.first().copied().unwrap_or(1.0).clamp(0.0, 1.0)
-                    * o.first().copied().unwrap_or(1.0),
-            ]),
-            _ => {
-                let samples = self
-                    .span
-                    .grid
-                    .iter()
-                    .map(|t| {
-                        let a = alpha.at(*t).first().copied().unwrap_or(1.0).clamp(0.0, 1.0);
-                        vec![a * opacity.at(*t).first().copied().unwrap_or(1.0)]
-                    })
-                    .collect();
-                Value::sampled(&self.span.grid, samples, &[1e-4])
-            }
-        }
+        Value::derived(&[&alpha, opacity], &self.span.grid, &[1e-4], |t| {
+            let a = alpha.at(t).first().copied().unwrap_or(1.0).clamp(0.0, 1.0);
+            vec![a * opacity.at(t).first().copied().unwrap_or(1.0)]
+        })
     }
 
     fn opacity_attr(&self, attr: &str, value: &Value, tag: &mut String, animations: &mut String) {
@@ -507,7 +494,7 @@ impl Svg<'_> {
             let line = lumit_core::shape::outline_at(frozen, lt);
             let (x0, y0) =
                 lumit_core::shape::contents_bounds(frozen, lt).map_or((0.0, 0.0), |b| (b.0, b.1));
-            self.polyline_d(&lines(&line, x0, y0), false)
+            self.polyline_d(&lines(&line, x0, y0))
         };
         if !moves {
             return Ok(Some(PathValue::Steps(vec![(
@@ -726,20 +713,6 @@ pub(super) fn still(p: &Property) -> bool {
     matches!(p.animation, Animation::Static(_))
 }
 
-/// The runs a layer's art draws as: an item with no combine starts one, and
-/// each item after it that combines and sits right under an item joins it.
-/// The same reading as the rasteriser's own.
-fn runs(items: &[Lowered<'_>]) -> Vec<std::ops::Range<usize>> {
-    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
-    for (i, art) in items.iter().enumerate() {
-        match out.last_mut() {
-            Some(run) if art.joins => run.end = i + 1,
-            _ => out.push(i..i + 1),
-        }
-    }
-    out
-}
-
 /// The separate lines of an outline that [`lumit_core::shape::outline_at`]
 /// handed back as one, moved back from the art's box into the art's own
 /// pixels by (`x0`, `y0`). A step from one line to the next has no length,
@@ -749,12 +722,8 @@ fn lines(poly: &lumit_core::mask::MaskPolyline, x0: f64, y0: f64) -> Vec<Vec<(f6
     let mut current: Vec<(f64, f64)> = Vec::new();
     for (i, p) in poly.points.iter().enumerate() {
         let here = (f64::from(p[0]) + x0, f64::from(p[1]) + y0);
-        if i > 0 {
-            let jump = poly.arc.get(i) == poly.arc.get(i - 1)
-                && poly.points.get(i - 1).is_some_and(|q| q != p);
-            if jump && !current.is_empty() {
-                out.push(std::mem::take(&mut current));
-            }
+        if poly.starts_path(i) && !current.is_empty() {
+            out.push(std::mem::take(&mut current));
         }
         current.push(here);
     }
@@ -762,4 +731,9 @@ fn lines(poly: &lumit_core::mask::MaskPolyline, x0: f64, y0: f64) -> Vec<Vec<(f6
         out.push(current);
     }
     out
+}
+
+pub(super) fn line_ends(ends: Option<&StrokeEnds>) -> String {
+    let (cap, join) = ends.map_or(("round", "round"), StrokeEnds::svg);
+    format!(" stroke-linejoin=\"{join}\" stroke-linecap=\"{cap}\"")
 }

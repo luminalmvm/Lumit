@@ -37,8 +37,6 @@ struct State {
   bool quiet = false;
   int min_width = 0;
   int min_height = 0;
-  // Maximised once the engine shows it, which it does after its first frame
-  // and in the state it was made in.
   RECT maximise_button{};
   bool maximise_hover = false;
   bool maximise_pressed = false;
@@ -72,6 +70,9 @@ LRESULT CALLBACK ViewProc(HWND view, UINT message, WPARAM wparam,
   if (message == WM_NCHITTEST &&
       SendMessage(GetParent(view), message, wparam, lparam) != HTCLIENT) {
     return HTTRANSPARENT;
+  }
+  if (message == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_KEYMENU) {
+    return 0;
   }
   if (message == WM_NCDESTROY) {
     RemoveWindowSubclass(view, ViewProc, id);
@@ -216,6 +217,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
         return MA_NOACTIVATE;
       }
       break;
+    case WM_SYSCOMMAND:
+      if ((wparam & 0xFFF0) == SC_KEYMENU) {
+        return 0;
+      }
+      break;
     case WM_NCDESTROY: {
       KillTimer(window, kMovedTimer);
       RemoveWindowSubclass(window, WindowProc, id);
@@ -227,20 +233,6 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
     }
   }
   return DefSubclassProc(window, message, wparam, lparam);
-}
-
-// The rectangle a WINDOWPLACEMENT keeps, which is in workspace coordinates:
-// screen coordinates less the space the taskbar takes on that monitor.
-RECT WorkspaceOffset(const RECT& screen_rect, bool to_screen) {
-  HMONITOR monitor = MonitorFromRect(&screen_rect, MONITOR_DEFAULTTONEAREST);
-  MONITORINFO info{sizeof(info)};
-  RECT out = screen_rect;
-  if (GetMonitorInfo(monitor, &info)) {
-    const LONG dx = info.rcWork.left - info.rcMonitor.left;
-    const LONG dy = info.rcWork.top - info.rcMonitor.top;
-    OffsetRect(&out, to_screen ? dx : -dx, to_screen ? dy : -dy);
-  }
-  return out;
 }
 
 flutter::EncodableValue RectValue(const RECT& r) {
@@ -396,21 +388,6 @@ bool IsFloating(HWND window) {
   wchar_t name[32];
   return window != nullptr && IsWindow(window) &&
          GetClassName(window, name, 32) && wcscmp(name, kHostClass) == 0;
-}
-
-bool Any() {
-  bool any = false;
-  EnumThreadWindows(
-      GetCurrentThreadId(),
-      [](HWND window, LPARAM found) -> BOOL {
-        if (IsFloating(window)) {
-          *reinterpret_cast<bool*>(found) = true;
-          return FALSE;
-        }
-        return TRUE;
-      },
-      reinterpret_cast<LPARAM>(&any));
-  return any;
 }
 
 void Adopt(HWND window, HWND main, bool own_title, bool on_top, bool quiet,

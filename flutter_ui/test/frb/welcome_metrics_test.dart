@@ -49,9 +49,8 @@ void main() {
         })> mount(
       WidgetTester tester, {
       List<String> recents = const [],
-      Future<String?> Function()? openPicker,
-      Size size = const Size(900, 600),
     }) async {
+      const size = Size(900, 600);
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -64,7 +63,6 @@ void main() {
       await tester.pumpWidget(hostPanel(
         child: WelcomeScreenFrb(
           onDone: () => done = true,
-          openPicker: openPicker,
         ),
         state: p.state,
         uiState: p.uiState,
@@ -78,6 +76,14 @@ void main() {
     /// the innermost hit on the row, so pressing it never also opens the
     /// project underneath it.
     testWidgets('the × forgets one project and opens none', (tester) async {
+      final picture = Workspace.thumbnailFile(paths.first);
+      final had = picture.existsSync();
+      if (!had) {
+        picture
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(onePixelPng);
+        addTearDown(picture.deleteSync);
+      }
       final p = await mount(tester, recents: paths);
 
       // The × comes up with the pointer, so the pointer goes there first.
@@ -96,6 +102,11 @@ void main() {
       expect(
           find.byKey(const ValueKey('welcome-recent-row-1')), findsOneWidget);
       expect(find.byKey(const ValueKey('welcome-recent-row-2')), findsNothing);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('welcome-recent-row-1')),
+              matching: find.byType(Image)),
+          findsOneWidget);
     });
 
     /// 13. **A recent row opens its project and hands the window over.** The
@@ -200,14 +211,10 @@ void main() {
   // never drift apart.
   group('The empty stage (frb)', () {
     Future<({LumitState state, LumitUiState uiState})> mount(
-      WidgetTester tester, {
-      Future<String?> Function()? openPicker,
-      bool withComposition = false,
-    }) async {
+        WidgetTester tester) async {
       final p = freshProject();
-      if (withComposition) p.state.project!.newComposition(name: 'Scene');
       await tester.pumpWidget(hostPanel(
-        child: EmptyStageFrb(openPicker: openPicker),
+        child: const EmptyStageFrb(),
         state: p.state,
         uiState: p.uiState,
       ));

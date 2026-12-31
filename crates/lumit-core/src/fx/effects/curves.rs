@@ -34,10 +34,6 @@ use lumit_fx_macros::Effect;
 #[effect(
     match_name = "curves",
     label = "Curves",
-    // The curve replaced the earlier twenty fixed knots outright rather than
-    // migrating them: the effect is days old and unreleased, and a version
-    // bump is what keeps a cached frame from the knot generation out of the
-    // curve generation's picture (docs/08 §1.1).
     version = 2,
     category = Colour,
     cost = Cheap,
@@ -54,16 +50,25 @@ pub struct Curves {
     /// Red's own curve, applied before Master.
     #[curve(label = "Red")]
     pub red: CurvePoints,
-    /// Green's own curve, applied before Master.
     #[curve(label = "Green")]
     pub green: CurvePoints,
-    /// Blue's own curve, applied before Master.
     #[curve(label = "Blue")]
     pub blue: CurvePoints,
     /// Coverage's own curve. The graded colour is re-premultiplied by the
     /// graded alpha, so bending this bends the matte and the picture together.
     #[curve(label = "Alpha")]
     pub alpha: CurvePoints,
+
+    #[slider(
+        label = "Keep hue",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub keep_hue: f32,
 
     #[slider(
         min = 0.0,
@@ -79,10 +84,6 @@ pub struct Curves {
 impl Curves {
     /// The five baked tables and the mix — the bundle both kernels consume
     /// (docs/impl/effect-registry.md §2.4).
-    ///
-    /// The spline fit is host maths on purpose: both render paths take the
-    /// table this produced, so neither fits a curve per pixel and the two
-    /// cannot disagree about the shape.
     #[must_use]
     pub fn packed(self) -> cpu::CurveTables {
         let channels = [self.master, self.red, self.green, self.blue, self.alpha];
@@ -92,12 +93,11 @@ impl Curves {
         }
         cpu::CurveTables {
             t,
-            // Neutrality is decided on the *points*, not on the baked
-            // numbers: it is the same comparison the fixed-knot version made,
-            // it costs five equalities instead of 1285, and a curve somebody
-            // dragged into a straight line by hand is a curve, not a
+            // Decided on the *points*, not on the baked numbers: a curve
+            // somebody dragged into a straight line by hand is a curve, not a
             // short-circuit.
             neutral: channels.iter().all(|c| *c == CurvePoints::IDENTITY),
+            keep_hue: (self.keep_hue / 100.0).clamp(0.0, 1.0),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }

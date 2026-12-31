@@ -1,6 +1,7 @@
 pub mod eq;
 pub mod graphic_eq;
 
+use super::modulation::row as value;
 use crate::fx::params::ParamId;
 
 /// How often a block rebuilds its coefficients, in frames.
@@ -14,18 +15,6 @@ const COEFF_FRAMES: usize = 32;
 /// How long a row takes to reach a new value. Long enough that a hand on a
 /// knob does not zipper, short enough that a keyframed sweep still follows.
 const SMOOTH_MS: f64 = 20.0;
-
-/// What `id` holds this block, or `default` where the bake sent nothing for
-/// it.
-///
-/// A project saved before a row existed carries no value for it, and the
-/// declared default is what such a row means.
-fn value(values: &[(ParamId, f64)], id: ParamId, default: f64) -> f64 {
-    values
-        .iter()
-        .find(|(key, _)| *key == id)
-        .map_or(default, |(_, held)| *held)
-}
 
 /// How far a dB row may be pushed before a section built from it stops being
 /// a section.
@@ -44,9 +33,6 @@ fn decibels(values: &[(ParamId, f64)], id: ParamId, default: f64) -> f64 {
 
 /// How far the equaliser moves a tone at `hz`, in dB, with `over` laid over
 /// its declared rows (docs/impl/audio-effects.md §6 plan 3).
-///
-/// Both equalisers are measured the same way, so the tone, the window and the
-/// arithmetic are written once here rather than twice beside them.
 ///
 /// The window is the run's second half, which leaves the smoothed
 /// coefficients four times their glide to arrive before anything is counted,

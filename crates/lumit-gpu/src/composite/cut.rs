@@ -1,11 +1,15 @@
 use super::display::{display_colour, Seed};
 use super::{
-    scaled_size, Blend, CompositeLayer, Compositor, Cut, LayerUniform, Region, CUT_DEPTH,
+    edges, scaled_size, Blend, CompositeLayer, Compositor, Cut, LayerUniform, Region, CUT_DEPTH,
     PIECE_CORNERS,
 };
+use crate::fx::cloud::Gas;
 use crate::mesh::ModelPicture;
 use crate::GpuContext;
 use glam::Mat4;
+use wgpu::BindingResource::{Buffer, Sampler, TextureView};
+
+const SOLID: f32 = 0.99;
 
 impl Compositor {
     /// **Scene depth**: how far from the camera each pixel of the 3D layers is,
@@ -25,36 +29,9 @@ impl Compositor {
     ///
     /// ponytail: track mattes and blend modes are not read here, so a layer
     /// a matte cuts away still has a distance. Read them if a scene needs it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn composite_depth(
-        &self,
-        ctx: &GpuContext,
-        width: u32,
-        height: u32,
-        runs: &[&[CompositeLayer<'_>]],
-        camera: Mat4,
-        metres_per_w: f32,
-        near: f32,
-        render_scale: f32,
-        under: Option<&wgpu::Texture>,
-    ) -> wgpu::Texture {
-        self.composite_depth_joined(
-            ctx,
-            width,
-            height,
-            runs,
-            camera,
-            metres_per_w,
-            near,
-            render_scale,
-            under,
-            &[],
-        )
-    }
-
-    /// As [`Self::composite_depth`], with `models`: a layer whose picture is
-    /// one of theirs is a model's, placed full frame, and lays down the
-    /// model's own depth at each pixel.
+    ///
+    /// A layer whose picture is one of `models` is a model's, placed full
+    /// frame, and lays down the model's own depth at each pixel.
     #[allow(clippy::too_many_arguments)]
     pub fn composite_depth_joined(
         &self,
@@ -71,7 +48,7 @@ impl Compositor {
     ) -> wgpu::Texture {
         let format = ctx.working();
         let (run, view) = ((width, height, runs), (camera, metres_per_w, near));
-        self.depth_as(ctx, format, run, view, render_scale, under, models)
+        self.depth_as(ctx, (format, false), run, view, render_scale, under, models)
     }
 
     /// As [`Self::composite_depth_joined`] over nothing, in half floats whatever
@@ -90,14 +67,14 @@ impl Compositor {
     ) -> wgpu::Texture {
         let format = wgpu::TextureFormat::Rgba16Float;
         let (run, view) = ((width, height, runs), (camera, 1.0, near));
-        self.depth_as(ctx, format, run, view, render_scale, None, models)
+        self.depth_as(ctx, (format, true), run, view, render_scale, None, models)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn depth_as(
         &self,
         ctx: &GpuContext,
-        format: wgpu::TextureFormat,
+        (format, past_light): (wgpu::TextureFormat, bool),
         (width, height, runs): (u32, u32, &[&[CompositeLayer<'_>]]),
         (camera, metres_per_w, near): (Mat4, f32, f32),
         render_scale: f32,
@@ -105,7 +82,7 @@ impl Compositor {
         models: &[ModelPicture],
     ) -> wgpu::Texture {
         let (tw, th) = scaled_size(width, height, render_scale);
-        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let target = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("comp-depth"),
             size: wgpu::Extent3d {
                 width: tw,
@@ -131,6 +108,7 @@ impl Compositor {
                 1,
                 format,
                 None,
+                "fs_layer",
             ))
         };
         let pipelines = match self.pipelines.lock() {
@@ -149,7 +127,8 @@ impl Compositor {
                     metres_per_w,
                 ];
                 let holdout = f32::from(u8::from(model.holdout));
-                let flags = [f32::from(u8::from(clear)), holdout, 0.0, 0.0];
+                let past = f32::from(u8::from(past_light));
+                let flags = [f32::from(u8::from(clear)), holdout, 0.0, past];
                 let matrix = self.full_frame_matrix(width, height, None);
                 return (
                     true,
@@ -167,8 +146,7 @@ impl Compositor {
                     0.0,
                 ],
                 target: [tw as f32, th as f32, near, metres_per_w],
-                cut: [0.0; 4],
-                piece: [[0.0; 4]; PIECE_CORNERS / 2],
+                ..Default::default()
             };
             let buffer = wgpu::util::DeviceExt::create_buffer_init(
                 &ctx.device,
@@ -179,38 +157,19 @@ impl Compositor {
                 },
             );
             let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-            let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("composite-depth-layer"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&view(layer.texture)),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: buffer.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(&view(&self.white)),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: wgpu::BindingResource::TextureView(&view(&self.black)),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 5,
-                        resource: wgpu::BindingResource::TextureView(&view(
-                            layer.layer_mask.unwrap_or(&self.white),
-                        )),
-                    },
+            let mask = layer.layer_mask.unwrap_or(&self.white);
+            let group = ctx.bind_group(
+                "composite-depth-layer",
+                &self.layout,
+                [
+                    (0, TextureView(&view(layer.texture))),
+                    (1, Sampler(&self.sampler)),
+                    (2, buffer.as_entire_binding()),
+                    (3, TextureView(&view(&self.white))),
+                    (4, TextureView(&view(&self.black))),
+                    (5, TextureView(&view(mask))),
                 ],
-            });
+            );
             (false, group)
         };
         // Each run's 3D layers, after a clear of where they cover when the run
@@ -360,6 +319,40 @@ impl Compositor {
         models: &[ModelPicture],
         display: bool,
     ) -> wgpu::Texture {
+        self.composite_drawn(
+            ctx,
+            (width, height),
+            background,
+            layers,
+            camera,
+            seed,
+            render_scale,
+            samples,
+            region,
+            cuts,
+            models,
+            display,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn composite_drawn(
+        &self,
+        ctx: &GpuContext,
+        (width, height): (u32, u32),
+        background: [f64; 4],
+        layers: &[CompositeLayer<'_>],
+        camera: Option<Mat4>,
+        seed: Option<&wgpu::Texture>,
+        render_scale: f32,
+        samples: u32,
+        region: Option<Region>,
+        cuts: &[Option<Cut>],
+        models: &[ModelPicture],
+        display: bool,
+        gas: Option<&Gas>,
+    ) -> wgpu::Texture {
         let shown = f32::from(u8::from(display));
         let background = if display {
             display_colour(background)
@@ -372,24 +365,14 @@ impl Compositor {
             Some(r) => r.target_size(render_scale),
             None => scaled_size(width, height, render_scale),
         };
-        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("comp-frame"),
-            size: wgpu::Extent3d {
-                width: tw,
-                height: th,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: ctx.working(),
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let view = target.create_view(&Default::default());
+        let target = crate::fx::overwrite_texture(ctx, tw, th, "comp-frame");
+        let copy_seed = |encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture| {
+            encoder.copy_texture_to_texture(
+                texture.as_image_copy(),
+                target.as_image_copy(),
+                target.size(),
+            );
+        };
         // The multisample colour attachment, when anti-aliasing is on: one
         // texture for the whole composite, whose contents persist between the
         // pass segments below (docs/impl/anti-aliasing.md §3). It is never read
@@ -397,29 +380,45 @@ impl Compositor {
         // no TEXTURE_BINDING, and `RENDER_ATTACHMENT` alone lets a driver keep
         // it in tiled memory on the hardware that can.
         // A run cut by depth needs a depth texture at the same count.
-        let samples = if cuts.iter().any(|c| matches!(c, Some(Cut::Depth(_)))) {
+        let full_canvas = region.is_none()
+            && models.is_empty()
+            && cuts.iter().all(Option::is_none)
+            && layers.iter().all(|l| {
+                !l.three_d
+                    && l.pre.is_none()
+                    && l.size == (width as f32, height as f32)
+                    && l.position == l.anchor
+                    && l.scale == (100.0, 100.0)
+                    && l.rotation_deg == 0.0
+            });
+        if layers.is_empty() && full_canvas && !display {
+            if let Some(texture) = seed {
+                copy_seed(&mut ctx.encoder("composite-seed"), texture);
+                return target;
+            }
+        }
+        let view = ctx.image_view(&target);
+        let samples = if full_canvas {
+            1
+        } else if cuts.iter().any(|c| matches!(c, Some(Cut::Depth(_)))) {
             ctx.cut_sample_count(samples)
+        } else if cuts.iter().all(Option::is_none)
+            && models.is_empty()
+            && gas.is_none()
+            && layers.iter().all(|l| {
+                let matrix = l.matrix(width as f32, height as f32, camera.as_ref(), region);
+                edges::meet_pixels(&matrix, (tw, th))
+            })
+        {
+            1
         } else {
             samples
         }
         .max(1);
         let msaa = (samples > 1).then(|| {
-            self.attachment(
+            ctx.scratch.get(
                 ctx,
-                &wgpu::TextureDescriptor {
-                    label: Some("comp-frame-msaa"),
-                    size: wgpu::Extent3d {
-                        width: tw,
-                        height: th,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: samples,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: ctx.working(),
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                },
+                &super::attachments::target("comp-frame-msaa", tw, th, samples, ctx.working()),
             )
         });
         let msaa_view = msaa.as_ref().map(|t| t.create_view(&Default::default()));
@@ -453,22 +452,7 @@ impl Compositor {
         let needs_snapshot = layers.iter().any(|l| l.blend.uses_snapshot());
         let holdouts = models.iter().any(|m| m.holdout);
         let [snapshot, plate] = [needs_snapshot, holdouts].map(|needed| {
-            needed.then(|| {
-                ctx.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("comp-dst-snapshot"),
-                    size: wgpu::Extent3d {
-                        width: tw,
-                        height: th,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: ctx.working(),
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                })
-            })
+            needed.then(|| crate::fx::overwrite_texture(ctx, tw, th, "comp-dst-snapshot"))
         });
 
         let size = std::mem::size_of::<LayerUniform>() as u64;
@@ -509,18 +493,12 @@ impl Compositor {
                     }),
                     _ => [[0.0; 4]; PIECE_CORNERS / 2],
                 },
+                ..Default::default()
             };
             bytes[i * stride as usize..][..size as usize]
                 .copy_from_slice(bytemuck::bytes_of(&uniform));
         }
-        let uniforms = wgpu::util::DeviceExt::create_buffer_init(
-            &ctx.device,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("layer-uniforms"),
-                contents: &bytes,
-                usage: wgpu::BufferUsages::UNIFORM,
-            },
-        );
+        let uniforms = ctx.uniform_bytes("layer-uniforms", &bytes);
         type Picture = (
             wgpu::Texture,
             Option<wgpu::Texture>,
@@ -542,68 +520,39 @@ impl Compositor {
                     layer.blend.uses_snapshot(),
                 );
                 *pictures.entry(key).or_insert_with(|| {
-                    groups.push(
-                        ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("composite-layer"),
-                            layout: &self.layout,
-                            entries: &[
-                                wgpu::BindGroupEntry {
-                                    binding: 0,
-                                    resource: wgpu::BindingResource::TextureView(
-                                        &layer.texture.create_view(&Default::default()),
-                                    ),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 1,
-                                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 2,
-                                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                        buffer: &uniforms,
-                                        offset: 0,
-                                        size: wgpu::BufferSize::new(size),
-                                    }),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 3,
-                                    resource: wgpu::BindingResource::TextureView(
-                                        &layer
-                                            .matte
-                                            .as_ref()
-                                            .map(|m| m.texture)
-                                            .unwrap_or(&self.white)
-                                            .create_view(&Default::default()),
-                                    ),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 5,
-                                    resource: wgpu::BindingResource::TextureView(
-                                        &layer
-                                            .layer_mask
-                                            .unwrap_or(&self.white)
-                                            .create_view(&Default::default()),
-                                    ),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 4,
-                                    resource: wgpu::BindingResource::TextureView(
-                                        &if layer.blend.uses_snapshot() {
-                                            snapshot.as_ref().unwrap_or(&self.black)
-                                        } else {
-                                            &self.black
-                                        }
-                                        .create_view(&Default::default()),
-                                    ),
-                                },
-                            ],
-                        }),
-                    );
+                    let first = wgpu::BufferBinding {
+                        buffer: &uniforms.buffer,
+                        offset: uniforms.offset,
+                        size: wgpu::BufferSize::new(size),
+                    };
+                    let matte = layer.matte.as_ref().map_or(&self.white, |m| m.texture);
+                    let mask = layer.layer_mask.unwrap_or(&self.white);
+                    let under = snapshot
+                        .as_ref()
+                        .filter(|_| layer.blend.uses_snapshot())
+                        .unwrap_or(&self.black);
+                    groups.push(ctx.bind_group(
+                        "composite-layer",
+                        &self.layout,
+                        [
+                            (0, TextureView(&ctx.image_view(layer.texture))),
+                            (1, Sampler(&self.sampler)),
+                            (2, Buffer(first)),
+                            (3, TextureView(&ctx.image_view(matte))),
+                            (5, TextureView(&ctx.image_view(mask))),
+                            (4, TextureView(&ctx.image_view(under))),
+                        ],
+                    ));
                     groups.len() - 1
                 })
             })
             .collect();
 
+        let seen_at =
+            |l: &CompositeLayer<'_>| l.matrix(width as f32, height as f32, camera.as_ref(), region);
+        let placed = layers.iter().map(|l| (l, model_of(l), seen_at(l)));
+        let fronts = self.gas_fronts(ctx, gas, (tw, th), placed);
+        let front_of = |idx: usize| fronts.get(idx).and_then(Option::as_ref);
         let mut encoder = ctx.encoder("composite");
 
         // Draw in pass segments: shader-computed blends need the accumulated
@@ -627,20 +576,12 @@ impl Compositor {
         let mut seed_keep: Option<(wgpu::Buffer, wgpu::BindGroup)> = None;
         if let Some(s) = seed {
             match (&msaa_view, display) {
-                (None, false) => encoder.copy_texture_to_texture(
-                    s.as_image_copy(),
-                    target.as_image_copy(),
-                    wgpu::Extent3d {
-                        width: tw,
-                        height: th,
-                        depth_or_array_layers: 1,
-                    },
-                ),
+                (None, false) => copy_seed(&mut encoder, s),
                 _ => {
                     seed_keep = Some(self.seed_draw(
                         ctx,
                         &mut encoder,
-                        pipelines.seed.as_ref(),
+                        pipelines.seed.as_deref(),
                         s,
                         attachment(wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)),
                         (width, height),
@@ -661,6 +602,8 @@ impl Compositor {
             Depth,
             Behind,
             Front,
+            Over,
+            Veil,
         }
         let by_depth = |j: usize| matches!(cut_of(j), Some(Cut::Depth(_)));
         let mut draws: Vec<(usize, Go, Option<usize>)> = Vec::with_capacity(layers.len());
@@ -674,37 +617,46 @@ impl Compositor {
                 i += 1;
                 continue;
             }
-            for go in [Go::Depth, Go::Behind, Go::Front] {
+            let veils = |j: &usize| model_of(&layers[*j]).is_some_and(|m| m.veil.is_some());
+            for go in [Go::Depth, Go::Behind] {
                 draws.extend((i..end).map(|j| (j, go, Some(i))));
+            }
+            draws.extend(
+                (i..end)
+                    .filter(|j| !veils(j))
+                    .map(|j| (j, Go::Front, Some(i))),
+            );
+            for go in [Go::Over, Go::Veil] {
+                draws.extend((i..end).filter(veils).map(|j| (j, go, Some(i))));
             }
             i = end;
         }
         let cut_depth = (draws.len() > layers.len()).then(|| {
-            let depth = ctx.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("comp-cut-depth"),
-                size: wgpu::Extent3d {
-                    width: tw,
-                    height: th,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: samples,
-                dimension: wgpu::TextureDimension::D2,
-                format: CUT_DEPTH,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            ctx.charge_vram(
-                crate::texture_bytes(CUT_DEPTH, tw, th).saturating_mul(u64::from(samples)),
+            let depth = ctx.scratch.get(
+                ctx,
+                &super::attachments::target("comp-cut-depth", tw, th, samples, CUT_DEPTH),
             );
+            let view = depth.create_view(&Default::default());
             (
                 self.pipelines(ctx, samples, Some(wgpu::CompareFunction::Less)),
                 self.pipelines(ctx, samples, Some(wgpu::CompareFunction::Equal)),
-                depth.create_view(&Default::default()),
+                view,
+                depth,
             )
         });
-        let joins =
-            (cut_depth.is_some() && !models.is_empty()).then(|| self.join_set(ctx, samples));
+        let joins = (cut_depth.is_some() && !models.is_empty()).then(|| match gas {
+            Some(g) => self.gas_join_set(ctx, samples, g),
+            None => self.join_set(ctx, samples),
+        });
+        let gassed = gas.map(|g| {
+            let sets = [
+                None,
+                Some(wgpu::CompareFunction::Less),
+                Some(wgpu::CompareFunction::Equal),
+            ]
+            .map(|cut| self.gas_set(ctx, samples, cut, g));
+            (sets, g)
+        });
         let joined: Vec<Option<wgpu::BindGroup>> = match joins {
             Some(_) => layers
                 .iter()
@@ -715,7 +667,8 @@ impl Compositor {
                     };
                     let params = [(l.opacity / 100.0).clamp(0.0, 1.0), z, 0.0, 0.0];
                     let matrix = self.full_frame_matrix(width, height, region);
-                    let flags = [0.0, f32::from(u8::from(model.holdout)), shown, 0.0];
+                    let laid = if model.veil.is_some() { SOLID } else { 0.0 };
+                    let flags = [0.0, f32::from(u8::from(model.holdout)), shown, laid];
                     let under = plate.as_ref().filter(|_| model.holdout);
                     Some(self.join_group(ctx, model, matrix, params, flags, under))
                 })
@@ -779,8 +732,9 @@ impl Compositor {
             while end < draws.len() && !snaps(end) && draws[end].2 == run {
                 end += 1;
             }
+            let resolve = end == draws.len() || snaps(end) || plate_at(end);
             let depth = match (run, &cut_depth) {
-                (Some(run), Some((_, _, view))) => {
+                (Some(run), Some((_, _, view, _))) => {
                     let load = if cleared == Some(run) {
                         wgpu::LoadOp::Load
                     } else {
@@ -798,28 +752,51 @@ impl Compositor {
                 }
                 _ => None,
             };
-            {
+            let marches = draws[k..end].iter().filter(|d| layers[d.0].three_d);
+            let tiles = self.gas_tiles(ctx, (tw, th), gas, marches.count());
+            for (n, &[x, y, w, h]) in tiles.iter().enumerate() {
+                let mut depth = depth.clone();
+                if n > 0 {
+                    drop(encoder);
+                    ctx.flush();
+                    encoder = ctx.encoder("composite");
+                    if let Some(ops) = depth.as_mut().and_then(|d| d.depth_ops.as_mut()) {
+                        ops.load = wgpu::LoadOp::Load;
+                    }
+                }
+                let resolve = resolve && n + 1 == tiles.len();
                 // `LoadOp::Load` loads the MULTISAMPLE attachment, whose
                 // contents persist between passes — not the resolve target,
                 // which the API offers no way to load from and which is not
                 // what is wanted anyway (docs/impl/anti-aliasing.md §3).
                 let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("composite"),
-                    color_attachments: &[Some(attachment(if first_pass {
-                        clear
-                    } else {
-                        wgpu::LoadOp::Load
-                    }))],
+                    color_attachments: &[Some({
+                        let mut colour = attachment(if first_pass {
+                            clear
+                        } else {
+                            wgpu::LoadOp::Load
+                        });
+                        colour.resolve_target = colour.resolve_target.filter(|_| resolve);
+                        colour
+                    })],
                     depth_stencil_attachment: depth,
                     ..Default::default()
                 });
                 first_pass = false;
+                rpass.set_scissor_rect(x, y, w, h);
                 for &(idx, go, _) in &draws[k..end] {
                     if let (Some(Some(group)), Some(j)) = (joined.get(idx), &joins) {
                         let holdout = model_of(&layers[idx]).is_some_and(|m| m.holdout);
                         rpass.set_pipeline(
                             &j[match (go, holdout) {
                                 (Go::Depth, _) => 0,
+                                (Go::Veil, _) if layers[idx].blend == Blend::Erase => 10,
+                                (Go::Veil, _) => 9,
+                                (Go::Over, _) if layers[idx].blend == Blend::Erase => 12,
+                                (Go::Over, _) => 11,
+                                (Go::Front, _) if layers[idx].blend == Blend::Erase => 7,
+                                _ if layers[idx].blend == Blend::Erase => 8,
                                 (Go::Front, false) => 1,
                                 (Go::Front, true) => 5,
                                 (_, false) => 2,
@@ -827,12 +804,24 @@ impl Compositor {
                             }],
                         );
                         rpass.set_bind_group(0, group, &[]);
+                        if let Some(g) = gas {
+                            rpass.set_bind_group(1, front_of(idx).unwrap_or(&g.group), &[]);
+                        }
                         rpass.draw(0..6, 0..1);
                         continue;
                     }
-                    let set = match (go, &cut_depth) {
-                        (Go::Behind, Some((behind, _, _))) => behind,
-                        (Go::Depth | Go::Front, Some((_, front, _))) => front,
+                    let which = match (go, &cut_depth) {
+                        (Go::Behind, Some(_)) => 1,
+                        (Go::Depth | Go::Front | Go::Over | Go::Veil, Some(_)) => 2,
+                        _ => 0,
+                    };
+                    let through = gassed
+                        .as_ref()
+                        .filter(|_| layers[idx].three_d && model_of(&layers[idx]).is_none());
+                    let set = match (through, &cut_depth) {
+                        (Some((sets, _)), _) => &sets[which],
+                        (None, Some((behind, _, _, _))) if which == 1 => behind,
+                        (None, Some((_, front, _, _))) if which == 2 => front,
                         _ => &pipelines,
                     };
                     let pipeline = match (go, layers[idx].blend) {
@@ -841,6 +830,7 @@ impl Compositor {
                         (_, Blend::Add) => Some(&set.add),
                         (_, Blend::Multiply) => Some(&set.multiply),
                         (_, Blend::Plus) => Some(&set.plus),
+                        (_, Blend::Erase) => Some(&set.erase),
                         _ => Some(&set.snapshot),
                     };
                     let Some(pipeline) = pipeline else {
@@ -856,7 +846,14 @@ impl Compositor {
                         &groups[picture_of[idx]],
                         &[(idx as u64 * stride) as u32],
                     );
+                    if let Some((_, g)) = through {
+                        rpass.set_bind_group(1, front_of(idx).unwrap_or(&g.group), &[]);
+                    }
                     rpass.draw(0..vertices, 0..1);
+                    if go != Go::Depth && layers[idx].blend == Blend::Multiply {
+                        rpass.set_pipeline(&set.uncovered);
+                        rpass.draw(0..vertices, 0..1);
+                    }
                 }
             }
             k = end;
@@ -871,6 +868,7 @@ impl Compositor {
         // A target of display values goes back to linear before anyone reads it.
         let (target, linear_keep) = if display {
             let (linear, keep) = self.to_linear(ctx, &mut encoder, &target, (width, height));
+            ctx.recycle(target);
             (linear, Some(keep))
         } else {
             (target, None)
@@ -883,8 +881,14 @@ impl Compositor {
         drop(encoder);
         drop(seed_keep);
         drop(linear_keep);
+        for texture in [snapshot, plate].into_iter().flatten() {
+            ctx.recycle(texture);
+        }
         if let Some(msaa) = msaa {
-            self.give_back(ctx, msaa);
+            ctx.scratch.put(ctx, msaa);
+        }
+        if let Some((_, _, _, depth)) = cut_depth {
+            ctx.scratch.put(ctx, depth);
         }
         target
     }

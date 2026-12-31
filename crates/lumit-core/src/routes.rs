@@ -7,7 +7,7 @@
 //! Null.
 
 use crate::anim::Property;
-use crate::mixer::Duck;
+use crate::mixer::{AudioChannelLayout, Duck};
 use crate::model::{Composition, Layer, LayerKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -22,12 +22,40 @@ pub struct AudioRoutes {
     pub output: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<AudioSend>,
+    #[serde(default, skip_serializing_if = "AudioChannelLayout::is_stereo")]
+    pub layout: AudioChannelLayout,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sidechains: Vec<AudioSidechain>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct AudioSidechain {
+    pub effect: Uuid,
+    pub source: Uuid,
 }
 
 impl AudioRoutes {
     #[must_use]
     pub fn is_master(&self) -> bool {
-        self.output.is_none() && self.sends.is_empty()
+        self.output.is_none()
+            && self.sends.is_empty()
+            && self.layout.is_stereo()
+            && self.sidechains.is_empty()
+    }
+
+    pub fn sidechain_for(&self, effect: Uuid) -> Option<Uuid> {
+        self.sidechains
+            .iter()
+            .find(|route| route.effect == effect)
+            .map(|route| route.source)
+    }
+
+    pub fn set_sidechain(&mut self, effect: Uuid, source: Option<Uuid>) {
+        self.sidechains.retain(|route| route.effect != effect);
+        if let Some(source) = source {
+            self.sidechains.push(AudioSidechain { effect, source });
+            self.sidechains.sort_by_key(|route| route.effect);
+        }
     }
 }
 
@@ -65,6 +93,8 @@ pub enum RouteError {
     TwoSendsToOneBus,
     #[error("the sound would go round in a circle")]
     Cycle,
+    #[error("the selection would change the sound routing")]
+    CompositionBoundary,
 }
 
 /// Whether `layer` in `comp` may take `routes` and lower behind `duck`.
@@ -106,6 +136,11 @@ pub fn check_routes(
             return Err(RouteError::ToItself);
         }
     }
+    for route in &routes.sidechains {
+        if route.source == layer {
+            return Err(RouteError::ToItself);
+        }
+    }
     let edges = edges(comp, Some((layer, routes, duck)));
     if edges.iter().any(|&(from, to)| reaches(&edges, to, from)) {
         return Err(RouteError::Cycle);
@@ -136,6 +171,13 @@ fn edges(
         edges.extend(routes.output.map(|bus| (l.id, bus)));
         edges.extend(routes.sends.iter().map(|s| (l.id, s.bus)));
         edges.extend(duck.map(|d| (d.behind, l.id)));
+        edges.extend(
+            routes
+                .sidechains
+                .iter()
+                .filter(|route| l.effects.iter().any(|effect| effect.id == route.effect))
+                .map(|route| (route.source, l.id)),
+        );
     }
     edges
 }
@@ -161,8 +203,8 @@ fn reaches(edges: &[(Uuid, Uuid)], from: Uuid, to: Uuid) -> bool {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use crate::model::LinearColour;
-    use crate::time::{Duration, FrameRate, Rational};
+    use crate::edits::{new_comp_ops, CompSettings};
+    use crate::model::Document;
 
     fn bus(comp: &Composition) -> Layer {
         let mut layer = crate::edits::null_layer(comp);
@@ -172,30 +214,12 @@ mod tests {
 
     #[test]
     fn a_route_or_a_duck_that_comes_back_round_is_refused() {
-        let mut comp = Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: Uuid::now_v7(),
-            name: "Mix".into(),
-            width: 64,
-            height: 64,
-            frame_rate: FrameRate::new(25, 1).unwrap(),
-            duration: Duration(Rational::new(4, 1).unwrap()),
-            background: LinearColour([0.0, 0.0, 0.0, 1.0]),
-            work_area: None,
-            layers: Vec::new(),
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
+        let mut doc = Document::new();
+        let (comp, ops) = new_comp_ops(&doc, CompSettings::default(), None);
+        for op in &ops {
+            crate::ops::apply(&mut doc, op).unwrap();
+        }
+        let mut comp = doc.comp(comp).unwrap().clone();
         let (a, b) = (bus(&comp), bus(&comp));
         let (a_id, b_id) = (a.id, b.id);
         let mut voice = crate::edits::null_layer(&comp);
@@ -208,6 +232,7 @@ mod tests {
         let to = |bus: Uuid| AudioRoutes {
             output: Some(bus),
             sends: Vec::new(),
+            ..Default::default()
         };
 
         assert_eq!(check_routes(&comp, a_id, &to(b_id), None), Ok(()));

@@ -26,8 +26,6 @@ use lumit_fx_macros::Effect;
     // The ball can span the whole frame.
     roi = FullFrame,
     premultiplied = true,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Bulge per pixel: white bulges the full amount, grey less, black \
@@ -61,10 +59,7 @@ pub struct Spherize {
     )]
     pub bulge: f32,
 
-    /// px@comp: where the ball's middle sits (point parameters are pixels). The
-    /// schema default is a nominal 1080p centre;
-    /// [`instantiate_for_raster`](crate::fx::builtins::instantiate_for_raster) centres a
-    /// fresh instance on the actual comp.
+    /// px@comp: where the ball's middle sits (point parameters are pixels).
     #[slider(label = "Centre X", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub centre_x: f32,
 

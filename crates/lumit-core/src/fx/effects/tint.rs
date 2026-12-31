@@ -35,9 +35,6 @@ pub struct Tint {
 }
 
 impl Tint {
-    /// The two mapped colours and the mix (docs/impl/effect-registry.md §2.4).
-    /// They are scene-linear RGB, alpha ignored; both render paths read this
-    /// one method, so the CPU reference and the WGSL kernel cannot drift apart.
     pub fn packed(self) -> ([f32; 3], [f32; 3], f32) {
         let rgb = |c: [f32; 4]| [c[0], c[1], c[2]];
         (
@@ -58,5 +55,9 @@ impl EffectDef for TintDef {
     fn apply_cpu(&self, rgba: &mut [f32], _w: u32, _h: u32, p: Params<'_>) {
         let (black, white, mix) = Tint::read(p).packed();
         cpu::tint(rgba, black, white, mix);
+    }
+
+    fn stays_on_art(&self) -> bool {
+        true
     }
 }

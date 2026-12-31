@@ -2,9 +2,8 @@
 //!
 //! # In plain terms
 //!
-//! This is a very small program whose whole job is to be expendable. Lumit
-//! starts one of these per plugin bundle, hands it the bundle and a pipe, and
-//! never loads the plugin itself. Everything the plugin does — describing
+//! Lumit starts one of these per plugin bundle, hands it the bundle and a pipe,
+//! and never loads the plugin itself. Everything the plugin does — describing
 //! itself, asking for pictures, rendering — happens here, and every suite call
 //! it makes lands in `lumit-ofx`'s own stub, in *this* process, where the memory
 //! suite and the threading suite are answered on the spot and only clip images
@@ -14,12 +13,7 @@
 //! entire design (docs/12 §1, docs/impl/ofx-host.md §4).
 //!
 //! It reads two arguments — the `.ofx` binary inside the bundle, and the pipe
-//! name — and speaks the protocol in `lumit_ofx::ipc::proto`. Its first word is
-//! a version number, because two programs that disagree about the shape of a
-//! message must find out before one of them acts on the other's bytes.
-//!
-//! Nothing here is clever, and nothing here recovers. Recovery is Lumit's job,
-//! and it does it by starting this program again.
+//! name — and speaks the protocol in `lumit_ofx::ipc::proto`.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -29,7 +23,7 @@ use interprocess::local_socket::RecvHalf;
 use interprocess::local_socket::SendHalf;
 use lumit_eval::epoch::Epoch;
 use lumit_ofx::bundle::Bundle;
-use lumit_ofx::describe::{describe, Context, PluginDescriptor};
+use lumit_ofx::describe::{describe_variants, Context, PluginDescriptor};
 use lumit_ofx::gpu::{GpuRender, GPU_FAILURES_ALLOWED};
 use lumit_ofx::image::{Frame16, RectI};
 use lumit_ofx::instance::{time_key, Instance, ParamSnapshot};
@@ -43,11 +37,11 @@ use lumit_ofx::suites::message::{Question, Reply};
 
 /// The protocol version this broker announces. Normally
 /// [`PROTOCOL_VERSION`]; an environment variable overrides it so that a test
-/// can put a host and a broker that disagree in the same room and watch the
-/// host refuse rather than deserialise.
+/// can watch the host refuse.
 const PROTOCOL_ENV: &str = "LUMIT_OFX_BROKER_PROTOCOL";
 
 fn main() -> ExitCode {
+    lumit_tether::end_with_parent();
     let mut args = std::env::args_os().skip(1);
     let (Some(bundle), Some(pipe_name)) = (args.next(), args.next()) else {
         eprintln!("usage: lumit-ofx-broker <bundle.ofx> <pipe name>");
@@ -122,7 +116,10 @@ fn run(bundle_path: &std::ffi::OsStr, pipe_name: &str) -> Result<(), String> {
         instances: BTreeMap::new(),
         gpu_failures: BTreeMap::new(),
     };
-    session.serve()
+    let served = session.serve();
+    drop(session);
+    PIPE.set(None);
+    served
 }
 
 fn say(sender: &mut SendHalf, message: &BrokerMessage) -> Result<(), String> {
@@ -173,9 +170,9 @@ struct Live {
 struct Session {
     bundle: Bundle,
     ring: Option<Ring>,
-    /// The plugins that described themselves, and where each sits in the
-    /// bundle. The index into this list is what the host names.
-    described: Vec<(usize, PluginDescriptor)>,
+    /// The plugins that described themselves or that the host recalled, and
+    /// where each sits in the bundle. The index into this list is what the host names.
+    described: Vec<(usize, Option<PluginDescriptor>)>,
     instances: BTreeMap<InstanceId, Live>,
     gpu_failures: BTreeMap<usize, u32>,
 }
@@ -222,8 +219,8 @@ impl Session {
                 })?;
                 Ok(())
             }
-            HostMessage::Describe => {
-                let (plugins, refused) = self.describe_all();
+            HostMessage::Describe { from, most } => {
+                let (plugins, refused, left) = self.describe_part(from, most);
                 let paths = plugins
                     .iter()
                     .map(|plugin| {
@@ -235,7 +232,12 @@ impl Session {
                     plugins,
                     refused,
                     paths,
+                    left,
                 })
+            }
+            HostMessage::Recall { plugins } => {
+                let all = self.recall(&plugins);
+                self.reply(&BrokerMessage::Recalled { all })
             }
             HostMessage::CreateInstance {
                 instance,
@@ -244,10 +246,22 @@ impl Session {
                 params,
             } => self.create(instance, plugin, context, params),
             HostMessage::ParamSnapshot { instance, params } => {
-                if let Some(live) = self.instances.get(&instance) {
-                    let _ = live.instance.set_params(params);
+                let Some(live) = self.instances.get(&instance) else {
+                    return self.failed("parameters", "no such instance");
+                };
+                if live.instance.set_params(params).is_err() {
+                    return self.failed("parameters", "the plugin rejected its values");
                 }
                 self.reply(&BrokerMessage::Done)
+            }
+            HostMessage::FramesNeeded { instance, time } => {
+                let offsets = self.instances.get(&instance).and_then(|live| {
+                    let plugin = self.bundle.plugins().get(live.plugin)?;
+                    lumit_ofx::render::needed_offsets(plugin, &live.instance, time)
+                        .ok()
+                        .flatten()
+                });
+                self.reply(&BrokerMessage::FramesNeeded { offsets })
             }
             HostMessage::Press {
                 instance,
@@ -288,15 +302,80 @@ impl Session {
                     Err(status) => self.failed("settle", &format!("{status:?}")),
                 }
             }
+            HostMessage::RenderShared {
+                instance,
+                time,
+                params,
+                width,
+                height,
+                handle,
+                allocation,
+                stride,
+                uuid,
+                offsets,
+            } => {
+                #[cfg(windows)]
+                let plane = (|| {
+                    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+                    if handle == 0 || handle == u64::MAX {
+                        return None;
+                    }
+                    let handle = unsafe { OwnedHandle::from_raw_handle(handle as _) };
+                    let live = self.instances.get(&instance)?;
+                    let plugin = self.bundle.plugins().get(live.plugin)?;
+                    let ring = self.ring.as_ref();
+                    let epoch = Epoch::new();
+                    let _cancel = ring.and_then(Ring::cancel_word).map(HostCancelScope::new);
+                    live.instance.set_params(params).ok()?;
+                    lumit_ofx::render::shared::draw(
+                        plugin,
+                        &live.instance,
+                        time,
+                        &epoch.token(),
+                        live.gpu?,
+                        lumit_ofx::render::shared::Planes {
+                            handle,
+                            size: (width, height),
+                            allocation,
+                            stride,
+                            uuid,
+                        },
+                        &offsets,
+                    )
+                })();
+                #[cfg(not(windows))]
+                let plane = {
+                    let _ = (
+                        instance, time, params, width, height, handle, allocation, stride, uuid,
+                        offsets,
+                    );
+                    None
+                };
+                if self.ring.as_ref().is_some_and(Ring::cancel_raised) {
+                    return self.reply(&BrokerMessage::Cancelled);
+                }
+                self.reply(&BrokerMessage::SharedResult { plane })
+            }
             HostMessage::Render {
                 instance,
+                params,
                 time,
                 bounds,
                 order,
                 inputs,
                 output,
             } => {
-                let request = self.request(time, bounds, order, &inputs);
+                if let Some(params) = params {
+                    let Some(live) = self.instances.get(&instance) else {
+                        return self.failed("render", "no such instance");
+                    };
+                    if live.instance.set_params(params).is_err() {
+                        return self.failed("render", "the plugin rejected its values");
+                    }
+                }
+                let Some(request) = self.request(time, bounds, order, &inputs) else {
+                    return self.failed("render", "invalid input frame");
+                };
                 self.render(instance, request, output)
             }
             HostMessage::Destroy { instance } => {
@@ -315,24 +394,53 @@ impl Session {
         }
     }
 
-    fn describe_all(&mut self) -> (Vec<PluginDescriptor>, Vec<String>) {
-        self.described.clear();
+    fn describe_part(&mut self, from: u32, most: u32) -> (Vec<PluginDescriptor>, Vec<String>, u32) {
+        if from == 0 {
+            self.described.clear();
+        }
+        let total = self.bundle.plugins().len();
+        let from = (from as usize).min(total);
+        let to = from.saturating_add(most as usize).min(total);
+        let mut plugins = Vec::new();
         let mut refused = Vec::new();
-        for (index, plugin) in self.bundle.plugins().iter().enumerate() {
+        for (index, plugin) in self.bundle.plugins().iter().enumerate().take(to).skip(from) {
             if !plugin.is_supported_image_effect() {
                 continue;
             }
-            match describe(plugin) {
-                Ok(descriptor) => self.described.push((index, descriptor)),
-                Err(reason) => refused.push(format!("{}: {reason}", plugin.identifier)),
+            for result in describe_variants(plugin) {
+                match result {
+                    Ok(descriptor) => {
+                        plugins.push(descriptor.clone());
+                        self.described.push((index, Some(descriptor)));
+                    }
+                    Err(reason) => refused.push(format!("{}: {reason}", plugin.identifier)),
+                }
             }
         }
-        let plugins = self
-            .described
+        (
+            plugins,
+            refused,
+            u32::try_from(total - to).unwrap_or(u32::MAX),
+        )
+    }
+
+    fn recall(&mut self, wanted: &[(String, (u32, u32))]) -> bool {
+        self.described = wanted
             .iter()
-            .map(|(_, descriptor)| descriptor.clone())
+            .map_while(|(identifier, version)| {
+                self.bundle
+                    .plugins()
+                    .iter()
+                    .enumerate()
+                    .find(|(_, plugin)| {
+                        plugin.is_supported_image_effect()
+                            && plugin.identifier == *identifier
+                            && plugin.version == *version
+                    })
+                    .map(|(index, _)| (index, None))
+            })
             .collect();
-        (plugins, refused)
+        self.described.len() == wanted.len()
     }
 
     fn create(
@@ -343,23 +451,36 @@ impl Session {
         params: ParamSnapshot,
     ) -> Result<(), String> {
         let index = plugin as usize;
-        let Some((bundle_index, descriptor)) = self.described.get(index).cloned() else {
+        let Some((bundle_index, held)) = self.described.get(index).cloned() else {
             return self.failed("createInstance", "no such plugin in this bundle");
         };
         let Some(plugin_ref) = self.bundle.plugins().get(bundle_index) else {
             return self.failed("createInstance", "no such plugin in this bundle");
         };
+        let descriptor = match held.map_or_else(
+            || lumit_ofx::describe::describe_in(plugin_ref, Some(context)),
+            Ok,
+        ) {
+            Ok(descriptor) => descriptor,
+            Err(reason) => return self.failed("createInstance", &reason.to_string()),
+        };
         match Instance::create(plugin_ref, &descriptor, context, &params) {
             Ok(created) => {
+                let gpu = lumit_ofx::gpu::path_for(&descriptor.identifier, descriptor.version);
                 self.instances.insert(
                     instance,
                     Live {
                         plugin: bundle_index,
                         instance: created,
-                        gpu: lumit_ofx::gpu::path_for(&descriptor.identifier, descriptor.version),
+                        gpu,
                     },
                 );
-                self.reply(&BrokerMessage::Created)
+                if let Some((_, held)) = self.described.get_mut(index) {
+                    *held = Some(descriptor);
+                }
+                self.reply(&BrokerMessage::Created {
+                    path: gpu.map(|gpu| gpu.api),
+                })
             }
             Err(status) => self.failed("createInstance", &format!("{status:?}")),
         }
@@ -371,31 +492,31 @@ impl Session {
         bounds: RectI,
         order: lumit_ofx::image::RowOrder,
         inputs: &[lumit_ofx::ipc::proto::FrameRef],
-    ) -> RenderRequest {
+    ) -> Option<RenderRequest> {
         let mut frames = BTreeMap::new();
         let mut neighbours = Vec::new();
-        if let Some(ring) = self.ring.as_ref() {
-            for input in inputs {
-                let Ok((_, frame)) = ring.read_frame(input.slot) else {
-                    continue;
-                };
-                if time_key(input.time) == time_key(time) {
-                    frames.insert(input.clip.clone(), frame);
-                } else {
-                    // The Source clip at another time, filed by its offset
-                    // from the frame being rendered.
-                    neighbours.push(((input.time - time).round() as i32, frame));
-                }
+        let ring = self.ring.as_ref()?;
+        for input in inputs {
+            let (header, frame) = ring.read_frame(input.slot).ok()?;
+            if header.bounds != bounds {
+                return None;
+            }
+            if time_key(input.time) == time_key(time) {
+                frames.insert(input.clip.clone(), frame);
+            } else {
+                // The Source clip at another time, filed by its offset
+                // from the frame being rendered.
+                neighbours.push(((input.time - time).round() as i32, frame));
             }
         }
-        RenderRequest {
+        Some(RenderRequest {
             time,
             bounds,
             order,
             inputs: frames,
             neighbours,
             gpu: None,
-        }
+        })
     }
 
     fn render(

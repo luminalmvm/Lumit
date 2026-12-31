@@ -1,4 +1,4 @@
-// The Stretch dialogue (Layer ▸ Stretch…, and a clip's Speed…).
+// The Stretch dialogue (Stretch…, and Speed…).
 //
 // Two ways of asking the same question, linked (docs/04-RETIMING.md §12.1's
 // `retime.set_segment_speed`, the numeric entry): a new **speed** in per cent,
@@ -12,16 +12,15 @@
 // the map (`LayerReference.stretch`), so the anchoring rule and the maths live
 // in one place rather than two.
 //
-// A **clip** has no duration well. A clip's place and length are fixed by the
-// beat-sync covenant — re-speeding one never moves its edges — so a
-// duration to type would be a promise the engine is right to refuse.
+// **Speed…** has no duration well: a new speed never moves the edges of the
+// layer or the clip.
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
+import '../panels/retime_popovers.dart' show speedChips;
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -31,16 +30,20 @@ import 'dialog_frame.dart';
 /// Ask for a new speed, in per cent. Completes with null when dismissed.
 ///
 /// [durationFrames] is the length the thing has now: given, the duration well
-/// appears and is linked to the speed; null (a clip) leaves the speed well
-/// alone.
+/// appears and is linked to the speed; null leaves the speed well alone, on
+/// the size of [speed].
 Future<double?> showStretchDialogFrb({
   required BuildContext context,
   required int? durationFrames,
+  String? title,
+  double speed = 100,
 }) =>
     showLumitModal<double>(
       context: context,
       builder: (close) => _StretchBody(
         durationFrames: durationFrames,
+        title: title ?? l10n.stretchTitle,
+        speed: speed.abs().clamp(1, 10000).toDouble(),
         onConfirm: close,
         onCancel: () => close(null),
       ),
@@ -48,11 +51,15 @@ Future<double?> showStretchDialogFrb({
 
 class _StretchBody extends StatefulWidget {
   final int? durationFrames;
+  final String title;
+  final double speed;
   final ValueChanged<double> onConfirm;
   final VoidCallback onCancel;
 
   const _StretchBody({
     required this.durationFrames,
+    required this.title,
+    required this.speed,
     required this.onConfirm,
     required this.onCancel,
   });
@@ -65,7 +72,7 @@ class _StretchBodyState extends State<_StretchBody> {
   /// The speed asked for, in per cent. The duration well is derived from it
   /// rather than stored beside it: two stored numbers that must agree are two
   /// numbers that eventually will not.
-  double _speed = 100;
+  late double _speed = widget.speed;
 
   /// The length at the current speed, in whole frames — at least one, because
   /// a layer of no length is not a layer.
@@ -100,6 +107,7 @@ class _StretchBodyState extends State<_StretchBody> {
       minFrame: 1,
       maxFrame: 1000000,
       draggable: true,
+      onDragLive: _setFrames,
       onCommit: _setFrames,
     );
   }
@@ -108,23 +116,14 @@ class _StretchBodyState extends State<_StretchBody> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final frames = widget.durationFrames;
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (_, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
-        if (event.logicalKey != LogicalKeyboardKey.enter &&
-            event.logicalKey != LogicalKeyboardKey.numpadEnter) {
-          return KeyEventResult.ignored;
-        }
-        _confirm();
-        return KeyEventResult.handled;
-      },
+    return dialogEnter(
+      onEnter: _confirm,
       child: DialogFrame(
         width: 340,
         children: [
           dialogTitleBar(
             t,
-            title: frames == null ? l10n.clipSpeedTitle : l10n.stretchTitle,
+            title: widget.title,
             onClose: widget.onCancel,
             keyPrefix: 'stretch',
           ),
@@ -148,13 +147,15 @@ class _StretchBodyState extends State<_StretchBody> {
                     onChanged: (v) => setState(() => _speed = v.toDouble()),
                   ),
                 ),
-                if (frames != null)
-                  dialogRow(
-                    t,
-                    l10n.stretchNewDuration,
-                    labelColumn: 64,
-                    _duration(t),
-                  ),
+                dialogRow(
+                  t,
+                  frames == null ? '' : l10n.stretchNewDuration,
+                  labelColumn: 64,
+                  frames == null
+                      ? speedChips(t, const [25, 50, 100, 200, 400], _speed,
+                          (speed) => setState(() => _speed = speed))
+                      : _duration(t),
+                ),
               ],
             ),
           ),

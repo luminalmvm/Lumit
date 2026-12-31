@@ -2,6 +2,9 @@
 //! runs them: expose, the spreading passes on Glow's blurs, the couplers, the
 //! grain's draw, development, then the gate and the Mix.
 
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+
 use crate::GpuContext;
 
 use super::blur::GlowShape;
@@ -41,8 +44,12 @@ pub struct FilmOp<'a> {
     pub slope: [f32; 3],
     pub grain: f32,
     pub grain_colour: f32,
+    pub grain_x: f32,
+    pub origin: [i32; 2],
     pub seed: u32,
     pub tick: i32,
+    pub dust: [[f32; 4]; 16],
+    pub dust_depth: [f32; 16],
     pub print_gain: [f32; 3],
     pub print_gamma: f32,
     pub scan_low: [f32; 3],
@@ -95,7 +102,10 @@ struct Params {
     lut_n: u32,
     floor: f32,
     boost: f32,
-    _p: u32,
+    grain_x: f32,
+    dust: [[f32; 4]; 16],
+    dust_depth: [f32; 16],
+    origin: [i32; 4],
 }
 
 fn v4(v: [f32; 3]) -> [f32; 4] {
@@ -140,7 +150,10 @@ impl FilmOp<'_> {
             lut_n: self.sizes[2],
             floor: self.floor,
             boost: self.boost,
-            _p: 0,
+            grain_x: self.grain_x,
+            dust: self.dust,
+            dust_depth: self.dust_depth,
+            origin: [self.origin[0], self.origin[1], 0, 0],
         }
     }
 }
@@ -156,8 +169,8 @@ pub(super) struct FilmFx {
 }
 
 impl FilmFx {
-    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-film"),
             source: wgpu::ShaderSource::Wgsl(
                 super::at_depth(
@@ -181,6 +194,7 @@ impl FilmFx {
                 (4, Slot::Tex),
                 (5, Slot::Tex),
                 (6, Slot::Spans),
+                (7, Slot::Spans),
             ],
             wgpu::ShaderStages::COMPUTE,
         );
@@ -190,7 +204,7 @@ impl FilmFx {
             push_constant_ranges: &[],
         });
         let pipe = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,
@@ -263,6 +277,20 @@ impl FxEngine {
                 contents: bytemuck::cast_slice(op.tables),
                 usage: wgpu::BufferUsages::STORAGE,
             });
+        let cube = |at: u32| {
+            let side = op.sizes[2] as usize;
+            let whole = op.tables.get(at as usize..).unwrap_or(&[]);
+            let nodes = whole.chunks_exact(3).take(side * side * side);
+            nodes.map(|c| [c[0], c[1], c[2], 0.0])
+        };
+        let nodes: Vec<[f32; 4]> = cube(op.at[4]).chain(cube(op.at[5])).collect();
+        let cubes = ctx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-film-cubes"),
+                contents: bytemuck::cast_slice(&nodes),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
         let base = op.params();
         let run = |pipe: &wgpu::ComputePipeline, reads: Reads<'_>, params: &Params| {
             let out = work_texture(ctx, w, h, "fx-film");
@@ -298,6 +326,10 @@ impl FxEngine {
                         binding: 6,
                         resource: tables.as_entire_binding(),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: cubes.as_entire_binding(),
+                    },
                 ],
             });
             let mut enc = ctx.encoder("fx-film");
@@ -325,7 +357,6 @@ impl FxEngine {
                 .map(|(shape, _)| match shape {
                     GlowShape::Gaussian(g) => self.glow_gaussian(ctx, &input, w, h, g),
                     GlowShape::Exponential(o) => self.glow_exponential(ctx, &input, w, h, o),
-                    GlowShape::Chained(o) => self.glow_chained(ctx, &input, w, h, o),
                 })
                 .collect();
             let mut blurred = blurred;
@@ -400,15 +431,21 @@ impl FxEngine {
             },
             &base,
         );
-        let out = run(
-            &fx.finish,
-            Reads {
-                orig: src,
-                ..one(&shown)
-            },
-            &base,
-        );
-        for spent in [Some(lit), held, noise, Some(shown)].into_iter().flatten() {
+        let out = if op.weave == [0.0; 2] {
+            shown
+        } else {
+            let moved = run(
+                &fx.finish,
+                Reads {
+                    orig: src,
+                    ..one(&shown)
+                },
+                &base,
+            );
+            ctx.recycle(shown);
+            moved
+        };
+        for spent in [Some(lit), held, noise].into_iter().flatten() {
             ctx.recycle(spent);
         }
         out

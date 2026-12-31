@@ -28,7 +28,7 @@
         },
         // The frame of a comp nearest another program's time in seconds.
         frameAt: function (seconds, comp) {
-            var rate = command('comp.get', { comp: comp }).frame_rate;
+            var rate = JSON.parse(N.read('comp', JSON.stringify({ comp: comp }))).frame_rate;
             return N.frameOn(Number(seconds), rate.num, rate.den);
         },
     };

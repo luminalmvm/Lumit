@@ -23,6 +23,7 @@ fn controls() -> Turbiniu {
     Turbiniu {
         iterations: 1,
         curve_segments: 12,
+        edge: 0,
         mask_1_thickness: 8.0,
         mask_2_thickness: 8.0,
         mask_1_thickness_ramp: constant,
@@ -58,6 +59,24 @@ fn a_shifted_full_turn_matches_the_unshifted_stroke() {
     let base = unshifted.geometry(&guide, &guide, 1.0, [128, 128]);
     assert_eq!(base.len(), 12 * 18);
     assert_eq!(base, shifted.geometry(&guide, &guide, 1.0, [128, 128]));
+}
+
+#[test]
+fn image_noise_stays_with_the_frame() {
+    let points = [[20.0, 40.0], [120.0, 60.0]];
+    let fx = Turbiniu {
+        distortion_coordinates: 0,
+        distortion_amplitude: 30.0,
+        ..controls()
+    };
+    let here = path(&points, false);
+    let there = path(&points.map(|[x, y]| [x + 32.0, y + 16.0]), false);
+    let still = fx.geometry(&here, &here, 1.0, [160, 100]);
+    let moved = fx.geometry_in(&there, &there, 1.0, [32.0, 16.0, 160.0, 100.0]);
+    assert_eq!(still.len(), moved.len());
+    for (a, b) in still.iter().zip(&moved) {
+        assert!((a[0] + 32.0 - b[0]).abs() < 0.01 && (a[1] + 16.0 - b[1]).abs() < 0.01);
+    }
 }
 
 #[test]
@@ -126,7 +145,7 @@ fn the_marker_budget_reaches_both_guides() {
     assert_eq!(vertices[vertices.len() - vertices_per_marker][1], 110.0);
 }
 
-fn marker_centres(vertices: &[[f32; 6]], sides: usize) -> Vec<[f32; 2]> {
+fn marker_centres(vertices: &[[f32; 11]], sides: usize) -> Vec<[f32; 2]> {
     vertices
         .chunks(9 * sides)
         .map(|marker| [marker[0][0], marker[0][1]])
@@ -295,7 +314,7 @@ fn a_guide_wave_pushes_by_its_depth_in_pixels() {
     assert!((middle - (25.0 - 30.0)).abs() < 1e-3, "{middle}");
 }
 
-fn outline(vertices: &[[f32; 6]]) -> Vec<[u32; 2]> {
+fn outline(vertices: &[[f32; 11]]) -> Vec<[u32; 2]> {
     let mut at: Vec<[u32; 2]> = vertices
         .iter()
         .map(|v| [v[0].to_bits(), v[1].to_bits()])
@@ -456,7 +475,7 @@ fn brush() -> (MaskPolyline, Turbiniu) {
     )
 }
 
-fn coverages(vertices: &[[f32; 6]]) -> Vec<f32> {
+fn coverages(vertices: &[[f32; 11]]) -> Vec<f32> {
     vertices.chunks(18).map(|piece| piece[6][5]).collect()
 }
 
@@ -496,8 +515,8 @@ fn edge_roughness_eats_each_side_on_its_own() {
     }
     .geometry(&guide, &guide, 1.0, [400, 100]);
     let smooth = fx.geometry(&guide, &guide, 1.0, [400, 100]);
-    let width = |piece: &[[f32; 6]]| (piece[7][1] - piece[6][1]).abs();
-    let middle = |piece: &[[f32; 6]]| (piece[7][1] + piece[6][1]) * 0.5;
+    let width = |piece: &[[f32; 11]]| (piece[7][1] - piece[6][1]).abs();
+    let middle = |piece: &[[f32; 11]]| (piece[7][1] + piece[6][1]) * 0.5;
     let full = width(&smooth[..18]);
     let pieces: Vec<_> = rough.chunks(18).collect();
     assert!(pieces.iter().all(|p| width(p) <= full + 1e-4));

@@ -147,6 +147,7 @@ use PresetValue::{Bool, Colour, Float};
 const PRESETS: [EffectPreset; 8] = [
     EffectPreset {
         name: "Chrome",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("base_colour", Colour([0.95, 0.95, 0.95, 1.0])),
@@ -156,6 +157,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Gold",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("base_colour", Colour([1.0, 0.71, 0.29, 1.0])),
@@ -165,6 +167,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Brushed metal",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("base_colour", Colour([0.8, 0.8, 0.82, 1.0])),
@@ -174,6 +177,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Glass",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("metallic", Float(0.0)),
@@ -183,6 +187,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Frosted glass",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("metallic", Float(0.0)),
@@ -192,6 +197,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Plastic",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("metallic", Float(0.0)),
@@ -203,6 +209,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Rubber",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("metallic", Float(0.0)),
@@ -212,6 +219,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Emissive",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("metallic", Float(0.0)),
@@ -243,10 +251,19 @@ pub fn index_of(layer: Uuid, id: Uuid) -> Option<usize> {
 /// Layer `layer`'s effects, then the material rows it keeps when it's a Model
 /// layer: what an expression can name.
 pub fn and_effects(layer: &Layer) -> impl Iterator<Item = &EffectInstance> {
-    layer
-        .effects
-        .iter()
-        .chain(rows_kept(layer).iter().flatten())
+    layer.effects.iter().chain(rows_of(layer))
+}
+
+fn rows_of(layer: &Layer) -> impl Iterator<Item = &EffectInstance> {
+    let parts = match &layer.kind {
+        LayerKind::Model { settings, .. } => Some(settings),
+        _ => None,
+    };
+    rows_kept(layer).iter().flatten().chain(
+        parts
+            .into_iter()
+            .flat_map(|s| s.playback.iter().chain(&s.parts)),
+    )
 }
 
 /// The rows `layer` keeps: a Model layer's materials, or a Text or Shape
@@ -354,13 +371,13 @@ pub fn with_held_frames(comp: &Composition, mut times: Vec<f64>, t: f64) -> Vec<
     if all.is_empty() {
         return times;
     }
-    let reads = |id: Uuid, l: &Layer| {
-        let matte = usize::from(l.matte.as_ref().is_some_and(|m| m.layer == id));
-        let rows = and_effects(l).flat_map(|e| &e.params);
-        matte
-            + rows
-                .filter(|p| p.value == EffectValue::Layer(Some(id)))
-                .count()
+    let reads = |id: Uuid| {
+        let mattes = comp.layers.iter().filter_map(|l| l.matte.as_ref());
+        let rows = comp.effects().chain(comp.layers.iter().flat_map(rows_of));
+        let named = rows
+            .flat_map(|e| &e.params)
+            .filter(|p| p.value == EffectValue::Layer(Some(id)));
+        mattes.filter(|m| m.layer == id).count() + named.count()
     };
     for (slot, l) in times.iter_mut().zip(&comp.layers) {
         let mut these = all.iter().filter(|(id, _)| *id == l.id).map(|(_, at)| *at);
@@ -368,7 +385,7 @@ pub fn with_held_frames(comp: &Composition, mut times: Vec<f64>, t: f64) -> Vec<
             continue;
         };
         let count = 1 + these.clone().count();
-        let alone = comp.layers.iter().map(|o| reads(l.id, o)).sum::<usize>() == count;
+        let alone = reads(l.id) == count && !comp.feeds_environment(l.id);
         if alone && these.all(|other| other.to_bits() == at.to_bits()) {
             *slot = at;
         }
@@ -404,11 +421,10 @@ pub fn projection_source(
         let find = |id: &Uuid| comp.layers.iter().find(|l| l.id == *id);
         selected.iter().filter_map(find)
     };
-    let is_picture = |l: &&Layer| {
-        matches!(
-            l.kind,
-            LayerKind::Footage { .. } | LayerKind::Precomp { .. }
-        )
+    let is_picture = |l: &&Layer| match l.kind {
+        LayerKind::Footage { .. } | LayerKind::Precomp { .. } => true,
+        LayerKind::Sequence { .. } => !l.audio_only,
+        _ => false,
     };
     let camera = picked()
         .find(|l| matches!(l.kind, LayerKind::Camera { .. }))

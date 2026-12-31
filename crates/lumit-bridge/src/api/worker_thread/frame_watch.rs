@@ -54,11 +54,6 @@ pub(super) fn profile_of(
 /// faulted or one served straight from the cache with no report at all: a bar
 /// that was started must always be ended.
 ///
-/// `measure` is false for a live drag's frame. Measuring waits for the card
-/// at every layer and every effect, which on a slow card is most of a drag
-/// tick, and a drag frame is provisional anyway: the release commits and the
-/// committed frame comes back through here measured, so the Time column
-/// reads the frame that stays rather than one that was already replaced.
 #[frb(ignore)]
 pub(super) fn watched<R>(
     state: &mut WorkerState,
@@ -70,7 +65,7 @@ pub(super) fn watched<R>(
     state.renderer.watch_frames(true);
     state
         .renderer
-        .measure_frames(measure && crate::profiling::wanted());
+        .measure_view((measure && crate::profiling::wanted()).then(|| state.view_id()));
     let out = render(state, stream);
     state.renderer.watch_frames(false);
     state.renderer.measure_frames(false);

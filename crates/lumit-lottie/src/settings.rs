@@ -1,8 +1,3 @@
-//! How a vector export is asked for: the format, how text and pictures go
-//! out, the frame rate, the span and the players the check judges against.
-//!
-//! Runs wherever the caller runs; nothing here does any work.
-
 use lumit_core::time::FrameRate;
 
 use crate::check::Players;
@@ -86,7 +81,7 @@ pub struct Settings {
     pub minify: bool,
     /// The players the check judges against. Never changes the bytes written.
     pub players: Players,
-    /// An SVG plays on repeat, and a `.lottie` asks its player to loop.
+    /// An SVG plays on repeat.
     pub loop_playback: bool,
     /// The file's own name without its extension, which names the pictures
     /// written beside it (`stem_1.png`).

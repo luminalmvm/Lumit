@@ -2,10 +2,10 @@
 //!
 //! # In plain terms
 //!
-//! An mp4 or a mov can hold timed text beside its picture and sound, which
+//! An mp4, a mov or an mkv can hold timed text beside its picture and sound, which
 //! players show as subtitles that can be switched on and off. Each caption is
-//! encoded as `mov_text` and written to its own stream as its time comes,
-//! with the stream's language set so a player can name it.
+//! encoded as `mov_text`, or SubRip in an mkv, and written to its own stream
+//! as its time comes, with the stream's language set so a player can name it.
 //!
 //! # Thread role
 //!
@@ -19,6 +19,8 @@ use rsmpeg::avformat::AVFormatContextOutput;
 use rsmpeg::avutil::{AVDictionary, AVRational};
 use rsmpeg::ffi;
 
+use super::ahead::Ahead;
+use super::sound::Sound;
 use super::{
     at, dict_set, open_audio, open_video, set_container_metadata, AudioSettings, Encoder, Metadata,
     VideoSettings,
@@ -35,8 +37,8 @@ pub(super) struct SubtitleStream {
 impl Encoder {
     /// As [`Encoder::open`], with a subtitle stream after the picture and
     /// sound for each of `languages`, each named by its language code (`en`
-    /// or `eng`; anything else is written as undetermined). Only the mp4 and
-    /// mov family can carry one.
+    /// or `eng`; anything else is written as undetermined). Only an mp4, a mov
+    /// and an mkv can carry one.
     pub fn open_with_subtitles(
         path: &Path,
         video: Option<&VideoSettings>,
@@ -44,7 +46,20 @@ impl Encoder {
         languages: &[String],
         metadata: &Metadata,
     ) -> Result<Self, MediaError> {
-        open(path, video, audio, 0, languages, metadata)
+        open(path, video, audio.into(), languages, metadata)
+    }
+
+    /// As [`Encoder::open_with_subtitles`], with the video encoder already picked.
+    pub fn open_picked(
+        path: &Path,
+        video: &VideoSettings,
+        ahead: Option<Ahead>,
+        audio: Option<&AudioSettings>,
+        languages: &[String],
+        metadata: &Metadata,
+    ) -> Result<Self, MediaError> {
+        let make = |output: &mut _, video: &_, header| open_video(output, video, header, ahead);
+        open_using(path, Some(video), audio.into(), languages, metadata, make)
     }
 
     /// Write one caption to subtitle stream `stream`, counted from nought:
@@ -100,11 +115,27 @@ impl Encoder {
 pub(super) fn open(
     path: &Path,
     video: Option<&VideoSettings>,
-    audio: Option<&AudioSettings>,
-    more_sound: usize,
+    sound: Sound<'_>,
     languages: &[String],
     metadata: &Metadata,
 ) -> Result<Encoder, MediaError> {
+    let make = |output: &mut _, video: &_, header| open_video(output, video, header, None);
+    open_using(path, video, sound, languages, metadata, make)
+}
+
+pub(super) fn open_using(
+    path: &Path,
+    video: Option<&VideoSettings>,
+    sound: Sound<'_>,
+    languages: &[String],
+    metadata: &Metadata,
+    make_video: impl FnOnce(
+        &mut AVFormatContextOutput,
+        &VideoSettings,
+        bool,
+    ) -> Result<super::VideoTrack, MediaError>,
+) -> Result<Encoder, MediaError> {
+    let audio = sound.settings;
     if video.is_none() && audio.is_none() {
         return Err(MediaError::Ffmpeg(
             "an export must carry a video or an audio stream".into(),
@@ -116,7 +147,7 @@ pub(super) fn open(
     let global_header = (output.oformat().flags & ffi::AVFMT_GLOBALHEADER as i32) != 0;
 
     let video_track = match video {
-        Some(v) => Some(open_video(&mut output, v, global_header)?),
+        Some(v) => Some(make_video(&mut output, v, global_header)?),
         None => None,
     };
     let audio_track = match audio {
@@ -125,7 +156,7 @@ pub(super) fn open(
     };
     let mut more_audio = Vec::new();
     if let Some(a) = audio {
-        for _ in 0..more_sound {
+        for _ in 0..sound.more {
             more_audio.push(open_audio(&mut output, a, global_header)?);
         }
     }
@@ -136,15 +167,25 @@ pub(super) fn open(
 
     set_container_metadata(&mut output, metadata);
 
-    // +faststart moves the index to the front of the file when the
-    // trailer is written, so exports stream straight away (media-io §7).
-    // Only the mp4/mov family understands it — which is exactly the family
-    // that wants a global header — and a stray option would sit unread in
-    // the dictionary rather than being an error, so the guard is honesty
-    // rather than necessity.
-    let mut header_opts = global_header
-        .then(|| dict_set(None, "movflags", "+faststart"))
-        .flatten();
+    let mut header_opts = None;
+    let recoverable = global_header && video.is_some();
+    if recoverable {
+        header_opts = dict_set(
+            header_opts,
+            "movflags",
+            "+hybrid_fragmented+frag_keyframe+delay_moov",
+        );
+        header_opts = dict_set(header_opts, "use_editlist", "1");
+    } else if global_header {
+        header_opts = dict_set(header_opts, "movflags", "+faststart");
+    }
+    if sound.past_riff {
+        header_opts = dict_set(header_opts, "rf64", "auto");
+    }
+    if video.is_some() {
+        header_opts = dict_set(header_opts, "flush_packets", "1");
+        header_opts = dict_set(header_opts, "cluster_time_limit", "1000");
+    }
     output
         .write_header(&mut header_opts)
         .map_err(at("writing the header"))?;
@@ -155,7 +196,9 @@ pub(super) fn open(
         audio: audio_track,
         more_audio,
         subtitles,
+        indexed_last: recoverable.then(|| path.to_path_buf()),
         finished: false,
+        closed: false,
     })
 }
 
@@ -164,8 +207,12 @@ fn open_subtitle(
     language: &str,
     global_header: bool,
 ) -> Result<SubtitleStream, MediaError> {
-    let codec = AVCodec::find_encoder(ffi::AV_CODEC_ID_MOV_TEXT)
-        .ok_or_else(|| MediaError::Ffmpeg("no mov_text encoder linked".into()))?;
+    let id = match output.oformat().name().to_bytes() {
+        b"matroska" => ffi::AV_CODEC_ID_SUBRIP,
+        _ => ffi::AV_CODEC_ID_MOV_TEXT,
+    };
+    let codec = AVCodec::find_encoder(id)
+        .ok_or_else(|| MediaError::Ffmpeg("no subtitle encoder linked".into()))?;
     let mut ctx = AVCodecContext::new(&codec);
     ctx.set_time_base(MILLISECONDS);
     set_header(&mut ctx)?;
@@ -354,7 +401,20 @@ mod tests {
     #[test]
     fn a_caption_comes_back_out_of_the_file_it_was_embedded_in() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("captions.mp4");
+        for (name, id) in [
+            ("captions.mp4", ffi::AV_CODEC_ID_MOV_TEXT),
+            ("captions.mkv", ffi::AV_CODEC_ID_SUBRIP),
+        ] {
+            let (from, long, text) = come_back(&dir.path().join(name), id).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!((from, long), (200, 600), "{name}");
+            assert_eq!(lines, ["Hello (you)", "C:\\\u{2060}new"], "{name}");
+        }
+        assert_eq!(iso639_2("de-AT"), Some("deu"));
+        assert_eq!(iso639_2("ger"), Some("deu"));
+    }
+
+    fn come_back(path: &Path, id: ffi::AVCodecID) -> Option<(i64, i64, String)> {
         let video = VideoSettings {
             codec: super::super::VideoCodec::H264,
             width: 64,
@@ -368,7 +428,7 @@ mod tests {
             depth: super::super::BitDepth::Eight,
         };
         let mut encoder = Encoder::open_with_subtitles(
-            &path,
+            path,
             Some(&video),
             None,
             &["en".to_owned()],
@@ -392,7 +452,7 @@ mod tests {
             .streams()
             .iter()
             .enumerate()
-            .find(|(_, s)| s.codecpar().codec_id == ffi::AV_CODEC_ID_MOV_TEXT)
+            .find(|(_, s)| s.codecpar().codec_id == id)
             .expect("a subtitle stream");
         let language = stream.metadata().and_then(|m| {
             m.get(c"language", None, 0)
@@ -408,20 +468,19 @@ mod tests {
                 let bytes =
                     unsafe { std::slice::from_raw_parts(packet.data, packet.size as usize) };
                 let ms = |t: i64| t * 1000 * i64::from(tb.num) / i64::from(tb.den);
-                // A sample is the text's length in two bytes, then the text.
-                let len = usize::from(u16::from_be_bytes([bytes[0], bytes[1]]));
+                // A mov_text sample is the text's length in two bytes, then the text.
+                let text = if id == ffi::AV_CODEC_ID_MOV_TEXT {
+                    &bytes[2..2 + usize::from(u16::from_be_bytes([bytes[0], bytes[1]]))]
+                } else {
+                    bytes
+                };
                 found = Some((
                     ms(packet.pts),
                     ms(packet.duration),
-                    String::from_utf8_lossy(&bytes[2..2 + len]).into_owned(),
+                    String::from_utf8_lossy(text).into_owned(),
                 ));
             }
         }
-        assert_eq!(
-            found,
-            Some((200, 600, "Hello (you)\nC:\\\u{2060}new".to_owned()))
-        );
-        assert_eq!(iso639_2("de-AT"), Some("deu"));
-        assert_eq!(iso639_2("ger"), Some("deu"));
+        found
     }
 }

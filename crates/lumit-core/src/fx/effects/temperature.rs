@@ -11,11 +11,9 @@ use lumit_fx_macros::Effect;
     category = Colour,
     cost = Cheap,
     roi = Exact,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
-        "scales Temperature toward 0 per pixel: white applies the full \
+        "scales Temperature and Tint toward 0 per pixel: white applies the full \
          shift, grey a milder one, black none",
     ),
 )]
@@ -139,6 +137,10 @@ impl EffectDef for TemperatureDef {
     fn apply_cpu(&self, rgba: &mut [f32], _w: u32, _h: u32, p: Params<'_>) {
         let (gains, mix) = Temperature::read(p).packed();
         cpu::temperature_matted(rgba, gains, 0.0, 0.0, mix, &[]);
+    }
+
+    fn stays_on_art(&self) -> bool {
+        true
     }
 }
 

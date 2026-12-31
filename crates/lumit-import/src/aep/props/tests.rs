@@ -74,12 +74,15 @@ fn ctx() -> Ctx<'static> {
         params: None,
         effects: None,
         timebase: 25600.0,
+        stretch: 1.0,
         comp: (640.0, 360.0),
         layer: (640.0, 360.0),
         has_source: true,
+        adjustment: false,
         start: 0.0,
         in_effect: false,
         layers: None,
+        masks: None,
     }
 }
 
@@ -278,4 +281,141 @@ fn an_effect_with_no_definitions_of_its_own_takes_the_projects() {
         controls(&layer.properties, &mut found);
     }
     assert_eq!(found, vec![Some("slider".to_string()); 2]);
+}
+
+#[test]
+fn automatic_keys_are_worked_out_on_the_layers_own_clock() {
+    let mut animation = lhd3_record(3, 48, 4);
+    let mut records = Vec::new();
+    for (second, value) in [(0, 0.0_f64), (1, 10.0), (2, 40.0)] {
+        records.extend_from_slice(&(second * 51_200_i32).to_be_bytes());
+        records.extend_from_slice(&[2, 2, 0, 0b0001_1000]);
+        records.extend_from_slice(&value.to_be_bytes());
+        records.extend_from_slice(&[0_u8; 32]);
+    }
+    animation.extend(chunk(b"ldat", &records));
+    let bytes = group(leaf(
+        "ADBE Rotate Z",
+        tdb4_record(1, false, true),
+        list(b"list", &animation),
+    ));
+    let chunk = Chunks::new(&bytes).ok().next().expect("the group parses");
+    let stretched = Ctx {
+        timebase: 51_200.0,
+        stretch: -2.0,
+        start: 4.0,
+        ..ctx()
+    };
+    let read = read_group(&chunk, stretched);
+    let keys = read.properties[0].keyframes.as_deref().expect("keys");
+    let ease = |side: &Option<Vec<crate::capture::Ease>>| {
+        side.as_deref()
+            .and_then(|e| Some((e.first()?.speed?, e.first()?.influence?)))
+    };
+    let of = |speed: f64| Some((speed, DEFAULT_INFLUENCE));
+    assert_eq!(
+        keys.iter().map(|k| k.t).collect::<Vec<_>>(),
+        [Some(4.0), Some(2.0), Some(0.0)]
+    );
+    assert_eq!(
+        (ease(&keys[0].in_ease), ease(&keys[0].out_ease)),
+        (of(0.0), of(10.0))
+    );
+    assert_eq!(
+        (ease(&keys[1].in_ease), ease(&keys[1].out_ease)),
+        (of(20.0), of(20.0))
+    );
+    assert_eq!(
+        (ease(&keys[2].in_ease), ease(&keys[2].out_ease)),
+        (of(30.0), of(0.0))
+    );
+}
+
+#[test]
+fn stored_fractions_are_taken_against_the_frame_they_were_made_in() {
+    let own = |ctx: Ctx<'_>, bytes: &[u8]| {
+        let chunk = Chunks::new(bytes).ok().next().expect("the group parses");
+        read_group(&chunk, ctx).properties
+    };
+    let small = Ctx {
+        layer: (200.0, 100.0),
+        ..ctx()
+    };
+    let anchor = group(leaf(
+        "ADBE Anchor Point",
+        tdb4_record(3, false, false),
+        cdat(&[0.5, 0.5, 0.8]),
+    ));
+    assert_eq!(
+        own(small, &anchor)[0].value,
+        Some(json!([100.0, 50.0, 80.0]))
+    );
+
+    let point = leaf(
+        "ADBE Geometry2-0001",
+        tdb4_record(2, false, false),
+        cdat(&[0.5, 0.5, 0.0, 0.0]),
+    );
+    let mut effect = tdmn("ADBE Geometry2");
+    effect.extend(list(b"sspc", &group(point)));
+    let effect = group(effect);
+    for (adjustment, want) in [(false, [100.0, 50.0]), (true, [320.0, 180.0])] {
+        let read = own(
+            Ctx {
+                adjustment,
+                ..small
+            },
+            &effect,
+        );
+        assert_eq!(read[0].children()[0].value, Some(json!(want)));
+    }
+
+    let mut mask = tdmn("ADBE Mask Atom");
+    mask.extend(chunk(b"mkif", &[0; 48]));
+    mask.extend(group(Vec::new()));
+    let mask = own(small, &group(mask));
+    let shape = mask[0].children()[0].value.clone().expect("a whole frame");
+    assert_eq!(shape["vertices"][2], json!([200.0, 100.0]));
+}
+
+#[test]
+fn an_axis_left_in_the_middle_and_a_moved_mask_keep_their_places() {
+    let mut leader = chunk(b"tdsb", &[0, 0, 0, 3]);
+    leader.extend(tdb4_record(3, false, false));
+    let mut runs = tdmn("ADBE Position");
+    runs.extend(list(b"tdbs", &leader));
+    runs.extend(leaf(
+        "ADBE Position_1",
+        tdb4_record(1, false, false),
+        cdat(&[90.0]),
+    ));
+    let position = read(&group(runs));
+    let axes = position.properties[0].separated.as_deref().expect("axes");
+    let values: Vec<_> = axes.iter().map(|axis| axis.value.clone()).collect();
+    assert_eq!(values, [320.0, 90.0, 0.0].map(|v| Some(json!(v))));
+
+    let mut parade = Vec::new();
+    for id in [7_u32, 3] {
+        let mut facts = vec![0; 48];
+        facts.splice(8..12, id.to_be_bytes());
+        parade.extend(tdmn("ADBE Mask Atom"));
+        parade.extend(chunk(b"mkif", &facts));
+    }
+    let mut layer = tdmn("ADBE Mask Parade");
+    layer.extend(group(parade));
+    let layer = group(layer);
+    let whole = Chunks::new(&layer).ok().next().expect("the layer parses");
+    let ids = mask_ids(&whole);
+    assert_eq!(ids, [7, 3]);
+    let stroke = group(leaf(
+        "ADBE Stroke-0001",
+        tdb4_record(1, false, false),
+        chunk(b"tdli", &3_u32.to_be_bytes()),
+    ));
+    let row = Chunks::new(&stroke).ok().next().expect("the row parses");
+    let on = Ctx {
+        masks: Some(&ids),
+        ..ctx()
+    };
+    assert_eq!(read_group(&row, on).properties[0].value, Some(json!(2)));
 }

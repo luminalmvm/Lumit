@@ -1,41 +1,18 @@
 //! Which graphics card a context is on, in the kernel's own words.
 //!
-//! # In plain terms
+//! The Viewer's picture is passed from the renderer's card to Flutter's without
+//! a copy (see [`crate::shared_linux`]), and that only works when both are the
+//! *same* card, or two cards whose drivers know how to share one. Names are no
+//! use for that: two identical cards would say they are the same. Linux already
+//! has an unambiguous name for a graphics card: its **device node**, the file
+//! under `/dev/dri/`, which the kernel identifies by a pair of numbers, *major*
+//! and *minor*. A **primary** node and a **render** node are different files with
+//! different numbers, so a primary node must only ever be compared with a primary
+//! node and a render node with a render node.
 //!
-//! A laptop with two graphics cards has two of everything, and the two halves
-//! of Lumit don't choose between them the same way. The renderer asks Vulkan
-//! for the fast card. Flutter draws the window with whichever card the desktop
-//! handed it, which on these laptops is the slow one. The Viewer's picture is
-//! passed from the first to the second without a copy (see
-//! [`crate::shared_linux`]), and that only works when both are the *same*
-//! card, or two cards whose drivers know how to share one. NVIDIA's driver
-//! doesn't. On an Intel + NVIDIA laptop the Intel driver didn't refuse the
-//! hand-off, it accepted it and then killed the process on the first draw.
-//!
-//! So each side has to be able to say which card it is on, in a form the two
-//! can compare. Names are no use for that ("NVIDIA GeForce RTX 3050" against
-//! "Mesa Intel(R) UHD Graphics" says they differ, but two identical cards
-//! would say they are the same). Linux already has an unambiguous name for a
-//! graphics card: its **device node**, the file under `/dev/dri/`, which the
-//! kernel identifies by a pair of numbers, *major* and *minor*. Vulkan reports
-//! the pair for the card it is using (`VK_EXT_physical_device_drm`), EGL
-//! reports the file for the card Flutter is using, and a `stat()` of that file
-//! gives the same pair back.
-//!
-//! A card has up to two nodes: a **primary** node (`/dev/dri/card0`), which
-//! can also drive a display, and a **render** node (`/dev/dri/renderD128`),
-//! which can only draw. They are different files with different numbers, so a
-//! primary node must only ever be compared with a primary node and a render
-//! node with a render node. Both are carried for that reason.
-//!
-//! This module is only the description. It is plain data with no Vulkan in it,
-//! so it builds and is tested on every platform. The Vulkan query that fills
-//! it in is [`crate::shared_linux`]'s, and the comparison is made by the Linux
-//! runner (`flutter_ui/linux/runner/gpu_device_match.h`), the only place that
-//! knows which card Flutter landed on.
-//!
-//! Nothing here runs on a particular thread: it is values, made once as a
-//! context opens and copied from then on.
+//! The Vulkan query that fills in a [`DrmDevice`] is [`crate::shared_linux`]'s, and the
+//! comparison is made by the Linux runner
+//! (`flutter_ui/linux/runner/gpu_device_match.h`).
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DrmNode {

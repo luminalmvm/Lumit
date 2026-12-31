@@ -11,14 +11,11 @@
 //! Lumit do the same.
 //!
 //! **The path type is the mask's.** One `BezierPath` in the document, one set of
-//! maths, one vertex type crossing the bridge. A shape's path and a mask's path
-//! differ in what they *do*, not in what they are, which is why the shape tools
-//! could draw both from the same geometry from the day they landed.
+//! maths, one vertex type crossing the bridge.
 //!
 //! **The layer's own size is the art's bounding box**, and it changes as the art
-//! is edited. Every other layer kind has a size fixed by its source; this is the
-//! first that does not, and anything caching "how big is this layer" has to
-//! follow the document's revision rather than assume.
+//! is edited, so anything caching "how big is this layer" has to follow the
+//! document's revision.
 //!
 //! **The contents is a list of entries** ([`modifier::ShapeEntry`]): pieces of
 //! art, the modifiers that act on the art above them, and groups of either,
@@ -29,8 +26,8 @@
 //! above it, and the run that makes is drawn once with the first item's paint.
 //! Files from before the entries read as they did; `modifier` says how.
 //!
-//! **What is deliberately not here.** Wiggle paths, and line joins other than
-//! round.
+//! **What is deliberately not here.** Wiggle paths, and a mitre clipped at its
+//! limit rather than bevelled (SVG's `miter-clip`).
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -38,9 +35,10 @@ use uuid::Uuid;
 use crate::anim::Property;
 use crate::mask::BezierPath;
 use crate::model::LinearColour;
-use crate::pixels::over;
 
-use geometry::{box_of, control_points, flatten_fine, flatten_path, Affine};
+pub(crate) mod animation;
+pub mod surface;
+use geometry::{box_of, control_points, flatten_fine_within, flatten_within, Affine};
 use modifier::{ShapeEntry, ShapeModifier};
 use raster::{runs, walked, Art};
 
@@ -151,6 +149,23 @@ pub struct ShapeItem {
         skip_serializing_if = "crate::paint::is_static_full"
     )]
     pub gradient_end_opacity: Property,
+    #[serde(
+        default = "Property::zero",
+        with = "crate::mask::still_or_keyed",
+        skip_serializing_if = "crate::paint::is_static_zero"
+    )]
+    pub gradient_start_position: Property,
+    #[serde(
+        default = "crate::paint::full",
+        with = "crate::mask::still_or_keyed",
+        skip_serializing_if = "crate::paint::is_static_full"
+    )]
+    pub gradient_end_position: Property,
+    #[serde(
+        default = "gradient::middles",
+        skip_serializing_if = "gradient::are_middles"
+    )]
+    pub gradient_midpoints: [f64; 2],
     /// **A radial ramp's highlight**: how far its bright centre sits from
     /// the start point, per cent of the radius from -100 to 100, and at what
     /// angle from the line to the end point, degrees clockwise. 0 is centred.
@@ -190,6 +205,8 @@ pub struct ShapeItem {
     /// own curve, so nothing about the shape moves in the process.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub path_keys: Vec<crate::mask::PathKeyframe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_expression: Option<String>,
     /// **A boolean combine**: how this item joins the item **before**
     /// it in the layer's list — 0 draws it on its own, 1 unions the two, 2
     /// subtracts this one from that one, 3 keeps only what both cover and 4
@@ -199,16 +216,18 @@ pub struct ShapeItem {
     /// modifiers of the *first* item in it: the ones after it lend their path
     /// and nothing else. A combine on the very first item of the list has
     /// nothing before it to join and draws on its own.
-    ///
-    /// A choice rather than a `Property`, for [`gradient`](Self::gradient)'s
-    /// reason: what a combine *is* does not tween, and a number half way
-    /// between subtract and intersect would have to mean something.
     #[serde(default, skip_serializing_if = "is_flat")]
     pub combine: u32,
     /// **Stroke taper**: the outline thinning towards its ends. `None` is
     /// the full width all the way along.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taper: Option<Taper>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_ends: Option<Box<ends::StrokeEnds>>,
+    #[serde(default, skip_serializing_if = "is_shown")]
+    pub keep_width: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pen: Option<pen::Pen>,
     /// **A parametric shape**: the rectangle, ellipse, polygon or star this
     /// item's path is made from at every frame, so its size and corners key.
     /// `None` is a drawn path. While it is set, [`path`](Self::path) holds the
@@ -270,6 +289,11 @@ pub struct GradientStop {
     /// 0..100, like the two ends.
     #[serde(default = "crate::paint::full", with = "crate::mask::still_or_keyed")]
     pub opacity: Property,
+    #[serde(
+        default = "gradient::middle",
+        skip_serializing_if = "gradient::is_middle"
+    )]
+    pub midpoint: f64,
 }
 
 /// The most stops a gradient carries between its two ends. Past what a ramp
@@ -316,14 +340,21 @@ impl ShapeItem {
             gradient_end_y: Property::zero(),
             gradient_start_opacity: crate::paint::full(),
             gradient_end_opacity: crate::paint::full(),
+            gradient_start_position: Property::zero(),
+            gradient_end_position: crate::paint::full(),
+            gradient_midpoints: gradient::middles(),
             gradient_highlight: Property::zero(),
             gradient_highlight_angle: Property::zero(),
             gradient_stops: Vec::new(),
             gradient_mixing: crate::oklab::CHOSEN_RGB,
             stroke_gradient: None,
             path_keys: Vec::new(),
+            path_expression: None,
             combine: 0,
             taper: None,
+            stroke_ends: None,
+            keep_width: false,
+            pen: None,
             primitive: None,
             hidden: false,
             fill_hidden: false,
@@ -332,7 +363,7 @@ impl ShapeItem {
         }
     }
 
-    fn has_keyed_colour(&self) -> bool {
+    fn has_keyed_colour(&self, project: u32) -> bool {
         let ramp = self
             .stroke_gradient
             .iter()
@@ -343,7 +374,10 @@ impl ShapeItem {
             .chain(&self.gradient_colour)
             .chain(self.gradient_stops.iter().map(|s| &s.colour))
             .chain(ramp)
-            .any(colour::is_animated)
+            .any(|c| {
+                colour::is_animated(c)
+                    && crate::oklab::keyed_mixing(c).unwrap_or(project) != crate::oklab::RGB
+            })
     }
 
     fn colours_mut(&mut self) -> impl Iterator<Item = &mut [Property; 4]> {
@@ -396,7 +430,12 @@ impl ShapeItem {
     /// **bezier** rather than from a polyline of it. Flattening is exact
     /// enough to stroke with and not exact enough to make the identity case
     /// draw different pixels than it did before there were modifiers.
-    pub(super) fn trimmed_at(&self, mods: &[&ShapeModifier], t: f64) -> Option<Vec<(f64, f64)>> {
+    pub(super) fn trimmed_within(
+        &self,
+        mods: &[&ShapeModifier],
+        t: f64,
+        tolerance: f64,
+    ) -> Option<Vec<(f64, f64)>> {
         if !modifier::moves(mods, t) {
             return None;
         }
@@ -404,9 +443,9 @@ impl ShapeItem {
         // A path about to be bent is walked finely, so its curves are still
         // curves once they have moved.
         let points = if modifier::reshapes(mods, t) {
-            flatten_fine(&path)
+            flatten_fine_within(&path, tolerance)
         } else {
-            flatten_path(&path)
+            flatten_within(&path, tolerance)
         };
         if points.len() < 2 {
             return None;
@@ -431,31 +470,59 @@ impl ShapeItem {
         let path = self.path_at(t);
         let own = box_of(control_points(&path))?;
         let ((x0, y0, x1, y1), margin) = modifier::grown(mods, own, &path, t);
-        // Half the stroke sits outside the path, so the box has to hold it.
-        // Inflating **before** the copies are placed is what makes a scaled
-        // copy's outline fit too: the copy's transform grows the margin with
-        // the art.
-        let half = if self.stroke_shown().is_some() {
-            self.stroke_width.value_at(t).max(0.0) / 2.0
-        } else {
-            0.0
+        // Half the stroke, more at a mitre or a square end, sits outside the
+        // path, so the box has to hold it. Inflating **before** the copies are
+        // placed is what makes a scaled copy's outline fit too: the copy's
+        // transform grows the margin with the art.
+        let half = self.half_stroke(t);
+        Self::copied(mods, t, (x0, y0, x1, y1), half + margin)
+    }
+
+    fn half_stroke(&self, t: f64) -> f64 {
+        if self.stroke_shown().is_none() {
+            return 0.0;
+        }
+        let reach = self.stroke_ends.as_deref().map_or(1.0, |e| e.reach(t));
+        let stretch = self.pen.map_or(1.0, |pen| pen.reach());
+        self.stroke_width.value_at(t).max(0.0) / 2.0 * reach * stretch
+    }
+
+    fn shows(&self, t: f64) -> bool {
+        let inked = |colour: Option<&[Property; 4]>, gradient: bool| {
+            colour.is_some_and(|c| gradient || c[3].value_at(t) > 0.0)
         };
-        let half = half + margin;
+        let filled = inked(self.fill_shown(), self.gradient != 0);
+        let stroked = self.stroke_width.value_at(t) > 0.0
+            && inked(self.stroke_shown(), self.stroke_gradient.is_some());
+        self.opacity.value_at(t) > 0.0 && (filled || stroked)
+    }
+
+    fn drawn_bounds(&self, mods: &[&ShapeModifier], t: f64) -> Option<(f64, f64, f64, f64)> {
+        const NEAR: f64 = 0.25;
+        match self.trimmed_within(mods, t, NEAR) {
+            Some(points) if points.len() < 2 => None,
+            Some(points) => {
+                let around = box_of(points.into_iter())?;
+                Self::copied(mods, t, around, self.half_stroke(t) + NEAR)
+            }
+            None => self.bounds(mods, t),
+        }
+    }
+
+    fn copied(
+        mods: &[&ShapeModifier],
+        t: f64,
+        (x0, y0, x1, y1): (f64, f64, f64, f64),
+        half: f64,
+    ) -> Option<(f64, f64, f64, f64)> {
         let (x0, y0, x1, y1) = (x0 - half, y0 - half, x1 + half, y1 + half);
 
         // Every copy's box, unioned. One copy and the identity, every shape
         // nobody has repeated, hands back exactly the box above.
-        let mut whole: Option<(f64, f64, f64, f64)> = None;
-        for (m, _) in modifier::copies_at(mods, t) {
-            for corner in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
-                let (x, y) = m.apply(corner);
-                whole = Some(match whole {
-                    None => (x, y, x, y),
-                    Some(b) => (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y)),
-                });
-            }
-        }
-        whole
+        let corners = modifier::copies_at(mods, t)
+            .into_iter()
+            .flat_map(|(m, _)| [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|p| m.apply(p)));
+        box_of(corners)
     }
 }
 
@@ -475,17 +542,36 @@ impl ShapeItem {
 /// intersect therefore leaves the layer bigger than its picture, which is the
 /// same generosity bounding a curve by its control points already allows.
 pub fn contents_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64, f64)> {
-    let mut out: Option<(f64, f64, f64, f64)> = None;
-    for art in modifier::lowered(contents) {
-        let Some(b) = art.item.bounds(&art.mods, t) else {
-            continue;
-        };
-        out = Some(match out {
-            None => b,
-            Some(a) => (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)),
-        });
+    let art = modifier::lowered(contents);
+    joined(art.iter().filter_map(|a| a.item.bounds(&a.mods, t)))
+}
+
+fn joined(boxes: impl Iterator<Item = (f64, f64, f64, f64)>) -> Option<(f64, f64, f64, f64)> {
+    boxes.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+}
+
+#[must_use]
+pub fn drawn_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64, f64)> {
+    let contents = morph::resolved(contents, t);
+    let items = modifier::lowered(&contents);
+    let mut boxes = Vec::new();
+    for run in raster::runs(&items) {
+        let members = items.get(run).unwrap_or_default();
+        match members {
+            [head, ..] if !head.item.shows(t) => {}
+            [one] => boxes.extend(one.item.drawn_bounds(&one.mods, t)),
+            [head, ..] => {
+                let most = modifier::copies_at(&head.mods, t)
+                    .iter()
+                    .fold(1.0f64, |most, (copy, _)| most.max(copy.scale()));
+                let edge = head.item.half_stroke(t) * most;
+                let each = members.iter().filter_map(|m| m.item.bounds(&m.mods, t));
+                boxes.extend(each.map(|b| (b.0 - edge, b.1 - edge, b.2 + edge, b.3 + edge)));
+            }
+            [] => {}
+        }
     }
-    out
+    joined(boxes.into_iter())
 }
 
 /// How far an edit from `before` to `after` moves the corner of the art's
@@ -513,15 +599,121 @@ pub fn masks_on_art(
     let mut out = masks.to_vec();
     for mask in &mut out {
         let keyed = mask.path_keys.iter_mut().map(|key| &mut key.path);
-        for vertex in std::iter::once(&mut mask.path)
-            .chain(keyed)
-            .flat_map(|path| &mut path.vertices)
-        {
-            vertex.pos.0 -= shift.0;
-            vertex.pos.1 -= shift.1;
+        for path in std::iter::once(&mut mask.path).chain(keyed) {
+            path_on_art(path, shift);
         }
     }
     Some(out)
+}
+
+#[must_use]
+pub fn paint_on_art(
+    paint: &[crate::paint::PaintStroke],
+    shift: (f64, f64),
+) -> Option<Vec<crate::paint::PaintStroke>> {
+    if paint.is_empty() || shift == (0.0, 0.0) {
+        return None;
+    }
+    let mut out = paint.to_vec();
+    for point in out.iter_mut().flat_map(|stroke| &mut stroke.points) {
+        point.0 -= shift.0;
+        point.1 -= shift.1;
+    }
+    Some(out)
+}
+
+#[must_use]
+pub fn puppet_on_art(
+    puppet: Option<&crate::puppet::PuppetBlock>,
+    shift: (f64, f64),
+) -> Option<crate::puppet::PuppetBlock> {
+    let mut out = puppet.filter(|_| shift != (0.0, 0.0))?.clone();
+    for pin in &mut out.pins {
+        for (axis, by) in [(&mut pin.x, shift.0), (&mut pin.y, shift.1)] {
+            if let Some(shifted) = crate::anim::remapped(&axis.animation, 1.0, -by) {
+                axis.animation = shifted;
+            }
+        }
+        if let Some(rest) = &mut pin.rest {
+            rest[0] -= shift.0;
+            rest[1] -= shift.1;
+        }
+    }
+    Some(out)
+}
+
+pub fn path_on_art(path: &mut crate::mask::BezierPath, shift: (f64, f64)) {
+    for vertex in &mut path.vertices {
+        vertex.pos.0 -= shift.0;
+        vertex.pos.1 -= shift.1;
+    }
+}
+
+#[must_use]
+pub fn static_json(
+    contents: &[ShapeEntry],
+    context: &std::sync::Arc<crate::expression::ExpressionContext>,
+) -> Option<std::sync::Arc<Vec<u8>>> {
+    use std::sync::{Arc, LazyLock, Mutex, Weak};
+
+    #[derive(Default)]
+    struct Entries {
+        doc: Weak<crate::model::Document>,
+        art: std::collections::HashMap<(usize, usize), Option<Arc<Vec<u8>>>>,
+        bytes: usize,
+    }
+    static CACHE: LazyLock<Mutex<Entries>> = LazyLock::new(Mutex::default);
+    let doc = &context.document;
+    let key = (contents.as_ptr() as usize, contents.len());
+    {
+        let cache = CACHE.lock().ok()?;
+        if std::ptr::eq(cache.doc.as_ptr(), Arc::as_ptr(doc)) {
+            if let Some(hit) = cache.art.get(&key) {
+                return hit.clone();
+            }
+        }
+    }
+
+    let id = context.layer?;
+    let layer = doc
+        .comp(context.comp?)?
+        .layers
+        .iter()
+        .find(|l| l.id == id)?;
+    let crate::model::LayerKind::Shape { contents: original } = &layer.kind else {
+        return None;
+    };
+    if !std::ptr::eq(original.as_slice(), contents) {
+        return None;
+    }
+    let moving = modifier::items(contents).iter().any(|item| {
+        item.path_is_animated()
+            || item.path_expression.is_some()
+            || item.keep_width
+            || item.has_keyed_colour(doc.colour_mixing)
+    });
+    let json = if moving {
+        None
+    } else {
+        let text = serde_json::to_string(contents).ok()?;
+        (!text.contains("\"animation\":")).then(|| Arc::new(text.into_bytes()))
+    };
+
+    let mut cache = CACHE.lock().ok()?;
+    if !std::ptr::eq(cache.doc.as_ptr(), Arc::as_ptr(doc)) {
+        *cache = Entries {
+            doc: Arc::downgrade(doc),
+            ..Entries::default()
+        };
+    }
+    let bytes = json.as_ref().map_or(0, |j| j.capacity());
+    if cache.art.len() < 4096 && bytes <= (16 << 20) - cache.bytes {
+        if let std::collections::hash_map::Entry::Vacant(slot) = cache.art.entry(key) {
+            slot.insert(json.clone());
+            cache.bytes += bytes;
+        }
+    }
+    json
 }
 
 /// `contents` as they are at `t`: every keyed or expression-driven number
@@ -533,61 +725,70 @@ pub fn masks_on_art(
 /// reads numbers without the layer's context, so an expression had no `time`.
 /// Art with nothing moving comes back as it was, so a still shape keeps its
 /// name and its pixels.
-///
-/// Walked as the file writes it, so no new field can be missed.
 #[must_use]
 pub fn contents_at<'a>(
     contents: &'a [ShapeEntry],
     t: f64,
     context: &std::sync::Arc<crate::expression::ExpressionContext>,
 ) -> std::borrow::Cow<'a, [ShapeEntry]> {
-    use serde_json::Value;
-    fn freeze(
-        v: &mut Value,
-        t: f64,
-        context: &std::sync::Arc<crate::expression::ExpressionContext>,
-    ) -> bool {
-        let moves = v
-            .get("animation")
-            .and_then(Value::as_object)
-            .is_some_and(|a| !a.contains_key("Static"));
-        if moves {
-            if let Ok(p) = serde_json::from_value::<Property>(v.clone()) {
-                *v = Value::from(p.value_at_with_context(t, context.clone()));
-                return true;
+    contents_with_origin(contents, t, context).0
+}
+
+pub fn settle_path_expressions(
+    entries: &mut [ShapeEntry],
+    t: f64,
+    context: &std::sync::Arc<crate::expression::ExpressionContext>,
+) -> Option<(f64, f64)> {
+    let mut written = false;
+    modifier::items_mut(entries, &mut |item| {
+        written |= item.path_expression.is_some()
+    });
+    if !written {
+        return None;
+    }
+    let corner = contents_bounds(entries, t).map_or((0.0, 0.0), |(x, y, ..)| (x, y));
+    let mut origin = None;
+    modifier::items_mut(entries, &mut |item| {
+        if let (None, Some(e)) = (&item.primitive, item.path_expression.take()) {
+            if let Ok(mut path) = crate::expression::path::evaluate(&e, context) {
+                origin = Some(corner);
+                path_on_art(&mut path, (-corner.0, -corner.1));
+                item.path = path;
+                item.path_keys.clear();
             }
         }
-        match v {
-            Value::Object(map) => map
-                .values_mut()
-                .fold(false, |moved, v| freeze(v, t, context) | moved),
-            Value::Array(list) => list
-                .iter_mut()
-                .fold(false, |moved, v| freeze(v, t, context) | moved),
-            _ => false,
-        }
-    }
+    });
+    origin
+}
+
+pub fn contents_with_origin<'a>(
+    contents: &'a [ShapeEntry],
+    t: f64,
+    context: &std::sync::Arc<crate::expression::ExpressionContext>,
+) -> (std::borrow::Cow<'a, [ShapeEntry]>, Option<(f64, f64)>) {
     // Keyed paths are settled first and their keys dropped, so the walk below
     // never carries them. They hold nothing it changes, and a drawn morph can
     // be megabytes of keys, which every frame then sent through JSON and back.
     let paths_move = modifier::items(contents)
         .iter()
-        .any(|item| item.path_is_animated());
+        .any(|item| item.path_is_animated() || item.path_expression.is_some());
     let mixing = context.document.colour_mixing;
-    let colours_move = mixing < crate::oklab::RGB
-        && modifier::items(contents)
-            .into_iter()
-            .any(|item| item.has_keyed_colour());
+    let colours_move = modifier::items(contents)
+        .into_iter()
+        .any(|item| item.has_keyed_colour(mixing));
+    let mut origin = None;
     let settled: std::borrow::Cow<'a, [ShapeEntry]> = if paths_move || colours_move {
         let mut entries = contents.to_vec();
+        origin = settle_path_expressions(&mut entries, t, context);
         modifier::items_mut(&mut entries, &mut |item| {
             if item.path_is_animated() {
                 item.path = item.path_at(t).into_owned();
                 item.path_keys.clear();
             }
             for c in item.colours_mut() {
-                let mut v = c.each_ref().map(|p| p.value_at(t));
-                if crate::oklab::mix_keys(c, &mut v, t, mixing) {
+                let read = |p: &Property| p.value_at(t);
+                let mut v = c.each_ref().map(read);
+                if crate::oklab::mix_keys(c, &mut v, t, mixing, &read) {
                     for (channel, v) in c.iter_mut().zip(v).take(3) {
                         *channel = Property::fixed(v);
                     }
@@ -598,17 +799,7 @@ pub fn contents_at<'a>(
     } else {
         contents.into()
     };
-    let mut value = match serde_json::to_value(&*settled) {
-        Ok(value) => value,
-        Err(_) => return contents.into(),
-    };
-    if !freeze(&mut value, t, context) {
-        return settled;
-    }
-    let Ok(frozen) = serde_json::from_value::<Vec<ShapeEntry>>(value) else {
-        return contents.into();
-    };
-    frozen.into()
+    (frozen::at(settled, t, context), origin)
 }
 
 /// The outlines a layer's art draws at `t`, as one run for an effect to walk
@@ -655,10 +846,6 @@ pub fn outline_at(contents: &[ShapeEntry], t: f64) -> crate::mask::MaskPolyline 
 /// outline sits over its own fill. The buffer starts transparent: a shape layer
 /// is its art and nothing else.
 ///
-/// The fill's coverage comes from the **mask rasteriser** — the same scanline
-/// walk, with the same two vertical subsamples, that decides which pixels a mask
-/// gates. One path type, one rasteriser.
-///
 /// `t` is the **layer's** own clock, the one its masks and its paint are
 /// read on: it is what a keyframed trim is sampled at.
 // The box is four numbers and the raster is two; bundling them into a struct
@@ -681,6 +868,7 @@ pub fn rasterise_contents(
         (min_x, min_y, max_x, max_y),
         t,
         (false, crate::oklab::OKLAB),
+        false,
     )
 }
 
@@ -692,205 +880,43 @@ pub fn rasterise_contents_in(
     h: u32,
     (min_x, min_y, max_x, max_y): (f64, f64, f64, f64),
     t: f64,
-    (display, project): (bool, u32),
+    mix: (bool, u32),
+    deep: bool,
 ) -> Vec<u8> {
-    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
-    if w == 0 || h == 0 {
-        return rgba;
+    let bounds = (min_x, min_y, max_x, max_y);
+    if deep {
+        draw::contents::<ink::Sixteen, 8>(contents, (w, h), bounds, t, mix)
+    } else {
+        draw::contents::<ink::Eight, 4>(contents, (w, h), bounds, t, mix)
     }
-    let sx = f64::from(w) / (max_x - min_x).max(1e-9);
-    let sy = f64::from(h) / (max_y - min_y).max(1e-9);
+}
 
-    let contents = morph::resolved(contents, t);
-    let items = modifier::lowered(&contents);
-    for run in runs(&items) {
-        // A combined run is drawn once, with the paint and the modifiers of the
-        // **first** item in it; the ones after it lend their path and
-        // nothing else. A run of one is every shape nobody has combined.
-        let Some(item) = items.get(run.start).map(|art| art.item) else {
-            continue;
-        };
-        let opacity = (item.opacity.value_at(t).clamp(0.0, 100.0) / 100.0) as f32;
-        if opacity <= 0.0 {
-            continue;
-        }
-        let Some(art) = Art::at(&items, run, t) else {
-            continue;
-        };
-
-        // The copies the repeater asks for, drawn **last first** so the
-        // original ends up on top of the copies made from it — which is what
-        // After Effects draws, and the only order in which turning the count up
-        // does not hide the shape you already had.
-        for (copy, ramp) in modifier::copies_at(art.mods, t).into_iter().rev() {
-            let opacity = opacity * ramp as f32;
-            if opacity <= 0.0 {
-                continue;
-            }
-            // The copy's own transform and the shift into the buffer's
-            // coordinates, composed into one: the rasteriser works from the
-            // origin, so the art is moved to the box's top-left as it is
-            // placed. An item nobody has repeated is placed by the identity, so
-            // this is exactly the subtraction it has always been.
-            let to_box = copy.then(&Affine::translation(-min_x, -min_y));
-            let placed = art.placed(&to_box);
-
-            if let Some(fill) = item.fill_shown().map(|c| colour::at(c, t)) {
-                // All the contours at once, so a boolean's hole is a hole: the
-                // crossings have to be counted across the whole shape, not one
-                // ring at a time. An open path fills as if a straight line
-                // closed it, as in After Effects. Its outline below stays open.
-                let joined: Vec<BezierPath>;
-                let filled = if placed.iter().all(|p| p.closed) {
-                    &placed
-                } else {
-                    joined = placed
-                        .iter()
-                        .map(|p| {
-                            let mut vertices = p.vertices.clone();
-                            // The closing edge is straight, so the ends'
-                            // handles don't bend it.
-                            if !p.closed {
-                                if let Some(first) = vertices.first_mut() {
-                                    first.tan_in = (0.0, 0.0);
-                                }
-                                if let Some(last) = vertices.last_mut() {
-                                    last.tan_out = (0.0, 0.0);
-                                }
-                            }
-                            BezierPath {
-                                vertices,
-                                closed: true,
-                            }
-                        })
-                        .collect();
-                    &joined
-                };
-                let coverage = crate::mask::rasterise_paths(filled, w, h, sx, sy, true);
-                match item.ramp_at(t, &to_box, (sx, sy), (display, project)) {
-                    None => {
-                        let colour = crate::pixels::solid_rgba(fill);
-                        let alpha = f32::from(colour[3]) / 255.0;
-                        for (px, c) in rgba.chunks_exact_mut(4).zip(coverage) {
-                            over(
-                                px,
-                                [colour[0], colour[1], colour[2]],
-                                (f32::from(c) / 255.0) * opacity * alpha,
-                            );
-                        }
-                    }
-                    Some(ramp) => {
-                        for (i, (px, c)) in rgba.chunks_exact_mut(4).zip(coverage).enumerate() {
-                            if c == 0 {
-                                continue;
-                            }
-                            let (x, y) =
-                                ((i % w as usize) as f64 + 0.5, (i / w as usize) as f64 + 0.5);
-                            let (colour, alpha) = ramp.at(x, y);
-                            over(px, colour, (f32::from(c) / 255.0) * opacity * alpha);
-                        }
-                    }
-                }
-            }
-
-            let width = item.stroke_width.value_at(t);
-            if let (Some(stroke), true) =
-                (item.stroke_shown().map(|c| colour::at(c, t)), width > 0.0)
-            {
-                let outline_ramp = item.stroke_ramp_at(t, &to_box, (sx, sy), (display, project));
-                // A gradient outline marks where it covers in white, and the
-                // ramp colours what it marked.
-                let stroke = match outline_ramp {
-                    Some(_) => LinearColour([1.0; 4]),
-                    None => stroke,
-                };
-                // A stroke is a brush run along the path, which is exactly what the
-                // paint rasteriser already does — one widened-path implementation
-                // for both, rather than two that can disagree.
-                // The outline follows the trimmed piece, and it is drawn **open**
-                // whatever the path was: a trim is what turns a closed ring into a
-                // stroke with two ends. A **boolean's** contour is a ring and is
-                // outlined all the way round, so it comes back to its first point.
-                // A copy is a scaled **drawing**, not a scaled path: its outline
-                // and its dashes grow with it, or a copy at half size would be a
-                // shape with an outline twice as heavy.
-                let pieces = art.stroked(&placed, copy.scale(), t);
-                let brushes: Vec<crate::paint::PaintStroke> = pieces
-                    .into_iter()
-                    .filter(|(p, _)| p.len() >= 2)
-                    .map(|(points, pressures)| crate::paint::PaintStroke {
-                        id: item.id,
-                        name: item.name.clone(),
-                        points,
-                        // A vector outline is not a gesture: there is no stylus
-                        // behind it, and its width is the item's own, narrowed
-                        // along the line by a taper where it has one.
-                        pressures,
-                        colour: stroke,
-                        width: width * copy.scale(),
-                        // A vector outline has a hard edge; the rasteriser keeps
-                        // half a pixel of falloff whatever this says, which is the
-                        // anti-aliasing rather than a soft brush.
-                        hardness: 1.0,
-                        shape: crate::paint::BrushShape::Round,
-                        opacity: item.opacity.value_at(t) * ramp,
-                        // A vector outline is drawn whole; a shape item's own trim
-                        // paths are a shape-layer feature, not the brush's,
-                        // so the whole path every time and no clock to read.
-                        start: crate::anim::Property::zero(),
-                        end: crate::anim::Property::fixed(100.0),
-                        mode: crate::paint::PaintMode::Paint,
-                        // A shape item's outline lays its colour down; a blend of
-                        // its own would be a shape-layer feature.
-                        blend: crate::model::BlendMode::Normal,
-                        clone_offset: (0.0, 0.0),
-                        extra: serde_json::Map::new(),
-                    })
-                    .collect();
-                let natural = (max_x - min_x, max_y - min_y);
-                match outline_ramp {
-                    None => crate::paint::apply_strokes(
-                        &mut rgba, w, h, natural.0, natural.1, &brushes, 0.0,
-                    ),
-                    Some(outline_ramp) => {
-                        // Along the line is measured on the lines before the
-                        // dashes cut them, so the colours run on across a gap.
-                        let lines = if outline_ramp.along() {
-                            art.lines(&placed)
-                        } else {
-                            Vec::new()
-                        };
-                        let reach = width * copy.scale() * sx.max(sy) / 2.0;
-                        gradient::paint_ramped(
-                            &mut rgba,
-                            (w, h),
-                            natural,
-                            &brushes,
-                            &outline_ramp,
-                            &lines,
-                            (sx, sy, reach),
-                        );
-                    }
-                }
-            }
-        }
-    }
-    rgba
+#[must_use]
+pub fn needs_depth(contents: &[ShapeEntry], t: f64) -> bool {
+    draw::deep(contents, t)
 }
 
 mod bend;
 pub mod colour;
+mod coverage;
+mod draw;
+pub mod ends;
 pub mod expand;
+mod frozen;
 pub mod geometry;
 pub mod gradient;
+pub mod ink;
+pub mod letters;
 pub mod modifier;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod modifier_tests;
 pub mod morph;
+pub mod pen;
 pub mod primitive;
 mod raster;
 pub mod solid;
+mod start;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

@@ -1,9 +1,11 @@
+use crate::fx::phys::twin::mix32;
 use crate::fx::{
     cpu, params::ParamId, params::Params, params::Value, registry::EffectDef,
     registry::EffectMetadata, registry::Pressed, registry::ResolveCx, schema::EffectSchema,
     schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectValue};
+use crate::pixels::srgb_decode as linear;
 use lumit_fx_macros::Effect;
 
 pub const PASSES: usize = 4;
@@ -177,31 +179,11 @@ pub const LIGHT_RAYS_GROUPS: &[ParamGroup] = &[
 ];
 
 pub const LIGHT_RAYS_ENABLED_WHEN: &[EnabledWhen] = &[
-    EnabledWhen {
-        param: "mask_radius",
-        on: "use_mask",
-        cond: EnabledCond::BoolIs(true),
-    },
-    EnabledWhen {
-        param: "mask_feather",
-        on: "use_mask",
-        cond: EnabledCond::BoolIs(true),
-    },
-    EnabledWhen {
-        param: "shimmer_radius",
-        on: "source_affects_shimmer",
-        cond: EnabledCond::BoolIs(true),
-    },
-    EnabledWhen {
-        param: "reduce_flicker",
-        on: "source_affects_shimmer",
-        cond: EnabledCond::BoolIs(true),
-    },
-    EnabledWhen {
-        param: "revolutions",
-        on: "use_loop",
-        cond: EnabledCond::BoolIs(true),
-    },
+    EnabledWhen::switched("mask_radius", "use_mask"),
+    EnabledWhen::switched("mask_feather", "use_mask"),
+    EnabledWhen::switched("shimmer_radius", "source_affects_shimmer"),
+    EnabledWhen::switched("reduce_flicker", "source_affects_shimmer"),
+    EnabledWhen::switched("revolutions", "use_loop"),
     EnabledWhen {
         param: "based_on",
         on: "colourise",
@@ -465,15 +447,6 @@ impl LightRaysParams {
     }
 }
 
-fn linear(v: u8) -> f32 {
-    let c = f32::from(v) / 255.0;
-    if c <= 0.040_45 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
-
 #[must_use]
 pub fn look(choice: u32) -> Option<Vec<[f32; 4]>> {
     let at = choice.checked_sub(FIRST_LOOK)? as usize;
@@ -498,17 +471,11 @@ pub fn mode_of(choice: u32) -> u32 {
     }
 }
 
-fn hash(mut v: u32) -> u32 {
-    v = v.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
-    let w = ((v >> ((v >> 28) + 4)) ^ v).wrapping_mul(277_803_737);
-    (w >> 22) ^ w
-}
-
 fn corner(c: [i64; 4], period: [i64; 4], octave: u32) -> f32 {
-    let mut h = hash(octave.wrapping_mul(0x9E37_79B9));
+    let mut h = mix32(octave.wrapping_mul(0x9E37_79B9));
     for (v, p) in c.iter().zip(period) {
         let v = if p > 0 { v.rem_euclid(p) } else { *v };
-        h = hash(h ^ (v as u32));
+        h = mix32(h ^ (v as u32));
     }
     h as f32 / u32::MAX as f32
 }
@@ -569,10 +536,7 @@ impl LightRays {
     #[must_use]
     pub fn packed(self, w: u32, h: u32) -> LightRaysParams {
         let (wf, hf) = (w as f32, h as f32);
-        let source = [
-            self.source_x.clamp(-wf, 2.0 * wf),
-            self.source_y.clamp(-hf, 2.0 * hf),
-        ];
+        let source = [self.source_x, self.source_y].map(|v| v.clamp(-1.0e6, 1.0e6));
         let len = (1.0 + self.ray_length.max(0.0)).ln();
         let lengths = self.lengths(len, wf, hf);
         let colourise = mode_of(self.colourise.min(COLOURISE_OPTIONS.len() as u32 - 1));
@@ -968,6 +932,10 @@ impl EffectDef for LightRaysDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(LightRays::DERIVED_DIAG, Value::Float(cx.diag_px));
+    }
+
+    fn spills(&self) -> bool {
+        true
     }
 
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {

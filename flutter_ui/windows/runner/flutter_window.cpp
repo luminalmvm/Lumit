@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <flutter/method_channel.h>
+#include <flutter/method_result_functions.h>
 #include <flutter/standard_method_codec.h>
 #include <flutter_windows.h>
 #include <shlobj.h>
@@ -78,19 +79,18 @@ std::wstring Utf16FromUtf8(const std::string& text) {
   return wide;
 }
 
-// The window is invisible until Flutter's first frame arrives, which is what
-// keeps a half-drawn editor off the screen. The cost of that is a start-up
-// which never gets that far — an engine that cannot make a surface, an error
-// before `runApp` — showing nothing whatever: Lumit sits in Task Manager with
-// no window to close and nothing to report (reported against 0.3.0).
-//
-// So the first frame is given this long, and then the window is shown anyway.
-// A window that has not painted yet can be looked at, moved and closed, and
-// the Dart side puts its own failure screen in it when it has one. Ten seconds
-// rather than one or two: a genuinely slow first start must not be interrupted
-// by its own safety net.
+// The window is invisible until Flutter's first frame arrives, and a start-up
+// which never gets that far would leave no window to close. So the first frame
+// is given this long, and then the window is shown anyway. Ten seconds rather
+// than one or two: a genuinely slow first start must not be interrupted by its
+// own safety net.
 constexpr UINT_PTR kShowAnywayTimer = 1;
 constexpr UINT kShowAnywayAfterMs = 10000;
+
+// How long Dart is given to name the open project before Lumit reopens
+// without one (GraphicsLost).
+constexpr UINT_PTR kReopenTimer = 2;
+constexpr UINT kReopenAfterMs = 3000;
 
 // Displays come and go in bursts (a monitor waking, a dock plugged in), so
 // Dart is told once they have settled.
@@ -308,29 +308,14 @@ bool FlutterWindow::OnCreate() {
   // creation / destruction in the startup path.
   flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
       frame.right - frame.left, frame.bottom - frame.top, project_);
-  // Ensure that basic setup of the controller was successful.
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
+    flutter_controller_ = nullptr;
+    ::RemovePropW(GetHandle(), kOpenProp);
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
 
-  // Which card Flutter draws with, for the engine, which shares the Viewer's
-  // picture onto that card and checks it is the one it draws on. The LUID as
-  // 16 hex digits, high part first. Set long before the first Viewer frame.
-  Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
-  DXGI_ADAPTER_DESC adapter_desc;
-  if (flutter_controller_->engine()->GetGraphicsAdapter(
-          adapter.GetAddressOf()) &&
-      SUCCEEDED(adapter->GetDesc(&adapter_desc))) {
-    wchar_t luid[17];
-    swprintf_s(luid, L"%08lx%08lx",
-               static_cast<unsigned long>(adapter_desc.AdapterLuid.HighPart),
-               adapter_desc.AdapterLuid.LowPart);
-    ::SetEnvironmentVariableW(L"LUMIT_FLUTTER_ADAPTER", luid);
-  }
-
-  // The zero-copy Viewer texture bridge: registers engine-created D3D
-  // shared textures with Flutter over the 'lumit/viewer_texture' channel. Built
+  // The zero-copy Viewer texture bridge: registers Vulkan viewer images with Flutter over the 'lumit/viewer_texture' channel. Built
   // here, once the engine exists; a null registrar leaves the Viewer on the
   // read-back path (the Dart side falls back automatically).
   if (auto* registrar = flutter_controller_->engine()->GetRegistrarForPlugin(
@@ -418,6 +403,10 @@ bool FlutterWindow::OnCreate() {
           }
         }
         const HWND hwnd = floating_window ? floating_window : GetHandle();
+        if (method == "mainHandle") {
+          result->Success(flutter::EncodableValue(reinterpret_cast<int64_t>(GetHandle())));
+          return;
+        }
         if (method == "adopt") {
           if (floating_window) {
             floating::Adopt(
@@ -571,6 +560,7 @@ bool FlutterWindow::OnCreate() {
                                     : std::get_if<bool>(&found->second);
             return value && *value;
           };
+          listening_for_quit_ = true;
           keep_running_ = flag("keep");
           tray_open_ = text("open");
           tray_quit_ = text("quit");
@@ -622,7 +612,8 @@ bool FlutterWindow::OnCreate() {
           }
           backdrop_ = kind;
           backdrop_dark_ = dark;
-          const bool showing = SetBackdrop(hwnd, kind, dark);
+          const bool showing =
+              SetBackdrop(hwnd, solid_only_ ? "" : kind, dark);
           // The window's own surface is cleared under Flutter (WM_ERASEBKGND).
           ::InvalidateRect(hwnd, nullptr, TRUE);
           result->Success(flutter::EncodableValue(showing));
@@ -698,13 +689,17 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
 
-  // Flutter asks Dart before quitting only when this is the last window, so
-  // with a floating window open Lumit would quit without asking about
-  // unsaved work. Dart is asked to quit instead, which asks the question and
-  // ends the run. The floating windows stay as they are, so the next start
-  // opens them where they were.
-  if (message == WM_CLOSE && floating::Any()) {
-    Tell("lumit/window", "quit");
+  // Flutter asks Dart before quitting only when this is the last window of
+  // the process, and the text services and ANGLE keep hidden ones of their
+  // own. Dart sends "background" just after it starts listening for "quit".
+  // Until then there is no work to save. The floating windows stay as they
+  // are, so the next start opens them where they were.
+  if (message == WM_CLOSE) {
+    if (listening_for_quit_) {
+      Tell("lumit/window", "quit");
+    } else {
+      ::PostQuitMessage(0);
+    }
     return 0;
   }
 
@@ -720,6 +715,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_TIMER:
+      if (wparam == kReopenTimer) {
+        Reopen(L"");
+        return 0;
+      }
       if (wparam == kDisplaysTimer) {
         ::KillTimer(hwnd, kDisplaysTimer);
         Tell("lumit/window", "displaysChanged");
@@ -738,7 +737,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       break;
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
     // A display came, went or changed: the floating windows' places are
     // looked at again (lib/shell/dock_widget.dart).
@@ -806,7 +807,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       if (backdrop_ == "tint" || backdrop_ == "blur") {
         Win32Window::MessageHandler(hwnd, message, wparam, lparam);
-        SetBackdrop(hwnd, backdrop_, backdrop_dark_);
+        SetBackdrop(hwnd, solid_only_ ? "" : backdrop_, backdrop_dark_);
         Tell("lumit/window", "backdrop");
         return 0;
       }
@@ -853,6 +854,23 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       return TRUE;
     }
+  }
+
+  // What the Vulkan shell has to say about the card
+  // (native/vulkan/windows_compositor.h).
+  static const UINT graphics = ::RegisterWindowMessageW(L"LumitGraphics");
+  if (message == graphics) {
+    if (wparam == 3) {
+      VulkanUnavailable();
+      ::ExitProcess(EXIT_FAILURE);
+    }
+    if (wparam == 1) {
+      GraphicsLost();
+    } else {
+      solid_only_ = true;
+      Tell("lumit/window", "backdrop");
+    }
+    return 0;
   }
 
   // Explorer started again and the tray with it, empty.
@@ -1015,6 +1033,52 @@ void FlutterWindow::TrayMenu() {
   } else if (chosen == 2) {
     Tell("lumit/window", "quit");
   }
+}
+
+void FlutterWindow::VulkanUnavailable() {
+  ::MessageBoxW(nullptr,
+                L"Lumit could not start Vulkan. Make sure Vulkan is "
+                L"installed.",
+                L"Lumit", MB_OK | MB_ICONERROR);
+}
+
+void FlutterWindow::GraphicsLost() {
+  // The next start must not take this Lumit for one that opens things.
+  ::RemovePropW(GetHandle(), kKeepRunningProp);
+  ::RemovePropW(GetHandle(), kOpenProp);
+  ::MessageBoxW(nullptr, L"The graphics driver was reset. Lumit will reopen.",
+                L"Lumit", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+  ::SetTimer(GetHandle(), kReopenTimer, kReopenAfterMs, nullptr);
+  flutter::MethodChannel<>(flutter_controller_->engine()->messenger(),
+                           "lumit/window",
+                           &flutter::StandardMethodCodec::GetInstance())
+      .InvokeMethod(
+          "reopen", nullptr,
+          std::make_unique<flutter::MethodResultFunctions<>>(
+              [this](const flutter::EncodableValue* project) {
+                const auto* path =
+                    project ? std::get_if<std::string>(project) : nullptr;
+                Reopen(path ? Utf16FromUtf8(*path) : L"");
+              },
+              [this](const std::string&, const std::string&,
+                     const flutter::EncodableValue*) { Reopen(L""); },
+              [this] { Reopen(L""); }));
+}
+
+void FlutterWindow::Reopen(const std::wstring& project) {
+  std::wstring line = L"\"" + ExePath() + L"\"";
+  if (!project.empty()) {
+    line += L" \"" + project + L"\"";
+  }
+  STARTUPINFOW startup{sizeof(startup)};
+  PROCESS_INFORMATION started{};
+  if (::CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0,
+                       nullptr, nullptr, &startup, &started)) {
+    ::CloseHandle(started.hThread);
+    ::CloseHandle(started.hProcess);
+  }
+  // Not an ordinary exit: that waits for a card that no longer answers.
+  ::TerminateProcess(::GetCurrentProcess(), EXIT_FAILURE);
 }
 
 void FlutterWindow::Tell(const char* channel, const char* method) {

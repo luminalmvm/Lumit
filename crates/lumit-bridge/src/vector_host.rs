@@ -70,7 +70,7 @@ fn source_of(project: Option<&Path>, f: &lumit_core::model::FootageItem) -> Sour
     let media = path.map(|path| lumit_media::sequence::MediaSource {
         path,
         sequence_fps: f.sequence_fps(),
-        source_layer: f.file_layer(),
+        source_layer: f.source_layer,
         render_pass: f.interpretation.render_pass.clone(),
         interpret: lumit_render::source::interpretation(f),
         stamp: None,
@@ -136,19 +136,10 @@ impl lumit_lottie::Host for Host {
 /// A decoded frame as display sRGB, eight bits, straight alpha.
 #[cfg(feature = "media")]
 fn still_of(frame: lumit_media::decode::DecodedFrame) -> lumit_lottie::Still {
-    let rgba = match frame.format {
-        lumit_media::decode::PixelFormat::Srgb8 => frame.rgba,
-        lumit_media::decode::PixelFormat::LinearF32 => (0..frame.rgba.len() / 16)
-            .flat_map(|n| {
-                let px = lumit_core::pixels::f32_px(&frame.rgba, n);
-                lumit_core::pixels::solid_rgba(lumit_core::model::LinearColour(px))
-            })
-            .collect(),
-    };
     lumit_lottie::Still {
         width: frame.width,
         height: frame.height,
-        rgba,
+        rgba: crate::media::srgb8(frame),
     }
 }
 

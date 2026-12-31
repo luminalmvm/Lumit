@@ -5,11 +5,13 @@
 
 import '../../api.dart';
 import '../../frb_generated.dart';
+import '../../lib.dart';
 import '../composition.dart';
 import '../cut.dart';
 import '../effect.dart';
 import '../footage.dart';
 import '../layer.dart';
+import '../layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
@@ -290,6 +292,7 @@ class BridgeSpoken {
   /// measures, and a break gives its own stretch.
   final int heardStartFrame;
   final int heardEndFrame;
+  final int silenceMs;
 
   /// Indices into the transcript's `items`, `rows`, `clips` and
   /// `speakers`, `u32::MAX` for none.
@@ -324,6 +327,7 @@ class BridgeSpoken {
     required this.endFrame,
     required this.heardStartFrame,
     required this.heardEndFrame,
+    required this.silenceMs,
     required this.item,
     required this.index,
     required this.row,
@@ -345,6 +349,7 @@ class BridgeSpoken {
       endFrame.hashCode ^
       heardStartFrame.hashCode ^
       heardEndFrame.hashCode ^
+      silenceMs.hashCode ^
       item.hashCode ^
       index.hashCode ^
       row.hashCode ^
@@ -368,6 +373,7 @@ class BridgeSpoken {
           endFrame == other.endFrame &&
           heardStartFrame == other.heardStartFrame &&
           heardEndFrame == other.heardEndFrame &&
+          silenceMs == other.silenceMs &&
           item == other.item &&
           index == other.index &&
           row == other.row &&
@@ -459,9 +465,8 @@ class BridgeTranscriptExport {
   /// Keep the filler words.
   final bool fillers;
 
-  /// The frames to write, the end exclusive.
-  final int startFrame;
-  final int endFrame;
+  /// The frames to write, each end exclusive.
+  final List<BridgeFrameSpan> spans;
 
   /// For subtitles: the most characters on a line, and lines on screen.
   final int charsPerLine;
@@ -472,8 +477,7 @@ class BridgeTranscriptExport {
     required this.speakers,
     required this.timecodes,
     required this.fillers,
-    required this.startFrame,
-    required this.endFrame,
+    required this.spans,
     required this.charsPerLine,
     required this.lines,
   });
@@ -484,8 +488,7 @@ class BridgeTranscriptExport {
       speakers.hashCode ^
       timecodes.hashCode ^
       fillers.hashCode ^
-      startFrame.hashCode ^
-      endFrame.hashCode ^
+      spans.hashCode ^
       charsPerLine.hashCode ^
       lines.hashCode;
 
@@ -498,8 +501,7 @@ class BridgeTranscriptExport {
           speakers == other.speakers &&
           timecodes == other.timecodes &&
           fillers == other.fillers &&
-          startFrame == other.startFrame &&
-          endFrame == other.endFrame &&
+          spans == other.spans &&
           charsPerLine == other.charsPerLine &&
           lines == other.lines;
 }
@@ -544,12 +546,20 @@ class BridgeWordRun {
 
 /// A correction to a transcript: `remove` words from `at` become `texts`.
 class BridgeWordsEdit {
+  final BridgeRational? boundary;
+  final List<String>? expected;
+  final BridgeRational? start;
+  final BridgeRational? end;
   final FootageReference item;
   final int at;
   final int remove;
   final List<String> texts;
 
   const BridgeWordsEdit({
+    this.boundary,
+    this.expected,
+    this.start,
+    this.end,
     required this.item,
     required this.at,
     required this.remove,
@@ -558,13 +568,24 @@ class BridgeWordsEdit {
 
   @override
   int get hashCode =>
-      item.hashCode ^ at.hashCode ^ remove.hashCode ^ texts.hashCode;
+      boundary.hashCode ^
+      expected.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
+      item.hashCode ^
+      at.hashCode ^
+      remove.hashCode ^
+      texts.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeWordsEdit &&
           runtimeType == other.runtimeType &&
+          boundary == other.boundary &&
+          expected == other.expected &&
+          start == other.start &&
+          end == other.end &&
           item == other.item &&
           at == other.at &&
           remove == other.remove &&

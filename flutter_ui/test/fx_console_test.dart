@@ -133,6 +133,37 @@ void main() {
       expect(applied, 'blur');
     });
 
+    testWidgets('the arrows keep the highlighted row in sight', (tester) async {
+      await open(
+        tester,
+        FxConsoleModel(entries: [
+          for (var i = 0; i < 30; i++)
+            effect('Effect $i', group: i < 15 ? 'Blur' : 'Stylise'),
+        ]),
+      );
+      final list = tester.getRect(find.byType(ListView));
+      void shows(String label) {
+        final row = tester.getRect(item(label));
+        expect(row.top >= list.top && row.bottom <= list.bottom, isTrue);
+      }
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+      for (var i = 0; i < 19; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      shows('Effect 20');
+      for (var i = 0; i < 21; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      }
+      await tester.pump();
+      shows('Effect 29');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      shows('Effect 0');
+    });
+
     testWidgets('the category strip narrows the list, and All lets it back',
         (tester) async {
       await open(

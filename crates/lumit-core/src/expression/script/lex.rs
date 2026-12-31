@@ -39,6 +39,7 @@ const SINGLE: [&str; 6] = ["!", "~", "?", ":", "=", "."];
 /// An expression is a few lines to a few hundred. A megabyte of it is a file
 /// somebody made to see what happens.
 const MAX_SOURCE_BYTES: usize = 256 * 1024;
+const MAX_TEMPLATE_DEPTH: u32 = 16;
 
 pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
     if source.len() > MAX_SOURCE_BYTES {
@@ -72,6 +73,7 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
             continue;
         }
         if c == '/' && chars.get(i + 1) == Some(&'*') {
+            let start = i;
             i += 2;
             loop {
                 match chars.get(i) {
@@ -80,18 +82,16 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
                         i += 2;
                         break;
                     }
-                    Some(c) => {
-                        if *c == '\n' || *c == '\r' {
-                            newline = true;
-                            line += 1;
-                        }
-                        i += 1;
-                    }
+                    Some(_) => i += 1,
                 }
             }
+            let breaks = breaks(&chars, start, i);
+            newline |= breaks > 0;
+            line += breaks;
             continue;
         }
 
+        let start = i;
         let tok = if c.is_ascii_digit() || (c == '.' && next_is_digit(&chars, i + 1)) {
             number(&chars, &mut i, line)?
         } else if c == '"' || c == '\'' {
@@ -99,7 +99,7 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
             Tok::Str(string(&chars, &mut i, c, line)?)
         } else if c == '`' {
             i += 1;
-            template(&chars, &mut i, line)?
+            template(&chars, &mut i, line, 0)?
         } else if c.is_alphabetic() || c == '_' || c == '$' {
             let start = i;
             while chars
@@ -114,6 +114,7 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
                 p.chars()
                     .enumerate()
                     .all(|(n, pc)| chars.get(i + n) == Some(&pc))
+                    && !(**p == "?." && next_is_digit(&chars, i + 2))
             });
             match found {
                 Some(p) => {
@@ -128,6 +129,7 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
             line,
             newline_before: newline,
         });
+        line += breaks(&chars, start, i);
         newline = false;
     }
     out.push(Token {
@@ -136,6 +138,16 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
         newline_before: true,
     });
     Ok(out)
+}
+
+fn breaks(chars: &[char], start: usize, end: usize) -> u32 {
+    (start..end)
+        .filter(|i| match chars.get(*i) {
+            Some('\n') => i.checked_sub(1).and_then(|i| chars.get(i)) != Some(&'\r'),
+            Some('\r' | '\u{2028}' | '\u{2029}') => true,
+            _ => false,
+        })
+        .count() as u32
 }
 
 fn next_is_digit(chars: &[char], i: usize) -> bool {
@@ -208,7 +220,38 @@ fn escape(chars: &[char], i: &mut usize, line: u32) -> Result<Option<char>, Stri
         'f' => Some('\u{c}'),
         'v' => Some('\u{b}'),
         'x' => return hex(i, 2),
-        'u' => return hex(i, 4),
+        'u' if chars.get(*i) == Some(&'{') => {
+            *i += 1;
+            let close = chars.iter().skip(*i).take(9).position(|c| *c == '}');
+            let read = hex(i, close.unwrap_or(0))?;
+            *i += 1;
+            return Ok(read);
+        }
+        'u' => {
+            let unit = |i: &mut usize| {
+                let text: String = chars.get(*i..*i + 4)?.iter().collect();
+                let unit = u16::from_str_radix(&text, 16).ok()?;
+                *i += 4;
+                Some(unit)
+            };
+            let first =
+                unit(i).ok_or_else(|| format!("line {line}: an escape that does not read"))?;
+            let mut units = vec![first];
+            if (0xD800..0xDC00).contains(&first) && chars.get(*i..*i + 2) == Some(&['\\', 'u']) {
+                let mut after = *i + 2;
+                if let Some(low @ 0xDC00..=0xDFFF) = unit(&mut after) {
+                    units.push(low);
+                    *i = after;
+                }
+            }
+            char::decode_utf16(units)
+                .next()
+                .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+        }
+        '\r' if chars.get(*i) == Some(&'\n') => {
+            *i += 1;
+            None
+        }
         '\n' | '\r' => None,
         other => Some(other),
     })
@@ -237,7 +280,11 @@ fn string(chars: &[char], i: &mut usize, quote: char, line: u32) -> Result<Strin
     }
 }
 
-fn template(chars: &[char], i: &mut usize, line: u32) -> Result<Tok, String> {
+fn template(chars: &[char], i: &mut usize, line: u32, depth: u32) -> Result<Tok, String> {
+    if depth > MAX_TEMPLATE_DEPTH {
+        return Err(format!("line {line}: text nested too deep"));
+    }
+    let opened = *i;
     let mut pieces = Vec::new();
     let mut text = String::new();
     loop {
@@ -257,23 +304,32 @@ fn template(chars: &[char], i: &mut usize, line: u32) -> Result<Tok, String> {
             Some('$') if chars.get(*i + 1) == Some(&'{') => {
                 *i += 2;
                 let start = *i;
-                let mut depth = 1u32;
-                while depth > 0 {
+                let mut open = 1u32;
+                while open > 0 {
                     match chars.get(*i) {
                         None => return Err(format!("line {line}: text that never closes")),
-                        Some('{') => depth += 1,
-                        Some('}') => depth -= 1,
+                        Some(quote @ ('"' | '\'')) => {
+                            *i += 1;
+                            string(chars, i, *quote, line)?;
+                            continue;
+                        }
+                        Some('`') => {
+                            *i += 1;
+                            template(chars, i, line, depth + 1)?;
+                            continue;
+                        }
+                        Some('{') => open += 1,
+                        Some('}') => open -= 1,
                         Some(_) => {}
                     }
                     *i += 1;
                 }
                 pieces.push(TemplatePiece::Text(std::mem::take(&mut text)));
+                let above = line - 1 + breaks(chars, opened, start);
+                let code = chars.get(start..*i - 1).unwrap_or_default();
+                let above = std::iter::repeat_n('\n', above as usize);
                 pieces.push(TemplatePiece::Code(
-                    chars
-                        .get(start..*i - 1)
-                        .unwrap_or_default()
-                        .iter()
-                        .collect(),
+                    above.chain(code.iter().copied()).collect(),
                 ));
             }
             Some(c) => {

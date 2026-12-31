@@ -40,6 +40,12 @@ pub(crate) fn feed(
             h.update(b"reflection");
             feed_f64(h, reflection);
         }
+        let grazing = at(&m.grazing);
+        if grazing != 0.0 {
+            h.update(b"grazing");
+            feed_f64(h, grazing);
+            m.grazing_colour.iter().for_each(|c| feed_f64(h, at(c)));
+        }
     } else if m.holdout || shadows[..2].contains(&(lumit_core::model::ShadowMode::Only as u8)) {
         // Set to Only or a holdout, a layer draws differently with no light too.
         h.update(b"shadow only");

@@ -72,8 +72,7 @@ pub fn parse(name: &str, extension: &str, text: &str) -> Result<Chain> {
         // `cccid` is refused where the config names one (`config.rs`), and an
         // effect has no field to name one with.
         "cc" | "ccc" | "cdl" => {
-            let mut chain = clf::parse_clf(name, text)?;
-            chain.ops.truncate(1);
+            let chain = clf::parse_first(name, text)?;
             if chain.ops.is_empty() {
                 return Err(ColourError::Parse {
                     what: name.to_string(),
@@ -139,6 +138,15 @@ mod tests {
             &chain.ops[0],
             Op::Cdl { params, .. } if params.slope == [1.1, 1.0, 0.9]
         ));
+
+        let cdl = format!(
+            r#"<ColorDecisionList xmlns="urn:ASC:CDL:v1.01">
+          <InputDescription>Log</InputDescription>
+          <ViewingDescription>A projector</ViewingDescription>
+          <ColorDecision><MediaRef ref="A001C001.mov"/>{cc}</ColorDecision></ColorDecisionList>"#
+        );
+        let chain = parse("shot.cdl", "cdl", &cdl).expect("parses");
+        assert_eq!(chain.ops.len(), 1);
 
         let err = parse("empty.cdl", "cdl", "<ColorDecisionList/>");
         assert!(matches!(err, Err(ColourError::Parse { .. })), "{err:?}");

@@ -3,9 +3,11 @@
 // Mixer's strip are the same object, so all three build their menu from these
 // rows, and the two heads add the same track rows.
 
+import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/panels/timeline_capabilities.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
@@ -19,7 +21,8 @@ import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart' show byEffectLabel;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'package:lumit_flutter/src/rust/api/composition/layer_edit.dart';
+import '../state/layer_edits.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'lower_behind.dart';
 import 'normalise_commands.dart';
@@ -48,28 +51,39 @@ void writeSend(LayerReference layer, UuidValue bus,
 
 Widget muteSendRow(LayerReference layer, BridgeSend send,
         {required VoidCallback close, required VoidCallback onChanged}) =>
-    MenuRow(
-      key: ValueKey<String>('send-mute-${send.bus}'),
-      onPressed: () {
-        close();
-        try {
-          writeSend(layer, send.bus, muted: !send.muted);
-        } catch (_) {
-          // A locked layer refuses quietly.
-        }
-        onChanged();
-      },
-      child: MenuLabel(l10n.audioSendMute, ticked: send.muted),
-    );
+    commandRow(l10n.audioSendMute, () {
+      try {
+        writeSend(layer, send.bus, muted: !send.muted);
+      } catch (_) {
+        // A locked layer refuses quietly.
+      }
+      onChanged();
+    }, close, id: 'send-mute-${send.bus}', ticked: send.muted);
 
 /// A picture layer's sound moved on to an Audio layer of its own, and the
 /// picture layer muted. A layer with no sound to move says so in the status line.
-Future<void> detachLayerAudio(LumitState app, BridgeLayerEntry entry) async {
+Future<void> detachLayerAudio(
+    LumitState app, List<BridgeLayerEntry> entries) async {
+  var refused = false;
+  final project = entries.length > 1 ? app.project : null;
+  project?.beginUndoGroup();
   try {
-    await entry.layer.detachAudio();
-  } catch (_) {
-    app.postNotice(l10n.detachAudioNoSound);
+    for (final e in entries) {
+      if (e.info.switches.locked ||
+          e.info.kind == BridgeLayerKind.audio ||
+          e.info.kind == BridgeLayerKind.bus) {
+        continue;
+      }
+      try {
+        await e.layer.detachAudio();
+      } catch (_) {
+        refused = true;
+      }
+    }
+  } finally {
+    project?.endUndoGroup();
   }
+  if (refused) app.postNotice(l10n.detachAudioNoSound);
 }
 
 /// The layers a menu opened on [clicked] acts on: everything picked when it is
@@ -86,10 +100,17 @@ List<BridgeLayerEntry> audioMenuTargets(BridgeLayerEntry clicked,
 /// Whether a volume or a pan stands off zero at [frame]. A keyed one resets at
 /// the playhead, so one already at zero there has nothing to reset.
 bool levelMoved(BridgeScalar scalar, CompositionReference comp, int frame) =>
+    scalar is BridgeScalar_Expression ||
     (scalar is BridgeScalar_Static
         ? scalar.field0
         : sampledScalar(scalar, timeOfFrame(comp, frame))) !=
     0;
+
+BridgeScalar levelReset(
+        BridgeScalar scalar, CompositionReference comp, int frame) =>
+    scalar is BridgeScalar_Expression
+        ? const BridgeScalar.static_(0)
+        : scalarWithValueAt(scalar, 0, comp, frame);
 
 Widget audioEffectFlyout(VoidCallback dismiss, ValueChanged<String> onAdd) {
   final effects = [
@@ -121,13 +142,6 @@ Widget audioEffectFlyout(VoidCallback dismiss, ValueChanged<String> onAdd) {
   );
 }
 
-/// The menu a sound layer wears, grouped: the layer's own commands, where its
-/// sound goes, the copy, its label, and Delete last. [extra] is what only the
-/// surface it opened on knows about, such as a track's lane picture or a strip's
-/// fader, and stands after the layer's own switches. A [pictureRow] is a picture
-/// layer whose sound has yet to be detached, and until it is, nothing that mixes
-/// it can act. [renameAction] and [duplicateAction] are the keys that do those
-/// two on the surface the menu opened on, null where they do something else.
 List<Widget> audioLayerRows({
   required LumitTheme theme,
   required CompositionReference comp,
@@ -140,50 +154,54 @@ List<Widget> audioLayerRows({
   required VoidCallback onRename,
   required VoidCallback onChanged,
   List<Widget> extra = const [],
-  bool pictureRow = false,
+  required bool hasPicture,
+  required int? revision,
   String? renameAction = 'layer.rename',
   String? duplicateAction = 'layer.duplicate',
   double normaliseTargetDb = -1,
 }) {
   final info = entry.info;
   final switches = info.switches;
-  final ids = [for (final t in targets) t.layer.internallayerId];
   final locked = targets.every((t) => t.info.switches.locked);
   final canRename = !switches.locked && targets.length == 1;
   final sounding = [
     for (final t in targets)
       if (t.info.kind != BridgeLayerKind.bus) t,
   ];
-  void flip(BridgeLayerSwitch which, bool on) {
-    closeParent();
-    try {
-      comp.setSwitchOnLayers(
-          clicked: entry.layer.internallayerId,
-          layers: ids,
-          switch_: which,
-          on_: on);
-    } catch (_) {
-      // A locked layer refuses, and quietly.
-    }
+  void apply(BridgeLayerEdit action) {
+    editLayers(app, comp, targets.map((t) => t.layer), action, revision);
     onChanged();
   }
 
-  void each(void Function(BridgeLayerEntry target) write) {
+  void duck(UuidValue? behind) {
+    final next = <BridgeDuck?, List<LayerReference>>{};
+    for (final t in targets) {
+      if (t.layer.internallayerId == behind) continue;
+      final value = behind == null ? null : duckFrom(t.info.duck, behind);
+      (next[value] ??= []).add(t.layer);
+    }
+    var at = revision;
     asOneUndoStep(app.project, () {
-      for (final t in targets) {
-        try {
-          write(t);
-        } catch (_) {
-          // A locked layer refuses, and the rest still take it.
+      for (final MapEntry(key: value, value: layers) in next.entries) {
+        if (editLayers(app, comp, layers, BridgeLayerEdit.duck(value: value), at) ==
+            null) {
+          break;
         }
+        at = null;
       }
     });
     onChanged();
   }
 
+  void flip(BridgeLayerSwitch which, bool on) {
+    closeParent();
+    apply(BridgeLayerEdit.switch_(which: which, enabled: on));
+  }
+
   final volumeOff =
-      targets.any((t) => levelMoved(t.info.volumeDb, comp, frame));
-  final panOff = targets.any((t) => levelMoved(t.info.pan, comp, frame));
+      targets.any((t) => levelMoved(t.info.volumeDb, onClock(comp, t.layer), frame));
+  final panOff =
+      targets.any((t) => levelMoved(t.info.pan, onClock(comp, t.layer), frame));
 
   Widget switchRow(String key, String label, bool ticked, VoidCallback act,
           {String? action}) =>
@@ -194,12 +212,7 @@ List<Widget> audioLayerRows({
       );
 
   final isBus = info.kind == BridgeLayerKind.bus;
-  // Asked as the menu opens, which is a gesture. Sound with a picture is what
-  // can stand on a layer of its own.
-  final canDetach = !isBus &&
-      info.kind != BridgeLayerKind.audio &&
-      switches.audible &&
-      entry.layer.hasPicture();
+  final canDetach = hasPicture && info.carriesPictureSound;
   final rename = MenuRow(
     key: const ValueKey<String>('audio-menu-rename'),
     enabled: canRename,
@@ -208,45 +221,76 @@ List<Widget> audioLayerRows({
       onRename();
     },
     child: MenuLabel(l10n.rename,
-        action: renameAction, ticked: false, enabled: canRename),
+        action: renameAction, enabled: canRename),
   );
   final lock = switchRow('lock', l10n.switchLock, switches.locked,
       () => flip(BridgeLayerSwitch.locked, !switches.locked),
       action: 'layer.lock.toggle');
+  final ripple = switchRow('ripple', l10n.cutIncludeInRipple,
+      !switches.excludeFromRipple,
+      () => flip(BridgeLayerSwitch.excludeFromRipple, !switches.excludeFromRipple));
   final detach = MenuRow(
     key: const ValueKey<String>('audio-menu-detach'),
     onPressed: () async {
       closeParent();
-      await detachLayerAudio(app, entry);
+      await detachLayerAudio(app, [
+        for (final t in targets)
+          if (t.info.switches.audible) t,
+      ]);
       onChanged();
     },
-    child: MenuLabel(l10n.menuDetachAudio, ticked: false),
+    child: MenuLabel(l10n.menuDetachAudio),
   );
   final delete = MenuRow(
     key: const ValueKey<String>('audio-menu-delete'),
     enabled: !locked,
     onPressed: () {
       closeParent();
-      each((t) => t.layer.delete());
+      apply(const BridgeLayerEdit.remove());
     },
     child: MenuLabel(l10n.delete,
-        action: 'edit.delete.selection', ticked: false, enabled: !locked),
+        action: 'edit.delete.selection', enabled: !locked),
   );
-  if (pictureRow) {
-    return [rename, detach, lock, const MenuDivider(), delete];
-  }
+  BridgeAudioChannelLayout? format;
+  try {
+    format = entry.layer.audioChannelLayout();
+  } catch (_) {}
   return [
     rename,
+    if (format != null && !locked)
+      SubmenuRow(
+        key: const ValueKey<String>('audio-menu-format'),
+        closeParent: closeParent,
+        submenu: (dismiss) => FloatSurface(width: 140, child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+          for (final (layout, label) in [
+            (BridgeAudioChannelLayout.mono, l10n.audioFormatMono),
+            (BridgeAudioChannelLayout.stereo, l10n.audioFormatStereo),
+          ])
+            MenuRow(
+              key: ValueKey<String>('audio-menu-format-${layout.name}'),
+              onPressed: () {
+                dismiss();
+                apply(BridgeLayerEdit.channels(layout: layout));
+              },
+              child: MenuLabel(label, ticked: format == layout),
+            ),
+        ])),
+        child: MenuLabel(l10n.audioChannelFormat),
+      ),
     switchRow('mute', l10n.audioMute, !switches.audible,
         () => flip(BridgeLayerSwitch.audible, !switches.audible)),
     switchRow('solo', l10n.switchSolo, switches.solo,
         () => flip(BridgeLayerSwitch.solo, !switches.solo)),
     switchRow('solo-safe', l10n.audioSoloSafe, info.soloSafe, () {
       closeParent();
-      each((t) => t.layer.setSoloSafe(enabled: !info.soloSafe));
+      apply(BridgeLayerEdit.soloSafe(enabled: !info.soloSafe));
     }),
     switchRow('bypass', l10n.cutBypassEffects, !switches.fx,
         () => flip(BridgeLayerSwitch.fx, !switches.fx)),
+    if (!isBus) ripple,
     lock,
     const MenuDivider(),
     MenuRow(
@@ -254,60 +298,49 @@ List<Widget> audioLayerRows({
       enabled: volumeOff,
       onPressed: () {
         closeParent();
-        each((t) => t.layer.setVolumeDb(
-            value: scalarWithValueAt(t.info.volumeDb, 0, comp, frame)));
+        apply(BridgeLayerEdit.resetLevel(pan: false, frame: frame));
       },
-      child: MenuLabel(l10n.audioResetVolume, ticked: false, enabled: volumeOff),
+      child: MenuLabel(l10n.audioResetVolume, enabled: volumeOff),
     ),
     MenuRow(
       key: const ValueKey<String>('audio-menu-reset-pan'),
       enabled: panOff,
       onPressed: () {
         closeParent();
-        each((t) => t.layer.setPan(
-            value: scalarWithValueAt(t.info.pan, 0, comp, frame)));
+        apply(BridgeLayerEdit.resetLevel(pan: true, frame: frame));
       },
-      child: MenuLabel(l10n.audioResetPan, ticked: false, enabled: panOff),
+      child: MenuLabel(l10n.audioResetPan, enabled: panOff),
     ),
     if (targets.any((t) => t.info.audioGainDb != 0))
       MenuRow(
         key: const ValueKey<String>('audio-menu-reset-gain'),
         onPressed: () {
           closeParent();
-          each((t) {
-            if (t.info.audioGainDb != 0) t.layer.setAudioGainDb(db: 0);
-          });
+          apply(const BridgeLayerEdit.gain(db: 0));
         },
-        child: MenuLabel(l10n.clipResetGain, ticked: false),
+        child: MenuLabel(l10n.clipResetGain),
       ),
     if (!isBus)
-      MenuRow(
-        key: const ValueKey<String>('audio-menu-normalise'),
-        onPressed: () async {
-          closeParent();
-          await normaliseLayers(app, comp, frame, normaliseTargetDb, sounding,
-              then: onChanged);
-        },
-        child: MenuLabel(l10n.audioNormalise, ticked: false),
-      ),
+      commandRow(
+          l10n.audioNormalise,
+          () => normaliseLayers(app, comp, normaliseTargetDb, sounding,
+              then: onChanged),
+          closeParent,
+          id: 'audio-menu-normalise'),
     // Several at once, moved by one change so their balance holds.
     if (!isBus && sounding.length > 1)
-      MenuRow(
-        key: const ValueKey<String>('audio-menu-normalise-together'),
-        onPressed: () {
-          closeParent();
-          normaliseTogether(app, normaliseTargetDb,
-              layers: sounding, then: onChanged);
-        },
-        child: MenuLabel(l10n.audioNormaliseTogether, ticked: false),
-      ),
+      commandRow(
+          l10n.audioNormaliseTogether,
+          () => normaliseTogether(app, normaliseTargetDb,
+              layers: sounding, then: onChanged),
+          closeParent,
+          id: 'audio-menu-normalise-together'),
     // The clip menu's loudness list, over every clip of the picked layers. A
     // layer that is one file has no loudness call yet, so it needs clips.
     if (!isBus && targets.any((t) => t.info.clips.isNotEmpty))
       loudnessRow(
         key: 'audio-menu-loudness',
         close: closeParent,
-        tickColumn: true,
         onLoudness: (lufs) => normaliseClips(app, lufs, [
           for (final t in sounding)
             for (final c in t.info.clips) (t.layer, c.id),
@@ -319,30 +352,23 @@ List<Widget> audioLayerRows({
       loudnessRow(
         key: 'audio-menu-loudness-together',
         close: closeParent,
-        tickColumn: true,
         label: l10n.audioNormaliseLoudnessTogether,
         onLoudness: (lufs) => normaliseTogether(app, lufs,
             layers: sounding, then: onChanged, loudness: true),
       ),
     if (!isBus)
-      MenuRow(
-        key: const ValueKey<String>('audio-menu-beats'),
-        onPressed: () {
-          closeParent();
-          detectCompBeats(app, comp, layer: entry.layer);
-        },
-        child: MenuLabel(l10n.menuDetectBeats, ticked: false),
-      ),
+      commandRow(l10n.menuDetectBeats,
+          () => detectCompBeats(app, comp, layer: entry.layer), closeParent,
+          id: 'audio-menu-beats'),
     ...extra,
     const MenuDivider(),
     ...audioRouteRows(
       comp: comp,
       entry: entry,
       targets: targets,
-      app: app,
+      apply: apply,
       buses: buses,
       closeParent: closeParent,
-      onChanged: onChanged,
     ),
     SubmenuRow(
       key: const ValueKey<String>('audio-menu-automation'),
@@ -358,7 +384,7 @@ List<Widget> audioLayerRows({
                 key: ValueKey<String>('audio-menu-automation-${mode.name}'),
                 onPressed: () {
                   dismiss();
-                  each((t) => t.layer.setAutomationMode(mode: mode));
+                  apply(BridgeLayerEdit.automation(mode: mode));
                 },
                 child: MenuLabel(automationModeLabel(mode),
                     ticked: info.automationMode == mode),
@@ -366,25 +392,24 @@ List<Widget> audioLayerRows({
           ],
         ),
       ),
-      child: MenuLabel(l10n.audioAutomation, ticked: false),
+      child: MenuLabel(l10n.audioAutomation),
     ),
     SubmenuRow(
       key: const ValueKey<String>('audio-menu-duck'),
       closeParent: closeParent,
       submenu: (dismiss) => LowerBehindFlyout(
           entry: entry,
-          targets: targets,
           dismiss: dismiss,
-          onChanged: onChanged),
-      child: MenuLabel(l10n.audioLowerBehind, ticked: false),
+        onPick: duck),
+      child: MenuLabel(l10n.audioLowerBehind),
     ),
     if (canDetach) detach,
     SubmenuRow(
       key: const ValueKey<String>('audio-menu-add-effect'),
       closeParent: closeParent,
       submenu: (dismiss) => audioEffectFlyout(dismiss,
-          (name) => each((t) => t.layer.addEffect(name: name))),
-      child: MenuLabel(l10n.audioAddEffect, ticked: false),
+          (name) => apply(BridgeLayerEdit.effect(name: name))),
+      child: MenuLabel(l10n.audioAddEffect),
     ),
     const MenuDivider(),
     MenuRow(
@@ -392,10 +417,10 @@ List<Widget> audioLayerRows({
       enabled: !locked,
       onPressed: () {
         closeParent();
-        each((t) => t.layer.duplicate());
+        apply(const BridgeLayerEdit.duplicate());
       },
       child: MenuLabel(l10n.menuDuplicate,
-          action: duplicateAction, ticked: false, enabled: !locked),
+          action: duplicateAction, enabled: !locked),
     ),
     SubmenuRow(
       key: const ValueKey<String>('audio-menu-label'),
@@ -403,12 +428,10 @@ List<Widget> audioLayerRows({
       submenu: (dismiss) => FloatSurface(
         child: labelChips(theme, keyPrefix: 'audio-menu-label', onPick: (label) {
           dismiss();
-          each((t) {
-            if (t.layer.getLabel() != label) t.layer.setLabel(label: label);
-          });
+          apply(BridgeLayerEdit.label(value: label));
         }),
       ),
-      child: MenuLabel(l10n.tipLabelColour, ticked: false),
+      child: MenuLabel(l10n.tipLabelColour),
     ),
     const MenuDivider(),
     delete,
@@ -419,8 +442,7 @@ List<Widget> audioLayerRows({
 /// track keeps its pitch, and the picked clips' level brought to the Normalise
 /// target or back to 0 dB. A row given no action is left out, except Reset gain
 /// where [resetGainShown], which greys while no picked clip is off 0 dB.
-/// [tickColumn] leaves room for a tick on every row, for a menu whose rows all
-/// keep one. [onLoudness] normalises to a loudness, in LUFS, picked from a list.
+/// [onLoudness] normalises to a loudness, in LUFS, picked from a list.
 /// [onTogether], for a pick of several, moves them all by one change: null for
 /// the Normalise target, or a loudness in LUFS.
 List<Widget> soundClipRows({
@@ -432,20 +454,9 @@ List<Widget> soundClipRows({
   ValueChanged<double?>? onTogether,
   bool resetGainShown = false,
   VoidCallback? onResetGain,
-  bool tickColumn = false,
 }) {
   Widget row(String key, String label, VoidCallback? act, {bool? ticked}) =>
-      MenuRow(
-        key: ValueKey<String>('sound-clip-$key'),
-        enabled: act != null,
-        onPressed: () {
-          close();
-          act?.call();
-        },
-        child: MenuLabel(label,
-            ticked: ticked ?? (tickColumn ? false : null),
-            enabled: act != null),
-      );
+      commandRow(label, act, close, id: 'sound-clip-$key', ticked: ticked);
   return [
     if (onKeepPitch != null)
       row('keep-pitch', l10n.menuKeepPitch, onKeepPitch, ticked: keepPitch),
@@ -457,13 +468,11 @@ List<Widget> soundClipRows({
       loudnessRow(
           key: 'sound-clip-loudness',
           close: close,
-          tickColumn: tickColumn,
           onLoudness: onLoudness),
     if (onTogether != null && onLoudness != null)
       loudnessRow(
           key: 'sound-clip-loudness-together',
           close: close,
-          tickColumn: tickColumn,
           label: l10n.audioNormaliseLoudnessTogether,
           onLoudness: onTogether),
     if (resetGainShown) row('reset-gain', l10n.clipResetGain, onResetGain),
@@ -474,7 +483,6 @@ Widget loudnessRow({
   required String key,
   required VoidCallback close,
   required ValueChanged<double> onLoudness,
-  bool tickColumn = false,
   String? label,
 }) =>
     SubmenuRow(
@@ -499,8 +507,7 @@ Widget loudnessRow({
           ],
         ),
       ),
-      child: MenuLabel(label ?? l10n.audioNormaliseLoudness,
-          ticked: tickColumn ? false : null),
+      child: MenuLabel(label ?? l10n.audioNormaliseLoudness),
     );
 
 /// What a track head adds to [audioLayerRows], the same in the Cut and Audio
@@ -519,7 +526,7 @@ List<Widget> soundHeadRows({
   VoidCallback? resetHeight,
 }) {
   Widget row(String key, String label, VoidCallback? act,
-          {String? action, bool ticked = false}) =>
+          {String? action, bool? ticked}) =>
       MenuRow(
         key: ValueKey<String>('sound-head-$key'),
         enabled: act != null,
@@ -565,10 +572,9 @@ List<Widget> audioRouteRows({
   required CompositionReference comp,
   required BridgeLayerEntry entry,
   required List<BridgeLayerEntry> targets,
-  required LumitState app,
+  required ValueChanged<BridgeLayerEdit> apply,
   required List<BridgeLayerEntry> buses,
   required VoidCallback closeParent,
-  required VoidCallback onChanged,
 }) {
   final info = entry.info;
   final self = entry.layer.internallayerId;
@@ -587,25 +593,9 @@ List<Widget> audioRouteRows({
         onPressed: () {
           dismiss();
           act();
-          onChanged();
         },
         child: MenuLabel(label, ticked: on, enabled: enabled),
       );
-  void each(void Function(BridgeLayerEntry target) write) {
-    var refused = false;
-    asOneUndoStep(app.project, () {
-      for (final t in targets) {
-        try {
-          write(t);
-        } catch (_) {
-          // A locked layer refuses quietly, and the rest still take it.
-          if (!t.info.switches.locked) refused = true;
-        }
-      }
-    });
-    if (refused) app.postNotice(l10n.audioRouteRefused);
-  }
-
   return [
     SubmenuRow(
       key: const ValueKey<String>('atl-route-output'),
@@ -620,8 +610,7 @@ List<Widget> audioRouteRows({
                 'atl-route-master',
                 info.output == null,
                 l10n.audioRouteMaster,
-                () => each((t) => t.layer
-                    .setAudioRoutes(output: null, sends: t.info.sends)),
+                () => apply(const BridgeLayerEdit.output()),
                 dismiss),
             for (final bus in reachable)
               () {
@@ -630,16 +619,14 @@ List<Widget> audioRouteRows({
                     'atl-route-output-${bus.layer.internallayerId}',
                     on,
                     bus.info.name,
-                    () => each((t) => t.layer.setAudioRoutes(
-                        output: bus.layer.internallayerId,
-                        sends: t.info.sends)),
+                    () => apply(BridgeLayerEdit.output(bus: bus.layer.internallayerId)),
                     dismiss,
                     enabled: on || allowed(bus));
               }(),
           ],
         ),
       ),
-      child: MenuLabel(l10n.audioRouteOutput, ticked: false),
+      child: MenuLabel(l10n.audioRouteOutput),
     ),
     if (reachable.isNotEmpty)
       SubmenuRow(
@@ -659,25 +646,14 @@ List<Widget> audioRouteRows({
                       'atl-route-send-$id',
                       on,
                       bus.info.name,
-                      () => each((t) => t.layer.setAudioRoutes(
-                            output: t.info.output,
-                            sends: [
-                              for (final s in t.info.sends)
-                                if (s.bus != id) s,
-                              if (!on)
-                                BridgeSend(
-                                    bus: id,
-                                    level: const BridgeScalar.static_(0),
-                                    pre: false),
-                            ],
-                          )),
+                      () => apply(BridgeLayerEdit.send(bus: id, enabled: !on)),
                       dismiss,
                       enabled: on || allowed(bus));
                 }(),
             ],
           ),
         ),
-        child: MenuLabel(l10n.audioRouteSendTo, ticked: false),
+        child: MenuLabel(l10n.audioRouteSendTo),
       ),
     if (info.sends.isNotEmpty)
       SubmenuRow(
@@ -699,16 +675,12 @@ List<Widget> audioRouteRows({
                             ?.info
                             .name ??
                         '',
-                    () => each((t) {
-                          if (t.info.sends.any((s) => s.bus == send.bus)) {
-                            writeSend(t.layer, send.bus, muted: !send.muted);
-                          }
-                        }),
-                    dismiss),
+                    () => apply(BridgeLayerEdit.muteSend(bus: send.bus, muted: !send.muted)),
+                     dismiss),
             ],
           ),
         ),
-        child: MenuLabel(l10n.audioSendMute, ticked: false),
+        child: MenuLabel(l10n.audioSendMute),
       ),
   ];
 }

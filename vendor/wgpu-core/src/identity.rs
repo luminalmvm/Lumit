@@ -3,7 +3,18 @@ use crate::{
     lock::{rank, Mutex},
     Epoch, Index,
 };
-use std::{fmt::Debug, marker::PhantomData};
+use std::{
+    fmt::Debug,
+    marker::PhantomData,
+    sync::atomic::{AtomicU32, Ordering},
+};
+
+/// Ids are compared across instances, so each manager starts on epochs of its
+/// own. Otherwise the first device of a new instance equals a lost one's.
+fn first_epoch() -> Epoch {
+    static MANAGERS: AtomicU32 = AtomicU32::new(0);
+    1 + (MANAGERS.fetch_add(1, Ordering::Relaxed) % (1 << 16) << 12)
+}
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum IdSource {
@@ -38,6 +49,7 @@ enum IdSource {
 pub(super) struct IdentityValues {
     free: Vec<(Index, Epoch)>,
     next_index: Index,
+    first_epoch: Epoch,
     count: usize,
     // Sanity check: The allocation logic works under the assumption that we don't
     // do a mix of allocating ids from here and providing ids manually for the same
@@ -63,8 +75,7 @@ impl IdentityValues {
             None => {
                 let index = self.next_index;
                 self.next_index += 1;
-                let epoch = 1;
-                Id::zip(index, epoch)
+                Id::zip(index, self.first_epoch)
             }
         }
     }
@@ -120,6 +131,7 @@ impl<T: Marker> IdentityManager<T> {
                 IdentityValues {
                     free: Vec::new(),
                     next_index: 0,
+                    first_epoch: first_epoch(),
                     count: 0,
                     id_source: IdSource::None,
                 },
@@ -134,9 +146,17 @@ fn test_epoch_end_of_life() {
     use crate::id;
     let man = IdentityManager::<id::markers::Buffer>::new();
     let id1 = man.process();
-    assert_eq!(id1.unzip(), (0, 1));
+    let (index, epoch) = id1.unzip();
+    assert_eq!(index, 0);
     man.free(id1);
     let id2 = man.process();
-    // confirm that the epoch 1 is no longer re-used
-    assert_eq!(id2.unzip(), (0, 2));
+    // confirm that the first epoch is no longer re-used
+    assert_eq!(id2.unzip(), (0, epoch + 1));
+}
+
+#[test]
+fn ids_of_two_managers_differ() {
+    use crate::id;
+    let [a, b] = [(); 2].map(|()| IdentityManager::<id::markers::Device>::new().process());
+    assert_ne!(a, b);
 }

@@ -368,7 +368,7 @@ impl ProjectReference {
             let mut layer = lumit_core::edits::base_layer(
                 row.name.clone(),
                 LayerKind::Sequence {
-                    clips: row.clips.clone(),
+                    clips: row.clips.clone().into(),
                 },
                 plan.length,
                 transform,
@@ -591,6 +591,7 @@ fn plan(files: &[File], found: &[Found], angles: BridgeMulticamAngles, starts: b
         let n = (t.to_f64() * fps).round() as i64;
         rate.time_of_frame(n).map_or(t, |c| c.0)
     };
+    let frame = rate.time_of_frame(1).map_or(Rational::ZERO, |c| c.0);
     // The shared clock from the earliest file lined up.
     let earliest = found
         .iter()
@@ -642,9 +643,11 @@ fn plan(files: &[File], found: &[Found], angles: BridgeMulticamAngles, starts: b
         // The row for this file: its group's first row with room for it.
         let fits = |row: &Row, start: Rational| {
             let end = start.checked_add(length).unwrap_or(start);
-            !row.clips
-                .iter()
-                .any(|c| c.place_start < end && start < c.place_end())
+            let after = start.checked_add(frame).unwrap_or(start);
+            !row.clips.iter().any(|c| {
+                let touches = c.place_start < start && c.place_end() < after;
+                c.place_start < end && start < c.place_end() && !touches
+            })
         };
         let free_at = |row: &Row| {
             row.clips
@@ -704,10 +707,12 @@ fn plan(files: &[File], found: &[Found], angles: BridgeMulticamAngles, starts: b
             let end = start.checked_add(length).unwrap_or(start);
             clip = clip.stretched(start, end).unwrap_or(clip);
         }
-        rows[r].clips.push(clip);
-        if rows[r].size.is_none() {
-            rows[r].size = size;
+        for before in &mut rows[r].clips {
+            if before.place_start < start {
+                *before = before.trim_end(start).unwrap_or_else(|| before.clone());
+            }
         }
+        rows[r].clips.push(clip);
     }
     // Picture rows above sound rows, each kind in the order its first file
     // was given.
@@ -834,10 +839,18 @@ impl ProjectReference {
             let c = clips
                 .iter()
                 .find(|c| c.source == ClipSource::Footage(item))?;
+            let before = match c.source_out.checked_sub(c.source_in).ok()? {
+                taken if taken == c.place_duration => c.source_in,
+                taken => Rational::from_f64_on_grid(
+                    c.source_in.to_f64() * c.place_duration.to_f64() / taken.to_f64(),
+                    Rational::FLICK_DEN,
+                )
+                .ok()?,
+            };
             c.place_start
                 .checked_add(offset)
                 .ok()?
-                .checked_sub(c.source_in)
+                .checked_sub(before)
                 .ok()
         };
         let (mine, refs) = (
@@ -865,7 +878,7 @@ impl ProjectReference {
                 unsynced: mine.0.iter().map(|f| f.name.clone()).collect(),
             });
         };
-        let mut clips = our_clips.clone();
+        let mut clips = our_clips.to_vec();
         let (mut synced, mut uncertain, mut unsynced) = (0, Vec::new(), Vec::new());
         for (f, d) in mine.0.iter().zip(refs.0) {
             let now = zero(our_clips, ours.start_offset.0, f.item);
@@ -908,24 +921,9 @@ impl ProjectReference {
             }
         }
         clips.sort_by_key(|c| c.place_start);
-        if clips != *our_clips {
-            // The row's span follows its clips and the comp grows to hold
-            // them, as every other clip edit does, in one undo step.
-            let end = lumit_core::sequence::clips_span(&clips)
-                .and_then(|(_, end)| end.checked_add(ours.start_offset.0).ok());
+        if clips != **our_clips {
             let layer = crate::api::layer::LayerReference::new(self.id, comp, layer);
-            let mut ops = layer.clip_ops(clips, ours.start_offset)?;
-            if let Some(end) = end.filter(|end| *end > mc.duration.0) {
-                ops.push(Op::SetCompSettings {
-                    comp,
-                    name: mc.name.clone(),
-                    width: mc.width,
-                    height: mc.height,
-                    frame_rate: mc.frame_rate,
-                    duration: Duration(whole_frames(mc.frame_rate, end)),
-                    background: mc.background,
-                });
-            }
+            let ops = layer.clip_ops(clips, ours.start_offset)?;
             state
                 .write()
                 .map_err(|_| BridgeError::WriteFailed)?

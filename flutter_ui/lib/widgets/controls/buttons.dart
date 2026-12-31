@@ -7,11 +7,12 @@ import '../../theme/motion.dart';
 import '../../theme/theme.dart';
 import '../../theme/style_sheet.dart';
 import 'base.dart';
+import 'selection.dart';
 import 'motion.dart';
 
 /// Enter, numpad Enter and Space, once per press (never on key repeat) —
 /// what "press the focused control" means for every house control.
-const Map<ShortcutActivator, Intent> _activateShortcuts = {
+const Map<ShortcutActivator, Intent> activateShortcuts = {
   SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
       ActivateIntent(),
   SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false):
@@ -19,6 +20,68 @@ const Map<ShortcutActivator, Intent> _activateShortcuts = {
   SingleActivator(LogicalKeyboardKey.space, includeRepeats: false):
       ActivateIntent(),
 };
+
+class ControlTap extends StatefulWidget {
+  final VoidCallback onTap;
+  final GestureTapUpCallback? onSecondaryTapUp;
+  final GestureTapUpCallback? onTertiaryTapUp;
+  final double? radius;
+  final Widget child;
+
+  const ControlTap({
+    super.key,
+    required this.onTap,
+    this.onSecondaryTapUp,
+    this.onTertiaryTapUp,
+    this.radius,
+    required this.child,
+  });
+
+  @override
+  State<ControlTap> createState() => _ControlTapState();
+}
+
+class _ControlTapState extends State<ControlTap> {
+  final _focus = ControlFocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = ThemeScope.of(context).theme.m;
+    return FocusableActionDetector(
+      focusNode: _focus,
+      shortcuts: activateShortcuts,
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+          widget.onTap();
+          return null;
+        }),
+      },
+      child: ListenableBuilder(
+        listenable: _focus,
+        builder: (context, child) => DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: _focus.hasPrimaryFocus
+              ? m.focusRing(radius: widget.radius ?? m.rSm, inset: true)
+              : const BoxDecoration(),
+          child: child,
+        ),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          onSecondaryTapUp: widget.onSecondaryTapUp,
+          onTertiaryTapUp: widget.onTertiaryTapUp,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
 
 /// The house button, in the faces the materials give it:
 ///
@@ -94,6 +157,10 @@ class _HouseButtonState extends State<HouseButton> {
     super.dispose();
   }
 
+  void _release() {
+    if (mounted) setState(() => _down = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
@@ -119,16 +186,7 @@ class _HouseButtonState extends State<HouseButton> {
             : ghost && !widget.active && !widget.current && !lit
                 ? t.textSecondary
                 : t.textPrimary);
-    final capitals = t.kicker.copyWith(
-        fontSize: t.body.fontSize,
-        color: label,
-        letterSpacing:
-            t.kicker.letterSpacing! * t.body.fontSize! / t.kicker.fontSize!);
-    final pad = (widget.padding ??
-            (widget.small
-                ? const EdgeInsets.symmetric(horizontal: 5, vertical: 2)
-                : const EdgeInsets.symmetric(horizontal: 8, vertical: 3))) +
-        const EdgeInsets.all(1);
+    final pad = _paddingOf(widget);
     final radius = BorderRadius.circular(m.rAction);
     final step = widget.snaps
         ? MotionSpec.still
@@ -159,10 +217,7 @@ class _HouseButtonState extends State<HouseButton> {
               primary: widget.primary,
               style: dressed),
           child: DefaultTextStyle(
-            style: widget.primary
-                ? capitals
-                : (widget.dropdown ? t.body : t.bodyStrong)
-                    .copyWith(color: label),
+            style: _labelOf(t, widget).copyWith(color: label),
             child: widget.dropdown
                 ? _face(widget.child)
                 : _centred(_capitalised(t, widget.child, widget.primary)),
@@ -173,7 +228,7 @@ class _HouseButtonState extends State<HouseButton> {
       enabled: enabled,
       autofocus: widget.autofocus,
       mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onPressed?.call();
@@ -196,9 +251,9 @@ class _HouseButtonState extends State<HouseButton> {
                 }
               }
             : null,
-        onPointerUp: enabled ? (_) => setState(() => _down = false) : null,
+        onPointerUp: enabled ? (_) => _release() : null,
         onPointerCancel:
-            enabled ? (_) => setState(() => _down = false) : null,
+            enabled ? (_) => _release() : null,
         child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onPressed,
@@ -221,28 +276,13 @@ class _HouseButtonState extends State<HouseButton> {
 
 /// The label, held in the middle of whatever box the button was given.
 ///
-/// **Why this is needed at all.** A `Container`'s padding passes its own
-/// constraints straight down, so a button handed a *height* — the dialog
-/// footer states 24 (§12A.4), a bar states its own — hands the label a **tight**
-/// box 2px shorter. A paragraph in a tight box stretches to fill it and then
-/// paints its single line at the **top**, which is the "the text sits
-/// off-centre" every dialog footer showed: the label's rectangle was centred
-/// while its words were not.
-///
-/// **An `Align` with both factors set to 1** is the whole fix, and the factors
-/// are the point: they make it shrink-wrap, so under the loose constraints
-/// every other button gets it is exactly the size of the child and a button
-/// that was sizing itself to its own words still does, to the pixel. Under a
-/// stated height it is forced to that height instead and centres the label in
-/// it. `Container(alignment:)` would have centred too — and also made every
-/// button in a bounded row grow to that row's full height, which is a different
-/// change to every bar in the application.
-///
-/// A plain `Column` would centre as well, and was tried: it *reports* an
-/// overflow wherever a caller states a box **smaller** than its label, and the
-/// Export dialog has one such caller today. That is worth finding on its own
-/// account, but it is not this fix's business to start failing the suite over —
-/// `Align` takes the too-small box the way the padding always silently did.
+/// A `Container`'s padding passes its own constraints straight down, so a button
+/// handed a *height* hands the label a **tight** box, and a paragraph in a tight
+/// box paints its single line at the **top**. With both factors set to 1 the
+/// `Align` shrink-wraps, so a button sizing itself to its own words still does.
+/// `Container(alignment:)` would make every button in a bounded row grow to that
+/// row's full height, and a `Column` reports an overflow wherever a caller
+/// states a box **smaller** than its label.
 Widget _centred(Widget label) => Align(
       alignment: Alignment.center,
       widthFactor: 1,
@@ -270,6 +310,41 @@ Widget _face(Widget face) => LayoutBuilder(
 /// once, and [LumitTheme.kickerCase] sets it on the way to the screen. A child
 /// that is anything but a bare [Text] (an icon, a row) is handed back
 /// untouched.
+EdgeInsets _paddingOf(HouseButton button) =>
+    (button.padding ??
+        (button.small
+            ? const EdgeInsets.symmetric(horizontal: 5, vertical: 2)
+            : const EdgeInsets.symmetric(horizontal: 8, vertical: 3))) +
+    const EdgeInsets.all(1);
+
+TextStyle _labelOf(LumitTheme t, HouseButton button) => button.primary
+    ? t.kicker.copyWith(
+        fontSize: t.body.fontSize,
+        letterSpacing:
+            t.kicker.letterSpacing! * t.body.fontSize! / t.kicker.fontSize!)
+    : button.dropdown
+        ? t.body
+        : t.bodyStrong;
+
+Size lineSize(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final size = Size(painter.width.ceilToDouble(), painter.height);
+  painter.dispose();
+  return size;
+}
+
+double houseButtonWidth(BuildContext context, HouseButton button) {
+  final t = ThemeScope.of(context).theme;
+  final label = _capitalised(t, button.child, button.primary) as Text;
+  return lineSize(context, label.data!, _labelOf(t, button)).width +
+      _paddingOf(button).horizontal;
+}
+
 Widget _capitalised(LumitTheme t, Widget child, bool on) =>
     on && child is Text && child.data != null
         ? Text(t.kickerCase(child.data!), style: child.style)
@@ -392,7 +467,7 @@ class _HouseCheckboxState extends State<HouseCheckbox> {
     if (onChanged == null) return labelled(0);
     return FocusableActionDetector(
       focusNode: _focusNode,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           onChanged(!widget.value);
@@ -439,7 +514,7 @@ class _HouseToggleState extends State<HouseToggle> {
     final m = scope.theme.m;
     return FocusableActionDetector(
       focusNode: _focusNode,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onChanged(!widget.value);
@@ -479,7 +554,12 @@ class _HouseToggleState extends State<HouseToggle> {
                     curve: scope.motion.toggle.curve,
                     offset: Offset(
                         widget.value
-                            ? (_width - _knob - 2 * _inset) / _knob
+                            ? (_width - _knob - 2 * _inset) /
+                                _knob *
+                                (Directionality.of(context) ==
+                                        TextDirection.rtl
+                                    ? -1
+                                    : 1)
                             : 0,
                         0),
                     child: Container(
@@ -548,7 +628,7 @@ class _HouseRadioState extends State<HouseRadio> {
     return FocusableActionDetector(
       focusNode: _focusNode,
       enabled: widget.enabled,
-      shortcuts: _activateShortcuts,
+      shortcuts: activateShortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
           widget.onChanged?.call();
@@ -660,23 +740,21 @@ class _HouseCardState extends State<HouseCard> {
             scale: gives && _down ? 0.98 : 1,
             duration: scope.motion.hoverIn.duration,
             curve: scope.motion.hoverIn.curve,
-            child: AnimatedContainer(
-              duration: step.duration,
-              curve: step.curve,
-              height: widget.height,
-              padding: widget.padding,
-              alignment: widget.alignment,
-              decoration: m.raisedBox(
-                context,
-                {
+            child: SelectionFrame(
+              selected: widget.chosen,
+              radius: m.rMd,
+              child: AnimatedContainer(
+                duration: step.duration,
+                curve: step.curve,
+                height: widget.height,
+                padding: widget.padding,
+                alignment: widget.alignment,
+                decoration: m.raisedBox(context, {
                   if (_hover) WidgetState.hovered,
                   if (_down) WidgetState.pressed,
-                },
-                radius: m.rMd,
+                }, radius: m.rMd),
+                child: widget.child,
               ),
-              foregroundDecoration:
-                  m.pickRing(selected: widget.chosen, radius: m.rMd),
-              child: widget.child,
             ),
           ),
         ),

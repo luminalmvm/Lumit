@@ -1,10 +1,10 @@
 // Manual screenshots, sweep: the Addons page of Settings.
 //
-// settings-addons-empty.png is the page on a machine with nothing installed
-// and the catalogue not yet asked for. settings-addons.png is the same page
-// once the runtime and the five packs are in, installed through the page's own
-// Install from file path from folders holding each addon.json with its files
-// beside it, so the shot is of a real install and not a staged list.
+// settings-addons-empty.png is the page on a machine with nothing installed.
+// settings-addons.png is the same page once the runtime and the five packs are
+// in, installed through the page's own Install from file path from folders
+// holding each addon.json with its files beside it, so the shot is of a real
+// install and not a staged list.
 //
 // LUMIT_ADDON_FOLDERS names those folders, separated by the platform's path
 // separator. Without it only the empty shot is taken.

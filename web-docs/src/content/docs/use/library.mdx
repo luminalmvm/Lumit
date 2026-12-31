@@ -10,6 +10,9 @@ import Shot from "../../../components/Shot.astro";
 The **library** is what a profile keeps in Lumit to use in any project. With Lumit Pro it is
 the same on every computer signed in to the account.
 
+**Library** in the [Project panel](/panels/project/#library) is separate, and holds footage, and
+saved compositions and node graphs.
+
 <Shot file="library.png" caption="The Library window without sync, with a font chosen." eager/>
 
 ## The Library window
@@ -20,8 +23,8 @@ the same on every computer signed in to the account.
 - At the top, the sync status and a search. The search finds items by name, folder, kind and
   the line under the name.
 - On the left, **All** and each kind with its count, then **Needs you** while an item waits
-  for a choice, and **Recently deleted**. With sync on, the account's computers are under
-  them, each with when it was last seen.
+  for a choice. With sync on, **Recently deleted** and the account's computers are under
+  them, each computer with when it was last seen.
 - In the middle, the items: under their kinds in **All**, under their folders in a kind.
 - On the right, the chosen item: a preview, where it is, its history and what can be done to
   it.
@@ -30,7 +33,7 @@ the same on every computer signed in to the account.
 
 | Kind | What it holds |
 | --- | --- |
-| **Presets** | Effect, animation, look and material presets, and saved node groups, by group |
+| **Presets** | Effect, animation, look and material presets, palettes, and saved node groups, by group |
 | **Styles** | Styles, with the fonts and pictures in their folders |
 | **Themes** | Your themes |
 | **Fonts** | Fonts added to the library: `.ttf`, `.otf`, `.ttc` and `.otc` files |
@@ -64,7 +67,7 @@ library's LUTs.
 | `Shift` with those, `Shift`-click | Chooses from the last item chosen to this one |
 | `Ctrl`-click | Adds an item to those chosen, or takes it out |
 | `Ctrl`+`A` | Chooses every item listed |
-| `Enter`, double-click | Shows the item in its folder, gets one that is not on this computer, or opens its conflict. In **Recently deleted**, `Enter` restores it |
+| `Enter`, double-click | Shows the item in its folder, gets one that is not on this computer, or opens its conflict. In **Recently deleted**, both restore it |
 | `F2` | Renames it |
 | `Delete`, `Backspace` | Deletes the chosen items |
 | `Ctrl`+`F` | Search |

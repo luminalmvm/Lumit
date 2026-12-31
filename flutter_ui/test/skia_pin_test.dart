@@ -21,7 +21,6 @@ void main() {
   // Test working directory is flutter_ui/.
   final runners = <String, String>{
     'linux': 'linux/runner/my_application.cc',
-    'macos-window': 'macos/Runner/MainFlutterWindow.swift',
     'macos-plist': 'macos/Runner/Info.plist',
     'windows': 'windows/runner/main.cpp',
   }.map((name, path) => MapEntry(name, File(path).readAsStringSync()));

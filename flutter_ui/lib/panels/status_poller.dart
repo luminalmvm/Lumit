@@ -5,9 +5,8 @@
 // while, and it happens somewhere else: on its own thread, over the media file,
 // while you carry on editing. The engine keeps how it is getting on as a
 // *value* rather than a stream, so the card that reports it asks twice a second
-// while something is moving and stops asking the moment it is not. All three
-// cards did exactly that, in three copies down to the comments; this is the one
-// copy, and each card keeps only the sentence it says.
+// while something is moving and stops asking the moment it is not. Each card
+// keeps only the sentence it says.
 //
 // **Read, not subscribed to.** There is no stream to hold and nothing to
 // unsubscribe: a press moves no document revision, so there is nothing to

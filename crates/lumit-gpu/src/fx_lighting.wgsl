@@ -34,11 +34,11 @@ struct Params {
     // z = accepts shadows: 0 off, 1 on, 2 only the shadows.
     // w = this layer's own caster, or -1.
     base: vec4<f32>,
-    // x = how many casters, y = the side of their squares, z = 1 for a layer
+    // x = how many casters, y = the side of their pages, z = 1 for a layer
     // that takes no light, only shadows, w = 1 for particles in the scene.
     casters_head: vec4<f32>,
+    grazing: vec4<f32>,
     lights: array<Light, 8>,
-    casters: array<Caster, 16>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -49,6 +49,7 @@ struct Params {
 // Particles in the scene: one over clip w at each texel, nought where none is.
 // Their place is `origin + (du·x + dv·y + normal) / that`.
 @group(0) @binding(6) var points_depth: texture_2d<f32>;
+@group(0) @binding(7) var own_light: texture_2d<f32>;
 
 // How much of a light reaches a particle in the scene, lit as a small ball
 // seen whole: the share of it lit as the camera sees it, so one lit from
@@ -77,6 +78,10 @@ fn lit_by(pos: vec3<f32>, l: Light) -> f32 {
 @group(0) @binding(12) var env_specular_cube: texture_cube<f32>;
 @group(0) @binding(13) var env_sampler: sampler;
 @group(0) @binding(14) var<uniform> environment: Environment;
+@group(0) @binding(15) var cloud_maps: texture_2d_array<f32>;
+@group(0) @binding(16) var<uniform> cloud_shades: CloudShades;
+@group(0) @binding(17) var<storage, read> casters: array<Caster>;
+@group(0) @binding(18) var<storage, read> caster_bins: array<u32>;
 
 fn highlight(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
     var to_light = vec3<f32>(0.0);
@@ -115,8 +120,12 @@ fn lighting(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let f = vec2<f32>(f32(xy.x) + 0.5, f32(xy.y) + 0.5);
     var pos = p.origin.xyz + p.du.xyz * f.x + p.dv.xyz * f.y;
+    var own = 0.0;
     if (p.casters_head.w > 0.5) {
-        let iw = textureLoad(points_depth, xy, 0).r;
+        if (p.dv.w > 0.5) {
+            own = clamp(textureLoad(own_light, xy, 0).r, 0.0, 1.0);
+        }
+        let iw = abs(textureLoad(points_depth, xy, 0).r);
         if (iw <= 0.0) {
             textureStore(dst, xy, o);
             return;
@@ -125,7 +134,7 @@ fn lighting(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let encoded = p.base.y > 0.5;
     let accepts = u32(p.base.z + 0.5);
-    let takes = accepts != 0u && (p.casters_head.x > 0.5 || shadow_maps.head.x > 0.5);
+    let takes = accepts != 0u && (p.casters_head.x > 0.5 || shadow_maps.head.x > 0.5 || cloud_shades.sun.w > 0.5);
     if (p.casters_head.z > 0.5 || accepts == 2u) {
         // Unlit, or showing only its shadows, so only the shadows touch it:
         // each light that falls here dims it by what its casters stopped.
@@ -150,12 +159,13 @@ fn lighting(@builtin(global_invocation_id) gid: vec3<u32>) {
             textureStore(dst, xy, vec4<f32>((d - lo) * o.a, (1.0 - lo) * o.a));
         } else if (encoded) {
             if (o.a > 0.0) {
-                textureStore(dst, xy, vec4<f32>(decode(encode(o.rgb / o.a) * dim) * o.a, o.a));
+                let v = decode(encode(o.rgb / o.a) * dim) * o.a;
+                textureStore(dst, xy, vec4<f32>(mix(v, o.rgb, own), o.a));
             } else {
                 textureStore(dst, xy, o);
             }
         } else {
-            textureStore(dst, xy, vec4<f32>(o.rgb * dim, o.a));
+            textureStore(dst, xy, vec4<f32>(mix(o.rgb * dim, o.rgb, own), o.a));
         }
         return;
     }
@@ -202,6 +212,8 @@ fn lighting(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let lit = max(shine, vec3<f32>(0.0));
     let g = max(gain + metal * lit, vec3<f32>(0.0));
+    let facing = abs(dot(p.normal.xyz, normalise(p.eye.xyz - pos)));
+    let sheen = p.grazing.rgb * pow(max(1.0 - facing, 0.0), 3.0);
     if (encoded) {
         if (o.a <= 0.0) {
             textureStore(dst, xy, o);
@@ -209,9 +221,10 @@ fn lighting(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         // Out of premultiplied linear and into what After Effects would have
         // lit, and back.
-        let v = encode(o.rgb / o.a) * g + (1.0 - metal) * lit;
-        textureStore(dst, xy, vec4<f32>(decode(v) * o.a, o.a));
+        let v = encode(o.rgb / o.a) * g + (1.0 - metal) * lit + sheen;
+        textureStore(dst, xy, vec4<f32>(mix(decode(v) * o.a, o.rgb, own), o.a));
         return;
     }
-    textureStore(dst, xy, vec4<f32>(o.rgb * g + (1.0 - metal) * lit * o.a, o.a));
+    let v = o.rgb * g + ((1.0 - metal) * lit + sheen) * o.a;
+    textureStore(dst, xy, vec4<f32>(mix(v, o.rgb, own), o.a));
 }

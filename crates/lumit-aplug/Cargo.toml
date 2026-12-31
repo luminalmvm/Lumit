@@ -16,6 +16,7 @@ publish = false
 lumit-core = { path = "../lumit-core" }
 # The handshake that proves the process on the other end of the pipe is Lumit.
 lumit-peer = { path = "../lumit-peer" }
+lumit-tether = { path = "../lumit-tether" }
 # The CLAP C declarations, MIT/Apache-2.0. A hand-written binding would be a
 # second copy of somebody else's headers, and the headers move (1.2.2 today).
 clap-sys = "0.5"
@@ -46,6 +47,15 @@ interprocess = "2"
 # The block plane: the shared-memory ring. `memmap2` is `CreateFileMapping` +
 # `MapViewOfFile` on Windows and `mmap` on Unix.
 memmap2 = "0.9"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Performance", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+cc = "1"
 
 [dev-dependencies]
 # The minimal CLAP plugin the host is tested against. Declared here so a plain

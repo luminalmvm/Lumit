@@ -26,7 +26,7 @@ use crate::model::{
     Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, LinearColour, MotionBlur,
     ProjectItem,
 };
-use crate::sequence::Clip;
+use crate::sequence::{Clip, ClipSource};
 use crate::time::{CompTime, Duration, Rational};
 
 const KEPT: usize = 16;
@@ -61,8 +61,21 @@ pub fn with(doc: &Arc<Document>, comp: Uuid, settings: &[Setting]) -> Option<Arc
     if settings.is_empty() {
         return None;
     }
-    static MEMO: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
     let written = serde_json::to_vec(settings).ok()?;
+    cached(doc, comp, written, |made| {
+        for setting in settings {
+            super::rows::write(made, comp, &setting.target, &setting.value);
+        }
+    })
+}
+
+fn cached(
+    doc: &Arc<Document>,
+    comp: Uuid,
+    written: Vec<u8>,
+    apply: impl FnOnce(&mut Document),
+) -> Option<Arc<Document>> {
+    static MEMO: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
     let same = |kept: &Kept| {
         kept.1 == comp && kept.2 == written && std::ptr::eq(kept.0.as_ptr(), Arc::as_ptr(doc))
     };
@@ -77,9 +90,7 @@ pub fn with(doc: &Arc<Document>, comp: Uuid, settings: &[Setting]) -> Option<Arc
         }
     }
     let mut made = Document::clone(doc);
-    for setting in settings {
-        super::rows::write(&mut made, comp, &setting.target, &setting.value);
-    }
+    apply(&mut made);
     let made = Arc::new(made);
     if let Ok(mut memo) = MEMO.lock() {
         memo.retain(|kept| kept.0.strong_count() > 0);
@@ -100,12 +111,37 @@ pub fn for_layer(
     comp_time: f64,
     drivers: Option<&crate::fx::drivers::ResolvedDrivers>,
 ) -> Option<Arc<Document>> {
-    let inst = layer.graph_inputs.as_ref()?;
+    if let Some(clip) = crate::sequence::placement::collapsed(layer, lt) {
+        return for_clip(doc, owner, layer, clip, lt, comp_time);
+    }
     let LayerKind::Precomp { comp: nested } = &layer.kind else {
         return None;
     };
-    let context = context_of(doc, owner, layer, comp_time);
-    document(doc, *nested, Some(inst), lt, Some(&context), drivers)
+    let copy = layer.graph_inputs.as_ref().and_then(|inst| {
+        let context = context_of(doc, owner, layer, comp_time);
+        document(doc, *nested, Some(inst), lt, Some(&context), drivers)
+    });
+    if !layer.extra.contains_key(crate::precomp_camera::FIELD) {
+        return copy;
+    }
+    let source = copy.as_ref().unwrap_or(doc);
+    let Some(camera) = source
+        .comp(*nested)
+        .and_then(|comp| crate::precomp_camera::chosen(comp, layer))
+    else {
+        return copy;
+    };
+    let id = camera.id;
+    cached(
+        source,
+        *nested,
+        format!("camera/{id}").into_bytes(),
+        |made| {
+            if let Some(comp) = made.comp_mut(*nested) {
+                crate::precomp_camera::apply(comp, id);
+            }
+        },
+    )
 }
 
 /// The document a `clip` on Sequence `layer` reads its composition from at
@@ -122,7 +158,7 @@ pub fn for_clip(
     comp_time: f64,
 ) -> Option<Arc<Document>> {
     let inst = clip.inputs.as_ref()?;
-    let crate::sequence::ClipSource::Comp(nested) = clip.source else {
+    let ClipSource::Comp(nested) = clip.source else {
         return None;
     };
     let context = context_of(doc, owner, layer, comp_time);
@@ -199,19 +235,19 @@ pub(crate) fn fitted(
     let Some(slot) = owner.layers.iter().find(|l| l.id == layer) else {
         return false;
     };
-    if !matches!(
-        slot.kind,
-        LayerKind::Footage { .. } | LayerKind::Precomp { .. }
-    ) {
+    if pictured(doc, slot).is_none() {
         return false;
     }
     // As long as the slot ever reads: its own out point on its own clock, and
     // never shorter than the template.
-    let reach = slot
-        .out_point
-        .0
-        .checked_sub(slot.start_offset.0)
-        .ok()
+    let read_to = match &slot.kind {
+        LayerKind::Sequence { clips } => {
+            let latest = |c: &Clip| c.source_bounds().map_or(c.source_out, |b| b.1);
+            clips.iter().map(latest).max()
+        }
+        _ => slot.out_point.0.checked_sub(slot.start_offset.0).ok(),
+    };
+    let reach = read_to
         .filter(|r| *r > owner.duration.0)
         .unwrap_or(owner.duration.0);
     let (sx, sy) = match picture.fit {
@@ -266,11 +302,23 @@ pub(crate) fn fitted(
     else {
         return false;
     };
+    if let LayerKind::Sequence { clips } = &mut slot.kind {
+        for clip in clips.iter_mut() {
+            clip.source = ClipSource::Comp(made_id);
+            clip.inputs = None;
+        }
+        return true;
+    }
     slot.kind = LayerKind::Precomp { comp: made_id };
     // Values a Precomp layer kept for the composition it showed before are
     // not this one's.
     slot.graph_inputs = None;
     true
+}
+
+#[must_use]
+pub fn pictured(doc: &Document, layer: &Layer) -> Option<Uuid> {
+    crate::planes::sources::item(doc, layer).filter(|id| doc.solid(*id).is_none())
 }
 
 const HEARD_STEP_S: f64 = 0.01;

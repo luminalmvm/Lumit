@@ -49,6 +49,18 @@ fn row<'a>(p: &'a ShaderProgram, id: &str) -> &'a ParamSchema {
 }
 
 #[test]
+fn a_shader_reading_host_time_cannot_reuse_an_earlier_picture() {
+    let animated = r"
+        fn shade(uv: vec2<f32>) -> vec4<f32> {
+            let host = lumit;
+            return lumit_sample(uv) * host.time;
+        }
+    ";
+    assert!(program(animated).reads_time);
+    assert!(!program(NINE).reads_time);
+}
+
+#[test]
 fn the_annotation_reader_derives_every_kind() {
     let p = program(NINE);
     assert_eq!(
@@ -289,12 +301,8 @@ fn the_starter_shader_compiles_and_changes_nothing() {
         .expect("the catalogue knows it");
     let source =
         crate::fx::effects::custom_shader::source_of(&inst).expect("a fresh instance has one");
-    assert!(
-        crate::fx::shader::program_for(source).is_ok(),
-        "the starter must pass every refusal the host makes"
-    );
-
-    let program = crate::fx::shader::program_for(source).expect("compiled");
+    let program = crate::fx::shader::program_for(source)
+        .expect("the starter must pass every refusal the host makes");
     let ids: Vec<String> = program.params.iter().map(|p| p.id.to_string()).collect();
     assert_eq!(ids, vec!["gain", "tint"], "the example declares both kinds");
 
@@ -306,43 +314,99 @@ fn the_starter_shader_compiles_and_changes_nothing() {
     );
 }
 
-/// The shader draws as you type, so every settle of the keyboard asks for a new
-/// distinct source. Without a ceiling that is a slow leak with a person on the
-/// other end of it, since the cache cannot let anything go while its entries are
-/// `&'static` (see `program_for`).
-///
-/// Driven against a cache of this test's own, with a ceiling of three: the
-/// shipped one is process-wide and holds four thousand, so a test that filled it
-/// would leave every test scheduled after it unable to read a shader. The lines
-/// under test are the same ones.
 #[test]
-fn a_session_may_not_read_shaders_without_end() {
-    use crate::fx::shader::{program_in, ProgramCache, ShaderRefusal};
-
-    let cache = ProgramCache::default();
-    let source = |n: usize| {
+fn a_parameter_can_carry_a_comment_or_share_a_line() {
+    let source = |fields: &str| {
         format!(
-            "// {n}\nfn shade(uv: vec2<f32>) -> vec4<f32> {{ return vec4<f32>(uv, 0.0, 1.0); }}\n"
+            "struct Params {{ {fields}\n}}\nfn shade(uv: vec2<f32>) -> vec4<f32> {{ return lumit_sample(uv); }}"
         )
     };
-
-    for n in 0..3 {
-        assert!(
-            program_in(&cache, &source(n), 3).is_ok(),
-            "an ordinary shader was refused below the ceiling"
-        );
-    }
-
-    let refused = program_in(&cache, &source(3), 3);
-    assert!(
-        matches!(refused, Err(ShaderRefusal::TooManyPrograms { limit: 3 })),
-        "{refused:?}"
+    let names = |fields: &str| -> Vec<&str> {
+        build(&source(fields))
+            .unwrap()
+            .fields
+            .iter()
+            .map(|f| f.name)
+            .collect()
+    };
+    assert_eq!(names("\nradius: f32, // blur, in pixels"), ["radius"]);
+    assert_eq!(
+        names("a: f32, /* one */ b: vec2<f32>, c: u32"),
+        ["a", "b", "c"]
     );
-    let words = ShaderRefusal::TooManyPrograms { limit: 3 }.to_string();
-    assert!(words.contains('3'), "{words}");
+    let program = build(&source(
+        "\n/// @choice(\"Red, green\", \"Blue\") Pick\npick: u32,",
+    ))
+    .unwrap();
+    assert!(matches!(
+        program.fields[0].params[0].kind,
+        ParamKind::Choice { options, .. } if options.len() == 2
+    ));
+}
 
-    assert!(
-        program_in(&cache, &source(0), 3).is_ok(),
-        "a source already read must still be served after the ceiling"
+#[test]
+fn a_length_reaches_the_shader_in_composition_pixels() {
+    let source = "struct Params {\n\
+        /// @slider(0, 100) @default(20) @unit(px) Radius\n\
+        radius: f32,\n\
+        /// @slider(0, 100) @default(7) Amount\n\
+        amount: f32,\n\
+        /// @point Centre\n\
+        centre: vec2<f32>,\n\
+        };\n\
+        fn shade(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(p.radius); }";
+    let mut e = instantiate("custom_shader").unwrap();
+    e.extra.insert(
+        EXTRA_KEY.to_owned(),
+        serde_json::json!({ "language": "wgsl", "source": source }),
     );
+    let resolve = |px_scale: f32| {
+        crate::fx::resolved::resolve_stack(
+            std::slice::from_ref(&e),
+            0.0,
+            1000.0 * px_scale,
+            px_scale,
+            &MarkerContext::NONE,
+            std::sync::Arc::new(crate::expression::ExpressionContext::detached()),
+        )
+    };
+    let program = program(source);
+    let packed = |ops: &crate::fx::params::ResolvedStack| program.pack(ops.get(0).unwrap().params);
+    let full = packed(&resolve(1.0));
+    assert_eq!(full[..4], 20.0f32.to_le_bytes());
+    assert_eq!(packed(&resolve(0.5)), full);
+    let mut moved = resolve(1.0);
+    moved.rescale_spatial(0.25);
+    assert_eq!(packed(&moved), full);
+}
+
+#[test]
+fn a_counter_on_a_float_keeps_its_ends() {
+    let p = program(
+        r#"
+struct Params {
+    /// @counter(1, 32) @default(1) Iterations
+    iterations: f32,
+}
+
+fn shade(uv: vec2<f32>) -> vec4<f32> {
+    return lumit_sample(uv) * p.iterations;
+}
+"#,
+    );
+    let ParamKind::Float { slider, .. } = row(p, "iterations").kind else {
+        panic!("a number");
+    };
+    assert_eq!(slider, (1.0, 32.0));
+}
+
+#[test]
+fn a_shader_is_switched_off_after_losing_the_card_twice() {
+    let hash = 0x5151_0000_dead_beef;
+    assert!(!switched_off(hash));
+    strike(hash);
+    assert!(!switched_off(hash));
+    strike(hash);
+    assert!(switched_off(hash));
+    assert!(!switched_off(hash + 1));
 }

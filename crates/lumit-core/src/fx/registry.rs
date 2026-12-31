@@ -1,14 +1,6 @@
 //! What an effect *is*, as a value rather than as a variant
 //! (docs/impl/effect-registry.md §2.4, §2.6).
 //!
-//! **In plain terms.** Lumit used to know its effects the way a switchboard knows
-//! its lines: one giant list written into the program, with a matching entry in
-//! four other places, and no way for a line to exist that was not soldered in.
-//! This module is the replacement — an effect is a **value** implementing
-//! [`EffectDef`], and the catalogue is a list of those values. Looking an effect
-//! up by name gives you something you can call, so the places that used to ask
-//! "which of the thirty-four effects is this?" now simply ask the effect.
-//!
 //! The catalogue itself is deliberately an explicit list ([`catalogue!`] in
 //! `catalogue.rs`) rather than something assembled before `main` runs: the
 //! Add-effect menu, the command palette and the preset browser are all driven
@@ -17,9 +9,12 @@
 //! (docs/12), and in time the user's own — arrive through the same trait object
 //! at run time, which is the seam this arrangement exists for.
 
+pub mod working;
 use std::sync::Arc;
 
+use super::effects::audio_spectrum::sound::{Blocks, Channel, Reach, Stretch};
 use super::markers::MarkerContext;
+use super::optics::state::LensRole;
 use super::params::{ParamId, Params, Value};
 use super::schema::EffectSchema;
 use crate::expression::ExpressionContext;
@@ -165,6 +160,7 @@ pub struct DriverCx<'a> {
     /// footage, a dangling layer reference — reads as silence, which is the
     /// documented degrade rather than a fault.
     pub audio: Option<&'a dyn AudioTap>,
+    pub from_frame: f64,
     /// The value feeding the named **input** port at another layer time, for
     /// the drivers that read their input over a window rather than at a point.
     /// `None` when the port is unwired or the evaluation budget is spent.
@@ -188,7 +184,7 @@ pub struct DriverCx<'a> {
     pub point: Option<[f32; 2]>,
     /// Where all the points of that stream are, for Ring wave to
     /// start its rings away from them. `None` everywhere else.
-    pub cloud: Option<&'a super::points::Cloud>,
+    pub cloud: Option<&'a super::points::schedule::Cloud>,
 }
 
 /// Where Audio level gets its samples.
@@ -208,10 +204,10 @@ pub trait AudioTap: Sync {
 
     /// Mono samples of the comp's mix restricted to `layer` and, within it, to
     /// `clip`, each `None` meaning everything, over `half` seconds either side
-    /// of the frame being drawn. Post-fader, **pre-rack**: the layers' audio
-    /// insert chains are not run, so this is the dry sound at the layer's own
-    /// fader. A driver is asked once a picture frame, and a plugin cannot
-    /// answer a window of a track thousands of times in a render.
+    /// of the moment `by` seconds after the frame being drawn. Post-fader,
+    /// **pre-rack**: the layers' audio insert chains are not run, so this is
+    /// the dry sound at the layer's own fader. A plugin cannot answer a window
+    /// of a track thousands of times in a render.
     ///
     /// One reading with three filters rather than three readings
     /// (docs/impl/audio-nodes.md §2): the comp's mix, one layer of it and one
@@ -228,18 +224,19 @@ pub trait AudioTap: Sync {
         &self,
         layer: Option<uuid::Uuid>,
         clip: Option<uuid::Uuid>,
+        by: f64,
         half: f64,
         out: &mut Vec<f32>,
     ) -> Option<f64> {
-        let _ = (layer, clip, half, out);
+        let _ = (layer, clip, by, half, out);
         None
     }
 
     /// The **whole composition's mix**: [`Self::strip`] with neither filter
     /// set. Kept as its own name because that is what a driver left on *This
     /// comp* asks for, and because it read this way before the filters existed.
-    fn mix(&self, half: f64, out: &mut Vec<f32>) -> Option<f64> {
-        self.strip(None, None, half, out)
+    fn mix(&self, by: f64, half: f64, out: &mut Vec<f32>) -> Option<f64> {
+        self.strip(None, None, by, half, out)
     }
 
     /// The onsets in the sound [`Self::strip`] would filter to, as comp
@@ -276,6 +273,20 @@ pub trait AudioTap: Sync {
         let _ = (layer, clip, band, until, out);
         false
     }
+
+    fn stretch(&self, want: Stretch, out: &mut Vec<f32>) -> Option<f64> {
+        match (want.reach, want.channel) {
+            (Reach::Around(half), Channel::Both) => {
+                self.strip(want.layer, want.clip, 0.0, half, out)
+            }
+            _ => None,
+        }
+    }
+
+    fn peaks(&self, want: Stretch, count: usize, out: &mut Vec<f32>) -> bool {
+        let mut samples = Vec::new();
+        self.stretch(want, &mut samples).is_some() && Blocks::fill(&samples, count, out)
+    }
 }
 
 /// One effect's behaviour: everything the engine needs of it that is not the
@@ -309,9 +320,37 @@ impl<'a> ModifyCx<'a> {
 /// there is nothing for a badge to say.
 pub const STOPPED: &str = "stopped";
 
+pub mod installed;
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct AudioInstance {
+    pub document: u128,
+    pub effect: u128,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct AudioOpenContext {
+    pub offline: bool,
+    pub layout: crate::mixer::AudioChannelLayout,
+    pub sidechain: bool,
+    pub live_effect: Option<AudioInstance>,
+}
+
 pub trait EffectDef: Sync + Send + 'static {
-    /// The declaration: parameters, traits, category, version. Generated by
-    /// `#[derive(Effect)]` from the parameter struct.
+    fn device_pass(&self) -> Option<&dyn working::DevicePass> {
+        None
+    }
+
+    fn apply_working(&self, frame: working::Frame<'_>) -> Result<Vec<half::f16>, String> {
+        frame.apply_cpu(self)
+    }
+    fn transition(&self) -> Option<&dyn crate::sequence::transition::edge::Plugin> {
+        None
+    }
+    fn audio_sidechain(&self) -> Option<(&str, u32)> {
+        None
+    }
+
     fn schema(&self) -> &'static EffectSchema;
 
     /// The CPU reference implementation (docs/08 §1.6) — the oracle the WGSL
@@ -454,6 +493,19 @@ pub trait EffectDef: Sync + Send + 'static {
         self.row_state(inst)
     }
 
+    fn reads_layer(&self, _: Params<'_>) -> bool {
+        true
+    }
+
+    fn hides_disabled_rows(&self, inst: &EffectInstance) -> bool {
+        let _ = inst;
+        false
+    }
+
+    fn follows_lens(&self, _: &EffectInstance) -> &'static [(&'static str, LensRole)] {
+        &[]
+    }
+
     /// Let the effect react to an edit of its values, and hand back what it
     /// wrote in answer.
     ///
@@ -467,6 +519,14 @@ pub trait EffectDef: Sync + Send + 'static {
     }
 
     fn fit_to_frame(&self, _fresh: &mut EffectInstance, _width: f64, _height: f64) {}
+
+    fn fit_after(
+        &self,
+        _before: Option<&EffectInstance>,
+        _after: &mut EffectInstance,
+        _frame: &dyn Fn() -> (f64, f64),
+    ) {
+    }
 
     /// Whether this instance's picture changes from frame to frame with every
     /// row held still, so the layer time has to join its frame key. `false`
@@ -486,6 +546,10 @@ pub trait EffectDef: Sync + Send + 'static {
     /// whole stack says so draws as a layer with no effects, which skips the
     /// rounding of the trip through the working format.
     fn leaves_picture(&self, _p: Params<'_>) -> bool {
+        false
+    }
+
+    fn stays_on_art(&self) -> bool {
         false
     }
 
@@ -568,6 +632,14 @@ pub trait EffectDef: Sync + Send + 'static {
     /// The layer-reference rows that take a depth in metres rather than a
     /// picture. In a node graph they are depth sockets.
     fn depth_inputs(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    fn graph_layer_row(&self) -> Option<&'static str> {
+        self.schema().layer_input()
+    }
+
+    fn rows_without_socket(&self) -> &'static [&'static str] {
         &[]
     }
 
@@ -671,6 +743,10 @@ pub trait EffectDef: Sync + Send + 'static {
         self.spread_px(p)
     }
 
+    fn spills(&self) -> bool {
+        false
+    }
+
     /// Where this op's picture can reach, given where the picture it is
     /// handed reaches: `[left, top, right, bottom]` in the raster pixels its
     /// places are measured in. A node graph box gives its picture that much
@@ -686,15 +762,12 @@ pub trait EffectDef: Sync + Send + 'static {
     /// frame, the picture-side twin of [`driver_window`](EffectDef::driver_window).
     ///
     /// `frame` is the layer's local time **in frames of the comp**, not in
-    /// seconds: a plugin is asked in the unit OFX counts in, and the answer it
-    /// gives is relative to the number it was asked at.
+    /// seconds, the unit OFX counts in.
     ///
-    /// `None` means "whatever the schema declares", which is every built-in:
-    /// Echo's window is a fact about the effect, not about the copy of it on
-    /// this layer. An **OFX plugin's** is not — a retimer answers
-    /// `getFramesNeeded` per instance and per frame (docs/12 §2.1), and the
-    /// frames it names have to reach the frame key and the neighbour decode or
-    /// a cached frame would outlive the frames it was sampled from.
+    /// `None` means "whatever the schema declares", which is every built-in.
+    /// An **OFX** retimer answers `getFramesNeeded` per instance and per frame
+    /// (docs/12 §2.1), and the frames it names have to reach the frame key and
+    /// the neighbour decode.
     ///
     /// It must stay cheap and pure: [`super::temporal::stack_temporal_window`] calls it
     /// once per live effect per frame, from the key walk.
@@ -712,14 +785,18 @@ pub trait EffectDef: Sync + Send + 'static {
     /// Why the last frame this definition rendered was a placeholder rather
     /// than the effect's own work, if it was (docs/12 §2.3).
     ///
-    /// `None` for every built-in: a built-in cannot fail — a missing input is a
-    /// passthrough, never a fault. A plugin can, because it is somebody else's
-    /// code in somebody else's process, and when it does the layer wants a calm
-    /// badge rather than a stopped comp. The dispatch seam reads this straight
-    /// after the render and files it under the op's instance, or answers
-    /// [`STOPPED`] for a frame stopped part way, which is no fault.
+    /// `None` for every built-in, and [`STOPPED`] for a frame stopped part way,
+    /// which is no fault.
     fn last_error(&self) -> Option<String> {
         None
+    }
+
+    fn switched_off(&self) -> bool {
+        false
+    }
+
+    fn build(&self) -> u64 {
+        0
     }
 
     /// Open one **live audio instance** of this effect — the mixer's way of
@@ -833,17 +910,22 @@ pub struct Pressed {
 /// scanned is byte for byte the catalogue it always was.
 pub struct Catalogue {
     defs: &'static [&'static dyn EffectDef],
+    builtins_by_name:
+        std::sync::OnceLock<std::collections::HashMap<&'static str, &'static dyn EffectDef>>,
     /// The run-time half. Written once per definition at scan time and read
     /// everywhere else; a `RwLock` rather than a plain `Vec` because "scan
     /// time" is a moment in a running program, not a moment before `main`.
     extra: std::sync::RwLock<Vec<&'static dyn EffectDef>>,
+    audio: std::sync::RwLock<installed::Plugins>,
 }
 
 impl Catalogue {
     pub const fn new(defs: &'static [&'static dyn EffectDef]) -> Self {
         Self {
             defs,
+            builtins_by_name: std::sync::OnceLock::new(),
             extra: std::sync::RwLock::new(Vec::new()),
+            audio: std::sync::RwLock::new(std::collections::BTreeMap::new()),
         }
     }
 
@@ -855,11 +937,6 @@ impl Catalogue {
     /// and two entries under one name would make which of them renders depend
     /// on the order of a directory listing.
     ///
-    /// **The definition is `&'static`**, which for a plugin means leaked: it is
-    /// discovered while the program runs and then lives as long as the session,
-    /// and leaking is the honest spelling of that lifetime. Registration is
-    /// additive and never removes, so nothing has to reason about a definition
-    /// vanishing under a frame that is already in flight.
     pub fn register(&self, def: &'static dyn EffectDef) -> bool {
         let name = def.schema().match_name;
         let Ok(mut extra) = self.extra.write() else {
@@ -881,14 +958,25 @@ impl Catalogue {
     /// not know — an unknown effect is preserved as an inert placeholder, never
     /// an error (docs/08 §5).
     pub fn get(&self, match_name: &str) -> Option<&'static dyn EffectDef> {
-        self.defs
-            .iter()
+        self.builtins_by_name
+            .get_or_init(|| {
+                let mut index = std::collections::HashMap::with_capacity(self.defs.len());
+                for &def in self.defs {
+                    index.entry(def.schema().match_name).or_insert(def);
+                }
+                index
+            })
+            .get(match_name)
             .copied()
-            .find(|d| d.schema().match_name == match_name)
             .or_else(|| {
-                self.registered()
-                    .into_iter()
-                    .find(|d| d.schema().match_name == match_name)
+                let extra = self.extra.read().ok()?;
+                let named = |name: &str| {
+                    extra
+                        .iter()
+                        .copied()
+                        .find(|d| d.schema().match_name == name)
+                };
+                named(match_name).or_else(|| named(&super::catalogue::other_vst3_name(match_name)?))
             })
     }
 
@@ -929,31 +1017,6 @@ impl Catalogue {
             .map(|list| list.clone())
             .unwrap_or_default()
     }
-}
-
-/// Build the built-in catalogue from a list of modules and their effect types.
-///
-/// The whole of registration: one line per effect, in menu order. Expands to the
-/// `BUILTIN_DEFS` catalogue and the `BUILTINS` schema slice that the Add-effect
-/// menu, the bridge and the preset paths have always read, so nothing downstream
-/// changes shape.
-#[macro_export]
-macro_rules! catalogue {
-    ($($def:expr => $decl:ty),* $(,)?) => {
-        pub static BUILTIN_DEFS: $crate::fx::registry::Catalogue =
-            $crate::fx::registry::Catalogue::new(&[$(&$def),*]);
-
-        /// Every built-in effect's declaration, in the same order — the list the
-        /// Add-effect menu, the command palette, the preset browser and the
-        /// bridge have always read.
-        ///
-        /// Generated from the same line as `BUILTIN_DEFS`, so the two cannot
-        /// disagree about which effects exist or about what order they come in;
-        /// until the last effect migrated this was a four-thousand-line literal
-        /// held against the generated declarations by a test.
-        pub const BUILTINS: &[$crate::fx::schema::EffectSchema] =
-            &[$(<$decl as $crate::fx::registry::EffectMetadata>::SCHEMA),*];
-    };
 }
 
 /// The link between a declared parameter struct and its generated declaration.

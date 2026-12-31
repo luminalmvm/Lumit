@@ -59,11 +59,7 @@ fn main() {
 
     let t = Instant::now();
     let _fx = lumit_gpu::fx::FxEngine::new(&gpu);
-    println!(
-        "{:44} {:8.1} ms",
-        "FxEngine::new (every WGSL kernel)",
-        ms(t)
-    );
+    println!("{:44} {:8.1} ms", "FxEngine::new", ms(t));
 
     let t = Instant::now();
     let _scope = lumit_gpu::scope::ScopeEngine::new(&gpu);
@@ -92,11 +88,11 @@ fn main() {
         .expect("render");
     println!("{:44} {:8.1} ms", "empty comp, FIRST frame", ms(t));
 
-    #[cfg(all(windows, feature = "shared-texture"))]
+    #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
     {
         let t = Instant::now();
-        r.present_prepared(&first, 0).expect("present");
-        println!("{:44} {:8.1} ms", "empty comp, FIRST present", ms(t));
+        r.present_prepared(&first, 0).expect("publish");
+        println!("{:44} {:8.1} ms", "empty comp, FIRST publish", ms(t));
     }
     drop(first);
 
@@ -105,8 +101,8 @@ fn main() {
         let p = r
             .render_prepared(&doc, comp, f, q, true, false)
             .expect("render");
-        #[cfg(all(windows, feature = "shared-texture"))]
-        r.present_prepared(&p, 0).expect("present");
+        #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+        r.present_prepared(&p, 0).expect("publish");
         drop(p);
         println!("{:44} {:8.1} ms", format!("empty comp, frame {f}"), ms(t));
     }

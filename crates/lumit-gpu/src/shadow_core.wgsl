@@ -1,31 +1,95 @@
 // How much of a light gets past the 3D layers that cast shadows, shared by
 // the lighting pass and the haze. Prepended after light_core.wgsl. Each that
-// takes it declares what it reads: `p`, with `casters_head` and `casters`,
-// then `squares` and `square_sampler`.
+// takes it declares what it reads: `p`, with `casters_head`, then `casters`,
+// `caster_bins`, `squares` and `square_sampler`.
 
-const MAX_SHADOW_CASTERS: u32 = 16u;
+override MANY: bool = true;
+
+const BIN_SIDE: u32 = 32u;
 const SHADOW_GAP: f32 = 0.5;
 const SHADOW_OPAQUE: f32 = 1e-3;
 
 struct Caster {
     // xyz = the picture's top-left corner, w = Light transmission.
     origin: vec4<f32>,
-    // xyz = its full width and height as edges in comp pixels.
+    // xyz = its full width and height as edges, u.w = its channel, v.w = its last level.
     u: vec4<f32>,
     v: vec4<f32>,
     // Where the picture sits in its square: corner, width and height.
     place: vec4<f32>,
+    cell: vec4<f32>,
 };
 
 // The square at `at`, its empty edge held beyond it, as the oracle's
 // ShadowCaster::sample.
-fn square_at(i: u32, at: vec2<f32>, lod: f32) -> vec4<f32> {
-    return textureSampleLevel(squares, square_sampler, at, i, lod);
+fn square_at(c: Caster, at: vec2<f32>, lod: f32) -> vec4<f32> {
+    if (!MANY || (c.u.w < 0.5 && c.cell.w >= 1.0)) {
+        return textureSampleLevel(squares, square_sampler, at, u32(c.cell.x + 0.5), lod);
+    }
+    let level = clamp(lod, 0.0, c.v.w);
+    let low = floor(level);
+    var s = level_at(c, at, low);
+    if (level > low) {
+        s = mix(s, level_at(c, at, low + 1.0), level - low);
+    }
+    if (c.u.w > 0.5) {
+        return vec4<f32>(0.0, 0.0, 0.0, dot(s, vec4<f32>(vec4<f32>(c.u.w) == vec4<f32>(1.0, 2.0, 3.0, 4.0))));
+    }
+    return s;
+}
+
+fn level_at(c: Caster, at: vec2<f32>, level: f32) -> vec4<f32> {
+    let half = 0.5 * exp2(level - c.v.w);
+    let uv = c.cell.yz + clamp(at, vec2<f32>(half), vec2<f32>(1.0 - half)) * c.cell.w;
+    return textureSampleLevel(squares, square_sampler, uv, u32(c.cell.x + 0.5), level);
+}
+
+fn caster_run(pos: vec3<f32>, l: Light, count: u32) -> vec2<u32> {
+    let slot = u32(l.shadow.z + 0.5);
+    if (slot == 0u) {
+        return vec2<u32>(0u, count);
+    }
+    let parallel = u32(l.flags.x + 0.5) == 2u;
+    let d = select(pos - light_centre(l), l.axis.xyz, parallel);
+    let a = abs(d);
+    var face = 4u;
+    var along = d.z;
+    var across = d.xy;
+    var at = pos;
+    if (a.x >= a.y && a.x >= a.z) {
+        face = 0u;
+        along = d.x;
+        across = d.yz;
+        at = pos.yzx;
+    } else if (a.y >= a.z) {
+        face = 2u;
+        along = d.y;
+        across = d.xz;
+        at = pos.xzy;
+    }
+    face = face + select(0u, 1u, along < 0.0);
+    var q = across / along;
+    if (parallel) {
+        q = at.xy - q * at.z;
+    }
+    let head = count + ((slot - 1u) * 6u + face) * 5u;
+    let first = caster_bins[head + 4u];
+    if (first == 0u) {
+        return vec2<u32>(0u);
+    }
+    let low = vec2<f32>(bitcast<f32>(caster_bins[head]), bitcast<f32>(caster_bins[head + 1u]));
+    let per = vec2<f32>(bitcast<f32>(caster_bins[head + 2u]), bitcast<f32>(caster_bins[head + 3u]));
+    let bin = floor((q - low) * per);
+    if (any(bin < vec2<f32>(0.0)) || any(bin >= vec2<f32>(f32(BIN_SIDE)))) {
+        return vec2<u32>(0u);
+    }
+    let i = first + u32(bin.y) * BIN_SIDE + u32(bin.x);
+    return vec2<u32>(caster_bins[i], caster_bins[i + 1u]);
 }
 
 // How much of the light gets past the casters to `pos`, per channel, before
-// the shadow's darkness, as lumit_core::lighting::transmitted. Only the
-// casters in the light's mask can reach this layer.
+// the shadow's darkness, as lumit_core::lighting::transmitted. A few casters
+// come as a mask of those that can reach this layer, more in bins round the light.
 fn transmitted(pos: vec3<f32>, l: Light) -> vec3<f32> {
     var through = vec3<f32>(1.0);
     let kind = u32(l.flags.x + 0.5);
@@ -42,14 +106,35 @@ fn transmitted(pos: vec3<f32>, l: Light) -> vec3<f32> {
     if (reach < 1e-6) {
         return through;
     }
-    let count = min(u32(p.casters_head.x), MAX_SHADOW_CASTERS);
-    let mask = u32(l.shadow.z + 0.5);
-    let size = p.casters_head.y;
-    for (var i: u32 = 0u; i < count; i = i + 1u) {
-        if (((mask >> i) & 1u) == 0u) {
-            continue;
+    let count = u32(p.casters_head.x);
+    let own = u32(l.c3.w + 0.5);
+    var mask = 0u;
+    var run = vec2<u32>(0u);
+    if (MANY) {
+        run = caster_run(pos, l, count);
+    } else {
+        mask = u32(l.shadow.z + 0.5);
+    }
+    loop {
+        var i = 0u;
+        if (MANY) {
+            if (run.x >= run.y) {
+                break;
+            }
+            i = caster_bins[run.x];
+            run.x = run.x + 1u;
+            if (i + 1u == own) {
+                continue;
+            }
+        } else {
+            if (mask == 0u) {
+                break;
+            }
+            i = firstTrailingBit(mask);
+            mask = mask & (mask - 1u);
         }
-        let c = p.casters[i];
+        let c = casters[i];
+        let size = p.casters_head.y * c.cell.w;
         let n = cross(c.u.xyz, c.v.xyz);
         let den = dot(dir, n);
         if (abs(den) < 1e-12) {
@@ -87,18 +172,17 @@ fn transmitted(pos: vec3<f32>, l: Light) -> vec3<f32> {
         }
         var s: vec4<f32>;
         if (texels * max(st.x, st.y) < 0.5) {
-            s = square_at(i, at, 0.0);
+            s = square_at(c, at, 0.0);
         } else {
             // Never further apart than a texel of the level read, the level
             // for the radius between the two ways.
             let g = sqrt(st.x * st.y);
             let lod = log2(texels * g);
-            let last = f32(textureNumLevels(squares) - 1u);
-            let off = min(texels * g, exp2(min(lod, last))) * 0.5 / (g * size) * st;
-            s = 0.25 * (square_at(i, at + vec2<f32>(-off.x, -off.y), lod)
-                + square_at(i, at + vec2<f32>(off.x, -off.y), lod)
-                + square_at(i, at + vec2<f32>(-off.x, off.y), lod)
-                + square_at(i, at + vec2<f32>(off.x, off.y), lod));
+            let off = min(texels * g, exp2(min(lod, c.v.w))) * 0.5 / (g * size) * st;
+            s = 0.25 * (square_at(c, at + vec2<f32>(-off.x, -off.y), lod)
+                + square_at(c, at + vec2<f32>(off.x, -off.y), lod)
+                + square_at(c, at + vec2<f32>(-off.x, off.y), lod)
+                + square_at(c, at + vec2<f32>(off.x, off.y), lod));
         }
         through = through * clamp(1.0 - s.a + c.origin.w * s.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
         if (all(through < vec3<f32>(SHADOW_OPAQUE))) {
@@ -139,6 +223,14 @@ const MAP_WIDE: f32 = 8.0;
 // itself, nought in the air. A light's Shadow diffusion softens it as it
 // does a 3D layer's shadow: wider the farther the model is from `pos`.
 fn mapped(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
+    let past = clouded(pos, n, l);
+    if (past <= SHADOW_OPAQUE) {
+        return past;
+    }
+    return past * modelled(pos, n, l);
+}
+
+fn modelled(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
     let slot = u32(l.c1.w + 0.5);
     if (slot == 0u || slot > u32(shadow_maps.head.x + 0.5)) {
         return 1.0;
@@ -220,4 +312,70 @@ fn mapped(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
         lit = lit + textureSampleCompareLevel(maps, map_sampler, at, layer, ref_depth);
     }
     return lit / f32(taps);
+}
+
+struct CloudShade {
+    to_deck: array<vec4<f32>, 3>,
+    high: vec4<f32>,
+};
+
+struct CloudShades {
+    across: vec4<f32>,
+    down: vec4<f32>,
+    sun: vec4<f32>,
+    clouds: array<CloudShade, 4>,
+};
+
+fn cloud_left(i: i32, uv: vec2<f32>, up: f32) -> f32 {
+    let v = textureSampleLevel(cloud_maps, square_sampler, uv, i, 0.0);
+    let x = clamp(up, 0.0, 1.0) * 4.0;
+    let tau = mix(mix(mix(mix(v.x, v.y, clamp(x, 0.0, 1.0)), v.z, clamp(x - 1.0, 0.0, 1.0)),
+        v.w, clamp(x - 2.0, 0.0, 1.0)), 0.0, clamp(x - 3.0, 0.0, 1.0));
+    let direct = exp(-0.487 * tau);
+    return direct + (1.0 - direct) * 0.6 / (1.0 + 0.11 * tau);
+}
+
+fn clouded(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
+    if (l.c2.w < 0.5) {
+        return 1.0;
+    }
+    let q = vec4<f32>(pos, 1.0);
+    let uv = vec2<f32>(dot(cloud_shades.across, q), dot(cloud_shades.down, q));
+    let side = f32(textureDimensions(cloud_maps).x);
+    var through: f32 = 1.0;
+    for (var i: u32 = 0u; i < min(u32(cloud_shades.sun.w + 0.5), 4u); i = i + 1u) {
+        let c = cloud_shades.clouds[i];
+        let a = vec3<f32>(dot(c.to_deck[0], q), dot(c.to_deck[1], q), dot(c.to_deck[2], q));
+        let sun = cloud_shades.sun.xyz;
+        let b = vec3<f32>(dot(c.to_deck[0].xyz, sun), dot(c.to_deck[1].xyz, sun), dot(c.to_deck[2].xyz, sun));
+        let endless = c.high.w > 0.5;
+        let safe = select(vec3<f32>(-1.0), vec3<f32>(1.0), b >= vec3<f32>(0.0))
+            * max(abs(b), vec3<f32>(1e-6, select(1e-6, 0.02, endless), 1e-6));
+        let t0 = -a / safe;
+        let t1 = (c.high.xyz - a) / safe;
+        let lo = min(t0, t1);
+        let hi = max(t0, t1);
+        var s = vec2<f32>(lo.y, hi.y);
+        if (!endless) {
+            s = vec2<f32>(max(s.x, max(lo.x, lo.z)), min(s.y, min(hi.x, hi.z)));
+        }
+        if (s.y <= max(s.x, 0.0)) {
+            continue;
+        }
+        let up = -s.x / (s.y - s.x);
+        let radius = l.shadow.y * max(0.5 * (s.x + s.y), 0.0)
+            / max(length(light_centre(l) - pos), 1.0) * length(cloud_shades.across.xyz);
+        if (radius * side < 0.5 || all(n == vec3<f32>(0.0))) {
+            through = through * cloud_left(i32(i), uv, up);
+            continue;
+        }
+        var lit: f32 = 0.0;
+        for (var k: u32 = 0u; k < MAP_TAPS; k = k + 1u) {
+            let r = sqrt((f32(k) + 0.5) / f32(MAP_TAPS)) * radius;
+            let w = f32(k) * 2.39996;
+            lit = lit + cloud_left(i32(i), uv + vec2<f32>(cos(w), sin(w)) * r, up);
+        }
+        through = through * lit / f32(MAP_TAPS);
+    }
+    return through;
 }

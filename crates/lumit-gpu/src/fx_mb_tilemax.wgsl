@@ -1,9 +1,9 @@
 // Dominant-motion tile reduction for Motion blur
 // (docs/impl/optical-flow.md §4.5 item 3). The CPU twin is
-// `lumit_core::fx::cpu::motion_blur_tiles`, op-for-op: one thread per tile,
-// the same pixels scanned in the same raster order, the same strictly-greater
-// comparison — so ties land on the same pixel and the winning vector is a copy
-// rather than an average, which makes the two bit-identical rather than close.
+// `lumit_core::fx::cpu::motion_blur_tiles`. A workgroup shares out one tile and
+// keeps the longest vector, the first of equals in raster order, so ties land on
+// the same pixel and the winning vector is a copy rather than an average, which
+// makes the two bit-identical rather than close.
 //
 // The score is confidence-weighted length, not raw length: a badly matched patch
 // can produce one wild long vector, and the weighting stops it capturing the tile
@@ -61,28 +61,50 @@ fn mb_vectors(@builtin(global_invocation_id) gid: vec3<u32>) {
     ));
 }
 
+var<workgroup> scores: array<f32, 64>;
+var<workgroup> places: array<vec2<i32>, 64>;
+
 @compute @workgroup_size(8, 8)
-fn mb_tilemax(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let tdim = vec2<i32>(textureDimensions(tiles));
-    let t = vec2<i32>(gid.xy);
-    if (t.x >= tdim.x || t.y >= tdim.y) {
-        return;
-    }
+fn mb_tilemax(
+    @builtin(workgroup_id) tile: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+) {
     let size = vec2<i32>(textureDimensions(flow));
-    var best = vec3<f32>(0.0);
+    let t = vec2<i32>(tile.xy);
+    let share = (p.tile + 7) / 8;
+    let from_px = t * p.tile + vec2<i32>(lid.xy) * share;
+    let to_px = min(min(from_px + share, (t + 1) * p.tile), size);
+    var best = from_px;
     var best_score = -1.0;
-    let y1 = min((t.y + 1) * p.tile, size.y);
-    let x1 = min((t.x + 1) * p.tile, size.x);
-    for (var py = t.y * p.tile; py < y1; py++) {
-        for (var px = t.x * p.tile; px < x1; px++) {
+    for (var py = from_px.y; py < to_px.y; py++) {
+        for (var px = from_px.x; px < to_px.x; px++) {
             let f = textureLoad(flow, vec2<i32>(px, py), 0);
             let trust = SCORE_FLOOR + (1.0 - SCORE_FLOOR) * clamp(f.z, 0.0, 1.0);
             let score = trust * sqrt(f.x * f.x + f.y * f.y);
             if (score > best_score) {
                 best_score = score;
-                best = vec3<f32>(f.x, f.y, score);
+                best = vec2<i32>(px, py);
             }
         }
     }
-    textureStore(tiles, t, vec4<f32>(best, 0.0));
+    scores[li] = best_score;
+    places[li] = best;
+    workgroupBarrier();
+    if (li != 0u) {
+        return;
+    }
+    for (var i = 1u; i < 64u; i++) {
+        let at = places[i];
+        let first = at.y < best.y || (at.y == best.y && at.x < best.x);
+        if (scores[i] > best_score || (scores[i] == best_score && first)) {
+            best_score = scores[i];
+            best = at;
+        }
+    }
+    if (best_score < 0.0) {
+        textureStore(tiles, t, vec4<f32>(0.0));
+        return;
+    }
+    textureStore(tiles, t, vec4<f32>(textureLoad(flow, best, 0).xy, best_score, 0.0));
 }

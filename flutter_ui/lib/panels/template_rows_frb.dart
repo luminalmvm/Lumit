@@ -19,7 +19,7 @@ import '../widgets/angle_dial.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart'
-    show DropperButton, effectCellWidth, withUnitRider;
+    show DropperButton, withUnitRider;
 import 'fx_section.dart' show fxRowHeight;
 
 sealed class TemplateLine {
@@ -159,13 +159,12 @@ class _TemplateRenameFieldState extends State<TemplateRenameField> {
 
 /// A swatch of a colour kept scene-linear, as a colour row's is drawn.
 Widget templateSwatch(LumitTheme t, List<double> colour, {double lit = 0}) {
-  int byte(int i) =>
-      ((i < colour.length ? colour[i] : 0.0).clamp(0.0, 1.0) * 255).round();
+  double at(int i) => i < colour.length ? colour[i] : 0;
   return Container(
     width: 28,
     height: 18,
     decoration: BoxDecoration(
-      color: documentColour(byte(0), byte(1), byte(2), 255),
+      color: PickedColour(at(0), at(1), at(2)).onScreen.clipped,
       borderRadius: BorderRadius.circular(t.tokens.rSm),
       border: Border.all(
           color: Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
@@ -250,7 +249,7 @@ class TemplateValue extends StatelessWidget {
           onSet: onSet,
         ),
       BridgeControlValue_Tick(:final field0) => SizedBox(
-          width: effectCellWidth,
+          width: valueCellWidth,
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             child: HouseCheckbox(
@@ -263,7 +262,7 @@ class TemplateValue extends StatelessWidget {
       BridgeControlValue_Choice(:final field0) => control.options.isEmpty
           ? Text('—', style: t.small)
           : SizedBox(
-              width: effectCellWidth + 40,
+              width: choiceCellWidth,
               child: BareDropdown<int>(
                 key: ValueKey<String>('template-choice-${control.id}'),
                 value: field0 < control.options.length ? field0 : 0,
@@ -293,8 +292,8 @@ class TemplateValue extends StatelessWidget {
             templateReadout(
                 t,
                 control.kind == BridgeControlKind.angle
-                    ? '${field0.toStringAsFixed(1)}°'
-                    : field0.toStringAsFixed(2),
+                    ? '${fixedText(field0, 1)}°'
+                    : fixedText(field0, 2),
                 ink: t.animated)),
         BridgeControlValue_Point(:final field0) => templateReadout(
             t, [for (final v in field0) v.toStringAsFixed(1)].join(', '),
@@ -327,7 +326,7 @@ class TemplateValue extends StatelessWidget {
     void set(num next) => onSet(
         BridgeControlValue.number(next.toDouble().clamp(low, high).toDouble()));
     final field = SizedBox(
-      width: effectCellWidth,
+      width: valueCellWidth,
       child: DragValueField(
         key: ValueKey<String>('template-number-${control.id}'),
         value: value.clamp(low, high),
@@ -366,7 +365,7 @@ class TemplateValue extends StatelessWidget {
       control.unit,
       LayoutBuilder(
           builder: (context, box) =>
-              box.maxWidth < effectCellWidth + 6 + 78 ? field : both),
+              box.maxWidth < valueCellWidth + 6 + 78 ? field : both),
     );
   }
 
@@ -380,7 +379,7 @@ class TemplateValue extends StatelessWidget {
         ));
     Widget field(int axis) => Flexible(
           child: SizedBox(
-            width: effectCellWidth,
+            width: valueCellWidth,
             child: DragValueField(
               key: ValueKey<String>('template-point-${control.id}-$axis'),
               value: at(axis),
@@ -441,7 +440,7 @@ class _AngleValueState extends State<_AngleValue> {
     return LayoutBuilder(
       builder: (context, box) => box.maxWidth < TurnsAndDegreesField.width
           ? SizedBox(
-              width: effectCellWidth,
+              width: valueCellWidth,
               child: DragValueField(
                 key: ValueKey<String>('template-angle-${widget.id}'),
                 value: widget.degrees,
@@ -466,6 +465,7 @@ class _AngleValueState extends State<_AngleValue> {
                       degrees: _turning ?? widget.degrees,
                       onChanged: (v) => setState(() => _turning = v),
                       onChangeEnd: _set,
+                      onCancel: () => setState(() => _turning = null),
                     ),
                   ],
                 ),
@@ -510,6 +510,7 @@ class _ColourValue extends StatelessWidget {
               // Scene-linear, as the row keeps it, and as far past white as
               // the colour already goes.
               scale: ColourScale.unit,
+              linear: true,
               max: [1.0, _at(0), _at(1), _at(2)].reduce(math.max),
               onCommit: (picked) => onSet(_with(picked.r, picked.g, picked.b)),
             );
@@ -708,7 +709,7 @@ class _FontValueState extends State<_FontValue> {
       runSpacing: 2,
       children: [
         SizedBox(
-          width: effectCellWidth + 40,
+          width: choiceCellWidth,
           child: BareSearchDropdown(
             key: ValueKey<String>('template-family-${widget.id}'),
             value: names.indexOf(family),
@@ -721,7 +722,7 @@ class _FontValueState extends State<_FontValue> {
           ),
         ),
         SizedBox(
-          width: effectCellWidth,
+          width: valueCellWidth,
           child: BareDropdown<String>(
             key: ValueKey<String>('template-face-${widget.id}'),
             value: shown,

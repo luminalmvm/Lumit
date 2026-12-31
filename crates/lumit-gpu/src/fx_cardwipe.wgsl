@@ -49,6 +49,7 @@ struct Params {
     matte_on: f32,
     _pad1: f32,
     _pad2: f32,
+    region: vec4<i32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -78,8 +79,12 @@ fn matte_toward(value: f32, neutral: f32, k: f32) -> f32 {
 // == cpu::card_span. The ceilings are the exact inverse of (x·n) / len, which
 // cpu::mosaic_span's floors are not — a card is DRAWN to its span, so the last
 // pixel of a card has to fall inside the card it was assigned to.
+fn floor_div(a: i32, n: i32) -> i32 {
+    return (a - ((a % n) + n) % n) / n;
+}
+
 fn card_lo(i: i32, len: i32, n: i32) -> i32 {
-    return (i * len + n - 1) / n;
+    return floor_div(i * len + n - 1, n);
 }
 
 // == cpu::bilinear_edge with the repeat-edge policy. A tap never actually
@@ -118,12 +123,16 @@ fn card_wipe(@builtin(global_invocation_id) gid: vec3<u32>) {
     let cols = clamp(p.cols, 1, 256);
     let rows = clamp(p.rows, 1, 256);
 
-    let i = (xy.x * cols) / size.x;
-    let j = (xy.y * rows) / size.y;
-    let x0 = card_lo(i, size.x, cols);
-    let x1 = card_lo(i + 1, size.x, cols);
-    let y0 = card_lo(j, size.y, rows);
-    let y1 = card_lo(j + 1, size.y, rows);
+    var region = vec4<i32>(0, 0, size);
+    if (p.region.z > 0) {
+        region = p.region;
+    }
+    let i = floor_div((xy.x - region.x) * cols, region.z);
+    let j = floor_div((xy.y - region.y) * rows, region.w);
+    let x0 = region.x + card_lo(i, region.z, cols);
+    let x1 = region.x + card_lo(i + 1, region.z, cols);
+    let y0 = region.y + card_lo(j, region.w, rows);
+    let y1 = region.y + card_lo(j + 1, region.w, rows);
 
     // How far this card has turned: the Flip order ramp, shuffled towards the
     // seed's own value by Randomness, then read against Completion.
@@ -131,7 +140,7 @@ fn card_wipe(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (p.order_axis != 0u) {
         along = (f32(j) + 0.5) / f32(rows);
     }
-    let base = p.order_bias + p.order_scale * along;
+    let base = p.order_bias + p.order_scale * clamp(along, 0.0, 1.0);
     let shuffled = base + (nc_hash01(p.seed, 0u, i, j, 0) - base) * p.randomness;
     // The matte pulls Completion toward 0 per pixel, before the turn is worked
     // out — asked per PIXEL and not per card, so a matte can leave one
@@ -195,17 +204,24 @@ fn card_wipe(@builtin(global_invocation_id) gid: vec3<u32>) {
             + clamp((g + k) * hg + 0.5, 0.0, 1.0) - 1.0;
         let cover = clamp(cov_f, 0.0, 1.0) * clamp(cov_g, 0.0, 1.0);
 
-        // Clamped before sampling so a tap never leaves the card, which is what
-        // stops one card bleeding into its neighbour.
-        let sc = clamp(s, -1.0, 1.0);
-        let ac = clamp(across, -1.0, 1.0);
-        var sx = mx + ac * hx;
-        var sy = my + sc * hy;
-        if (axis != 0u) {
-            sx = mx + sc * hx;
-            sy = my + ac * hy;
+        // A turned card is read a few times along its squeeze, each read clamped
+        // so that one card never bleeds into its neighbour.
+        let run = CW_VIEW_DISTANCE * cs + f * sn;
+        let squeeze = min(CW_VIEW_DISTANCE * CW_VIEW_DISTANCE * cs / (run * run), 2.0 * hf);
+        var taps = 1.0;
+        var long = 0.0;
+        if (squeeze > 1.2) {
+            long = sqrt(squeeze * squeeze - 1.44);
+            taps = clamp(ceil(long / 1.2), 2.0, 8.0);
         }
-        v = bilinear_clamped(sx, sy, size) * cover;
+        let ac = clamp(across, -1.0, 1.0);
+        var sum = vec4<f32>(0.0);
+        for (var n = 0.0; n < taps && cover > 0.0; n = n + 1.0) {
+            let sc = clamp(s + ((n + 0.5) / taps - 0.5) * long / hf, -1.0, 1.0);
+            let at = select(vec2<f32>(mx + ac * hx, my + sc * hy), vec2<f32>(mx + sc * hx, my + ac * hy), axis != 0u);
+            sum = sum + bilinear_clamped(at.x, at.y, size);
+        }
+        v = sum / taps * cover;
     }
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

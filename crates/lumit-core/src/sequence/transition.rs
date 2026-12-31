@@ -8,6 +8,7 @@
 
 use super::{with, Clip, Shown};
 use crate::anim::{Animation, Keyframe, Property, SideInterp, EASY_EASE};
+use crate::fx::effects::move_transition::look;
 use crate::fx::params::Unit;
 use crate::fx::presets::PresetValue::{Choice, Colour, Float};
 use crate::fx::presets::{EffectPreset, PresetValue};
@@ -67,10 +68,6 @@ pub struct Kind {
     /// Its looks, in menu order, each written for a 1080p picture. The first
     /// is what a fresh one takes. May be empty.
     pub looks: &'static [EffectPreset],
-}
-
-const fn look(name: &'static str, values: &'static [(&'static str, PresetValue)]) -> EffectPreset {
-    EffectPreset { name, values }
 }
 
 const fn wipe(name: &'static str, sweep: Sweep, looks: &'static [EffectPreset]) -> Kind {
@@ -364,6 +361,9 @@ pub fn kept_rows(match_name: &str) -> &'static [&'static str] {
 /// look it hasn't got.
 #[must_use]
 pub fn fresh(name: &str, look: Option<usize>, width: f64, height: f64) -> Option<EffectInstance> {
+    if edge::plugin(name).is_some() {
+        return crate::fx::builtins::instantiate_for_raster(name, width, height);
+    }
     let kind = kind(name)?;
     let mut inst = crate::fx::builtins::instantiate_for_raster(name, width, height)?;
     let Some(chosen) = kind.looks.get(look.unwrap_or(0)) else {
@@ -410,10 +410,7 @@ pub fn incoming_over(effect: &EffectInstance) -> bool {
 /// a whole picture, where one laid over the other would leave a dark seam.
 #[must_use]
 pub fn side_by_side(effect: &EffectInstance, lt: f64) -> bool {
-    let float = |id: &str| match effect.param(id) {
-        Some(EffectValue::Float(v)) => v.value_at(lt),
-        _ => f64::NAN,
-    };
+    let float = |id: &str| effect.float_at(id, lt).unwrap_or(f64::NAN);
     if effect.effect.match_name == "slices" {
         return true;
     }
@@ -442,20 +439,9 @@ pub fn swept(
     height: f64,
     lt: f64,
 ) -> EffectInstance {
-    // Every bound here is a constant, so `clamp` has no reversed pair to panic on.
     let u = u.clamp(0.0, 1.0);
     let mut out = effect.clone();
-    let float = |id: &str, or: f64| {
-        effect
-            .params
-            .iter()
-            .find(|p| p.id == id)
-            .and_then(|p| match &p.value {
-                EffectValue::Float(v) => Some(v.value_at(lt)),
-                _ => None,
-            })
-            .unwrap_or(or)
-    };
+    let float = |id: &str, or: f64| effect.float_at(id, lt).unwrap_or(or);
     match sweep_of(&effect.effect.match_name) {
         Sweep::Out => put(&mut out, "completion", u * 100.0),
         Sweep::Both => {
@@ -546,10 +532,6 @@ pub fn keyed(
     let is_dense = dense.is_some();
     let moments = dense.unwrap_or_else(|| vec![(start, 0.0), (mid, 0.5), (end, 1.0)]);
     let samples: Vec<EffectInstance> = moments.iter().map(|(_, u)| at(*u)).collect();
-    let float = |e: &EffectInstance, id: &str| match e.param(id) {
-        Some(EffectValue::Float(v)) => Some(v.value_at(lt)),
-        _ => None,
-    };
     let key = |time, value, interp| Keyframe {
         time,
         value,
@@ -560,7 +542,8 @@ pub fn keyed(
         // The peak's sine leaves a trace of a value at either end.
         let values: Option<Vec<f64>> = samples
             .iter()
-            .map(|s| float(s, &p.id).map(|v| if v.abs() < 1e-9 { 0.0 } else { v }))
+            .map(|s| s.float_at(&p.id, lt))
+            .map(|v| v.map(|v| if v.abs() < 1e-9 { 0.0 } else { v }))
             .collect();
         let Some(values) = values else {
             if let Some(v) = samples.first().and_then(|s| s.param(&p.id)) {
@@ -660,10 +643,8 @@ fn turn(out: &mut EffectInstance) {
             | ("radial_wipe", "start_angle", EffectValue::Float(v))
                 if name == "linear_wipe" || both =>
             {
-                match &mut v.animation {
-                    Animation::Static(a) => *a += 180.0,
-                    Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value += 180.0),
-                    Animation::Expression(_) => {}
+                if let Some(next) = crate::anim::remapped(&v.animation, 1.0, 180.0) {
+                    v.animation = next;
                 }
             }
             ("radial_wipe", "wipe", EffectValue::Choice(c)) if *c < 2 => *c = 1 - *c,
@@ -800,70 +781,138 @@ pub fn dissolve(
 }
 
 pub fn drawn_apart(doc: &Document, layer: &Layer, outgoing: &Clip, incoming: &Clip) -> bool {
+    incoming.drawn_transition().is_some()
+        || !(layer.is_adjustment()
+            || layer.puppet.is_some()
+            || layer.switches.fx
+                && reads_others(doc, &layer_own(layer, [outgoing, incoming]), true)
+            || outgoing.fx && reads_others(doc, &outgoing.effects, false)
+            || incoming.fx && reads_others(doc, &incoming.effects, false))
+}
+
+pub(super) fn keeps_to_itself(doc: &Document, layer: &Layer, clip: &Clip) -> bool {
+    let shown_elsewhen = |e: &EffectInstance| {
+        let def = crate::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name);
+        e.enabled && def.is_some_and(|d| d.wants_own_moments(e, layer.id))
+    };
+    clip.fx
+        && !layer.is_adjustment()
+        && reads_others(doc, &clip.effects, true)
+        && !reads_others(doc, &clip.effects, false)
+        && !clip.effects.iter().any(shown_elsewhen)
+        && !(layer.switches.fx && reads_others(doc, &layer.effects, true))
+}
+
+fn reads_others(doc: &Document, effects: &[EffectInstance], neighbours: bool) -> bool {
     let backdrop = |e: &EffectInstance| {
         let def = crate::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name);
         e.enabled && e.effect.namespace == EffectNamespace::Lfx && def.is_some_and(|d| d.backdrop())
     };
-    let reads_others = |effects: &[EffectInstance], on: bool, layer: bool| {
-        let grouped;
-        let effects = if effects
-            .iter()
-            .any(crate::fx::effects::grade_group::is_reference)
-        {
-            grouped = crate::grade::groups::expanded(doc, effects, Rational::ZERO);
-            &grouped[..]
-        } else {
-            effects
-        };
-        let split = crate::fx::follow::stack_split(effects);
-        on && (effects.iter().any(backdrop)
-            || split.is_some_and(|(_, how)| layer || how != crate::fx::follow::Follow::Neighbours)
-            || layer
-                && (crate::fx::temporal::stack_is_temporal(effects, true)
-                    || !crate::fx::temporal::stack_flow_wants(effects, true).is_empty()))
+    let grouped;
+    let effects = if effects
+        .iter()
+        .any(crate::fx::effects::grade_group::is_reference)
+    {
+        grouped = crate::grade::groups::expanded(doc, effects, Rational::ZERO);
+        &grouped[..]
+    } else {
+        effects
     };
-    incoming.drawn_transition().is_some()
-        || !(layer.is_adjustment()
-            || layer.puppet.is_some()
-            || reads_others(
-                &layer_own(layer, [outgoing, incoming]),
-                layer.switches.fx,
-                true,
-            )
-            || reads_others(&outgoing.effects, outgoing.fx, false)
-            || reads_others(&incoming.effects, incoming.fx, false))
+    let split = crate::fx::follow::stack_split(doc, effects);
+    crate::fx::temporal::stack_accumulation_mb(effects, true, 0.0).is_some()
+        || effects.iter().any(backdrop)
+        || split.is_some_and(|(_, how)| neighbours || how != crate::fx::follow::Follow::Neighbours)
+        || neighbours
+            && (crate::fx::temporal::stack_is_temporal(effects, true)
+                || !crate::fx::temporal::stack_flow_wants(effects, true).is_empty())
 }
 
-fn layer_own(layer: &Layer, clips: [&Clip; 2]) -> Vec<EffectInstance> {
-    let worn = |e: &EffectInstance| clips.iter().any(|c| c.effects.iter().any(|x| x.id == e.id));
-    layer.effects.iter().filter(|e| !worn(e)).cloned().collect()
+fn layer_own<'a>(layer: &'a Layer, clips: [&Clip; 2]) -> std::borrow::Cow<'a, [EffectInstance]> {
+    let worn = |e: &EffectInstance| {
+        clips
+            .iter()
+            .any(|c| c.id == e.id || c.effects.iter().any(|x| x.id == e.id))
+    };
+    let start = layer.effects.iter().take_while(|e| worn(e)).count();
+    let tail = &layer.effects[start..];
+    if tail.iter().any(worn) {
+        std::borrow::Cow::Owned(tail.iter().filter(|e| !worn(e)).cloned().collect())
+    } else {
+        std::borrow::Cow::Borrowed(tail)
+    }
 }
 
 #[must_use]
-pub fn stack_of(doc: &Document, layer: &Layer, clip: &Clip) -> Vec<EffectInstance> {
-    if !clip.fx {
-        return Vec::new();
+pub fn stack_of<'a>(
+    doc: &Document,
+    layer: &Layer,
+    clip: &'a Clip,
+) -> std::borrow::Cow<'a, [EffectInstance]> {
+    use std::borrow::Cow;
+    let mut stack = clip.render_stack(layer.switches.fx);
+    if stack.is_empty() {
+        return stack;
     }
-    let mut stack = clip.effects.clone();
-    crate::preset::shift_keys(&mut stack, clip.place_start);
-    crate::grade::groups::expanded(doc, &stack, layer.start_offset.0)
+    if !clip.place_start.is_zero() {
+        crate::preset::shift_keys(stack.to_mut(), clip.place_start);
+    }
+    if stack
+        .iter()
+        .any(crate::fx::effects::grade_group::is_reference)
+    {
+        return Cow::Owned(crate::grade::groups::expanded(
+            doc,
+            &stack,
+            layer.start_offset.0,
+        ));
+    }
+    stack
 }
 
 #[must_use]
 pub fn read_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
-    let mut worn = crate::grade::groups::worn_at(doc, layer, lt);
     let (LayerKind::Sequence { clips }, false) = (&layer.kind, layer.audio_only) else {
-        return worn;
+        return crate::grade::groups::worn_at(doc, layer, lt);
     };
+    read_for_picture(doc, layer, super::shown_at(clips, lt), lt)
+}
+
+pub fn read_for_picture(
+    doc: &Document,
+    layer: &Layer,
+    picture: Shown<'_>,
+    lt: f64,
+) -> Option<Layer> {
+    let mut worn = crate::grade::groups::worn_for_picture(doc, layer, picture, lt);
     if let Shown::Two {
         outgoing, incoming, ..
-    } = super::shown_at(clips, lt)
+    } = picture
     {
-        if incoming.drawn_transition().is_none() && drawn_apart(doc, layer, outgoing, incoming) {
-            let stacks = [outgoing, incoming].map(|c| stack_of(doc, layer, c));
-            let read = worn.get_or_insert_with(|| layer.clone());
-            read.effects = [stacks.concat(), std::mem::take(&mut read.effects)].concat();
+        if drawn_apart(doc, layer, outgoing, incoming) {
+            let clips = [outgoing, incoming];
+            let mut effects = Vec::new();
+            if layer.switches.fx {
+                effects = clips.map(|clip| stack_of(doc, layer, clip)).concat();
+            }
+            let mut swept = Vec::from_iter(incoming.drawn_transition().cloned());
+            crate::preset::shift_keys(&mut swept, incoming.place_start);
+            effects.append(&mut swept);
+            for clip in clips {
+                for mut mask in clip.masks.iter().cloned() {
+                    super::geometry::shift_mask(&mut mask, clip.place_start)?;
+                    worn.get_or_insert_with(|| layer.clone()).masks.push(mask);
+                }
+            }
+            if !effects.is_empty() {
+                let read = worn.get_or_insert_with(|| layer.clone());
+                if layer.switches.fx {
+                    effects.append(&mut read.effects);
+                }
+                (read.effects, read.switches.fx) = (effects, true);
+            }
         }
     }
     worn
 }
+
+pub mod edge;

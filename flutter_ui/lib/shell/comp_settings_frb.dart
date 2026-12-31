@@ -7,12 +7,6 @@
 // (including when footage is dropped on it, which prefills the fields from the
 // media — docs/07 §3.1).
 //
-// **The shape is the approved drawing's**, and it is the *same* popup the
-// export dialog is built from: a kicker title strip, label-left rows in a
-// 110px column with 12 after it, kicker-titled sections separated by a rule,
-// and a footer carrying Cancel and the single filled action.
-// `dialog_frame.dart` holds the pieces; this file holds the questions.
-//
 // **The frame rate is one number, and the duration is a length of time.** Both
 // are deliberate:
 //
@@ -23,13 +17,11 @@
 //   Presets list, so nobody has to know that 1001 exists.
 // * The duration reads and edits as `HH:MM:SS:FF` timecode — the same clock
 //   face the Viewer shows — but what is *written* is still a length in seconds,
-//   converted at the rate typed above it. Seconds in the document is what fixes
-//   the old "changing the rate retimes the comp" bug: a frame count means
-//   nothing without the rate it was counted at, so storing yesterday's count
-//   back at a new rate changed how long the comp really was while every layer
-//   kept its own seconds — which looked exactly like the layers speeding up or
-//   slowing down.
+//   converted at the rate typed above it. A frame count means nothing without
+//   the rate it was counted at, so a stored count would change how long the
+//   comp really is at a new rate.
 
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -37,13 +29,17 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart' show BridgeSelectionEdit;
 import 'package:lumit_flutter/src/rust/api/streams.dart'
     show BridgeStreamsArrival;
 import 'package:lumit_flutter/src/rust/lib.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/place.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
 import '../icons/icons.dart';
 import '../l10n/strings.dart';
@@ -67,14 +63,13 @@ const double compRowHeight = 30;
 const double compSizeWell = 80;
 const double compDurationWell = 120;
 const double compSamplesWell = 60;
-const double compRateList = 90;
 
 const Size compSwatch = Size(20, 16);
 const double compShutterGap = 24;
 
 /// The frame rates worth one click. The `1001` denominators are the NTSC family,
 /// which is the whole reason the rate crosses the bridge as a pair.
-const List<(String, int, int)> _ratePresets = [
+const List<(String, int, int)> compRatePresets = [
   ('23.976', 24000, 1001),
   ('24', 24, 1),
   ('25', 25, 1),
@@ -89,7 +84,7 @@ const List<(String, int, int)> _ratePresets = [
 /// The whole frames the drawing's Preset list offers: a name, a size and a
 /// rate. The names are proper nouns of the trade and are not translated; the
 /// row reads "HD 1080p · 25" through one arb pattern.
-const List<(String, int, int, int, int)> _compPresets = [
+const List<(String, int, int, int, int)> compPresets = [
   ('HD 1080p', 1920, 1080, 25, 1),
   ('HD 1080p', 1920, 1080, 30, 1),
   ('HD 1080p', 1920, 1080, 60, 1),
@@ -130,20 +125,22 @@ Future<bool> showCompSettingsFrb({
   required CompositionReference comp,
 }) async {
   final project = Provider.of<LumitState>(context, listen: false).project;
-  final was = comp.lightingLikeAfterEffects();
-  final wasDisplay = comp.blendsInDisplay();
+  final graph = comp.isNodeGraph();
+  final was = graph ? null : comp.lightingLikeAfterEffects();
+  final wasDisplay = graph ? null : comp.blendsInDisplay();
   BridgeRational? start;
   void write(
-      BridgeCompSettings settings, bool? likeAfterEffects, bool? display) {
+      BridgeCompSettings settings, bool? likeAfterEffects, bool? display, bool scaleContents) {
     if (likeAfterEffects != was) {
       comp.setLightingLikeAfterEffects(on_: likeAfterEffects ?? false);
     }
     if (display != wasDisplay) {
       comp.setBlendsInDisplay(on_: display ?? false);
     }
-    comp.setSettings(settings: settings);
+    comp.setSettings(settings: settings, scaleContents: scaleContents);
   }
 
+  final automaticDuration = comp.durationInfo().$1;
   final applied = await showLumitModal<bool>(
     context: context,
     id: 'comp-settings',
@@ -156,8 +153,9 @@ Future<bool> showCompSettingsFrb({
       initialStart: comp.getStartTimecode(),
       onStart: (s) => start = s,
       project: project,
+      automatic: automaticDuration,
       onLive: write,
-      onConfirm: (settings, likeAfterEffects, display) {
+      onConfirm: (settings, likeAfterEffects, display, _, automatic, scaleContents) {
         // **The playhead keeps its moment, not its number.** A frame count
         // means nothing without the rate it was counted at, so the time under
         // the playhead is read *before* the rate is written and the nearest
@@ -173,11 +171,16 @@ Future<bool> showCompSettingsFrb({
         final at =
             mine ? comp.timeOfFrame(frame: ui.playheadFrame.value) : null;
         asOneUndoStep(project, () {
-          write(settings, likeAfterEffects, display);
+          if (automaticDuration != automatic) {
+            comp.setAutomaticDuration(automatic: automatic);
+          }
+          write(settings, likeAfterEffects, display, scaleContents);
           if (start case final s?) comp.setStartTimecode(start: s);
         });
         if (at != null) {
-          ui.playheadFrame.value = comp.nearestFrameAtTime(time: at);
+          ui.playheadFrame.value = comp
+              .nearestFrameAtTime(time: at)
+              .clamp(0, math.max(0, comp.durationFrames() - 1));
         }
         close(true);
       },
@@ -239,14 +242,7 @@ Future<CompositionReference?> showNewCompositionFrb({
   required ProjectReference project,
   List<FootageReference> footage = const [],
 
-  /// Settings ▸ Interface ▸ Editing ▸ *Video arrives as a Sequence layer*,
-  /// forwarded to the engine for each item placed below. Taken as an argument
-  /// rather than read from the workspace here, because this file is a dialog
-  /// and knows nothing about where settings live.
-  bool asSequence = false,
-
-  /// The setting beside it, *Several audio streams arrive as*, forwarded the
-  /// same way and for the same reason.
+  ValueChanged<bool>? onStartInCut,
   BridgeStreamsArrival? arrival,
 
   bool endToEnd = false,
@@ -256,6 +252,7 @@ Future<CompositionReference?> showNewCompositionFrb({
   /// a node graph is sized and timed like any comp, and only the door it goes
   /// through differs, because a comp is born one or the other.
   bool nodeGraph = false,
+  bool startInCut = false,
   BridgeCompSettings? remembered,
 }) async {
   // Probed before the dialog opens rather than inside it: `mediaInfo` reads the
@@ -292,11 +289,7 @@ Future<CompositionReference?> showNewCompositionFrb({
   }
   if (!context.mounted) return null;
 
-  // Asked once, here, rather than in a build: both doors show the name the
-  // engine would have chosen, counted over their own kind. A field cleared by
-  // hand falls back to it, which is the same name either way.
-  final name =
-      nodeGraph ? project.nextNodeGraphName() : project.nextCompName();
+  final name = nodeGraph ? project.nextNodeGraphName() : project.nextCompName();
   var placed = const <LayerReference>[];
   BridgeRational? start;
   final made = await showLumitModal<CompositionReference>(
@@ -304,6 +297,7 @@ Future<CompositionReference?> showNewCompositionFrb({
     id: 'new-comp',
     builder: (close) => _CompSettingsBody(
       title: nodeGraph ? l10n.newNodeGraph : l10n.newComposition,
+      startInCut: nodeGraph ? null : startInCut,
       confirm: l10n.create,
       initial: BridgeCompSettings(
         name: name,
@@ -321,13 +315,19 @@ Future<CompositionReference?> showNewCompositionFrb({
       onStart: (s) => start = s,
       lightsLikeAfterEffects: nodeGraph ? null : false,
       blendsInDisplay: nodeGraph ? null : false,
-      onConfirm: (settings, likeAfterEffects, display) {
+      onConfirm: (settings, likeAfterEffects, display, withTracks, automatic, _) {
         late CompositionReference comp;
         asOneUndoStep(project, () {
-          comp = nodeGraph
+          comp = withTracks
+              ? project.newTimeline(name: settings.name, settings: settings)
+              : nodeGraph
               ? project.newNodeGraph(name: settings.name, settings: settings)
               : project.newComposition(
                   name: settings.name, settings: settings);
+          if (withTracks != automatic) {
+            comp.setAutomaticDuration(automatic: automatic);
+            if (!automatic) comp.setSettings(settings: settings);
+          }
           if (likeAfterEffects ?? false) {
             comp.setLightingLikeAfterEffects(on_: true);
           }
@@ -335,13 +335,41 @@ Future<CompositionReference?> showNewCompositionFrb({
           if (start case final s? when s.num != 0) {
             comp.setStartTimecode(start: s);
           }
-          placed = comp.addFootageLayers(
-              footage: footage,
-              asSequence: asSequence,
+          final layers = <ItemReference>[];
+          final clips = <FootageReference>[];
+          for (final item in footage) {
+            if (withTracks && !item.isModel()) {
+              clips.add(item);
+            } else {
+              layers.add(ItemReference.footage(item));
+            }
+          }
+          if (clips.isNotEmpty) {
+            final edit = comp.editSelection(action: BridgeSelectionEdit.place(
+              footage: clips,
+              target: comp.getLayers().first,
+              atFrame: 0,
+              across: false,
+              insert: false,
+              soundOnly: false,
+              linked: true,
+              arrival: arrival ?? BridgeStreamsArrival.first,
+            ));
+            if (edit.result != BridgeCutResult.done && context.mounted) {
+              context.read<LumitUiState>().reportCut(edit.result);
+            }
+          }
+          if (layers.isEmpty) return;
+          placed = comp.placeItems(
+            items: layers,
+            placement: BridgeLayerPlacement(
               arrival: arrival,
               endToEnd: endToEnd,
-              lightNames: modelLightNames());
+              lightNames: modelLightNames(),
+            ),
+          );
         });
+        onStartInCut?.call(withTracks);
         close(comp);
       },
       onCancel: () => close(null),
@@ -372,13 +400,15 @@ class _CompSettingsBody extends StatefulWidget {
   final String title;
   final String confirm;
   final BridgeCompSettings initial;
-  final void Function(BridgeCompSettings, bool?, bool?) onConfirm;
+  final bool? startInCut;
+  final bool? automatic;
+  final void Function(BridgeCompSettings, bool?, bool?, bool, bool, bool) onConfirm;
   final VoidCallback onCancel;
 
   /// The comp's Start timecode, and where the one typed goes before
-  /// [onConfirm]. Null hides the row, for a comp not made yet.
-  final BridgeRational? initialStart;
-  final void Function(BridgeRational)? onStart;
+  /// [onConfirm].
+  final BridgeRational initialStart;
+  final void Function(BridgeRational) onStart;
 
   final bool? lightsLikeAfterEffects;
 
@@ -387,7 +417,7 @@ class _CompSettingsBody extends StatefulWidget {
   final bool? blendsInDisplay;
 
   final ProjectReference? project;
-  final void Function(BridgeCompSettings, bool?, bool?)? onLive;
+  final void Function(BridgeCompSettings, bool?, bool?, bool)? onLive;
 
   const _CompSettingsBody({
     required this.title,
@@ -395,10 +425,12 @@ class _CompSettingsBody extends StatefulWidget {
     required this.initial,
     required this.onConfirm,
     required this.onCancel,
+    this.startInCut,
+    this.automatic,
     this.lightsLikeAfterEffects,
     this.blendsInDisplay,
-    this.initialStart,
-    this.onStart,
+    required this.initialStart,
+    required this.onStart,
     this.project,
     this.onLive,
   });
@@ -409,9 +441,9 @@ class _CompSettingsBody extends StatefulWidget {
 
 class _CompSettingsBodyState extends State<_CompSettingsBody> {
   late final TextEditingController _name;
-  late final TextEditingController _fps;
   late final TextEditingController _duration;
   late final TextEditingController _start;
+  bool _scaleContents = true;
   late int _width;
   late int _height;
   late List<double> _background;
@@ -420,6 +452,9 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   late int _limit;
   late bool? _likeAfterEffects = widget.lightsLikeAfterEffects;
   late bool? _display = widget.blendsInDisplay;
+  bool? _durationChoice;
+  bool get _automatic => _durationChoice ?? widget.automatic ?? _startInCut ?? false;
+  late bool? _startInCut = widget.startInCut;
 
   /// Keep the shape when one side is edited. On by default, because resizing a
   /// comp to a shape it was never meant to be is nearly always a slip.
@@ -430,12 +465,8 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     super.initState();
     final s = widget.initial;
     _name = TextEditingController(text: s.name);
-    _fps = TextEditingController(text: formatRate(s.fpsNum, s.fpsDen))
-      // The list beside the field names whatever the field says, so it has to
-      // follow every keystroke — not wait for the field to be submitted, which
-      // would leave it naming the rate before last.
-      ..addListener(_rateEdited);
-    _shown = _timesAt((s.fpsNum, s.fpsDen));
+    _rate = (s.fpsNum, s.fpsDen);
+    _shown = _timesAt(_rate);
     _duration = TextEditingController(text: _shown.duration);
     _start = TextEditingController(text: _shown.start);
     _width = s.width;
@@ -451,25 +482,22 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   ({String duration, String start}) _timesAt((int, int) rate) => (
         duration:
             timecodeOfDuration(widget.initial.duration, rate.$1, rate.$2),
-        start: timecodeOfDuration(
-            widget.initialStart ?? const BridgeRational(num: 0, den: 1),
-            rate.$1,
-            rate.$2),
+        start: timecodeOfDuration(widget.initialStart, rate.$1, rate.$2),
       );
 
-  (int, int) get _rate {
-    final was = (widget.initial.fpsNum, widget.initial.fpsDen);
-    return _fps.text == formatRate(was.$1, was.$2)
-        ? was
-        : parseRate(_fps.text) ?? was;
-  }
+  late (int, int) _rate;
 
-  void _rateEdited() {
-    final now = _timesAt(_rate);
+  bool _keeps(String text, String shown) =>
+      widget.onLive != null &&
+      text == shown &&
+      _rate == (widget.initial.fpsNum, widget.initial.fpsDen);
+
+  void _setRate((int, int) rate) {
+    final now = _timesAt(rate);
     if (_duration.text == _shown.duration) _duration.text = now.duration;
     if (_start.text == _shown.start) _start.text = now.start;
     _shown = now;
-    setState(() {});
+    setState(() => _rate = rate);
   }
 
   final StagedEdit _staged = StagedEdit();
@@ -481,58 +509,52 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     if (live == null) return;
     final settings = _settings();
     _staged.tick(
-        widget.project, () => live(settings, _likeAfterEffects, _display));
+        widget.project, () => live(settings, _likeAfterEffects, _display, _scaleContents));
   }
 
   @override
   void dispose() {
     _staged.cancel();
     _name.dispose();
-    _fps.dispose();
     _duration.dispose();
     _start.dispose();
     super.dispose();
   }
 
-  String? get _presetLabel {
-    final rate = parseRate(_fps.text);
-    if (rate == null) return null;
-    return _ratePresets
-        .where((p) => p.$2 == rate.$1 && p.$3 == rate.$2)
-        .map((p) => p.$1)
-        .firstOrNull;
-  }
-
   (String, int, int, int, int)? get _compPreset {
-    final rate = parseRate(_fps.text);
-    if (rate == null) return null;
-    for (final preset in _compPresets) {
+    for (final preset in compPresets) {
       if (preset.$2 == _width &&
           preset.$3 == _height &&
-          preset.$4 == rate.$1 &&
-          preset.$5 == rate.$2) {
+          (preset.$4, preset.$5) == _rate) {
         return preset;
       }
     }
     return null;
   }
 
-  BridgeCompSettings _settings() {
-    final rate = _rate;
+  BridgeRational? _readDuration((int, int) rate) {
     // Timecode first, at the rate typed above; the old `HH:MM:SS.mmm` and
-    // bare-seconds forms still parse as a courtesy. A duration that cannot be
-    // read at all is the one that was already there rather than a comp of no
-    // length: a typo must not be able to throw work away.
+    // bare-seconds forms still parse as a courtesy.
     final frames = framesOfTimecode(_duration.text, rate.$1, rate.$2);
+    return frames != null
+        ? secondsOfFrames(frames, rate.$1, rate.$2)
+        : parseDurationHms(_duration.text);
+  }
+
+  BridgeCompSettings _settings(){
+    final rate=_rate;
+    final frames=framesOfTimecode(_duration.text,rate.$1,rate.$2);
     return BridgeCompSettings(
       name: _name.text.trim().isEmpty ? widget.initial.name : _name.text.trim(),
       width: _width,
       height: _height,
       fpsNum: rate.$1,
       fpsDen: rate.$2,
-      duration: frames != null
-          ? secondsOfFrames(frames, rate.$1, rate.$2)
-          : parseDurationHms(_duration.text) ?? widget.initial.duration,
+      duration: _keeps(_duration.text, _shown.duration)
+          ? widget.initial.duration
+          : frames != null
+              ? secondsOfFrames(frames, rate.$1, rate.$2)
+              : parseDurationHms(_duration.text) ?? widget.initial.duration,
       background: F32Array4(Float32List.fromList(_background)),
       shutterAngle: _shutterAngle,
       motionBlurSamples: _samples,
@@ -541,18 +563,17 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   }
 
   void _confirm() {
+    takeTyping(context);
     _staged.cancel();
     final settings = _settings();
     final rate = (settings.fpsNum, settings.fpsDen);
-    if (widget.onStart case final onStart?) {
+    if (!_keeps(_start.text, _shown.start)) {
       final at = framesOfTimecode(_start.text, rate.$1, rate.$2);
-      onStart(at != null
+      widget.onStart(at != null
           ? secondsOfFrames(at, rate.$1, rate.$2)
-          : parseDurationHms(_start.text) ??
-              widget.initialStart ??
-              const BridgeRational(num: 0, den: 1));
+          : parseDurationHms(_start.text) ?? widget.initialStart);
     }
-    widget.onConfirm(settings, _likeAfterEffects, _display);
+    widget.onConfirm(settings, _likeAfterEffects, _display, _startInCut ?? false, _automatic, _scaleContents);
   }
 
   void _setSize({int? width, int? height}) {
@@ -605,14 +626,33 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                 ),
               ),
               _row(t, l10n.exportPreset, _presetRow(t)),
+              if (_startInCut case final on?)
+                _row(t, '', Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: HouseCheckbox(
+                    key: const ValueKey('comp-start-in-cut'),
+                    value: on,
+                    label: l10n.compStartInCut,
+                    onChanged: (v) => setState(() => _startInCut = v),
+                  ),
+                )),
             ],
           ),
         ),
         dialogSection(t, l10n.compGroupFrame, [
           _row(t, l10n.size, _sizeRow(t)),
+          if (widget.onLive != null &&
+              (_width != widget.initial.width || _height != widget.initial.height))
+            _row(t, '', Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: HouseCheckbox(
+                value: _scaleContents,
+                label: l10n.compScaleContents,
+                onChanged: (v) => setState(() => _scaleContents = v),
+              ),
+            )),
           _row(t, l10n.frameRate, _rateRow(t)),
-          if (widget.initialStart != null)
-            _row(t, l10n.compStartTimecode, _startRow(t)),
+          _row(t, l10n.compStartTimecode, _startRow(t)),
           _row(t, l10n.duration, _durationRow(t)),
           _row(t, l10n.compBackground, _backgroundRow(t)),
         ]),
@@ -682,7 +722,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       t,
       id: 'comp-preset',
       value: current,
-      options: [null, ..._compPresets],
+      options: [null, ...compPresets],
       label: (preset) => preset == null
           ? l10n.custom
           : l10n.compPresetLabel(preset.$1, formatRate(preset.$4, preset.$5)),
@@ -691,8 +731,8 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         setState(() {
           _width = preset.$2;
           _height = preset.$3;
-          _fps.text = formatRate(preset.$4, preset.$5);
         });
+        _setRate((preset.$4, preset.$5));
       },
     );
   }
@@ -715,11 +755,6 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
           ),
           // The drawing's chain link between the two sides: the shape is kept
           // while it is joined, and each side is its own while it is not.
-          //
-          // **A link, not a padlock.** The drawing puts a chain here, and a
-          // chain is what the gesture means — these two numbers move together
-          // — where a padlock says the numbers cannot be changed at all, which
-          // is the opposite of true.
           LumitTooltip(
             message: _locked ? l10n.tipAspectLocked : l10n.tipAspectUnlocked,
             child: HoverMark(
@@ -775,34 +810,17 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
           SizedBox(
             width: compSizeWell,
             height: dialogControlHeight,
-            child: HouseTextField(
+            child: RateField(
               key: const ValueKey('comp-fps'),
-              controller: _fps,
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              rate: _rate,
               fill: t.surface0,
-              // The drawing right-aligns every numeric well it draws, and the
-              // rate is one: the digits line up with the size wells above it
-              // and the shutter angle below.
-              textAlign: TextAlign.right,
-              onSubmitted: (_) => _confirm(),
+              live: true,
+              onChanged: _setRate,
+              onSubmitted: _confirm,
             ),
           ),
           const SizedBox(width: 6),
           Text(l10n.unitFps, style: dialogMono(t)),
-          const Spacer(),
-          dialogDropdown<String>(
-            t,
-            id: 'comp-fps-presets',
-            // A rate of one's own reads as "Custom" rather than as an empty
-            // invitation: the list is where you *change* the rate, and what it
-            // shows is what the field beside it currently says.
-            value: _presetLabel ?? l10n.custom,
-            options: [..._ratePresets.map((p) => p.$1)],
-            label: (s) => s,
-            onChanged: (picked) => setState(() => _fps.text = picked),
-            width: compRateList,
-          ),
         ],
       );
 
@@ -824,9 +842,22 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       );
 
   Widget _durationRow(LumitTheme t) {
-    final rate = _rate;
-    final frames = framesOfTimecode(_duration.text, rate.$1, rate.$2);
-    final seconds = rate.$1 == 0 ? 0.0 : (frames ?? 0) * rate.$2 / rate.$1;
+    if (widget.automatic == null && _startInCut == null) return _fixedDurationRow(t);
+    return Row(children: [
+      HouseCheckbox(
+        key: const ValueKey('comp-automatic-duration'),
+        value: _automatic,
+        label: l10n.compAutomaticDuration,
+        onChanged: (v) => setState(() => _durationChoice = v),
+      ),
+      if (!_automatic) ...[
+        const SizedBox(width: 8),
+        Expanded(child: _fixedDurationRow(t)),
+      ],
+    ]);
+  }
+
+  Widget _fixedDurationRow(LumitTheme t) {
     return Row(
       children: [
         SizedBox(
@@ -843,12 +874,21 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         ),
         const SizedBox(width: 6),
         Flexible(
-          child: Text(
-            l10n.compDurationReading(
-                '${frames ?? 0}', seconds.toStringAsFixed(1)),
-            key: const ValueKey('comp-duration-reading'),
-            style: dialogMono(t),
-            overflow: TextOverflow.ellipsis,
+          child: ListenableBuilder(
+            listenable: _duration,
+            builder: (context, _) {
+              final rate = _rate;
+              final duration = _readDuration(rate);
+              if (duration == null) return const SizedBox.shrink();
+              final seconds = duration.num / duration.den;
+              final frames = (seconds * rate.$1 / rate.$2).round();
+              return Text(
+                l10n.compDurationReading('$frames', seconds.toStringAsFixed(1)),
+                key: const ValueKey('comp-duration-reading'),
+                style: dialogMono(t),
+                overflow: TextOverflow.ellipsis,
+              );
+            },
           ),
         ),
       ],
@@ -868,6 +908,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                 details.globalPosition,
                 current: PickedColour(
                     _background[0], _background[1], _background[2]),
+                linear: true,
                 onPicked: (picked) => setState(() =>
                     _background = [picked.r, picked.g, picked.b, 1.0]),
               ),
@@ -950,20 +991,13 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         minHeight: compRowHeight,
       );
 
-  Color get _backgroundColour => Color.fromARGB(
-        255,
-        (_background[0].clamp(0.0, 1.0) * 255).round(),
-        (_background[1].clamp(0.0, 1.0) * 255).round(),
-        (_background[2].clamp(0.0, 1.0) * 255).round(),
-      );
+  PickedColour get _backgroundPicked =>
+      PickedColour(_background[0], _background[1], _background[2]);
 
-  String get _backgroundHex {
-    String two(int i) => (_background[i].clamp(0.0, 1.0) * 255)
-        .round()
-        .toRadixString(16)
-        .padLeft(2, '0');
-    return '#${two(0)}${two(1)}${two(2)}';
-  }
+  Color get _backgroundColour => _backgroundPicked.onScreen.clipped;
+
+  String get _backgroundHex =>
+      '#${formatHex(_backgroundColour).toLowerCase()}';
 
   /// The colour is chosen here and written when the dialog is, like every other
   /// field: nothing this dialog asks about lands before its button is pressed.
@@ -972,7 +1006,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     showColourPicker(
       context: context,
       position: position,
-      initial: PickedColour.of(_backgroundColour),
+      initial: _backgroundPicked,
       presets: t.backgroundPresets,
       linear: true,
       onCommit: (picked) => setState(() {
@@ -1004,20 +1038,97 @@ String formatRate(int num, int den) {
 
 /// A typed rate as the exact `(num, den)` pair the engine stores.
 ///
-/// The NTSC family is matched by name rather than derived, because 23.976 is a
-/// *rounding* of 24000/1001 and no amount of arithmetic on the rounded number
-/// gets the exact rate back. Anything else is read on the thousandths grid and
-/// reduced, so 12.5 is 25/2 rather than 12500/1000.
+/// A rate a thousandth under a whole one is the NTSC family, so 23.976 is
+/// 24000/1001. Anything else is read on the thousandths grid and reduced, so
+/// 12.5 is 25/2 rather than 12500/1000.
 (int, int)? parseRate(String text) {
-  final value = parseNumberField(text.trim())?.toDouble();
-  if (value == null || value <= 0 || value > 1000000) return null;
-  for (final (label, num, den) in _ratePresets) {
-    if ((value - double.parse(label)).abs() < 0.0005) return (num, den);
+  final typed = _bareRate(text);
+  final value = parseNumberField(typed)?.toDouble();
+  if (value == null || value <= 0 || value > maxRate) return null;
+  final pair = RegExp(r'^(\d{1,9})\s*/\s*(\d{1,9})$').firstMatch(typed);
+  if (pair != null) return lowestTerms(int.parse(pair[1]!), int.parse(pair[2]!));
+  final ntsc = value * 1.001;
+  final whole = ntsc.round();
+  final exact = whole * 1000 / 1001;
+  final toHundredths = RegExp(r'^\d+\.\d\d$').hasMatch(typed) &&
+      (exact.toStringAsFixed(2) == typed ||
+          (exact * 100).floor() == (value * 100).round());
+  if ((value - value.round()).abs() > 0.0005 &&
+      whole > 0 &&
+      ((ntsc - whole).abs() < 0.001 || toHundredths)) {
+    return lowestTerms(whole * 1000, 1001);
   }
-  const den = 1000;
-  final num = (value * den).round();
-  final g = _gcd(num, den);
-  return (num ~/ g, den ~/ g);
+  return lowestTerms(math.max(1, (value * 1000).round()), 1000);
+}
+
+const double maxRate = 10000;
+
+String _bareRate(String text) => pointForComma(text
+    .toLowerCase()
+    .replaceAll(l10n.unitFps.toLowerCase(), '')
+    .replaceAll('fps', '')
+    .trim());
+
+String rateText(num fps) => fixedText(fps, 3).replaceFirst(RegExp(r'\.?0+$'), '');
+
+num? readRate(String text) => switch (parseRate(text)) {
+      (final num, final den) => num / den,
+      null => switch (parseNumberField(_bareRate(text))) {
+          final value? when value > maxRate => value,
+          _ => null,
+        },
+    };
+
+class RateField extends StatelessWidget {
+  final (int, int) rate;
+  final ValueChanged<(int, int)> onChanged;
+  final ValueChoice? word;
+  final double min;
+  final double max;
+  final Color? fill;
+  final bool live;
+  final VoidCallback? onSubmitted;
+  final ValueChanged<bool>? onTyped;
+
+  const RateField({
+    super.key,
+    required this.rate,
+    required this.onChanged,
+    this.word,
+    this.min = 0.001,
+    this.max = maxRate,
+    this.fill,
+    this.live = false,
+    this.onSubmitted,
+    this.onTyped,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fps = rate.$2 == 0 ? 0.0 : rate.$1 / rate.$2;
+    void write(num v) => onChanged(v == fps ? rate : fractionOf(v));
+    return DragValueField(
+      name: l10n.frameRate,
+      value: fps,
+      min: min,
+      max: max,
+      speed: 0.25,
+      detent: 1,
+      decimals: 3,
+      reading: rateText,
+      read: readRate,
+      fill: fill,
+      stageLive: false,
+      choices: [
+        if (word case final word?) word,
+        for (final (_, num, den) in compRatePresets) ValueChoice(num / den),
+      ],
+      onChanged: write,
+      onChangeLive: live ? write : null,
+      onSubmitted: onSubmitted,
+      onTyped: onTyped,
+    );
+  }
 }
 
 String timecodeOfDuration(BridgeRational seconds, int fpsNum, int fpsDen) {
@@ -1039,22 +1150,11 @@ BridgeRational secondsOfFrames(int frames, int fpsNum, int fpsDen) {
   );
 }
 
-String formatDurationHms(BridgeRational seconds) {
-  final den = seconds.den.toInt();
-  final total = den == 0 ? 0 : (seconds.num.toInt() * 1000 / den).round();
-  final ms = total % 1000;
-  final s = (total ~/ 1000) % 60;
-  final m = (total ~/ 60000) % 60;
-  final h = total ~/ 3600000;
-  String two(int v) => v.toString().padLeft(2, '0');
-  return '${two(h)}:${two(m)}:${two(s)}.${ms.toString().padLeft(3, '0')}';
-}
-
-/// `HH:MM:SS.mmm` back to exact seconds, or null when it is not a time.
+/// `HH:MM:SS.mmm` as exact seconds, or null when it is not a time.
 ///
-/// Forgiving about the separator before the milliseconds (a colon is what other
-/// editors show, a full stop is what this dialog prints) and about missing
-/// leading fields, so `11.892` and `1:30` both read as what they obviously mean.
+/// Forgiving about the separator before the milliseconds (a colon or a full
+/// stop) and about missing leading fields, so `11.892` and `1:30` both read as
+/// what they obviously mean.
 BridgeRational? parseDurationHms(String text) {
   final match = RegExp(r'^(?:(\d+):)?(?:(\d+):)?(\d+)(?:[.:](\d{1,3}))?$')
       .firstMatch(text.trim());

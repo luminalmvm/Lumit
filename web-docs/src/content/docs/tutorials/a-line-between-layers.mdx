@@ -1,0 +1,33 @@
+---
+title: A line between two layers
+description: Join two moving layers with a curved line that follows their anchor points.
+sidebar:
+  order: 19
+---
+
+A [Shape path](/use/shapes/#a-path-from-an-expression) can follow two layers without
+keyframes of its own.
+
+**1. Name the layers.** Rename two layers *Left* and *Right*. Move their anchor points to
+the ends of the line.
+
+**2. Draw the line.** Deselect the layers. With the **Pen**, click twice in the Viewer
+and press **Enter**. Turn off **Fill** and turn on **Stroke**.
+
+**3. Open the path.** In the Timeline, open the Shape layer's **Contents**, then the
+shape. Right-click **Path** and choose **Add expression**.
+
+**4. Join the anchors.** Enter this expression and press **Ctrl+Enter**.
+
+```js
+const a = thisComp.layer("Left");
+const b = thisComp.layer("Right");
+const start = fromComp(a.toComp(a.anchorPoint));
+const end = fromComp(b.toComp(b.anchorPoint));
+createPath([start, end], [[0, 0], [-60, 0]], [[60, 0], [0, 0]], false);
+```
+
+**5. Move either layer.** The ends follow the anchor points. The two handles run
+60 pixels to the right of the first point and to the left of the second.
+
+See [Shape paths](/reference/expressions/#shape-paths).

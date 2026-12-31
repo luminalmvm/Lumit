@@ -1,5 +1,4 @@
-//! Space: the audio effects built on a delay line
-//! (docs/impl/audio-effects.md §4).
+//! Space: the audio effects built on a delay line.
 //!
 //! # In plain terms
 //!
@@ -20,18 +19,9 @@ pub mod distortion;
 pub mod reverb;
 
 use super::dsp::smoother::Smoother;
+use super::modulation::row as value_of;
+#[cfg(test)]
 use crate::fx::params::ParamId;
-
-/// What `id` holds this block, or `fallback` where the bake sent no such row.
-///
-/// A linear walk because a block carries a handful of rows in schema order,
-/// and a map would cost more to build than the walk saves.
-fn value_of(values: &[(ParamId, f64)], id: ParamId, fallback: f64) -> f64 {
-    values
-        .iter()
-        .find(|(held, _)| *held == id)
-        .map_or(fallback, |(_, value)| *value)
-}
 
 /// Aim a ramp at this block's value, or put it there outright while the
 /// processor is still cold.

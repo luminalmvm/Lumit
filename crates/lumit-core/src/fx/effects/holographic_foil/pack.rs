@@ -54,7 +54,7 @@ use super::lights::{pad_to_dir, radial_axes, rig_of, Light, Rig, STUDIO};
 use super::memo::{self, Memo};
 use super::motion::{column, frame, Motion};
 use super::spectra::{
-    bins, equal_terms, fluorescent_terms, led_terms, planck_factor, projection, speck_tint, Term,
+    bins, fluorescent_terms, led_terms, lobe_terms, planck_factor, projection, speck_tint, Term,
     Tint, FLUORESCENT, LED_SPECTRUM, SPECTRA,
 };
 use super::{surface, table, HolographicFoil, BLOCKS, GLITTER, SHATTER, SPARKLE, VORTEX};
@@ -109,9 +109,9 @@ static SPECTRAL: Memo = memo::memo();
 static TABLES: Memo = memo::memo();
 static RENORMALISED: Memo = memo::memo();
 
-type Blocks = [[f32; 4]; BLOCKS];
+pub(crate) type Blocks = [[f32; 4]; BLOCKS];
 
-fn put(b: &mut [[f32; 4]], row: usize, v: [f64; 4]) {
+pub(crate) fn put(b: &mut [[f32; 4]], row: usize, v: [f64; 4]) {
     if let Some(r) = b.get_mut(row) {
         *r = v.map(|x| x as f32);
     }
@@ -132,10 +132,15 @@ fn scale(a: [f64; 3], k: f64) -> [f64; 3] {
 }
 
 /// The rows for `f` on a `w` by `h` raster, posed as `m` says.
-pub(crate) fn blocks(f: &HolographicFoil, w: u32, h: u32, m: &Motion) -> Blocks {
+pub(crate) fn blocks(
+    f: &HolographicFoil,
+    w: u32,
+    h: u32,
+    [fw, fh]: [f32; 2],
+    m: &Motion,
+) -> Blocks {
     let mut b: Blocks = [[0.0; 4]; BLOCKS];
-    let w = w.max(1);
-    let px_mm = f64::from(f.sheet_width.max(1.0)) / f64::from(w);
+    let px_mm = f64::from(f.sheet_width.max(1.0)) / f64::from(fw.max(1.0));
     let view = f64::from(f.view_distance.max(0.05));
     put(&mut b, SIZE, [f64::from(w), f64::from(h), px_mm, view]);
 
@@ -166,8 +171,8 @@ pub(crate) fn blocks(f: &HolographicFoil, w: u32, h: u32, m: &Motion) -> Blocks 
         GRATING,
         [ga_s, -ga_c, f64::from(f.pattern), coverage],
     );
-    let wmm = f64::from(w) * px_mm;
-    let hmm = f64::from(h) * px_mm;
+    let wmm = f64::from(fw) * px_mm;
+    let hmm = f64::from(fh) * px_mm;
     put(
         &mut b,
         CENTRE,
@@ -336,7 +341,7 @@ fn put_spectra(b: &mut [[f32; 4]], tint: Tint) {
         }
         (first, next - first)
     };
-    let lobes = write_terms(b, &mut equal_terms());
+    let lobes = write_terms(b, &mut lobe_terms(1.0));
     let led = write_terms(b, &mut led_terms());
     let tube = write_terms(b, &mut fluorescent_terms(tint));
     for s in 0..SPECTRA {
@@ -449,7 +454,6 @@ fn put_quality(b: &mut Blocks, quality: u32) {
     put(b, QUALITY, [orders, bins, picks, steps]);
     put(b, QUALITY + 1, [flake, 3.0, 0.0, step_px]);
     put(b, QUALITY + 2, [half, wide, 0.0, 0.0]);
-    // Loop counts, read from here so FXC keeps the kernel's loops.
     put(b, QUALITY + 3, [4.0, 9.0, 2.0, 3.0]);
 }
 

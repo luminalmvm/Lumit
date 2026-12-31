@@ -38,8 +38,9 @@ const CORRECTION: &str = "correction";
 /// in that list, the shot's own stack stopping at the reference.
 #[must_use]
 pub fn apply(doc: &Document, view: MatteView) -> Option<Document> {
-    let held =
-        shot_stack(doc, view.shot).and_then(|stack| super::groups::holder(doc, stack, view.effect));
+    let held = super::read(doc, view.shot)
+        .ok()
+        .and_then(|(stack, _)| super::groups::holder(doc, stack, view.effect));
     let mut doc = doc.clone();
     let comp = doc.comp_mut(view.shot.comp)?;
     if !comp.layers.iter().any(|l| l.id == view.shot.layer) {
@@ -48,8 +49,17 @@ pub fn apply(doc: &Document, view: MatteView) -> Option<Document> {
     // Hidden rather than taken out, so they still parent what they parent.
     for l in &mut comp.layers {
         l.switches.visible = l.id == view.shot.layer;
+        l.switches.solo = l.switches.visible;
+    }
+    for g in &mut comp.groups {
+        g.effects.clear();
     }
     let layer = comp.layers.iter_mut().find(|l| l.id == view.shot.layer)?;
+    layer.styles.clear();
+    layer.matte = None;
+    if view.shot.clip.is_some() {
+        layer.effects.clear();
+    }
     let effects = stack_mut(layer, view.shot.clip)?;
     let Some((at, group, part)) = held else {
         mark(effects, view)?;
@@ -59,21 +69,6 @@ pub fn apply(doc: &Document, view: MatteView) -> Option<Document> {
     let g = doc.grade_groups.iter_mut().find(|g| g.id == group)?;
     mark(g.part_mut(part), view)?;
     Some(doc)
-}
-
-fn shot_stack(doc: &Document, shot: Shot) -> Option<&[EffectInstance]> {
-    let layer = doc
-        .comp(shot.comp)?
-        .layers
-        .iter()
-        .find(|l| l.id == shot.layer)?;
-    match (shot.clip, &layer.kind) {
-        (None, _) => Some(&layer.effects),
-        (Some(clip), LayerKind::Sequence { clips }) => {
-            Some(&clips.iter().find(|c| c.id == clip)?.effects)
-        }
-        _ => None,
-    }
 }
 
 fn stack_mut(layer: &mut Layer, clip: Option<Uuid>) -> Option<&mut Vec<EffectInstance>> {

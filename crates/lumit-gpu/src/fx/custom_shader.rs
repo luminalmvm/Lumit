@@ -28,8 +28,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::GpuContext;
+use wgpu::util::DeviceExt;
 
-use super::{work_texture, FxEngine};
+use super::{at_depth, work_texture_as, FxEngine};
 
 /// How many compiled pipelines are kept. An eviction is a recompile, never a
 /// wrong picture, so the number only has to be larger than the stacks people
@@ -53,51 +54,92 @@ const LAST_GOOD_ENTRIES: usize = 32;
 
 const ENTRY_POINT: &str = "lumit_shade";
 
+type Compiled = Result<Arc<wgpu::ComputePipeline>, String>;
+type PipelineCache = Mutex<Vec<(Box<str>, Compiled)>>;
+
+fn cached(cache: &PipelineCache, source: &str) -> Option<Compiled> {
+    let mut entries = cache.lock().ok()?;
+    let i = entries.iter().rposition(|(s, _)| &**s == source)?;
+    if i + 1 != entries.len() {
+        let hit = entries.remove(i);
+        entries.push(hit);
+    }
+    Some(entries.last()?.1.clone())
+}
+
+struct LfxPasses {
+    format: wgpu::TextureFormat,
+    layout: wgpu::BindGroupLayout,
+    pipeline_layout: wgpu::PipelineLayout,
+    cache: PipelineCache,
+}
+
 /// How many pass pictures an LFX layout carries, after the Custom shader's
 /// seven bindings. Lumit's own limit on passes.
 pub const LFX_PASS_SLOTS: u32 = 8;
 
+/// After the last pass picture (`prologue.wgsl`).
+const SAMPLER_BINDING: u32 = 7 + LFX_PASS_SLOTS;
+
 /// The Custom shader's own bind group layout and its compiled pipelines.
-///
-/// Seven entries rather than the shared fx five, so it is its own layout exactly
-/// as the LUT's is: the two extra pictures and the user's own uniform have
-/// nowhere to go on the shared one.
 pub struct CustomShaderPipelines {
     pub(super) layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
-    /// Compiled pipelines, most recently used last, keyed by the source hash.
-    cache: Mutex<Vec<(u64, Arc<wgpu::ComputePipeline>)>>,
+    /// Compiled pipelines, most recently used last, keyed by the assembled source.
+    cache: PipelineCache,
     /// The last pipeline that compiled, per effect instance — what an
     /// interactive render falls back to while the source will not compile.
     ///
-    /// Most recently used last, capped at [`LAST_GOOD_ENTRIES`]: each entry
-    /// pins a compiled pipeline, and one per instance ever seen would keep
-    /// alive exactly what the `cache` LRU above had decided to drop.
+    /// Most recently used last, capped at [`LAST_GOOD_ENTRIES`].
     last_good: Mutex<Vec<(u128, Arc<wgpu::ComputePipeline>)>>,
     /// Whether that fallback is allowed at all. **False by default**, which is
     /// the export and headless answer; the interactive realiser turns it on.
     stale_ok: AtomicBool,
-    /// How many compiles this engine has run, for the tests that assert one
-    /// pipeline per source rather than one per instance.
-    compiles: Mutex<u64>,
-    /// The LFX effects' layout: the same seven, then a picture per pass.
-    lfx_layout: wgpu::BindGroupLayout,
-    lfx_pipeline_layout: wgpu::PipelineLayout,
-    /// LFX pipelines, most recently used last, keyed by the module's hash.
-    lfx_cache: Mutex<Vec<(u64, Arc<wgpu::ComputePipeline>)>>,
-    /// LFX modules that would not compile, with the compiler's message, so a
-    /// broken shader is checked once rather than every frame.
-    lfx_failed: Mutex<Vec<(u64, String)>>,
+    lfx_last: LfxPasses,
+    /// Passes before the last, which may hold numbers, so never in 8 bits.
+    lfx_mid: LfxPasses,
     blank: wgpu::Texture,
 }
 
 impl CustomShaderPipelines {
+    fn pipeline(
+        &self,
+        ctx: &GpuContext,
+        assembled: &str,
+        (layout, format): (&wgpu::PipelineLayout, wgpu::TextureFormat),
+        cache: &PipelineCache,
+        limit: usize,
+    ) -> Compiled {
+        if let Some(hit) = cached(cache, assembled) {
+            return hit;
+        }
+        let result = validate(assembled).map(|()| {
+            let source = at_depth(format, assembled);
+            let shader = ctx
+                .device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("fx-custom-shader"),
+                    source: wgpu::ShaderSource::Wgsl(source.into()),
+                });
+            let pipeline =
+                ctx.compute_pipeline("fx-custom-shader", Some(layout), &shader, ENTRY_POINT);
+            Arc::new(pipeline)
+        });
+        let entry = (Box::from(assembled), result.clone());
+        let _evicted = cache.lock().ok().and_then(|mut entries| {
+            let old = (entries.len() >= limit).then(|| entries.remove(0));
+            entries.push(entry);
+            old
+        });
+        result
+    }
+
     pub(super) fn new(ctx: &GpuContext) -> Self {
         let texture = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
             ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
             },
@@ -130,6 +172,12 @@ impl CustomShaderPipelines {
             texture(4),
             texture(5),
             uniform(6),
+            wgpu::BindGroupLayoutEntry {
+                binding: SAMPLER_BINDING,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
         ];
         let layout = ctx
             .device
@@ -138,20 +186,30 @@ impl CustomShaderPipelines {
                 entries: &entries,
             });
         entries.extend((0..LFX_PASS_SLOTS).map(|i| texture(7 + i)));
-        let lfx_layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fx-lfx-layout"),
-                entries: &entries,
-            });
-        let pipeline_layout_of = |layout: &wgpu::BindGroupLayout, label: &str| {
-            ctx.device
-                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some(label),
-                    bind_group_layouts: &[layout],
-                    push_constant_ranges: &[],
-                })
+        let mut lfx_passes = |format| {
+            entries[2].ty = wgpu::BindingType::StorageTexture {
+                access: wgpu::StorageTextureAccess::WriteOnly,
+                format,
+                view_dimension: wgpu::TextureViewDimension::D2,
+            };
+            let layout = ctx
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("fx-lfx-layout"),
+                    entries: &entries,
+                });
+            LfxPasses {
+                format,
+                pipeline_layout: ctx.effect_layout("fx-lfx-pl", &[&layout]),
+                layout,
+                cache: PipelineCache::default(),
+            }
         };
+        let lfx_last = lfx_passes(ctx.working());
+        let lfx_mid = lfx_passes(match ctx.working() {
+            wgpu::TextureFormat::Rgba8Unorm => wgpu::TextureFormat::Rgba16Float,
+            format => format,
+        });
         // Its own texture rather than one from the pool, so it is never drawn
         // over and stays the zeros wgpu clears a new texture to.
         let blank = ctx.device.create_texture(&wgpu::TextureDescriptor {
@@ -169,22 +227,19 @@ impl CustomShaderPipelines {
             view_formats: &[],
         });
         Self {
-            pipeline_layout: pipeline_layout_of(&layout, "fx-custom-shader-pl"),
+            pipeline_layout: ctx.effect_layout("fx-custom-shader-pl", &[&layout]),
             layout,
             cache: Mutex::new(Vec::new()),
             last_good: Mutex::new(Vec::new()),
             stale_ok: AtomicBool::new(false),
-            compiles: Mutex::new(0),
-            lfx_pipeline_layout: pipeline_layout_of(&lfx_layout, "fx-lfx-pl"),
-            lfx_layout,
-            lfx_cache: Mutex::new(Vec::new()),
-            lfx_failed: Mutex::new(Vec::new()),
+            lfx_last,
+            lfx_mid,
             blank,
         }
     }
 
     /// Forget every compiled shader and count, so an engine handed on
-    /// ([`crate::SharedGpu`]) starts the way a new one would.
+    /// ([`crate::engines::SharedGpu`]) starts the way a new one would.
     pub(super) fn reset(&self) {
         if let Ok(mut cache) = self.cache.lock() {
             cache.clear();
@@ -194,15 +249,125 @@ impl CustomShaderPipelines {
         }
         self.stale_ok
             .store(false, std::sync::atomic::Ordering::Relaxed);
-        if let Ok(mut compiles) = self.compiles.lock() {
-            *compiles = 0;
+        for passes in [&self.lfx_last, &self.lfx_mid] {
+            if let Ok(mut cache) = passes.cache.lock() {
+                cache.clear();
+            }
         }
-        if let Ok(mut cache) = self.lfx_cache.lock() {
-            cache.clear();
+    }
+}
+
+const MOST_BRACKETS: usize = 200;
+const MOST_OPERATORS: usize = 800;
+const MOST_BRANCHES: usize = 500;
+
+#[derive(Debug, thiserror::Error)]
+#[error("the shader nests too deeply")]
+struct NestsTooDeeply;
+
+#[derive(Default)]
+struct Operators {
+    here: usize,
+    most: usize,
+}
+
+fn unread(rest: &str) -> usize {
+    if rest.starts_with("//") {
+        return rest
+            .find(|c: char| matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
+            .unwrap_or(rest.len());
+    }
+    if rest.starts_with("/*") {
+        let (mut open, mut before) = (1, 0);
+        for (at, &byte) in rest.as_bytes().iter().enumerate().skip(2) {
+            match (before, byte) {
+                (b'*', b'/') if open == 1 => return at + 1,
+                (b'*', b'/') => (open, before) = (open - 1, 0),
+                (b'/', b'*') => (open, before) = (open + 1, 0),
+                _ => before = byte,
+            }
         }
-        if let Ok(mut failed) = self.lfx_failed.lock() {
-            failed.clear();
+        return rest.len();
+    }
+    rest.find(|c: char| !c.is_whitespace() && !matches!(c, '\u{200e}' | '\u{200f}'))
+        .unwrap_or(rest.len())
+}
+
+fn nests_too_deeply_at(text: &str) -> Option<usize> {
+    let mut brackets: Vec<Operators> = Vec::new();
+    let mut blocks: Vec<usize> = Vec::new();
+    let (mut operators, mut operators_around) = (Operators::default(), 0);
+    let (mut branches, mut branches_around) = (0, 0);
+    let (mut after_else, mut after_block) = (false, false);
+    let mut at = 0;
+    loop {
+        let rest = text.get(at..)?;
+        let mut letters = rest.chars();
+        let (first, second) = (letters.next()?, letters.next());
+        let gap = unread(rest);
+        if gap > 0 {
+            at += gap;
+            continue;
         }
+        let word = rest
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .next()
+            .unwrap_or_default();
+        if std::mem::take(&mut after_block) && word != "else" {
+            branches = 0;
+        }
+        if std::mem::take(&mut after_else) && word == "if" {
+            branches += 1;
+        }
+        after_else = word == "else";
+        let mut length = word.len().max(first.len_utf8());
+        match first {
+            '(' | '[' => {
+                operators_around += operators.here;
+                brackets.push(std::mem::take(&mut operators));
+            }
+            ')' | ']' => {
+                if let Some(outer) = brackets.pop() {
+                    let inside = operators.most.max(operators.here);
+                    operators = outer;
+                    operators_around -= operators.here;
+                    operators.here = operators.here.max(inside) + usize::from(first == ']');
+                }
+            }
+            ',' | ';' => {
+                operators.most = operators.most.max(operators.here);
+                operators.here = 0;
+            }
+            '{' | '}' => {
+                brackets.clear();
+                (operators, operators_around) = (Operators::default(), 0);
+                if first == '{' {
+                    branches_around += branches;
+                    blocks.push(std::mem::take(&mut branches));
+                } else {
+                    branches = blocks.pop().unwrap_or_default();
+                    branches_around -= branches;
+                    after_block = true;
+                }
+            }
+            '.' => {
+                let digit = second.is_some_and(|c| c.is_ascii_digit());
+                operators.here += usize::from(!digit);
+            }
+            '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '<' | '>' | '=' | '!' | '~' => {
+                operators.here += 1;
+                let twice = matches!(first, '&' | '|') && second == Some(first);
+                length += usize::from(twice || second == Some('='));
+            }
+            _ => {}
+        }
+        if brackets.len() > MOST_BRACKETS
+            || operators_around + operators.here > MOST_OPERATORS
+            || branches_around + branches > MOST_BRANCHES
+        {
+            return Some(at);
+        }
+        at += length;
     }
 }
 
@@ -219,6 +384,14 @@ impl CustomShaderPipelines {
 /// the user's own text
 /// (`lumit_core::fx::shader::ShaderProgram::remap_error`).
 pub fn validate(assembled: &str) -> Result<(), String> {
+    if let Some(at) = nests_too_deeply_at(assembled) {
+        let span = naga::Span::new(at as u32, at as u32 + 1);
+        return Err(naga::WithSpan::new(NestsTooDeeply)
+            .with_span(span, "limit reached here")
+            .emit_to_string(assembled)
+            .trim_end()
+            .to_owned());
+    }
     let module = naga::front::wgsl::parse_str(assembled)
         .map_err(|e| e.emit_to_string(assembled))
         .map_err(|m| m.trim_end().to_owned())?;
@@ -241,8 +414,43 @@ impl FxEngine {
         self.custom_shader.stale_ok.store(on, Ordering::Relaxed);
     }
 
-    pub fn shader_compiles(&self) -> u64 {
-        self.custom_shader.compiles.lock().map_or(0, |n| *n)
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn build_with_shaders<T>(
+        &self,
+        ctx: &GpuContext,
+        sources: [Option<&str>; 2],
+        build: impl FnOnce() -> T,
+    ) -> T {
+        let cs = &self.custom_shader;
+        let mut missing = sources
+            .into_iter()
+            .flatten()
+            .filter(|source| {
+                !cs.cache
+                    .lock()
+                    .is_ok_and(|cache| cache.iter().rev().any(|(text, _)| &**text == *source))
+            })
+            .peekable();
+        if missing.peek().is_none() {
+            return build();
+        }
+        rayon::in_place_scope(|scope| {
+            for source in missing {
+                let gpu = ctx.clone_handle();
+                scope.spawn(move |_| {
+                    if !gpu.device_lost() {
+                        let _ = cs.pipeline(
+                            &gpu,
+                            source,
+                            (&cs.pipeline_layout, gpu.working()),
+                            &cs.cache,
+                            CACHE_ENTRIES,
+                        );
+                    }
+                });
+            }
+            build()
+        })
     }
 
     /// The pipeline for one instance's source: the cached one, a freshly
@@ -261,22 +469,16 @@ impl FxEngine {
         &self,
         ctx: &GpuContext,
         instance: u128,
-        source_hash: u64,
         assembled: &str,
     ) -> Result<(Arc<wgpu::ComputePipeline>, Option<String>), String> {
         let cs = &self.custom_shader;
-        // Looked up, and released, before anything touches the device: a lock
-        // held across a GPU call is the one docs/14 §5 names.
-        if let Ok(mut cache) = cs.cache.lock() {
-            if let Some(i) = cache.iter().position(|(h, _)| *h == source_hash) {
-                let hit = cache.remove(i);
-                let pipeline = hit.1.clone();
-                cache.push(hit);
-                self.remember_good(instance, &pipeline);
-                return Ok((pipeline, None));
-            }
-        }
-        match self.compile_shader(ctx, source_hash, assembled) {
+        match cs.pipeline(
+            ctx,
+            assembled,
+            (&cs.pipeline_layout, ctx.working()),
+            &cs.cache,
+            CACHE_ENTRIES,
+        ) {
             Ok(pipeline) => {
                 self.remember_good(instance, &pipeline);
                 Ok((pipeline, None))
@@ -331,107 +533,33 @@ impl FxEngine {
         }
     }
 
-    fn compile_shader(
-        &self,
-        ctx: &GpuContext,
-        source_hash: u64,
-        assembled: &str,
-    ) -> Result<Arc<wgpu::ComputePipeline>, String> {
+    pub fn prepare_shader(&self, ctx: &GpuContext, text: &str) -> Result<(), String> {
         let cs = &self.custom_shader;
-        self.compile_into(
+        cs.pipeline(
             ctx,
-            source_hash,
-            assembled,
-            &cs.pipeline_layout,
+            text,
+            (&cs.pipeline_layout, ctx.working()),
             &cs.cache,
             CACHE_ENTRIES,
         )
+        .map(drop)
     }
 
-    fn compile_into(
-        &self,
-        ctx: &GpuContext,
-        key: u64,
-        assembled: &str,
-        layout: &wgpu::PipelineLayout,
-        cache: &Mutex<Vec<(u64, Arc<wgpu::ComputePipeline>)>>,
-        limit: usize,
-    ) -> Result<Arc<wgpu::ComputePipeline>, String> {
-        // naga first, always: it is the only road that produces a *message*
-        // rather than a device error nobody can read, and it is the same road
-        // the shipped kernels take.
-        validate(assembled)?;
-        let module = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-custom-shader"),
-                source: wgpu::ShaderSource::Wgsl(super::at_depth(ctx.working(), assembled).into()),
-            });
-        let pipeline = Arc::new(ctx.device.create_compute_pipeline(
-            &wgpu::ComputePipelineDescriptor {
-                label: Some("fx-custom-shader"),
-                layout: Some(layout),
-                module: &module,
-                entry_point: Some(ENTRY_POINT),
-                compilation_options: Default::default(),
-                cache: None,
-            },
-        ));
-        if let Ok(mut n) = self.custom_shader.compiles.lock() {
-            *n += 1;
-        }
-        if let Ok(mut cache) = cache.lock() {
-            if cache.len() >= limit {
-                cache.remove(0);
-            }
-            cache.push((key, pipeline.clone()));
-        }
-        Ok(pipeline)
-    }
-
-    /// The pipeline for one LFX pass's module, cached by its text's hash.
+    /// The pipeline for one LFX pass's module, cached by its text.
     /// No stale fallback: an LFX shader is not typed into live.
     ///
     /// # Errors
     /// The compiler's message, when the module does not compile.
-    pub fn lfx_pipeline(
-        &self,
-        ctx: &GpuContext,
-        key: u64,
-        assembled: &str,
-    ) -> Result<Arc<wgpu::ComputePipeline>, String> {
+    pub fn lfx_pipeline(&self, ctx: &GpuContext, assembled: &str, last: bool) -> Compiled {
         let cs = &self.custom_shader;
-        if let Ok(mut cache) = cs.lfx_cache.lock() {
-            if let Some(i) = cache.iter().position(|(h, _)| *h == key) {
-                let hit = cache.remove(i);
-                let pipeline = hit.1.clone();
-                cache.push(hit);
-                return Ok(pipeline);
-            }
-        }
-        if let Some((_, why)) = cs
-            .lfx_failed
-            .lock()
-            .ok()
-            .and_then(|failed| failed.iter().find(|(k, _)| *k == key).cloned())
-        {
-            return Err(why);
-        }
-        let made = self.compile_into(
+        let passes = if last { &cs.lfx_last } else { &cs.lfx_mid };
+        cs.pipeline(
             ctx,
-            key,
             assembled,
-            &cs.lfx_pipeline_layout,
-            &cs.lfx_cache,
+            (&passes.pipeline_layout, passes.format),
+            &passes.cache,
             LFX_CACHE_ENTRIES,
-        );
-        if let (Err(why), Ok(mut failed)) = (&made, cs.lfx_failed.lock()) {
-            if failed.len() >= LFX_CACHE_ENTRIES {
-                failed.remove(0);
-            }
-            failed.push((key, why.clone()));
-        }
-        made
+        )
     }
 
     /// One dispatch of an LFX pass, writing a `w` by `h` picture. `passes`
@@ -441,7 +569,7 @@ impl FxEngine {
     pub fn lfx_pass(
         &self,
         ctx: &GpuContext,
-        pipeline: &wgpu::ComputePipeline,
+        (pipeline, last): (&wgpu::ComputePipeline, bool),
         src: &wgpu::Texture,
         matte: Option<&wgpu::Texture>,
         input2: Option<&wgpu::Texture>,
@@ -455,9 +583,10 @@ impl FxEngine {
         let slots: Vec<&wgpu::Texture> = (0..LFX_PASS_SLOTS as usize)
             .map(|i| passes.get(i).copied().flatten().unwrap_or(&cs.blank))
             .collect();
+        let made = if last { &cs.lfx_last } else { &cs.lfx_mid };
         self.dispatch_shader(
             ctx,
-            &cs.lfx_layout,
+            (&made.layout, made.format),
             pipeline,
             [src, src, matte.unwrap_or(src), input2.unwrap_or(src)],
             &slots,
@@ -492,7 +621,7 @@ impl FxEngine {
     ) -> wgpu::Texture {
         self.dispatch_shader(
             ctx,
-            &self.custom_shader.layout,
+            (&self.custom_shader.layout, ctx.working()),
             pipeline,
             [src, orig, matte.unwrap_or(src), input2.unwrap_or(src)],
             &[],
@@ -509,7 +638,7 @@ impl FxEngine {
     fn dispatch_shader(
         &self,
         ctx: &GpuContext,
-        layout: &wgpu::BindGroupLayout,
+        (layout, format): (&wgpu::BindGroupLayout, wgpu::TextureFormat),
         pipeline: &wgpu::ComputePipeline,
         inputs: [&wgpu::Texture; 4],
         passes: &[&wgpu::Texture],
@@ -518,9 +647,8 @@ impl FxEngine {
         header: &[u8],
         params: &[u8],
     ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
         let [src, orig, matte, input2] = inputs;
-        let out = work_texture(ctx, w, h, "fx-custom-shader-out");
+        let out = work_texture_as(ctx, w, h, format, "fx-custom-shader-out");
         let head = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -540,7 +668,7 @@ impl FxEngine {
             .into_iter()
             .zip([src, orig, &out, matte, input2])
             .chain((7..).zip(passes.iter().copied()))
-            .map(|(binding, t)| (binding, t.create_view(&Default::default())))
+            .map(|(binding, t)| (binding, ctx.image_view(t)))
             .collect();
         let mut entries: Vec<wgpu::BindGroupEntry> = views
             .iter()
@@ -557,11 +685,16 @@ impl FxEngine {
             binding: 6,
             resource: user.as_entire_binding(),
         });
+        entries.push(wgpu::BindGroupEntry {
+            binding: SAMPLER_BINDING,
+            resource: wgpu::BindingResource::Sampler(&self.between_texels),
+        });
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-custom-shader-bind"),
             layout,
             entries: &entries,
         });
+        ctx.fills(&out, w, h, &[src]);
         let mut enc = ctx.encoder("fx-custom-shader-enc");
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {

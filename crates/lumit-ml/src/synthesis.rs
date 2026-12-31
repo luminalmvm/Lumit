@@ -28,7 +28,6 @@ use crate::{
 pub struct Synthesis {
     session: Session,
     names: Rife,
-    identity: [u8; 32],
 }
 
 impl Synthesis {
@@ -56,32 +55,15 @@ impl Synthesis {
             return Err(MlError::PackUnreadable);
         };
         let names = names.clone();
-        let identity = store::identity(&installed.manifest);
         let session = Session::open(&installed.path, &names.file, Prefer::Platform)?;
-        Ok(Synthesis {
-            session,
-            names,
-            identity,
-        })
-    }
-
-    /// What this pack is, for the frame key every picture it paints is filed
-    /// under (§7). Two packs, or two versions of one, never share it.
-    #[must_use]
-    pub fn identity(&self) -> [u8; 32] {
-        self.identity
-    }
-
-    #[must_use]
-    pub fn provider(&self) -> &'static str {
-        self.session.provider()
+        Ok(Synthesis { session, names })
     }
 
     /// Paint the frame `phi` of the way from `a` to `b`, both RGBA bytes at
     /// `width` by `height`.
     ///
-    /// Alpha is dropped on the way in and comes back opaque: the model was
-    /// trained on three channels and has nothing to say about a fourth.
+    /// The model was trained on three channels, so frames with anything
+    /// see-through in them are painted twice, alpha as a grey picture.
     ///
     /// # Errors
     ///
@@ -99,27 +81,38 @@ impl Synthesis {
         if let Some(frame) = endpoint(a, b, phi) {
             return Ok(frame.to_vec());
         }
-        if width == 0 || height == 0 {
+        let pixels = width.checked_mul(height).ok_or(MlError::ShapeMismatch)?;
+        let bytes = pixels.checked_mul(8).ok_or(MlError::ShapeMismatch)?;
+        let deep = a.len() == bytes;
+        if pixels == 0 || a.len() != b.len() || (!deep && a.len() != bytes / 2) {
             return Err(MlError::ShapeMismatch);
         }
+        with_alpha((a, b), deep, |a, b| {
+            self.paint((a, b), (width, height), deep, phi)
+        })
+    }
+
+    fn paint(
+        &mut self,
+        (a, b): (&[u8], &[u8]),
+        (width, height): (usize, usize),
+        deep: bool,
+        phi: f32,
+    ) -> Result<Vec<u8>, MlError> {
+        let pixels = width * height;
         // Grown to what the graph's own downsampling divides evenly, by
         // repeating the edge: a black border is an edge the model sees and
         // invents motion along.
         let multiple = self.names.multiple as usize;
-        let (first, grown_width, grown_height) = tensor::pad(
-            &tensor::pack_u8(a, width, height, None),
-            width,
-            height,
-            3,
-            multiple,
-        );
-        let (second, ..) = tensor::pad(
-            &tensor::pack_u8(b, width, height, None),
-            width,
-            height,
-            3,
-            multiple,
-        );
+        let pack = |rgba: &[u8]| {
+            if deep {
+                tensor::pack_u16(rgba, pixels)
+            } else {
+                tensor::pack_u8(rgba, width, height, None)
+            }
+        };
+        let (first, grown_width, grown_height) = tensor::pad(&pack(a), width, height, multiple);
+        let (second, ..) = tensor::pad(&pack(b), width, height, multiple);
         let shape = [1, 3, grown_height, grown_width];
         let step = [phi];
         let outputs = self.session.run(&[
@@ -135,9 +128,66 @@ impl Synthesis {
         if painted.len() < 3 * grown_width * grown_height || out_shape.len() != 4 {
             return Err(MlError::ShapeMismatch);
         }
-        let cropped = tensor::crop(painted, grown_width, grown_height, width, height, 3);
-        Ok(tensor::unpack_u8(&cropped, width, height, None))
+        let cropped = tensor::crop(painted, grown_width, grown_height, width, height);
+        Ok(if deep {
+            tensor::unpack_u16(&cropped, pixels)
+        } else {
+            tensor::unpack_u8(&cropped, width, height)
+        })
     }
+}
+
+fn with_alpha(
+    (a, b): (&[u8], &[u8]),
+    deep: bool,
+    mut paint: impl FnMut(&[u8], &[u8]) -> Result<Vec<u8>, MlError>,
+) -> Result<Vec<u8>, MlError> {
+    let (size, full) = if deep { (2, 65535.0) } else { (1, 255.0) };
+    let read = |v: &[u8]| {
+        if deep {
+            f32::from(u16::from_le_bytes([v[0], v[1]]))
+        } else {
+            f32::from(v[0])
+        }
+    };
+    let write = |v: &mut [u8], value: f32| {
+        let code = (value.round() as u16).to_le_bytes();
+        v.copy_from_slice(&code[..size]);
+    };
+    let alpha = |px: &[u8]| read(&px[size * 3..]);
+    let solid = |f: &[u8]| f.chunks_exact(size * 4).all(|px| alpha(px) >= full);
+    if solid(a) && solid(b) {
+        return paint(a, b);
+    }
+    let split = |frame: &[u8]| {
+        let (mut colour, mut cover) = (frame.to_vec(), frame.to_vec());
+        let pairs = colour.chunks_exact_mut(size * 4);
+        for (colour, cover) in pairs.zip(cover.chunks_exact_mut(size * 4)) {
+            let a = alpha(colour);
+            for c in 0..4 {
+                let at = c * size..(c + 1) * size;
+                let own = read(&colour[at.clone()]) * a / full;
+                write(&mut colour[at.clone()], if c < 3 { own } else { full });
+                write(&mut cover[at], if c < 3 { a } else { full });
+            }
+        }
+        (colour, cover)
+    };
+    let ((colour_a, cover_a), (colour_b, cover_b)) = (split(a), split(b));
+    let mut out = paint(&colour_a, &colour_b)?;
+    let cover = paint(&cover_a, &cover_b)?;
+    for (px, cover) in out
+        .chunks_exact_mut(size * 4)
+        .zip(cover.chunks_exact(size * 4))
+    {
+        let a = read(cover);
+        for c in px.chunks_exact_mut(size).take(3) {
+            let own = read(c) * full / a.max(1.0);
+            write(c, own.min(full));
+        }
+        write(&mut px[size * 3..], a);
+    }
+    Ok(out)
 }
 
 /// The frame already in hand when `phi` is at either end.
@@ -169,6 +219,28 @@ pub fn installed_identity() -> Option<[u8; 32]> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_cut_out_stays_a_cut_out() {
+        let average = |a: &[u8], b: &[u8]| {
+            let of = |(a, b): (&[u8], &[u8])| {
+                let both = [a, b].map(|v| u32::from(u16::from_le_bytes([v[0], v[1]])));
+                ((both[0] + both[1]) / 2) as u16
+            };
+            let pairs = a.chunks_exact(2).zip(b.chunks_exact(2));
+            Ok(pairs.flat_map(|p| of(p).to_le_bytes()).collect())
+        };
+        let deep = |px: [u16; 4]| px.map(u16::to_le_bytes).concat();
+        let (red, clear) = (deep([65535, 0, 0, 65535]), deep([0; 4]));
+        let made = with_alpha((&red, &clear), true, average).unwrap();
+        assert_eq!(made, deep([65535, 0, 0, 32767]));
+        let mut runs = 0;
+        let made = with_alpha((&red, &red), true, |a, _| {
+            runs += 1;
+            Ok(a.to_vec())
+        });
+        assert_eq!((made.unwrap(), runs), (red, 1));
+    }
 
     fn a_rife_manifest(id: &str, version: &str, bytes: u64, digest: &str) -> String {
         format!(
@@ -295,12 +367,6 @@ mod tests {
         store::with_dir(Some(root.path().to_path_buf()));
 
         let mut synthesis = Synthesis::open().expect("the pack would not open");
-        assert_eq!(
-            synthesis.identity(),
-            installed_identity().expect("the pack is installed"),
-            "the open pack and the key agree about which pack it is"
-        );
-
         let side = 256;
         let (first, second) = (square(60, side), square(68, side));
         let painted = synthesis

@@ -20,6 +20,7 @@
 //! committed here, from the item this job was started for — which is also why
 //! the job remembers which project and which item it belongs to.
 
+use lumit_media::sequence::MediaSource;
 use lumit_render::proxy::{ProxyEvent, ProxyHandle};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -49,7 +50,7 @@ struct Job {
 struct Waiting {
     project: Uuid,
     item: Uuid,
-    source: PathBuf,
+    source: MediaSource,
     dest: PathBuf,
 }
 
@@ -76,14 +77,14 @@ fn slot() -> &'static Mutex<Job> {
 pub(crate) fn start(
     project: Uuid,
     item: Uuid,
-    source: PathBuf,
+    source: MediaSource,
     dest: PathBuf,
 ) -> Result<(), String> {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     // Drain first, so a job that finished between two polls frees the slot
     // rather than blocking the next one until somebody looks.
     let landed = drain(&mut guard);
-    if !source.is_file() {
+    if !source.path.is_file() {
         drop(guard);
         attach(landed);
         return Err("that footage is not on this machine".to_owned());
@@ -165,7 +166,7 @@ fn drain(job: &mut Job) -> Option<(Uuid, Uuid, PathBuf)> {
     if finished {
         job.handle = None;
         while let Some(next) = job.waiting.pop_front() {
-            if !next.source.is_file() {
+            if !next.source.path.is_file() {
                 continue;
             }
             job.handle = Some(lumit_render::proxy::start(next.source, next.dest));

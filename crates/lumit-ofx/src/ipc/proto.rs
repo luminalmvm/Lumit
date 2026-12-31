@@ -40,7 +40,7 @@ use crate::suites::message::Reply;
 /// its values. 7 added the generator and transition contexts. 8 added the
 /// ring's cancel word, `Cancelled`, and which graphics card path each plugin
 /// renders through. 9 hashes a slot eight bytes at a time. 10 asks questions.
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 13;
 
 /// Which instance a message is about. The host mints these; the broker only
 /// ever quotes one back.
@@ -88,7 +88,13 @@ pub enum HostMessage {
     Open {
         ring: RingSpec,
     },
-    Describe,
+    Describe {
+        from: u32,
+        most: u32,
+    },
+    Recall {
+        plugins: Vec<(String, (u32, u32))>,
+    },
     CreateInstance {
         instance: InstanceId,
         /// Which plugin, by its index in [`BrokerMessage::Described`].
@@ -122,6 +128,7 @@ pub enum HostMessage {
     },
     Render {
         instance: InstanceId,
+        params: Option<ParamSnapshot>,
         time: f64,
         bounds: RectI,
         order: RowOrder,
@@ -144,6 +151,22 @@ pub enum HostMessage {
         instance: InstanceId,
     },
     Shutdown,
+    FramesNeeded {
+        instance: InstanceId,
+        time: f64,
+    },
+    RenderShared {
+        instance: InstanceId,
+        time: f64,
+        params: ParamSnapshot,
+        width: u32,
+        height: u32,
+        handle: u64,
+        allocation: u64,
+        stride: u64,
+        uuid: [u8; 16],
+        offsets: Vec<i32>,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -185,8 +208,14 @@ pub enum BrokerMessage {
         /// The graphics card path each of `plugins` renders through, `None`
         /// being the CPU.
         paths: Vec<Option<GpuApi>>,
+        left: u32,
     },
-    Created,
+    Recalled {
+        all: bool,
+    },
+    Created {
+        path: Option<GpuApi>,
+    },
     Done,
     Settled {
         /// Every control's value, the plugin's own writes included, and what
@@ -225,5 +254,11 @@ pub enum BrokerMessage {
     Failed {
         action: String,
         message: String,
+    },
+    FramesNeeded {
+        offsets: Option<Vec<i32>>,
+    },
+    SharedResult {
+        plane: Option<u32>,
     },
 }

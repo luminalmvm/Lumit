@@ -114,13 +114,17 @@ abstract final class IconStyle {
     final before = Map.of(_overrides);
     _overrides.clear();
     // The style's icons first, so the person's own folder wins over them.
-    for (final dir in [...under, if (folder case final own?) own]) {
+    for (final dir in under) {
       _overrides.addAll(_read(dir));
     }
+    final own = folder == null ? const <String, String>{} : _read(folder!);
+    _own = own.keys.toSet();
+    _overrides.addAll(own);
     return !mapEquals(before, _overrides);
   }
 
   static List<String> under = const [];
+  static Set<String> _own = const {};
 
   static Map<String, String> _read(String dir) {
     final found = <String, String>{};
@@ -148,12 +152,20 @@ abstract final class IconStyle {
       final own = found[_key(icon.name)];
       final glyph = glyphOf(icon);
       final name = glyph == null ? null : _names[glyph];
-      if (own != null && name != null) found.putIfAbsent(name, () => own);
+      if (own != null &&
+          name != null &&
+          !_names.containsValue(_key(icon.name))) {
+        found.putIfAbsent(name, () => own);
+      }
     }
     return found;
   }
 
-  static int get overrideCount => _overrides.length;
+  static int get overrideCount => {
+        ..._names.values,
+        for (final icon in LumitIcon.values)
+          if (glyphOf(icon) == null) _key(icon.name),
+      }.intersection(_own).length;
 
   static final Map<String, bool> _keeps = {};
 

@@ -10,11 +10,12 @@
 //! camera off to the side and turned, over the same layer drawn flat.
 
 use crate::comp::{layer, rat};
+use crate::lens::solid;
 use crate::scenarios::{elapsed_ms, Measurement};
 use lumit_core::anim::Property;
 use lumit_core::model::{
     CompLighting, Composition, Document, EffectValue, LayerKind, LightDef, LightKind, LinearColour,
-    ProjectItem, SolidDef,
+    ProjectItem,
 };
 use lumit_core::time::{Duration, FrameRate};
 use lumit_render::headless::HeadlessRenderer;
@@ -32,18 +33,6 @@ const FRAME: u64 = 240;
 fn comp(in_scene: bool) -> Result<(Document, Uuid), String> {
     let mut doc = Document::new();
     let span = rat(10, 1);
-    let solid = |doc: &mut Document, name: &str, colour: [f32; 4], w: u32, h: u32| {
-        let id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Solid(SolidDef {
-            id,
-            name: name.into(),
-            colour: LinearColour(colour),
-            width: w,
-            height: h,
-            extra: serde_json::Map::new(),
-        }));
-        LayerKind::Solid { def: id }
-    };
     let at = |l: &mut lumit_core::model::Layer, x: f64, y: f64, z: f64, w: f64, h: f64| {
         l.transform.position_x = Property::fixed(x);
         l.transform.position_y = Property::fixed(y);
@@ -52,8 +41,9 @@ fn comp(in_scene: bool) -> Result<(Document, Uuid), String> {
         l.transform.anchor_y = Property::fixed(h / 2.0);
         l.switches.three_d = true;
     };
-    let kind = solid(&mut doc, "Card", [0.5, 0.5, 0.5, 1.0], 900, 600);
-    let mut card = layer("Card", kind, span);
+    let def = Uuid::now_v7();
+    solid(&mut doc, def, "Card", 900, 600, [0.5, 0.5, 0.5, 1.0]);
+    let mut card = layer("Card", LayerKind::Solid { def }, span);
     at(&mut card, 1100.0, 540.0, -200.0, 900.0, 600.0);
     card.transform.rotation_y = Property::fixed(30.0);
     let light = LightDef {
@@ -71,8 +61,9 @@ fn comp(in_scene: bool) -> Result<(Document, Uuid), String> {
     light.transform.position_x = Property::fixed(500.0);
     light.transform.position_y = Property::fixed(200.0);
     light.transform.position_z = Property::fixed(-800.0);
-    let kind = solid(&mut doc, "Particles", [0.0; 4], 1920, 1080);
-    let mut cloud = layer("Particles", kind, span);
+    let def = Uuid::now_v7();
+    solid(&mut doc, def, "Particles", 1920, 1080, [0.0; 4]);
+    let mut cloud = layer("Particles", LayerKind::Solid { def }, span);
     at(&mut cloud, 960.0, 540.0, 0.0, 1920.0, 1080.0);
     let mut fx = lumit_core::fx::builtins::instantiate("particulate")
         .ok_or_else(|| "particulate is not in the catalogue".to_string())?;
@@ -80,14 +71,13 @@ fn comp(in_scene: bool) -> Result<(Document, Uuid), String> {
         let float = |v: f64| EffectValue::Float(Property::fixed(v));
         p.value = match p.id.as_str() {
             "in_scene" => EffectValue::Bool(in_scene),
-            "shape" => EffectValue::Choice(7),
-            "width" => float(1600.0),
-            "height" => float(900.0),
-            "depth" => float(900.0),
-            "emit_rate" => float(500_000.0),
-            "size" => float(2.0),
-            "life" => float(2.0),
-            "max_particles" => float(1_000_000.0),
+            "emitter_shape" => EffectValue::Choice(2),
+            "emitter_size" => float(1600.0),
+            "box_height" | "box_depth" => float(56.25),
+            "physical_rate" => float(500_000.0),
+            "particle_size" => float(2.0),
+            "particle_life" => float(2.0),
+            "physical_max_particles" => float(1_000_000.0),
             _ => continue,
         };
     }
@@ -122,34 +112,10 @@ fn comp(in_scene: bool) -> Result<(Document, Uuid), String> {
     Ok((doc, id))
 }
 
-fn time(r: &mut HeadlessRenderer, in_scene: bool) -> Result<f64, String> {
-    let (doc, id) = comp(in_scene)?;
-    let doc = Arc::new(doc);
-    for _ in 0..WARMUP {
-        r.render_rgba(&doc, id, FRAME, 1.0)?;
-    }
-    let mut best = f64::INFINITY;
-    for _ in 0..REPEATS {
-        let started = Instant::now();
-        for _ in 0..RUNS {
-            r.render_rgba(&doc, id, FRAME, 1.0)?;
-        }
-        best = best.min(elapsed_ms(started) / f64::from(RUNS));
-    }
-    Ok(best)
-}
-
 fn shot(points: bool, off: f64) -> Result<(Document, Uuid), String> {
     let mut doc = Document::new();
     let def = Uuid::now_v7();
-    doc.items.push(ProjectItem::Solid(SolidDef {
-        id: def,
-        name: "Shot".into(),
-        colour: LinearColour([0.5, 0.5, 0.5, 1.0]),
-        width: 1920,
-        height: 1080,
-        extra: serde_json::Map::new(),
-    }));
+    solid(&mut doc, def, "Shot", 1920, 1080, [0.5, 0.5, 0.5, 1.0]);
     let span = rat(10, 1);
     let mut plate = layer("Shot", LayerKind::Solid { def }, span);
     plate.transform.position_x = Property::fixed(960.0);
@@ -219,16 +185,16 @@ fn shot(points: bool, off: f64) -> Result<(Document, Uuid), String> {
     Ok((doc, id))
 }
 
-fn timed(r: &mut HeadlessRenderer, (doc, id): (Document, Uuid)) -> Result<f64, String> {
+fn timed(r: &mut HeadlessRenderer, (doc, id): (Document, Uuid), at: u64) -> Result<f64, String> {
     let doc = Arc::new(doc);
     for _ in 0..WARMUP {
-        r.render_rgba(&doc, id, 0, 1.0)?;
+        r.render_rgba(&doc, id, at, 1.0)?;
     }
     let mut best = f64::INFINITY;
     for _ in 0..REPEATS {
         let started = Instant::now();
         for _ in 0..RUNS {
-            r.render_rgba(&doc, id, 0, 1.0)?;
+            r.render_rgba(&doc, id, at, 1.0)?;
         }
         best = best.min(elapsed_ms(started) / f64::from(RUNS));
     }
@@ -237,10 +203,10 @@ fn timed(r: &mut HeadlessRenderer, (doc, id): (Document, Uuid)) -> Result<f64, S
 
 pub fn budgets(progress: &mut dyn FnMut(Measurement)) -> Result<Vec<Measurement>, String> {
     let mut r = HeadlessRenderer::new()?;
-    let square = timed(&mut r, shot(true, 0.0)?)? - timed(&mut r, shot(false, 0.0)?)?;
+    let square = timed(&mut r, shot(true, 0.0)?, 0)? - timed(&mut r, shot(false, 0.0)?, 0)?;
     eprintln!("lumit-bench: Depth points square on {square:.3} ms over flat");
-    let floor = timed(&mut r, shot(false, 40.0)?)?;
-    let each = timed(&mut r, shot(true, 40.0)?)?;
+    let floor = timed(&mut r, shot(false, 40.0)?, 0)?;
+    let each = timed(&mut r, shot(true, 40.0)?, 0)?;
     eprintln!("lumit-bench: B38 flat floor {floor:.3} ms");
     let b36 = Measurement {
         budget: "B38",
@@ -248,8 +214,8 @@ pub fn budgets(progress: &mut dyn FnMut(Measurement)) -> Result<Vec<Measurement>
         frames: u64::from(RUNS),
     };
     progress(b36);
-    let floor = time(&mut r, false)?;
-    let each = time(&mut r, true)?;
+    let floor = timed(&mut r, comp(false)?, FRAME)?;
+    let each = timed(&mut r, comp(true)?, FRAME)?;
     eprintln!("lumit-bench: B31 flat floor {floor:.3} ms");
     let m = Measurement {
         budget: "B31",

@@ -12,6 +12,7 @@ import 'folder.dart';
 import 'footage.dart';
 import 'import.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
@@ -21,7 +22,7 @@ import 'share.dart';
 import 'solid.dart';
 part 'state.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `adopt`, `discard_unsaved_journal`, `forget_streams_except`, `journal_file`, `journal_for`, `packed_progress`, `phase_fraction`, `report_phase`
+// These functions are ignored because they are not marked as `pub`: `adopt`, `discard_unsaved_journal`, `forget_streams_except`, `journal_file`, `journal_for`, `packed_progress`, `phase_fraction`, `report_phase`, `resolve_project_footage`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<LumitBridgeState>>
@@ -170,9 +171,7 @@ class BridgeEffectTiming {
 /// render-time column and the Effect controls panel's readouts (docs/13 §7.1).
 ///
 /// Published only while the frontend has asked to be measuring
-/// (`set_render_profiling`), because measuring is not free: it fences the
-/// graphics card at each node so a millisecond means the work rather than the
-/// paperwork.
+/// (`set_render_profiling`).
 class BridgeFrameProfile {
   final int frame;
 
@@ -274,11 +273,13 @@ sealed class BridgeOpened with _$BridgeOpened {
 
   const factory BridgeOpened.opened({
     required ProjectReference project,
+    required Uint32List converted,
   }) = BridgeOpened_Opened;
 
   /// The file would not open, or the open was cancelled. Whatever was open
   /// stays.
   const factory BridgeOpened.notOpened() = BridgeOpened_NotOpened;
+  const factory BridgeOpened.tooNew() = BridgeOpened_TooNew;
 
   /// Another Lumit window has this project open, so it was not opened here
   /// as well: two windows on one file would write the same crash journal.
@@ -502,13 +503,9 @@ class BridgeScopeTrace {
           rgba == other.rgba;
 }
 
-/// The Windows zero-copy Viewer frame: an NT handle to a shared D3D12
-/// texture the Flutter runner imports directly, so no pixels cross the FFI
-/// boundary. The handle is stable for the session and changes only when the
-/// comp's dimensions do. The format is always RGBA8, so it is not carried.
+/// Identifies a renderer-owned viewer image to the native desktop shell.
 class BridgeSharedFrameInfo {
-  /// The NT `HANDLE` value. `u64` because a Windows handle is 64-bit; it
-  /// reaches Dart as a `BigInt`.
+  /// A Vulkan mailbox token or a Metal IOSurface ID.
   final int handle;
 
   /// Which frame of the composition this is. The frontend does not track this
@@ -790,20 +787,25 @@ class ScopedChange {
 
   /// The project item list changed: an item was added, removed, renamed,
   /// refiled or relinked. The Project panel rebuilds on this and ignores
-  /// everything else, so tweaking a layer value no longer re-probes every
-  /// footage file on disk.
+  /// everything else.
   final bool items;
+  final List<UuidValue>? touched;
 
   /// An edit made on this machine. False for one from someone else in a
   /// shared project, and for anything that is not an edit at all.
   final bool local;
+  final Uint32List? converted;
+  final String? autosaveFailed;
 
   const ScopedChange({
     required this.project,
     this.item,
     this.layer,
     required this.items,
+    this.touched,
     required this.local,
+    this.converted,
+    this.autosaveFailed,
   });
 
   @override
@@ -812,7 +814,10 @@ class ScopedChange {
       item.hashCode ^
       layer.hashCode ^
       items.hashCode ^
-      local.hashCode;
+      touched.hashCode ^
+      local.hashCode ^
+      converted.hashCode ^
+      autosaveFailed.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -823,7 +828,10 @@ class ScopedChange {
           item == other.item &&
           layer == other.layer &&
           items == other.items &&
-          local == other.local;
+          touched == other.touched &&
+          local == other.local &&
+          converted == other.converted &&
+          autosaveFailed == other.autosaveFailed;
 }
 
 @freezed
@@ -883,6 +891,10 @@ sealed class WorkerResponse with _$WorkerResponse {
   /// picture back, and the frontend's whole part is one calm line in the
   /// status bar saying why the preview blinked.
   const factory WorkerResponse.deviceReset() = WorkerResponse_DeviceReset;
+  const factory WorkerResponse.noGraphics() = WorkerResponse_NoGraphics;
+  const factory WorkerResponse.plainStart({
+    required bool untilDriverChanges,
+  }) = WorkerResponse_PlainStart;
 
   /// A frame the Viewer asked for needs more video memory than Lumit may
   /// use, so it was not drawn and the last picture stays. Sent once.

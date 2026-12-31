@@ -36,6 +36,10 @@ String? scriptsFolder() => BridgeLib.instance.api.crateApiScriptScriptsFolder();
 List<String> listScripts({required String folder}) =>
     BridgeLib.instance.api.crateApiScriptListScripts(folder: folder);
 
+Future<void> answerLiveCapture({required int request, Uint8List? png}) =>
+    BridgeLib.instance.api
+        .crateApiScriptAnswerLiveCapture(request: request, png: png);
+
 /// Let other programs on this computer drive Lumit: listen on a local
 /// socket, never a network port, for one program at a time that holds the
 /// secret written beside it. `events` hears who connects and what they do,
@@ -86,6 +90,9 @@ sealed class BridgeLiveEvent with _$BridgeLiveEvent {
   const factory BridgeLiveEvent.alert({
     required String message,
   }) = BridgeLiveEvent_Alert;
+  const factory BridgeLiveEvent.capture({
+    required int request,
+  }) = BridgeLiveEvent_Capture;
 }
 
 @freezed

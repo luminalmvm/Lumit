@@ -8,9 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/audio_meters_feed.dart';
 import 'package:lumit_flutter/panels/audio_panel_frb.dart';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
+    show EffectParamRowExpression;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/mixer.dart';
 import 'package:lumit_flutter/state/comp_time.dart';
 
 import 'frb_test_support.dart';
@@ -132,8 +136,8 @@ void main() {
       final comp = p.state.project!.newComposition(name: 'Cut');
       p.uiState.setSelectedComp(comp);
       final tone = p.state.project!.importFootage(path: _toneWavFile());
-      comp.addFootageLayer(footage: tone, asSequence: false);
-      comp.addFootageLayer(footage: tone, asSequence: false);
+      comp.addFootageLayer(footage: tone);
+      comp.addFootageLayer(footage: tone);
       final layers = comp.getLayers();
       // Distinct names, so the offer can be told apart from the header,
       // which names the selection.
@@ -166,15 +170,132 @@ void main() {
           reason: 'no driver chain is staged any more');
     });
 
+    testWidgets("the layer menu's Lower behind keeps each layer's settings",
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Cut');
+      p.uiState.setSelectedComp(comp);
+      final tone = p.state.project!.importFootage(path: _toneWavFile());
+      for (var i = 0; i < 4; i++) {
+        comp.addFootageLayer(footage: tone);
+      }
+      final [bed, rain, first, second] = comp.getLayers();
+      BridgeDuck own(double depth) => BridgeDuck(
+          behind: first.internallayerId,
+          depthDb: depth,
+          thresholdDb: -30,
+          attackMs: 5,
+          holdMs: 100,
+          releaseMs: 250);
+      bed.setDuck(duck: own(-6));
+      rain.setDuck(duck: own(-9));
+      p.uiState.setSelection([bed, rain]);
+      p.uiState.model.refresh();
+      final feed = AudioMeterFeed();
+      feed.read = () => const [];
+      addTearDown(feed.dispose);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: AudioPanelFrb(feed: feed),
+      ));
+      await settleFrb(tester, minRounds: 8);
+
+      Future<void> pick(Key row) async {
+        await tester.tap(find.byKey(const ValueKey('audio-duck')),
+            buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('audio-menu-duck')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(row));
+        await tester.pumpAndSettle();
+      }
+
+      await pick(ValueKey('audio-menu-duck-${second.internallayerId}'));
+      for (final (layer, depth) in [(bed, -6.0), (rain, -9.0)]) {
+        final duck = layer.getInfo().duck!;
+        expect(duck.behind, second.internallayerId);
+        expect((duck.depthDb, duck.thresholdDb, duck.releaseMs),
+            (depth, -30.0, 250.0));
+      }
+
+      await pick(const ValueKey('audio-menu-duck-remove'));
+      expect([bed.getInfo().duck, rain.getInfo().duck], [null, null]);
+      p.state.project!.undo();
+      expect(rain.getInfo().duck?.behind, second.internallayerId,
+          reason: 'both came off in one step');
+      expect(bed.getInfo().duck?.behind, second.internallayerId);
+    });
+
     /// The board's Pan row carries the Mixer's own pot beside the value well:
     /// turning it writes the same `Layer.pan` every other control writes.
+    testWidgets('a fade that meets the other end keeps the level',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Cut');
+      comp.addFootageLayer(
+          footage: p.state.project!.importFootage(path: _toneWavFile()));
+      final layer = comp.getLayers().single;
+      layer.setSpan(
+          span: const BridgeSpan(
+        inPoint: BridgeRational(num: 0, den: 1),
+        outPoint: BridgeRational(num: 4, den: 1),
+        startOffset: BridgeRational(num: 0, den: 1),
+      ));
+      layer.fadeOut(seconds: 2.0, shape: BridgeFadeShape.linear);
+      layer.fadeIn(seconds: 2.0, shape: BridgeFadeShape.linear);
+      p.uiState
+        ..setSelectedComp(comp)
+        ..selectedLayer.value = layer;
+      p.uiState.model.refresh();
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: const AudioPanelFrb(),
+      ));
+      await settleFrb(tester, minRounds: 4);
+
+      final chip = find.byKey(const ValueKey('fade-in-ease'));
+      await tester.ensureVisible(chip);
+      await tester.tap(chip);
+      await tester.pump();
+
+      List<double> levels() => [
+            for (final k
+                in (layer.getInfo().volumeDb as BridgeScalar_Keyframed).field0)
+              k.value
+          ];
+      expect(levels(), [-100, 0, -100]);
+
+      BridgeKeyframe key(int second, double value) => BridgeKeyframe(
+          time: BridgeRational(num: second, den: 1),
+          value: value,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      layer.setVolumeDb(
+          value: BridgeScalar.keyframed([key(0, -100), key(1, 0), key(3, -6)]));
+      p.uiState.model.refresh();
+      await tester.pump();
+      await tester.tap(chip);
+      await tester.pump();
+      expect(levels(), [-100, 0, -6]);
+
+      layer.setPan(
+          value: const BridgeScalar.expression(
+              '12', BridgeExpressionLanguage.javaScript));
+      p.uiState.model.refresh();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('audio-pan-value')), findsNothing);
+      expect(find.byType(EffectParamRowExpression), findsOneWidget);
+    });
+
     testWidgets('the pan pot turns the selected layer\'s balance',
         (tester) async {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Cut');
       p.uiState.setSelectedComp(comp);
       final music = p.state.project!.importFootage(path: _toneWavFile());
-      comp.addFootageLayer(footage: music, asSequence: false);
+      comp.addFootageLayer(footage: music);
       p.uiState.selectedLayer.value = comp.getLayers().first;
       p.uiState.model.refresh();
       final feed = AudioMeterFeed();

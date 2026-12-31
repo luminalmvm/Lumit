@@ -1,3 +1,5 @@
+use crate::fx::maths::smoothstep;
+use crate::fx::phys::twin::mix32 as pcg;
 use crate::fx::presets::EffectPreset;
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
@@ -395,6 +397,8 @@ impl ShatterBurstParams {
 
 impl ShatterBurst {
     pub const DERIVED_TIME: ParamId = ParamId::new("derived.time");
+    pub const DERIVED_TUMBLE: ParamId = ParamId::new("derived.tumble");
+    pub const DERIVED_SPIN: ParamId = ParamId::new("derived.spin");
 
     #[must_use]
     pub fn packed(self, p: Params<'_>) -> ShatterBurstParams {
@@ -420,7 +424,7 @@ impl ShatterBurst {
             gap: (self.gap / 100.0).clamp(0.0, 0.95),
             stretch: (self.stretch / 100.0).clamp(0.0, 0.95),
             jagged: (self.jagged / 100.0).clamp(0.0, 1.0),
-            turns: self.tumble.max(0.0) * t,
+            turns: p.float(Self::DERIVED_TUMBLE, self.tumble).max(0.0) * t,
             thickness: self.thickness.max(0.0),
             colour: rgb(self.colour),
             colour_2: rgb(self.colour_2),
@@ -440,7 +444,7 @@ impl ShatterBurst {
             heat: (self.heat / 100.0).clamp(0.0, 1.0),
             variation: (self.tumble_variation / 100.0).clamp(0.0, 1.0),
             tilt_range: self.tilt_range.clamp(0.0, 180.0).to_radians(),
-            spin_turns: self.spin / 360.0 * t,
+            spin_turns: p.float(Self::DERIVED_SPIN, self.spin) / 360.0 * t,
             fade_from: (self.fade_from / 100.0).clamp(0.0, 0.999),
             seed: self.seed,
             composite: self.composite_on_original,
@@ -454,12 +458,6 @@ const TAU: f32 = std::f32::consts::TAU;
 const MAX_ZOOM_LOG: f32 = 20.0;
 const EASE_IN: f32 = 0.15;
 const TEXTURE_GLINT: f32 = 0.25;
-
-fn pcg(v: u32) -> u32 {
-    let s = v.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
-    let w = ((s >> ((s >> 28) + 4)) ^ s).wrapping_mul(277_803_737);
-    (w >> 22) ^ w
-}
 
 fn rnd(g: [i32; 2], k: u32, n: u32, seed: u32) -> f32 {
     let h = pcg(pcg(pcg(pcg(seed ^ k.wrapping_mul(0x9E37_79B9)) ^ g[0] as u32) ^ g[1] as u32) ^ n);
@@ -536,11 +534,6 @@ fn hole_at(pos: [f32; 2], p: &ShatterBurstParams) -> f32 {
         }
     }
     hole
-}
-
-fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 fn sgn(x: f32) -> f32 {
@@ -862,6 +855,14 @@ impl EffectDef for ShatterBurstDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(ShatterBurst::DERIVED_TIME, Value::Float(cx.lt as f32));
+        for (row, id) in [
+            ("tumble", ShatterBurst::DERIVED_TUMBLE),
+            ("spin", ShatterBurst::DERIVED_SPIN),
+        ] {
+            if let Some(rate) = (cx.inst).mean_rate(row, (0.0, cx.lt), cx.context.clone()) {
+                push(id, Value::Float(rate as f32));
+            }
+        }
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {

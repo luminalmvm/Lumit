@@ -8,6 +8,7 @@
 use lumit_audio::block::{MixWork, SCRATCH_FRAMES};
 use lumit_audio::plan::{Fader, MixPlan};
 use lumit_audio::rack::RackPuller;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ pub struct Render {
     plan: Arc<MixPlan>,
     work: MixWork,
     racks: RackPuller,
-    rate: u32,
+    offline: bool,
     at: usize,
     /// Frames the limiter still owes: the master comes out this late, so the
     /// first ones mixed are not the mix.
@@ -27,57 +28,177 @@ pub struct Render {
 impl Render {
     #[must_use]
     pub fn new(plan: Arc<MixPlan>, rate: u32, limit: bool) -> Self {
+        Self::at_frame(plan, rate, limit, true, 0)
+    }
+
+    pub(super) fn at_frame(
+        plan: Arc<MixPlan>,
+        rate: u32,
+        limit: bool,
+        offline: bool,
+        at: usize,
+    ) -> Self {
         let mut work = MixWork::new(rate);
         work.set_limiter(limit);
         let owed = work.latency() as usize;
         Self {
             plan,
             work,
-            racks: RackPuller::new(rate, true),
-            rate,
-            at: 0,
+            racks: RackPuller::new(rate, offline),
+            offline,
+            at,
             owed,
         }
+    }
+
+    pub(super) fn nested(plan: Arc<MixPlan>, rate: u32, offline: bool, at: usize) -> Self {
+        let mut run = Self::at_frame(plan, rate, false, offline, at);
+        run.work.set_open(true);
+        run
     }
 
     /// The next frames of the mix into `out` (interleaved stereo,
     /// overwritten).
     pub fn fill(&mut self, out: &mut [f32]) {
+        self.fill_until(out, &AtomicBool::new(false));
+    }
+
+    pub(super) fn fill_until(&mut self, out: &mut [f32], cancel: &AtomicBool) -> bool {
         let mut spare = [0.0f32; SCRATCH_FRAMES * 2];
         while self.owed > 0 {
             let n = self.owed.min(SCRATCH_FRAMES);
-            self.mix(&mut spare[..n * 2]);
+            if !self.mix(&mut spare[..n * 2], cancel) {
+                return false;
+            }
             self.owed -= n;
         }
-        self.mix(out);
+        self.mix(out, cancel)
     }
 
-    fn mix(&mut self, out: &mut [f32]) {
+    pub(super) fn advance_to(
+        &mut self,
+        to: usize,
+        scratch: &mut [f32],
+        cancel: &AtomicBool,
+    ) -> bool {
+        let start = self.at.saturating_sub(self.latency() - self.owed);
+        if start > to || scratch.len() < 2 {
+            return false;
+        }
+        let Some(preroll) = self.work.preroll(&self.plan).filter(|n| to - start > *n) else {
+            return self.skip(to - start, scratch, cancel);
+        };
+        if preroll == 0 {
+            self.at = to;
+            return true;
+        }
+        let mut trial = Self::at_frame(
+            Arc::clone(&self.plan),
+            self.work.rate(),
+            true,
+            self.offline,
+            to - preroll,
+        );
+        if !trial.skip(preroll, scratch, cancel) {
+            return false;
+        }
+        if trial.work.released() {
+            *self = trial;
+            return true;
+        }
+        self.skip(to - start, scratch, cancel)
+    }
+
+    fn skip(&mut self, mut count: usize, scratch: &mut [f32], cancel: &AtomicBool) -> bool {
+        while count > 0 {
+            let n = count.min(scratch.len() / 2);
+            if cancel.load(Ordering::Relaxed) || !self.fill_until(&mut scratch[..n * 2], cancel) {
+                return false;
+            }
+            count -= n;
+        }
+        true
+    }
+
+    pub(super) fn plan(&self) -> &MixPlan {
+        &self.plan
+    }
+    pub(super) fn history(&self) -> lumit_audio::block::MixHistory {
+        self.work.history(&self.plan)
+    }
+    pub(super) fn latency(&self) -> usize {
+        self.work.latency() as usize
+    }
+    pub(super) fn resume(&mut self, frame: usize, history: lumit_audio::block::MixHistory) {
+        self.at = frame + self.latency();
+        self.owed = 0;
+        self.work.resume(&self.plan, history);
+    }
+
+    pub(super) fn observe_input(&mut self, node: u16, frames: usize) {
+        self.work
+            .observe_input(node, frames.saturating_add(self.owed));
+    }
+
+    pub(super) fn input(&mut self, node: u16) -> Option<&mut Vec<f32>> {
+        self.work.observed_input(node)
+    }
+
+    fn mix(&mut self, out: &mut [f32], cancel: &AtomicBool) -> bool {
         let frames = out.len() / 2;
-        // Racks read ahead of the mix by their delay; a second covers it.
-        exact(&self.plan, self.at, self.at + frames + self.rate as usize);
+        let to = self.at.saturating_add(frames);
+        if !self.plan.prepare(self.at, to, self.offline, cancel) {
+            return false;
+        }
         self.plan
             .mix_block(self.at, out, &mut self.work, &mut self.racks, None, None);
-        self.at += frames;
+        self.at = to;
+        true
     }
 }
 
-/// Have every file sound in `[from, to)` in memory as a decode of the whole
-/// file holds it, so an export's samples never depend on how the playback
-/// that came before happened to decode them.
-fn exact(plan: &MixPlan, from: usize, to: usize) {
-    for clip in plan
-        .clips
-        .iter()
-        .filter(|c| !c.silent && c.source.is_file())
-    {
-        let a = (from as i64).max(clip.start_frame);
-        let b = (to as i64).min(clip.start_frame.saturating_add(clip.len as i64));
-        if b > a {
-            let first = clip.src_start + (a - clip.start_frame) as usize;
-            let _ = clip.source.read(first, (b - a) as usize, true);
+pub(super) fn each_step(
+    plan: Arc<MixPlan>,
+    rate: u32,
+    limit: bool,
+    on_step: &mut dyn FnMut(usize, &[f32]) -> bool,
+) {
+    let total = plan.total_frames;
+    let mut run = Render::new(plan, rate, limit);
+    let mut chunk = vec![0.0f32; total.min(STEP_FRAMES) * 2];
+    for at in (0..total).step_by(STEP_FRAMES) {
+        let step = &mut chunk[..(total - at).min(STEP_FRAMES) * 2];
+        run.fill(step);
+        if !on_step(at, step) {
+            return;
         }
     }
+}
+
+#[must_use]
+pub fn render_range(
+    plan: Arc<MixPlan>,
+    rate: u32,
+    limit: bool,
+    keep: Range<usize>,
+    stop: &AtomicBool,
+    on_progress: &mut dyn FnMut(f64),
+) -> Option<Vec<f32>> {
+    let end = keep.end.min(plan.total_frames);
+    if keep.start > keep.end || stop.load(Ordering::Relaxed) {
+        return None;
+    }
+    let mut out = Vec::new();
+    out.try_reserve_exact(end.saturating_sub(keep.start).checked_mul(2)?)
+        .ok()?;
+    each_step(plan, rate, limit, &mut |at, step| {
+        let done = at + step.len() / 2;
+        let within = |frame: usize| (frame.clamp(at, done) - at) * 2;
+        out.extend_from_slice(&step[within(keep.start)..within(end)]);
+        on_progress(done.min(end) as f64 / end.max(1) as f64);
+        done < end && !stop.load(Ordering::Relaxed)
+    });
+    (!stop.load(Ordering::Relaxed)).then_some(out)
 }
 
 #[must_use]
@@ -87,16 +208,88 @@ pub fn render(
     limit: bool,
     on_progress: &mut dyn FnMut(f64),
 ) -> Vec<f32> {
-    let total = plan.total_frames;
-    let mut out = vec![0.0f32; total * 2];
-    let mut run = Render::new(plan, rate, limit);
-    let mut done = 0usize;
-    for chunk in out.chunks_mut(STEP_FRAMES * 2) {
-        run.fill(chunk);
-        done += chunk.len() / 2;
-        on_progress(done as f64 / total.max(1) as f64);
+    let whole = 0..plan.total_frames;
+    let never = AtomicBool::new(false);
+    render_range(plan, rate, limit, whole, &never, on_progress).unwrap_or_default()
+}
+
+pub(crate) struct MixRange {
+    run: Render,
+    block: Vec<f32>,
+    block_end: usize,
+    first: usize,
+    frames: usize,
+    sent: usize,
+}
+
+impl MixRange {
+    pub(crate) fn new(
+        plan: Arc<MixPlan>,
+        rate: u32,
+        limit: bool,
+        first: usize,
+        frames: usize,
+    ) -> Self {
+        Self {
+            run: Render::new(plan, rate, limit),
+            block: vec![0.0; STEP_FRAMES * 2],
+            block_end: 0,
+            first,
+            frames,
+            sent: 0,
+        }
     }
-    out
+
+    pub(crate) fn len(&self) -> usize {
+        self.frames
+    }
+
+    pub(crate) fn sent(&self) -> usize {
+        self.sent
+    }
+
+    pub(crate) fn read(
+        &mut self,
+        through: usize,
+        cancel: &AtomicBool,
+    ) -> Result<Option<&[f32]>, super::graph::GraphError> {
+        let remaining = self.frames.min(through).saturating_sub(self.sent);
+        if remaining == 0 {
+            return Ok(None);
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(super::graph::GraphError::Cancelled);
+        }
+        let at = self.first.saturating_add(self.sent);
+        let plan = self.run.plan();
+        let total = plan.total_frames;
+        if at >= total || (plan.clips.is_empty() && plan.racks.is_empty()) {
+            let count = remaining.min(STEP_FRAMES);
+            self.block[..count * 2].fill(0.0);
+            self.sent += count;
+            return Ok(Some(&self.block[..count * 2]));
+        }
+        if self.block_end == 0 && at >= STEP_FRAMES {
+            let start = at - at % STEP_FRAMES;
+            if !self.run.advance_to(start, &mut self.block, cancel) {
+                return Err(super::graph::GraphError::Cancelled);
+            }
+            self.block_end = start;
+        }
+        while at >= self.block_end {
+            let count = STEP_FRAMES.min(total - self.block_end);
+            if cancel.load(Ordering::Relaxed)
+                || !self.run.fill_until(&mut self.block[..count * 2], cancel)
+            {
+                return Err(super::graph::GraphError::Cancelled);
+            }
+            self.block_end += count;
+        }
+        let offset = at % STEP_FRAMES;
+        let count = remaining.min(self.block_end - at);
+        self.sent += count;
+        Ok(Some(&self.block[offset * 2..(offset + count) * 2]))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -229,7 +422,11 @@ fn scale(fader: &mut Fader, gain: f32) {
     fader.gain = fader.gain.map(|g| g * gain);
     if let Some(envelope) = &mut fader.envelope {
         let mut scaled = (**envelope).clone();
-        for point in &mut scaled.points {
+        for point in scaled
+            .points
+            .iter_mut()
+            .chain(scaled.exact.iter_mut().flat_map(|run| run.gains.iter_mut()))
+        {
             *point = point.map(|g| g * gain);
         }
         *envelope = Arc::new(scaled);

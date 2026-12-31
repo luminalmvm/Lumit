@@ -79,6 +79,13 @@ impl LayerReference {
             proj.store.snapshot()
         };
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+        let t = comp
+            .frame_rate
+            .time_of_frame(frame)
+            .map_err(|_| BridgeError::InvalidTime)?
+            .0
+            .to_f64();
+        let comp = &*lumit_core::group::retime::stilled(comp, t);
         let layer = comp
             .layers
             .iter()
@@ -87,12 +94,6 @@ impl LayerReference {
         if layer.transform.orient.is_off() {
             return Ok(None);
         }
-        let t = comp
-            .frame_rate
-            .time_of_frame(frame)
-            .map_err(|_| BridgeError::InvalidTime)?
-            .0
-            .to_f64();
         let context = lumit_core::model::comp_context(&doc, comp, t);
         let read = lumit_core::model::context_reader(&context, t);
         let solves = lumit_render::track::solves_for(&doc);

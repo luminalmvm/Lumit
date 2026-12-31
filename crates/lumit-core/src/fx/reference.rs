@@ -1,17 +1,8 @@
 //! The effects catalogue as machine-readable JSON — the manual's source of
 //! truth for every effect's parameter table.
 //!
-//! # In plain terms
-//!
-//! The manual at docs.lumitlab.com wants a page per effect, and each page wants
-//! a table listing every parameter: its name, what kind of control it is, its
-//! range, its default, what unit the number is in. All of that is already
-//! written down once, in Rust, on the effect's own declaration — so nothing
-//! should retype it into a documentation page, where it would quietly go stale
-//! the first time a slider's range changed.
-//!
-//! So the engine writes it out. [`reference_json`] walks the same `BUILTINS`
-//! list the Add-effect menu reads and renders it as JSON; a fixture file in this
+//! [`reference_json`] walks the same `BUILTINS` list the Add-effect menu
+//! reads and renders it as JSON; a fixture file in this
 //! crate carries the result; one Rust test keeps the fixture honest, exactly as
 //! `fx-labels.txt` does for the translation gate; and a small script in
 //! `web-docs/scripts/` turns the fixture into the tables on the effect pages.
@@ -185,6 +176,7 @@ const fn unit_name(unit: Unit) -> &'static str {
         Unit::Degrees => "degrees",
         Unit::Seconds => "seconds",
         Unit::Frames => "frames",
+        Unit::PerSecond => "per_second",
         Unit::FrameWidth => "frame_width",
         Unit::FrameHeight => "frame_height",
     }
@@ -342,6 +334,10 @@ fn param(schema: &'static super::schema::ParamSchema) -> Param {
 }
 
 fn effect(schema: &'static EffectSchema) -> Effect {
+    let current = |id: &str| {
+        schema.match_name != "particulate"
+            || super::effects::particulate::convert::rule(id).is_none()
+    };
     Effect {
         slug: slug(schema.label),
         match_name: schema.match_name,
@@ -357,6 +353,7 @@ fn effect(schema: &'static EffectSchema) -> Effect {
                 use super::effects::audio_spectrum::{LEVELS_ROW, MATCH_NAME};
                 schema.match_name != MATCH_NAME || p.id != LEVELS_ROW
             })
+            .filter(|p| current(p.id))
             .map(param)
             .collect(),
         groups: schema
@@ -364,7 +361,7 @@ fn effect(schema: &'static EffectSchema) -> Effect {
             .iter()
             .map(|g| Group {
                 label: g.label,
-                params: g.params.to_vec(),
+                params: g.params.iter().copied().filter(|id| current(id)).collect(),
                 collapsed: g.collapsed,
                 visible_when: g.visible_when.map(|(param, values)| VisibleWhen {
                     param,
@@ -385,6 +382,7 @@ fn effect(schema: &'static EffectSchema) -> Effect {
         enabled_when: schema
             .enabled_when
             .iter()
+            .filter(|e| current(e.param) && current(e.on))
             .map(|e| {
                 let (cond, value) = cond_row(e.cond);
                 EnabledWhen {
@@ -435,6 +433,7 @@ fn cond_row(cond: EnabledCond) -> (&'static str, Option<serde_json::Value>) {
         EnabledCond::LayerSet => ("layer_set", None),
         EnabledCond::LayerUnset => ("layer_unset", None),
         EnabledCond::Nought => ("nought", None),
+        EnabledCond::NotNought => ("not_nought", None),
         EnabledCond::Or(other, then) => {
             let (cond, value) = cond_row(*then);
             let value = serde_json::json!({"or": other, "cond": cond, "value": value});

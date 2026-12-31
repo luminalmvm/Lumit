@@ -53,6 +53,7 @@ class BridgeGraphNode {
   /// The user's own name for this instance, shown in place of
   /// `label`. Always `None` for the derived boxes.
   final String? customName;
+  final UuidValue? partOf;
 
   /// False draws the border dashed — the `B` badge. Always true for the
   /// derived boxes, which cannot be bypassed.
@@ -65,6 +66,7 @@ class BridgeGraphNode {
     required this.matchName,
     required this.label,
     this.customName,
+    this.partOf,
     required this.enabled,
     required this.inputs,
     required this.outputs,
@@ -76,6 +78,7 @@ class BridgeGraphNode {
       matchName.hashCode ^
       label.hashCode ^
       customName.hashCode ^
+      partOf.hashCode ^
       enabled.hashCode ^
       inputs.hashCode ^
       outputs.hashCode;
@@ -89,6 +92,7 @@ class BridgeGraphNode {
           matchName == other.matchName &&
           label == other.label &&
           customName == other.customName &&
+          partOf == other.partOf &&
           enabled == other.enabled &&
           inputs == other.inputs &&
           outputs == other.outputs;

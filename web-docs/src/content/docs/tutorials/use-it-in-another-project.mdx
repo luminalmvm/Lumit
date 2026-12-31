@@ -1,0 +1,74 @@
+---
+title: Using a title in another project
+description: Save a title to the Library, place it in another project, and unpack it into its layers.
+sidebar:
+  order: 17
+---
+
+import Shot from "../../../components/Shot.astro";
+
+[**Library**](/panels/project/#library) in the Project panel holds pieces of an edit for any
+project. The title here is two layers, a line of text over a solid. A shot with its effects is
+saved the same way.
+
+## Save the title
+
+**1. Make the background.** In a new composition, press `Ctrl+Y`, pick a dark colour and
+press **Create**.
+
+**2. Add the words.** Press `Ctrl+T` for the Type tool, click in the Viewer, type *Chapter one*
+and press `Enter`.
+
+**3. Select both layers.** In the Timeline, click the text layer, then hold `Shift` and click
+the solid.
+
+**4. Open the Library.** Click the **Project** panel's tab, then **Library**, beside search.
+
+**5. Save the selection.** Click **Add** at the bottom of the panel, an icon when the panel is
+narrow, and choose **Save selection to Library…**. Type *Chapter title* beside **Name** and
+press **Save**. The notice reads **Added to Library**, and *Chapter title* is in the list.
+
+<Shot file="use-it-in-another-project-save.webp" caption="Save to Library, with a name typed and Copy footage to Library off." eager/>
+
+For a selection with footage in it, **Copy footage to Library** keeps a copy of each file with
+it. With the box off, it reads the files where they are.
+
+## Place it in another project
+
+**1. Open the other project.** Save this one with `Ctrl+S`. Open another with `Ctrl+O`, or
+start one with `Ctrl+Alt+N` and make a composition in it.
+
+**2. Drag the title in.** In the Project panel, click **Library** and drag *Chapter title* onto
+the Timeline, above the other layers. It lands as one Precomp layer, and its composition is in
+**Project**, in the **Graphics templates** folder.
+
+<Shot file="use-it-in-another-project-nested.webp" caption="Chapter title placed from Library as one Precomp layer." />
+
+**3. Take it out again.** Press `Ctrl+Z`.
+
+**4. Unpack it as it lands.** Click the **Project** tab, drag *Chapter title* from **Library**
+again and hold `Alt` as you drop it. The text and the solid land as two layers.
+
+<Shot file="use-it-in-another-project-unpacked.webp" caption="The same title dropped with Alt held: the text layer and the solid." />
+
+**5. Change the words.** Press `Ctrl+T`, triple-click the words in the Viewer and type the new
+ones. The title in **Library** stays as it was saved.
+
+## Copy and paste between projects
+
+Layers can also be [copied](/use/layers/#copy-and-paste) straight from one project to another.
+
+**1. Copy the layers.** Select them in the Timeline and press `Ctrl+C`.
+
+**2. Open the other project.** Press `Ctrl+O` and choose it, then open a composition.
+
+**3. Paste.** Press `Ctrl+V`. The layers land at the playhead. The footage, solids and
+compositions they use come into the project with them, except those it already has. `Ctrl+Z`
+takes it all away again.
+
+## Related
+
+- [The Project panel](/panels/project/#library)
+- [Layers](/use/layers/)
+- [Presets](/use/presets/)
+- [Graphics templates](/use/graphics-templates/)

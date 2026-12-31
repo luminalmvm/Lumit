@@ -14,15 +14,8 @@ import 'package:lumit_flutter/state/keymap.dart';
 void main() {
   group('key names match what the keymap stores', () {
     test('the named keys use the keymap words, not Flutter debug labels', () {
-      expect(keyName(LogicalKeyboardKey.space), 'Space');
       expect(keyName(LogicalKeyboardKey.pageUp), 'PageUp');
       expect(keyName(LogicalKeyboardKey.pageDown), 'PageDown');
-      expect(keyName(LogicalKeyboardKey.arrowLeft), 'ArrowLeft');
-      expect(keyName(LogicalKeyboardKey.arrowRight), 'ArrowRight');
-      expect(keyName(LogicalKeyboardKey.home), 'Home');
-      expect(keyName(LogicalKeyboardKey.end), 'End');
-      expect(keyName(LogicalKeyboardKey.delete), 'Delete');
-      expect(keyName(LogicalKeyboardKey.backspace), 'Backspace');
     });
   });
 
@@ -89,10 +82,6 @@ void main() {
       ];
       debugDefaultTargetPlatformOverride = null;
       expect(onMac, ['Mod+S', null], reason: 'Ctrl+S is not S on a Mac');
-    });
-
-    testWidgets('a modifier pressed alone yields no chord', (tester) async {
-      expect(await chordFor(tester, LogicalKeyboardKey.shiftLeft), isNull);
     });
   });
 

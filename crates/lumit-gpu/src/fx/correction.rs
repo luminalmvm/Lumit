@@ -49,14 +49,9 @@ pub(super) struct CorrectionFx {
 }
 
 impl CorrectionFx {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("fx-correction"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(ctx.working(), include_str!("../fx_correction.wgsl")).into(),
-            ),
-        });
+        let module = ctx.effect_shader("fx-correction", include_str!("../fx_correction.wgsl"));
         let layout = bind_layout(
             device,
             "fx-correction",
@@ -70,27 +65,25 @@ impl CorrectionFx {
             ],
             wgpu::ShaderStages::COMPUTE,
         );
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fx-correction"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
-        });
-        let pipe = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
+        let pl = ctx.effect_layout("fx-correction", &[&layout]);
+        let [vin, qualify, key, grade, parallel] = crate::compiling::kernels(
+            ctx,
+            &Default::default(),
+            [
+                "correction_vin",
+                "correction_qualify",
+                "correction_key",
+                "correction_grade",
+                "correction_parallel",
+            ]
+            .map(|entry| (entry, &module, &pl)),
+        );
         Self {
-            vin: pipe("correction_vin"),
-            qualify: pipe("correction_qualify"),
-            key: pipe("correction_key"),
-            grade: pipe("correction_grade"),
-            parallel: pipe("correction_parallel"),
+            vin,
+            qualify,
+            key,
+            grade,
+            parallel,
             layout,
         }
     }

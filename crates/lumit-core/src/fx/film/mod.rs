@@ -278,6 +278,22 @@ mod tests {
                     "stock {stock} on {print_stock}: grey at {g}"
                 );
             }
+            let film = Film {
+                stock,
+                colour: false,
+                ..Film::read(Params::EMPTY)
+            };
+            let frame = film
+                .frame(Params::EMPTY, 1920, 1080)
+                .expect("the stocks load");
+            let mut img = flat(0.184, 8);
+            super::cpu::film(&mut img, 8, 8, &frame);
+            for px in img.chunks_exact(4) {
+                assert!(
+                    px[..3].iter().all(|v| (0.05..0.6).contains(v)),
+                    "stock {stock} keeps its colours under the grain: {px:?}"
+                );
+            }
         }
     }
 

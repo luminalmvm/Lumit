@@ -1,32 +1,11 @@
 // What the shell does when a panel's build throws.
 //
-// # In plain terms
+// Faults go to a file because a windowed Windows build has no console for them
+// to be printed to.
 //
-// A Flutter widget builds itself by running a piece of code. If that code
-// throws, Flutter does not take the window down — it replaces just that widget
-// with an "error widget" and carries on drawing everything around it. That is a
-// good trade: one broken panel instead of a dead editor.
-//
-// The trouble is what the stock error widget *is*. In a debug build it is the
-// familiar red screen with the exception written across it. In a release build
-// the message is stripped out and what is left is a plain grey rectangle — no
-// words, no colour, nothing to search for. Lumit shipped with no handler of its
-// own, so a fault in a panel looked exactly like a panel that had drawn itself
-// empty, and the exception behind it went nowhere at all: a windowed Windows
-// build has no console for it to be printed to.
-//
-// That combination is why "the Viewer is grey" could not be diagnosed from a
-// screenshot. Two things fix it, and both are here:
-//
-//   * [FaultBox] replaces the anonymous grey rectangle with a box that says
-//     the part could not be drawn and prints the exception's first line. A
-//     user can photograph it and the fault names itself.
-//   * [recordFaults] sends every framework error to the file the *engine*
-//     already writes its own faults to, so a fault that has scrolled off the
-//     screen is still on disk afterwards.
-//
-// Neither is allowed to be the reason anything fails. Every write is guarded,
-// and the box asks the tree for nothing. See [faultTheme] for why that matters.
+// Neither [FaultBox] nor [recordFaults] is allowed to be the reason anything
+// fails. Every write is guarded, and the box asks the tree for nothing. See
+// [faultTheme] for why that matters.
 
 import 'dart:io' hide Platform;
 import 'dart:math' as math;

@@ -32,6 +32,8 @@ a built-in rounded rectangle or ellipse.
 | **Refraction** | Slider | 0 to 100; any value by typing | 50 | - |
 | **Depth** | Slider | 0 to 200; any value by typing | 30 | Pixels at composition size |
 | **Dispersion** | Slider | 0 to 100; any value by typing | 25 | - |
+| **Wavelength** | Checkbox | On or off | Off | - |
+| **Samples** | Slider | 3 to 64 | 16 | - |
 | **Frost** | Slider | 0 to 100; any value by typing | 0 | Pixels at composition size |
 | **Splay** | Slider | -100 to 100; any value by typing | 0 | - |
 | **Magnify** | Slider | -100 to 100; any value by typing | 0 | - |
@@ -51,6 +53,7 @@ In the Effect Controls panel:
 - **Centre X (%)**, **Centre Y (%)**, **Width**, **Height**, **Corner radius** and **Shape
   rotation** are editable while **Shape** is a built-in shape, or no layer gives the outline.
 - **Corner radius** is editable while **Shape** is not Ellipse.
+- **Samples** is editable while **Wavelength** is on.
 - **Rim width** is editable while **Edge highlight** is on.
 
 ## What each control does
@@ -68,13 +71,19 @@ In the Effect Controls panel:
 - **Shape rotation**: turns the built-in shape.
 - **Refraction**: how strongly the glass bends what is behind it.
 - **Depth**: how far in from the edge the glass rises to its full height.
-- **Dispersion**: splits the colours where the glass bends, blue more than red.
+- **Dispersion**: splits the colours where the glass bends, blue the most. What the edge
+  mirrors is split too, by less.
+- **Wavelength**: off, Dispersion draws three copies of what is behind the glass, one red, one
+  green and one blue. On, it draws a smooth spectrum between the same red and blue ends.
+- **Samples**: how many copies fill the spectrum while Wavelength is on. Raise it where a strong
+  Dispersion shows separate steps.
 - **Frost**: blurs what is behind the glass.
 - **Splay**: pushes the bending away from the middle, or towards it below 0.
 - **Magnify**: enlarges what is behind the glass, or shrinks it below 0.
 - **Magnify falloff**: how much Magnify fades towards the edge.
 - **Effect scale**: scales Depth, Frost and Rim width together.
-- **Edge highlight**: a lit outline round the glass, and a highlight on its bevel.
+- **Edge highlight**: a lit outline round the glass, a gleam on its rounded edge, and what
+  lies around the glass mirrored in it.
 - **Rim width**: how wide the lit outline is.
 - **Light angle**: where the light comes from. 0° is above, and it turns clockwise.
 - **Light intensity**: how bright the edge light is.

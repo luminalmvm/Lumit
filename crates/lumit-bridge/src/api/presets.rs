@@ -3,11 +3,18 @@
 //! A group is a folder inside the library, so the folders on disk are the
 //! only record of which groups there are and what is in them.
 
+pub mod models;
+pub mod preview;
+
 use std::path::{Component, Path, PathBuf};
 
 use flutter_rust_bridge::frb;
 
-use crate::api::{effect::BridgeFfxImport, BridgeError};
+use crate::api::effect::{BridgeFfxImport, BridgePresetInfo, BridgeRational, BridgeScalar};
+use crate::api::template::library::BridgeLibraryTemplate;
+use crate::api::BridgeError;
+use lumit_core::anim::Property;
+use lumit_core::time::Rational;
 
 /// Every group in the preset library, with `/` between nested folders, sorted
 /// by name. An empty folder is a group too.
@@ -17,43 +24,79 @@ pub fn list_preset_groups() -> Vec<String> {
         return Vec::new();
     };
     // The stills' albums share the library and are no group of presets.
-    let stills = library.join(crate::api::stills::STILLS_FOLDER);
     let mut groups: Vec<String> = folders_under(&library)
         .iter()
-        .filter(|folder| !folder.starts_with(&stills))
         .filter_map(|folder| group_of(&library, folder))
-        .filter(|group| !group.is_empty())
+        .filter(|group| !group.is_empty() && !is_stills(group))
         .collect();
-    if shipped_dir().is_some() && !groups.iter().any(|g| g == SHIPPED_GROUP) {
-        groups.push(SHIPPED_GROUP.to_owned());
+    if let Some(root) = shipped_dir() {
+        for group in folders_under(&root)
+            .iter()
+            .filter_map(|f| group_of(&root, f))
+        {
+            if !group.is_empty() && !groups.contains(&group) {
+                groups.push(group);
+            }
+        }
     }
     groups.sort_by_key(|group| group.to_lowercase());
     groups
 }
 
-/// The group the presets that come with Lumit are listed under.
-const SHIPPED_GROUP: &str = "Film";
+/// The groups the presets that come with Lumit are listed under.
+const SHIPPED_GROUPS: [&str; 4] = ["Film", "Lens", "Looks", "Stylise"];
 
 /// The presets that come with Lumit, written as files into the cache so the
 /// panel lists, drags and applies them as it does the user's own. Kept out of
 /// the library so they never mix with what the user saved, and written again
-/// whenever one is missing or out of date. The folder holds one folder per
-/// group, as the library does.
+/// once a run where one is missing or out of date, first by the render worker's
+/// own thread. The folder holds one folder per group, as the library does.
 pub(crate) fn shipped_dir() -> Option<PathBuf> {
+    static WRITTEN: std::sync::Once = std::sync::Once::new();
     let root = lumit_project::cache_dir()?.join("presets");
-    let folder = root.join(SHIPPED_GROUP);
-    std::fs::create_dir_all(&folder).ok()?;
-    for (name, inst) in lumit_core::fx::film::presets::presets() {
-        let Ok(text) = lumit_core::preset::to_json(name, std::slice::from_ref(&inst)) else {
+    WRITTEN.call_once(|| write_shipped(&root));
+    Some(root)
+}
+
+fn write_shipped(root: &std::path::Path) {
+    let film = lumit_core::fx::film::presets::presets()
+        .into_iter()
+        .map(|(name, inst)| (name, vec![inst]));
+    let lens = lumit_core::fx::optics::stack::presets();
+    let looks = lumit_core::fx::looks::looks();
+    let stylise = lumit_core::fx::looks::stylise();
+    for (group, presets) in SHIPPED_GROUPS
+        .into_iter()
+        .zip([film.collect(), lens, looks, stylise])
+    {
+        let folder = root.join(group);
+        if std::fs::create_dir_all(&folder).is_err() {
             continue;
-        };
-        let path = folder.join(format!("{name}.{}", lumit_core::preset::PRESET_EXTENSION));
-        // The ids are fresh each time, so compare what the preset does.
-        if !same_effects(&path, &text) {
-            let _ = std::fs::write(&path, text);
+        }
+        for (name, effects) in presets {
+            let Ok(text) = lumit_core::preset::to_json(name, &effects) else {
+                continue;
+            };
+            let path = folder.join(format!("{name}.{}", lumit_core::preset::PRESET_EXTENSION));
+            // The ids are fresh each time, so compare what the preset does.
+            if !same_effects(&path, &text) {
+                let _ = std::fs::write(&path, text);
+            }
         }
     }
-    Some(root)
+    for (family, name, text, picture) in lumit_core::fx::particle_presets::PRESETS {
+        let folder = root.join("Particles").join(family);
+        let path = folder.join(format!("{name}.{}", lumit_core::preset::PRESET_EXTENSION));
+        let _ = std::fs::create_dir_all(&folder);
+        for (path, bytes) in [
+            (path, text.as_bytes()),
+            (folder.join(format!("{name}.jpg")), picture),
+        ] {
+            if !bytes.is_empty() && std::fs::read(&path).ok().as_deref() != Some(bytes) {
+                let _ = std::fs::write(&path, bytes);
+            }
+        }
+    }
 }
 
 /// Make a group, and any group it sits in.
@@ -98,7 +141,31 @@ pub fn move_preset(path: String, group: String) -> Result<(), BridgeError> {
     let name = name.ok_or(BridgeError::InvalidPreset)?;
     let folder = folder_of(&library, &group).ok_or(BridgeError::InvalidPreset)?;
     std::fs::create_dir_all(&folder).map_err(|_| BridgeError::WriteFailed)?;
-    move_to(from, &folder.join(name))
+    let to = folder.join(name);
+    move_to(from, &to)?;
+    let _ = move_to(&from.with_extension("jpg"), &to.with_extension("jpg"));
+    Ok(())
+}
+
+pub fn move_preset_files(
+    paths: Vec<String>,
+    group: String,
+) -> Result<Vec<Option<String>>, BridgeError> {
+    let root = lumit_project::presets_dir().ok_or(BridgeError::InvalidPreset)?;
+    let folder = folder_of(&root, &group).ok_or(BridgeError::InvalidPreset)?;
+    let templates = lumit_project::templates_dir();
+    Ok(paths
+        .into_iter()
+        .map(|path| {
+            let from = Path::new(&path);
+            if templates.as_ref().is_some_and(|dir| from.starts_with(dir)) {
+                return crate::api::template::library::move_template(path, group.clone()).ok();
+            }
+            let to = folder.join(from.file_name()?);
+            move_preset(path, group.clone()).ok()?;
+            Some(to.to_string_lossy().into_owned())
+        })
+        .collect())
 }
 
 /// `root` and every folder inside it, however deep. A link to a folder is not
@@ -138,6 +205,9 @@ pub(crate) fn group_of(library: &Path, folder: &Path) -> Option<String> {
 /// The folder a group names in the library. None when a step is not a plain
 /// name, so no group reaches outside the library.
 fn folder_of(library: &Path, group: &str) -> Option<PathBuf> {
+    if is_stills(group) {
+        return None;
+    }
     let mut folder = library.to_path_buf();
     for step in group.split('/').filter(|step| !step.is_empty()) {
         if !is_plain_name(step) {
@@ -146,6 +216,12 @@ fn folder_of(library: &Path, group: &str) -> Option<PathBuf> {
         folder.push(step);
     }
     Some(folder)
+}
+
+#[frb(ignore)]
+pub(crate) fn is_stills(group: &str) -> bool {
+    let first = group.split('/').find(|step| !step.is_empty());
+    first.is_some_and(|step| step.eq_ignore_ascii_case(crate::api::stills::STILLS_FOLDER))
 }
 
 /// A group's folder in the user's library, never the library itself.
@@ -165,11 +241,19 @@ fn is_plain_name(name: &str) -> bool {
     )
 }
 
+#[frb(ignore)]
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+    std::fs::canonicalize(a)
+        .ok()
+        .zip(std::fs::canonicalize(b).ok())
+        .is_some_and(|(a, b)| a == b)
+}
+
 /// Move a file or folder, never onto something else already there. The same
 /// thing under another spelling is not a clash, since a file system that
 /// ignores case finds the old one at the new name.
 fn move_to(from: &Path, to: &Path) -> Result<(), BridgeError> {
-    if to.exists() && std::fs::canonicalize(to).ok() != std::fs::canonicalize(from).ok() {
+    if to.exists() && !same_file(from, to) {
         return Err(BridgeError::InvalidPreset);
     }
     std::fs::rename(from, to).map_err(|_| BridgeError::WriteFailed)
@@ -236,7 +320,7 @@ fn write_ffx_as_lumfx(ffx: &Path, library: &Path, into: &Path) -> bool {
     if into != library && same_effects(&top, &text) {
         return std::fs::rename(&top, &to).is_ok();
     }
-    std::fs::write(&to, text).is_ok()
+    lumit_ingress::files::write_whole(&to, text.as_bytes()).is_ok()
 }
 
 /// Whether the preset at `path` is `text` but for its effects' ids and random
@@ -261,4 +345,85 @@ fn same_effects(path: &Path, text: &str) -> bool {
     saved
         .and_then(|saved| plain(&saved))
         .is_some_and(|saved| plain(text) == Some(saved))
+}
+
+#[frb(non_opaque)]
+pub struct BridgePresetIndex {
+    pub effects: Vec<BridgePresetInfo>,
+    pub groups: Vec<String>,
+    pub nodes: Vec<BridgePresetInfo>,
+    pub graphs: Vec<BridgePresetInfo>,
+    pub templates: Vec<BridgeLibraryTemplate>,
+    pub root: Option<String>,
+}
+
+pub fn preset_index() -> BridgePresetIndex {
+    use crate::api::effect;
+    BridgePresetIndex {
+        effects: effect::list_presets(),
+        groups: list_preset_groups(),
+        nodes: effect::list_node_groups(),
+        graphs: effect::list_graph_groups(),
+        templates: crate::api::template::library::list_templates(),
+        root: effect::presets_dir_path(),
+    }
+}
+
+pub fn encode_preset_values(values: Vec<BridgeScalar>) -> Result<String, BridgeError> {
+    let mut properties = Vec::with_capacity(values.len());
+    for scalar in values {
+        let mut property = Property::zero();
+        let animation = scalar.animation_at(Rational::ZERO)?;
+        scalar.put(&mut property, animation, Rational::ZERO);
+        if let Some(keys) = scalar.keys_under_at(Rational::ZERO) {
+            property.set_keys_under_expression(&keys);
+        }
+        properties.push(property);
+    }
+    serde_json::to_string(&properties).map_err(|_| BridgeError::InvalidPreset)
+}
+
+pub fn decode_preset_values(
+    text: String,
+    at: BridgeRational,
+) -> Result<Vec<BridgeScalar>, BridgeError> {
+    let properties: Vec<Property> =
+        serde_json::from_str(&text).map_err(|_| BridgeError::InvalidPreset)?;
+    let mut first = None;
+    for property in &properties {
+        let mut note = |t| first = Some(first.map_or(t, |old: Rational| old.min(t)));
+        property.animation.visit_times(&mut note);
+        if let Some(keys) = property.keys_under_expression() {
+            for key in keys {
+                note(key.time);
+            }
+        }
+    }
+    let shift = Rational::new(at.num, at.den)
+        .and_then(|t| t.checked_sub(first.unwrap_or(t)))
+        .map_err(|_| BridgeError::InvalidTime)?;
+    properties
+        .iter()
+        .map(|property| {
+            let value = BridgeScalar::read_at(property, shift);
+            value.animation_at(Rational::ZERO)?;
+            Ok(value)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stills_folder_is_no_preset_group() {
+        let library = Path::new("presets");
+        assert_eq!(folder_of(library, "stills"), None);
+        assert_eq!(folder_of(library, "Stills/One"), None);
+        assert_eq!(
+            folder_of(library, "Film/Stills"),
+            Some(library.join("Film/Stills"))
+        );
+    }
 }

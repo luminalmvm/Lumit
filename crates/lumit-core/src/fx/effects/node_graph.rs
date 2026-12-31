@@ -27,7 +27,7 @@
 //! a dangling graph reference renders anyway.
 
 use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use std::sync::{LazyLock, RwLock};
 
 use crate::comp_graph::{CompGraph, GraphInput, InputKind};
 use crate::fx::shader::hash64;
@@ -207,14 +207,13 @@ pub fn overrides_of(
 pub fn input_rows(inputs: &[GraphInput]) -> &'static [ParamSchema] {
     let json = serde_json::to_vec(inputs).unwrap_or_default();
     let key = hash64(&json);
-    let cache = cache();
-    if let Ok(map) = cache.read() {
+    if let Ok(map) = CACHE.read() {
         if let Some(hit) = map.get(&key) {
             return hit;
         }
     }
     let built: &'static [ParamSchema] = Box::leak(build_rows(inputs).into_boxed_slice());
-    if let Ok(mut map) = cache.write() {
+    if let Ok(mut map) = CACHE.write() {
         map.insert(key, built);
     }
     built
@@ -222,10 +221,7 @@ pub fn input_rows(inputs: &[GraphInput]) -> &'static [ParamSchema] {
 
 type RowCache = RwLock<HashMap<u64, &'static [ParamSchema]>>;
 
-fn cache() -> &'static RowCache {
-    static CACHE: OnceLock<RowCache> = OnceLock::new();
-    CACHE.get_or_init(|| RwLock::new(HashMap::new()))
-}
+static CACHE: LazyLock<RowCache> = LazyLock::new(RowCache::default);
 
 /// One Input list's rows, in document order, which is the row order.
 ///
@@ -301,9 +297,6 @@ impl EffectDef for NodeGraphDef {
 
     /// The rows this instance's own Inputs copy declares (§1.5), cached per
     /// distinct list - so this is a hash and a map lookup on the render path.
-    ///
-    /// They are **offered**, not adopted: what the document stores is still the
-    /// document's, and the stored values are what render.
     fn derived(&self, inst: &EffectInstance) -> &'static [ParamSchema] {
         input_rows(&inputs_of(inst))
     }

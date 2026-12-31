@@ -26,6 +26,9 @@ void main() {
   group('Project panel metrics (frb)', () {
     ({LumitState state, LumitUiState uiState, String compId}) withItems() {
       final p = freshProject();
+      p.uiState.workspace.assetBrowser
+        ..['navigator'] = false
+        ..['project'] = {'size': 0, 'info': true, 'selection_strip': false};
       final comp = p.state.project!.newComposition(name: 'Scene');
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
       return (
@@ -57,7 +60,7 @@ void main() {
     testWidgets('dragging a column seam moves that column and no other',
         (tester) async {
       final p = withItems();
-      await mount(tester, p, width: 575);
+      await mount(tester, p, width: 583);
       await settleFrb(tester, minRounds: 6);
 
       final header =
@@ -75,8 +78,8 @@ void main() {
           reason: 'the seam widened the column it follows');
       expect(heading('Size'), projectSizeColumn,
           reason: 'and left the columns between alone');
-      // 575 less the arrangement every column asks for at its starting
-      // width (527) is 48 of slack, and all of it was Path's.
+      // 583 less the arrangement every column asks for at its starting
+      // width (535) is 48 of slack, and all of it was Path's.
       expect(heading('Path'), projectPathColumn + 48 - 40,
           reason: 'Path gave up exactly what Name took, since it holds the '
               'panel\'s slack');

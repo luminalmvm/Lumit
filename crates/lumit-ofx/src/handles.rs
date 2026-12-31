@@ -53,12 +53,6 @@ pub enum HandleKind {
     ImageMemory = 7,
 }
 
-impl HandleKind {
-    const fn bits(self) -> usize {
-        self as usize
-    }
-}
-
 /// A handle, as the host understands it. The plugin sees the same bits as a
 /// pointer and must never dereference them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -73,7 +67,7 @@ impl Handle {
             return None;
         }
         Some(Self(
-            (HANDLE_MAGIC << MAGIC_SHIFT) | (kind.bits() << KIND_SHIFT) | index,
+            (HANDLE_MAGIC << MAGIC_SHIFT) | ((kind as usize) << KIND_SHIFT) | index,
         ))
     }
 
@@ -148,16 +142,6 @@ impl<T> HandleRegistry<T> {
             kind,
             slots: Vec::new(),
         }
-    }
-
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.slots.iter().filter(|slot| slot.is_some()).count()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
     }
 
     /// Take ownership of `value` and mint the handle that names it.

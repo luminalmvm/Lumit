@@ -1,3 +1,4 @@
+import 'dart:math' show Random;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/clip_fades.dart';
@@ -19,12 +20,12 @@ void main() {
         placeStart: const BridgeRational(num: 0, den: 1),
         placeDuration: const BridgeRational(num: 1, den: 1),
         gainDb: 0,
+        gain: const BridgeScalar.static_(0),
         startFrame: start,
         endFrame: end,
         startExact: start.toDouble(),
         endExact: end.toDouble(),
         retimed: false,
-        retime: const BridgeScalar.static_(0),
         fadeIn: BridgeClipFade(seconds: fadeIn, shape: shape),
         fadeOut: BridgeClipFade(seconds: fadeOut, shape: shape),
         effects: const [],
@@ -33,7 +34,6 @@ void main() {
         sourceIn: const BridgeRational(num: 0, den: 1),
         sourceOut: const BridgeRational(num: 1, den: 1),
         sourceIsComp: false,
-        sourceIsSolid: false,
         source: UuidValue.fromString(const Uuid().v4()),
         opacity: 1,
         takes: const [],
@@ -62,21 +62,34 @@ void main() {
   });
 
   group('where a fade runs', () {
-    test('an overlap is the crossfade, drawn once for the pair', () {
+    test('the overlap determines the crossfade span on both clips', () {
       final outgoing = clip(start: 0, end: 60, fadeOut: 1);
       final incoming = clip(start: 40, end: 100, fadeIn: 1);
       final clips = [outgoing, incoming];
       expect(clipFadePartner(clips, incoming, into: true)?.id, outgoing.id);
       expect(clipFadePartner(clips, outgoing, into: false)?.id, incoming.id);
 
-      final ramps = clipFadeRamps(clips, 25);
-      expect(ramps.length, 2, reason: 'the pair is drawn once, not twice');
-      for (final ramp in ramps) {
-        expect(ramp.from, 40);
-        expect(ramp.to, 60,
-            reason: 'the overlap is the length, whatever the seconds say');
+      expect(clipFadeSideAt(clips, outgoing, 39, 25), isNull);
+      expect(clipFadeSideAt(clips, outgoing, 41, 25), isFalse);
+      expect(clipFadeSideAt(clips, incoming, 59, 25), isTrue);
+      expect(clipFadeSideAt(clips, incoming, 61, 25), isNull);
+    });
+
+    test('the partners held for a list are the ones a walk of it finds', () {
+      final random = Random(7);
+      for (var round = 0; round < 50; round++) {
+        final clips = [
+          for (final start in List.generate(12, (_) => random.nextInt(60)))
+            clip(start: start, end: start + random.nextInt(20)),
+        ];
+        final partners = ClipFadePartners(clips);
+        for (final each in clips) {
+          for (final into in [true, false]) {
+            expect(partners.of(each, into: into)?.id,
+                clipFadePartner(clips, each, into: into)?.id);
+          }
+        }
       }
-      expect(ramps.map((ramp) => ramp.into), containsAll([true, false]));
     });
 
     test('a right click knows which fade it landed on', () {

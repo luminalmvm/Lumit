@@ -1353,6 +1353,100 @@ impl<'d> RenderPassInfo<'d> {
     }
 }
 
+/// Everything a render pass uses, read off its commands before it is recorded.
+///
+/// `None` for a pass that needs more than barriers ahead of it, or one whose
+/// uses clash or are already destroyed: recording it the usual way reports that.
+fn scope_ahead<'d>(
+    device: &'d Device,
+    pass: &RenderPass,
+    commands: &[ArcRenderCommand],
+    snatch_guard: &SnatchGuard,
+) -> Option<UsageScope<'d>> {
+    if pass.timestamp_writes.is_some() || pass.occlusion_query_set.is_some() {
+        return None;
+    }
+    let mut scope = device.new_usage_scope();
+    for command in commands {
+        match command {
+            ArcRenderCommand::SetBindGroup {
+                bind_group: Some(group),
+                ..
+            } => {
+                group.same_device(device).ok()?;
+                group.try_raw(snatch_guard).ok()?;
+                unsafe { scope.merge_bind_group(&group.used) }.ok()?;
+            }
+            ArcRenderCommand::SetIndexBuffer { buffer, .. } => {
+                buffer.try_raw(snatch_guard).ok()?;
+                scope
+                    .buffers
+                    .merge_single(buffer, hal::BufferUses::INDEX)
+                    .ok()?;
+            }
+            ArcRenderCommand::SetVertexBuffer { buffer, .. } => {
+                buffer.try_raw(snatch_guard).ok()?;
+                scope
+                    .buffers
+                    .merge_single(buffer, hal::BufferUses::VERTEX)
+                    .ok()?;
+            }
+            ArcRenderCommand::DrawIndirect { buffer, .. } => {
+                buffer.try_raw(snatch_guard).ok()?;
+                scope
+                    .buffers
+                    .merge_single(buffer, hal::BufferUses::INDIRECT)
+                    .ok()?;
+            }
+            ArcRenderCommand::SetBindGroup {
+                bind_group: None, ..
+            }
+            | ArcRenderCommand::SetPipeline(_)
+            | ArcRenderCommand::SetBlendConstant(_)
+            | ArcRenderCommand::SetStencilReference(_)
+            | ArcRenderCommand::SetViewport { .. }
+            | ArcRenderCommand::SetScissor(_)
+            | ArcRenderCommand::SetPushConstant { .. }
+            | ArcRenderCommand::Draw { .. }
+            | ArcRenderCommand::DrawIndexed { .. }
+            | ArcRenderCommand::PushDebugGroup { .. }
+            | ArcRenderCommand::PopDebugGroup
+            | ArcRenderCommand::InsertDebugMarker { .. } => {}
+            _ => return None,
+        }
+    }
+    let mut attach = |view: &TextureView, usage| {
+        let texture = &view.parent;
+        texture.check_usage(TextureUsages::RENDER_ATTACHMENT).ok()?;
+        texture.try_raw(snatch_guard).ok()?;
+        unsafe {
+            scope
+                .textures
+                .merge_single(texture, Some(view.selector.clone()), usage)
+        }
+        .ok()
+    };
+    if let Some(at) = pass.depth_stencil_attachment.as_ref() {
+        // A read-only attachment is used in another way, and one aspect kept
+        // without the other needs a clear of its own after the pass.
+        let both = hal::FormatAspects::DEPTH | hal::FormatAspects::STENCIL;
+        if (at.depth.is_readonly() && at.stencil.is_readonly())
+            || (at.view.desc.aspects().contains(both)
+                && at.depth.store_op() != at.stencil.store_op())
+        {
+            return None;
+        }
+        attach(&at.view, hal::TextureUses::DEPTH_STENCIL_WRITE)?;
+    }
+    for at in pass.color_attachments.iter().flatten() {
+        attach(&at.view, hal::TextureUses::COLOR_TARGET)?;
+        if let Some(resolve) = at.resolve_target.as_ref() {
+            attach(resolve, hal::TextureUses::COLOR_TARGET)?;
+        }
+    }
+    Some(scope)
+}
+
 impl Global {
     /// Creates a render pass.
     ///
@@ -1603,6 +1697,7 @@ impl Global {
         let device = &cmd_buf.device;
         let snatch_guard = &device.snatchable_lock.read();
 
+        let in_place;
         let (scope, pending_discard_init_fixups) = {
             device.check_is_valid().map_pass_err(pass_scope)?;
 
@@ -1612,13 +1707,31 @@ impl Global {
             let texture_memory_actions = &mut cmd_buf_data.texture_memory_actions;
             let pending_query_resets = &mut cmd_buf_data.pending_query_resets;
 
-            // We automatically keep extending command buffers over time, and because
-            // we want to insert a command buffer _before_ what we're about to record,
-            // we need to make sure to close the previous one.
-            encoder.close_if_open().map_pass_err(pass_scope)?;
-            encoder
-                .open_pass(base.label.as_deref())
-                .map_pass_err(pass_scope)?;
+            let indices = &device.tracker_indices;
+            tracker.buffers.set_size(indices.buffers.size());
+            tracker.textures.set_size(indices.textures.size());
+
+            // On Vulkan and Metal a pass whose barriers are known goes in the open command
+            // buffer straight after them. Beginning a command buffer costs more
+            // than most passes.
+            let ahead = (matches!(device.backend(), wgt::Backend::Vulkan | wgt::Backend::Metal)
+                && texture_memory_actions.has_no_discards()
+                && pending_query_resets.is_empty())
+            .then(|| scope_ahead(device, pass, &base.commands, snatch_guard))
+            .flatten();
+            in_place = ahead.is_some();
+            if let Some(scope) = ahead {
+                let raw = encoder.open().map_pass_err(pass_scope)?;
+                CommandBuffer::insert_barriers_from_scope(raw, tracker, &scope, snatch_guard);
+            } else {
+                // We automatically keep extending command buffers over time, and because
+                // we want to insert a command buffer _before_ what we're about to record,
+                // we need to make sure to close the previous one.
+                encoder.close_if_open().map_pass_err(pass_scope)?;
+                encoder
+                    .open_pass(base.label.as_deref())
+                    .map_pass_err(pass_scope)?;
+            }
 
             let info = RenderPassInfo::start(
                 device,
@@ -1636,10 +1749,6 @@ impl Global {
                 snatch_guard,
             )
             .map_pass_err(pass_scope)?;
-
-            let indices = &device.tracker_indices;
-            tracker.buffers.set_size(indices.buffers.size());
-            tracker.textures.set_size(indices.textures.size());
 
             let mut state = State {
                 pipeline_flags: PipelineFlags::empty(),
@@ -1921,9 +2030,16 @@ impl Global {
                 .finish(state.raw_encoder, state.snatch_guard)
                 .map_pass_err(pass_scope)?;
 
-            encoder.close().map_pass_err(pass_scope)?;
+            if !in_place {
+                encoder.close().map_pass_err(pass_scope)?;
+            }
             (trackers, pending_discard_init_fixups)
         };
+
+        if in_place {
+            cmd_buf_data_guard.mark_successful();
+            return Ok(());
+        }
 
         let encoder = &mut cmd_buf_data.encoder;
         let tracker = &mut cmd_buf_data.trackers;

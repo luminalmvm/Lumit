@@ -1,0 +1,114 @@
+---
+title: Camera sensor
+description: "The look of a digital camera's sensor: its highlight clip, its noise, its filter and its dust."
+---
+
+Camera sensor is a [Stylise](/effects/#stylise) effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+The picture as a digital camera's sensor records it. The light is softened by the filter
+in front of the sensor and shaded by dust on it, exposed and white balanced, clipped where
+the sensor fills, given the sensor's noise, and rebuilt from the sensor's red, green and
+blue sites.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Body** | Dropdown | Large cinema · Large cinema, new · Compact cinema · Full-frame mirrorless · Phone · Action camera · Early digital · Webcam | Large cinema | - |
+| **Amount** | Slider | 0 to 100 | 100 | Per cent |
+| **Exposure** | Slider | -4 to 4; down to -16 and up to 16 | 0 | - |
+| **Temperature** | Slider | -150 to 150; down to -200 and up to 200 | 0 | - |
+| **Tint** | Slider | -150 to 150; down to -200 and up to 200 | 0 | - |
+| **ISO** | Slider | 100 to 12800; down to 25 and up to 102400 | 800 | - |
+| **Clip** | Dropdown | The body's · Off · Custom | The body's | - |
+| **Headroom** | Slider | 1 to 12; down to 0 and up to 20 | 6 | - |
+| **Hue path** | Slider | 0 to 100 | 0 | Per cent |
+| **Purity** | Slider | 0 to 100 | 0 | Per cent |
+| **Noise** | Slider | 0 to 200; higher | 100 | Per cent |
+| **Noise size** | Slider | 0.5 to 8; down to 0.25 and higher | 1 | Pixels at composition size |
+| **Chroma noise** | Slider | 0 to 100 | 50 | Per cent |
+| **Chroma size** | Slider | 0.5 to 8; down to 0.25 and higher | 2 | Pixels at composition size |
+| **Low-pass** | Slider | 0 to 200; up to 400 | 100 | Per cent |
+| **Debayer** | Slider | 0 to 100 | 100 | Per cent |
+| **Debayer model** | Dropdown | The body's · Gradient corrected · Bilinear · Nearest | The body's | - |
+| **Dust** | Slider | 0 to 100 | 0 | Per cent |
+| **Ignore camera lens** | Checkbox | On or off | Off | - |
+| **F-stop** | Slider | 1 to 22; down to 0.5 and up to 64 | 5.6 | - |
+| **Animate** | Checkbox | On or off | On | - |
+| **Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
+| **Matte** | Layer | Any layer in the composition | None | - |
+| **Invert** | Checkbox | On or off | Off | - |
+| **Channel** | Dropdown | Luminance · Alpha · Red · Green · Blue | Luminance | - |
+
+In the Effect Controls panel:
+
+- **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Body**: the kind of camera the clip, the noise, the filter and the rebuild are taken
+  from.
+
+| Body | Clips above mid grey at |
+| --- | --- |
+| **Large cinema** | 7.6 stops |
+| **Large cinema, new** | 9.3 stops |
+| **Compact cinema** | 6.5 stops |
+| **Full-frame mirrorless** | 6 stops |
+| **Phone** | 3.5 stops |
+| **Action camera** | 4 stops |
+| **Early digital** | 2.5 stops |
+| **Webcam** | 2.5 stops |
+
+- **Amount**: scales the noise, the low-pass filter, the debayer and the dust together.
+- **Exposure**: stops of light on the sensor.
+- **Temperature** and **Tint**: the white balance.
+- **ISO**: the sensor's ISO. Higher gives more noise.
+- **Clip**: **The body's** clips where the Body does, **Custom** at **Headroom**, and
+  **Off** not at all.
+- **Headroom**: stops above mid grey a Custom clip sits at.
+- **Hue path**: at 0 each colour channel clips on its own and bright colours shift hue. At
+  100 the hue is kept.
+- **Purity**: how much colour drains to white as a pixel nears the clip.
+- **Noise**: how strong the noise is, per cent of the Body's own.
+- **Noise size**: the size of the noise's grain.
+- **Chroma noise**: how much of the noise is coloured.
+- **Chroma size**: the size of the coloured noise's blotches.
+- **Low-pass**: how strongly the filter in front of the sensor softens fine detail, per
+  cent of the Body's own.
+- **Debayer**: how much of the colour error from rebuilding the picture is shown.
+- **Debayer model**: **Gradient corrected** follows edges. **Bilinear** averages the
+  nearest sites and leaves coloured fringes on edges. **Nearest** copies the nearest site.
+  **The body's** uses the Body's own.
+- **Dust**: soft dark spots from dust on the sensor.
+- **Ignore camera lens**: F-stop keeps its own value. See
+  [The camera's lens](/use/camera/#the-cameras-lens).
+- **F-stop**: stopping down makes the dust smaller, sharper and darker.
+- **Animate**: on, the noise changes every frame.
+- **Seed**: which noise and dust are drawn.
+- **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
+
+## Related
+
+- [The lens](/use/lens/)
+- [Film](/effects/stylise/film/)
+- [Add grain](/effects/generate/add-grain/)
+- [Stylise](/effects/#stylise)
+- [Effects](/use/effects/)

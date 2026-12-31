@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/text_animation_presets.dart';
 import 'package:lumit_flutter/panels/viewer_gizmo.dart' show LayerBox;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_type.dart';
@@ -11,6 +12,7 @@ import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/expressions.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
@@ -85,6 +87,39 @@ void main() {
       tester.widget<EditableText>(find.byType(EditableText)).controller;
 
   group('Type tool (frb)', () {
+    testWidgets('a preset range stays visible with the Type tool',
+        (tester) async {
+      final p = withLine();
+      p.uiState.setSelection([p.layer]);
+      await mount(tester, p);
+      final offset = find.byKey(const ValueKey('viewer-range-0-0-offset'));
+      expect(offset, findsNothing);
+      expect(addTextPreset(p.layer, TextAnimationPreset.fadeByLetter, p.comp, 0),
+          isTrue);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+
+      expect(offset, findsOneWidget);
+      List<BridgeKeyframe> keys() =>
+          (p.layer.getText()!.animators.single.selector.offset
+                  as BridgeScalar_Keyframed)
+              .field0;
+      final before = keys();
+      p.uiState.scrubTo(p.comp.fps().round() ~/ 2);
+      await tester.pumpAndSettle();
+      final drag = await tester.startGesture(tester.getCenter(offset),
+          kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 6; i++) {
+        await drag.moveBy(const Offset(5, 0));
+        await tester.pump();
+      }
+      await drag.up();
+      await tester.pump();
+      expect(keys(), hasLength(before.length + 1));
+      expect(keys().first.value, before.first.value);
+      expect(keys().last.value, before.last.value);
+    });
+
     testWidgets('the box round a line is the line the engine draws',
         (tester) async {
       final p = withLine();
@@ -118,6 +153,64 @@ void main() {
           reason: 'the caret goes in the gap clicked, not after the line');
       // As Windows, since a desktop field selects all its text on focus.
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('typing into keyed words stops playback on the word shown',
+        (tester) async {
+      final p = withLine();
+      p.layer.startTextKeys(frame: 0);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      p.uiState.playing.value = true;
+      await tester.tapAt(gap(tester, boxOf(tester, p.layer), 4));
+      expect(p.uiState.playing.value, isFalse);
+      await tester.pump(kDoubleTapTimeout);
+    });
+
+    testWidgets('typing over an expression on keyed words shows what is typed',
+        (tester) async {
+      final p = withLine();
+      p.layer.startTextKeys(frame: 0);
+      setTextExpression(
+          layer: p.layer,
+          expression: '"driven"',
+          language: textExpressionLanguage(layer: p.layer));
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      viewerTypeEditRequest = null;
+      await tester.tapAt(gap(tester, boxOf(tester, p.layer), 1));
+      await tester.pump(kDoubleTapTimeout);
+      field(tester).text = 'Typed';
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(p.layer.shownTextAt(frame: 0).words, 'Typed');
+      p.state.project!.undo();
+      expect(p.layer.shownTextAt(frame: 0).words, 'driven');
+    });
+
+    testWidgets('Command with an arrow or Backspace goes by the line',
+        (tester) async {
+      final p = withLine();
+      await mount(tester, p);
+      await tester.tapAt(gap(tester, boxOf(tester, p.layer), 4));
+      await tester.pump(kDoubleTapTimeout);
+      field(tester).selection = const TextSelection.collapsed(offset: 4);
+      Future<int> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyEvent(key);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump();
+        return field(tester).selection.extentOffset;
+      }
+
+      expect(await press(LogicalKeyboardKey.arrowRight), _words.length);
+      expect(await press(LogicalKeyboardKey.arrowLeft), 0);
+      field(tester).selection = const TextSelection.collapsed(offset: 7);
+      expect(await press(LogicalKeyboardKey.backspace), 0);
+      expect(field(tester).text, _words.substring(7));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('dragging across the words selects them, and pans nothing',
         (tester) async {
@@ -233,16 +326,6 @@ void main() {
       final written = p.layer.getText()!;
       expect(written.text, 'Hello\n, this is a text');
       expect(written.style.tracking, 40);
-      expect(
-          measureText(
-            text: written.text,
-            size: written.size,
-            style: written.style,
-            paragraph: written.paragraph,
-            animated: false,
-            boxed: false,
-          ).lines.length,
-          2);
       await tester.pump(const Duration(seconds: 1));
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   });

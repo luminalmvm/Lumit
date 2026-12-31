@@ -7,6 +7,7 @@ use super::rows::Reader;
 use super::shown::{nearest, shown};
 use crate::fx::effects::stabilise::{planned_held, Held, Planned};
 use crate::model::{Composition, Document, EffectInstance, Layer};
+use crate::planes::sources::played;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShownPoint {
@@ -35,7 +36,7 @@ pub fn points_at(
     let r = Reader {
         doc,
         comp,
-        layer,
+        layer: &played(layer, inst.id),
         inst,
     };
     planned_held(&r).map(|p| (p.filed.generation, placed(&r, &p, t).unwrap_or_default()))
@@ -44,7 +45,16 @@ pub fn points_at(
 /// The points of `p` showing at comp time `t`, placed: `None` outside the
 /// analysed span.
 fn placed(r: &Reader<'_>, p: &Planned, t: f64) -> Option<Vec<ShownPoint>> {
-    let (doc, comp, layer) = (r.doc, r.comp, r.layer);
+    let doc = r.doc;
+    let comp = &*crate::group::retime::stilled(r.comp, t);
+    let layer = comp.layers.iter().find(|l| l.id == r.layer.id)?;
+    let layer = &*played(layer, r.inst.id);
+    let r = &Reader {
+        doc,
+        comp,
+        layer,
+        inst: r.inst,
+    };
     let a = &p.filed.analysis;
     let lt = crate::time::layer_time(t, layer.start_offset.0);
     // The points of the frame the picture shows, as the decode picks it.

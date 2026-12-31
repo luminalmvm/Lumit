@@ -7,8 +7,19 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-A **Shape layer** holds vector shapes with fills, strokes, and path operations. One wider or
-taller than the graphics card's largest texture is drawn smaller and scaled up.
+A **Shape layer** holds vector shapes with fills, strokes, and path operations. Lumit draws
+the part in frame at the size shown, up to about 4096 × 4096 pixels and no wider or taller
+than the graphics card's largest texture.
+
+These limits apply to the whole layer, which softens when it is magnified past them, if:
+
+- it has a puppet
+- another layer's effect reads it
+- it is in a group with effects
+- it has an effect that needs the whole layer, such as a warp, a gradient, a wipe or noise.
+
+Colour effects, blurs, sharpening, glows, shadows, outlines and most layer styles draw only
+the part in frame, with the room they need around it.
 
 <Shot file="shape-layer.png" caption="The contents of a shape layer in the Timeline." eager/>
 
@@ -21,7 +32,13 @@ taller than the graphics card's largest texture is drawn smaller and scaled up.
 The new shape layer goes to the top of the composition and is selected. It is named after
 its shape, or **Path** when the Pen drew it.
 
-With a shape layer selected the tools add a shape to it. Hold `Alt` to draw a
+In NLE, a Video track can receive the same Shape artwork as a clip. Open the clip's
+chevron and then **Contents** to edit shapes, fills, strokes, groups and modifiers
+using the same rows as a shape layer. The artwork controls also appear in
+**Effect controls**. Hold `Alt` with a Video track header selected
+to draw a mask that affects the whole track.
+
+With a shape layer selected the tools add a shape to it. Hold `Alt` before you drag to draw a
 [mask](/use/masks/) on it instead. With any other layer selected the tools draw a mask.
 
 | Tool | Draws |
@@ -32,8 +49,10 @@ With a shape layer selected the tools add a shape to it. Hold `Alt` to draw a
 | **Polygon** | Five sides, with a point at the top. |
 | **Star** | Five points, with one at the top. |
 
-`Q` again steps to the next shape tool. `Shift` keeps the width and height equal. A drag
-under four pixels draws nothing.
+`Q` again steps to the next shape tool. `Shift` keeps the width and height equal. `Alt` grows the shape
+on every side from where the drag began, and `Alt`+`Shift` does both. When `Alt` has chosen a
+mask, let it go and press it again to grow the mask from its middle. A drag under four pixels
+draws nothing.
 
 ### The Pen
 
@@ -129,7 +148,7 @@ Under a shape, in order:
 | --- | --- |
 | **Combine** | How the shape joins the one above it. On a shape with another directly above it. |
 | **Fill** | The colour inside the path. |
-| **Gradient** | Flat, Linear, Radial or Angle. |
+| **Gradient** | Flat, Linear, Radial or Angle. `Alt`-click the fill or stroke colour, here or in the toolbar, to step through them. |
 | **Gradient colour**, **Gradient stops** | The colour the ramp ends at, and the ramp's editor. With a ramp. |
 | **Colour mixing** | How the ramp mixes between its colours: Project, OKLab, OKLCh or RGB. With a ramp that is not on Project, or with **Show every Colour mixing row** on. |
 | **Stroke** | The outline's colour. |
@@ -137,13 +156,19 @@ Under a shape, in order:
 | **Stroke gradient colour**, **Stroke gradient stops** | The colour the outline's ramp ends at, and that ramp's editor. With a ramp. |
 | **Colour mixing** | The same for the outline's ramp. |
 | **Stroke width** | The outline's width in pixels. |
+| **Keep width** | Keeps the outline the same width when the layer or its parents are scaled. Dashes keep their length too. An extruded shape, and an SVG or Lottie file, still scale the outline with the layer. |
+| **Line cap** | Butt, Round or Square: how an open path's outline ends. |
+| **Cap roundness** | How round a Butt or Square end's corners are, per cent. 100 on Square is a round end. With a Butt or Square cap. |
+| **Line join** | Mitre, Round or Bevel: how the outline turns at a corner. |
+| **Mitre limit** | How far a mitred corner reaches before it is cut as a bevel. With Mitre. |
 | **Opacity** | How opaque the shape is. |
 | **Gradient start opacity**, **Gradient end opacity** | How opaque each end of the ramp is. With a ramp. |
+| **Gradient start position**, **Gradient end position** | How far along the ramp each end's colour sits, per cent. 0 and 100 to begin with. With a ramp. |
 | **Stop _n_ position**, **Stop _n_ colour**, **Stop _n_ opacity** | Three for each stop between the ends. |
 | **Path** | The shape itself, or the rows of a rectangle, ellipse, polygon or star. |
 | **Gradient start x**, **Gradient start y**, **Gradient end x**, **Gradient end y** | The two points that aim the ramp. With a ramp. |
 | **Highlight length**, **Highlight angle** | How far a radial ramp's centre sits off its first point, and which way. On Radial. |
-| **Stroke gradient start opacity**, **Stroke gradient end opacity**, **Stroke stop _n_ position**, **Stroke stop _n_ colour**, **Stroke stop _n_ opacity** | The same for the outline's ramp. |
+| **Stroke gradient start opacity**, **Stroke gradient end opacity**, **Stroke gradient start position**, **Stroke gradient end position**, **Stroke stop _n_ position**, **Stroke stop _n_ colour**, **Stroke stop _n_ opacity** | The same for the outline's ramp. |
 | **Stroke gradient start x**, **Stroke gradient start y**, **Stroke gradient end x**, **Stroke gradient end y** | The two points that aim the outline's ramp. Not on Along the path. |
 | **Stroke highlight length**, **Stroke highlight angle** | The highlight of the outline's ramp. On Radial. |
 | **Dash**, **Gap**, **Dash offset** | A dashed outline. On a shape with a stroke. |
@@ -163,10 +188,15 @@ box away until another row is selected.
 | **Drag** from empty picture | Selects the points inside the box. With a **Path** row selected, a drag from anywhere off a point does. `Shift` or `Ctrl` adds them to the selection. |
 | **Drag** a selected point | Moves every selected point. `Shift` keeps the move to one axis. The points [snap](/panels/viewer/#moving-a-layer) as a moved layer does. |
 | **Drag** a handle | Moves it. On a smooth point the other handle turns with it, and `Alt` leaves the other where it is. |
+| `Alt+V`-drag | Selects path points and nothing else, wherever the drag starts: on a layer, on its handles or inside the box round the selected points. They replace the selected points. With no **Path** row selected, the shape with the most points inside gets its **Path** row selected. |
+| `Alt+V`-click | Selects the point under the pointer, or lets every point go. |
 | `Ctrl+Alt`-click a point | Turns a smooth point into a corner, or a corner into a smooth point. |
 | `Ctrl+Alt`-drag a point | Pulls a pair of handles out of it. |
 | `Delete` | Removes the selected points. |
 | `Ctrl+Shift+T` | Puts a box round two or more selected points. A corner handle scales them both ways from the opposite corner and an edge handle one way; `Shift` keeps their proportions and `Alt` scales from the middle. Drag past the far side to flip them. A drag inside the box moves them as a drag on a point does, and a drag outside it turns them about its middle, in 15° steps with `Shift`. The box follows the points, also after an undo. Each drag is one undo step, however many paths it changes. `Esc`, `Enter` or a click takes the box down. With a **Path** row selected and fewer than two points selected, the box goes round the whole path. |
+
+While `Alt+V` is held, the boxes and handles step aside and every shape's points show.
+Hidden shapes, and rectangles, ellipses, polygons and stars, show none.
 
 <Shot file="shapes-points-box.webp" caption="The Ctrl+Shift+T box round the four points of a path, each with its handles out." />
 
@@ -194,7 +224,8 @@ vertex**, **Convert vertex** and **Mask feather**. They edit a path that is alre
 See [what the keys do](/panels/toolbar/#what-the-keys-do).
 
 With the **Pen** itself and a **Path** row selected in the Timeline, a click on that path's
-line adds a point, and `Alt` on a point converts it.
+line adds a point, a click on either end of an open path carries it on, and `Alt` on a point
+converts it.
 
 ## Gradient fills
 
@@ -216,7 +247,12 @@ row** in [Settings ▸ Timeline](/use/settings/#timeline) shows the row on Proje
 opaque the Gradient colour end is, as a percentage. The ramp fades evenly between them, and
 an end at 0 is clear.
 
-The Fill, the Gradient colour, the points and the opacities are animatable. A colour row
+**Gradient start position** and **Gradient end position** say how far along the ramp the two
+colours sit, from 0 to 100 per cent. Before the first handle and past the last, the ramp keeps
+that handle's colour. In scripting they are `gradient_start_position` and
+`gradient_end_position`.
+
+The Fill, the Gradient colour, the points, the opacities and the positions are animatable. A colour row
 shows its colour at the playhead, and picking another on a keyed colour sets a keyframe
 there.
 
@@ -225,6 +261,19 @@ how far, as a percentage of the radius from -100 to 100, and **Highlight angle**
 in degrees clockwise from the line to the second point. Both are animatable. In
 [scripting](/reference/scripting/) they are `gradient_highlight` and
 `gradient_highlight_angle`.
+
+Select one of the gradient's rows, or **Fill**, and its two points are marked on the picture
+with a line between them. Drag them with the Selection tool. `Shift` holds the drag to one
+axis, and with **Snap to guides** on a point lands on the guides, the frame, the layers'
+edges and the other point. `Ctrl` suspends snapping. A keyed point takes a keyframe at the
+playhead. The outline's points show while one of the **Stroke** rows is selected.
+
+On a Linear or Radial ramp the line also carries the gradient's colours, each a ring where
+that colour sits, from 0 per cent at one end of the line to 100 at the other. Drag a ring to
+slide its colour along. `Shift` moves it in steps of 5 per cent and `Escape` puts it back.
+Drag the arc outside either end to move the point itself.
+
+<Shot file="shapes-gradient-rings.webp" caption="A Linear gradient's line on the picture, with a ring for each of its four colours." />
 
 An outline takes a gradient from **Stroke gradient**, under **Stroke**, which is Flat,
 Linear, Radial, Angle or Along the path. The ramp runs from the Stroke colour to the
@@ -245,17 +294,47 @@ Click the ramp on the **Gradient stops** row to open its editor. The handles at 
 are the Fill and the Gradient colour. **Stroke gradient stops** opens the same editor on
 the outline's ramp, between the Stroke and the Stroke gradient colour.
 
-<Shot file="shapes-gradient-stops.webp" caption="The Gradient stops editor on a linear ramp, with one stop between the ends." />
+<Shot file="shapes-gradient-stops.webp" caption="The Gradient stops editor on a linear ramp, with one stop between the ends and three gradients kept." />
 
-- Click the ramp to add a stop between them.
-- Drag a stop to move it. Drag it away from the ramp, or press **Remove**, to take it off.
-- **Colour**, **Opacity** and **Position** set the selected stop.
-- Right-click the ramp for **Add stop**, **Remove**, **Reverse** and **Space evenly**.
+- Click the ramp to add a stop. It takes the colour there at the playhead, so the picture
+  does not change until you change the stop.
+- Drag any handle to move it, the two ends included. `Shift` moves it in steps of 5 per
+  cent, and `Alt` leaves the handle where it is and drags a copy.
+- Drag a handle away from the ramp, or press **Remove**, to take it off. Take an end off and
+  the stop nearest it becomes the end. A gradient keeps two colours at least.
+- The same handles are on the picture while the editor is open, and dragging them there
+  leaves it open.
+- Drag the dot between two handles to move their midpoint, where the two colours mix
+  evenly. It catches half way, and at the far end the first colour holds until the
+  second, for a hard step. Click the dot to add a stop there, or right-click it for
+  **Halfway** and **Hard edge**.
+- Double-click a handle for its colour. **Colour**, **Opacity** and **Position** below the
+  ramp are the selected handle's. An open colour picker stays open and follows the handle
+  you select.
+- **Pick a gradient**, the eyedropper, takes a whole gradient from the window. Drag a line
+  across the colours you want, and the gradient follows them with eight at most. Right-click
+  or press `Escape` to put it away.
+- **Colour mixing** is the gradient's own row, and the ramp is drawn mixed that way.
+- **Reverse** turns the gradient round. Right-click the ramp for **Space evenly**, which
+  puts the stops the same distance apart, and for **Copy gradient** and **Paste gradient**.
+  The ramp in the Timeline has the same menu. A copy goes to the clipboard as CSS, and a
+  paste takes a CSS gradient or a list of hex colours as well.
+- The row at the bottom holds the gradients you keep, for any project. **+**, **Keep
+  gradient**, adds the one being edited, a click uses one, and right-click ▸ **Forget this
+  gradient** removes it. They are saved with your [profile](/use/profiles/).
+
+With the editor open, `Left` and `Right` move the selected handle by 1 per cent, or by 10
+with `Shift`. `Up` and `Down` select the handle before or after it, `Enter` adds a stop
+beside it and `Delete` takes it off. `1` to `9` put it at 10 to 90 per cent, and `=` puts it
+midway between the handles either side.
 
 Each stop also has three rows in the Timeline, **Stop 1 position**, **Stop 1 colour** and
 **Stop 1 opacity** for the first, and all three are animatable. The ramp shows its colours
 at the playhead, and editing a keyed colour or a keyed stop in the editor sets a keyframe
 there.
+
+A midpoint does not animate. In scripting it is `midpoint` on a stop, and
+`gradient_midpoints` for the Fill and the Gradient colour.
 
 Two stops at the same position make a hard edge. A gradient holds up to 16 stops between
 its ends.
@@ -283,6 +362,8 @@ the playhead, drag a point, and the shape morphs between the two.
 **Layer ▸ Mask and shape path ▸ Add or remove keyframe at playhead** does the same for the
 shape whose row is selected in the Timeline.
 
+Its keyframes [copy and paste](/use/keyframes/#copy-and-paste) like any others.
+
 Points are paired by **order**, not by feature; where one path has fewer points, it is
 subdivided to match the denser one first. Whether a path is open or closed is held across
 the morph.
@@ -291,6 +372,22 @@ the morph.
 
 A **Path** row has no value to plot. In the [graph editor](/panels/graph-editor/) it draws
 its rate of change. Every number on a shape has a curve.
+
+### Numbers from an expression
+
+Right-click a number row and choose **Add expression**. Every number on a shape takes an
+[expression](/use/expressions/): the size, position and roundness of a rectangle, ellipse or
+star, **Stroke width**, **Opacity**, the dashes and taper, a gradient's points and stops, and
+each number on a [modifier](#modifiers).
+
+### A path from an expression
+
+Right-click a drawn shape's **Path** row in the Timeline and choose **Add expression**.
+The row takes a JavaScript [`createPath`](/reference/expressions/#shape-paths).
+**Remove expression** brings back the drawn path and its keyframes. A failed expression
+also shows that path. A mark on the row says why.
+
+See [A line between two layers](/tutorials/a-line-between-layers/).
 
 ## Modifiers
 
@@ -324,9 +421,9 @@ Global modifiers. **Remove** on a modifier's row deletes it, and its eye switche
 shapes inside it and on nothing outside. **Ungroup** opens a group out in place.
 
 **Layer ▸ Create ▸ Split into shape layers** makes one shape layer for each shape or group
-at the top of the list, each where it sat and with the modifiers that acted on it, and
-switches the original off. Shapes joined by **Combine** go together. Masks and paint do not
-come across.
+at the top of the list, each where it sat, named after it and with the modifiers that acted
+on it, and switches the original off. Shapes joined by **Combine** go together. A Shape layer
+with one group splits into what the group holds. Masks and paint do not come across.
 
 ### Smooth
 
@@ -417,8 +514,8 @@ The fill is trimmed with the outline, and an end below the start draws nothing.
 
 A shape with a stroke carries **Dash**, **Gap** and **Dash offset** rows, in pixels.
 Dash is the length of each mark, Gap the space after it, and the pair repeats along
-the path. Both start at zero, a solid outline. Key the offset and the dashes move along
-the path.
+the path. Both start at zero, a solid outline. A Dash of zero with a Gap is a dotted
+outline, unless its caps are Butt. Key the offset and the dashes move along the path.
 
 ## Offset paths
 
@@ -472,6 +569,7 @@ made solid as the shape it paints. Repeater copies are solids of their own.
 
 - [A spinning arc from a circle](/tutorials/shape-modifiers/)
 - [Morphing one shape into another](/tutorials/shape-morph/)
+- [Drawing a gradient on the picture](/tutorials/gradients-on-the-canvas/)
 - [Masks](/use/masks/)
 - [Text](/use/text/)
 - [Layer styles](/use/layer-styles/)

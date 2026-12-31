@@ -1,3 +1,4 @@
+import '../widgets/drag_escape.dart';
 // The Anchor point tool — After Effects calls it Pan Behind
 // (docs/07 §1.7): drag a layer's anchor without the picture moving.
 //
@@ -20,6 +21,7 @@
 //
 // The snapping and the axis lock are pure functions here.
 
+import '../state/preview_throttle.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -32,8 +34,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../state/staged_edit.dart';
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
 import 'viewer_tool_cursor.dart';
@@ -62,7 +63,9 @@ Offset snapAnchor(Offset candidate, LayerBox box) {
   final onScreen = box.map.toScreen(candidate.dx, candidate.dy);
   Offset? best;
   var bestDistance = anchorSnapDistance;
-  for (final point in anchorKeyPoints(box.bounds)) {
+  final rect = box.frameRect;
+  for (final offset in anchorKeyPoints(rect.size)) {
+    final point = rect.topLeft + offset;
     final d = (box.map.toScreen(point.dx, point.dy) - onScreen).distance;
     if (d <= bestDistance) {
       bestDistance = d;
@@ -119,7 +122,7 @@ Offset wantedAnchorAt(LayerBox box, Offset screen, {Offset? lockFrom}) {
 (Offset, double?) anchorIn(LayerBox box, Offset at) {
   final c = box.cube;
   if (c == null || !box.map.projected) {
-    return (Offset(at.dx * box.bounds.width, at.dy * box.bounds.height), null);
+    return (box.framePoint(at.dx, at.dy), null);
   }
   double along(int axis, double part) {
     var (low, high) = (c[axis], c[axis]);
@@ -139,7 +142,7 @@ Offset wantedAnchorAt(LayerBox box, Offset screen, {Offset? lockFrom}) {
 /// Asks the engine, so it is for a press and never for a build.
 bool panBehindHitsKeys(LayerBox box, {bool deep = false}) {
   try {
-    final tf = box.layer.getTransform();
+    final tf = box.currentTransform;
     bool keyed(BridgeScalar s) => box.map.projected
         ? s is BridgeScalar_Expression
         : s is! BridgeScalar_Static;
@@ -158,12 +161,13 @@ bool panBehindHitsKeys(LayerBox box, {bool deep = false}) {
 /// The one op a pan-behind writes: the anchor and Position, with Position z
 /// on a 3D layer that is turned in depth. A keyed value takes a key at
 /// [frame].
-BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
+BridgeTransform setPannedBehind(LumitUiState ui, LayerBox box, Offset anchor,
     {required CompositionReference comp, required int frame, double? depth}) {
-  final (:position, :z) = panBehindFor(box, anchor, depth: depth);
-  var tf = box.layer.getTransform();
+  final (:position, :z) = panBehindFor(box, anchor,depth: depth);
+  final stored = anchor + box.anchorShift;
+  var tf = box.currentTransform;
   BridgeScalar at(BridgeScalar was, double v) =>
-      scalarWithValueAt(was, v, comp, frame);
+      viewerValue(ui, box.animationOwner, was, v, comp, frame);
   final props = [
     BridgeTransformProp.anchorX,
     BridgeTransformProp.anchorY,
@@ -173,15 +177,15 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     if (depth != null) BridgeTransformProp.anchorZ,
   ];
   final values = [
-    at(tf.anchorX, anchor.dx),
-    at(tf.anchorY, anchor.dy),
+    at(tf.anchorX, stored.dx),
+    at(tf.anchorY, stored.dy),
     at(tf.positionX, position.dx),
     at(tf.positionY, position.dy),
     if (z != null) at(tf.positionZ, z),
     if (depth != null)
       at(tf.depth?.anchorZ ?? const BridgeScalar.static_(0), depth),
   ];
-  box.layer.setTransforms(props: props, values: values);
+  box.writeTransform(box.layer, props: props, values: values);
   for (var i = 0; i < props.length; i++) {
     tf = writeScalar(tf, props[i], values[i]);
   }
@@ -191,10 +195,11 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
 BridgeTransform transformPannedBehind(
     LayerBox box, BridgeTransform tf, Offset anchor) {
   final (:position, :z) = panBehindFor(box, anchor);
+  final stored = anchor + box.anchorShift;
   return transformWith(
     tf,
-    anchorX: anchor.dx,
-    anchorY: anchor.dy,
+    anchorX: stored.dx,
+    anchorY: stored.dy,
     positionX: position.dx,
     positionY: position.dy,
     positionZ: z,
@@ -245,11 +250,13 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   /// relative to where it started rather than to a document it is changing.
   LayerBox? _acting;
 
-  final StagedEdit _tick = StagedEdit();
+  final _escape=DragEscape();
+  final PreviewThrottle _throttle = PreviewThrottle();
 
   @override
   void dispose() {
-    _tick.cancel();
+    _escape.dispose();
+    _throttle.cancel();
     super.dispose();
   }
 
@@ -259,9 +266,12 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   LayerBox? _targetAt(Offset at) {
     final ids = widget.uiState.selectedLayerIds;
     final under = layerAtPoint(widget.boxes, at);
-    if (under != null && (ids.isEmpty || ids.contains(under.id))) return under;
+    if (under != null &&
+        (ids.isEmpty || ids.contains(under.id) || under.placement != null)) {
+      return under;
+    }
     for (final box in widget.boxes) {
-      if (ids.contains(box.id)) return box;
+      if (ids.contains(box.id) || box.isClip) return box;
     }
     return under;
   }
@@ -282,7 +292,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
             onPanStart: _onPanStart,
             onPanUpdate: _onPanUpdate,
             onPanEnd: (_) => _onPanEnd(),
-            onPanCancel: _onPanEnd,
+            onPanCancel: () {
+              _escape.end();
+              _drop();
+            },
             child: CustomPaint(
               painter: _AnchorCursorPainter(
                 at: at,
@@ -322,10 +335,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
       return;
     }
     if (HardwareKeyboard.instance.isShiftPressed) {
-      widget.uiState.toggleSelected(hit.layer);
+      if (hit.placement == null) widget.uiState.toggleSelected(hit.layer);
       return;
     }
-    widget.uiState.setSelection([hit.layer]);
+    if (hit.placement == null) widget.uiState.setSelection([hit.layer]);
     if (_refusedFor(hit)) return;
     _place(hit, at);
   }
@@ -335,8 +348,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   void _place(LayerBox box, Offset at) {
     final anchor = _wantedAnchor(box, at);
     try {
-      setPannedBehind(box, anchor,
-          comp: widget.comp, frame: widget.uiState.playheadFrame.value);
+      final comp = box.compositionIn(widget.comp);
+      final frame = box.frameIn(widget.uiState.playheadFrame.value);
+      box.edit(widget.uiState, (layer) =>
+          setPannedBehind(widget.uiState, box.copyWith(layer: layer), anchor, comp: comp, frame: frame));
       widget.onChanged();
     } catch (_) {
     }
@@ -354,11 +369,12 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     final target = _targetAt(at);
     // Dragging a layer's pivot is working on that layer, so it becomes the
     // selection — the same rule the Selection tool's body drag follows.
-    if (target != null &&
+    if (target != null && !target.isClip &&
         !widget.uiState.selectedLayerIds.contains(target.id)) {
       widget.uiState.setSelection([target.layer]);
     }
     if (target != null && _refusedFor(target)) return;
+    _escape.begin(_drop);
     setState(() {
       _acting = target;
       _pointer = details.localPosition;
@@ -386,13 +402,25 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     final at = _pointer;
     if (box == null || at == null) return;
     final anchor = _wantedAnchor(box, at);
-    _tick.tick(
-        Provider.of<LumitState>(context, listen: false).project,
-        () => setPannedBehind(box, anchor,
-            comp: widget.comp, frame: widget.uiState.playheadFrame.value));
+    _throttle.request(() {
+      try {
+        widget.comp.renderFrameWithTransformPreview(
+          occurrence: box.placement?.editTarget.occurrence,
+          clip: box.clipId,
+          frame: widget.uiState.playheadFrame.value,
+          scale: widget.uiState.viewerScale,
+          layer: box.layer,
+          transform:
+              transformPannedBehind(box, box.currentTransform, anchor),
+        );
+      } catch (_) {
+        // A preview is a courtesy; the commit still lands.
+      }
+    });
   }
 
   void _onPanEnd() {
+    _escape.end();
     final box = _acting;
     final at = _pointer;
     // One op for all four properties, so one drag is one undo step: the anchor
@@ -400,7 +428,11 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     // would move the picture, which is the one thing pan-behind promises not to
     // do.
     if (box != null && at != null && at != _downAt) _place(box, at);
-    _tick.cancel();
+    _drop();
+  }
+
+  void _drop() {
+    _throttle.cancel();
     setState(() {
       _acting = null;
       _downAt = null;

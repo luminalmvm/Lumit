@@ -23,9 +23,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
 use super::bend::{offset_polyline, repeat_step, smoothed};
-use super::geometry::{densified, rotated, Affine, FINE_STEP};
+use super::geometry::{densified, rotated, shoelace, Affine, FINE_STEP};
 use super::{is_flat, ShapeItem};
-use crate::anim::{Animation, Property};
+use crate::anim::{Animation, Keyframe, Property, SideInterp};
 use crate::mask::BezierPath;
 
 /// One entry in a shape layer's contents.
@@ -156,7 +156,7 @@ pub struct Repeater {
     pub anchor_x: Property,
     #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
     pub anchor_y: Property,
-    #[serde(default = "hundred", with = "crate::mask::still_or_keyed")]
+    #[serde(default = "crate::paint::full", with = "crate::mask::still_or_keyed")]
     pub position_x: Property,
     #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
     pub position_y: Property,
@@ -168,7 +168,6 @@ pub struct Repeater {
     pub start_opacity: Property,
     #[serde(default = "crate::paint::full", with = "crate::mask::still_or_keyed")]
     pub end_opacity: Property,
-    /// Unknown fields from newer Lumit versions, preserved on load/save.
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -191,19 +190,17 @@ pub struct Trim {
     pub end: Property,
     #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
     pub offset: Property,
-    /// Unknown fields from newer Lumit versions, preserved on load/save.
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// **Offset paths**: how far the outline is pushed **out** of the path, in
-/// layer pixels. Negative pulls it in. The corners are round, which is the
-/// one join this crate draws, and self-intersections are left in.
+/// layer pixels. Negative pulls it in. The corners are round, and
+/// self-intersections are left in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Offset {
     #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
     pub amount: Property,
-    /// Unknown fields from newer Lumit versions, preserved on load/save.
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -230,7 +227,6 @@ pub struct Twist {
     pub centre_x: Property,
     #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
     pub centre_y: Property,
-    /// Unknown fields from newer Lumit versions, preserved on load/save.
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -258,7 +254,6 @@ pub struct Deform {
     pub seed: Property,
     #[serde(default = "four", with = "crate::mask::still_or_keyed")]
     pub detail: Property,
-    /// Unknown fields from newer Lumit versions, preserved on load/save.
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -271,7 +266,6 @@ pub struct Deform {
 pub struct Smooth {
     #[serde(default = "Property::zero", with = "crate::mask::still_or_keyed")]
     pub amount: Property,
-    /// Unknown fields from newer Lumit versions, preserved on load/save.
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -294,19 +288,11 @@ fn four() -> Property {
     Property::fixed(4.0)
 }
 
-fn hundred() -> Property {
-    Property::fixed(100.0)
-}
-
 /// The most copies one repeater draws.
 ///
-/// Every copy is a rasteriser pass of its own over the whole layer, so the
-/// count is the frame's cost written as a number. A hundred is past what a row
-/// of things or a ring of ticks asks for and still inside a frame; a count past
-/// it is **held** here rather than refused, because the number is a slider and a
-/// slider that stops is kinder than a frame that does not arrive. Lifting the
-/// ceiling means a rasteriser that can be pointed at one copy's own box rather
-/// than the whole layer, which is a change to the mask rasteriser, not here.
+/// Every copy is a rasteriser pass of its own. A hundred is past what a row of
+/// things or a ring of ticks asks for and still inside a frame; a count past it
+/// is **held** here rather than refused, because the number is a slider.
 pub const MAX_COPIES: i64 = 100;
 
 /// The most copies stacked repeaters draw of one piece of art between them.
@@ -314,7 +300,60 @@ pub const MAX_COPIES: i64 = 100;
 /// copies are left out rather than the frame.
 pub const MAX_COPIES_DRAWN: usize = 1000;
 
+fn mixed(a: &Property, ka: f64, b: &Property, kb: f64, c: f64) -> Property {
+    if ka == 0.0 && kb != 0.0 {
+        return mixed(b, kb, a, 0.0, c);
+    }
+    let (keys, k, other, ko) = match (&a.animation, &b.animation) {
+        (Animation::Keyframed(keys), _) => (keys, ka, b, kb),
+        (_, Animation::Keyframed(keys)) if kb != 0.0 => (keys, kb, a, ka),
+        _ => return Property::fixed(ka * a.value_at(0.0) + kb * b.value_at(0.0) + c),
+    };
+    let twin = |at: usize, key: &Keyframe| match &other.animation {
+        Animation::Keyframed(keys) => keys.get(at).filter(|o| o.time == key.time),
+        _ => None,
+    };
+    let side = |own: SideInterp, twin: Option<SideInterp>| match (own, twin) {
+        (SideInterp::Bezier { speed, influence }, twin) => SideInterp::Bezier {
+            speed: k * speed
+                + match twin {
+                    Some(SideInterp::Bezier { speed, .. }) => ko * speed,
+                    _ => 0.0,
+                },
+            influence,
+        },
+        (own, _) => own,
+    };
+    let keys = keys.iter().enumerate().map(|(at, key)| {
+        let twin = twin(at, key);
+        Keyframe {
+            time: key.time,
+            value: k * key.value + ko * other.value_at(key.time.to_f64()) + c,
+            interp_in: side(key.interp_in, twin.map(|t| t.interp_in)),
+            interp_out: side(key.interp_out, twin.map(|t| t.interp_out)),
+        }
+    });
+    Property {
+        animation: Animation::Keyframed(keys.collect()),
+        ..a.clone()
+    }
+}
+
 impl Repeater {
+    #[must_use]
+    pub fn carried(mut self, m: &Affine) -> Repeater {
+        let n = m.0;
+        let both = |x: &Property, y: &Property, dx: f64, dy: f64| {
+            (mixed(x, n[0], y, n[2], dx), mixed(x, n[1], y, n[3], dy))
+        };
+        (self.anchor_x, self.anchor_y) = both(&self.anchor_x, &self.anchor_y, n[4], n[5]);
+        (self.position_x, self.position_y) = both(&self.position_x, &self.position_y, 0.0, 0.0);
+        if n[0] * n[3] - n[1] * n[2] < 0.0 {
+            self.rotation = mixed(&self.rotation, -1.0, &Property::zero(), 0.0, 0.0);
+        }
+        self
+    }
+
     /// The copies this repeater draws at `t`, each with its transform and the
     /// share of opacity to draw it at (0..1). One copy, identity, full
     /// opacity, for a count of one.
@@ -369,6 +408,30 @@ impl Repeater {
 }
 
 impl Trim {
+    pub fn either_way(start: Property, end: Property, offset: Property) -> Self {
+        let times = |p: &Property| match &p.animation {
+            crate::anim::Animation::Keyframed(keys) => {
+                keys.iter().map(|k| k.time.to_f64()).collect()
+            }
+            _ => vec![0.0],
+        };
+        let backwards = times(&start)
+            .into_iter()
+            .chain(times(&end))
+            .all(|t| start.value_at(t) >= end.value_at(t));
+        let (start, end) = if backwards {
+            (end, start)
+        } else {
+            (start, end)
+        };
+        Self {
+            start,
+            end,
+            offset,
+            extra: serde_json::Map::new(),
+        }
+    }
+
     /// True when the trim at `t` would change the art. An untrimmed shape is
     /// rasterised from its **bezier** rather than from a polyline of it, so
     /// the identity case draws the pixels it always drew.
@@ -417,30 +480,53 @@ pub fn lowered(entries: &[ShapeEntry]) -> Vec<Lowered<'_>> {
 }
 
 fn lower<'a>(entries: &'a [ShapeEntry], outer: &[&'a ShapeModifier], out: &mut Vec<Lowered<'a>>) {
-    for (i, entry) in entries.iter().enumerate() {
-        let below = || {
-            acting_after(&entries[i + 1..])
-                .into_iter()
-                .filter(|m| !m.hidden)
-                .chain(outer.iter().copied())
-                .collect::<Vec<_>>()
-        };
+    for (i, (entry, mods)) in entries.iter().zip(acting_on(entries, outer)).enumerate() {
         match entry {
             // An item whose eye is off is not drawn, and one combined into
             // it draws on its own.
             ShapeEntry::Item(item) if item.hidden => {}
             ShapeEntry::Item(item) => out.push(Lowered {
                 item,
-                mods: below(),
+                mods,
                 joins: item.combine != 0
                     && i > 0
                     && matches!(&entries[i - 1], ShapeEntry::Item(above) if !above.hidden),
             }),
             ShapeEntry::Group(group) if group.hidden => {}
-            ShapeEntry::Group(group) => lower(&group.entries, &below(), out),
+            ShapeEntry::Group(group) => lower(&group.entries, &mods, out),
             ShapeEntry::Modifier(_) => {}
         }
     }
+}
+
+fn acting_on<'a>(
+    entries: &'a [ShapeEntry],
+    outer: &[&'a ShapeModifier],
+) -> Vec<Vec<&'a ShapeModifier>> {
+    let joined = |i: usize| matches!(entries.get(i), Some(ShapeEntry::Item(x)) if x.combine != 0);
+    let is_item = |i: usize| matches!(entries.get(i), Some(ShapeEntry::Item(_)));
+    let mut every: Vec<&ShapeModifier> = outer.iter().rev().copied().collect();
+    let mut near = every.clone();
+    let mut past_join = near.clone();
+    let mut found = vec![Vec::new(); entries.len()];
+    for (i, entry) in entries.iter().enumerate().rev() {
+        if let ShapeEntry::Modifier(m) = entry {
+            if !m.hidden {
+                near.push(m);
+                if !m.own {
+                    every.push(m);
+                }
+            }
+            continue;
+        }
+        let reach = if joined(i + 1) { &past_join } else { &near };
+        found[i] = reach.iter().rev().copied().collect();
+        past_join.clone_from(&near);
+        if !(joined(i) && i > 0 && is_item(i - 1)) {
+            near.clone_from(&every);
+        }
+    }
+    found
 }
 
 /// The modifiers in `rest`, the entries after a piece of art, that act on
@@ -533,11 +619,12 @@ pub(super) fn moves(mods: &[&ShapeModifier], t: f64) -> bool {
 pub(super) fn shaped(
     mods: &[&ShapeModifier],
     mut points: Vec<(f64, f64)>,
-    closed: bool,
+    mut closed: bool,
     path: &BezierPath,
     t: f64,
 ) -> Vec<(f64, f64)> {
     let mut dense = false;
+    let mut outward = 1.0;
     let mut densify = |points: &mut Vec<(f64, f64)>| {
         if !dense {
             *points = densified(points, FINE_STEP);
@@ -566,7 +653,7 @@ pub(super) fn shaped(
             ModifierKind::Offset(o) => {
                 let amount = o.amount.value_at(t);
                 if amount != 0.0 {
-                    points = offset_polyline(&points, amount, closed);
+                    points = offset_polyline(&points, amount * outward, closed);
                     if points.len() < 2 {
                         return points;
                     }
@@ -574,13 +661,25 @@ pub(super) fn shaped(
             }
             ModifierKind::Trim(trim) => {
                 if trim.trims_at(t) {
+                    let turns = shoelace(&points);
                     points = trim.cut(&points, closed, t);
+                    if closed && !meets_itself(&points) {
+                        closed = false;
+                        outward = if turns < 0.0 { -1.0 } else { 1.0 };
+                    }
                 }
             }
             ModifierKind::Repeat(_) | ModifierKind::Morph(_) => {}
         }
     }
     points
+}
+
+fn meets_itself(points: &[(f64, f64)]) -> bool {
+    match (points.first(), points.last()) {
+        (Some(a), Some(b)) => (a.0 - b.0).hypot(a.1 - b.1) < 1e-6,
+        _ => false,
+    }
 }
 
 /// The copies `mods` draw of one piece of art at `t`, each with its
@@ -764,12 +863,30 @@ struct OldItem {
 }
 
 #[allow(clippy::large_enum_variant)]
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum Wire {
     Modifier(ShapeModifier),
     Group(ShapeGroup),
-    Item(OldItem),
+    Item(Box<OldItem>),
+}
+
+impl<'de> Deserialize<'de> for Wire {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let held = serde_json::Value::deserialize(d)?;
+        let grouped = held.get("entries").is_some();
+        let mut not_a_modifier = None;
+        if !grouped && held.get("modifier").is_some() {
+            match ShapeModifier::deserialize(&held) {
+                Ok(modifier) => return Ok(Wire::Modifier(modifier)),
+                Err(e) => not_a_modifier = Some(e),
+            }
+        }
+        let read = if grouped {
+            serde_json::from_value(held).map(Wire::Group)
+        } else {
+            serde_json::from_value(held).map(|item| Wire::Item(Box::new(item)))
+        };
+        read.map_err(|e| serde::de::Error::custom(not_a_modifier.unwrap_or(e)))
+    }
 }
 
 /// Read a contents list, lifting an older file's per-item modifier fields
@@ -820,7 +937,8 @@ fn lifted(wire: Vec<Wire>) -> Vec<ShapeEntry> {
                 flush(&mut out, &mut run, &mut run_mods);
                 out.push(ShapeEntry::Group(g));
             }
-            Wire::Item(OldItem { mods, item }) => {
+            Wire::Item(old) => {
+                let OldItem { mods, item } = *old;
                 // A member of a run lent its path and nothing else, so its
                 // own fields never drew and are let go.
                 if item.combine == 0 || run.is_empty() {

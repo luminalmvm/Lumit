@@ -13,8 +13,8 @@ is in the **Lumit** menu.
 <Shot file="settings.png" caption="The settings window, on the Appearance page." eager/>
 
 The search box at the top of the sidebar finds a setting by its name, its section or its page, and
-lists what it finds under the page names. On the Shortcuts page it searches the shortcuts instead,
-by command or by key as shown.
+lists what it finds under the page names. The shortcuts have a search box of their own, on the
+[Shortcuts](#shortcuts) page.
 
 <Shot file="settings-search.webp" caption="A search for sound, with what it found listed under Timeline."/>
 
@@ -23,7 +23,7 @@ and the same dot beside a page's name says the page holds one.
 Right-click a row for **Reset** and, where there is a number, path or colour, **Copy value**.
 **Reset page**, the arrow at the top right of the window or on a right-click of a page's or section's name,
 puts every setting on that page back, after asking. On **Preview and cache** it leaves the
-cache budgets as they are. **Addons** and **Account** have no **Reset page**.
+cache budgets as they are, and on **General** your MIDI devices and controls. **Audio plugins**, **Addons** and **Account** have no **Reset page**.
 
 <Shot file="settings-row-menu.webp" caption="The Autosave page with one setting changed, and that row's right-click menu."/>
 
@@ -46,20 +46,20 @@ The window resizes from its corner and opens where it was left.
   computer. **New project template**, a project that every new one starts as a copy of:
   **Choose…** picks it and **Clear** goes back to an empty project. **Panel layout ▸ Reset
   workspace** puts the preset in use back to how it shipped, or switches to
-  [Edit](/use/workspaces/#the-shipped-workspaces) under a workspace of your own.
-- **Privacy**: **Share anonymous telemetry**, on as shipped, shares the Lumit version and
-  whether it is a nightly build, the operating system and its version, the processor type,
-  the system's language, some settings, such as the style and the shortcut preset, and the
-  rough size of the computer's processor, memory and screen, with the make and memory of
-  its graphics card. It counts how often each effect, panel and command is used, which
-  file types are imported, how each export ends, with its format, size and frame rate in
-  bands, how long start-up and opening a project take, how often and how long Lumit is
-  open, whether work was recovered after a crash, and whether updates install or fail. A
-  random ID made on this computer goes with them. Never projects, files, names or paths.
-  The server also notes which
-  country a report came from. Turning it off forgets the ID and the counts. **Telemetry ▸
-  What is sent** shows the
-  report word for word. The first-run screen has it as a tick, on to begin with. After an
+  [Compositing](/use/workspaces/#the-shipped-workspaces) under a workspace of your own.
+- **Privacy**: **Share anonymous telemetry**, on as shipped, shares the Lumit version
+  and whether it is a nightly build, the operating system and its version, the processor
+  type, the system's language, some settings, such as the style and the shortcut preset,
+  and the rough size of the computer's processor, memory and screen, how many screens it
+  has, and the make and memory of its graphics card and whether it is built in. It
+  counts how often each effect, plugin, panel and command is used, which file types are
+  imported, how each export ends, with its format, size and frame rate in bands, and the
+  kind of fault if it fails, how long start-up and opening a project take, how often and
+  how long Lumit is open, whether work was recovered after a crash, and whether updates
+  install or fail. A random ID made on this computer goes with them. Never projects,
+  files, names or paths. The server also notes which country a report came from. Turning
+  it off forgets the ID and the counts. **Telemetry ▸ What is sent** shows the report
+  word for word. The first-run screen has it as a tick, on to begin with. After an
   update from a version without it, a **Telemetry** popup says so once, and nothing is
   counted or sent until it is closed.
 - **Updates**: **Automatic updates** checks for a new version at launch, at most once a
@@ -80,10 +80,11 @@ The window resizes from its corner and opens where it was left.
   [edit the open project](/use/command-line/#let-another-program-edit-the-project-open-in-lumit).
   **After Effects presets** turns a folder of `.ffx` presets into
   [Lumit presets](/panels/effects-presets/#after-effects-presets). **3D app**, the Blender
-  that opens `.blend`, USD, Alembic, PLY and STL files and reads a scene's
+  that opens `.blend` files and reads a scene's
   [cameras and lights](/use/importing/#cameras-and-lights-from-blender), with its version.
   Lumit finds one on its own; **Choose…** picks another program and **Clear** goes back to
-  the one found.
+  the one found. With none, it reads **Blender import** while that
+  [addon](/use/addons/#blender-import) is installed.
 - **Control surfaces**: **Tangent panels**, which connects to Tangent Hub, a switch for each
   MIDI input under its own name, **MIDI learn**, and a row for each learned control. With no
   MIDI input, **MIDI devices** reads **None found**. See
@@ -121,7 +122,7 @@ The window resizes from its corner and opens where it was left.
   act on one of your own, **Import…** reads a `.lumtheme` file and switches to it, and
   **Export…** writes the colours on screen to one. An imported theme never replaces one of
   your own: a name already taken gets a number. **Splash uses theme colour** colours the
-  start-up splash from the theme's accent and darkest surface, on by default. Off, it uses Lumit's own green and blue. The splash moves slowly and loops unless **Motion** is not **Full**.
+  start-up splash from the theme's accent and darkest surface, on by default. Off, it uses Lumit's own green and blue. The splash moves slowly and loops unless **Motion** is not **Full**. It only shows when Lumit takes more than a moment to load.
 - **Interface**: [**Scale**](/use/workspaces/#how-large-everything-draws), 75 % to 200 %.
   **Tooltips**, on or off. **Motion**, for how much controls animate: **Full**, **Minimal**
   or **None**. **Compact**, which tightens the row spacing throughout. And **Chrome
@@ -147,14 +148,21 @@ The window resizes from its corner and opens where it was left.
   the folder, and every profile reads the same one. See [Make an icon set](/make/icons/).
 - **Panels**: whether footage rows in the Project panel carry thumbnails (**Thumbnails on
   footage rows**), whether layer names are drawn on the lane bars (**Layer names on lane
-  bars**), whether [markers](/use/markers/) draw lines down the rows (**Marker lines**), on as shipped, and whether a minimap of the bars is drawn under the lanes (**Minimap
-  under the lanes**). **Wires** sets how each wire in a
+  bars**), whether [markers](/use/markers/) draw lines down the rows (**Marker lines**), on as shipped, whether a minimap of the bars is drawn under the lanes (**Minimap
+  under the lanes**), whether the wheel over a row of tabs goes from the last to the first
+  (**Scroll wheel loops through tabs**), and whether the clocks of the Viewer and the timelines
+  show a frame number in place of a time (**Show the playhead in frames**), off as shipped. **Wires** sets how each wire in a
   node graph runs between its two sockets: **Curved**, as shipped, **Angled**, which turns
   only at 45 or 90 degrees, or **Hanging**, which droops like a slack cable.
 - **Waveforms**: **Style** is **Plain** or **Frequency**, which splits the waveform into low,
-  mid and high bands. **Anchor** draws it from the **Centre** or the **Bottom**. **Scale** is
+  mid and high bands. **Channels** defaults to **Separate**, with one row per channel
+  when space allows. **Combined** shows peaks from both channels in a single waveform
+  even on tall tracks. This leaves stereo playback and export unchanged. **Anchor** draws it from the **Centre** or the **Bottom**. **Scale** is
   how its height follows the level: **Linear**, **Square root** or **Logarithmic**. They
-  ship as **Frequency**, **Centre** and **Square root**.
+  ship as **Plain**, **Centre** and **Square root**. **Anchor** and **Scale** apply
+  to clips in NLE, Audio and the Compositing timeline, and to bus and Master waveforms.
+  Choose **Linear** for peak heights proportional to the signal. **Square root** and
+  **Logarithmic** make quieter passages easier to see. These settings leave the sound unchanged.
 
 <Shot file="settings-room-day.webp" caption="Lantern in the Dark scheme, with Room on Day."/>
 
@@ -172,11 +180,11 @@ lands a little past its mark and comes back.
 | Motion | Full | Minimal | None |
 | --- | --- | --- | --- |
 | A digit changing while a number is dragged | The new digit rises in and the old one leaves, upwards for a rising number and downwards for a falling one. A digit that is spinning is drawn plainly | Changes at once | Changes at once |
-| A menu or dropdown opening | Grows from the corner it opened at | A 50 ms fade | Appears at once |
-| A menu or dropdown closing | Fades back towards its corner | Goes at once | Goes at once |
-| A dialogue opening | Fades and grows into place | A 50 ms fade | Appears at once |
-| A dialogue closing | Fades and shrinks, with the dimming behind it | Goes at once | Goes at once |
-| A tooltip | Fades in after half a second, slides to the next control while the pointer moves along a bar, and goes at once | Appears and goes at once | Appears and goes at once |
+| A menu or dropdown opening | Grows from the corner it opened at | A 50 ms reveal | Appears at once |
+| A menu or dropdown closing | Closes towards its corner | Goes at once | Goes at once |
+| A dialogue opening | Opens and settles into place | A 50 ms reveal | Appears at once |
+| A dialogue closing | Closes as the dimming lifts | Goes at once | Goes at once |
+| A tooltip | Opens after half a second, slides to the next control while the pointer moves along a bar, and goes at once | Appears and goes at once | Appears and goes at once |
 | The chip in a segmented switch and on the workspace names | Slides to the new choice | Moves in 50 ms | Moves at once |
 | The mark on the current tab of a panel group, and the line under the current tab of a window that has tabs, such as the [Previews window](/use/review-links/#the-previews-window) | Slides to the tab that comes forward | Moves in 50 ms | Moves at once |
 | A tick box being ticked | The tick is drawn | Ticked at once | Ticked at once |
@@ -184,10 +192,11 @@ lands a little past its mark and comes back.
 | An icon with two states, such as an effect's eye, Play or Snap. The switches in the Timeline's outline change at once | One icon turns into the other: the eye shuts, the padlock opens, Play folds into Pause | A 50 ms fade | Changes at once |
 | A number that cannot be read | The field shakes and its edge turns red | The edge turns red | The edge turns red |
 | A notice of a finished job, a finished export, and an addon just installed in **Settings ▸ Addons** | A disc pops and its tick is drawn | The mark is there at once | The mark is there at once |
-| A notice in the corner | Rises in from below. The pile springs apart under the pointer. A dismissed card slides right and fades, and one that times out sinks and fades. A job's ring turns into its tick in the same card | A 50 ms fade, and the pile opens in 50 ms. A still ring, then the tick | Appears, opens and goes at once |
-| An addon being installed after its download, and the account and library sync marks | A ring turns, then the tick is drawn | A still ring, then the tick | A still ring, then the tick |
+| A notice in the corner | Rises in from below. The pile springs apart under the pointer. A dismissed card slides right, and one that times out sinks away. A job's ring turns into its tick in the same card | A 50 ms reveal, and the pile opens in 50 ms. A still ring, then the tick | Appears, opens and goes at once |
+| An addon being installed after its download, the account and library sync marks, and **Publish** and a free address in the Portfolio window | A ring turns, then the tick is drawn | A still ring, then the tick | A still ring, then the tick |
 | A progress bar while work runs | A highlight crosses the fill | No highlight | No highlight |
-| A twirl | The triangle turns and the rows under it rise in | The triangle turns in 50 ms | Changes at once |
+| Selecting or deselecting nodes, graph keys and tracking points | The selection fades in and out in place, even when you reverse a box selection | A 50 ms change | Changes at once |
+| A twirl | The triangle turns. Control groups unfold and fold back under the heading | The triangle turns in 50 ms | Changes at once |
 | Reordering layers | The layer is carried and the rows it passes step aside | A line marks the place | A line marks the place |
 | Footage, a composition, an effect, a preset or a template being dragged | The chip lifts and leans with its speed. Dropped, it settles into the place. Outside the Timeline and the Viewer, a ring spreads from it. Let go elsewhere, it flies back to its row | The chip follows the pointer | The chip follows the pointer |
 | Layers making room for a drop in the Timeline | The rows slide down a row | Slide in 50 ms | Move at once |
@@ -197,9 +206,18 @@ lands a little past its mark and comes back.
 | A zoom in the Viewer, the Timeline or the Audio timeline | Glides to the new magnification | Changes at once | Changes at once |
 | Wires being gathered into a [tie](/use/nodes/#ties-and-reroute-points), or let out of one | The wires travel to their places | Move in 50 ms | Move at once |
 | A step of [the tour](/start/install/#the-tour) | The lit part and its card cross the window to the next | Changes at once | Changes at once |
-| A style being picked, and **Reduce transparency** being switched | The window fades from the old look to the new | A 50 ms fade | Changes at once |
+| A style being picked, and **Reduce transparency** being switched | The new look sweeps across the window | A 50 ms reveal | Changes at once |
 | **Get Lumit Pro** being pressed in the Lumit Pro window | The window changes to waiting for the payment, and a band of colour spreads from where the button was across it, bending and blurring it as it passes. Colour stays round the window's edges for a moment, then clears. With **Reduce transparency** on, the band is a line in the accent colour | Changes at once | Changes at once |
 | The pictures in the Lumit Pro window | Draw themselves in, then loop while Lumit is in front | Still | Still |
+| The Portfolio window while the page loads | A highlight crosses the bars | Still bars | Still bars |
+| **Page** and **Look** changing places in the Portfolio window | The new panel opens from the top | A 50 ms reveal | Change at once |
+| The page in the Portfolio window when a choice on **Look** is shown or set, and when **Desktop** and **Phone** change | The new look opens from the top | A 50 ms reveal | Changes at once |
+| A preview or a heading dragged over the page in the Portfolio window | A dashed place opens where it will land, and a dashed outline appears on the featured preview and grows to its edge under the pointer. Dropped, a ring in the page's accent contracts to the preview | A line marks the place, and the outline opens over 50 ms. No ring | A line marks the place, and the outline is there at once. No ring |
+| The pointer on a preview in the Portfolio window | The preview grows a little, a line in the page's accent draws along its top edge, and its two marks appear from the top | The same in 50 ms, with the line there at once | At once |
+| A preview ticked onto the page in the Portfolio window, or taken off it | The new preview rises in, one taken off draws back, and the others slide to their places | The others slide in 50 ms | Changes at once |
+| A preview being featured in the Portfolio window | The star fills, and the preview opens at the top of the page | The preview opens over 50 ms | Changes at once |
+| A preview ticked or chosen out of sight in the Portfolio window | The page scrolls to it | The page jumps to it | The page jumps to it |
+| **Stats** in the Portfolio window when the range changes | Each digit that changes rises in, and the chart and the lists open from the top | The chart and the lists open from the top over 50 ms | Changes at once |
 
 The cache meters, the timecode, and values that change during playback do not animate at
 any level.
@@ -228,6 +246,9 @@ Every command and its shortcut, grouped by where it works. The defaults are list
 
 <Shot file="settings-shortcuts.webp" caption="The Shortcuts page: Keymap, the Keyboard, and the top of the table."/>
 
+- The search box at the top of the page finds a shortcut by command or by key. The keys can be
+  typed as `Ctrl+Z` or as `cmd z`, in any order, and a single letter finds the shortcuts on
+  that key.
 - Click a shortcut and press the keys to rebind it. `Esc` leaves it as it was, and
   `Backspace` or `Delete` clears it. A key another command in the same group held is taken
   from that command, which then reads **Not set**.
@@ -239,8 +260,8 @@ Every command and its shortcut, grouped by where it works. The defaults are list
   force under a name, in the [library](/use/library/). The row reads **Custom** once a
   shortcut has changed since. The Vegas preset puts split on `S`, snapping on `F8`, zoom on
   `↑` and `↓` and on the wheel with no key held, looping on `Q`, grouping on `G` and `U`,
-  the Cut timeline's switches on `Ctrl`+`L`, `Ctrl`+`Shift`+`X` and `Alt`+`F8`, and sets
-  **Clip drags in Cut** to **Vegas**. The other two presets set it to **Lumit default**, and
+  the NLE timeline's switches on `Ctrl`+`L`, `Ctrl`+`Shift`+`X` and `Alt`+`F8`, and sets
+  **Clip drags in NLE** to **Vegas**. The other two presets set it to **Lumit default**, and
   a saved set leaves it. See
   [the two presets](/reference/shortcuts/#the-after-effects-preset).
 - **Keymap file ▸ Import…** and **Export…** read and write the whole keymap as a `.json`
@@ -250,8 +271,10 @@ Every command and its shortcut, grouped by where it works. The defaults are list
   `.txt` in its `aeks` folder. Commands Lumit has no match for are skipped, and a command
   the file leaves out takes the After Effects preset's shortcut.
 - **Keyboard** shows which keys have a shortcut, drawn as the keyboard layout in use. A
-  filled key works anywhere and an outlined key works in one panel. Click **Ctrl**, **Alt**
-  or **Shift** on it to see the keys they change, and point at a key to read what it does.
+  filled key works anywhere and an outlined key works in one panel. Point
+  at a key to read what it does. Click **Ctrl**, **Alt** or **Shift** to see the keys they
+  change, with the list below cut down to those shortcuts. Click any other key to list the
+  shortcuts on it, or only the one with the modifiers clicked. Click a key again to let it go.
 - **Layout** sets the layout the keyboard, the table, menus and tooltips name keys by:
   **Automatic**, **English (US)**, **English (UK)**, **German**, **French**, **Spanish**,
   **Italian**, **Swedish**, **Swiss German** or **Russian**. **Automatic** reads the layout
@@ -261,25 +284,23 @@ Every command and its shortcut, grouped by where it works. The defaults are list
 **Scroll wheel** sets the key held with the wheel to zoom the Timeline, scroll it sideways,
 zoom the graph editor's values, change the dropper's sample size, and dolly a 3D view:
 `Ctrl`, `Alt`, `Shift` or **No key**, which answers the wheel with no key held. Two that
-would clash in one panel swap keys.
+would clash in one panel swap keys. The same keys zoom with a trackpad or Magic Mouse swipe,
+which takes `Alt` where the wheel needs no key.
 
 **Dragging** sets the modifier that breaks or joins handles in the
-[graph editor](/use/graph-editor/): `Alt` or `Ctrl`. **Clip drags in Cut** picks
-**Lumit default** or **Vegas** drags for the [Cut timeline](/use/cutting/#vegas-drags).
+[graph editor](/use/graph-editor/): `Alt` or `Ctrl`. **Clip drags in NLE** picks
+**Lumit default** or **Vegas** drags for the [NLE timeline](/use/cutting/#mouse-gestures).
 
 ## Timeline
 
 <Shot file="settings-timeline.webp" caption="The Timeline page, with Editing above Panels."/>
 
-- **Editing**: whether [Retime](/use/retime/) opens to the Speed lens rather than Value
+- **Editing**: whether [Retime](/use/retime/) opens to the Speed graph rather than Value
   (**Retime opens to Speed**) and whether it reads in seconds rather than as a timecode
   (**Retime values in seconds**), whether a **Colour mixing** row left on **Project** is
   shown, in Effect controls and under a shape's gradient fill or stroke
-  (**Show every Colour mixing row**), whether video and image sequences are placed in a
-  [Sequence layer](/use/sequence-layers/) automatically (**Video arrives as a Sequence
-  layer**), whether a video's sound in the [Cut timeline](/use/cutting/) goes **On its own
-  track** or **With the picture** (**Video sound in Cut**), whether its tracks stand in any
-  order (**Cut tracks in any order**), whether pasted layers keep their original time rather
+  (**Show every Colour mixing row**), whether tracks in the [NLE timeline](/use/cutting/) stand in any
+  order (**NLE tracks in any order**), whether pasted layers keep their original time rather
   than pasting at the playhead (**Paste layers at their original time**), whether the
   playhead stays where playback stopped rather than going back to where it started
   (**Playhead stays where playback stopped**), and whether zooming time with the scroll
@@ -294,10 +315,10 @@ would clash in one panel swap keys.
   controls**), whether Effect controls shows its keyframes beside the parameters
   (**Keyframes in Effect controls**), whether an ease opens in a popup or the
   [Easing panel](/use/workspaces/) (**Shape eases in a popup**), and whether sound dragged
-  in the Cut or Audio timeline, and an Audio layer moved by its bar in the Timeline, lands
+  in the NLE or Audio timeline, and an Audio layer moved by its bar in the Timeline, lands
   on whole frames (**Sound moves in whole frames**).
   **Sound plays on through a freeze** and **Default transition** are for the
-  [Cut timeline](/use/cutting/#fades-and-dissolves).
+  [NLE timeline](/use/cutting/#fades-and-dissolves).
 - **Node graphs**: whether `Tab` (**Tab opens node search**) or `Shift+A` (**Shift+A opens
   node search**) on a node graph canvas opens [node search](/use/nodes/), both on by
   default, and whether a right-click on empty canvas opens the search instead of the
@@ -307,10 +328,15 @@ would clash in one panel swap keys.
 
 <Shot file="settings-viewer.webp" caption="The Viewer page."/>
 
-- **Picture**: **Smooth the picture when zoomed in**, and **Show the tone map button**, off
+- **Picture**: **Smooth the picture when zoomed in**, and **Show Tone mapping**, off
   as shipped, which adds a **Tone mapping** row to the foot of the Viewer's
   [colour-pipeline picker](/use/colour-management/#look-at-it-through-a-view). Turning it
-  off turns the tone map off too.
+  off turns the tone map off too. **Hide layer controls while playing**, off as shipped,
+  takes the selected layers' boxes and handles off the picture during playback and brings
+  them back when it stops.
+- **Selection**: **Selection box** says what a box dragged on the picture picks. **Layers
+  inside it**, as shipped, takes only those wholly inside, and **Layers it touches** takes any
+  it reaches.
 - **Orbit**: **Invert left and right** and **Invert up and down** turn a
   [3D view](/use/camera/#3d-views) the other way as it is dragged.
 
@@ -326,10 +352,34 @@ would clash in one panel swap keys.
   while playing, not to export, and is kept for this machine.
 - **Normalise to**, −24 to 0 dB, −1 by default. Where **Normalise** puts a sound's loudest
   sample.
-- **Scrub when dragging the playhead**: a plain drag on a ruler plays the sound as
-  [scrubbing](/use/audio/#scrubbing) does with `Ctrl`. Off by default.
+- **Scrub when dragging the playhead** lets you hear [short snippets](/use/audio/#scrubbing)
+  while dragging the ruler or moving the playhead with `C`. Off by default.
+- **Shuttle speeds** selects the speeds above 1× for `J` and `L`. Pick any combination
+  of 2× through 8×, 16× and 32×. Normal speed is always available.
+- **Shuttle step** sets how much `Shift+J` and `Shift+L` change the current speed
+  in either direction. The default is 0.5×. Fine steps can land between the selected
+  speeds and reach up to 32×.
+- **Shuttle audio** controls sound during `J` and `L` playback. **Speech** is the default.
+  It matches and overlaps sections of the waveform to keep voices at their usual pitch.
+  **Spectral (music)** preserves pitch by processing the frequencies in the mix.
+  **VariSpeed (tape)** changes pitch with speed. The choice applies in both directions
+  and leaves ordinary playback and scrubbing alone.
 - **Touch return**, 0 to 2000 ms, 250 by default. How long a control let go in
   [Touch or Trim](/use/mixing/#automation) takes to glide back to its keys.
+
+## Audio plugins
+
+The [CLAP and VST3 plugins](/use/audio-plugins/) on this computer. An
+[OpenFX plugin](/use/plugins/) is switched off from its row in the Effects panel instead.
+
+<Shot file="settings-audio-plugins.webp" caption="The Audio plugins page, with Scan folders above Installed plugins."/>
+
+- **Scan folders**: **Standard folders** lists the folders Lumit always looks in. **Rescan**
+  looks through every folder again. While it does, the row counts the plugins and names the one
+  it is on, and **Cancel** stops it. **Add a folder ▸ Choose…** adds another, and **Remove**
+  takes an added one away.
+- **Installed plugins**: every plugin found, each with a switch, its format and its maker. One
+  that would not load says why and has **Retry**. With none it reads **No audio plugins found**.
 
 ## Autosave
 
@@ -342,16 +392,16 @@ The copies go in an `autosaves/` folder beside the project. See
 
 ## Export
 
-What the export dialogue opens on.
+What the Export page opens on.
 
 <Shot file="settings-export.webp" caption="The Export page."/>
 
-- **Default preset**: an export preset, or **None**. **Set as default** in the export
-  dialogue sets it too, with the format. See [Presets](/use/export/#presets).
+- **Default preset**: an export preset, or **Last used** for what you last exported with.
+  **Set as default** in the Export workspace sets it too, and shows here as **Custom** when the
+  settings are your own. See [Presets](/use/export/#presets).
 - **Filename template**: the name suggested for a file, where **Destination** gives a
-  folder. `{comp}` is the composition's name, `{preset}` the export preset's own file name
-  and `{date}` the date, as `YYYY-MM-DD` in UTC. A character Windows does not allow in a
-  file name becomes `_`.
+  folder. It takes the words listed under [Files](/use/export/#files), such as `{comp}` and
+  `{date}`. A character Windows does not allow in a file name becomes `_`.
 - **Destination**: **Ask every time**, **Beside the project**, or **A folder I choose**,
   which **Choose…** names.
 - **Notify when exports end**: on by default. The system shows a notification when an export
@@ -365,8 +415,9 @@ What the export dialogue opens on.
   which lowers the resolution to keep time. See [Preview and playback](/use/preview/).
   **Full resolution while dragging** draws a value drag at the Viewer's own resolution
   rather than a reduced one.
-- **Adaptive resolution limit**: how coarse a slow drag may be drawn. **Auto**, or **1/2**,
-  **1/4**, **1/8** or **1/16**.
+- **Adaptive resolution limit** sets the lowest resolution for scrubbing, live edits
+  and adaptive playback. **Disable** keeps the Viewer's selected resolution. Choose
+  **Auto** or a fraction to allow smaller previews.
 - **Wireframe while dragging**: off by default. A drag draws each layer as the outline of
   its rectangle, and the release draws the frame.
 - **Decode footage at shown size**: on by default. A footage layer shown smaller than its
@@ -374,11 +425,12 @@ What the export dialogue opens on.
   size. See [Preview and playback](/use/preview/#footage-at-shown-size).
 - **Caps Lock suspends Viewer updates**: on by default. While `Caps Lock` is on, the Viewer
   keeps its picture, and draws the frame once it is off.
-- **Hardware video decoding**: Windows and Linux only, on by default. The graphics card
+- **Hardware video decoding**: on by default. The graphics card
   decodes video. Linux uses NVDEC where NVIDIA's driver has it, and otherwise VA-API. The
   card takes 4:2:0 footage, and 4:2:2 as well through NVDEC. Video the card cannot take or
   fails on decodes on the processor. While the card is short of memory, the Viewer decodes
-  footage on the processor, and goes back to the card when there is room. macOS decodes on
+  footage on the processor, and goes back to the card when there is room. macOS uses
+  VideoToolbox for 10-bit 4:2:0 footage, such as iPhone HDR video, and decodes the rest on
   the processor. If importing video freezes the computer, turn it off and open the project
   again.
 - **Render plugins on the graphics card**: on by default. OFX plugins that support CUDA,
@@ -407,6 +459,15 @@ What the export dialogue opens on.
   The line under **Where** names the folder in use, or reads
   **No folder Lumit may write to.** A choice for This project is saved in the project and
   can be undone.
+- **Timeline media cache** shows the combined disk use of waveforms, colour strips,
+  the pictures on Project and Library tiles, and audio saved for transcript corrections
+  across all projects. This includes
+  small checks saved alongside waveforms that help effects find the right samples.
+  **Clear** asks before removing these files. Your footage, transcripts, projects
+  and video seek indexes stay in place. Lumit can cache the media again as you edit.
+- **Library**: **Unused copies** is the disk space taken by files the Library copied that
+  none of its items use any more. **Clear** asks first. A project that uses one of those
+  files shows it as missing.
 - **Resource governor**: how much **Graphics memory** and **Ordinary memory** is in use
   against its budget, the most held at once, and how many requests it has turned away. Under
   each is **Room to spare**, **Getting tight**, **Nearly full**, which pauses cache fill, or
@@ -426,29 +487,29 @@ What the export dialogue opens on.
 The model runtime and the model packs, and installed [extensions](/use/extensions/). See
 [Addons and models](/use/addons/).
 
-- **Runtime**: the **Model runtime**, with **Install**, or once installed **Remove**. Once an
-  effect has asked for it, the line under it says what it is running on, or that it would
-  not load. With files missing it says **Files are missing**.
-- **Installed**: each addon with its licence, size and what it does, and **Remove**. One
-  with files missing says **Files are missing**.
-- **Available**: **Catalogue ▸ Check for addons** lists what can be downloaded, each with
-  its licence and size, then any terms the catalogue adds, and **Install**, or **Update** for
-  a newer version of one already here. A download shows a bar and **Cancel**. Nothing
-  installs before the runtime. No pack is listed where the catalogue has no runtime for the
-  computer, as on an Intel Mac.
-  **Install from file** installs from a manifest on disk. On Windows and macOS, **DaVinci
-  Resolve link** turns the [DaVinci Resolve link](/use/resolve-link/#turn-it-on) on or off.
-  **Where they are kept ▸ Show** opens the folder.
+- The list holds every addon for this computer in groups, each with its size, its licence
+  and **Install**, **Update** or **Remove**. The tabs along the top move to a group, and
+  **Installed** shows only what you have. A download shows a bar and **Cancel**. One with
+  files missing says **Files are missing**. No pack is listed where there is no runtime for
+  the computer, as on an Intel Mac.
+- **Install from file…**, under the list, installs an addon from a manifest on disk, or an
+  extension from a `.lfx` package.
+- **Models** has the **Model runtime**, with **Install**, or once installed **Remove**. Once
+  an effect has asked for it, the line under it says what it is running on, or that it would
+  not load. **Speech model** sets the [model](/use/addons/#transcription) for new
+  transcripts. **Automatic** chooses the recommended model for each language. **Compact**
+  prefers Cohere Nano or Qwen3 ASR 0.6B where available. You can change the choice in
+  **Transcribe** or **Create Captions**. Existing transcripts and captions keep their text
+  and timing. **Where they are kept ▸ Show** opens the folder.
 - **Extensions**: each installed [extension](/use/extensions/), with **Show panel** or
-  **Hide panel**, and **Remove**. **Install a package** takes a `.lfx` file and **Install
-  from a folder** the folder containing `extension.json`. **Make a package** packs a folder
-  into a `.lfx` file. See [Package and share](/make/share/).
-- **Extension folders**: **Extensions folder ▸ Show** opens Lumit's own. A **Machine-wide
-  folder** is listed where there is one. **Add a folder** names another to read extensions
-  from, and each one added has **Remove**. See
-  [Extension folders](/use/extensions/#extension-folders).
+  **Hide panel**, and **Remove**. **Extensions folder ▸ Show** opens
+  [the folder](/use/extensions/#the-extensions-folder) they are installed in. A folder
+  added in an earlier Lumit has a row with **Remove**.
+  **Plugins ▸ Scan again** looks again for [OpenFX plugins](/use/plugins/). On Windows and
+  macOS, **DaVinci Resolve link** turns the
+  [DaVinci Resolve link](/use/resolve-link/#turn-it-on) on or off.
 
-**Licence**, on a row, opens that licence in the browser.
+Clicking a licence opens it in the browser.
 
 ## Account
 
@@ -459,15 +520,10 @@ computer's part in [exports on another computer](/use/remote-export/#computers).
 Some settings stay on this computer and are not synced. They are listed under
 [Sync](/use/profiles/#sync).
 
-:::note[Not built yet]
-There is no page listing installed [plugins](/use/plugins/). Switching one off is a command
-on its row in the Effects & presets panel.
-:::
-
 ## In the browser
 
-The [browser build](/start/install/#in-the-browser) has no **Addons** or **Account** page.
-It also leaves out:
+The [browser build](/start/install/#in-the-browser) has no **Audio plugins**, **Addons** or
+**Account** page. It also leaves out:
 
 - On **General**: **Keep running in the background**, **Privacy**, **Updates**, **Shared
   projects**, **Discord status**, **Let other programs drive Lumit**, **Control surfaces**

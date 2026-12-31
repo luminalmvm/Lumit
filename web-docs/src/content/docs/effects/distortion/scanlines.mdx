@@ -25,7 +25,7 @@ Darkens every other band of the picture, the way a cathode-ray display would.
 | --- | --- | --- | --- | --- |
 | **Intensity** | Slider | 0 to 1 | 0.35 | - |
 | **Line period** | Slider | 1 to 20; higher | 3 | Pixels at composition size |
-| **Roll speed** | Slider | -30 to 30; any value by typing | 0 | - |
+| **Roll frequency** | Slider | -30 to 30; any value by typing | 0 | - |
 | **Interlace offset** | Checkbox | On or off | Off | - |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
 | **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
@@ -43,16 +43,18 @@ In the Effect Controls panel:
 
 - **Intensity**: how dark the scanlines get. At 1 they are black.
 - **Line period**: the height of one light-and-dark pair.
-- **Roll speed**: how many lines a second the pattern travels, up the frame above 0 and
+- **Roll frequency**: how many lines a second the pattern travels, up the frame above 0 and
   down it below.
 - **Interlace offset**: swaps which half is darkened on every other period.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
-- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Matte** and **Invert** set **Line period** from another layer's brightness, as above. See
+  [Effects](/use/effects/).
 - **Channel**: the channel of the Matte layer that is read.
 
 ## Related
 
+- [TV signal](/effects/distortion/tv-signal/)
 - [Block glitch](/effects/distortion/block-glitch/)
 - [Datamosh](/effects/distortion/datamosh/)
 - [Vignette](/effects/colour/vignette/)

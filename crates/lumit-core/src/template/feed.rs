@@ -20,6 +20,8 @@ pub struct Data {
     /// from the columns past its end.
     #[serde(default)]
     pub feeds: Vec<Feeds>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unfed: Vec<String>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -74,6 +76,60 @@ pub fn matched(template: &Template, columns: &[String]) -> Vec<Feeds> {
             }
         })
         .collect()
+}
+
+impl Data {
+    pub fn feed(&mut self, column: usize, next: Feeds) {
+        let Some(name) = self.table.columns.get(column) else {
+            return;
+        };
+        self.unfed.retain(|n| n != name);
+        self.feeds.resize(self.table.columns.len(), Feeds::Nothing);
+        if next == Feeds::Nothing {
+            self.unfed.push(name.clone());
+        } else {
+            for other in self.feeds.iter_mut().filter(|f| **f == next) {
+                *other = Feeds::Nothing;
+            }
+        }
+        self.feeds[column] = next;
+    }
+}
+
+#[must_use]
+pub fn linked(template: &Template, file: String, table: Table, before: Option<&Data>) -> Data {
+    let own = matched(template, &table.columns);
+    let was = |name: &String| {
+        let before = before?;
+        let at = before.table.columns.iter().position(|c| c == name)?;
+        before.feeds.get(at)
+    };
+    let unfed: Vec<String> = before.map_or_else(Vec::new, |b| b.unfed.clone());
+    let mut feeds: Vec<Feeds> =
+        table
+            .columns
+            .iter()
+            .map(|name| match was(name) {
+                Some(
+                    Feeds::Control(id) | Feeds::Font(id) | Feeds::Size(id) | Feeds::Colour(id),
+                ) if template.control(id).is_none() => Feeds::Nothing,
+                Some(was) => was.clone(),
+                None => Feeds::Nothing,
+            })
+            .collect();
+    for ((at, own), name) in own.into_iter().enumerate().zip(&table.columns) {
+        let new = was(name).is_none();
+        if new || (feeds[at] == Feeds::Nothing && !unfed.contains(name) && !feeds.contains(&own)) {
+            feeds[at] = own;
+        }
+    }
+    Data {
+        file,
+        table,
+        feeds,
+        unfed,
+        extra: before.map_or_else(serde_json::Map::new, |b| b.extra.clone()),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,43 +319,26 @@ pub fn starting_table(doc: &Document, comp: &Composition, template: &Template) -
     let mut columns: Vec<String> = Vec::new();
     let mut row: Vec<String> = Vec::new();
     for control in &template.controls {
-        let own = super::rows::read(doc, comp, &control.target);
-        columns.push(control.label.clone());
-        row.push(own.map(|v| value_cell(control, &v)).unwrap_or_default());
+        let mut column = |name: String, target: &super::Target| {
+            let own = super::rows::read(doc, comp, target);
+            columns.push(name);
+            row.push(own.map(|v| value_cell(control, &v)).unwrap_or_default());
+        };
+        let label = &control.label;
+        column(label.clone(), &control.target);
         if control.kind != ControlKind::Text {
             continue;
         }
         let layer = control.target.layer();
-        let read = |target: super::Target| super::rows::read(doc, comp, &target);
+        let text_row = |value| super::Target::TextRow { layer, value };
         if control.font {
-            columns.push(format!("{} font", control.label));
-            row.push(
-                read(super::Target::Font { layer })
-                    .map(|v| value_cell(control, &v))
-                    .unwrap_or_default(),
-            );
+            column(format!("{label} font"), &super::Target::Font { layer });
         }
         if control.size {
-            columns.push(format!("{} size", control.label));
-            row.push(
-                read(super::Target::TextRow {
-                    layer,
-                    value: super::TextRow::Size,
-                })
-                .map(|v| value_cell(control, &v))
-                .unwrap_or_default(),
-            );
+            column(format!("{label} size"), &text_row(super::TextRow::Size));
         }
         if control.colour {
-            columns.push(format!("{} colour", control.label));
-            row.push(
-                read(super::Target::TextRow {
-                    layer,
-                    value: super::TextRow::Fill,
-                })
-                .map(|v| value_cell(control, &v))
-                .unwrap_or_default(),
-            );
+            column(format!("{label} colour"), &text_row(super::TextRow::Fill));
         }
     }
     Table {

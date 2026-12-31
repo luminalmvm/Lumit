@@ -24,7 +24,9 @@ import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart' show askLumitChoice;
 import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
+import '../state/comp_time.dart';
 import '../state/dock.dart';
+import '../state/effect_target.dart';
 import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
@@ -34,8 +36,9 @@ import 'effect_param_row_frb.dart'
     show cachedListParameters, defaultEffectValue;
 import 'grade_clipboard.dart';
 import 'grade_memories.dart';
+import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart' show asOneUndoStep;
-import 'viewer_grade.dart' show gradeNodeOf;
+import 'viewer_grade.dart' show gradeNodeOf, onGradeClock;
 import 'waveform_frb.dart' show waveSource;
 
 const GradeEngine _engine = GradeEngine();
@@ -54,7 +57,7 @@ List<BridgeEffectInstance> shotHandles(GradeShot shot) => shot.clip == null
     : shot.layer.getClipEffects(clip: shot.clip!, onCompClock: true);
 
 String gradeShotName(LumitUiState ui, GradeShot shot) {
-  final info = ui.model.byId(shot.layer.internallayerId)?.info;
+  final info = ui.model.byId(shot.layer.internallayerId, placement: shot.clip != null)?.info;
   if (info == null) return '';
   for (final c in info.clips) {
     if (c.id == shot.clip) return c.sourceName;
@@ -153,6 +156,7 @@ String shotSource(BuildContext context, LumitUiState ui, GradeShot s) {
 bool canAddGradeNode(LumitUiState ui, GradeNodeKind kind) {
   final shot = ui.gradeShot.value;
   if (shot == null || shotStackOf(ui, shot) == null) return false;
+  if (gradeScopeOf(ui) != null) return kind == GradeNodeKind.serial;
   if (!_engine.canAdd(kind, shot)) return false;
   return kind != GradeNodeKind.outside ||
       currentGradeNode(ui)?.name == correctionName;
@@ -164,6 +168,9 @@ UuidValue? addGradeNode(LumitState app, LumitUiState ui, GradeNodeKind kind,
     {UuidValue? after}) {
   final shot = ui.gradeShot.value;
   if (shot == null || !canAddGradeNode(ui, kind)) return null;
+  if (gradeScopeOf(ui) != null) {
+    return addGradeEffectNode(app, ui, correctionName);
+  }
   final behind = after ??
       currentGradeNode(ui)?.id ??
       gradeNodesOf(shotStackOf(ui, shot) ?? const []).lastOrNull?.id;
@@ -423,17 +430,14 @@ Future<String?> saveShotLook(BuildContext context, LumitState app,
   }
   try {
     makePresetGroup(group: looksGroup);
-    // A clip's grade as the copied text, which is the same document a
-    // preset is; a layer's through the preset writer.
-    writeWhole(file, shot.clip == null
-        ? shot.layer.savePresetParts(
-            name: name,
-            effects: ids,
-            transformKeys: false,
-            textAnimators: false)
-        : shot.layer.copyEffects(effects: ids));
+    writeWhole(file, shot.layer.forGraph(shot.clip).savePresetParts(
+        name: name,
+        effects: ids,
+        transformKeys: false,
+        textAnimators: false));
   } catch (_) {
     // A folder that will not take the file. The document is untouched.
+    app.postNotice(l10n.particleSaveFailed, error: true);
     return null;
   }
   ui.presetsChanged.value++;
@@ -551,14 +555,47 @@ Future<void> applyStillGrade(LumitState app, LumitUiState ui, String path,
   layGrade(app, ui, text, name: 'Apply grade', to: onto);
 }
 
+BridgeEffectValue valueAtFrame(LumitUiState ui, GradeShot shot,
+    BridgeEffectValue? was, BridgeEffectValue d,
+    [int? at]) {
+  final flat = ui.selectedComp;
+  if (flat == null) return d;
+  final comp = onGradeClock(ui, flat, shot);
+  final frame = at ?? ui.playheadFrame.value;
+  double of(BridgeScalar s) => sampledScalar(s, timeOfFrame(comp, frame));
+  return switch ((was, d)) {
+    (
+      BridgeEffectValue_Float(field0: final BridgeScalar_Keyframed k),
+      BridgeEffectValue_Float(:final field0)
+    ) =>
+      BridgeEffectValue.float(scalarWithValueAt(k, of(field0), comp, frame)),
+    (
+      BridgeEffectValue_Colour(field0: final c),
+      BridgeEffectValue_Colour(field0: final dc)
+    )
+        when [c.r, c.g, c.b, c.a].any((s) => s is BridgeScalar_Keyframed) =>
+      BridgeEffectValue.colour(BridgeColour(
+        r: scalarWithValueAt(c.r, of(dc.r), comp, frame),
+        g: scalarWithValueAt(c.g, of(dc.g), comp, frame),
+        b: scalarWithValueAt(c.b, of(dc.b), comp, frame),
+        a: scalarWithValueAt(c.a, of(dc.a), comp, frame),
+      )),
+    _ => d,
+  };
+}
+
 /// [rows] written into [node] on [shot] as one step with what came before
 /// it in the open undo group.
-void _writeRows(GradeShot shot, UuidValue node, GradeRows rows) {
+void _writeRows(LumitUiState ui, GradeShot shot, UuidValue node,
+    GradeRows rows, int frame) {
   final handles = shotHandles(shot);
   for (final h in handles) {
     if (h.id() != node) continue;
+    final held = {for (final v in h.getInfo().values) v.id: v.value};
     for (final r in rows.entries) {
-      h.setValue(id: r.key, value: r.value);
+      h.setValue(
+          id: r.key,
+          value: valueAtFrame(ui, shot, held[r.key], r.value, frame));
     }
   }
   shot.layer.setEffects(effects: handles, clip: shot.clip);
@@ -570,6 +607,7 @@ Future<void> _solveOn(
     LumitState app,
     LumitUiState ui,
     GradeShot shot,
+    int frame,
     String name,
     Future<GradeRows?> Function(UuidValue node) solve) async {
   final project = app.project;
@@ -590,8 +628,15 @@ Future<void> _solveOn(
     wrote = node == null;
     final rows = await solve(id);
     if (rows != null && rows.isNotEmpty) {
-      _writeRows(shot, id, rows);
+      _writeRows(ui, shot, id, rows, frame);
       wrote = true;
+      return;
+    }
+    app.postNotice(l10n.gradeNothingToRead);
+    if (node == null) {
+      shot.layer.setEffects(
+          effects: shotHandles(shot).where((h) => h.id() != id).toList(),
+          clip: shot.clip);
     }
   } catch (_) {
     // The shot went, or the solver had nothing to read.
@@ -607,7 +652,7 @@ Future<void> autoBalanceShot(LumitState app, LumitUiState ui) async {
   final comp = ui.selectedComp;
   if (shot == null || comp == null) return;
   final frame = ui.playheadFrame.value;
-  await _solveOn(app, ui, shot, 'Auto balance',
+  await _solveOn(app, ui, shot, frame, 'Auto balance',
       (node) => _engine.autoBalance(comp, shot, frame, node));
 }
 
@@ -619,7 +664,7 @@ Future<void> matchShotTo(LumitState app, LumitUiState ui, BridgeShot shot,
   final frame = (shot.startFrame + shot.endFrame) ~/ 2;
   final reference = GradeReference.shot(to,
       frame: toFrame, name: gradeShotName(ui, to));
-  await _solveOn(app, ui, s, 'Match shot',
+  await _solveOn(app, ui, s, frame, 'Match shot',
       (node) => _engine.matchShot(comp, s, frame, node, reference));
 }
 
@@ -659,29 +704,6 @@ int currentShotIndex(LumitUiState ui, List<BridgeShot> shots) {
 void pickShots(LumitUiState ui, BridgeShot current,
     [List<BridgeShot> picked = const []]) {
   final all = [current, for (final s in picked) if (s != current) s];
-  final clip = current.clip;
-  if (clip != null) {
-    final clips = [
-      for (final s in all)
-        if (s.clip case final c?) (layer: s.layer, clip: c),
-    ];
-    // The clip first, then its layer: a Cut timeline that is open keeps a
-    // clip only while its layer is the one selected.
-    ui.cutClip.value = (layer: current.layer, clip: clip);
-    ui.cutClips.value = clips;
-    ui.cutOverlap.value = null;
-    final ask = {for (final c in clips) c.clip.toString()};
-    ui.cutPickRequest.value = ask;
-    // Nobody took it: no Cut timeline is open.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (identical(ui.cutPickRequest.value, ask)) {
-        ui.cutPickRequest.value = null;
-      }
-    });
-  } else {
-    ui.cutClip.value = null;
-    ui.cutClips.value = const [];
-  }
   final layers = <LayerReference>[];
   for (final s in all) {
     if (s.clip == null || s == current) {
@@ -690,10 +712,25 @@ void pickShots(LumitUiState ui, BridgeShot current,
       }
     }
   }
+  // The layer first: choosing one lets go of the clips.
   ui.setSelection(layers);
+  if (current.clip case final clip?) {
+    final ask = {
+      for (final s in all)
+        if (s.clip case final c?) c.toString(),
+    };
+    ui.selectTimelineClips(ask, primary: clip.toString(), selectLayer: false);
+    ui.cutPickRequest.value = ask;
+    // Nobody took it: no Cut timeline is open.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (identical(ui.cutPickRequest.value, ask)) {
+        ui.cutPickRequest.value = null;
+      }
+    });
+  }
   final frame = ui.playheadFrame.value;
   if (frame < current.startFrame || frame >= current.endFrame) {
-    ui.playheadFrame.value = current.startFrame;
+    ui.scrubTo(current.startFrame);
   }
 }
 
@@ -745,8 +782,12 @@ bool applyPreviousGrade(LumitState app, LumitUiState ui,
     ];
     asOneUndoStep(app.project, () {
       for (final (s, old) in targets) {
-        for (final h in shotHandles(s)) {
-          if (old.contains(h.id())) s.layer.removeEffect(effect: h);
+        try {
+          for (final h in shotHandles(s)) {
+            if (old.contains(h.id())) s.layer.removeEffect(effect: h);
+          }
+        } catch (_) {
+          // A locked layer refuses, and the rest still take it.
         }
       }
     }, name: 'Apply grade');

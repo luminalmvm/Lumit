@@ -1,6 +1,6 @@
 //! Extensions across the seam: what is installed, and the gestures that
-//! install and remove one, from a folder or an `.lfx` package. `lumit-extensions`
-//! judges and copies. The frontend shows an extension's page and answers
+//! install one from an `.lfx` package and remove it. `lumit-extensions`
+//! judges and unpacks. The frontend shows an extension's page and answers
 //! what it asks, and reads here what that extension is allowed. The LFX
 //! effects an extension carries are registered here, after every gesture
 //! that changes what is installed. An extension that may edit runs Lumit's
@@ -90,17 +90,14 @@ pub struct BridgeExtensionEffect {
     pub height: u32,
 }
 
-/// The folders extensions are found in, in the order they are scanned. The
-/// first extension of an id wins.
+/// The folders extensions are found in that Settings lists.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeExtensionFolders {
-    /// Lumit's own, where an install goes unless another is picked. None
-    /// when the machine has no home folder.
+    /// Lumit's own, where an install goes. None when the machine has no home
+    /// folder.
     pub own: Option<String>,
-    /// The machine-wide ones, for authors who ship their own installer.
-    pub machine: Vec<String>,
-    /// The ones the person added.
+    /// The ones the person added in an earlier Lumit, still scanned.
     pub extra: Vec<String>,
 }
 
@@ -111,7 +108,7 @@ pub enum BridgeExtensionOutcome {
     Ready {
         extension: BridgeExtension,
     },
-    /// The folder has no `extension.json`.
+    /// The package has no `extension.json`.
     NotAnExtension,
     /// The manifest breaks a rule, which `why` says in the engine's English.
     Invalid {
@@ -223,16 +220,14 @@ pub(crate) fn register_effects() -> (Vec<String>, Vec<String>) {
     (added, skipped)
 }
 
-/// Stop the plugin processes of the installed extension `id`'s OFX bundles,
-/// so its files can be replaced or deleted. Its OFX effects answer identity
-/// until Lumit starts again.
+/// Have an extension's OFX plugin processes stopped when its files are about
+/// to be replaced or deleted. Its OFX effects answer identity until Lumit
+/// starts again. One whose install or removal is refused keeps running.
 #[frb(ignore)]
-fn release(id: &str) {
-    for installed in lumit_extensions::scan() {
-        if installed.manifest.id == id {
-            lumit_ofx::discover::stop_brokers(&installed.path);
-        }
-    }
+fn release_when_replaced() {
+    lumit_extensions::before_files_go(|place| {
+        lumit_ofx::discover::stop_brokers(place);
+    });
 }
 
 /// The plugin scan's standard options, with the OFX bundles every installed
@@ -244,7 +239,7 @@ pub(crate) fn scan_options(
     prefs: &lumit_project::plugins::PluginPrefs,
 ) -> lumit_ofx::discover::ScanOptions {
     lumit_ofx::gpu::set_enabled(!prefs.plugins_on_cpu);
-    lumit_ofx::gpu::set_adapter(lumit_gpu::adapter_summary());
+    lumit_ofx::gpu::set_adapter(lumit_gpu::adapter_summary);
     // The bundles that held nothing this host can drive, so the next start
     // does not start a broker for each of them again.
     if let Some(dir) = lumit_project::cache_dir() {
@@ -274,6 +269,7 @@ fn offer_bundles(installed: &[Installed]) {
         paths,
         disabled: lumit_project::plugins::PluginPrefs::load_default().disabled,
         hosting: lumit_ofx::discover::Hosting::Broker,
+        ..lumit_ofx::discover::ScanOptions::standard()
     };
     lumit_ofx::discover::scan(&options, &mut lumit_render::gpufx::ofx::register);
 }
@@ -309,15 +305,6 @@ pub fn extension_list() -> Vec<BridgeExtension> {
         .collect()
 }
 
-/// What the extension in `folder` says about itself and asks to be allowed,
-/// for the person to read before they agree. Nothing is installed.
-///
-/// Not sync: it reads the folder.
-#[must_use]
-pub fn extension_inspect(folder: String) -> BridgeExtensionOutcome {
-    read(lumit_extensions::inspect(Path::new(&folder)))
-}
-
 /// What the `.lfx` package at `path` holds and asks to be allowed, for the
 /// install dialogue. Nothing is unpacked.
 ///
@@ -327,63 +314,19 @@ pub fn extension_inspect_package(path: String) -> BridgeExtensionOutcome {
     read(lumit_extensions::package::read_package(Path::new(&path)))
 }
 
-/// Install the extension in `folder`, over one of the same id if there is
-/// one. Its files are copied, so the folder can go afterwards. Its effects
-/// are registered.
+/// Install the `.lfx` package at `path` into Lumit's own folder, over one of
+/// the same id there. Its effects are registered.
 ///
-/// Not sync: a folder of pictures takes a moment to copy.
+/// Not sync: a package of pictures takes a moment to unpack.
 #[must_use]
-pub fn extension_install(folder: String) -> BridgeExtensionOutcome {
-    let folder = Path::new(&folder);
-    if let Ok(manifest) = lumit_extensions::inspect(folder) {
-        release(&manifest.id);
-    }
-    let installed = lumit_extensions::install(folder);
+pub fn extension_install_package(path: String) -> BridgeExtensionOutcome {
+    release_when_replaced();
+    let installed = lumit_extensions::package::install_package(Path::new(&path));
     if let Ok(installed) = &installed {
         offer_bundles(std::slice::from_ref(installed));
     }
     register_effects();
     outcome(installed)
-}
-
-/// Install the `.lfx` package at `path` into `folder`, or Lumit's own
-/// folder when None, over one of the same id there. A folder Lumit does not
-/// scan already is added to the extra folders. Its effects are registered.
-///
-/// Not sync: a package of pictures takes a moment to unpack.
-#[must_use]
-pub fn extension_install_package(path: String, folder: Option<String>) -> BridgeExtensionOutcome {
-    let (path, into) = (Path::new(&path), folder.as_deref().map(Path::new));
-    if let Ok(manifest) = lumit_extensions::package::read_package(path) {
-        release(&manifest.id);
-    }
-    let installed = lumit_extensions::package::install_package(path, into);
-    if let Ok(installed) = &installed {
-        offer_bundles(std::slice::from_ref(installed));
-    }
-    let done = outcome(installed);
-    if let (BridgeExtensionOutcome::Ready { .. }, Some(into)) = (&done, into) {
-        // The extension is in place either way; a folder that would not be
-        // remembered only means it is not found after a restart.
-        let _ = lumit_extensions::add_dir(into);
-    }
-    register_effects();
-    done
-}
-
-/// Make a package of the extension in `folder` at `out`, checked by the
-/// same reader an install uses. `Ready` carries what it holds. The effects
-/// are rescanned, so an author's changed shader is picked up.
-///
-/// Not sync: a folder of pictures takes a moment to pack.
-#[must_use]
-pub fn extension_make_package(folder: String, out: String) -> BridgeExtensionOutcome {
-    let done = read(lumit_extensions::package::pack(
-        Path::new(&folder),
-        Path::new(&out),
-    ));
-    register_effects();
-    done
 }
 
 /// How removing an extension went.
@@ -405,7 +348,7 @@ pub enum BridgeExtensionRemoval {
 /// Not sync: a folder of pictures takes a moment to delete.
 #[must_use]
 pub fn extension_remove(id: String) -> BridgeExtensionRemoval {
-    release(&id);
+    release_when_replaced();
     let removed = match lumit_extensions::remove(&id) {
         Ok(()) => BridgeExtensionRemoval::Removed,
         Err(ExtensionError::Missing) => BridgeExtensionRemoval::Missing,
@@ -432,27 +375,11 @@ pub fn extension_folders() -> BridgeExtensionFolders {
     let text = |dir: std::path::PathBuf| dir.to_string_lossy().into_owned();
     BridgeExtensionFolders {
         own: lumit_extensions::dir().map(text),
-        machine: lumit_extensions::machine_dirs()
-            .into_iter()
-            .map(text)
-            .collect(),
         extra: lumit_extensions::extra_dirs()
             .into_iter()
             .map(text)
             .collect(),
     }
-}
-
-/// Scan `folder` for extensions too, and register what it carries. False
-/// when it is scanned already or would not be remembered.
-///
-/// Not sync: registering reads every extension's shaders.
-#[must_use]
-pub fn extension_add_folder(folder: String) -> bool {
-    let added = lumit_extensions::add_dir(Path::new(&folder)).unwrap_or(false);
-    offer_bundles(&lumit_extensions::scan());
-    register_effects();
-    added
 }
 
 /// Stop scanning a folder the person added. Nothing in it is deleted, and
@@ -464,6 +391,13 @@ pub fn extension_remove_folder(folder: String) -> bool {
     let removed = lumit_extensions::remove_dir(Path::new(&folder));
     register_effects();
     removed
+}
+
+#[frb(sync)]
+pub fn stop_plugins() {
+    #[cfg(windows)]
+    lumit_gpu::device::quit();
+    lumit_ofx::discover::stop_all_brokers();
 }
 
 /// Where the extension `id` keeps what its page stores, which outlives an

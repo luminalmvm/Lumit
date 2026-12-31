@@ -123,12 +123,12 @@ Lumit 目前处于公开测试阶段。欢迎[提交问题](https://github.com/l
 
 引擎使用 Rust 和 wgpu，位于 `crates/`。界面使用 Flutter，位于 `flutter_ui/`，两者在 `crates/lumit-bridge` 连接。
 
-通过 rustup 安装 Rust，仓库会自动选择[指定的工具链](rust-toolchain.toml)。引擎需要 **FFmpeg 8.x** 和 libclang。Windows 和 Linux 使用 **LLVM 18**，macOS 使用 Xcode 自带的 libclang。运行编辑器还需安装 [Flutter SDK 和桌面构建工具](flutter_ui/README.md#running)。
+需要 Rust 稳定版（由 `rust-toolchain.toml` 固定），用于媒体处理的 **FFmpeg 8.x 或 9.x**，以及用于绑定生成器的 **LLVM 18**。头文件、链接库和运行库应来自同一套 FFmpeg 构建。较新的 LLVM 会静默生成有问题的绑定，因此 Windows 和 Linux 都固定在 18。
 
 <details>
 <summary><b>Windows</b></summary>
 
-在 `%USERPROFILE%\ffmpeg\` 下解压一个 [BtbN FFmpeg 8.1 shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)，然后运行：
+在 `%USERPROFILE%\ffmpeg\` 下解压一个 [BtbN FFmpeg shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)，然后运行：
 
 ```powershell
 winget install LLVM.LLVM --version 18.1.8
@@ -140,7 +140,7 @@ cargo test --workspace
 <details>
 <summary><b>macOS</b></summary>
 
-Homebrew 里不带版本号的 `ffmpeg` 已经是 9.x，所以要安装 `ffmpeg@8`。它不会被链接到 `PATH`，因此需要在构建所用的 shell 里把构建指向它：
+如果要与 macOS 发布构建保持一致，请在构建和测试时指定 FFmpeg 8：
 
 ```sh
 brew install ffmpeg@8
@@ -165,7 +165,7 @@ sudo apt install pkg-config libclang-18-dev libasound2-dev libgl-dev libegl-dev 
   libavfilter-dev libavdevice-dev
 ```
 
-其他发行版自带的 FFmpeg 版本都不对（Debian 13 和较旧的 Ubuntu 是 7，Arch 是 9），所以不要安装发行版的 FFmpeg 开发包，改为解压一个 [BtbN FFmpeg 8.1 shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)：
+如果发行版自带的 FFmpeg 版本较旧（例如 Debian 13），可以解压一个 [BtbN FFmpeg shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)：
 
 ```sh
 # Arch / Artix: sudo pacman -S pkgconf clang18 llvm18
