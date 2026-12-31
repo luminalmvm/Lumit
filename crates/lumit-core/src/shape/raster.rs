@@ -200,9 +200,7 @@ pub(super) fn runs(items: &[Lowered]) -> Vec<std::ops::Range<usize>> {
 /// than three points has no area to combine, and dropping the whole run over it
 /// would make a half-drawn path erase the art it was being joined to.
 fn combined_at(run: &[Lowered], t: f64, tolerance: f64) -> Vec<Vec<(f64, f64)>> {
-    use i_overlay::core::fill_rule::FillRule;
     use i_overlay::core::overlay_rule::OverlayRule;
-    use i_overlay::float::single::SingleFloatOverlay;
 
     /// A polygon the boolean can be handed: closed, at least a triangle, and
     /// finite. Anything else is nothing to combine with.
@@ -240,8 +238,7 @@ fn combined_at(run: &[Lowered], t: f64, tolerance: f64) -> Vec<Vec<(f64, f64)>> 
         // **Non-zero**, the rule a shape's fill is drawn by, so a combine reads
         // each path the way the picture already shows it: a pentagram drawn
         // in one stroke has a filled middle before the union and after it.
-        let shapes = acc.overlay(&vec![clip], rule, FillRule::NonZero);
-        acc = shapes.into_iter().flatten().collect();
+        acc = super::join::joined(&acc, &[clip], rule);
         if acc.is_empty() {
             return Vec::new();
         }

@@ -48,7 +48,7 @@ pub(super) fn outlined(
     use i_overlay::mesh::stroke::offset::StrokeOffset;
     use i_overlay::mesh::style::{LineCap, LineJoin, StrokeStyle};
     let width = width * sx.min(sy);
-    if !(width.is_finite() && width > 0.0) {
+    if !super::join::drawn_width(width) {
         return Vec::new();
     }
     let angle = (8.0 * TOLERANCE / (width / 2.0)).sqrt();
@@ -69,8 +69,8 @@ pub(super) fn outlined(
     for line in lines {
         let points: Vec<[f64; 2]> = line
             .iter()
-            .filter(|(x, y)| x.is_finite() && y.is_finite())
             .map(|&(x, y)| [x * sx, y * sy])
+            .filter(super::join::in_reach)
             .collect();
         let ring = points.len() > 2 && points.first() == points.last();
         for (piece, closed) in near(&points, clip, ring) {
