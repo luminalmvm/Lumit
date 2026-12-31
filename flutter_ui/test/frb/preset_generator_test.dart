@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart' show graphCompById;
 import 'package:lumit_flutter/panels/preset_library.dart';
+import 'package:lumit_flutter/panels/preset_preview_engine.dart';
 import 'package:lumit_flutter/panels/template_place.dart';
 import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -73,6 +74,38 @@ void main() {
             isTrue);
       } finally {
         stage.dispose();
+      }
+    });
+  });
+
+  testWidgets('One word shows a single whole word in its picture',
+      (tester) async {
+    await tester.runAsync(() async {
+      for (final text in ['', 'Ready for take two']) {
+        final item = LibraryPreset(
+            'One word', const Uuid().v4(), PresetKind.text,
+            data: const {'caption': 'oneWord'}, builtIn: true);
+        final sample = PresetSample(item, 256, text: text);
+        addTearDown(sample.dispose);
+        final image = await sample.image(item.posterFrame);
+        if (image == null) return;
+        final pixels = (await image.toByteData())!;
+        final columns = [
+          for (var x = 0; x < image.width; x++)
+            [
+              for (var y = 0; y < image.height; y++)
+                pixels.getUint8((y * image.width + x) * 4 + 3)
+            ].any((alpha) => alpha > 128)
+        ];
+        final left = columns.indexOf(true), right = columns.lastIndexOf(true);
+        expect(left, greaterThan(0), reason: text);
+        expect(right, lessThan(image.width - 1), reason: text);
+        var gap = 0, widest = 0;
+        for (var x = left; x < right; x++) {
+          gap = columns[x] ? 0 : gap + 1;
+          if (gap > widest) widest = gap;
+        }
+        expect(widest, lessThan(image.width ~/ 64), reason: text);
       }
     });
   });

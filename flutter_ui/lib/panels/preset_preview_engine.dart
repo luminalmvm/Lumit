@@ -116,6 +116,12 @@ class PresetSample {
     if (item.usesText && text.isNotEmpty) {
       layers.first.setCueText(cue: 0, text: text);
     }
+    if (item.captionWords case final words?) {
+      final count = layers.first.captions()!.cues.first.words.length;
+      for (var at = (count - 1) ~/ words * words; at > 0; at -= words) {
+        layers.first.splitCue(cue: 0, atWord: at);
+      }
+    }
     if (item.kind == PresetKind.expressions) {
       final code = item.data!['code'] as String;
       final language = BridgeExpressionLanguage.values
@@ -156,13 +162,18 @@ class PresetSample {
       final settings = comp.getSettings();
       final height = settings.height;
       final size = sample.size;
+      final grouped = item.captionWords != null;
+      final shown = grouped
+          ? layers.first.captions()!.cues.map((cue) => cue.text).join('\n')
+          : text;
       final single = item.captionWords == 1;
-      var scale = (height * (single ? .34 : .19) / size).clamp(.05, 3.1);
-      var anchor = height * .925 - size * .65;
-      if (text.isNotEmpty) {
-        final block = measuredText(sample,
-            text: single ? text.replaceAll(RegExp(r'\s+'), '\n') : text);
-        final span = single
+      var scale = single
+          ? height * .5 / size
+          : (height * .19 / size).clamp(.05, 3.1);
+      var anchor = height * .925 - size * (single ? .76 : .65);
+      if (shown.isNotEmpty) {
+        final block = measuredText(sample, text: shown);
+        final span = grouped
             ? 0.0
             : block.lines.last.baseline - block.lines.first.baseline;
         anchor -= span / 2;
