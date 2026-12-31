@@ -616,6 +616,7 @@ class UserWorkspace {
 /// then takes its place. Writing straight into it empties it first, so a full
 /// disk or a crash part of the way through left no settings at all.
 void writeWhole(File file, String text) {
+  _dropAside(file);
   final next = File('${file.path}.next');
   next.writeAsStringSync(text, flush: true);
   try {
@@ -626,6 +627,53 @@ void writeWhole(File file, String text) {
     file.writeAsStringSync(text, flush: true);
     next.deleteSync();
   }
+}
+
+final Map<String, _Aside> _aside = {};
+final Map<String, int> _newer = {};
+
+void _dropAside(File file) {
+  _newer.update(file.path, (n) => n + 1, ifAbsent: () => 1);
+  try {
+    _aside[file.path]?.part.deleteSync();
+  } on FileSystemException {
+    return;
+  }
+}
+
+void deleteWhole(File file) {
+  _dropAside(file);
+  file.deleteSync();
+}
+
+class _Aside {
+  final File part;
+  final Completer<void> over = Completer();
+
+  _Aside(this.part);
+}
+
+/// [writeWhole] without the wait. False when a newer [writeWhole] came first.
+Future<bool> writeAside(File file, String text) async {
+  final path = file.path;
+  final newer = _newer[path];
+  bool late() => _newer[path] != newer;
+  for (var before = _aside[path]; before != null; before = _aside[path]) {
+    await before.over.future;
+  }
+  if (late()) return false;
+  final own = _aside[path] = _Aside(File('$path.aside'));
+  try {
+    await own.part.writeAsString(text, flush: true);
+    if (!late()) await own.part.rename(path);
+  } on FileSystemException {
+    if (!late()) rethrow;
+  } finally {
+    await own.part.delete().then((_) {}, onError: (_) {});
+    _aside.remove(path);
+    own.over.complete();
+  }
+  return !late();
 }
 
 void setAside(File file, String Function() said) {
@@ -3037,8 +3085,7 @@ class Workspace extends ChangeNotifier {
   /// that something tried once last month stops leading an empty palette.
   static const int maxPaletteRecents = 20;
 
-  /// Remember that the palette ran [label]. Persisted straight away, like a
-  /// project's path, and without notifying: nothing on screen is watching this.
+  /// Remember that the palette ran [label]. Nothing on screen watches this.
   void noteCommandRun(String label) {
     paletteRecents
       ..remove(label)
@@ -3046,7 +3093,7 @@ class Workspace extends ChangeNotifier {
     if (paletteRecents.length > maxPaletteRecents) {
       paletteRecents.removeRange(maxPaletteRecents, paletteRecents.length);
     }
-    save();
+    _saveSoon();
   }
 
   /// Remember [session] for the project at [path], so the next open restores
@@ -3055,11 +3102,44 @@ class Workspace extends ChangeNotifier {
   void rememberSession(String path, SavedSession session) {
     if (sessions[path] == session) return;
     sessions[path] = session;
-    _sessionSoon?.cancel();
-    _sessionSoon = Timer(const Duration(seconds: 1), save);
+    _saveSoon();
   }
 
   Timer? _sessionSoon;
+
+  void _saveSoon() {
+    _sessionSoon?.cancel();
+    _sessionSoon = Timer(const Duration(seconds: 1), saveAside);
+  }
+
+  Future<void> _saving = Future.value();
+
+  ({String text, Map<String, dynamic> mine})? _landing;
+
+  Future<void> saveAside() => _saving = _saving.then((_) => _saveAside());
+
+  Future<void> _saveAside() async {
+    final soon = _sessionSoon;
+    try {
+      final f = storeFile();
+      Map<String, dynamic>? was;
+      String? there;
+      do {
+        was = _onFile;
+        there = was != null && await f.exists() ? await f.readAsString() : null;
+      } while (!identical(was, _onFile));
+      final mine = _asRead(toJson());
+      final text = _whole(mine, there);
+      _landing = (text: text, mine: mine);
+      if (!await writeAside(f, text)) return;
+      _onFile = mine;
+      if (identical(_sessionSoon, soon)) _sessionSoon = null;
+    } catch (_) {
+      save();
+    } finally {
+      _landing = null;
+    }
+  }
 
   void flushSession() {
     if (_sessionSoon != null) save();
@@ -3857,22 +3937,29 @@ class Workspace extends ChangeNotifier {
       final f = storeFile();
       f.parent.createSync(recursive: true);
       final mine = _asRead(toJson());
-      var whole = mine;
-      if (_onFile case final was? when f.existsSync()) {
-        try {
-          if (jsonDecode(f.readAsStringSync())
-              case final Map<String, dynamic> file) {
-            whole = _withOtherWindows(mine, was, file);
-          }
-        } on FormatException {
-          // Nothing there to keep.
-        }
-      }
-      writeWhole(f, const JsonEncoder.withIndent('  ').convert(whole));
+      final there =
+          _onFile != null && f.existsSync() ? f.readAsStringSync() : null;
+      writeWhole(f, _whole(mine, there));
       _onFile = mine;
     } catch (_) {
       // Persistence is best-effort; the session keeps working without it.
     }
+  }
+
+  String _whole(Map<String, dynamic> mine, String? there) {
+    final landed = there != null && there == _landing?.text;
+    final was = landed ? _landing?.mine : _onFile;
+    var whole = mine;
+    if (was != null && there != null) {
+      try {
+        if (jsonDecode(there) case final Map<String, dynamic> file) {
+          whole = _withOtherWindows(mine, was, file);
+        }
+      } on FormatException {
+        // Nothing there to keep.
+      }
+    }
+    return const JsonEncoder.withIndent('  ').convert(whole);
   }
 
   // --- Project thumbnails ---------------------------------------------------

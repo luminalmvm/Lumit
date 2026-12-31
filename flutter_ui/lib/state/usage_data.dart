@@ -82,7 +82,7 @@ class UsageData {
       took('startup', launch.elapsed);
     }
     _begun = DateTime.now();
-    _clock = Timer.periodic(const Duration(seconds: 60), (_) => _write());
+    _clock = Timer.periodic(const Duration(seconds: 60), (_) => _writeAside());
   }
 
   void listenTo(ValueNotifier<PaneId?> pane) {
@@ -177,7 +177,7 @@ class UsageData {
     _load();
     if (!into.containsKey(key) && into.length >= 200) return;
     into[key] = (into[key] ?? 0) + 1;
-    _flush ??= Timer(const Duration(seconds: 30), _write);
+    _flush ??= Timer(const Duration(seconds: 30), _writeAside);
   }
 
   void flush() {
@@ -189,17 +189,27 @@ class UsageData {
     _flush = null;
     if (!active) return;
     try {
-      store().writeAsStringSync(jsonEncode({
-        'effects': _effects,
-        'panels': _panels,
-        'counts': _counts,
-        'elapsed': switch (_begun) {
-          final begun? => DateTime.now().difference(begun).inSeconds,
-          null => 0,
-        },
-      }));
+      writeWhole(store(), _counted());
     } catch (_) {}
   }
+
+  Future<void> _writeAside() async {
+    _flush = null;
+    if (!active) return;
+    try {
+      await writeAside(store(), _counted());
+    } catch (_) {}
+  }
+
+  String _counted() => jsonEncode({
+      'effects': _effects,
+      'panels': _panels,
+      'counts': _counts,
+      'elapsed': switch (_begun) {
+        final begun? => DateTime.now().difference(begun).inSeconds,
+        null => 0,
+      },
+    });
 
   void _load() {
     if (_loaded) return;
@@ -417,7 +427,7 @@ class UsageData {
       if (response.statusCode == 200 || response.statusCode == 204) {
         _takeOff(jsonDecode(sent) as Map);
         try {
-          store().deleteSync();
+          deleteWhole(store());
         } catch (_) {}
         if (_effects.isNotEmpty || _panels.isNotEmpty || _counts.isNotEmpty) {
           _write();
@@ -460,7 +470,7 @@ class UsageData {
     _begun = null;
     workspace.setUsageId('');
     try {
-      store().deleteSync();
+      deleteWhole(store());
     } catch (_) {}
   }
 
