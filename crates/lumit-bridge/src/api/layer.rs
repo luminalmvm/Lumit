@@ -3466,28 +3466,23 @@ impl LayerReference {
         #[cfg(feature = "media")]
         {
             let project = self.project()?;
-            // **Everything under the read lock, then let it go.** Decoding a
-            // video frame is slow enough that holding the project across it
-            // stalls every other reader, and the render worker is one of them
-            // (docs/14 §3). The lock comes back only to store the result.
-            let (src, at, cached) = {
+            let (doc, path) = crate::api::state::lookup::snapshot(&project)?;
+            let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(item) else {
+                return Ok(None);
+            };
+            let Some(src) = crate::api::footage::FootageReference::source_at(path.as_deref(), f)
+            else {
+                return Ok(None);
+            };
+            // The media's own rate turns its seconds into its frames.
+            let fps = crate::probe::ensure_probed(&src)
+                .and_then(|i| i.video.as_ref().map(|v| v.fps()))
+                .filter(|fps| *fps > 0.0)
+                .unwrap_or(1.0);
+            let at = (opens_at * fps).round() as i64;
+            let cached = {
                 let proj = project.read().map_err(|_| BridgeError::ReadFailed)?;
-                let doc = proj.store.snapshot();
-                let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(item) else {
-                    return Ok(None);
-                };
-                let Some(src) = crate::api::footage::FootageReference::resolve_source(&proj, f)
-                else {
-                    return Ok(None);
-                };
-                // The media's own rate turns its seconds into its frames.
-                let fps = crate::probe::ensure_probed(&src)
-                    .and_then(|i| i.video.as_ref().map(|v| v.fps()))
-                    .filter(|fps| *fps > 0.0)
-                    .unwrap_or(1.0);
-                let at = (opens_at * fps).round() as i64;
-                let cached = crate::media::thumb_cached(&proj.media, item, &src, max_edge, at);
-                (src, at, cached)
+                crate::media::thumb_cached(&proj.media, item, &src, max_edge, at)
             };
 
             let thumb = match cached {
