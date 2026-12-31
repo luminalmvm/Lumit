@@ -64,8 +64,7 @@ pub(super) fn park(set: Engines) {
     drop(old);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-const REST_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+pub(super) const REST_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[cfg(not(target_arch = "wasm32"))]
 fn rest() {

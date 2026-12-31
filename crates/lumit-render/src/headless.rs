@@ -224,6 +224,7 @@ pub struct HeadlessRenderer {
     /// in 16 ms has no use for a progress bar and no time to describe itself.
     progress: Option<crate::profile::ProgressSink>,
     pending_profile: Option<crate::profile::clock::Pending>,
+    rest_owed: bool,
     profile: Option<crate::profile::ProfileSink>,
     /// Whether the *next* frame is watched, and whether it is measured. Set per
     /// render by the owner, because the same renderer serves both a scrub (a

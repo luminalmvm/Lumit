@@ -30,13 +30,6 @@ impl Engines {
     }
 
     pub fn rest(&self) {
-        for fx in self.gpu.fx.initialised() {
-            crate::gpufx_phys::let_go(fx);
-            crate::gpufx_timewarp::let_go(fx);
-            lumit_gpu::fx::denoise::DenoiseKernels::let_go(fx);
-            lumit_gpu::fx::clone_deformer::CloneDeformerKernels::let_go(fx);
-        }
-        crate::sim::start_again(&self.gpu.ctx);
         self.gpu.ctx.rest();
     }
 }
@@ -50,7 +43,15 @@ impl HeadlessRenderer {
     #[must_use]
     pub fn reusing(engines: Engines) -> Self {
         engines.gpu.reset();
-        Self::from_engines(engines)
+        let mut renderer = Self::from_engines(engines);
+        renderer.rest_owed = true;
+        renderer
+    }
+
+    pub fn rest_once(&mut self) {
+        if std::mem::take(&mut self.rest_owed) {
+            self.gpu.rest();
+        }
     }
 
     #[must_use]
@@ -59,6 +60,13 @@ impl HeadlessRenderer {
         if let Some(effects) = std::sync::Arc::get_mut(&mut parts.fx) {
             effects.drop_project_textures();
         }
+        for fx in parts.fx.initialised() {
+            crate::gpufx_phys::let_go(fx);
+            crate::gpufx_timewarp::let_go(fx);
+            lumit_gpu::fx::denoise::DenoiseKernels::let_go(fx);
+            lumit_gpu::fx::clone_deformer::CloneDeformerKernels::let_go(fx);
+        }
+        crate::sim::start_again(&self.gpu);
         parts.compositor.drop_attachment(&self.gpu);
         parts.colour.drop_pack_room();
         Some(Engines {

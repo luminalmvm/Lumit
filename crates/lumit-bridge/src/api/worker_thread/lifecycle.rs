@@ -629,6 +629,12 @@ pub(super) fn one_turn(
                     if !state.ahead_done && (state.fill_exhausted || state.ahead_turn) {
                         ahead::read_sims_ahead(state);
                     }
+                    if rested >= viewer_engines::REST_AFTER
+                        && state.caches_idle()
+                        && !waited.cancelled()
+                    {
+                        state.renderer.rest_once();
+                    }
                     if state.caches_idle() && crate::turns::in_background() {
                         state.renderer.drop_attachments();
                     }

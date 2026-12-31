@@ -897,7 +897,13 @@ fn a_closed_project_leaves_no_particles_on_the_card() {
         "the walks are kept while the project is open"
     );
     let engines = r.into_engines().unwrap();
-    engines.rest();
+    engines.settle();
+    assert_eq!(held()[0], 0);
+    assert!(
+        held()[1] > 0,
+        "the next project uploads through the same room"
+    );
+    HeadlessRenderer::reusing(engines).rest_once();
     assert_eq!(held(), [0, 0]);
 }
 

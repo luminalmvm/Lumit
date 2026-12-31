@@ -83,6 +83,7 @@ impl HeadlessRenderer {
             progress: None,
             profile: None,
             pending_profile: None,
+            rest_owed: false,
             watching: false,
             measuring: None,
             view: lumit_gpu::DisplayParams::NEUTRAL,
