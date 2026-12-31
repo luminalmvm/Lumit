@@ -16,6 +16,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 pub(super) struct Vulkan {
     pub(super) context: AVHWDeviceContext,
     pub(super) operations: u32,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(super) device: Option<super::vulkan::renderer_device::MediaDevice>,
 }
 
 impl Vulkan {
@@ -97,9 +99,7 @@ pub(super) fn open(
     }
     for backend in mode.candidates(after) {
         let result = match backend {
-            Decoder::Software => {
-                return open_context(codec, par, backend, None, None, single_frame)
-            }
+            Decoder::Software => return open_context(codec, par, backend, None, single_frame),
             Decoder::Vulkan => {
                 if !ON_VIDEO_HARDWARE.contains(&par.codec_id) {
                     continue;
@@ -116,18 +116,15 @@ pub(super) fn open(
                 let Some(kind) = backend.device_type() else {
                     continue;
                 };
-                let alternate = (par.codec_id == ffi::AV_CODEC_ID_AV1
-                    && !cfg!(target_os = "macos"))
-                .then(|| AVCodec::find_decoder_by_name(c"av1"))
-                .flatten();
-                let codec = alternate.as_deref().unwrap_or(codec);
+                let native = native(par);
+                let codec = native.as_deref().unwrap_or(codec);
                 if !suits(codec, par, kind) {
                     continue;
                 }
                 let Some(device) = platform_device(backend) else {
                     continue;
                 };
-                open_context(codec, par, backend, None, Some(device), single_frame)
+                open_context(codec, par, backend, Some(device), single_frame)
             }
         };
         match result {
@@ -138,6 +135,12 @@ pub(super) fn open(
         }
     }
     Err(MediaError::Ffmpeg("no decoder for codec".into()))
+}
+
+fn native(par: &AVCodecParameters) -> Option<AVCodecRef<'static>> {
+    (par.codec_id == ffi::AV_CODEC_ID_AV1 && !cfg!(target_os = "macos"))
+        .then(|| AVCodec::find_decoder_by_name(c"av1"))
+        .flatten()
 }
 
 fn open_vulkan(
@@ -157,29 +160,24 @@ fn open_vulkan(
             "codec has no Vulkan Video decoder".into(),
         ));
     }
-    open_context(
-        codec,
-        par,
-        Decoder::Vulkan,
-        Some(device.context),
-        None,
-        false,
-    )
+    let shared = Arc::new(Shared {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        _renderer: device.device,
+        ..Shared::of(device.context)
+    });
+    open_context(codec, par, Decoder::Vulkan, Some(shared), false)
 }
 
 fn open_context(
     codec: &AVCodec,
     par: &AVCodecParameters,
     backend: Decoder,
-    vulkan: Option<AVHWDeviceContext>,
     shared: Option<Arc<Shared>>,
     single_frame: bool,
 ) -> Result<Opened, MediaError> {
     let mut ctx = AVCodecContext::new(codec);
     ctx.apply_codecpar(par)?;
-    if let Some(device) = vulkan {
-        ctx.set_hw_device_ctx(device);
-    } else if let Some(device) = &shared {
+    if let Some(device) = &shared {
         ctx.set_hw_device_ctx(device.ctx.clone());
     } else if par.codec_id == ffi::AV_CODEC_ID_HEVC {
         crate::alpha::ask_for_it(&mut ctx);
@@ -355,22 +353,36 @@ fn platform_device(backend: Decoder) -> Option<Arc<Shared>> {
 
 pub(super) struct Shared {
     ctx: AVHWDeviceContext,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    _renderer: Option<super::vulkan::renderer_device::MediaDevice>,
     #[cfg(windows)]
     retired: std::sync::atomic::AtomicBool,
     #[cfg(windows)]
     owner: Option<std::thread::ThreadId>,
 }
 
-#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 impl Shared {
-    fn new(ctx: AVHWDeviceContext) -> Arc<Self> {
-        Arc::new(Self {
+    fn of(ctx: AVHWDeviceContext) -> Self {
+        Self {
             ctx,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            _renderer: None,
             #[cfg(windows)]
             retired: std::sync::atomic::AtomicBool::new(false),
             #[cfg(windows)]
             owner: None,
-        })
+        }
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    fn new(ctx: AVHWDeviceContext) -> Arc<Self> {
+        Arc::new(Self::of(ctx))
+    }
+
+    fn retire(&self) {
+        #[cfg(windows)]
+        self.retired
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 }
 
@@ -525,6 +537,9 @@ impl VideoDecoder {
 
     pub(super) fn fallback(&mut self, err: &MediaError) -> Result<(), MediaError> {
         let failed = self.backend;
+        if let Some(device) = &self.device {
+            device.retire();
+        }
         self.reopen(self.mode, failed, false)?;
         say_once(format!(
             "hardware decode: {failed:?} to {:?}: {err}",
@@ -544,12 +559,18 @@ impl VideoDecoder {
             return Ok(());
         };
         if Arc::strong_count(device) == 1 {
-            device
-                .retired
-                .store(true, std::sync::atomic::Ordering::Release);
+            device.retire();
             return Ok(());
         }
-        self.reopen(Decoder::Direct3d11, Decoder::Automatic, false)
+        let Some(device) = d3d11_device() else {
+            return self.reopen(self.mode, Decoder::Direct3d11, false);
+        };
+        let (par, codec) = self.stream()?;
+        let native = native(&par);
+        let codec = native.as_deref().unwrap_or(&codec);
+        let backend = Decoder::Direct3d11;
+        self.adopt(open_context(codec, &par, backend, Some(device), false)?);
+        Ok(())
     }
 
     pub(super) fn reopen(
@@ -558,6 +579,12 @@ impl VideoDecoder {
         after: Decoder,
         single_frame: bool,
     ) -> Result<(), MediaError> {
+        let (par, codec) = self.stream()?;
+        self.adopt(open(&codec, &par, mode, after, None, single_frame)?);
+        Ok(())
+    }
+
+    fn stream(&self) -> Result<(AVCodecParameters, AVCodecRef<'static>), MediaError> {
         let (par, codec) = self
             .input
             .streams()
@@ -566,14 +593,16 @@ impl VideoDecoder {
             .map(|s| (s.codecpar().clone(), crate::alpha::decoder(s)))
             .ok_or(MediaError::NoStreams)?;
         let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-        (self.decoder, self.device, self.backend) =
-            open(&codec, &par, mode, after, None, single_frame)?;
+        Ok((par, codec))
+    }
+
+    fn adopt(&mut self, opened: Opened) {
+        (self.decoder, self.device, self.backend) = opened;
         self.next_sequential = None;
         self.last = None;
         self.damage.sought();
         self.spare.clear();
         self.hardware = false;
-        Ok(())
     }
 }
 

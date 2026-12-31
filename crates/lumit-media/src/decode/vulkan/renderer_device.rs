@@ -73,6 +73,7 @@ impl MediaDevice {
         crate::decode::hw::Vulkan {
             context: self.reference(),
             operations: self.0.operations,
+            device: Some(self.clone()),
         }
     }
 

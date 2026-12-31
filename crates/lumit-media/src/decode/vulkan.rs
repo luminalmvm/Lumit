@@ -95,6 +95,8 @@ mod tests {
             Vulkan {
                 context: device,
                 operations: u32::MAX,
+                #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                device: None,
             },
         )?;
         let mut software = VideoDecoder::open_with(&path, index.clone(), false)?;
