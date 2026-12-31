@@ -77,7 +77,10 @@ impl HeadlessRenderer {
         present: Present,
     ) -> Result<(wgpu::Texture, u32, u32), String> {
         self.let_go_if_starved();
-        let drawn = self.draw_display_texture(doc, comp_id, frame, quality, present);
+        let mut drawn = self.draw_display_texture(doc, comp_id, frame, quality, present);
+        while drawn.is_err() && self.slate_unread() {
+            drawn = self.draw_display_texture(doc, comp_id, frame, quality, present);
+        }
         if !self.let_go_if_starved() && drawn.is_ok() {
             if let Some(parts) = self.parts.as_ref() {
                 parts.fx.drew_whole();

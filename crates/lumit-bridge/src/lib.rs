@@ -170,6 +170,7 @@ mod wave_tiles;
 mod web_kept;
 #[cfg(target_arch = "wasm32")]
 mod web_media;
+mod workers;
 
 pub mod api;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]

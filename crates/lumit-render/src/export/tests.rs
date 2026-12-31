@@ -133,18 +133,7 @@ pub(super) fn run_now(
 ) -> Option<Result<(), String>> {
     let (tx, _rx) = channel();
     let cancel = AtomicBool::new(false);
-    match run(
-        doc,
-        comp,
-        &[],
-        path,
-        spec,
-        &tx,
-        &cancel,
-        &AtomicBool::new(false),
-        &mut Vec::new(),
-        None,
-    ) {
+    match run(doc, comp, &[], path, spec, &tx, &cancel, None) {
         Err(e) if e.starts_with("export renderer:") => {
             lumit_gpu::no_adapter();
             None
@@ -181,8 +170,6 @@ fn rendered_vulkan_frames_round_trip_through_export() {
             &setup,
             &tx,
             &AtomicBool::new(false),
-            &AtomicBool::new(false),
-            &mut Vec::new(),
             None,
         )
         .unwrap();
@@ -472,19 +459,8 @@ fn the_audio_options_reach_the_written_file() {
         ));
         let (tx, _rx) = channel();
         let cancel = AtomicBool::new(false);
-        run(
-            &doc,
-            comp,
-            &[],
-            &path,
-            &sp,
-            &tx,
-            &cancel,
-            &AtomicBool::new(false),
-            &mut Vec::new(),
-            None,
-        )
-        .unwrap_or_else(|e| panic!("{ext} {rate} Hz: {e}"));
+        run(&doc, comp, &[], &path, &sp, &tx, &cancel, None)
+            .unwrap_or_else(|e| panic!("{ext} {rate} Hz: {e}"));
 
         let probe = lumit_media::probe::probe(&path).unwrap();
         let audio = probe.audio.expect("it is all sound");

@@ -878,6 +878,35 @@ fn particles_walk_again_after_the_card_ran_out() {
     assert_eq!(frame(1), whole);
 }
 
+#[test]
+fn a_closed_project_leaves_no_particles_on_the_card() {
+    let Ok(mut r) = HeadlessRenderer::new() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let ledger = std::sync::Arc::clone(r.ledger());
+    let held = || [lumit_budget::Tier::Vram, lumit_budget::Tier::Ram].map(|tier| ledger.used(tier));
+    let black = LinearColour([0.0, 0.0, 0.0, 1.0]);
+    let (mut doc, comp, _) = matrix_base(64, 64, black);
+    matrix_top(&mut doc, comp, LinearColour([0.0, 0.0, 0.0, 0.0]));
+    doc.comp_mut(comp).unwrap().layers[1].effects = vec![particle_field(64, 64, 400.0, 6.0, 2e3)];
+    let doc = DocumentStore::new(doc).snapshot();
+    r.render_rgba(&doc, comp, 20, 1.0).unwrap();
+    assert!(
+        held()[0] > 0,
+        "the walks are kept while the project is open"
+    );
+    let engines = r.into_engines().unwrap();
+    engines.settle();
+    assert_eq!(held()[0], 0);
+    assert!(
+        held()[1] > 0,
+        "the next project uploads through the same room"
+    );
+    HeadlessRenderer::reusing(engines).rest_once();
+    assert_eq!(held(), [0, 0]);
+}
+
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 #[test]
 fn a_closed_renderer_takes_its_particles_with_it() {

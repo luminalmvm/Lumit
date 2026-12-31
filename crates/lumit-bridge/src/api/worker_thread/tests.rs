@@ -469,6 +469,7 @@ pub(super) fn worker_state(
         hardware_check: None,
         last_request: std::time::Instant::now(),
         bakes_seen: 0,
+        frames_seen: 0,
         black: None,
         layer_sample: None,
         pending_measure: None,
@@ -477,6 +478,37 @@ pub(super) fn worker_state(
         presented: None,
         epochs: std::sync::Arc::default(),
     })
+}
+
+#[test]
+fn render_times_switched_on_again_are_measured_however_long_that_takes() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let _cache = crate::framecache::test_guard();
+    let (project, comp) = project_with_solid();
+    let Some(mut state) = worker_state(project.clone()) else {
+        return;
+    };
+    let reports = std::sync::Arc::new(AtomicU32::new(0));
+    let sent = reports.clone();
+    state
+        .renderer
+        .set_profile_sink(Some(std::sync::Arc::new(move |p| {
+            crate::profiling::announce_first(p.frame, p.layers.len(), p.total_ms);
+            sent.fetch_add(1, Ordering::Relaxed);
+        })));
+    let quality = super::still_quality(1.0);
+    let (_, revision) = super::presentation::current(&project).expect("a document");
+    let (view, scale) = (state.view_id(), quality.display_scale);
+    crate::preview_size::observe_measure(comp, view, scale, revision, 1.0);
+    let mut measured = || {
+        state.pending_measure = Some((comp, 0, quality));
+        super::sharpen::measure(&mut state);
+        while state.renderer.poll_frame_profile() {}
+        reports.load(Ordering::Relaxed)
+    };
+    crate::profiling::set_wanted(true);
+    assert_eq!(measured(), 1, "the first numbers are always owed");
+    assert_eq!(measured(), 1, "after that a slow frame is left alone");
 }
 
 /// A project with one composition holding one solid layer, and the

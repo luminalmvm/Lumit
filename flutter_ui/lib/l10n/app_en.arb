@@ -12731,9 +12731,41 @@
   "@settingsCustomColours": {
     "description": "Settings window: the name of one setting."
   },
-  "settingsHardwareDecode": "Hardware video decoding",
-  "@settingsHardwareDecode": {
-    "description": "Settings window: the name of the tick that lets the graphics card decode video. On by default. Turning it off is slower, and is what to try when importing video freezes the computer."
+  "settingsVideoDecoder": "Video decoder",
+  "@settingsVideoDecoder": {
+    "description": "Preview and cache setting and resource monitor row for video decoding."
+  },
+  "videoDecoderAutomatic": "Automatic",
+  "@videoDecoderAutomatic": {
+    "description": "Let Lumit choose the video decoder for each source."
+  },
+  "videoDecoderVulkan": "Vulkan",
+  "@videoDecoderVulkan": {
+    "description": "Vulkan Video decoder."
+  },
+  "videoDecoderNvdec": "NVDEC",
+  "@videoDecoderNvdec": {
+    "description": "NVIDIA hardware video decoder."
+  },
+  "videoDecoderDirect3d11": "Direct3D 11",
+  "@videoDecoderDirect3d11": {
+    "description": "Windows hardware video decoder (D3D11VA)."
+  },
+  "videoDecoderVaapi": "VA-API",
+  "@videoDecoderVaapi": {
+    "description": "Linux hardware video decoder."
+  },
+  "videoDecoderVideoToolbox": "VideoToolbox",
+  "@videoDecoderVideoToolbox": {
+    "description": "Apple hardware video decoder."
+  },
+  "videoDecoderSoftware": "Software",
+  "@videoDecoderSoftware": {
+    "description": "Decode video on the processor."
+  },
+  "videoDecoderIdle": "Idle",
+  "@videoDecoderIdle": {
+    "description": "No video frames have been decoded recently."
   },
   "settingsPluginsOnCard": "Render plugins on the graphics card",
   "@settingsPluginsOnCard": {

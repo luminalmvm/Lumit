@@ -118,6 +118,7 @@ pub fn media_device(ctx: &GpuContext) -> Result<renderer_device::MediaDevice, Me
                     graphics_family: queues.graphics_family,
                     decode_family: queues.decode_family,
                     decode_operations: queues.decode_operations,
+                    guard_av1: queues.guard_av1,
                     encode_family: queues.encode_family,
                     encode_operations: queues.encode_operations,
                 },
@@ -183,6 +184,20 @@ mod tests {
     }
 
     #[test]
+    fn av1_tiled_frames_with_and_without_reference_motion() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let encode = "-frames:v 12 -c:v libaom-av1 -cpu-used 8 -threads 4 -tiles 2x4 -aom-params enable-ref-frame-mvs=1";
+        for resilience in ["default", "0"] {
+            agrees_with_the_processor(
+                "tiled.mkv",
+                "testsrc2=s=512x512:r=30",
+                encode.split(' ').chain(["-error-resilience", resilience]),
+            )?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn h264_stays_right_past_the_wrap_of_its_frame_numbers(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let x264 = "keyint=250:scenecut=0:ref=3:weightp=0";
@@ -226,6 +241,51 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn a_clip_keeps_the_decoding_device_it_opened_on() -> Result<(), Box<dyn std::error::Error>> {
+        let Ok(ctx) = GpuContext::headless() else {
+            lumit_gpu::no_adapter();
+            return Ok(());
+        };
+        let Ok(device) = media_device(&ctx) else {
+            return Ok(());
+        };
+        let dir = tempfile::tempdir()?;
+        let encode = "-frames:v 4 -c:v libx265 -pix_fmt yuv420p".split(' ');
+        let Some(path) = made(dir.path(), "kept.mp4", "testsrc2=s=256x144:r=30", encode)? else {
+            return Ok(());
+        };
+        let index = lumit_media::index::load_or_build_index(&path, None)?;
+        let Ok(reader) = VulkanVideoDecoder::open(&path, index, &device) else {
+            return Ok(());
+        };
+        let opened_on = device.reference().data;
+        drop(device);
+        assert_eq!(media_device(&ctx)?.reference().data, opened_on);
+        drop(reader);
+        Ok(())
+    }
+
+    fn made<'a>(
+        dir: &std::path::Path,
+        name: &str,
+        source: &str,
+        encode: impl Iterator<Item = &'a str>,
+    ) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+        let Some(ffmpeg) = lumit_media::index::tests_support::ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI");
+            return Ok(None);
+        };
+        let path = dir.join(name);
+        let made = std::process::Command::new(ffmpeg)
+            .args(["-v", "error", "-f", "lavfi", "-i", source])
+            .args(encode)
+            .arg(&path)
+            .status()?;
+        assert!(made.success());
+        Ok(Some(path))
+    }
+
     fn agrees_with_the_processor<'a>(
         name: &str,
         source: &str,
@@ -239,22 +299,14 @@ mod tests {
             return Ok(());
         };
         let dir = tempfile::tempdir()?;
-        let path = dir.path().join(name);
-        let Some(ffmpeg) = lumit_media::index::tests_support::ffmpeg_bin() else {
-            eprintln!("skipping: no ffmpeg CLI");
+        let clear = encode.clone().any(|word| word == "yuva444p10le");
+        let Some(path) = made(dir.path(), name, source, encode)? else {
             return Ok(());
         };
-        let clear = encode.clone().any(|word| word == "yuva444p10le");
-        let made = std::process::Command::new(ffmpeg)
-            .args(["-v", "error", "-f", "lavfi", "-i", source])
-            .args(encode)
-            .arg(&path)
-            .status()?;
-        assert!(made.success());
         let index = lumit_media::index::load_or_build_index(&path, None)?;
         let open = |card| lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), card);
         let (mut reference, mut reader) = (open(false)?, open(true)?);
-        let mut resident = VulkanVideoDecoder::open(&path, index.clone(), &device.reference()).ok();
+        let mut resident = VulkanVideoDecoder::open(&path, index.clone(), &device).ok();
         let mut converter = VulkanColour::default();
         let colour = lumit_gpu::ColourEngine::new(&ctx);
         let count = index.frame_count();
@@ -304,7 +356,7 @@ mod tests {
         assert!(reader.is_hardware(), "CPU readers should decode on Vulkan");
         let cpu_small = reference.frame_rgba(frame, Some(96))?;
         assert!(small.rgba == cpu_small.rgba);
-        let mut decoder = VulkanVideoDecoder::open(&path, index, &device.reference())?;
+        let mut decoder = VulkanVideoDecoder::open(&path, index, &device)?;
         let mut converter = VulkanColour::default();
         let rgba = converter.rgba(decoder.frame(frame)?)?;
         assert_eq!(rgba.pts(), pts);

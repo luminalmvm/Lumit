@@ -75,7 +75,7 @@ fn project() -> (Arc<Document>, Uuid) {
 fn store(dir: &Path) -> Store {
     Store {
         dir: dir.to_owned(),
-        held: Vec::new(),
+        ..Store::default()
     }
 }
 
@@ -128,10 +128,10 @@ fn a_saved_queue_comes_back_without_its_broken_items() {
     std::fs::write(&file, saved.to_string()).unwrap();
 
     let mut back = run_with(Vec::new());
-    let (before, stopped) = store(dir.path()).load().install(&mut back);
+    let (before, stopped) = store(dir.path()).load().unwrap().install(&mut back);
     assert_eq!(names(&back), ["comp 1", "comp 2", "comp 3", "comp 4"]);
     assert_eq!(before.len(), 1);
-    assert_eq!(before[0].folders, back.queue[1].tries.folders);
+    assert_eq!(before[0].tries.folders, back.queue[1].tries.folders);
     assert!(stopped.contains(Path::new("there")));
     assert!(!back.queue[0].paused);
     assert!(back.queue[1].paused && matches!(back.queue[1].state, ItemState::Waiting));
@@ -164,23 +164,42 @@ fn only_the_newest_finished_exports_are_kept() {
 }
 
 #[test]
-fn an_unreadable_queue_is_set_aside_and_the_next_one_saved() {
+fn a_damaged_queue_is_kept_with_its_snapshots_and_the_next_one_saved() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join(QUEUE);
-    std::fs::write(&file, b"{\"jobs\": [").unwrap();
-    let mut store = store(dir.path());
-    assert!(store.load().jobs.is_empty());
-    assert!(!file.exists() && dir.path().join(UNREADABLE).exists());
-
     let (doc, comp) = project();
     let run = run_with(vec![item(1, &doc, comp, ItemState::Waiting)]);
-    store.save(Queue::capture(&run)).unwrap();
-    assert_eq!(store.load().jobs.len(), 1);
+    let mut first = store(dir.path());
+    first.save(Queue::capture(&run)).unwrap();
+    let mut torn = std::fs::read(&file).unwrap();
+    torn.pop();
+    std::fs::write(&file, &torn).unwrap();
+
+    let mut second = store(dir.path());
+    assert!(second.load().unwrap().jobs.is_empty() && second.damaged);
+    assert_eq!(std::fs::read(dir.path().join(UNREADABLE)).unwrap(), torn);
+    second.save(Queue::capture(&run)).unwrap();
+    assert_eq!(snapshots(dir.path()), 2);
+
+    let mut third = store(dir.path());
+    assert!(third.load().unwrap().jobs.len() == 1 && !third.damaged);
     let backup = dir.path().join("edit.queued.lum.backup");
     std::fs::write(&backup, b"mine").unwrap();
-    store.save(Queue::default()).unwrap();
-    assert_eq!(snapshots(dir.path()), 0);
+    third.save(Queue::default()).unwrap();
+    let kept = dir.path().join(&first.held[0].1);
+    assert_eq!(snapshots(dir.path()), 1);
+    assert!(lumit_project::open(&kept).is_ok());
     assert_eq!(std::fs::read(backup).unwrap(), b"mine");
+}
+
+#[test]
+fn a_queue_that_cannot_be_read_for_now_stays_where_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(QUEUE);
+    std::fs::create_dir(&file).unwrap();
+    let mut store = store(dir.path());
+    assert!(store.load().is_err() && !store.damaged);
+    assert!(file.exists() && !dir.path().join(UNREADABLE).exists());
 }
 
 #[test]
@@ -206,6 +225,74 @@ fn carrying_on_leaves_a_file_that_came_since_alone() {
     assert_eq!(name(false, true), at("shot_3.mp4"));
     assert_eq!(name(true, false), at("shot.mp4"));
     assert_eq!(name(false, true), at("shot.mp4"));
+}
+
+#[test]
+fn an_export_that_landed_as_the_app_ended_comes_back_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let (doc, comp) = project();
+    let shot = dir.path().join("shot.mp4");
+    let folder = dir.path().join(".lumit-export-1");
+    let landed = |interrupted, over, began| {
+        let mut row = item(1, &doc, comp, ItemState::Waiting);
+        if interrupted {
+            row.state = ItemState::Running;
+        }
+        row.out_path = shot.to_string_lossy().into_owned();
+        row.tries.folders = vec![folder.clone()];
+        (row.tries.over, row.tries.began) = (over, began);
+        let queue = Queue::capture(&run_with(vec![row]));
+        let (before, _) = queue.install(&mut run_with(Vec::new()));
+        before[0].landed(30).map(|(state, _)| state)
+    };
+    let now = super::super::facts::now();
+    assert!(landed(true, false, now).is_none(), "nothing was written");
+
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("shot.mp4"), b"finished").unwrap();
+    let done = landed(true, false, now);
+    assert!(matches!(done, Some(ItemState::Done { bytes: 8, .. })));
+    assert!(!folder.exists() && std::fs::read(&shot).unwrap() == b"finished");
+
+    assert!(matches!(
+        landed(true, true, now),
+        Some(ItemState::Done { .. })
+    ));
+    assert!(landed(false, true, now).is_none(), "stopped by hand");
+    assert!(landed(true, true, now + 60).is_none(), "an earlier export");
+}
+
+#[test]
+fn an_export_is_looked_for_again_once_its_drive_is_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let drive = dir.path().join("drive");
+    let folder = drive.join(".lumit-export-1");
+    let shot = drive.join("shot.mp4");
+    let (doc, comp) = project();
+    let failed = ItemState::Failed("Input/output error".into());
+    let mut row = item(9_002, &doc, comp, failed);
+    row.out_path = shot.to_string_lossy().into_owned();
+    row.tries.folders = vec![folder.clone()];
+    row.tries.keep_out_of_reach();
+    super::super::slot().lock().unwrap().queue.push(row);
+    let look = || {
+        super::super::carry::look_again();
+        let run = super::super::slot().lock().unwrap();
+        let item = run.queue.iter().find(|item| item.id == 9_002).unwrap();
+        (item.tries.folders.len(), item.state.clone())
+    };
+    assert!(matches!(look(), (1, ItemState::Failed(_))));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("shot.mp4"), b"finished").unwrap();
+    assert!(matches!(look(), (0, ItemState::Done { bytes: 8, .. })));
+    super::super::queue_remove(9_002);
+
+    let mut gone = super::super::carry::Tries {
+        folders: vec![folder.clone()],
+        ..Default::default()
+    };
+    gone.keep_out_of_reach();
+    assert!(gone.folders.is_empty() && !folder.exists());
 }
 
 #[test]

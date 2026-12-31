@@ -414,6 +414,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     BridgeDiskCacheStats disk,
     BridgePlaybackTier tier,
     BridgeMemoryReport? memory,
+    List<BridgeVideoDecoder> decoders,
     BridgeGovernorReport governor,
     BridgeProjectCacheLocation? own,
   })? _perf;
@@ -442,6 +443,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       vram: vramCacheStats(),
       disk: diskCacheStats(),
       tier: playbackTier(),
+      decoders: videoDecoderOptions(),
       // Only read when it is going to be drawn: the report is a debug-build
       // instrument, and a release build should not be making the call at all.
       memory: kDebugMode ? memoryReport() : null,
@@ -4252,14 +4254,25 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ui.followCapsLock();
             ui.workspace.settingsChanged();
           }),
-          // D3D11VA on Windows, NVDEC or VA-API on Linux, VideoToolbox on macOS.
-          if (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
-            _flag(t, 'settings-hardware-decode', l10n.settingsHardwareDecode,
-                value: ui.workspace.performance.hardwareDecode, set: (on) {
-              ui.workspace.performance.hardwareDecode = on;
-              setHardwareDecode(on_: on);
-              ui.workspace.settingsChanged();
-            }),
+          if (perf.decoders.length > 2)
+            _row(
+              t,
+              l10n.settingsVideoDecoder,
+              _dropdown<BridgeVideoDecoder>(
+                key: 'settings-video-decoder',
+                value: perf.decoders.contains(ui.workspace.performance.videoDecoder)
+                    ? ui.workspace.performance.videoDecoder
+                    : BridgeVideoDecoder.automatic,
+                options: perf.decoders,
+                width: _ddWide,
+                label: videoDecoderLabel,
+                onChanged: (mode) => setState(() {
+                  ui.workspace.performance.videoDecoder = mode;
+                  setVideoDecoder(mode: mode);
+                  ui.workspace.settingsChanged();
+                }),
+              ),
+            ),
           _flag(t, 'settings-plugins-on-card', l10n.settingsPluginsOnCard,
               value: _pluginsOnCard, set: (on) {
             _pluginsOnCard = on;

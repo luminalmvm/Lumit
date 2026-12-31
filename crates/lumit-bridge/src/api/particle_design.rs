@@ -15,6 +15,7 @@ use crate::api::effect::BridgeEffectInstance;
 use crate::api::layer::LayerReference;
 use crate::api::state::BridgeRenderedFrame;
 use crate::api::BridgeError;
+use crate::render::asked::Asked;
 
 const MOST_SHOWN: u64 = 200_000;
 const MOST_IN_TILE: u64 = 20_000;
@@ -300,8 +301,8 @@ impl CompositionReference {
         let amount = cap(&mut document, (self.id, layer.layer_id), &ids, frame, tile);
         let scale = (f64::from(max_edge.max(1)) / f64::from(longest)).clamp(1e-4, 1.0) as f32;
         let (card, ram) = machine();
-        let drawn = crate::render::with_ready(|r| {
-            let _stop = lumit_render::cancel::Scope::new(token);
+        let asked = Asked::until(self.project_id(), move || token.cancelled());
+        let draw = |r: &mut lumit_render::headless::HeadlessRenderer| {
             let (vram, ram) = lumit_budget::budgets_for(card, ram, r.unified_memory());
             r.set_memory_budgets(vram, ram);
             let was = r.refuses_frames_over_budget();
@@ -320,7 +321,8 @@ impl CompositionReference {
                 .flatten();
             r.refuse_frames_over_budget(was);
             (out.ok(), over)
-        });
+        };
+        let drawn = asked.during(|| crate::render::with_ready(draw));
         let (still, over) = drawn.unwrap_or((None, None));
         Ok(BridgeParticlePreview {
             still: still.map(|(rgba, width, height)| BridgeRenderedFrame {

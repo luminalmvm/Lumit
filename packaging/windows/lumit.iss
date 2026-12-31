@@ -51,6 +51,11 @@ Compression=lzma2/ultra64
 ; releases is the same bytes in both installers and an update only fetches
 ; the rest (flutter_ui/lib/state/blockmap.dart). Costs about 0.5% in size.
 SolidCompression=no
+; For a signed build, make-installer.ps1 puts the signed uninstaller here.
+#ifdef Signed
+SignedUninstaller=yes
+SignedUninstallerDir=signing\uninstaller
+#endif
 
 [Files]
 ; The whole runner directory, recursively, which is how `lumit-ofx-broker.exe`,

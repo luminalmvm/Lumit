@@ -222,11 +222,13 @@ jobs:
       - name: The release profile compiles
         if: ${{ !cancelled() }}
         run: cargo check --workspace --release
-      - name: The browser engine compiles
+      - name: The browser engine compiles and reads no clock that crashes there
         if: ${{ !cancelled() }}
+        env:
+          CLIPPY_CONF_DIR: ${{ github.workspace }}/scripts/ci/browser
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo check -p lumit_bridge --lib --target wasm32-unknown-unknown
+          cargo clippy -p lumit_bridge --lib --target wasm32-unknown-unknown -- -A clippy::all -D clippy::disallowed_methods
       - uses: ./.github/actions/proven
         with:
           job: checks

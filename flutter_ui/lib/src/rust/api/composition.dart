@@ -2383,9 +2383,9 @@ class CompositionReference {
           that: this, spec: spec);
 
   Future<BridgeRenderedFrame?> exportStill(
-          {required int frame, required int maxEdge}) =>
+          {required int frame, required int maxEdge, required int ticket}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceExportStill(
-          that: this, frame: frame, maxEdge: maxEdge);
+          that: this, frame: frame, maxEdge: maxEdge, ticket: ticket);
 
   /// Write the grade kept with the still at `still`, called `name`, to
   /// `path` as a `.cube`, as [`Self::export_grade_lut`] writes a shot's. Its

@@ -1,44 +1,18 @@
-use super::hw::{device_type, HwKind};
-use super::{open_codec_ctx, VideoDecoder};
+use super::backend::Decoder;
+use super::{hw, VideoDecoder};
 use crate::MediaError;
 use rsmpeg::avcodec::AVPacket;
-use rsmpeg::avutil::{AVBufferRef, AVHWDeviceContext};
 use rsmpeg::ffi;
 
 impl VideoDecoder {
-    pub(super) fn reopen(
-        &mut self,
-        kind: Option<HwKind>,
-        single_frame: bool,
-    ) -> Result<(), MediaError> {
-        let (par, codec) = self
-            .input
-            .streams()
-            .iter()
-            .find(|s| s.index == self.stream_index)
-            .map(|s| (s.codecpar().clone(), crate::alpha::decoder(s)))
-            .ok_or(MediaError::NoStreams)?;
-        let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-        (self.decoder, self.device) = open_codec_ctx(&codec, &par, kind, single_frame)?;
-        self.next_sequential = None;
-        self.last = None;
-        self.reference_packet = None;
-        self.spare.clear();
-        self.hardware = false;
-        Ok(())
-    }
-
     pub(super) fn restart_on(&mut self, packet: &AVPacket) -> Result<(), MediaError> {
         if !std::mem::take(&mut self.damage.jumped)
+            || self.backend != Decoder::Vulkan
             || self.decoder.codec_id != ffi::AV_CODEC_ID_H264
-            || device_type(&self.decoder) != Some(ffi::AV_HWDEVICE_TYPE_VULKAN)
         {
             return Ok(());
         }
-        let (par, codec) = (self.input.streams().iter())
-            .find(|s| s.index == self.stream_index)
-            .map(|s| (s.codecpar().clone(), crate::alpha::decoder(s)))
-            .ok_or(MediaError::NoStreams)?;
+        let (par, codec) = self.stream()?;
         // SAFETY: both pointers hold as many bytes as their sizes say for as
         // long as `par` and `packet` live, and neither is read when null.
         #[allow(unsafe_code)]
@@ -48,25 +22,11 @@ impl VideoDecoder {
                 bytes(packet.data, packet.size),
             )
         };
-        if whole {
-            return Ok(());
+        if !whole {
+            let device = self.device.clone();
+            (self.decoder, self.device, self.backend) =
+                hw::open_context(&codec, &par, Decoder::Vulkan, device, false)?;
         }
-        let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-        let mut device = AVHWDeviceContext::alloc(ffi::AV_HWDEVICE_TYPE_VULKAN);
-        // SAFETY: the open decoder holds a device, which `device_type` just read,
-        // and the new reference is owned here alone.
-        #[allow(unsafe_code)]
-        let held = unsafe {
-            std::ptr::NonNull::new(ffi::av_buffer_ref(self.decoder.hw_device_ctx))
-                .map(|held| AVBufferRef::from_raw(held))
-        };
-        *device = held.ok_or_else(|| MediaError::Ffmpeg("no memory for a decoder".into()))?;
-        let kind = if self.keep_surface {
-            HwKind::Vulkan(&device)
-        } else {
-            HwKind::Readback(Some(&device))
-        };
-        (self.decoder, self.device) = open_codec_ctx(&codec, &par, Some(kind), false)?;
         Ok(())
     }
 }

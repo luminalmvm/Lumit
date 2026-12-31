@@ -58,6 +58,9 @@ class _TileQueue {
   }
 }
 
+void queuePicture(Object key, Future<void> Function() action) =>
+    _TileQueue.add(key, action);
+
 @visibleForTesting
 void forgetUnfinishedAssetPictures() {
   _TileQueue.running = 0;

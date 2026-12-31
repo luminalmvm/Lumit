@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc, OnceLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 const FILES_EVERY: Duration = Duration::from_secs(2);
 
@@ -170,6 +171,10 @@ fn pass(stamps: &mut Stamps, files: bool) {
     stamps.retain(|comp, _| rows.iter().any(|row| row.comp == *comp));
     if rows.is_empty() {
         return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if files {
+        super::carry::look_again();
     }
     let open = open_documents();
     for row in &mut rows {
